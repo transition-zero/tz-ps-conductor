@@ -22,10 +22,13 @@ dependencies = [
 # The SQLite job-store adapter. Contracts import nothing from here, so a consumer
 # that only needs a Protocol installs the bare distribution.
 sqlite = ["sqlalchemy>=2", "alembic>=1.19.1"]
+# The PostgreSQL warehouse. asyncpg is async only, so SQLAlchemy needs its asyncio extra.
+postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30"]
 
 [dependency-groups]
-# Its own tests exercise the driver-backed job store, so they need that driver back.
-dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
+# Its own tests exercise the driver-backed stores, so they need both drivers back.
+# embedded-postgres runs a real PostgreSQL server from a wheel, on Linux and Windows.
+dev = ["tz-ps-datawarehouse[sqlite,postgresql]", "tz-ps-testing", "embedded-postgres>=18.6.3"]
 
 [build-system]
 requires = ["hatchling"]

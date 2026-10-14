@@ -240,8 +240,8 @@ repeated here.
 - **`tz_ps_datawarehouse` owns the warehouse and run-store contracts plus their
   adapters, and depends only on `tz_ps_models`, `tz_ps_ports` and
   `tz_ps_duckdb_filesystem`.** `tz_ps_runner`,
-  `tz_ps_durable_runner` and `tz_ps_http` depend on it for those contracts alone, so its
-  database driver is an optional extra (`sqlite`).
+  `tz_ps_durable_runner` and `tz_ps_http` depend on it for those contracts alone, so each
+  database driver is an optional extra (`sqlite`, `postgresql`).
 - **`tz_ps_ports` is a layer of its own, below `tz_ps_datawarehouse`,** and depends on
   `tz_ps_models` alone. It holds the compute and execution seams (`Solver`, `Executor`)
   and the object store port. Keep that one dependency: no DuckDB and no cloud SDK,
@@ -305,8 +305,10 @@ repeated here.
   in-flight jobs against it. The start-up sweep runs while the runner is built, which is
   why the lifespan resolves it rather than the first request.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called
-  from the transport's shutdown path and from `clear_dependencies()` — `clear_runner()`
-  and `stop_telemetry()` so far.
+  from the transport's shutdown path and from `clear_dependencies()` — `stop_runner()`,
+  `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
+  `Warehouse.stop`, which a backend fills when it starts something, and runs after
+  `stop_runner()`, because the runner holds the warehouse.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -344,6 +346,12 @@ repeated here.
   variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
   `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+- **`storage.warehouse_url`:** the database of a `POSTGRESQL` warehouse, which needs it;
+  every other kind refuses it, so a misread kind cannot be ignored quietly. It starts
+  `postgresql+asyncpg://` and carries no password: the driver reads `PGPASSWORD` or a
+  password file, as the telemetry endpoint keeps its credentials out of the document.
+  Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
+  string, because a `password` key there reaches the driver too.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
@@ -460,6 +468,9 @@ repeated here.
   created and then never be readable. `tz_ps_http.schemas.AddressableName` restates the
   rule so the failure is a 422 with a field entry, and `routes._build_path`
   percent-encodes every `Location` header, because the rule still admits a space.
+  `validate_project_name` (tz_ps_models `project.py`) is the whole rule for a project
+  name, and it accepts `""`, the reserved project. `ProjectModel`, the warehouse's
+  `validate_renameable` and `tz_ps_http.schemas.ProjectName` call it; do not copy it.
 - **A component is addressed as `…/components/{type}/{component_name:path}`.** The name
   is the rest of the path, so an imported PyPSA bus named `north/south` is read with the
   slash left in or percent-encoded, and a component name is not an `AddressableName`.
@@ -856,6 +867,10 @@ repeated here.
   or trailing `/`, a backslash, a colon (`C:/x` and `C:x` make a join discard the store
   root on Windows), a `.` or `..` segment, and an empty segment. Never use a `Path` or a
   plain `str` where a key belongs.
+- **No stored text holds the NUL character, because PostgreSQL cannot store it.**
+  `validate_storable_text` / `StorableText` (tz_ps_models) is the one check; the models and
+  the HTTP request schemas apply it. The warehouse checks its own text arguments with
+  `validate_version_text` and `validate_renameable`, and each series change's attributes.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **A model serializes deterministically: equal content gives equal bytes.** A
@@ -1059,11 +1074,13 @@ repeated here.
     as its base `bus1` is. It is generated from the same `port_expansion` block as
     `expanded_output_pattern`, which nothing derives from it, because it alone holds
     the port number pattern.
-  - **A refused port attribute reports under its own name.** The generated
-    `_raise_attribute_errors` helper raises through
+  - **A refused port attribute reports under its own name.**
+    `ComponentModel._raise_attribute_errors` raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
     carrying `loc`, so `invalid-component-attributes` names `body.bus02` and two strays
-    are fixed in one round trip.
+    are fixed in one round trip. The generated port validator and
+    `ComponentModel._validate_metadata` both raise through it, so a value refused for
+    the NUL character, a series, a curve or its type names `body.carrier`.
   - **mypy sees a multi-port model through a generated constructor stub.** The
     generator writes an `__init__` under `if TYPE_CHECKING:` naming every declared
     field, then `**kwargs: Any`, so `Link(..., bus2="c")` type-checks with no ignore.
@@ -1150,6 +1167,16 @@ repeated here.
     `run_until_complete` keeps asyncio's own name. A call from the loop's own thread
     raises `RuntimeError`, because it would wait forever. Closing the block cancels each
     call still running on the loop thread, and its caller gets `CancelledError`.
+  - **The PostgreSQL warehouse is the one async adapter.** `build_warehouse` wraps it in
+    the `Sync…` classes on one `EventLoopThread` of its own, held open on an `ExitStack`,
+    and its `Warehouse.stop` closes that stack: it disposes of the engine on that loop, then
+    ends the loop's block. `build_async_warehouse` answers it unwrapped, with its own engine,
+    whose connections open on the caller's loop. The end of the block waits
+    `EventLoopThread(stop_seconds=10.0)` for a call that blocks the loop, then leaves the
+    daemon thread to end with the process. The engine close waits the same time.
+    It also cancels each call that still waits, so its caller gets `CancelledError`, and a
+    later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
+    process while a non-daemon caller thread, such as an AnyIO worker, still waits.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
@@ -1440,6 +1467,36 @@ lost.
   "new". `delete()` does not sweep up an orphan file on its way to raising
   `NetworkNotFoundError` / `ProjectNotFoundError`: a call reporting absence deletes
   nothing.
+
+### Storage: the PostgreSQL warehouse
+
+- **Only the revisions in `adapters/outbound/_postgresql_migrations` create or change the
+  schema,** an Alembic environment of its own beside the SQLite run store's. Both factories
+  migrate to head before they answer, under one transaction-level advisory lock
+  (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
+  `_postgresql_schema.py` and add a revision together; `test_postgresql_migrations.py`
+  fails if they disagree. Author one from `backend/` with
+  `uv run alembic -n postgresql revision -m "..."`, adding
+  `-x url=postgresql+asyncpg://...` and `--autogenerate` against a running database.
+- **The reserved project is a row,** which the first revision writes, so a network of the
+  unassigned project references it like any other.
+- **The row locks hold the contract's lock order.** A network write takes its project's row
+  `FOR KEY SHARE` before it touches the network; a project delete takes it `FOR UPDATE`, and
+  a rename takes it `FOR UPDATE` before it reads `renamed_at`. Without the shared lock, a
+  network added during a rename lands under the new name, and one added during a delete
+  fails on the foreign key rather than with `ProjectNotFoundError`.
+- **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
+  database was created with.
+- **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
+  Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
+  empty database for each test (`postgresql_url`). The contract suites reach it as the
+  `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
+  `_Warehouses.stores_components` is False skips, through `needs_components`, every test
+  that reads a version's content back; that marks a backend still being built, not a
+  guarantee it does not keep.
+- **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
+  the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
+  waits off the event loop, which the other thread's call needs.
 
 ### Storage: the run store
 

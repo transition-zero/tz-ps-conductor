@@ -97,6 +97,9 @@ class _GeneratorOnlyFramework(Framework):
         raise NotImplementedError
 
 
+pytestmark = pytest.mark.usefixtures("needs_components")
+
+
 @pytest.fixture(autouse=True)
 def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
     """A registry of this module's own, so no test depends on what another module's
@@ -251,6 +254,17 @@ class TestASeriesChangeTheNetworkCannotTake:
             _update_with_series(warehouse_with_solved_network, {GAS_P: (1.0, 2.0, 3.0)})
 
         assert "'p'" in raised.value.refused[0].reason
+
+    def test_an_attribute_holding_the_nul_character_is_refused(
+        self, warehouse_with_solved_network: NetworkWarehouse
+    ) -> None:
+        with pytest.raises(SeriesChangeRefusedError) as raised:
+            _update_with_series(
+                warehouse_with_solved_network,
+                {SeriesIdentity("Generator", "gas", "p_max_pu\x00x"): (0.4, 0.5, 0.6)},
+            )
+
+        assert "NUL character" in raised.value.refused[0].reason
 
     def test_a_length_that_is_not_the_timestep_count_is_refused_naming_both(
         self, warehouse_with_solved_network: NetworkWarehouse

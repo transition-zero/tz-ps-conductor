@@ -32,7 +32,7 @@ from tz_ps_models.errors import (
     MalformedParameterError,
     ValueCountError,
 )
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, StorableText
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 
 if TYPE_CHECKING:
@@ -221,7 +221,7 @@ class Parameter(BaseModel):
     # written back without it.
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    attribute: str
+    attribute: StorableText
     value_kind: ValueKind = ValueKind.SERIES
     x_values: tuple[float, ...] = ()
     """The x coordinate each value sits at. Empty for every kind but a curve."""

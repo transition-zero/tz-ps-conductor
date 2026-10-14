@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypeVar, cast
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, NoReturn, TypeVar, cast
 
 from pydantic import (
     BaseModel,
@@ -12,8 +12,10 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_serializer,
+    field_validator,
     model_validator,
 )
+from pydantic_core import InitErrorDetails
 
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
@@ -26,7 +28,7 @@ from tz_ps_models.parameter import (
     SeriesSupport,
     ValueKind,
 )
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, StorableText
 from tz_ps_models.values import (
     MetadataValue,
     is_curve_value,
@@ -34,6 +36,7 @@ from tz_ps_models.values import (
     is_series_value,
     normalise_curve,
     normalise_series,
+    validate_storable_metadata,
     validate_written_breakpoints,
 )
 
@@ -64,6 +67,38 @@ def _as_extended_float(value: object) -> ExtendedFloat | None:
     return None
 
 
+def _find_attribute_error(
+    validate: Callable[[str, Any], object], attribute: str, value: Any
+) -> InitErrorDetails | None:
+    try:
+        validate(attribute, value)
+    except ValueError as refused:
+        return InitErrorDetails(
+            type="value_error", loc=(attribute,), input=value, ctx={"error": refused}
+        )
+    return None
+
+
+def _list_written_attributes(value: dict[str, Any], assigned: str | None) -> list[tuple[str, Any]]:
+    # On validated assignment (``assigned`` set) only the assigned
+    # attribute is new: ``__setattr__`` already rejected a series on a
+    # non-capable attribute, so re-check just that field's type here. On
+    # construction (``assigned is None``) every attribute is new, so check
+    # all. This deliberately does not re-scan pre-existing stored series: a
+    # generic component can legitimately hold a series on an attribute its own
+    # ``series_fields`` does not list (it was validated when the series was
+    # written), and re-scanning would reject a later static mutation.
+    if assigned is None:
+        written = list(value.items())
+    else:
+        written = [(assigned, value[assigned])] if assigned in value else []
+    return [
+        (attribute, held)
+        for attribute, held in written
+        if attribute not in NOT_ATTRIBUTES and held is not None
+    ]
+
+
 class ComponentKey(NamedTuple):
     """The identity key for a component within a Network: (name, component_type).
 
@@ -84,7 +119,7 @@ class ComponentModel(NamedModel):
 
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
-    component_type: str
+    component_type: StorableText
 
     unmapped: dict[str, MetadataValue] = Field(default_factory=dict)
     """Values the framework declares nothing about, carried verbatim.
@@ -95,9 +130,16 @@ class ComponentModel(NamedModel):
     cannot be loose attributes without giving that up. A declared field on this base
     is carried by a generated subclass regardless, so the component keeps its type.
 
-    Deliberately unvalidated and untyped beyond the scalar kinds: nothing here is
-    declared anywhere, so there is nothing to check it against.
+    Deliberately unvalidated and untyped beyond the scalar kinds and storable text:
+    nothing here is declared anywhere, so there is nothing to check it against.
     """
+
+    @field_validator("unmapped")
+    @classmethod
+    def _validate_unmapped(cls, unmapped: dict[str, MetadataValue]) -> dict[str, MetadataValue]:
+        for name, value in unmapped.items():
+            validate_storable_metadata(name, value)
+        return unmapped
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
     """Attributes that may carry a per-timestep series (as well as a static
@@ -294,13 +336,14 @@ class ComponentModel(NamedModel):
         curve's keys are still exactly what the caller sent."""
         if not isinstance(data, Mapping):
             return data
-        for attribute, value in data.items():
-            if (
-                isinstance(attribute, str)
-                and is_curve_value(value)
-                and cls.can_hold_curve(attribute)
-            ):
-                validate_written_breakpoints(attribute, value)
+        written = [
+            (attribute, value)
+            for attribute, value in data.items()
+            if isinstance(attribute, str)
+            and is_curve_value(value)
+            and cls.can_hold_curve(attribute)
+        ]
+        cls._validate_each_attribute(validate_written_breakpoints, written)
         return data
 
     @model_validator(mode="after")
@@ -418,46 +461,66 @@ class ComponentModel(NamedModel):
     def _validate_metadata(cls, value: Any, info: ValidationInfo) -> Any:
         if not isinstance(value, dict):
             return value
-        # On validated assignment (``info.field_name`` set) only the assigned
-        # attribute is new: ``__setattr__`` already rejected a series on a
-        # non-capable attribute, so re-check just that field's type here. On
-        # construction (``field_name is None``) every attribute is new, so check
-        # all. This deliberately does not re-scan pre-existing stored series: a
-        # generic component can legitimately hold a series on an attribute its own
-        # ``series_fields`` does not list (it was validated when the series was
-        # written), and re-scanning would reject a later static mutation.
-        if info.field_name is not None:
-            items = [(info.field_name, value[info.field_name])] if info.field_name in value else []
-        else:
-            items = list(value.items())
-            # Construction is the third write path. Two spellings given together
-            # would both be stored, and the component saves and then cannot be
-            # loaded, so they are refused here rather than on the way back.
-            named = [k for k, _ in items if k not in NOT_ATTRIBUTES]
-            lowered = sorted(k.lower() for k in named)
-            repeated = {k for k in lowered if lowered.count(k) > 1}
-            if repeated:
-                raise ValueError(
-                    f"attributes {', '.join(sorted(repeated))} are given more than once, "
-                    f"differing only by case, so the two would each hold half the data."
-                )
-        for k, v in items:
-            if k in NOT_ATTRIBUTES or v is None:
-                continue
-            if is_curve_value(v):
-                if not cls.can_hold_curve(k):
-                    raise ValueError(f"attribute {k!r} is not curve-capable for this component")
-                continue
-            if is_series_value(v):
-                # A series is only valid on a series-capable attribute.
-                if not cls.can_hold_series(k):
-                    raise ValueError(f"attribute {k!r} is not series-capable for this component")
-                continue
-            if not cls.is_metadata_value(v):
-                raise ValueError(
-                    f"Value for {k} is not of a currently supported metadata type ({type(v)})."
-                )
+        if info.field_name is None:
+            cls._validate_one_spelling_each(value)
+        written = _list_written_attributes(value, info.field_name)
+        cls._validate_each_attribute(cls._validate_written_value, written)
         return value
+
+    @classmethod
+    def _validate_one_spelling_each(cls, value: dict[str, Any]) -> None:
+        # Construction is the third write path. Two spellings given together
+        # would both be stored, and the component saves and then cannot be
+        # loaded, so they are refused here rather than on the way back.
+        lowered = sorted(
+            attribute.lower() for attribute in value if attribute not in NOT_ATTRIBUTES
+        )
+        repeated = {spelling for spelling in lowered if lowered.count(spelling) > 1}
+        if repeated:
+            raise ValueError(
+                f"attributes {', '.join(sorted(repeated))} are given more than once, "
+                f"differing only by case, so the two would each hold half the data."
+            )
+
+    @classmethod
+    def _validate_written_value(cls, attribute: str, value: Any) -> None:
+        validate_storable_metadata(attribute, value)
+        cls._validate_attribute_value(attribute, value)
+
+    @classmethod
+    def _validate_each_attribute(
+        cls, validate: Callable[[str, Any], object], written: list[tuple[str, Any]]
+    ) -> None:
+        errors = [
+            error
+            for attribute, value in written
+            if (error := _find_attribute_error(validate, attribute, value)) is not None
+        ]
+        if errors:
+            cls._raise_attribute_errors(errors)
+
+    @classmethod
+    def _raise_attribute_errors(cls, errors: list[InitErrorDetails]) -> NoReturn:
+        """A model validator's own raise reports no field, so each error carries
+        its attribute as ``loc``."""
+        raise ValidationError.from_exception_data(cls.__name__, errors)
+
+    @classmethod
+    def _validate_attribute_value(cls, attribute: str, value: Any) -> None:
+        if is_curve_value(value):
+            if not cls.can_hold_curve(attribute):
+                raise ValueError(f"attribute {attribute!r} is not curve-capable for this component")
+        elif is_series_value(value):
+            # A series is only valid on a series-capable attribute.
+            if not cls.can_hold_series(attribute):
+                raise ValueError(
+                    f"attribute {attribute!r} is not series-capable for this component"
+                )
+        elif not cls.is_metadata_value(value):
+            raise ValueError(
+                f"Value for {attribute} is not of a currently supported metadata type "
+                f"({type(value)})."
+            )
 
     @classmethod
     def is_metadata_value(cls, value: Any) -> bool:

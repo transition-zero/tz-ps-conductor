@@ -90,6 +90,9 @@ class _GeneratorOnlyFramework(Framework):
         raise NotImplementedError
 
 
+pytestmark = pytest.mark.usefixtures("needs_components")
+
+
 @pytest.fixture(autouse=True)
 def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
