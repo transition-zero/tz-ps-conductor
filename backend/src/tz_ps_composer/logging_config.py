@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, field_validator
-from tz_ps_models import Config
+from tz_ps_models import Config, NetworkFileWarning
 
 _OWN_LOGGER_NAMES = (
     "tz_ps_datawarehouse",
@@ -136,6 +136,23 @@ def configure_logging(config: LoggingConfig) -> None:
                 logger.addHandler(handler)
 
         _last_applied = effective
+
+
+class NetworkFileWarningHandler(logging.Handler):
+    """Appends to ``warnings`` each warning a file reader logs on the thread that built it."""
+
+    def __init__(self, warnings: list[NetworkFileWarning]) -> None:
+        super().__init__(logging.WARNING)
+        self._warnings = warnings
+        # Another import, or a solve, may be logging on another thread at the same time.
+        self._thread = threading.get_ident()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread != self._thread:
+            return
+        warning = NetworkFileWarning.find_in_log_record(record)
+        if warning is not None:
+            self._warnings.append(warning)
 
 
 @contextmanager

@@ -8,9 +8,10 @@ reports its absence as a failed job rather than raising.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, NamedTuple, cast, overload
 
 from pydantic import JsonValue, ValidationError
@@ -23,6 +24,7 @@ from tz_ps_models import (
     ComponentType,
     ExtendedFloat,
     Framework,
+    NetworkFileWarning,
     NetworkModel,
     NetworkRef,
     NetworkStatus,
@@ -58,6 +60,7 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
 )
+from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.timestep_slices import build_kept_indices
 
@@ -65,6 +68,8 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from tz_ps_composer.project import Project, ProjectFactory
+
+logger = logging.getLogger(__name__)
 
 
 class _ComponentRebuild(NamedTuple):
@@ -117,6 +122,23 @@ _IDENTITY_ATTRIBUTES = frozenset({"name", "component_type"})
 
 UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
+
+
+def _log_network_file_read(
+    file_name: str, model: NetworkModel, warnings: Sequence[NetworkFileWarning]
+) -> None:
+    logger.info(
+        "network file %r read and translated by framework %r into network %r: %d components, "
+        "%d timesteps, %d series, %d warnings, %d of them about refused values",
+        file_name,
+        model.framework_name,
+        model.name,
+        len(model.components),
+        len(model.timesteps),
+        sum(parameter.value_kind is ValueKind.SERIES for parameter in model.parameters),
+        len(warnings),
+        sum(warning.value_left_out for warning in warnings),
+    )
 
 
 def _get_registered(name: str) -> Framework:
@@ -194,18 +216,32 @@ class Network:
 
     @classmethod
     def load_network_file(
-        cls, framework: Framework | str, path: Path | str, *, name: str | None = None
+        cls,
+        framework: Framework | str,
+        path: Path | str,
+        *,
+        name: str | None = None,
+        file_name: str | None = None,
     ) -> Network:
         """Read a network file into an unsaved Network. Nothing is persisted.
 
         The framework is passed on as given, so a caller's own instance does the
         import. Its name is used only to find the reader, because that is resolved by
-        entry point rather than from the object.
+        entry point rather than from the object. ``file_name`` is the name the log reports
+        the file under, the path's own name when it is not given: an import job reads a
+        staged copy whose name means nothing to the person who uploaded it.
         """
         if isinstance(framework, str):
             _get_registered(framework)
         framework_name = framework if isinstance(framework, str) else framework.name
-        return cls.import_network(framework, get_file_loader(framework_name)(path), name=name)
+        warnings: list[NetworkFileWarning] = []
+        with add_log_handler(NetworkFileWarningHandler(warnings)):
+            network = cls.import_network(
+                framework, get_file_loader(framework_name)(path), name=name
+            )
+        shown_name = Path(path).name if file_name is None else PureWindowsPath(file_name).name
+        _log_network_file_read(shown_name, network.model, warnings)
+        return network
 
     @classmethod
     def parse_model(cls, obj: Any) -> Network:

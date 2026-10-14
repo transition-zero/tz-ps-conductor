@@ -52,7 +52,7 @@ _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
 _POLL_TIMEOUT_SECONDS = 120.0
 
 
-def _read_upload(file_name: str) -> bytes:
+def read_upload(file_name: str) -> bytes:
     if file_name == GENERATED_FILE:
         return b"\0" * (_LIMIT_IN_REFUSALS + 1)
     if file_name == GARBAGE_FILE:
@@ -274,7 +274,7 @@ def _(register_stub_framework: Callable[[str], object], name: str) -> None:
 def _(
     lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, framework: str
 ) -> None:
-    _upload(lifecycle_context, project, network, framework, file_name, _read_upload(file_name))
+    _upload(lifecycle_context, project, network, framework, file_name, read_upload(file_name))
 
 
 @when(
@@ -299,7 +299,7 @@ def _(lifecycle_context: LifecycleContext, file_name: str, project: str, network
     lifecycle_context.response = _client(lifecycle_context).post(
         _imports_url(project),
         params={"name": network, "framework": "pypsa"},
-        content=_read_upload(file_name),
+        content=read_upload(file_name),
         headers={"Content-Type": NETCDF_MEDIA_TYPE},
     )
 
@@ -330,7 +330,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(
     lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, title: str
 ) -> None:
-    body = _read_upload(file_name)
+    body = read_upload(file_name)
     _upload(lifecycle_context, project, network, "pypsa", file_name, body, title)
 
 
@@ -421,7 +421,7 @@ def _(
 def _(file_name: str) -> None:
     staged = _list_staged_files()
     assert len(staged) == 1, staged
-    assert staged[0].read_bytes() == _read_upload(file_name)
+    assert staged[0].read_bytes() == read_upload(file_name)
 
 
 @then("no file is staged")

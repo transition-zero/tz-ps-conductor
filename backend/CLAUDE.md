@@ -1721,13 +1721,26 @@ lost.
 - **A reader reports what it could not carry over by logging, with a location.** It logs
   at WARNING or above with `extra=NetworkFileWarning.build_log_extra(component_type,
   name, attribute)`; a record without that extra is not reported.
-  `import_staged_file` captures those records on its own thread, through
-  `logging_config.add_log_handler`, which attaches a handler to the root
+  `import_staged_file` captures those records on its own thread with a
+  `NetworkFileWarningHandler`, through `logging_config.add_log_handler`, which attaches a
+  handler to the root
   and to each package logger `configure_logging` stopped propagating; a root-only handler
   would see nothing from `tz_ps_pypsa`. Each becomes a `WriteWarning` of type
   `network-file-warning`, located as `Type.name.attribute` with the framework's type
   name, on a failed import too. An INFO record, such as an empty unnamed row, is not
   reported. A new reader warning must pass the extra, or the import does not report it.
+  The capture is complete under `configure_logging`, which never sets a package logger
+  above WARNING, and under Python's default logging. A caller's own configuration that
+  drops WARNING records from a reader's logger drops them from the capture too.
+- **A successful read logs one INFO line on `tz_ps_composer.network`.**
+  `Network.load_network_file` gives the file, the framework, the network, and the counts
+  of components, timesteps, series (`ValueKind.SERIES` parameters), captured warnings and
+  those of them with `value_left_out`. It names the file by `file_name`, which the import
+  job sets to the uploaded name, so the staged `<uuid>.nc` never appears, and by the
+  path's own name when none is given. The line means the file was read, not that the
+  network was saved: a save can still fail after it. A failed read, and
+  `Network.import_network`, log no line. Its warning counts hold under the same terms as
+  the capture.
 - **An import leaves out a value the framework refuses, rather than failing the file**
   (owner, 2026-10-13). `tz_ps_pypsa.invalid_values` holds it. A static value refused at
   one field of one component is left unset, so the framework's default applies; a series
