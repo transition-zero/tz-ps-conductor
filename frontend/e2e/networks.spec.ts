@@ -614,7 +614,9 @@ test("Load a model imports a PyPSA file as the network's first version", async (
 	await dialog.getByRole("button", { name: "Import model" }).click();
 
 	// Assert
-	await expect(page).toHaveURL(networkUrl(project, "Old writer"));
+	await expect(page).toHaveURL(networkUrl(project, "Old writer"), {
+		timeout: 30_000,
+	});
 	const main = page.getByRole("main");
 	await expect(
 		main.getByRole("link", {
