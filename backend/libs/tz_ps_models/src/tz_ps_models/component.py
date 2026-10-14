@@ -12,6 +12,7 @@ from pydantic import (
     ValidationError,
     ValidationInfo,
     field_serializer,
+    field_validator,
     model_validator,
 )
 
@@ -26,7 +27,7 @@ from tz_ps_models.parameter import (
     SeriesSupport,
     ValueKind,
 )
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, StorableText
 from tz_ps_models.values import (
     MetadataValue,
     is_curve_value,
@@ -34,6 +35,7 @@ from tz_ps_models.values import (
     is_series_value,
     normalise_curve,
     normalise_series,
+    validate_storable_metadata,
     validate_written_breakpoints,
 )
 
@@ -84,7 +86,7 @@ class ComponentModel(NamedModel):
 
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
-    component_type: str
+    component_type: StorableText
 
     unmapped: dict[str, MetadataValue] = Field(default_factory=dict)
     """Values the framework declares nothing about, carried verbatim.
@@ -95,9 +97,16 @@ class ComponentModel(NamedModel):
     cannot be loose attributes without giving that up. A declared field on this base
     is carried by a generated subclass regardless, so the component keeps its type.
 
-    Deliberately unvalidated and untyped beyond the scalar kinds: nothing here is
-    declared anywhere, so there is nothing to check it against.
+    Deliberately unvalidated and untyped beyond the scalar kinds and storable text:
+    nothing here is declared anywhere, so there is nothing to check it against.
     """
+
+    @field_validator("unmapped")
+    @classmethod
+    def _validate_unmapped(cls, unmapped: dict[str, MetadataValue]) -> dict[str, MetadataValue]:
+        for name, value in unmapped.items():
+            validate_storable_metadata(name, value)
+        return unmapped
 
     series_fields: ClassVar[frozenset[str]] = frozenset()
     """Attributes that may carry a per-timestep series (as well as a static
@@ -442,22 +451,27 @@ class ComponentModel(NamedModel):
                     f"differing only by case, so the two would each hold half the data."
                 )
         for k, v in items:
-            if k in NOT_ATTRIBUTES or v is None:
-                continue
-            if is_curve_value(v):
-                if not cls.can_hold_curve(k):
-                    raise ValueError(f"attribute {k!r} is not curve-capable for this component")
-                continue
-            if is_series_value(v):
-                # A series is only valid on a series-capable attribute.
-                if not cls.can_hold_series(k):
-                    raise ValueError(f"attribute {k!r} is not series-capable for this component")
-                continue
-            if not cls.is_metadata_value(v):
-                raise ValueError(
-                    f"Value for {k} is not of a currently supported metadata type ({type(v)})."
-                )
+            if k not in NOT_ATTRIBUTES and v is not None:
+                validate_storable_metadata(k, v)
+                cls._validate_attribute_value(k, v)
         return value
+
+    @classmethod
+    def _validate_attribute_value(cls, attribute: str, value: Any) -> None:
+        if is_curve_value(value):
+            if not cls.can_hold_curve(attribute):
+                raise ValueError(f"attribute {attribute!r} is not curve-capable for this component")
+        elif is_series_value(value):
+            # A series is only valid on a series-capable attribute.
+            if not cls.can_hold_series(attribute):
+                raise ValueError(
+                    f"attribute {attribute!r} is not series-capable for this component"
+                )
+        elif not cls.is_metadata_value(value):
+            raise ValueError(
+                f"Value for {attribute} is not of a currently supported metadata type "
+                f"({type(value)})."
+            )
 
     @classmethod
     def is_metadata_value(cls, value: Any) -> bool:

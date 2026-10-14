@@ -1,9 +1,11 @@
 """Hand-written value types shared by the generated component models."""
 
 from enum import StrEnum
-from typing import Literal, TypeAlias
+from typing import Annotated, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+
+from tz_ps_models.errors import NulCharacterError
 
 ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
 """A numeric field that can also carry an unbounded or unset sentinel.
@@ -18,6 +20,18 @@ _CHARACTERS_A_PATH_SEGMENT_CANNOT_CARRY = frozenset("/?#")
 _RELATIVE_PATH_NAMES = frozenset((".", ".."))
 
 _DELETE_CHARACTER = "\x7f"
+
+_NUL_CHARACTER = "\x00"
+
+
+def validate_storable_text(text: str) -> str:
+    """PostgreSQL cannot store the NUL character, so no backend stores it."""
+    if _NUL_CHARACTER in text:
+        raise NulCharacterError(f"{text!r} holds the NUL character, which no text may hold")
+    return text
+
+
+StorableText = Annotated[str, AfterValidator(validate_storable_text)]
 
 
 def validate_addressable_name(name: str) -> str:
@@ -66,7 +80,7 @@ class NamedModel(BaseModel):
             if name.strip() == "":
                 raise ValueError("name must be non-empty")
             raise ValueError(f"name {name!r} has leading/trailing whitespace")
-        return name
+        return validate_storable_text(name)
 
     @classmethod
     def normalise_name(cls, name: str, label: str = "name") -> str:

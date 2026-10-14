@@ -200,7 +200,7 @@ def get_runner() -> Runner:
         return _runner
 
 
-def clear_runner() -> None:
+def stop_runner() -> None:
     global _runner
     with _lock:
         stop_durable_runner()
@@ -263,7 +263,7 @@ def clear_dependencies() -> None:
     global _sections, _object_store, _import_store, _frameworks_discovered
     with _lock:
         try:
-            clear_runner()
+            stop_runner()
         finally:
             try:
                 stop_warehouse()

@@ -576,6 +576,7 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 
 1. Async forms of the warehouse ports and the run store port, with the sync forms as wrappers, and async wrappers over the git, JSON and SQLite adapters.
 2. The spine, config, migrations, the driver, the embedded PostgreSQL for tests, and `ProjectWarehouse` on PostgreSQL through the contract suite.
+   - Then the engine's settings (#847): test a pooled connection before use, so a restart costs no request; limit the time to connect and the time of one command; and size the pool for the 40 AnyIO worker threads.
 3. `NetworkWarehouse` with lineage reads, the first keyframe and a person's save; no series.
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
 5. Keyframes, `delete_version` and the performance tests.

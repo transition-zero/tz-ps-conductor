@@ -15,6 +15,7 @@ from tz_ps_models.errors import (
     InvalidObjectKeyError,
     MalformedParameterError,
     ModelsError,
+    NulCharacterError,
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -70,6 +71,7 @@ from tz_ps_models.project import (
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
+    validate_project_name,
 )
 from tz_ps_models.references import (
     IncomingReference,
@@ -95,7 +97,9 @@ from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
+    StorableText,
     validate_addressable_name,
+    validate_storable_text,
 )
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
 
@@ -103,6 +107,8 @@ __all__ = [
     "ExtendedFloat",
     "NamedModel",
     "validate_addressable_name",
+    "StorableText",
+    "validate_storable_text",
     "Framework",
     "NetworkModel",
     "NetworkKey",
@@ -120,6 +126,7 @@ __all__ = [
     "ProjectModel",
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
+    "validate_project_name",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -133,6 +140,7 @@ __all__ = [
     "InvalidObjectKeyError",
     "MalformedParameterError",
     "ModelsError",
+    "NulCharacterError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",
     "UndeclaredComponentWarning",
