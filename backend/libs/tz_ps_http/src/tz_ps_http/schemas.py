@@ -559,6 +559,7 @@ class RunPage(BaseModel):
 class RunLogAttempt(BaseModel):
     job_id: str
     attempt: int
+    restart: int
 
 
 class RunLogPage(BaseModel):

@@ -1640,11 +1640,14 @@ components:
       type: object
       description: >-
         The attempt a log page shows. `job_id` changes when the run is dispatched again,
-        and `attempt` counts from 1 within one job.
-      required: [job_id, attempt]
+        and `attempt` counts from 1 within one job. `restart` counts how many times the
+        attempt's log was started again after a recovery, 0 for one never restarted; when
+        it rises, the lines read before belong to the log the restart dropped.
+      required: [job_id, attempt, restart]
       properties:
         job_id: {type: string}
         attempt: {type: integer}
+        restart: {type: integer}
 
     RunLogPage:
       type: object
