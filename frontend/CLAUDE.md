@@ -66,12 +66,23 @@ pnpm check            # biome: lint + format + import order + banned packages
 pnpm exec biome check --write   # apply the fixable ones
 pnpm generate-api     # regenerate src/sdk/generated from contracts/openapi
 pnpm generate-routes  # regenerate routeTree.gen.ts by hand
+pnpm a11y-audit       # Lighthouse accessibility audit of a running app; see below
 ```
 
 `vite dev` and `vite build` regenerate the route tree themselves, so
 `generate-routes` is only for when neither has run. `generate-api` has no such hook.
 
 `make dev` at the repo root runs this dev server and the API together.
+
+`make a11y-audit` audits the app already running at `A11Y_BASE_URL` (default
+`http://localhost:3000`, so start `make dev` first). It installs Puppeteer's Chrome,
+whose install script `pnpm-workspace.yaml` turns off, imports
+`backend/tests/fixtures/example_3.nc` as network `example3` in project `demo` through
+the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
+pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
+each page in the light and dark themes. The reports and `report.md` go to
+`a11y-report/`. It exits non-zero when any audit fails. The nightly `a11y-audit.yml`
+runs it.
 
 ## Layout
 

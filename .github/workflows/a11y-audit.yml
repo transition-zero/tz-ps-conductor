@@ -1,0 +1,139 @@
+name: Accessibility audit
+
+# Lighthouse's accessibility audit of the pages a crawl from /projects and /frameworks
+# finds, in the light and dark themes, against the API and dev server `make dev` runs.
+# A failing audit fails the run and opens or updates the one open issue labelled
+# a11y-audit; a clean run closes it. Only a run from main touches issues, so a dispatch
+# from another branch is a dry run.
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: a11y-audit
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      A11Y_BASE_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      # The same sync `make -C backend serve` runs, here so the wait below covers only
+      # the server starting.
+      - name: Install the API
+        working-directory: backend
+        run: uv sync --package tz-ps-http --extra pypsa
+
+      - name: Start the API and the dev server
+        run: |
+          mkdir -p "$RUNNER_TEMP/servers"
+          export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$RUNNER_TEMP/storage\"}}"
+          setsid nohup make -C backend serve > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/servers/backend.pid"
+          setsid nohup pnpm --dir frontend dev --host 127.0.0.1 > "$RUNNER_TEMP/servers/frontend.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/servers/frontend.pid"
+          curl --retry 90 --retry-delay 2 --retry-all-errors -fsS -o /dev/null "$A11Y_BASE_URL/api/projects"
+
+      - name: Audit
+        working-directory: frontend
+        run: make a11y-audit
+
+      - name: Write the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "Dry run from $GITHUB_REF: the tracking issue is left as it is."
+              echo
+            fi
+            cat frontend/a11y-report/report.md 2>/dev/null \
+              || echo "The audit did not finish; the Audit step's log says why."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: a11y-report
+          path: |
+            frontend/a11y-report
+            ${{ runner.temp }}/servers/*.log
+          retention-days: 14
+
+      - name: Open, update or close the tracking issue
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: a11y-audit
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          status=$(cat frontend/a11y-report/status 2>/dev/null || true)
+          if [[ -z "$status" ]]; then
+            echo "::warning::The audit did not finish, so the tracking issue is left as it is."
+            exit 0
+          fi
+          gh label create "$LABEL" --force --color D93F0B \
+            --description "A failure the nightly accessibility audit finds"
+          issue=$(gh issue list --label "$LABEL" --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [[ "$status" == clean ]]; then
+            if [[ -n "$issue" ]]; then
+              gh issue comment "$issue" --body "The accessibility audit of $GITHUB_SHA is clean: $RUN_URL"
+              gh issue close "$issue"
+            fi
+            exit 0
+          fi
+          {
+            echo "The nightly accessibility audit of $GITHUB_SHA fails: $RUN_URL"
+            echo
+            echo "The run's \`a11y-report\` artifact holds each page's Lighthouse report."
+            echo
+            cat frontend/a11y-report/report.md
+          } > "$RUNNER_TEMP/issue.md"
+          if [[ -n "$issue" ]]; then
+            gh issue edit "$issue" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "Accessibility audit fails" --label "$LABEL" --body-file "$RUNNER_TEMP/issue.md"
+          fi
+
+      - name: Stop the servers
+        if: ${{ always() }}
+        run: |
+          shopt -s nullglob
+          for pid in "$RUNNER_TEMP"/servers/*.pid; do
+            kill -- -"$(cat "$pid")" 2>/dev/null || true
+          done
