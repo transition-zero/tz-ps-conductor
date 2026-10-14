@@ -46,6 +46,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesChange,
     SolveResult,
     TimestepsChange,
+    validate_version_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
     ) -> VersionInfo:
+        validate_version_text(title, description)
         save = _Save(title, description, datetime.now(UTC), copied_from, authoring_import_id)
         async with self._engine.begin() as connection:
             project_id = await share_project_row(connection, network.project_name)

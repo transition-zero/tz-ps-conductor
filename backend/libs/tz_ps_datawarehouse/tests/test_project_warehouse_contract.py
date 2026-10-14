@@ -31,6 +31,7 @@ from tz_ps_models import (
     ExtendedFloat,
     NetworkKey,
     NetworkModel,
+    NulCharacterError,
     Parameter,
     ProjectModel,
     ProjectRecord,
@@ -437,6 +438,24 @@ class TestARefusedRenameMovesNothing:
         # Act
         with pytest.raises(ValueError):
             projects.rename("acme", new)
+
+        # Assert
+        assert _read_everything(projects, networks) == before
+
+    @pytest.mark.parametrize("new", ["acme", "zenith"])
+    def test_a_description_holding_the_nul_character(
+        self,
+        projects: ProjectWarehouse,
+        networks: NetworkWarehouse,
+        acme: ProjectRecord,
+        new: str,
+    ) -> None:
+        # Arrange
+        before = _read_everything(projects, networks)
+
+        # Act
+        with pytest.raises(NulCharacterError):
+            projects.rename("acme", new, description="2030\x00pathways")
 
         # Assert
         assert _read_everything(projects, networks) == before

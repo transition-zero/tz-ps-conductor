@@ -50,6 +50,7 @@ from tz_ps_models import (
     ProjectRecord,
     ReferenceStrength,
     Run,
+    StorableText,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueKind,
@@ -210,7 +211,7 @@ RunLogLimit = Annotated[int, Query(ge=1, le=10_000)]
 # than in the body, which the route streams unparsed: its top-level keys are url tokens,
 # so a "title" member would read as one.
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
-VersionDescriptionQuery = Annotated[str | None, Query()]
+VersionDescriptionQuery = Annotated[StorableText | None, Query()]
 
 
 class _NamePathConvertor(PathConvertor):

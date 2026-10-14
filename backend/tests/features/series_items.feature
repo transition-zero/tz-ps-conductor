@@ -78,8 +78,8 @@ Feature: Reading, replacing and deleting one series
       | deleted           | description=%20%20           | delete series loads demand p_set |
 
   # A version keeps the first line of its title, so one with a line break is refused, as
-  # the batch refuses it.
-  Scenario Outline: A <method> with a blank title or one with a line break is refused: "<query>"
+  # the batch refuses it. No backend stores the NUL character.
+  Scenario Outline: A <method> with a title no version can keep is refused: "<query>"
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the series item "loads/p_set/demand" is put as [30.0, 20.0]
@@ -98,6 +98,8 @@ Feature: Reading, replacing and deleting one series
       | put as [5.0, 5.0] | title=line%20one%0Dtwo |
       | deleted           | title=%20              |
       | deleted           | title=line%20one%0A    |
+      | put as [5.0, 5.0] | title=line%20one%00two |
+      | deleted           | title=line%20one%00two |
 
   Scenario: A put replaces the series another write left
     Given a running API against an empty warehouse

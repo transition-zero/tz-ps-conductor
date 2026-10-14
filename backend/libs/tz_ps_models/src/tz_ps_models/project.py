@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from tz_ps_models.types import NamedModel, validate_addressable_name
+from tz_ps_models.types import NamedModel, StorableText, validate_addressable_name
 
 UNASSIGNED_PROJECT_TOKEN = "_unassigned"
 """The name HTTP addresses the reserved project by; refused so only one project answers to it."""
@@ -24,7 +24,7 @@ class ProjectModel(NamedModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    description: str = ""
+    description: StorableText = ""
 
     @field_validator("name")
     @classmethod

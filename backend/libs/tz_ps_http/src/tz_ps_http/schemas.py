@@ -26,9 +26,11 @@ from tz_ps_models import (
     ReferenceStrength,
     RunLogLine,
     SeriesSupport,
+    StorableText,
     ValueType,
     validate_addressable_name,
     validate_project_name,
+    validate_storable_text,
 )
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
@@ -93,7 +95,12 @@ def _validate_a_trimmed_name(name: str) -> str:
     return name
 
 
-TrimmedName = Annotated[str, Field(min_length=1), AfterValidator(_validate_a_trimmed_name)]
+TrimmedName = Annotated[
+    str,
+    Field(min_length=1),
+    AfterValidator(validate_storable_text),
+    AfterValidator(_validate_a_trimmed_name),
+]
 """What NamedModel accepts, restated so the failure arrives as a 422 with a field entry
 rather than as an exception raised inside a model the route has already called."""
 
@@ -104,7 +111,12 @@ def _validate_trimmed_text(text: str) -> str:
     return text
 
 
-TrimmedText = Annotated[str, Field(min_length=1), AfterValidator(_validate_trimmed_text)]
+TrimmedText = Annotated[
+    str,
+    Field(min_length=1),
+    AfterValidator(validate_storable_text),
+    AfterValidator(_validate_trimmed_text),
+]
 
 AddressableName = Annotated[TrimmedName, AfterValidator(validate_addressable_name)]
 """A TrimmedName that a URL path segment can also carry, for the two names a path
@@ -117,7 +129,7 @@ ProjectName = Annotated[TrimmedName, AfterValidator(validate_project_name)]
 
 class ProjectCreate(BaseModel):
     name: ProjectName
-    description: str = ""
+    description: StorableText = ""
 
 
 class ProjectUpdate(BaseModel):
@@ -126,7 +138,7 @@ class ProjectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: ProjectName | None = None
-    description: str | None = None
+    description: StorableText | None = None
 
     @model_validator(mode="after")
     def _validate_a_change_is_named(self) -> ProjectUpdate:
@@ -173,13 +185,13 @@ class NetworkCreate(BaseModel):
     of as an exception from inside a model the route has already called. Left empty the
     network has no time axis, and a solve runs against the one its framework invents."""
 
-    description: str = ""
+    description: StorableText = ""
 
 
 class NetworkUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    description: str
+    description: StorableText
 
 
 class NetworkTimesteps(BaseModel):
@@ -341,21 +353,27 @@ def _validate_not_blank(text: str) -> str:
     return text
 
 
-VersionTitle = Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)]
+# Not StorableText: a validator ahead of `pattern` drops it from the published schema.
+VersionTitle = Annotated[
+    str,
+    Field(pattern=r"^[^\r\n]*$"),
+    AfterValidator(validate_storable_text),
+    AfterValidator(_validate_not_blank),
+]
 """One line, because a version keeps only the first line of its title."""
 
 
 class ComponentBatch(BaseModel):
     operations: list[ComponentOperation] = Field(min_length=1)
     title: VersionTitle | None = None
-    description: str | None = None
+    description: StorableText | None = None
 
 
 class VersionRestore(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: VersionTitle | None = None
-    description: str | None = None
+    description: StorableText | None = None
 
 
 class NetworkCopy(BaseModel):
@@ -364,10 +382,8 @@ class NetworkCopy(BaseModel):
     name: AddressableName
     project: AddressableName | None = None
     version_id: Annotated[str, Field(min_length=1)] | None = None
-    title: (
-        Annotated[str, Field(pattern=r"^[^\r\n]*$"), AfterValidator(_validate_not_blank)] | None
-    ) = None
-    description: str | None = None
+    title: VersionTitle | None = None
+    description: StorableText | None = None
 
 
 class ComponentPage(BaseModel):

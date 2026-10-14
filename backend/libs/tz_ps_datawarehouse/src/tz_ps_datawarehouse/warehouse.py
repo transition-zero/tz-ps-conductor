@@ -46,6 +46,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     validate_project_name,
+    validate_storable_text,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -198,10 +199,19 @@ def validate_not_reserved(target_logger: logging.Logger, name: str) -> None:
         raise_logged(target_logger, ReservedProjectError(name))
 
 
-def validate_renameable(target_logger: logging.Logger, old: str, new_name: str) -> None:
+def validate_renameable(
+    target_logger: logging.Logger, old: str, new_name: str, description: str | None
+) -> None:
     for name in (old, new_name):
         validate_not_reserved(target_logger, name)
     validate_project_name(new_name)
+    if description is not None:
+        validate_storable_text(description)
+
+
+def validate_version_text(title: str, description: str) -> None:
+    for text in (title, description):
+        validate_storable_text(text)
 
 
 class ProjectWarehouse(Protocol):
@@ -245,8 +255,8 @@ class ProjectWarehouse(Protocol):
 
         Raises ProjectNotFoundError for an absent ``old`` before checking ``new_name``;
         ReservedProjectError when either is the empty name; ValueError for a ``new_name``
-        ``ProjectModel`` refuses; ProjectAlreadyExistsError when it is taken. A refused
-        rename moves nothing.
+        ``ProjectModel`` refuses; NulCharacterError for a ``description`` holding the NUL
+        character; ProjectAlreadyExistsError when it is taken. A refused rename moves nothing.
         """
         ...
 
@@ -342,6 +352,8 @@ class NetworkWarehouse(Protocol):
         Raises ProjectNotFoundError if ``network.project`` does not exist (an empty
         ``network.project`` is the reserved unassigned project and always exists).
         Raises NetworkAlreadyExistsError if ``network.network_key`` already exists.
+        Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
+        the NUL character.
         """
         ...
 
@@ -455,11 +467,12 @@ class NetworkWarehouse(Protocol):
         the results survive, as the stored network.
 
         Raises NetworkNotFoundError if the network key does not exist, on every adapter.
-        A versioned adapter also raises VersionNotFoundError when ``parent_version_id``
-        names no version of this network. A write that is not a ``SolveResult`` raises
-        VersionConflictError when the record moved on while it was being prepared; an
-        authored write does not, for the reason above — it keeps its version and leaves
-        the current one where the other writer put it.
+        Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
+        the NUL character. A versioned adapter also raises VersionNotFoundError when
+        ``parent_version_id`` names no version of this network. A write that is not a
+        ``SolveResult`` raises VersionConflictError when the record moved on while it was
+        being prepared; an authored write does not, for the reason above — it keeps its
+        version and leaves the current one where the other writer put it.
         """
         ...
 

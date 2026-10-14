@@ -856,6 +856,10 @@ repeated here.
   or trailing `/`, a backslash, a colon (`C:/x` and `C:x` make a join discard the store
   root on Windows), a `.` or `..` segment, and an empty segment. Never use a `Path` or a
   plain `str` where a key belongs.
+- **No stored text holds the NUL character, because PostgreSQL cannot store it.**
+  `validate_storable_text` / `StorableText` (tz_ps_models) is the one check; the models and
+  the HTTP request schemas apply it. The warehouse checks its own text arguments with
+  `validate_version_text` and `validate_renameable`, and each series change's attributes.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **A model serializes deterministically: equal content gives equal bytes.** A

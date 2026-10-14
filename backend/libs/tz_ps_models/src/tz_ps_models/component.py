@@ -34,6 +34,7 @@ from tz_ps_models.values import (
     is_series_value,
     normalise_curve,
     normalise_series,
+    validate_storable_metadata,
     validate_written_breakpoints,
 )
 
@@ -442,22 +443,27 @@ class ComponentModel(NamedModel):
                     f"differing only by case, so the two would each hold half the data."
                 )
         for k, v in items:
-            if k in NOT_ATTRIBUTES or v is None:
-                continue
-            if is_curve_value(v):
-                if not cls.can_hold_curve(k):
-                    raise ValueError(f"attribute {k!r} is not curve-capable for this component")
-                continue
-            if is_series_value(v):
-                # A series is only valid on a series-capable attribute.
-                if not cls.can_hold_series(k):
-                    raise ValueError(f"attribute {k!r} is not series-capable for this component")
-                continue
-            if not cls.is_metadata_value(v):
-                raise ValueError(
-                    f"Value for {k} is not of a currently supported metadata type ({type(v)})."
-                )
+            if k not in NOT_ATTRIBUTES and v is not None:
+                validate_storable_metadata(k, v)
+                cls._validate_attribute_value(k, v)
         return value
+
+    @classmethod
+    def _validate_attribute_value(cls, attribute: str, value: Any) -> None:
+        if is_curve_value(value):
+            if not cls.can_hold_curve(attribute):
+                raise ValueError(f"attribute {attribute!r} is not curve-capable for this component")
+        elif is_series_value(value):
+            # A series is only valid on a series-capable attribute.
+            if not cls.can_hold_series(attribute):
+                raise ValueError(
+                    f"attribute {attribute!r} is not series-capable for this component"
+                )
+        elif not cls.is_metadata_value(value):
+            raise ValueError(
+                f"Value for {attribute} is not of a currently supported metadata type "
+                f"({type(value)})."
+            )
 
     @classmethod
     def is_metadata_value(cls, value: Any) -> bool:

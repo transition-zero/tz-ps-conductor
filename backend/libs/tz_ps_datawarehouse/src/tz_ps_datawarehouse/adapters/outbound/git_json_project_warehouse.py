@@ -273,7 +273,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         self._finish_every_pending_rename(old, new_name)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
-        validate_renameable(logger, old, new_name)
+        validate_renameable(logger, old, new_name, description)
         if old == new_name:
             current = self.get(old)
             if description is None or description == current.project.description:
