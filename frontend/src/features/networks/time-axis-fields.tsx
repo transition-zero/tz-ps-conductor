@@ -10,7 +10,6 @@ import {
 	readLabels,
 } from "#/features/series/csv";
 import { formatCount, plural } from "#/lib/format-number";
-import { Button } from "#/ui/components/button";
 import {
 	Field,
 	FieldLabel,
@@ -27,6 +26,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import { ToggleGroup, ToggleGroupItem } from "#/ui/components/toggle-group";
 import {
 	type AxisSpan,
 	defaultSpan,
@@ -35,9 +35,10 @@ import {
 	labelsProblem,
 	MAX_TIMESTEPS,
 	PRESETS,
-	type Preset,
 	planAxis,
-	presetOf,
+	STEP_CHOICES,
+	type StepChoice,
+	stepChoiceOf,
 	stepWords,
 	UNITS,
 	type Unit,
@@ -51,7 +52,7 @@ export interface TimeAxisValues extends AxisSpan {
 	table: CsvTable | undefined;
 	column: number;
 	labels: LabelsRead | undefined;
-	preset: Preset | undefined;
+	preset: StepChoice;
 }
 
 export function defaultTimeAxis(
@@ -61,7 +62,7 @@ export function defaultTimeAxis(
 	return {
 		mode,
 		...span,
-		preset: presetOf(span.every, span.unit),
+		preset: stepChoiceOf(span.every, span.unit),
 		file: undefined,
 		table: undefined,
 		column: 0,
@@ -278,98 +279,117 @@ export const TimeAxisFields = withFieldGroup({
 										}}
 									</group.Field>
 								</div>
-								<Field>
-									<FieldLabel htmlFor={`${idPrefix}-every`}>Every</FieldLabel>
-									<div className="grid grid-cols-2 gap-4">
-										<group.Field
-											name="every"
-											validators={{
-												onChangeListenTo: ["unit"],
-												onChange: ({ value }) =>
-													inMode("define")
-														? everyProblem(value, group.getFieldValue("unit"))
-														: undefined,
-											}}
-										>
-											{(field) => {
-												const message = shownError(undefined, field.state.meta);
-												return (
-													<div className="flex flex-col gap-2">
-														<Input
-															id={`${idPrefix}-every`}
-															inputMode="numeric"
-															value={field.state.value}
-															onBlur={field.handleBlur}
-															onChange={(event) => {
-																onEdit();
-																group.setFieldValue("preset", undefined);
-																field.handleChange(event.target.value.trim());
-															}}
-															aria-invalid={message !== undefined}
-														/>
-														<FieldMessage error={message} />
-													</div>
-												);
-											}}
-										</group.Field>
-										<group.Field name="unit">
-											{(field) => (
-												<Select
-													value={field.state.value}
-													onValueChange={(next: Unit | null) => {
-														onEdit();
-														group.setFieldValue("preset", undefined);
-														group.setFieldMeta("every", (meta) => ({
-															...meta,
-															isTouched: true,
-														}));
-														field.handleChange(next ?? "hours");
+								<group.Subscribe selector={(state) => state.values.preset}>
+									{(selected) => (
+										<Field>
+											<FieldLabel htmlFor={`${idPrefix}-every`}>
+												Every
+											</FieldLabel>
+											<div className="grid grid-cols-2 gap-4">
+												<group.Field
+													name="every"
+													validators={{
+														onChangeListenTo: ["unit"],
+														onChange: ({ value }) =>
+															inMode("define")
+																? everyProblem(
+																		value,
+																		group.getFieldValue("unit"),
+																	)
+																: undefined,
 													}}
-													items={UNIT_ITEMS}
 												>
-													<SelectTrigger aria-label="Unit" className="w-full">
-														<SelectValue />
-													</SelectTrigger>
-													<SelectContent>
-														{UNIT_ITEMS.map((item) => (
-															<SelectItem key={item.value} value={item.value}>
-																{item.label}
-															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-											)}
-										</group.Field>
-									</div>
-									<group.Subscribe selector={(state) => state.values.preset}>
-										{(selected) => (
-											<div className="flex flex-wrap gap-1.5">
-												{(Object.keys(PRESETS) as Preset[]).map((preset) => (
-													<Button
-														key={preset}
-														type="button"
-														size="xs"
-														variant={
-															selected === preset ? "secondary" : "outline"
-														}
-														aria-pressed={selected === preset}
-														onClick={() => {
-															onEdit();
-															group.setFieldValue("unit", PRESETS[preset].unit);
-															group.setFieldValue(
-																"every",
-																PRESETS[preset].every,
-															);
-															group.setFieldValue("preset", preset);
-														}}
-													>
-														{preset}
-													</Button>
-												))}
+													{(field) => {
+														const message = shownError(
+															undefined,
+															field.state.meta,
+														);
+														return (
+															<div className="flex flex-col gap-2">
+																<Input
+																	id={`${idPrefix}-every`}
+																	inputMode="numeric"
+																	disabled={selected !== "Custom"}
+																	value={field.state.value}
+																	onBlur={field.handleBlur}
+																	onChange={(event) => {
+																		onEdit();
+																		field.handleChange(
+																			event.target.value.trim(),
+																		);
+																	}}
+																	aria-invalid={message !== undefined}
+																/>
+																<FieldMessage error={message} />
+															</div>
+														);
+													}}
+												</group.Field>
+												<group.Field name="unit">
+													{(field) => (
+														<Select
+															value={field.state.value}
+															disabled={selected !== "Custom"}
+															onValueChange={(next: Unit | null) => {
+																onEdit();
+																group.setFieldMeta("every", (meta) => ({
+																	...meta,
+																	isTouched: true,
+																}));
+																field.handleChange(next ?? "hours");
+															}}
+															items={UNIT_ITEMS}
+														>
+															<SelectTrigger
+																aria-label="Unit"
+																className="w-full"
+															>
+																<SelectValue />
+															</SelectTrigger>
+															<SelectContent>
+																{UNIT_ITEMS.map((item) => (
+																	<SelectItem
+																		key={item.value}
+																		value={item.value}
+																	>
+																		{item.label}
+																	</SelectItem>
+																))}
+															</SelectContent>
+														</Select>
+													)}
+												</group.Field>
 											</div>
-										)}
-									</group.Subscribe>
-								</Field>
+											<ToggleGroup
+												aria-label="Step"
+												variant="outline"
+												size="sm"
+												className="flex-wrap"
+												value={[selected]}
+												onValueChange={(next) => {
+													const choice = STEP_CHOICES.find(
+														(item) => item === next[0],
+													);
+													if (choice === undefined) {
+														return;
+													}
+													onEdit();
+													if (choice !== "Custom") {
+														group.setFieldValue("unit", PRESETS[choice].unit);
+														group.setFieldValue("every", PRESETS[choice].every);
+													}
+													group.setFieldValue("preset", choice);
+												}}
+											>
+												{STEP_CHOICES.map((choice) => (
+													<ToggleGroupItem key={choice} value={choice}>
+														{choice}
+													</ToggleGroupItem>
+												))}
+											</ToggleGroup>
+										</Field>
+									)}
+								</group.Subscribe>
 								<group.Subscribe selector={(state) => state.values}>
 									{(current) => <AxisSummary span={current} />}
 								</group.Subscribe>

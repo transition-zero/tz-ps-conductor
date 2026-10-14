@@ -476,6 +476,11 @@ async function defineAxis(
 	if (preset !== undefined) {
 		await userEvent.click(within(dialog).getByRole("button", { name: preset }));
 	}
+	if (unit !== undefined || every !== undefined) {
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Custom" }),
+		);
+	}
 	if (unit !== undefined) {
 		await userEvent.click(within(dialog).getByLabelText("Unit"));
 		await userEvent.click(await screen.findByRole("option", { name: unit }));
@@ -598,7 +603,8 @@ test("a 15-minute step makes four timesteps an hour", async () => {
 	await defineAxis(dialog, {
 		start: "2030-01-01T00:00",
 		end: "2030-01-01T01:00",
-		preset: "15 min",
+		every: "15",
+		unit: "minutes",
 	});
 	await create(dialog);
 
@@ -695,7 +701,8 @@ test.each([
 		{
 			start: "2030-01-01T00:00",
 			end: "2033-01-01T00:00",
-			preset: "15 min",
+			every: "15",
+			unit: "minutes",
 		},
 		"At most 100,000 timesteps; this makes 105,217.",
 	],
@@ -867,11 +874,25 @@ test.each([
 });
 
 test.each([
-	["days", "2030-01-01T00:00", "2030-01-11T00:00", "2030-01-10T00:00", 4],
-	["months", "2030-01-15T00:00", "2030-07-10T00:00", "2030-04-15T00:00", 2],
+	[
+		"days",
+		"2030-01-01T00:00",
+		"2030-01-11T00:00",
+		"2030-01-10T00:00",
+		4,
+		"every 3 days",
+	],
+	[
+		"months",
+		"2030-01-15T00:00",
+		"2030-07-10T00:00",
+		"2030-04-15T00:00",
+		2,
+		"quarterly",
+	],
 ])(
 	"an end off a step of 3 %s stops at the last step that fits",
-	async (unit, start, end, last, count) => {
+	async (unit, start, end, last, count, words) => {
 		// Arrange
 		const dialog = await openDialog();
 
@@ -880,7 +901,7 @@ test.each([
 
 		// Assert
 		expect(within(dialog).getByRole("status")).toHaveTextContent(
-			`${count} timesteps every 3 ${unit}, ${start} to ${last}`,
+			`${count} timesteps ${words}, ${start} to ${last}`,
 		);
 		expect(
 			within(dialog).getByText(
@@ -891,15 +912,14 @@ test.each([
 );
 
 test.each([
-	["15 min", "15", "minutes", "every 15 minutes"],
-	["30 min", "30", "minutes", "every 30 minutes"],
 	["Hourly", "1", "hours", "hourly"],
 	["Daily", "1", "days", "daily"],
 	["Weekly", "7", "days", "weekly"],
 	["Monthly", "1", "months", "monthly"],
+	["Quarterly", "3", "months", "quarterly"],
 	["Yearly", "1", "years", "yearly"],
 ])(
-	"the %s preset fills every %s %s and the summary reads %s",
+	"the %s preset fills every %s %s, locks them and the summary reads %s",
 	async (preset, every, unit, words) => {
 		// Arrange
 		const dialog = await openDialog();
@@ -910,48 +930,99 @@ test.each([
 
 		// Assert
 		expect(within(dialog).getByLabelText("Every")).toHaveValue(every);
+		expect(within(dialog).getByLabelText("Every")).toBeDisabled();
 		expect(within(dialog).getByLabelText("Unit")).toHaveTextContent(unit);
+		expect(within(dialog).getByLabelText("Unit")).toBeDisabled();
 		expect(
-			within(dialog).getByRole("button", { name: preset }),
-		).toHaveAttribute("aria-pressed", "true");
+			within(dialog)
+				.getAllByRole("button", { pressed: true })
+				.map((item) => item.textContent),
+		).toEqual([preset]);
 		expect(within(dialog).getByRole("status")).toHaveTextContent(
 			new RegExp(`timesteps? ${words}, `),
 		);
 	},
 );
 
-test("editing the step clears the preset's selection", async () => {
+test("the step is one choice of six presets or Custom, Hourly at first", async () => {
+	// Arrange
+	const dialog = await openDialog();
+
+	// Act
+	await chooseAxis(dialog, "Define");
+
+	// Assert
+	const step = within(dialog).getByRole("group", { name: "Step" });
+	expect(
+		within(step)
+			.getAllByRole("button")
+			.map((item) => item.textContent),
+	).toEqual([
+		"Hourly",
+		"Daily",
+		"Weekly",
+		"Monthly",
+		"Quarterly",
+		"Yearly",
+		"Custom",
+	]);
+	expect(within(step).getByRole("button", { name: "Hourly" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(within(dialog).getByLabelText("Every")).toBeDisabled();
+});
+
+test("Custom unlocks the step from the preset's values and keeps it while edited", async () => {
 	// Arrange
 	const dialog = await openDialog();
 	await chooseAxis(dialog, "Define");
 	await userEvent.click(within(dialog).getByRole("button", { name: "Daily" }));
 
 	// Act
-	const field = within(dialog).getByLabelText("Every");
-	await userEvent.clear(field);
-	await userEvent.type(field, "2");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Custom" }));
 
 	// Assert
-	expect(within(dialog).getByRole("button", { name: "Daily" })).toHaveAttribute(
-		"aria-pressed",
-		"false",
-	);
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		"every 2 days, ",
-	);
+	const field = within(dialog).getByLabelText("Every");
+	expect(field).toBeEnabled();
+	expect(field).toHaveValue("1");
+	expect(within(dialog).getByLabelText("Unit")).toBeEnabled();
+	expect(within(dialog).getByLabelText("Unit")).toHaveTextContent("days");
+
+	// Act
+	await userEvent.clear(field);
+	await userEvent.type(field, "7");
+
+	// Assert
+	expect(
+		within(dialog)
+			.getAllByRole("button", { pressed: true })
+			.map((item) => item.textContent),
+	).toEqual(["Custom"]);
+	expect(within(dialog).getByRole("status")).toHaveTextContent("weekly, ");
 
 	// Act
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: "Monthly" }),
 	);
-	await userEvent.click(within(dialog).getByLabelText("Unit"));
-	await userEvent.click(await screen.findByRole("option", { name: "years" }));
+
+	// Assert
+	expect(within(dialog).getByLabelText("Every")).toBeDisabled();
+	expect(within(dialog).getByRole("status")).toHaveTextContent("monthly, ");
+});
+
+test("selecting the pressed step again keeps it selected", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Hourly" }));
 
 	// Assert
 	expect(
-		within(dialog).getByRole("button", { name: "Monthly" }),
-	).toHaveAttribute("aria-pressed", "false");
-	expect(within(dialog).getByRole("status")).toHaveTextContent("yearly, ");
+		within(dialog).getByRole("button", { name: "Hourly" }),
+	).toHaveAttribute("aria-pressed", "true");
 });
 
 test.each(["7", "60", "2"])(

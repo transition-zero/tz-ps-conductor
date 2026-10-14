@@ -211,7 +211,7 @@ test.each([
 		["2025-01-01T00:00", "2030-01-01T00:00", "2035-01-01T00:00"],
 		"5",
 		"years",
-		undefined,
+		"Custom",
 		"3 timesteps every 5 years, 2025-01-01T00:00 to 2035-01-01T00:00",
 	],
 	[
@@ -219,7 +219,7 @@ test.each([
 		["2030-01-01T00:00", "2030-01-04T00:00"],
 		"3",
 		"days",
-		undefined,
+		"Custom",
 		"2 timesteps every 3 days, 2030-01-01T00:00 to 2030-01-04T00:00",
 	],
 	[
@@ -227,8 +227,24 @@ test.each([
 		["2030-01-01T00:00", "2030-01-03T00:00"],
 		"2",
 		"days",
-		undefined,
+		"Custom",
 		"2 timesteps every 2 days, 2030-01-01T00:00 to 2030-01-03T00:00",
+	],
+	[
+		"a quarterly axis",
+		["2030-01-01T00:00", "2030-04-01T00:00", "2030-07-01T00:00"],
+		"3",
+		"months",
+		"Quarterly",
+		"3 timesteps quarterly, 2030-01-01T00:00 to 2030-07-01T00:00",
+	],
+	[
+		"an axis of every 15 minutes",
+		["2030-01-01T00:00", "2030-01-01T00:15", "2030-01-01T00:30"],
+		"15",
+		"minutes",
+		"Custom",
+		"3 timesteps every 15 minutes, 2030-01-01T00:00 to 2030-01-01T00:30",
 	],
 	[
 		"an axis of every 12 months",
@@ -266,7 +282,11 @@ test.each([
 			within(dialog)
 				.queryAllByRole("button", { pressed: true })
 				.map((chip) => chip.textContent),
-		).toEqual(preset === undefined ? [] : [preset]);
+		).toEqual([preset]);
+		expect(within(dialog).getByLabelText("Every")).toHaveProperty(
+			"disabled",
+			preset !== "Custom",
+		);
 		expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
 	},
 );
