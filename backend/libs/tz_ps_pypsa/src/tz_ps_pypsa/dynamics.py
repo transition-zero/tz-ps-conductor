@@ -19,10 +19,12 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
+from pydantic import ValidationError
 from tz_ps_models import ComponentKey, NamedModel, NetworkFileWarning, NetworkModel
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import Parameter
 
+from tz_ps_pypsa.invalid_values import log_series_left_out
 from tz_ps_pypsa.registry import NON_FINITE, read_registry_version
 from tz_ps_pypsa.statics import _as_python_scalar, _get_name, _has_no_name
 
@@ -208,14 +210,19 @@ def _set_series(
                 f"no component {str(component_name)!r} of type {component_type!r} "
                 "to attach a series to"
             )
+        try:
+            parameter = Parameter(attribute=attribute, values=values)
+        except ValidationError as refused:
+            log_series_left_out(
+                component_type, str(component_name), attribute, values, timesteps, refused
+            )
+            continue
         # The capability question is already settled by the time a series gets here,
         # and not always by the attribute being declared series-capable: an undeclared
         # column is carried deliberately, so it is not in any ``capable`` set. Letting
         # the component check again would reject exactly those, and would also fail for
         # a generic component of a case-variant type.
-        component.set_parameter(
-            Parameter(attribute=attribute, values=values), check_capability=False
-        )
+        component.set_parameter(parameter, check_capability=False)
 
 
 def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_components: Any) -> None:
