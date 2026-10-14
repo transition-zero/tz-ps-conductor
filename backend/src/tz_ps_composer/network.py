@@ -186,19 +186,24 @@ class Network:
             return False
 
     @classmethod
-    def import_network(cls, framework: Framework | str, network: Any) -> Network:
-        """Import a Network model via a framework.
+    def import_network(
+        cls, framework: Framework | str, network: Any, *, name: str | None = None
+    ) -> Network:
+        """Import a Network model via a framework, named ``name`` when given, else
+        after the source.
 
         A name must be registered. An instance is used as given, registered or not, so the
         network's later edits build generic components and its `framework` raises
         UnknownFrameworkError when the instance is not registered.
         """
         framework = _get_registered(framework) if isinstance(framework, str) else framework
-        inner_model = framework.import_network(network)
+        inner_model = framework.import_network(network, name=name)
         return cls._build_around(inner_model)
 
     @classmethod
-    def load_network_file(cls, framework: Framework | str, path: Path | str) -> Network:
+    def load_network_file(
+        cls, framework: Framework | str, path: Path | str, *, name: str | None = None
+    ) -> Network:
         """Read a network file into an unsaved Network. Nothing is persisted.
 
         The framework is passed on as given, so a caller's own instance does the
@@ -207,8 +212,8 @@ class Network:
         """
         if isinstance(framework, str):
             _get_registered(framework)
-        name = framework if isinstance(framework, str) else framework.name
-        return cls.import_network(framework, get_file_loader(name)(path))
+        framework_name = framework if isinstance(framework, str) else framework.name
+        return cls.import_network(framework, get_file_loader(framework_name)(path), name=name)
 
     @classmethod
     def parse_model(cls, obj: Any) -> Network:

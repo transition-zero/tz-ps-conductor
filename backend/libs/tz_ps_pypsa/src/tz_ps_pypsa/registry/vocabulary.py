@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final
 
+from tz_ps_pypsa.registry.default_fields import DEFAULT_INPUTS, DEFAULT_OUTPUTS
+
 NON_FINITE: Final = ("Infinity", "-Infinity", "NaN")
 
 UNSET: Final = object()
@@ -100,6 +102,11 @@ class Attribute:
         (e.g. ``name``, ``Generator.bus``).
         """
         return self.status is Status.INPUT_REQUIRED and parse_default(self.default) is UNSET
+
+
+def find_default_rank(stem: str, attribute: Attribute) -> int | None:
+    ranked = (DEFAULT_INPUTS if attribute.is_input else DEFAULT_OUTPUTS).get(stem, ())
+    return ranked.index(attribute.name) + 1 if attribute.name in ranked else None
 
 
 def parse_curve_fields(component: dict[str, Any], attributes: list[Attribute]) -> frozenset[str]:

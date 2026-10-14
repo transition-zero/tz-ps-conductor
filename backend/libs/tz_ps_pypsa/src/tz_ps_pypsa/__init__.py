@@ -50,7 +50,7 @@ class PyPSAFramework(Framework):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return list_parameter_types(component_type)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         """Import a PyPSA Network into the canonical NetworkModel.
 
         Imports tz_ps_pypsa.statics (and therefore pandas) lazily, so importing
@@ -59,7 +59,7 @@ class PyPSAFramework(Framework):
         """
         from tz_ps_pypsa.statics import import_pypsa_network
 
-        return import_pypsa_network(network)
+        return import_pypsa_network(network, name=name)
 
 
 # Cached: every caller shares each StandardType's values dict, so none may mutate it.

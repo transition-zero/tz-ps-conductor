@@ -9,10 +9,11 @@ from __future__ import annotations
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import Connection, create_engine
 from tz_ps_datawarehouse import (
     DurableRunStore,
     RunRequest,
@@ -29,7 +30,10 @@ from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
+    JobAttempt,
     JobStatus,
+    LogLine,
+    LogSource,
     NetworkRef,
     Outcome,
     RecordResult,
@@ -375,3 +379,30 @@ def test_a_query_string_is_not_folded_into_the_filename(tmp_path: Path) -> None:
 
     store.create_job(RUN)
     assert (tmp_path / "jobs.sqlite").is_file()
+
+
+def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one_page(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    store = SqliteRunStore(database_url)
+    submission = store.submit(RunRequest())
+    store.append_log(
+        submission.job_id,
+        1,
+        [LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="first try")],
+    )
+    count_the_restarts = sqlite_run_store._count_the_restarts
+
+    def restart_then_count(connection: Connection, attempt: JobAttempt) -> int:
+        SqliteRunStore(database_url).restart_log(submission.job_id, 1)
+        return count_the_restarts(connection, attempt)
+
+    monkeypatch.setattr(sqlite_run_store, "_count_the_restarts", restart_then_count)
+
+    # Act
+    log = store.read_log(submission.run_id, limit=10)
+
+    # Assert
+    assert log.attempt is not None
+    assert (log.attempt.restart, [line.text for line in log.lines]) == (0, ["first try"])
