@@ -207,3 +207,28 @@ test("spaces around the name still warn in the compact sheet", async () => {
 		sheet.getByText("The spaces at the start and end will be removed."),
 	).toBeVisible();
 });
+
+test("a field's error is part of its accessible description", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "ES1-solar");
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	const bus = sheet.getByRole("combobox", { name: "Bus" });
+	await sheet.findByText("Bus is required.");
+	expect(bus).toHaveAccessibleDescription(
+		expect.stringContaining("Bus is required."),
+	);
+	const nameError = name
+		.closest("[data-slot=field]")
+		?.querySelector("[data-slot=field-error]");
+	expect(nameError).toHaveTextContent(/\S/);
+	expect(name).toHaveAccessibleDescription(nameError?.textContent ?? "");
+});

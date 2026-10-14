@@ -55,7 +55,11 @@ function SheetRow({
 }) {
 	const [focused, setFocused] = useState(false);
 	const helpId = useId();
-	const described = help === undefined || help === "" ? undefined : helpId;
+	const messageId = useId();
+	const helped = help !== undefined && help !== "";
+	const describedBy =
+		[...(invalid ? [messageId] : []), ...(helped ? [helpId] : [])].join(" ") ||
+		undefined;
 	return (
 		<Field
 			data-invalid={invalid}
@@ -76,11 +80,13 @@ function SheetRow({
 				)}
 			</div>
 			<div className="relative flex min-w-0 flex-col gap-1">
-				{children(described)}
-				{message}
-				{described !== undefined && (
+				{children(describedBy)}
+				<div id={messageId} className="empty:hidden">
+					{message}
+				</div>
+				{helped && (
 					<p
-						id={described}
+						id={helpId}
 						className={
 							focused
 								? "pointer-events-none absolute inset-x-0 top-full z-10 mt-1 rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
@@ -151,12 +157,13 @@ export function NameField({
 			invalid={error !== undefined}
 			message={<FieldMessage error={error} value={value} compact />}
 		>
-			{() => (
+			{(describedBy) => (
 				<Input
 					id="add-component-name"
 					value={value}
 					onChange={(event) => onChange(event.target.value)}
 					aria-invalid={error !== undefined}
+					aria-describedby={describedBy}
 					className="h-7"
 				/>
 			)}
