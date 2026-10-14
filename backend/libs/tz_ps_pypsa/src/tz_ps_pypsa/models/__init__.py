@@ -83,6 +83,7 @@ component_types = (
                 unit="kV",
                 default=1,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="type",
@@ -104,6 +105,7 @@ component_types = (
                 is_output_field=False,
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="y",
@@ -116,6 +118,7 @@ component_types = (
                 is_output_field=False,
                 default=0,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="carrier",
@@ -131,6 +134,7 @@ component_types = (
                     component_types=("Carrier",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="unit",
@@ -248,6 +252,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="q",
@@ -296,6 +301,7 @@ component_types = (
                 unit="currency/MWh",
                 default=0.0,
                 required=False,
+                default_rank=1,
             ),
         ),
     ),
@@ -318,6 +324,7 @@ component_types = (
                 unit="tonnes/MWh",
                 default=0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="color",
@@ -331,6 +338,7 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="nice_name",
@@ -343,6 +351,7 @@ component_types = (
                 ),
                 is_output_field=False,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="max_growth",
@@ -388,6 +397,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="control",
@@ -424,6 +434,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="p_nom_mod",
@@ -448,6 +459,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="p_nom_min",
@@ -473,6 +485,7 @@ component_types = (
                 unit="MW",
                 default="Infinity",
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="p_nom_set",
@@ -501,6 +514,7 @@ component_types = (
                 unit="per unit",
                 default=0.0,
                 required=False,
+                default_rank=10,
             ),
             ParameterType(
                 name="p_max_pu",
@@ -519,6 +533,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                default_rank=9,
             ),
             ParameterType(
                 name="p_set",
@@ -619,6 +634,7 @@ component_types = (
                     component_types=("Carrier",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="marginal_cost",
@@ -635,6 +651,7 @@ component_types = (
                 default=0.0,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
+                default_rank=7,
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -698,6 +715,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="p_nom"),
+                default_rank=6,
             ),
             ParameterType(
                 name="overnight_cost",
@@ -759,6 +777,7 @@ component_types = (
                 default=1,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
+                default_rank=8,
             ),
             ParameterType(
                 name="committable",
@@ -1002,6 +1021,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="q",
@@ -1025,6 +1045,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="status",
@@ -1195,6 +1216,7 @@ component_types = (
                 is_output_field=False,
                 default="primary_energy",
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="investment_period",
@@ -1227,6 +1249,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=5,
             ),
             ParameterType(
                 name="carrier_attribute",
@@ -1242,6 +1265,7 @@ component_types = (
                 default="co2_emissions",
                 required=False,
                 references=FieldReference(kind=ReferenceKind.ATTRIBUTE, component_type="Carrier"),
+                default_rank=2,
             ),
             ParameterType(
                 name="sense",
@@ -1252,6 +1276,7 @@ component_types = (
                 is_output_field=False,
                 default="==",
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="constant",
@@ -1265,6 +1290,7 @@ component_types = (
                 is_output_field=False,
                 default=0,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="mu",
@@ -1276,6 +1302,7 @@ component_types = (
                 unit="currency/constant",
                 default=0,
                 required=False,
+                default_rank=1,
             ),
         ),
     ),
@@ -1298,6 +1325,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="bus1",
@@ -1312,6 +1340,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="type",
@@ -1334,6 +1363,7 @@ component_types = (
                     strength=ReferenceStrength.REQUIRED,
                     also_catalogue=True,
                 ),
+                default_rank=3,
             ),
             ParameterType(
                 name="x",
@@ -1351,6 +1381,7 @@ component_types = (
                 unit="Ohm",
                 default=0,
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="r",
@@ -1367,6 +1398,7 @@ component_types = (
                 unit="Ohm",
                 default=0,
                 required=False,
+                default_rank=6,
             ),
             ParameterType(
                 name="g",
@@ -1407,6 +1439,7 @@ component_types = (
                 unit="MVA",
                 default=0,
                 required=False,
+                default_rank=7,
             ),
             ParameterType(
                 name="s_nom_mod",
@@ -1431,6 +1464,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=8,
             ),
             ParameterType(
                 name="s_nom_min",
@@ -1453,6 +1487,7 @@ component_types = (
                 unit="MVA",
                 default="Infinity",
                 required=False,
+                default_rank=9,
             ),
             ParameterType(
                 name="s_nom_set",
@@ -1484,6 +1519,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                default_rank=11,
             ),
             ParameterType(
                 name="capital_cost",
@@ -1501,6 +1537,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="s_nom"),
+                default_rank=10,
             ),
             ParameterType(
                 name="overnight_cost",
@@ -1590,6 +1627,7 @@ component_types = (
                 unit="km",
                 default=0,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="carrier",
@@ -1684,6 +1722,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="q0",
@@ -1825,6 +1864,7 @@ component_types = (
                 unit="MVA",
                 default=0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="mu_lower",
@@ -1883,6 +1923,7 @@ component_types = (
                 unit="Hz",
                 default=50.0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="r_per_length",
@@ -1894,6 +1935,7 @@ component_types = (
                 unit="Ohm per km",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="x_per_length",
@@ -1905,6 +1947,7 @@ component_types = (
                 unit="Ohm per km",
                 default=0.0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="c_per_length",
@@ -1916,6 +1959,7 @@ component_types = (
                 unit="nF per km",
                 default=0.0,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="i_nom",
@@ -1927,6 +1971,7 @@ component_types = (
                 unit="kA",
                 default=0.0,
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="mounting",
@@ -1937,6 +1982,7 @@ component_types = (
                 is_output_field=False,
                 default="ol",
                 required=False,
+                default_rank=6,
             ),
             ParameterType(
                 name="cross_section",
@@ -1948,6 +1994,7 @@ component_types = (
                 unit="mm2",
                 default=0.0,
                 required=False,
+                default_rank=7,
             ),
             ParameterType(
                 name="references",
@@ -1996,6 +2043,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="bus1",
@@ -2014,6 +2062,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="type",
@@ -2040,6 +2089,7 @@ component_types = (
                     component_types=("Carrier",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=3,
             ),
             ParameterType(
                 name="efficiency",
@@ -2060,6 +2110,7 @@ component_types = (
                 default=1,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
+                default_rank=4,
             ),
             ParameterType(
                 name="active",
@@ -2106,6 +2157,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="p_nom_mod",
@@ -2127,6 +2179,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=6,
             ),
             ParameterType(
                 name="p_nom_min",
@@ -2149,6 +2202,7 @@ component_types = (
                 unit="MW",
                 default="Infinity",
                 required=False,
+                default_rank=7,
             ),
             ParameterType(
                 name="p_nom_set",
@@ -2203,6 +2257,7 @@ component_types = (
                 unit="per unit of p_nom",
                 default=0.0,
                 required=False,
+                default_rank=10,
             ),
             ParameterType(
                 name="p_max_pu",
@@ -2219,6 +2274,7 @@ component_types = (
                 unit="per unit of p_nom",
                 default=1.0,
                 required=False,
+                default_rank=11,
             ),
             ParameterType(
                 name="capital_cost",
@@ -2236,6 +2292,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="p_nom"),
+                default_rank=8,
             ),
             ParameterType(
                 name="overnight_cost",
@@ -2297,6 +2354,7 @@ component_types = (
                 default=0.0,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
+                default_rank=9,
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -2618,6 +2676,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="p1",
@@ -2630,6 +2689,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="p_nom_opt",
@@ -2641,6 +2701,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="status",
@@ -2814,6 +2875,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="carrier",
@@ -2828,6 +2890,7 @@ component_types = (
                     component_types=("Carrier",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="type",
@@ -2853,6 +2916,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="q_set",
@@ -2891,6 +2955,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="q",
@@ -2952,6 +3017,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="bus1",
@@ -2969,6 +3035,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="type",
@@ -2995,6 +3062,7 @@ component_types = (
                     component_types=("Carrier",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=3,
             ),
             ParameterType(
                 name="rate0",
@@ -3015,6 +3083,7 @@ component_types = (
                 default=-1,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
+                default_rank=4,
             ),
             ParameterType(
                 name="rate1",
@@ -3035,6 +3104,7 @@ component_types = (
                 default=1,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom", one_sign=True),
+                default_rank=5,
             ),
             ParameterType(
                 name="active",
@@ -3083,6 +3153,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=6,
             ),
             ParameterType(
                 name="p_nom_mod",
@@ -3104,6 +3175,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=7,
             ),
             ParameterType(
                 name="p_nom_min",
@@ -3196,6 +3268,7 @@ component_types = (
                 unit="per unit of p_nom",
                 default=1.0,
                 required=False,
+                default_rank=10,
             ),
             ParameterType(
                 name="capital_cost",
@@ -3213,6 +3286,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="p_nom"),
+                default_rank=8,
             ),
             ParameterType(
                 name="overnight_cost",
@@ -3276,6 +3350,7 @@ component_types = (
                 default=0.0,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="p_nom"),
+                default_rank=9,
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -3630,6 +3705,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="p1",
@@ -3642,6 +3718,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="p_nom_opt",
@@ -3653,6 +3730,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="status",
@@ -3830,6 +3908,7 @@ component_types = (
                 description="Component type",
                 is_output_field=False,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="idx",
@@ -3844,6 +3923,7 @@ component_types = (
                     type_from_field="component",
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="type",
@@ -3853,6 +3933,7 @@ component_types = (
                 description="Type of geometry",
                 is_output_field=False,
                 required=False,
+                default_rank=3,
             ),
         ),
     ),
@@ -3875,6 +3956,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="g",
@@ -3886,6 +3968,7 @@ component_types = (
                 unit="Siemens",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="b",
@@ -3897,6 +3980,7 @@ component_types = (
                 unit="Siemens",
                 default=0.0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="sign",
@@ -3919,6 +4003,7 @@ component_types = (
                 unit="MW",
                 default=0.0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="q",
@@ -3931,6 +4016,7 @@ component_types = (
                 unit="MVar",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="g_pu",
@@ -3985,6 +4071,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="control",
@@ -4018,6 +4105,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="p_nom_mod",
@@ -4041,6 +4129,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="p_nom_min",
@@ -4196,6 +4285,7 @@ component_types = (
                     component_types=("Carrier",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="spill_cost",
@@ -4227,6 +4317,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="p_dispatch_pu", scaled_by="p_nom"),
+                default_rank=7,
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -4274,6 +4365,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="p_nom"),
+                default_rank=6,
             ),
             ParameterType(
                 name="overnight_cost",
@@ -4360,6 +4452,7 @@ component_types = (
                 unit="MWh",
                 default=0,
                 required=False,
+                default_rank=11,
             ),
             ParameterType(
                 name="state_of_charge_initial_per_period",
@@ -4404,6 +4497,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=10,
             ),
             ParameterType(
                 name="cyclic_state_of_charge_per_period",
@@ -4431,6 +4525,7 @@ component_types = (
                 unit="hours",
                 default=1,
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="efficiency_store",
@@ -4446,6 +4541,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                default_rank=8,
             ),
             ParameterType(
                 name="efficiency_dispatch",
@@ -4461,6 +4557,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                default_rank=9,
             ),
             ParameterType(
                 name="standing_loss",
@@ -4504,6 +4601,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="p_dispatch",
@@ -4552,6 +4650,7 @@ component_types = (
                 unit="MWh",
                 default="NaN",
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="spill",
@@ -4578,6 +4677,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="mu_upper",
@@ -4667,6 +4767,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="type",
@@ -4690,6 +4791,7 @@ component_types = (
                     component_types=("Carrier",),
                     strength=ReferenceStrength.ADVISORY,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="e_nom",
@@ -4704,6 +4806,7 @@ component_types = (
                 unit="MWh",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="e_nom_mod",
@@ -4728,6 +4831,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="e_nom_min",
@@ -4750,6 +4854,7 @@ component_types = (
                 unit="MWh",
                 default="Infinity",
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="e_nom_set",
@@ -4803,6 +4908,7 @@ component_types = (
                 unit="MWh",
                 default=0,
                 required=False,
+                default_rank=9,
             ),
             ParameterType(
                 name="e_initial_per_period",
@@ -4830,6 +4936,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=8,
             ),
             ParameterType(
                 name="e_cyclic_per_period",
@@ -4916,6 +5023,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="p_pu", scaled_by="e_nom"),
+                default_rank=7,
             ),
             ParameterType(
                 name="marginal_cost_quadratic",
@@ -4962,6 +5070,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="e_nom"),
+                default_rank=6,
             ),
             ParameterType(
                 name="overnight_cost",
@@ -5020,6 +5129,7 @@ component_types = (
                 unit="per unit",
                 default=0,
                 required=False,
+                default_rank=10,
             ),
             ParameterType(
                 name="active",
@@ -5064,6 +5174,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="q",
@@ -5088,6 +5199,7 @@ component_types = (
                 unit="MWh",
                 default=0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="e_nom_opt",
@@ -5099,6 +5211,7 @@ component_types = (
                 unit="MWh",
                 default=0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="mu_upper",
@@ -5180,6 +5293,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=1,
             ),
             ParameterType(
                 name="bus1",
@@ -5197,6 +5311,7 @@ component_types = (
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
+                default_rank=2,
             ),
             ParameterType(
                 name="type",
@@ -5219,6 +5334,7 @@ component_types = (
                     strength=ReferenceStrength.REQUIRED,
                     also_catalogue=True,
                 ),
+                default_rank=3,
             ),
             ParameterType(
                 name="model",
@@ -5232,6 +5348,7 @@ component_types = (
                 is_output_field=False,
                 default="t",
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="x",
@@ -5248,6 +5365,7 @@ component_types = (
                 unit="per unit",
                 default=0,
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="r",
@@ -5264,6 +5382,7 @@ component_types = (
                 unit="per unit",
                 default=0,
                 required=False,
+                default_rank=6,
             ),
             ParameterType(
                 name="g",
@@ -5306,6 +5425,7 @@ component_types = (
                 unit="MVA",
                 default=0,
                 required=False,
+                default_rank=7,
             ),
             ParameterType(
                 name="s_nom_mod",
@@ -5330,6 +5450,7 @@ component_types = (
                 is_output_field=False,
                 default=False,
                 required=False,
+                default_rank=8,
             ),
             ParameterType(
                 name="s_nom_min",
@@ -5396,6 +5517,7 @@ component_types = (
                 default=0,
                 required=False,
                 curve=CurveSupport(x="s_nom"),
+                default_rank=9,
             ),
             ParameterType(
                 name="overnight_cost",
@@ -5467,6 +5589,7 @@ component_types = (
                 unit="per unit",
                 default=1,
                 required=False,
+                default_rank=10,
             ),
             ParameterType(
                 name="tap_side",
@@ -5522,6 +5645,7 @@ component_types = (
                 unit="degrees",
                 default=0,
                 required=False,
+                default_rank=11,
             ),
             ParameterType(
                 name="phase_shift_min",
@@ -5639,6 +5763,7 @@ component_types = (
                 unit="MW",
                 default=0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="q0",
@@ -5784,6 +5909,7 @@ component_types = (
                 unit="MVA",
                 default=0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="mu_lower",
@@ -5844,6 +5970,7 @@ component_types = (
                 unit="Hz",
                 default=50.0,
                 required=False,
+                default_rank=8,
             ),
             ParameterType(
                 name="s_nom",
@@ -5855,6 +5982,7 @@ component_types = (
                 unit="MVA",
                 default=0.0,
                 required=False,
+                default_rank=1,
             ),
             ParameterType(
                 name="v_nom_0",
@@ -5866,6 +5994,7 @@ component_types = (
                 unit="kV",
                 default=0.0,
                 required=False,
+                default_rank=2,
             ),
             ParameterType(
                 name="v_nom_1",
@@ -5877,6 +6006,7 @@ component_types = (
                 unit="kV",
                 default=0.0,
                 required=False,
+                default_rank=3,
             ),
             ParameterType(
                 name="vsc",
@@ -5888,6 +6018,7 @@ component_types = (
                 unit="Percent",
                 default=0.0,
                 required=False,
+                default_rank=4,
             ),
             ParameterType(
                 name="vscr",
@@ -5899,6 +6030,7 @@ component_types = (
                 unit="Percent",
                 default=0.0,
                 required=False,
+                default_rank=5,
             ),
             ParameterType(
                 name="pfe",
@@ -5910,6 +6042,7 @@ component_types = (
                 unit="kW",
                 default=0.0,
                 required=False,
+                default_rank=6,
             ),
             ParameterType(
                 name="i0",
@@ -5921,6 +6054,7 @@ component_types = (
                 unit="Percent",
                 default=0.0,
                 required=False,
+                default_rank=7,
             ),
             ParameterType(
                 name="phase_shift",
@@ -5932,6 +6066,7 @@ component_types = (
                 unit="degrees",
                 default=0.0,
                 required=False,
+                default_rank=9,
             ),
             ParameterType(
                 name="tap_side",

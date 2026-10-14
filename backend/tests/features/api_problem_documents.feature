@@ -130,6 +130,7 @@ Feature: Every API error is an RFC 9457 problem document
     When a generator "gas" on bus "zone_1" with the attributes {"carrier": "gas\u0000"} is posted
     Then the failure is 422
     And the failure type reads "/problems/invalid-component-attributes"
+    And the failure lists "body.carrier" as the field that failed
     And the network still has its earlier number of versions
 
   # A file-backed warehouse keeps one version, so the only refusal it can give is the

@@ -213,7 +213,7 @@ class _ChainFramework(Framework):
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         raise NotImplementedError
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError
 
 

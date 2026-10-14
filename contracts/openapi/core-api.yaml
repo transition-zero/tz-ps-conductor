@@ -1468,6 +1468,7 @@ components:
         - is_output
         - curve
         - references
+        - default_rank
       properties:
         name:
           type: string
@@ -1508,6 +1509,13 @@ components:
             a `component` reference the value is the target component's
             `name`; for an `attribute` reference it is an attribute's name,
             e.g. `co2_emissions`.
+        default_rank:
+          type: [integer, 'null']
+          minimum: 1
+          description: >-
+            Where a client shows the field by default, counting from 1 among
+            the type's inputs or, for an output, among its outputs; null where
+            the field is shown only on request. A framework may rank none.
 
     RunNetwork:
       type: object
@@ -1640,11 +1648,14 @@ components:
       type: object
       description: >-
         The attempt a log page shows. `job_id` changes when the run is dispatched again,
-        and `attempt` counts from 1 within one job.
-      required: [job_id, attempt]
+        and `attempt` counts from 1 within one job. `restart` counts how many times the
+        attempt's log was started again after a recovery, 0 for one never restarted; when
+        it rises, the lines read before belong to the log the restart dropped.
+      required: [job_id, attempt, restart]
       properties:
         job_id: {type: string}
         attempt: {type: integer}
+        restart: {type: integer}
 
     RunLogPage:
       type: object
