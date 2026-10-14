@@ -1,0 +1,496 @@
+import { writeFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./support/fixtures";
+import { cell, componentsUrl, editCell, revealCell } from "./support/grid";
+import { hourlyTimesteps, iberia, uniqueName } from "./support/seed";
+import { expectScreen } from "./support/visual";
+
+const DRAFTED = /\bbg-warning\//;
+
+function draftBar(page: Page) {
+	return page.getByRole("region", { name: "Draft" });
+}
+
+function countBatches(page: Page) {
+	const batches: string[] = [];
+	page.on("request", (sent) => {
+		if (
+			sent.method() === "POST" &&
+			new URL(sent.url()).pathname.endsWith("/components:batch")
+		) {
+			batches.push(sent.url());
+		}
+	});
+	return batches;
+}
+
+async function openSave(page: Page) {
+	await draftBar(page).getByRole("button", { name: "Save version…" }).click();
+	return page.getByRole("dialog", { name: "Save a new version" });
+}
+
+test.describe("the draft", () => {
+	test.use({ isolatedServer: true });
+
+	test("holds number, bool, reference and reset edits, marks them, and survives a reload @visual", async ({
+		page,
+		request,
+	}) => {
+		// Arrange
+		await iberia(request, { project: "Iberia", network: "Iberia 2030" });
+		await page.goto(componentsUrl("Iberia", "Iberia 2030", "generators"));
+		await expect(cell(page, "es-gas", "p_nom")).toHaveText("26,000");
+
+		// Act
+		await editCell(page, "es-gas", "p_nom", "27000");
+		await page
+			.getByRole("checkbox", { name: "P Nom Extendable of es-solar, default" })
+			.click();
+		await cell(page, "pt-gas", "bus")
+			.getByRole("button", { name: "Choose Bus for pt-gas" })
+			.click();
+		await page.getByRole("option", { name: "ES", exact: true }).click();
+		await editCell(page, "es-nuclear", "marginal_cost", "");
+		await cell(page, "es-coal", "name").click();
+		await page.keyboard.press("ArrowRight");
+
+		// Assert
+		await expect(draftBar(page)).toContainText("4 unsaved changes");
+		await expect(cell(page, "es-gas", "p_nom")).toHaveText("27,000");
+		await expect(
+			page.getByRole("checkbox", { name: "P Nom Extendable of es-solar" }),
+		).toBeChecked();
+		await expect(cell(page, "pt-gas", "bus")).toContainText("ES");
+		await expect(
+			cell(page, "es-nuclear", "marginal_cost").getByText("0", { exact: true }),
+		).toHaveClass(/\btext-muted-foreground\b/);
+		for (const [row, column] of [
+			["es-gas", "p_nom"],
+			["es-solar", "p_nom_extendable"],
+			["pt-gas", "bus"],
+			["es-nuclear", "marginal_cost"],
+		] as const) {
+			await expect(cell(page, row, column)).toHaveClass(DRAFTED);
+		}
+		await expect(cell(page, "es-coal", "p_nom")).not.toHaveClass(DRAFTED);
+		const rail = page.getByRole("navigation", { name: "Projects" });
+		await expect(
+			rail.getByRole("link", { name: "Iberia 2030 , unsaved changes" }),
+		).toBeVisible();
+		await expect(
+			rail.getByRole("link", { name: /^Generator , unsaved changes/ }),
+		).toBeVisible();
+		await expectScreen(page, "generators-draft");
+
+		// Act
+		await page.reload();
+
+		// Assert
+		await expect(draftBar(page)).toContainText("4 unsaved changes");
+		await expect(cell(page, "es-gas", "p_nom")).toHaveText("27,000");
+		await expect(cell(page, "es-gas", "p_nom")).toHaveClass(DRAFTED);
+	});
+
+	test("a refused save marks the cell with the server's message, and Go to cell keeps the draft @visual", async ({
+		page,
+		request,
+	}) => {
+		// Arrange
+		await iberia(request, { project: "Iberia", network: "Iberia 2030" });
+		await page.goto(componentsUrl("Iberia", "Iberia 2030", "generators"));
+		await editCell(page, "es-gas", "p_nom", "-900");
+		await page.route("**/api/**/components:batch", (route) =>
+			route.fulfill({
+				status: 422,
+				contentType: "application/problem+json",
+				json: {
+					type: "/problems/invalid-component-attributes",
+					title: "Unprocessable Content",
+					status: 422,
+					detail: "operations[0]: the component's attributes are not valid",
+					errors: [
+						{
+							location: "operations[0].p_nom",
+							message: "Input should be greater than or equal to 0",
+						},
+					],
+				},
+			}),
+		);
+		const dialog = await openSave(page);
+
+		// Act
+		await dialog.getByRole("button", { name: "Save version" }).click();
+
+		// Assert
+		const alert = dialog.getByRole("alert");
+		await expect(alert).toContainText("operations[0] · Generator es-gas");
+		await expect(alert).toContainText(
+			"p_nom: Input should be greater than or equal to 0",
+		);
+		await expectScreen(page, "save-refused");
+
+		// Act
+		await dialog.getByRole("button", { name: "Go to cell" }).click();
+
+		// Assert
+		await expect(dialog).toBeHidden();
+		await expect(cell(page, "es-gas", "p_nom")).toHaveClass(
+			/\bag-cell-focus\b/,
+		);
+		await expect(cell(page, "es-gas", "p_nom")).toContainText(
+			"Refused: Input should be greater than or equal to 0",
+		);
+		await expect(draftBar(page)).toContainText("1 unsaved change");
+	});
+});
+
+test("Save posts one batch titled as the user says, and the grid shows the saved values", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const { project, network } = await iberia(request, {
+		project: uniqueName(testInfo, "Iberia"),
+		network: "Iberia 2030",
+	});
+	const batches = countBatches(page);
+	await page.goto(componentsUrl(project, network, "generators"));
+	await editCell(page, "es-gas", "p_nom", "27000");
+	await editCell(page, "pt-gas", "p_nom", "1500");
+	const dialog = await openSave(page);
+	const title = dialog.getByRole("textbox", { name: "Title" });
+	await expect(title).toHaveValue("Edit 2 generators");
+	await expect(dialog.getByRole("region", { name: "Changes" })).toContainText(
+		/update\s*Generator es-gas\s*p_nom 26,000 → 27,000/,
+	);
+	await title.fill("Raise the gas fleet");
+
+	// Act
+	await dialog.getByRole("button", { name: "Save version" }).click();
+
+	// Assert
+	await expect(page.getByText("Saved v4.")).toBeVisible();
+	await expect(dialog).toBeHidden();
+	await expect(draftBar(page)).toBeHidden();
+	await expect(cell(page, "es-gas", "p_nom")).toHaveText("27,000");
+	await expect(cell(page, "es-gas", "p_nom")).not.toHaveClass(DRAFTED);
+	await expect(cell(page, "pt-gas", "p_nom")).toHaveText("1,500");
+	expect(batches).toHaveLength(1);
+	await page
+		.getByRole("main")
+		.getByRole("link", { name: network, exact: true })
+		.click();
+	await expect(
+		page.getByRole("link", { name: "v4 Raise the gas fleet" }),
+	).toBeVisible();
+});
+
+test("renaming a bus carries its generators' references after the save", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const { project, network } = await iberia(request, {
+		project: uniqueName(testInfo, "Iberia"),
+		network: "Iberia 2030",
+	});
+	await page.goto(componentsUrl(project, network, "buses"));
+	await editCell(page, "FR", "name", "France");
+	const dialog = await openSave(page);
+	await expect(dialog.getByRole("region", { name: "Changes" })).toContainText(
+		/renamed FR → France · references follow/,
+	);
+
+	// Act
+	await dialog.getByRole("button", { name: "Save version" }).click();
+
+	// Assert
+	await expect(dialog).toBeHidden();
+	await expect(
+		page.getByRole("main").locator('[row-id="France"]'),
+	).toBeVisible();
+	await page.goto(componentsUrl(project, network, "generators"));
+	await expect(
+		cell(page, "fr-nuclear", "bus").getByRole("link", { name: "France" }),
+	).toBeVisible();
+	await expect(
+		cell(page, "fr-gas", "bus").getByRole("link", { name: "France" }),
+	).toBeVisible();
+});
+
+test("Discard empties the draft and puts the saved values back", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const { project, network } = await iberia(request, {
+		project: uniqueName(testInfo, "Iberia"),
+		network: "Iberia 2030",
+	});
+	await page.goto(componentsUrl(project, network, "generators"));
+	await editCell(page, "es-gas", "p_nom", "27000");
+	await expect(draftBar(page)).toContainText("1 unsaved change");
+
+	// Act
+	await draftBar(page).getByRole("button", { name: "Discard" }).click();
+	await page
+		.getByRole("alertdialog", { name: "Discard the draft?" })
+		.getByRole("button", { name: "Discard changes" })
+		.click();
+
+	// Assert
+	await expect(draftBar(page)).toBeHidden();
+	await expect(cell(page, "es-gas", "p_nom")).toHaveText("26,000");
+	await page.reload();
+	await expect(cell(page, "es-gas", "p_nom")).toHaveText("26,000");
+	await expect(draftBar(page)).toBeHidden();
+});
+
+test("Edit opens the compact sheet, and Apply to draft writes each changed field", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const { project, network } = await iberia(request, {
+		project: uniqueName(testInfo, "Iberia"),
+		network: "Iberia 2030",
+	});
+	await page.goto(componentsUrl(project, network, "generators"));
+	await page.getByRole("button", { name: "Edit es-nuclear" }).click();
+	const sheet = page.getByRole("dialog", { name: "Edit es-nuclear" });
+	const common = sheet.getByRole("region", { name: "Common fields" });
+	await expect(
+		common.getByRole("textbox", { name: "P Nom", exact: true }),
+	).toHaveValue("7100");
+	await expect(
+		sheet.getByRole("textbox", { name: "P Nom Min", exact: true }),
+	).toHaveCount(0);
+	await sheet.getByRole("button", { name: "Show all 45 fields" }).click();
+	await expect(
+		sheet.getByRole("textbox", { name: "P Nom Min", exact: true }),
+	).toBeVisible();
+	await common
+		.getByRole("textbox", { name: "P Nom", exact: true })
+		.fill("8000");
+	await common
+		.getByRole("textbox", { name: "Marginal Cost", exact: true })
+		.fill("12");
+
+	// Act
+	await sheet.getByRole("button", { name: "Apply to draft" }).click();
+
+	// Assert
+	await expect(sheet).toBeHidden();
+	await expect(cell(page, "es-nuclear", "p_nom")).toHaveText("8,000");
+	await expect(cell(page, "es-nuclear", "p_nom")).toHaveClass(DRAFTED);
+	await expect(cell(page, "es-nuclear", "marginal_cost")).toContainText("12");
+	await expect(cell(page, "es-nuclear", "marginal_cost")).toHaveClass(DRAFTED);
+	await expect(draftBar(page)).toBeVisible();
+	await expect(cell(page, "es-gas", "p_nom")).not.toHaveClass(DRAFTED);
+});
+
+test("a bool field flips with a click or Space, and resets to its default", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const { project, network } = await iberia(request, {
+		project: uniqueName(testInfo, "Iberia"),
+		network: "Iberia 2030",
+	});
+	await page.goto(componentsUrl(project, network, "generators"));
+	const box = (name: string) =>
+		page.getByRole("checkbox", {
+			name: new RegExp(`^P Nom Extendable of ${name}(, default)?$`),
+		});
+
+	// Act
+	await box("es-solar").click();
+
+	// Assert
+	await expect(box("es-solar")).toBeChecked();
+	await expect(cell(page, "es-solar", "p_nom_extendable")).toHaveClass(DRAFTED);
+
+	// Act
+	await cell(page, "es-wind", "name").click();
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("ArrowRight");
+	await expect(cell(page, "es-wind", "p_nom_extendable")).toHaveClass(
+		/\bag-cell-focus\b/,
+	);
+	await page.keyboard.press("Space");
+
+	// Assert
+	await expect(box("es-wind")).toBeChecked();
+	await expect(draftBar(page)).toContainText("2 unsaved changes");
+
+	// Act
+	await page
+		.getByRole("button", {
+			name: "Reset P Nom Extendable of es-solar to default",
+		})
+		.click();
+
+	// Assert
+	await expect(
+		page.getByRole("checkbox", {
+			name: "P Nom Extendable of es-solar, default",
+		}),
+	).not.toBeChecked();
+	await expect(cell(page, "es-solar", "p_nom_extendable")).toContainText(
+		"default",
+	);
+	await expect(draftBar(page)).toContainText("1 unsaved change");
+});
+
+test.describe("series", () => {
+	test("Upload CSV in the series sheet replaces a series as a new version", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const { project, network } = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2030",
+		});
+		const csv = testInfo.outputPath("wind.csv");
+		await writeFile(
+			csv,
+			`p_max_pu\n${Array.from({ length: 24 }, (_, hour) => (hour % 2 === 0 ? "0.25" : "0.75")).join("\n")}\n`,
+		);
+		await page.goto(componentsUrl(project, network, "generators"));
+		const chip = await revealCell(page, "es-wind", "p_max_pu");
+		await chip
+			.getByRole("button", { name: "Open the p_max_pu series of es-wind" })
+			.click();
+		const sheet = page.getByRole("dialog", { name: "es-wind · p_max_pu" });
+		await expect(sheet.getByText("0.550417")).toBeVisible();
+		await sheet.getByRole("button", { name: "Upload CSV…" }).click();
+		const upload = page.getByRole("dialog", {
+			name: "Upload p_max_pu for es-wind",
+		});
+		const chooser = page.waitForEvent("filechooser");
+		await upload.getByRole("button", { name: "CSV file" }).click();
+		await (await chooser).setFiles(csv);
+		await expect(upload.getByRole("status")).toContainText(
+			"24 values, matches the time axis",
+		);
+
+		// Act
+		await upload.getByRole("button", { name: "Save as a new version" }).click();
+
+		// Assert
+		await expect(upload).toBeHidden();
+		await expect(sheet.getByText("0.5", { exact: true })).toBeVisible();
+		await expect(
+			sheet.getByRole("list", { name: "Values" }).getByRole("listitem").first(),
+		).toHaveText(/^2030-01-01T00:00\s*0\.25$/);
+		await page.goto(
+			`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(network)}`,
+		);
+		await expect(
+			page.getByRole("link", { name: "v4 Upload p_max_pu for es-wind" }),
+		).toBeVisible();
+	});
+
+	test("Edit in grid holds a series draft, saved as one version", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const { project, network } = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2030",
+		});
+		await page.goto(
+			`${componentsUrl(project, network, "generators")}/series/p_max_pu`,
+		);
+		const main = page.getByRole("main");
+		await expect(
+			main.getByRole("heading", {
+				name: "p_max_pu by timestep, 12 generators",
+			}),
+		).toBeVisible();
+		await expect(
+			main.getByRole("columnheader", { name: "es-gas per unit · no series" }),
+		).toBeVisible();
+
+		// Act
+		await editCell(page, "3", "es-gas", "0.5");
+		await editCell(page, "4", "es-wind", "0.1");
+
+		// Assert
+		const bar = page.getByRole("region", { name: "Series draft" });
+		await expect(bar).toContainText("2 series changed");
+		await expect(cell(page, "3", "es-gas")).toHaveText("0.5");
+		await page.reload();
+		await expect(bar).toContainText("2 series changed");
+
+		// Act
+		await bar.getByRole("button", { name: "Save as version…" }).click();
+		await page
+			.getByRole("dialog")
+			.getByRole("button", { name: /^Save/ })
+			.last()
+			.click();
+
+		// Assert
+		await expect(page.getByText(`Saved 2 series to ${network}.`)).toBeVisible();
+		await expect(bar).toBeHidden();
+		await expect(
+			main.getByRole("columnheader", { name: "es-gas per unit", exact: true }),
+		).toBeVisible();
+		await expect(cell(page, "3", "es-gas")).toHaveText("0.5");
+		await expect(cell(page, "2", "es-gas")).toHaveText("1");
+		await expect(cell(page, "4", "es-wind")).toHaveText("0.1");
+	});
+
+	test("Upload for all generators writes every column of a wide CSV as one version", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const { project, network } = await iberia(request, {
+			project: uniqueName(testInfo, "Iberia"),
+			network: "Iberia 2030",
+		});
+		const csv = testInfo.outputPath("wide.csv");
+		const rows = hourlyTimesteps("2030-01-01T00:00", 24).map(
+			(timestep, hour) => `${timestep},${hour < 12 ? 0.4 : 0.6},0.9`,
+		);
+		await writeFile(
+			csv,
+			`timestep,es-gas [per unit],pt-gas [per unit]\n${rows.join("\n")}\n`,
+		);
+		await page.goto(
+			`${componentsUrl(project, network, "generators")}/series/p_max_pu`,
+		);
+		const main = page.getByRole("main");
+		await main
+			.getByRole("button", { name: "Upload for all generators…" })
+			.click();
+		const dialog = page.getByRole("dialog", {
+			name: "Upload p_max_pu for every generator",
+		});
+		const chooser = page.waitForEvent("filechooser");
+		await dialog.getByRole("button", { name: "CSV file" }).click();
+		await (await chooser).setFiles(csv);
+
+		// Act
+		await dialog.getByRole("button", { name: "Save as a new version" }).click();
+
+		// Assert
+		await expect(dialog).toBeHidden();
+		await expect(
+			main.getByRole("columnheader", { name: "es-gas per unit", exact: true }),
+		).toBeVisible();
+		await expect(cell(page, "0", "es-gas")).toHaveText("0.4");
+		await expect(cell(page, "23", "es-gas")).toHaveText("0.6");
+		await expect(
+			main.getByRole("columnheader", { name: "es-coal per unit · no series" }),
+		).toBeVisible();
+	});
+});
