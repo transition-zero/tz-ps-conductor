@@ -146,6 +146,14 @@ Feature: Changing a component with a merge patch
     And the problem is a "invalid-component-attributes"
     And the refusal locates "body.p_max_pu"
 
+  Scenario: A patch setting a text value that holds the NUL character is refused at its attribute
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched with {"carrier": "gas\u0000"}
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "body.carrier"
+
   Scenario Outline: A patch naming an attribute that holds a series is refused with <value>
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

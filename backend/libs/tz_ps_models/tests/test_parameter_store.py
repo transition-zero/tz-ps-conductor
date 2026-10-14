@@ -73,7 +73,7 @@ class _RegisteredFramework(Framework):
         extra = {k: v for k, v in data.items() if k not in ("name", "component_type")}
         return _Gen(name=data["name"], component_type=data["component_type"], **extra)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError
 
 

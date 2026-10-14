@@ -60,7 +60,7 @@ class MockFramework(Framework):
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return _factory(data)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")
 
 
@@ -609,7 +609,7 @@ class _MisbehavingFramework(Framework):
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return {"not": "a ComponentModel"}  # type: ignore[return-value]
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")
 
 
@@ -1370,7 +1370,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
         def build_component(self, data: dict[str, Any]) -> ComponentModel:
             return ComponentModel(**data)
 
-        def import_network(self, network: Any) -> NetworkModel:
+        def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
             raise NotImplementedError
 
     Framework.register(_KindFramework())
@@ -1437,7 +1437,7 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
         def build_component(self, data: dict[str, Any]) -> ComponentModel:
             return ComponentModel(**data)
 
-        def import_network(self, network: Any) -> NetworkModel:
+        def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
             raise NotImplementedError
 
     Framework.register(_CaseFramework())

@@ -81,14 +81,6 @@ def _build_attribute_path(location: tuple[int | str, ...], component_type: str) 
     return ".".join(parts)
 
 
-def _is_failure_for(failure: AttributeFailure, attribute: str) -> bool:
-    # A model-level validator reports at an empty location, so its failure names the
-    # attribute only in the message.
-    return failure.attribute == attribute or (
-        not failure.attribute and repr(attribute) in failure.message
-    )
-
-
 def _build_probe(value: object) -> object:
     return value if is_series_value(value) else tuple(cast(Iterable[object], value))
 
@@ -186,19 +178,24 @@ class Network:
             return False
 
     @classmethod
-    def import_network(cls, framework: Framework | str, network: Any) -> Network:
-        """Import a Network model via a framework.
+    def import_network(
+        cls, framework: Framework | str, network: Any, *, name: str | None = None
+    ) -> Network:
+        """Import a Network model via a framework, named ``name`` when given, else
+        after the source.
 
         A name must be registered. An instance is used as given, registered or not, so the
         network's later edits build generic components and its `framework` raises
         UnknownFrameworkError when the instance is not registered.
         """
         framework = _get_registered(framework) if isinstance(framework, str) else framework
-        inner_model = framework.import_network(network)
+        inner_model = framework.import_network(network, name=name)
         return cls._build_around(inner_model)
 
     @classmethod
-    def load_network_file(cls, framework: Framework | str, path: Path | str) -> Network:
+    def load_network_file(
+        cls, framework: Framework | str, path: Path | str, *, name: str | None = None
+    ) -> Network:
         """Read a network file into an unsaved Network. Nothing is persisted.
 
         The framework is passed on as given, so a caller's own instance does the
@@ -207,8 +204,8 @@ class Network:
         """
         if isinstance(framework, str):
             _get_registered(framework)
-        name = framework if isinstance(framework, str) else framework.name
-        return cls.import_network(framework, get_file_loader(name)(path))
+        framework_name = framework if isinstance(framework, str) else framework.name
+        return cls.import_network(framework, get_file_loader(framework_name)(path), name=name)
 
     @classmethod
     def parse_model(cls, obj: Any) -> Network:
@@ -710,15 +707,13 @@ class Network:
                 r
                 for r in refusals
                 if r.failure.attribute not in probes
-                or not any(_is_failure_for(f, r.failure.attribute) for f in error.failures)
+                or not any(f.attribute == r.failure.attribute for f in error.failures)
             ]
             if not refusals:
                 return error
             kept = [r.failure.attribute for r in refusals]
             refusals += [
-                Refusal(failure)
-                for failure in error.failures
-                if not any(_is_failure_for(failure, attribute) for attribute in kept)
+                Refusal(failure) for failure in error.failures if failure.attribute not in kept
             ]
         return build_refusal_error(component_type, name, refusals)
 

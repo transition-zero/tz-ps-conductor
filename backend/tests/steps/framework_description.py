@@ -52,7 +52,7 @@ class _StubFramework(Framework):
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         raise NotImplementedError("`build_component` not implemented")
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")
 
 
@@ -356,6 +356,7 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "references": None
             if parameter_type.references is None
             else parameter_type.references.model_dump(mode="json"),
+            "default_rank": parameter_type.default_rank,
         }
         for parameter_type in declared
     ]
@@ -440,6 +441,24 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, name: str, references: str) -> None:
     field = _find_field(lifecycle_context, name)
     assert field["references"] == json.loads(references), field
+
+
+@then(parsers.parse('field "{name}" has default rank {rank}'))
+def _(lifecycle_context: LifecycleContext, name: str, rank: str) -> None:
+    field = _find_field(lifecycle_context, name)
+    assert field["default_rank"] == json.loads(rank), field
+
+
+@then(parsers.re(r"its ranked (?P<kind>inputs|outputs) are, in rank order, (?P<names>.+)"))
+def _(lifecycle_context: LifecycleContext, kind: str, names: str) -> None:
+    ranked = sorted(
+        (field["default_rank"], field["name"])
+        for field in _response(lifecycle_context).json()["fields"]
+        if field["default_rank"] is not None and field["is_output"] is (kind == "outputs")
+    )
+    expected = [] if names == "none" else names.split(", ")
+    assert [name for _, name in ranked] == expected
+    assert [rank for rank, _ in ranked] == list(range(1, len(expected) + 1))
 
 
 @then(parsers.parse('port family "{name}" has references {references}'))
