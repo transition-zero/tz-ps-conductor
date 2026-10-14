@@ -290,7 +290,15 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore, attempt: int) -> None:
     job_id = run_store.get_latest_job(lifecycle_context.run_id).job_id
     page = _page(lifecycle_context)
-    assert page["attempt"] == {"job_id": job_id, "attempt": attempt}, page
+    assert page["attempt"] is not None, page
+    assert (page["attempt"]["job_id"], page["attempt"]["attempt"]) == (job_id, attempt), page
+
+
+@then(parsers.parse("the log counts the attempt's restarts as {restart:d}"))
+def _(lifecycle_context: LifecycleContext, restart: int) -> None:
+    page = _page(lifecycle_context)
+    assert page["attempt"] is not None, page
+    assert page["attempt"]["restart"] == restart, page
 
 
 @then("the log's cursor is its last line")

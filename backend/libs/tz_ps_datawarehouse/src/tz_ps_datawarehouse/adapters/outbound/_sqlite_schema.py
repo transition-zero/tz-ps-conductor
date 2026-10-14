@@ -83,6 +83,14 @@ RUN_LOG_LINES = Table(
     sqlite_autoincrement=True,
 )
 
+RUN_LOG_RESTARTS = Table(
+    "run_log_restarts",
+    METADATA,
+    Column("job_id", String, primary_key=True),
+    Column("attempt", Integer, primary_key=True),
+    Column("restart", Integer, nullable=False),
+)
+
 IMPORTS = Table(
     "imports",
     METADATA,

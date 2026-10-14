@@ -1,7 +1,8 @@
 # Bound to tests/steps/network_file_uploads.py and run by tests/test_features.py.
 #
 # The import runs as a durable job on the app's own runtime. "garbage.nc" is generated
-# bytes that are not a network file.
+# bytes that are not a network file; "unnamed-network.nc" and "named-network.nc" are
+# generated networks whose own names are "" and "elsewhere".
 
 Feature: Running a network file import
 
@@ -16,6 +17,23 @@ Feature: Running a network file import
     And the only version of network "iberia" of "acme" is titled "Import example_3.nc"
     And the import reports no warnings
     And no file is staged
+
+  Scenario: A file whose network has no name imports under the requested name
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "unnamed-network.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "unnamed-network.nc"
+    And network "iberia" of "acme" reads back holding 2 buses and 1 generator
+
+  Scenario: A file with a name of its own imports under the requested name
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "named-network.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "named-network.nc"
+    And network "iberia" of "acme" reads back holding 2 buses and 1 generator
+    And project "acme" holds no network "elsewhere"
 
   Scenario: A row the reader skips is reported as a warning located at its type
     Given a running API against an empty warehouse

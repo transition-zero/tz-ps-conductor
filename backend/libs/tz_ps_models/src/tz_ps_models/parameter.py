@@ -197,6 +197,15 @@ class ParameterType(NamedModel):
         default=None, description="What the field's value names, or None where it names nothing"
     )
 
+    default_rank: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Where a client shows the field by default, counting from 1 among the type's "
+            "inputs or among its outputs, or None where it is shown only on request"
+        ),
+    )
+
 
 class Parameter(BaseModel):
     """One attribute's values for one component, frozen.
