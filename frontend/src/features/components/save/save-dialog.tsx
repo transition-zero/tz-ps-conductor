@@ -47,6 +47,7 @@ import {
 	toBatch,
 } from "../draft/draft";
 import { updateDraft, writeDraft } from "../draft/store";
+import type { RunOptions } from "../draft-dialogs";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
@@ -74,6 +75,7 @@ export function SaveVersionDialog({
 	onGoTo,
 	onStale,
 	run,
+	runOptions,
 }: {
 	project: string;
 	network: string;
@@ -87,6 +89,7 @@ export function SaveVersionDialog({
 	// Offers Save and run beside Save only, called once the version is saved. It must
 	// not reject: a rejection would leave the saved version's draft showing.
 	run?: () => Promise<void>;
+	runOptions?: RunOptions;
 }) {
 	const queryClient = useQueryClient();
 	const { clearRefusal } = useComponentsEditor();
@@ -98,6 +101,7 @@ export function SaveVersionDialog({
 	const sending = useRef(false);
 	const [expanded, setExpanded] = useState<string>();
 	const changesHeading = useId();
+	const solveHeading = useId();
 	const save = useEditComponents({
 		mutation: {
 			mutationFn: ({ project, name, data }) =>
@@ -116,7 +120,7 @@ export function SaveVersionDialog({
 		outcome.draft === draft;
 
 	const submit = async (andRun: boolean) => {
-		if (sending.current) {
+		if (sending.current || (andRun && runOptions?.check() === false)) {
 			return;
 		}
 		sending.current = true;
@@ -293,6 +297,20 @@ export function SaveVersionDialog({
 						onChange={(event) => setDescription(event.target.value)}
 					/>
 				</div>
+				{run !== undefined && runOptions !== undefined && (
+					<section
+						aria-labelledby={solveHeading}
+						className="flex flex-col gap-1.5"
+					>
+						<SectionLabel
+							id={solveHeading}
+							render={(props) => <h3 {...props} />}
+						>
+							Solve options
+						</SectionLabel>
+						{runOptions.fields}
+					</section>
+				)}
 				<section
 					aria-labelledby={changesHeading}
 					className="flex flex-col gap-1.5"

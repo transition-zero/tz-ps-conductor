@@ -13,9 +13,11 @@ from tz_ps_models.errors import (
     Inconsistency,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
+    InvalidSolveParamsError,
     MalformedParameterError,
     ModelsError,
     NulCharacterError,
+    SolveParamFailure,
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -93,6 +95,12 @@ from tz_ps_models.series_table import (
     SeriesSelection,
     SolvedSeriesFile,
 )
+from tz_ps_models.solve_options import (
+    SolveOption,
+    SolveOptionCondition,
+    SolveOptions,
+    SolveOptionType,
+)
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
@@ -138,6 +146,12 @@ __all__ = [
     "Inconsistency",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
+    "InvalidSolveParamsError",
+    "SolveParamFailure",
+    "SolveOption",
+    "SolveOptionCondition",
+    "SolveOptions",
+    "SolveOptionType",
     "MalformedParameterError",
     "ModelsError",
     "NulCharacterError",

@@ -5,7 +5,13 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from tz_ps_models import HeldSeries, NetworkDocument, NetworkRecord, document_without_results
+from tz_ps_models import (
+    HeldSeries,
+    NetworkDocument,
+    NetworkRecord,
+    ValueKind,
+    document_without_results,
+)
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.series_patch import SeriesItem
@@ -132,7 +138,7 @@ def _set_explicit_value(
     """A constant and a curve are held as parameters rather than in the component's
     body, but are values of its attributes as a series is not."""
     kind = parameter.get("value_kind")
-    if kind not in ("constant", "curve"):
+    if kind not in (ValueKind.CONSTANT, ValueKind.CURVE):
         return
     token = _find_url_token(spellings, parameter.get("component_type", ""))
     body = bodies.get(token or "", {}).get(str(parameter["component_name"]))
@@ -141,7 +147,7 @@ def _set_explicit_value(
     values = parameter.get("values") or [None]
     body[parameter["attribute"]] = (
         {str(x): value for x, value in zip(parameter.get("x_values") or [], values, strict=False)}
-        if kind == "curve"
+        if kind == ValueKind.CURVE
         else values[0]
     )
 

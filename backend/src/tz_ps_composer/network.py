@@ -9,8 +9,9 @@ reports its absence as a failed job rather than raising.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast, overload
+from typing import TYPE_CHECKING, Any, NamedTuple, cast, overload
 
 from pydantic import JsonValue, ValidationError
 from tz_ps_models import (
@@ -57,12 +58,18 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
 )
+from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from tz_ps_composer.project import Project, ProjectFactory
+
+
+class _ComponentRebuild(NamedTuple):
+    held: ComponentModel
+    rebuilt: ComponentModel
 
 
 def _build_attribute_path(location: tuple[int | str, ...], component_type: str) -> str:
@@ -604,8 +611,17 @@ class Network:
         ``TypeError`` if a model comes with a name or attributes. In the keyword form, an
         attribute the framework refuses raises ``InvalidComponentAttributesError``, and a
         curve given as a mapping raises ``ValueShapeError``: a curve is written through
-        ``ComponentHandle.set_curve``.
+        ``ComponentHandle.set_curve``. A boolean in a numeric attribute is refused.
         """
+        with self._validate_numeric_arguments(first, name, attributes):
+            component = self._build_new_component(first, name, attributes)
+        self._model.add_or_replace(component)
+        return self
+
+    def _build_new_component(
+        self, first: str | ComponentModel, name: str | None, attributes: dict[str, object]
+    ) -> ComponentModel:
+        """The component ``add_component`` adds, built but not yet held."""
         component = self._build_component_from_arguments(first, name, attributes)
         self._validate_component_type(component.component_type)
         existing = self._model.find_component(
@@ -615,8 +631,16 @@ class Network:
             raise DuplicateComponentError(
                 f"duplicate component {component.name!r} of type {component.component_type!r}"
             )
-        self._model.add_or_replace(component)
-        return self
+        return component
+
+    def _validate_numeric_arguments(
+        self, first: str | ComponentModel, name: str | None, attributes: Mapping[str, object]
+    ) -> AbstractContextManager[None]:
+        if isinstance(first, ComponentModel) or name is None:
+            return nullcontext()
+        return validate_numeric_attributes(
+            first, name, list_boolean_failures(self._model, first, attributes)
+        )
 
     @overload
     def add_or_replace_component(
@@ -629,8 +653,9 @@ class Network:
     def add_or_replace_component(
         self, first: str | ComponentModel, name: str | None = None, /, **attributes: object
     ) -> Network:
-        component = self._build_component_from_arguments(first, name, attributes)
-        self._validate_component_type(component.component_type)
+        with self._validate_numeric_arguments(first, name, attributes):
+            component = self._build_component_from_arguments(first, name, attributes)
+            self._validate_component_type(component.component_type)
         self._model.add_or_replace(component)
         return self
 
@@ -709,15 +734,34 @@ class Network:
         other attribute and every series forward. The component is rebuilt and validated
         by the framework, and replaces the held one only when it differs, so a change that
         changes nothing leaves the results in place. A ``name`` in ``set`` renames it, as
-        ``update_component_name`` does. Answers the component held after.
+        ``update_component_name`` does. A boolean in a numeric attribute is refused.
+        Answers the component held after.
         """
-        held = self._get_component(component_type, name)
         changed = dict(set or {})
-        requested = changed.pop("name", name)
-        self._validate_update(held, changed, clear)
+        refused = list_boolean_failures(self._model, component_type, changed)
+        with validate_numeric_attributes(component_type, name, refused):
+            update = self._build_update(component_type, name, changed, clear)
+        return self._set_updated_component(update)
+
+    def _build_update(
+        self,
+        component_type: str,
+        name: str,
+        changed: Mapping[str, object],
+        clear: Collection[str],
+    ) -> _ComponentRebuild:
+        """The update ``update_component`` makes, validated but not yet held."""
+        held = self._get_component(component_type, name)
+        attributes = dict(changed)
+        requested = attributes.pop("name", name)
+        self._validate_update(held, attributes, clear)
         new_name = name if requested == name else self._validate_new_name(held, requested)
-        rebuilt = self._build_updated_component(held, changed, clear, new_name)
-        if new_name != name:
+        rebuilt = self._build_updated_component(held, attributes, clear, new_name)
+        return _ComponentRebuild(held, rebuilt)
+
+    def _set_updated_component(self, update: _ComponentRebuild) -> ComponentModel:
+        held, rebuilt = update
+        if rebuilt.name != held.name:
             self._replace_under_new_name(held, rebuilt)
         elif rebuilt != held:
             self._model.add_or_replace(rebuilt)
@@ -1030,8 +1074,12 @@ class Network:
         instead of solving again; unlike a solve failure it does raise,
         IdempotencyConflictError, when the key was used for another request. It also
         validates the network before anything is submitted, so a problem
-        ``validate`` reports raises InvalidNetworkValuesError."""
+        ``validate`` reports raises InvalidNetworkValuesError, and checks ``params``
+        against the framework's solve options, raising InvalidSolveParamsError."""
         self.validate()
+        if params:
+            options = (runner or get_runner()).build_solve_options(self.framework_name)
+            options.validate_params(params)
         if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._save_before_solving()
         resolved = runner or get_runner()

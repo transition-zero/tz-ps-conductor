@@ -1,20 +1,40 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
 	type DraftDialog,
 	DraftDialogs,
 } from "#/features/components/draft-dialogs";
 import { typeMaps } from "#/features/components/type-label";
 import { useDraft } from "#/features/components/use-draft";
-import { readProblem, toastProblem } from "#/features/forms/problem";
+import { useAppForm } from "#/features/forms/app-form";
+import {
+	type ProblemMapping,
+	readProblem,
+	toastProblem,
+} from "#/features/forms/problem";
+import { useRefusal } from "#/features/forms/refusal";
 import { isInFlight } from "#/features/runs/run-format";
+import {
+	choiceProblems,
+	isMainOption,
+	optionLabel,
+	type SolveChoice,
+	solveParams,
+	solveRefusal,
+} from "#/features/runs/solve-options";
+import { SolveOptionsFields } from "#/features/runs/solve-options-fields";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
 import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import {
+	getListFrameworkComponentTypesQueryOptions,
+	getListFrameworkSolveOptionsQueryOptions,
+} from "#/sdk/generated/registry/registry";
 import { createRun, useCreateRun } from "#/sdk/generated/runs/runs";
+import { Alert } from "#/ui/components/alert";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -49,8 +69,10 @@ export function RunNetworkButton({
 	// One post per confirmation: a second click can land before the dialog closes,
 	// even after the first post has returned. The key outlives a post that got no
 	// answer (a timeout or a 5xx), so a retry reuses it and the server de-duplicates
-	// a run it may have queued.
+	// a run it may have queued. A retry with a different choice gets a new key, since the
+	// server answers 409 to a reused key with a different body.
 	const idempotencyKey = useRef<string>(undefined);
+	const keyedBody = useRef<string>(undefined);
 	const posted = useRef(false);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
@@ -59,6 +81,14 @@ export function RunNetworkButton({
 	const versions = useQuery(
 		getListNetworkVersionsQueryOptions(project, network.name),
 	);
+	const solveOptions = useQuery({
+		...getListFrameworkSolveOptionsQueryOptions(network.framework),
+		enabled: open !== undefined,
+	});
+	const options = solveOptions.data?.items;
+	const form = useAppForm({ defaultValues: { solve: {} as SolveChoice } });
+	const { refusal, reset, show, clear } = useRefusal<string>();
+	const [advanced, setAdvanced] = useState(false);
 	useEffect(() => {
 		if (draft === undefined) {
 			setOpen((dialog) => (dialog === "confirm" ? dialog : undefined));
@@ -66,39 +96,116 @@ export function RunNetworkButton({
 	}, [draft]);
 	const create = useCreateRun({
 		mutation: {
-			mutationFn: ({ project, name }) =>
-				createRun(project, name, {
+			mutationFn: ({ project, name, data }) =>
+				createRun(project, name, data, {
 					headers: { "Idempotency-Key": idempotencyKey.current ?? "" },
 				}),
 		},
 	});
 
-	const start = async () => {
+	const showRefusal = (mapping: ProblemMapping<string>) => {
+		show(mapping);
+		const advancedField = options?.some(
+			(option) =>
+				!isMainOption(option) && mapping.fields[option.name] !== undefined,
+		);
+		if (advancedField) {
+			setAdvanced(true);
+		}
+	};
+
+	const checkChoice = () => {
+		const problems = choiceProblems(options ?? [], form.state.values.solve);
+		if (Object.keys(problems).length === 0) {
+			return true;
+		}
+		showRefusal({ fields: problems });
+		return false;
+	};
+
+	// Resolves to whether the dialog may close: a refused solve option keeps it open
+	// for the person to fix, unless the refusal cannot be shown there.
+	const start = async ({ keepOpen }: { keepOpen: boolean }) => {
 		if (posted.current) {
-			return;
+			return true;
 		}
 		posted.current = true;
+		const solve_params =
+			options === undefined
+				? undefined
+				: solveParams(options, form.state.values.solve);
+		const body = JSON.stringify(solve_params ?? null);
+		if (keyedBody.current !== undefined && keyedBody.current !== body) {
+			idempotencyKey.current = crypto.randomUUID();
+		}
+		keyedBody.current = body;
 		try {
-			const run = await create.mutateAsync({ project, name: network.name });
+			const run = await create.mutateAsync({
+				project,
+				name: network.name,
+				data: solve_params === undefined ? undefined : { solve_params },
+			});
 			idempotencyKey.current = undefined;
+			keyedBody.current = undefined;
 			onStarted(run);
+			return true;
 		} catch (error) {
 			const problem = readProblem(error);
 			if (problem !== undefined && problem.status < 500) {
 				idempotencyKey.current = undefined;
+				keyedBody.current = undefined;
 			}
 			void queryClient.invalidateQueries({
 				queryKey: latestRunQueryOptions(project, network.name).queryKey,
 			});
-			toastProblem(error, "Could not start the run.");
+			const refused =
+				options === undefined ? undefined : solveRefusal(error, options);
+			if (refused === undefined) {
+				toastProblem(error, "Could not start the run.");
+				return true;
+			}
+			if (keepOpen) {
+				idempotencyKey.current ??= crypto.randomUUID();
+				posted.current = false;
+				showRefusal(refused);
+				return false;
+			}
+			toast.error(
+				[
+					refused.form,
+					...Object.entries(refused.fields).map(
+						([name, message]) => `${optionLabel(name)}: ${message}`,
+					),
+				]
+					.filter((line) => line !== undefined)
+					.join("; "),
+			);
+			return true;
 		}
 	};
 
 	const openWith = (dialog: "confirm" | DraftDialog) => {
 		idempotencyKey.current ??= crypto.randomUUID();
 		posted.current = false;
+		form.reset();
+		reset();
+		setAdvanced(false);
 		setOpen(dialog);
 	};
+
+	const fields = (
+		<SolveOptionsFields
+			form={form}
+			fields="solve"
+			options={options}
+			failed={solveOptions.isError}
+			refusals={refusal.fields}
+			advanced={advanced}
+			disabled={create.isPending}
+			onAdvancedChange={setAdvanced}
+			onEdit={clear}
+		/>
+	);
 
 	const next =
 		draft === undefined
@@ -139,7 +246,10 @@ export function RunNetworkButton({
 							},
 						})
 					}
-					run={start}
+					run={async () => {
+						await start({ keepOpen: false });
+					}}
+					runOptions={{ fields, check: checkChoice }}
 				/>
 			)}
 			<AlertDialog
@@ -150,29 +260,43 @@ export function RunNetworkButton({
 					}
 				}}
 			>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle>Run {network.name}?</AlertDialogTitle>
-						<AlertDialogDescription>
-							{current === undefined
-								? `This solves the current version of ${network.name}.`
-								: `This solves ${versionLabel(current)}, the current version of ${network.name}.`}
-						</AlertDialogDescription>
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel disabled={create.isPending}>
-							Cancel
-						</AlertDialogCancel>
-						<Button
-							disabled={create.isPending}
-							onClick={async () => {
-								await start();
+				<AlertDialogContent className="data-[size=default]:sm:max-w-lg">
+					<form
+						noValidate
+						className="contents"
+						onSubmit={async (event) => {
+							event.preventDefault();
+							if (!checkChoice()) {
+								return;
+							}
+							if (await start({ keepOpen: true })) {
 								setOpen(undefined);
-							}}
-						>
-							Run
-						</Button>
-					</AlertDialogFooter>
+							}
+						}}
+					>
+						<AlertDialogHeader>
+							<AlertDialogTitle>Run {network.name}?</AlertDialogTitle>
+							<AlertDialogDescription>
+								{current === undefined
+									? `This solves the current version of ${network.name}.`
+									: `This solves ${versionLabel(current)}, the current version of ${network.name}.`}
+							</AlertDialogDescription>
+						</AlertDialogHeader>
+						{refusal.form !== undefined && (
+							<Alert variant="destructive">
+								<p>{refusal.form}</p>
+							</Alert>
+						)}
+						{fields}
+						<AlertDialogFooter>
+							<AlertDialogCancel disabled={create.isPending}>
+								Cancel
+							</AlertDialogCancel>
+							<Button type="submit" disabled={create.isPending}>
+								Run
+							</Button>
+						</AlertDialogFooter>
+					</form>
 				</AlertDialogContent>
 			</AlertDialog>
 		</>
