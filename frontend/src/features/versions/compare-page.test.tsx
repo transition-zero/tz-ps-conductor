@@ -382,6 +382,36 @@ test("a version a run wrote shows its outcome in the header", async () => {
 	).toBeNull();
 });
 
+test("a version that cannot be read says so in its header", async () => {
+	// Arrange
+	serve(() => COMPARISON);
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) =>
+			new URL(request.url).searchParams.get("version") === V2.version_id
+				? HttpResponse.json({}, { status: 500 })
+				: HttpResponse.json(
+						network("Iberia 2035", "iberia-base", {
+							version_id: V4.version_id,
+							timesteps: ["2035-01-01T00:00"],
+						}),
+					),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: compareAt(V2.version_id, V4.version_id),
+	});
+
+	// Assert
+	const from = await screen.findByRole("article", { name: "From" });
+	expect(
+		await within(from).findByText("Could not read this version."),
+	).toBeVisible();
+	const to = screen.getByRole("article", { name: "To" });
+	expect(await within(to).findByText(/^1 timestep/)).toBeVisible();
+});
+
 test("swap compares the other way round and offers no restore of the current version", async () => {
 	// Arrange
 	const asked = serve((from) =>

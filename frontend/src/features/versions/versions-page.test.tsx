@@ -670,6 +670,66 @@ test("with the type listing unavailable, counts fall back to the type tokens and
 	).toBeVisible();
 });
 
+test("a single-timestep axis says 1 timestep and its label", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				network("Iberia 2035", "iberia-base", {
+					version_id: "v-2",
+					timesteps: ["2030-01-01T00:00"],
+				}),
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-2");
+
+	// Assert
+	expect(await within(panel).findByText(/^1 timestep/)).toHaveTextContent(
+		/^1 timestep, 2030-01-01T00:00$/,
+	);
+});
+
+test("a version that cannot be read says so", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) =>
+			new URL(request.url).searchParams.get("version") === "v-2"
+				? HttpResponse.json({}, { status: 500 })
+				: HttpResponse.json(network("Iberia 2035", "iberia-base")),
+		),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-2");
+
+	// Assert
+	expect(
+		await within(panel).findByText("Could not read this version."),
+	).toBeVisible();
+});
+
+test("a run that cannot be looked up shows its outcome as unavailable", async () => {
+	// Arrange
+	serveBodies();
+	server.use(
+		http.get("*/runs/:id", () => HttpResponse.json({}, { status: 500 })),
+	);
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Act
+	const panel = await openSummary("v-4");
+
+	// Assert
+	expect(await within(panel).findByText("Unavailable")).toBeVisible();
+});
+
 test("with a summary open, the rows drop their actions and the panel offers the shown version's", async () => {
 	// Arrange
 	serveBodies();
