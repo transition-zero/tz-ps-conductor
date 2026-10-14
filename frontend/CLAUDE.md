@@ -217,7 +217,9 @@ hooks.
   `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
   resize the form. Do not render `FieldError` or `FieldDescription` under a field
-  directly.
+  directly. The add and edit component sheet is the exception: its rows pass `compact`,
+  so an empty line takes no room, and a field's help shows only while focus is in its
+  row (`SheetRow` in `features/components/add/sheet-field.tsx`).
 - **Names are trimmed, not refused.** Spaces at either end show a warning, with a
   tooltip giving the saved name, and the trimmed value is sent. `nameProblem` and
   `projectNameProblem` in `src/features/forms/names.ts` check the trimmed name.
@@ -327,6 +329,7 @@ finding.
 | A spreadsheet paste as cell edits, a Fill down or Set range dialog, the list of cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
+| A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
 | A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
 
 ## Grids
@@ -361,6 +364,11 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   of the rows shown from that cell down, in their order, so a paste can skip the rows a
   filter hides. `onCellFocused` reports the focused cell; what a paste or a range does is
   the caller's.
+- `onSpace(row)` on a column runs when Space is pressed on its focused cell with no
+  editor open, as a bool cell flips itself. `equals` decides whether a cell's value
+  changed; a renderer that shows more than its value, as a component field's cell
+  shows a set value apart from its default, sets it so the grid redraws the cell when
+  the row changes.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
