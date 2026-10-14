@@ -157,6 +157,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         restored_from: VersionId | None = None,
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
+        validate_version_text(title, description)
         update = _Update(
             key, content, title, status, description, expected_version_id, restored_from
         )
