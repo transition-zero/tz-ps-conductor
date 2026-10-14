@@ -85,6 +85,20 @@ def test_the_warehouse_location_of_a_postgresql_kind_is_its_database_url() -> No
     assert location == _DATABASE_URL
 
 
+def test_the_warehouse_location_leaves_out_the_query_string() -> None:
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=f"{_DATABASE_URL}?password=hunter2&sslmode=require",
+    )
+
+    # Act
+    location = storage.warehouse_location
+
+    # Assert
+    assert location == _DATABASE_URL
+
+
 def test_the_warehouse_location_of_a_file_kind_is_its_root(tmp_path: Path) -> None:
     # Arrange
     storage = StorageConfig(root_path=str(tmp_path))

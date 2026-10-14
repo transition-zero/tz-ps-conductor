@@ -77,6 +77,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     list_selected_versions,
     validate_update_arguments,
+    validate_version_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -106,6 +107,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
     ) -> VersionInfo:
+        validate_version_text(title, description)
         document = network.model_dump(mode="json")
         fields = replace(
             _build_fields(document, title, description),

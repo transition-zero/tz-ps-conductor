@@ -97,6 +97,41 @@ Feature: Every API error is an RFC 9457 problem document
       | a project change holding only a null  | git-backed  | 422    | validation-failed |
       | a project change holding only a null  | file-backed | 422    | validation-failed |
 
+  # PostgreSQL cannot store the NUL character, so no backend stores it.
+  Scenario Outline: <case> is refused as 422 validation-failed at <location>
+    Given an API to send failing requests to
+    When the request that provokes <case> is sent
+    Then the failure is 422
+    And the failure type reads "/problems/validation-failed"
+    And the failure lists "<location>" as the field that failed
+
+    Examples:
+      | case                                      | location          |
+      | a project description holding NUL         | body.description  |
+      | a project change holding NUL              | body.description  |
+      | a network description holding NUL         | body.description  |
+      | a network description change holding NUL  | body.description  |
+      | a timestep label holding NUL              | body.timesteps.1  |
+      | a replaced timestep label holding NUL     | body.timesteps.1  |
+      | a component name holding NUL              | body.name         |
+      | a batch title holding NUL                 | body.title        |
+      | a batch description holding NUL           | body.description  |
+      | a restore title holding NUL               | body.title        |
+      | a restore description holding NUL         | body.description  |
+      | a copy title holding NUL                  | body.title        |
+      | a copy description holding NUL            | body.description  |
+      | a series write description holding NUL    | query.description |
+      | an import title holding NUL               | query.title       |
+      | an import description holding NUL         | query.description |
+
+  Scenario: A component attribute value holding NUL is refused as 422 invalid-component-attributes
+    Given an API to send failing requests to
+    And a stored network holding bus "zone_1"
+    When a generator "gas" on bus "zone_1" with the attributes {"carrier": "gas\u0000"} is posted
+    Then the failure is 422
+    And the failure type reads "/problems/invalid-component-attributes"
+    And the network still has its earlier number of versions
+
   # A file-backed warehouse keeps one version, so the only refusal it can give is the
   # last version.
   Scenario Outline: A version delete refused for <case> is <status> <slug> on a <backend> warehouse
