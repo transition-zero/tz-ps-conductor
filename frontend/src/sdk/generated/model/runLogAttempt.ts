@@ -53,9 +53,10 @@
  */
 
 /**
- * The attempt a log page shows. `job_id` changes when the run is dispatched again, and `attempt` counts from 1 within one job.
+ * The attempt a log page shows. `job_id` changes when the run is dispatched again, and `attempt` counts from 1 within one job. `restart` counts how many times the attempt's log was started again after a recovery, 0 for one never restarted; when it rises, the lines read before belong to the log the restart dropped.
  */
 export interface RunLogAttempt {
   job_id: string;
   attempt: number;
+  restart: number;
 }

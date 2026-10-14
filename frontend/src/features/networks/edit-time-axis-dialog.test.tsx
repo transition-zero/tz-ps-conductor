@@ -140,7 +140,8 @@ test("with no input series, Edit time axis opens on the current axis and replace
 	expect(within(dialog).getByLabelText("End (inclusive)")).toHaveValue(
 		"2030-01-01T04:00",
 	);
-	expect(within(dialog).getByLabelText("Step")).toHaveTextContent("1 hour");
+	expect(within(dialog).getByLabelText("Every")).toHaveValue("1");
+	expect(within(dialog).getByLabelText("Unit")).toHaveTextContent("hours");
 	expect(
 		await within(dialog).findByText(
 			"No input series use the axis, so it can be replaced.",
@@ -177,7 +178,7 @@ test.each([
 	],
 	[
 		"a step the dialog does not offer",
-		["2030-01-01T00:00", "2030-01-01T00:05"],
+		["2030-01-01T00:00", "2030-01-01T00:07"],
 	],
 ])("%s opens on Upload CSV and names the current axis", async (_, labels) => {
 	// Arrange
@@ -193,6 +194,119 @@ test.each([
 	expect(within(dialog).queryByRole("tab", { name: "None" })).toBeNull();
 	expect(dialog).toHaveTextContent(
 		`Now ${labels.length} timesteps, ${labels[0]} to ${labels.at(-1)}.`,
+	);
+});
+
+test.each([
+	[
+		"a monthly axis",
+		["2030-01-31T00:00", "2030-02-28T00:00", "2030-03-31T00:00"],
+		"1",
+		"months",
+		"Monthly",
+		"3 timesteps monthly, 2030-01-31T00:00 to 2030-03-31T00:00",
+	],
+	[
+		"an axis of every 5 years",
+		["2025-01-01T00:00", "2030-01-01T00:00", "2035-01-01T00:00"],
+		"5",
+		"years",
+		"Custom",
+		"3 timesteps every 5 years, 2025-01-01T00:00 to 2035-01-01T00:00",
+	],
+	[
+		"an axis of every 3 days",
+		["2030-01-01T00:00", "2030-01-04T00:00"],
+		"3",
+		"days",
+		"Custom",
+		"2 timesteps every 3 days, 2030-01-01T00:00 to 2030-01-04T00:00",
+	],
+	[
+		"an axis of every 48 hours",
+		["2030-01-01T00:00", "2030-01-03T00:00"],
+		"2",
+		"days",
+		"Custom",
+		"2 timesteps every 2 days, 2030-01-01T00:00 to 2030-01-03T00:00",
+	],
+	[
+		"a quarterly axis",
+		["2030-01-01T00:00", "2030-04-01T00:00", "2030-07-01T00:00"],
+		"3",
+		"months",
+		"Quarterly",
+		"3 timesteps quarterly, 2030-01-01T00:00 to 2030-07-01T00:00",
+	],
+	[
+		"an axis of every 15 minutes",
+		["2030-01-01T00:00", "2030-01-01T00:15", "2030-01-01T00:30"],
+		"15",
+		"minutes",
+		"Custom",
+		"3 timesteps every 15 minutes, 2030-01-01T00:00 to 2030-01-01T00:30",
+	],
+	[
+		"an axis of every 12 months",
+		["2030-03-31T00:00", "2031-03-31T00:00"],
+		"1",
+		"years",
+		"Yearly",
+		"2 timesteps yearly, 2030-03-31T00:00 to 2031-03-31T00:00",
+	],
+	[
+		"a weekly axis",
+		["2030-01-01T00:00", "2030-01-08T00:00"],
+		"7",
+		"days",
+		"Weekly",
+		"2 timesteps weekly, 2030-01-01T00:00 to 2030-01-08T00:00",
+	],
+])(
+	"%s opens on Define with its step",
+	async (_, labels, every, unit, preset, summary) => {
+		// Arrange
+		serveAxis(labels);
+
+		// Act
+		const dialog = await openEditor();
+
+		// Assert
+		expect(within(dialog).getByRole("tab", { name: "Define" })).toHaveAttribute(
+			"aria-selected",
+			"true",
+		);
+		expect(within(dialog).getByLabelText("Every")).toHaveValue(every);
+		expect(within(dialog).getByLabelText("Unit")).toHaveTextContent(unit);
+		expect(
+			within(dialog)
+				.queryAllByRole("button", { pressed: true })
+				.map((chip) => chip.textContent),
+		).toEqual([preset]);
+		expect(within(dialog).getByLabelText("Every")).toHaveProperty(
+			"disabled",
+			preset !== "Custom",
+		);
+		expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
+	},
+);
+
+test("changing the unit to one that refuses the number shows the refusal at once", async () => {
+	// Arrange
+	serveAxis(["2030-01-01T00:00", "2030-01-01T03:00", "2030-01-01T06:00"]);
+	const dialog = await openEditor();
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Unit"));
+	await userEvent.click(await screen.findByRole("option", { name: "minutes" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Enter 1, 5, 10, 15, 20 or 30 minutes."),
+	).toBeVisible();
+	expect(within(dialog).getByLabelText("Every")).toHaveAttribute(
+		"aria-invalid",
+		"true",
 	);
 });
 

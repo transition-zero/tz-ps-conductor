@@ -1018,6 +1018,14 @@ repeated here.
   `bus<n>` or `carrier`, or the `bus` port family, has no entry, so a registry bump adding
   one stops until it is named. `strength` decides what a save does with a reference
   that names nothing. `referenced_by` on the type description is worked out per request.
+- **Which fields a client shows by default is a hand-kept overlay too,**
+  `registry/default_fields.py`, because the registry does not say. `DEFAULT_INPUTS` and
+  `DEFAULT_OUTPUTS` list each type's fields in rank order, inputs and outputs apart;
+  `find_default_rank` reads them and the generator writes the rank into
+  `ParameterType.default_rank`, so a change to a list needs `make models`.
+  `libs/tz_ps_pypsa/tests/test_default_fields.py` fails when a listed name is not a field
+  the registry declares for its type, so a registry bump that drops one stops until the
+  list is fixed. A framework may rank no field.
 - **A registry bump may loosen what an attribute accepts, never narrow it.**
   `make registry-narrowing-check` refuses a lost shape, a removed input, one newly
   required with no default, a dropped port-expansion family or standard type, and an
