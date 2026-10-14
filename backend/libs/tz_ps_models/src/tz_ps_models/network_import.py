@@ -34,7 +34,8 @@ _LOCATION_KEY = "tz_ps_network_file_location"
 class NetworkFileWarning(BaseModel):
     """What a file reader could not carry into the network. A reader reports one by logging
     at WARNING or above with ``extra=NetworkFileWarning.build_log_extra(...)``; a record
-    logged without it is not reported to the import."""
+    logged without it is not reported to the import. ``value_left_out`` marks a value the
+    framework refused, which the network holds unset for a person to put right."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -42,6 +43,7 @@ class NetworkFileWarning(BaseModel):
     component_type: str
     name: str | None = None
     attribute: str | None = None
+    value_left_out: bool = False
 
     @property
     def location(self) -> str:
@@ -54,22 +56,27 @@ class NetworkFileWarning(BaseModel):
 
     @staticmethod
     def build_log_extra(
-        component_type: str, name: str | None = None, attribute: str | None = None
+        component_type: str,
+        name: str | None = None,
+        attribute: str | None = None,
+        *,
+        value_left_out: bool = False,
     ) -> dict[str, object]:
         # One key holding a tuple, because LogRecord refuses an extra called ``name``.
-        return {_LOCATION_KEY: (component_type, name, attribute)}
+        return {_LOCATION_KEY: (component_type, name, attribute, value_left_out)}
 
     @classmethod
     def find_in_log_record(cls, record: logging.LogRecord) -> NetworkFileWarning | None:
         located = getattr(record, _LOCATION_KEY, None)
         if located is None:
             return None
-        component_type, name, attribute = located
+        component_type, name, attribute, value_left_out = located
         return cls(
             message=record.getMessage(),
             component_type=component_type,
             name=name,
             attribute=attribute,
+            value_left_out=value_left_out,
         )
 
 
