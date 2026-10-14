@@ -43,6 +43,7 @@ NETCDF_MEDIA_TYPE = "application/x-netcdf"
 GENERATED_FILE = "big.nc"
 GARBAGE_FILE = "garbage.nc"
 UNNAMED_ROW_FILE = "unnamed-row.nc"
+NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere"}
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
@@ -56,6 +57,8 @@ def _read_upload(file_name: str) -> bytes:
         return b"this is not a network file\n" * 64
     if file_name == UNNAMED_ROW_FILE:
         return _write_unnamed_row_file()
+    if file_name in NETWORK_NAME_BY_FILE:
+        return _write_network_named(NETWORK_NAME_BY_FILE[file_name])
     return (FIXTURES / file_name).read_bytes()
 
 
@@ -68,6 +71,16 @@ def _write_unnamed_row_file() -> bytes:
     carriers.loc["", "co2_emissions"] = 0.9
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / UNNAMED_ROW_FILE
+        network.export_to_netcdf(str(path))
+        return path.read_bytes()
+
+
+def _write_network_named(name: str) -> bytes:
+    network = pypsa.Network(name=name)
+    network.add("Bus", ["b0", "b1"])
+    network.add("Generator", "g0", bus="b0")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "network.nc"
         network.export_to_netcdf(str(path))
         return path.read_bytes()
 
@@ -394,6 +407,22 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str, file_name
     response = get(_client(lifecycle_context), network_url(project, network))
     assert response.status_code == 200, response.text
     _assert_holds_what_the_file_holds(response.json(), file_name)
+
+
+@then(
+    parsers.parse(
+        'network "{network}" of "{project}" reads back holding {buses:d} buses and '
+        "{generators:d} generator"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, network: str, project: str, buses: int, generators: int
+) -> None:
+    response = get(_client(lifecycle_context), network_url(project, network))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["name"] == network, body
+    assert body["component_counts"] == {"buses": buses, "generators": generators}, body
 
 
 @then(parsers.parse('the only version of network "{network}" of "{project}" is titled "{title}"'))

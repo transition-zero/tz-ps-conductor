@@ -11,7 +11,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection
+from sqlalchemy import Connection, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
@@ -50,7 +51,12 @@ from tz_ps_datawarehouse.adapters.outbound._run_statements import (
     RunStatements,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, migrate
-from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import JOBS, RUN_LOG_LINES, RUNS
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
+    JOBS,
+    RUN_LOG_LINES,
+    RUN_LOG_RESTARTS,
+    RUNS,
+)
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
@@ -202,6 +208,7 @@ class SqliteRunStore(DurableRunStore):
             dropped = connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged)).rowcount
             if dropped:
                 connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
+                _count_a_restart(connection, job_id, attempt)
         logger.info(
             "restarted the log of job %r attempt %d: %d lines dropped", job_id, attempt, dropped
         )
@@ -215,15 +222,19 @@ class SqliteRunStore(DurableRunStore):
         attempt: JobAttempt | None = None,
     ) -> RunLog:
         with self._engine.connect() as connection:
+            # One snapshot for the lines and the restart count: a restart committed
+            # between the two reads would tag the lines it dropped with its new count.
+            connection.exec_driver_sql("BEGIN")
             self._get_run(connection, run_id)
             chosen = attempt if attempt is not None else _find_latest_attempt(connection, run_id)
             if chosen is None:
                 return RunLog(attempt=None, lines=[])
             window = _LOG_STATEMENTS.build_window_query(run_id, chosen, after, limit)
             rows = list(connection.execute(window))
+            restarts = _count_the_restarts(connection, chosen)
         lines = sorted((build_log_line(row) for row in rows), key=lambda line: line.seq)
         logger.debug("read %d log lines of run %r", len(lines), run_id)
-        return RunLog(attempt=chosen, lines=lines)
+        return RunLog(attempt=chosen._replace(restart=restarts), lines=lines)
 
     def record_dispatch(self, job_id: str, workflow_id: str) -> RecordResult:
         with self._engine.begin() as connection:
@@ -280,6 +291,26 @@ class SqliteRunStore(DurableRunStore):
 
 def _create_run_row(connection: Connection, run: NewRun) -> None:
     connection.execute(_STATEMENTS.build_run_insert(run))
+
+
+def _count_a_restart(connection: Connection, job_id: str, attempt: int) -> None:
+    upsert = sqlite_insert(RUN_LOG_RESTARTS).values(job_id=job_id, attempt=attempt, restart=1)
+    connection.execute(
+        upsert.on_conflict_do_update(
+            index_elements=["job_id", "attempt"],
+            set_={"restart": RUN_LOG_RESTARTS.c.restart + 1},
+        )
+    )
+
+
+def _count_the_restarts(connection: Connection, attempt: JobAttempt) -> int:
+    count = connection.execute(
+        select(RUN_LOG_RESTARTS.c.restart).where(
+            RUN_LOG_RESTARTS.c.job_id == attempt.job_id,
+            RUN_LOG_RESTARTS.c.attempt == attempt.attempt,
+        )
+    ).scalar()
+    return count or 0
 
 
 def _find_latest_attempt(connection: Connection, run_id: str) -> JobAttempt | None:

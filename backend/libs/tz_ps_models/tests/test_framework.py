@@ -43,7 +43,7 @@ class MockFramework(Framework):
             return self._make_component_fn(data)
         return ComponentModel(name=data["name"], component_type="test")
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")
 
 
@@ -398,7 +398,7 @@ class _FrameworkWithTypes(Framework):
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(name=data["name"], component_type=data["component_type"])
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")
 
 
