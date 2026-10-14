@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from tz_ps_models import (
+    InvalidSolveParamsError,
+    SolveOption,
+    SolveOptionCondition,
+    SolveOptions,
+    SolveOptionType,
+)
+
+_OPTIONS = SolveOptions(
+    options=(
+        SolveOption(
+            name="solver",
+            value_type=SolveOptionType.STRING,
+            default="highs",
+            description="The solver.",
+            allowed_values=("highs", "gurobi"),
+        ),
+        SolveOption(
+            name="method",
+            value_type=SolveOptionType.STRING,
+            description="The HiGHS method.",
+            allowed_values=("simplex", "ipm"),
+            applies_when=(SolveOptionCondition(option="solver", values=("highs",)),),
+        ),
+        SolveOption(
+            name="threads",
+            value_type=SolveOptionType.INTEGER,
+            description="Threads.",
+            minimum=1,
+        ),
+        SolveOption(
+            name="time_limit",
+            value_type=SolveOptionType.NUMBER,
+            description="Seconds.",
+            minimum=0,
+        ),
+        SolveOption(
+            name="crossover",
+            value_type=SolveOptionType.BOOLEAN,
+            description="Crossover.",
+        ),
+        SolveOption(
+            name="solver_options",
+            value_type=SolveOptionType.MAPPING,
+            description="Raw options.",
+            allowed_keys=("presolve", "parallel"),
+            applies_when=(SolveOptionCondition(option="solver", values=("highs",)),),
+        ),
+    )
+)
+
+
+def _refused_locations(params: dict[str, Any]) -> list[str]:
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        _OPTIONS.validate_params(params)
+    return [failure.param for failure in refused.value.failures]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"solver": "gurobi"},
+        {"solver": "highs", "method": "ipm", "threads": 8, "crossover": False},
+        {"time_limit": 3600, "solver_options": {"presolve": "off", "parallel": "on"}},
+        {"time_limit": 0.5, "solver_options": {"parallel": True}},
+        {"method": None, "threads": None},
+        {"threads": 10**400},
+        {"solver": "gurobi", "solver_options": {}},
+    ],
+    ids=[
+        "nothing",
+        "another-solver",
+        "highs-choices",
+        "whole-seconds",
+        "fraction",
+        "nulls",
+        "whole-number-beyond-a-float",
+        "no-raw-option-for-another-solver",
+    ],
+)
+def test_params_the_options_offer_are_accepted(params: dict[str, Any]) -> None:
+    _OPTIONS.validate_params(params)
+
+
+@pytest.mark.parametrize(
+    ("params", "location"),
+    [
+        ({"colour": "blue"}, "colour"),
+        ({"solver": "cplex"}, "solver"),
+        ({"solver": 1}, "solver"),
+        ({"threads": 0}, "threads"),
+        ({"threads": 1.5}, "threads"),
+        ({"threads": True}, "threads"),
+        ({"time_limit": -1}, "time_limit"),
+        ({"time_limit": False}, "time_limit"),
+        ({"time_limit": "1h"}, "time_limit"),
+        ({"time_limit": 10**400}, "time_limit"),
+        ({"crossover": 10**400}, "crossover"),
+        ({"crossover": "on"}, "crossover"),
+        ({"solver_options": "presolve=off"}, "solver_options"),
+        ({"solver_options": {"presolve": ["off"]}}, "solver_options.presolve"),
+        ({"solver_options": {"presolve": None}}, "solver_options.presolve"),
+        ({"solver": "gurobi", "method": "ipm"}, "method"),
+        ({"solver_options": {"solution_file": "/tmp/x"}}, "solver_options.solution_file"),
+        ({"solver": "gurobi", "solver_options": {"presolve": "off"}}, "solver_options.presolve"),
+    ],
+)
+def test_a_param_the_options_do_not_offer_is_refused_at_its_location(
+    params: dict[str, Any], location: str
+) -> None:
+    assert _refused_locations(params) == [location]
+
+
+def test_every_refused_param_is_reported_in_location_order() -> None:
+    assert _refused_locations({"threads": 0, "colour": "blue", "method": "barrier"}) == [
+        "colour",
+        "method",
+        "threads",
+    ]
+
+
+def test_a_raw_option_outside_the_allowed_keys_is_refused_under_its_own_key() -> None:
+    assert _refused_locations(
+        {"solver_options": {"write_solution_to_file": True, "solution_file": "/tmp/x"}}
+    ) == ["solver_options.solution_file", "solver_options.write_solution_to_file"]
+
+
+def test_a_condition_is_judged_on_the_default_when_its_option_is_not_chosen() -> None:
+    _OPTIONS.validate_params({"method": "ipm"})
+
+
+def test_narrowing_a_choice_keeps_only_the_values_offered() -> None:
+    narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs", "scip"])
+
+    assert narrowed.get_option("solver").allowed_values == ("highs",)
+
+
+def test_narrowing_an_open_choice_offers_exactly_the_values_given() -> None:
+    open_choice = SolveOptions(
+        options=(SolveOption(name="solver", value_type=SolveOptionType.STRING, description="."),)
+    )
+
+    narrowed = open_choice.build_with_allowed_values("solver", ["highs", "scip"])
+
+    assert narrowed.get_option("solver").allowed_values == ("highs", "scip")
+
+
+def test_a_narrowed_choice_refuses_a_value_it_no_longer_offers() -> None:
+    narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs"])
+
+    with pytest.raises(InvalidSolveParamsError):
+        narrowed.validate_params({"solver": "gurobi"})
+
+
+def test_the_revision_moves_when_an_option_changes() -> None:
+    narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs"])
+
+    assert narrowed.revision != _OPTIONS.revision

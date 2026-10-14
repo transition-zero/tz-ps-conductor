@@ -6,6 +6,7 @@ import {
 	getProjectsMock,
 } from "#/sdk/generated/projects/projects.msw";
 import {
+	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
 } from "#/sdk/generated/registry/registry.msw";
@@ -19,6 +20,7 @@ import {
 	frameworkPage,
 	project,
 	projectPage,
+	pypsaSolveOptions,
 	runPage,
 } from "./fixtures";
 
@@ -29,6 +31,8 @@ export const server = setupServer(
 	// The generated names are random and can repeat, and the framework picker
 	// shows only for more than one; this is the one framework the API installs.
 	getListFrameworksMockHandler(frameworkPage([framework("PyPSA")])),
+	// The generated options have random names and types; these are PyPSA's.
+	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),
 	// The generated runs have random statuses, and a network page polls while its
 	// latest run is in progress; the API starts with none.
 	getListRunsMockHandler(runPage([])),

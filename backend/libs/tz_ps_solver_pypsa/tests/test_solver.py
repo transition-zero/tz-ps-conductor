@@ -5,6 +5,7 @@ import importlib.util
 import json
 import logging
 import threading
+from collections import namedtuple
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -21,6 +22,7 @@ from tz_ps_models import (
     ComponentKey,
     FailureReason,
     Framework,
+    InvalidSolveParamsError,
     LogLine,
     LogSource,
     NetworkModel,
@@ -37,7 +39,9 @@ from tz_ps_ports import (
     WritableBinaryStream,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
 from tz_ps_solver_pypsa._duckdb import open_connection
+from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments
 from tz_ps_solver_pypsa.solver import PyPSASolver, _as_failure_reason
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -644,7 +648,9 @@ def test_the_highs_log_file_is_closed_when_the_solve_raises(
     from tz_ps_solver_pypsa import solver as solver_module
 
     cleared: list[object] = []
-    monkeypatch.setattr(solver_module, "_clear_highs_log_file", cleared.append)
+    monkeypatch.setattr(
+        solver_module, "_clear_highs_log_file", lambda model, _solver_name: cleared.append(model)
+    )
 
     def explode(self: OptimizationAccessor, **_: object) -> None:
         raise RuntimeError("the solver crashed")
@@ -768,3 +774,333 @@ def test_concurrent_solves_keep_their_own_pypsa_and_linopy_records(tmp_path: Pat
     # Assert
     for log in logs:
         assert log.count(LogSource.LINOPY, "Solve problem using Highs solver") == 1
+
+
+@pytest.fixture
+def optimize_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """Each call's keyword arguments, before the real optimize runs with them."""
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    calls: list[dict[str, object]] = []
+    optimize = OptimizationAccessor.__call__
+
+    def record(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        calls.append(kwargs)
+        return optimize(self, **kwargs)
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", record)
+    return calls
+
+
+def _solve_with(params: dict[str, Any], scratch: Path) -> _KeptLog:
+    log = _KeptLog()
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)), params=params, log=log
+    )
+    _logging_solver(scratch).solve(request)
+    return log
+
+
+def _arguments_without_log_fn(calls: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [{key: value for key, value in call.items() if key != "log_fn"} for call in calls]
+
+
+@requires_pypsa
+def test_a_solve_with_no_params_calls_optimize_as_it_always_has(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Act
+    _solve_with({}, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+
+
+@requires_pypsa
+def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Act
+    _solve_with({"colour": "blue", "multi_investment_periods": True}, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+
+
+@requires_pypsa
+def test_chosen_params_are_mapped_onto_the_optimize_call(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Arrange
+    params: dict[str, Any] = {
+        "solver": "highs",
+        "method": "ipm",
+        "threads": 1,
+        "crossover": False,
+        "time_limit": 60,
+        "mip_gap": 0.01,
+        "solver_options": {"presolve": "off", "threads": 4},
+        "include_objective_constant": True,
+        "assign_all_duals": True,
+        "linearized_unit_commitment": False,
+        "transmission_losses": 0,
+        "compute_infeasibilities": False,
+    }
+
+    # Act
+    _solve_with(params, tmp_path)
+
+    # Assert
+    assert _arguments_without_log_fn(optimize_calls) == [
+        {
+            "solver_name": "highs",
+            "solver_options": {
+                "presolve": "off",
+                "threads": 1,
+                "solver": "ipm",
+                "run_crossover": "off",
+                "time_limit": 60,
+                "mip_rel_gap": 0.01,
+            },
+            "include_objective_constant": True,
+            "linearized_unit_commitment": False,
+            "transmission_losses": 0,
+            "assign_all_duals": True,
+            "compute_infeasibilities": False,
+        }
+    ]
+
+
+@requires_pypsa
+def test_the_chosen_method_and_threads_reach_highs(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with(
+        {"method": "ipm", "threads": 1, "solver_options": {"presolve": "off"}}, tmp_path
+    )
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "IPX model has") == 1
+    assert log.count(LogSource.SOLVER, "IPM       iterations") == 1
+
+
+@requires_pypsa
+def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with({"method": "ipm", "threads": 1}, tmp_path)
+
+    # Assert
+    assert log.lines[0].source is LogSource.COMPOSER
+    assert log.lines[0].text == (
+        "Solving with optimize(solver_options={'solver': 'ipm', 'threads': 1}, "
+        "include_objective_constant=False)"
+    )
+
+
+@requires_pypsa
+def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with({}, tmp_path)
+
+    # Assert
+    assert log.lines[0].text == "Solving with optimize(include_objective_constant=False)"
+
+
+@requires_pypsa
+def test_the_solver_offers_exactly_the_solvers_installed_here() -> None:
+    # Arrange
+    import linopy
+
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert offered.get_option("solver").allowed_values == tuple(linopy.licensed_solvers)
+
+
+def test_an_installed_solver_without_a_licence_is_not_offered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    import linopy
+
+    monkeypatch.setattr(linopy, "available_solvers", ["highs", "gurobi"])
+    monkeypatch.setattr(linopy, "licensed_solvers", ["highs"])
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert offered.get_option("solver").allowed_values == ("highs",)
+
+
+class _HighsWithoutIpm:
+    """A HiGHS built without the features one method needs, as the locked highspy is for
+    hipo."""
+
+    def setOptionValue(self, name: str, value: object) -> object:
+        import highspy
+
+        refused = (name, value) == ("solver", "ipm")
+        return highspy.HighsStatus.kError if refused else highspy.HighsStatus.kOk
+
+
+@pytest.fixture
+def highs_without_ipm(monkeypatch: pytest.MonkeyPatch) -> None:
+    import highspy
+
+    monkeypatch.setattr(highspy, "Highs", _HighsWithoutIpm)
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("highs_without_ipm")
+def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
+    # Arrange
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert offered.get_option("method").allowed_values == ("simplex", "hipo", "pdlp")
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("highs_without_ipm")
+def test_a_method_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
+    # Arrange
+    offered = _solver().build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)
+
+    # Act
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        offered.validate_params({"method": "ipm"})
+
+    # Assert
+    assert [failure.param for failure in refused.value.failures] == ["method"]
+
+
+@requires_pypsa
+def test_an_allowed_raw_option_reaches_highs(tmp_path: Path) -> None:
+    # Act
+    log = _solve_with({"solver_options": {"presolve": "off"}}, tmp_path)
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Solving LP without presolve") == 1
+
+
+@requires_pypsa
+def test_a_raw_option_outside_the_allowed_keys_never_reaches_highs(tmp_path: Path) -> None:
+    # Arrange
+    solution = tmp_path / "solution.txt"
+
+    # Act
+    _solve_with(
+        {"solver_options": {"write_solution_to_file": True, "solution_file": str(solution)}},
+        tmp_path,
+    )
+
+    # Assert
+    assert not solution.exists()
+
+
+@requires_pypsa
+def test_every_allowed_raw_option_is_an_option_of_the_installed_highs() -> None:
+    # Arrange
+    import highspy
+
+    highs = highspy.Highs()  # type: ignore[no-untyped-call]
+
+    # Act
+    unknown = [
+        name
+        for name in HIGHS_SOLVER_OPTIONS
+        if highs.getOptionValue(name)[0] != highspy.HighsStatus.kOk
+    ]
+
+    # Assert
+    assert unknown == []
+
+
+@requires_pypsa
+def test_a_solve_by_another_solver_reports_its_own_outcome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    CbcModel = namedtuple("CbcModel", ["mip_gap", "runtime"])
+
+    def solve_with_cbc(self: OptimizationAccessor, **_: object) -> tuple[str, str]:
+        # linopy keeps a namedtuple, not a HiGHS instance, as CBC's solver model.
+        self._n._model = SimpleNamespace(solver_model=CbcModel(None, 0.1))  # type: ignore[assignment]
+        return "warning", "infeasible"
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", solve_with_cbc)
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)), params={"solver": "cbc"}
+    )
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INFEASIBLE
+
+
+def test_a_solve_that_reaches_its_time_limit_has_timed_out() -> None:
+    assert _as_failure_reason("time_limit") is FailureReason.TIMED_OUT
+
+
+def test_another_solver_is_named_and_given_no_highs_option() -> None:
+    # Act
+    arguments = build_optimize_arguments(
+        {
+            "solver": "gurobi",
+            "method": "ipm",
+            "threads": 4,
+            "crossover": True,
+            "time_limit": 60,
+            "mip_gap": 0.01,
+            "solver_options": {"presolve": "off"},
+        }
+    )
+
+    # Assert
+    assert arguments == {"solver_name": "gurobi", "include_objective_constant": False}
+
+
+@pytest.mark.parametrize(("crossover", "run_crossover"), [(True, "on"), (False, "off")])
+def test_crossover_is_highs_run_crossover(crossover: bool, run_crossover: str) -> None:
+    # Act
+    arguments = build_optimize_arguments({"crossover": crossover})
+
+    # Assert
+    assert arguments["solver_options"] == {"run_crossover": run_crossover}
+
+
+@requires_pypsa
+@pytest.mark.parametrize(
+    "name",
+    [
+        "linearized_unit_commitment",
+        "transmission_losses",
+        "assign_all_duals",
+        "compute_infeasibilities",
+    ],
+)
+def test_a_framework_option_defaults_to_what_pypsa_defaults_it_to(name: str) -> None:
+    # Arrange
+    import inspect
+
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    pypsa_default = inspect.signature(OptimizationAccessor.__call__).parameters[name].default
+
+    # Act
+    declared = Framework.get(FRAMEWORK_NAME).solve_options.get_option(name).default
+
+    # Assert
+    assert declared == pypsa_default
