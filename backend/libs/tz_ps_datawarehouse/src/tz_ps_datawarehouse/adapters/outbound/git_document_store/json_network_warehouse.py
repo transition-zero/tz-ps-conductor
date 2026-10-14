@@ -119,6 +119,7 @@ from tz_ps_datawarehouse.warehouse import (
     build_network_as_written,
     list_selected_versions,
     validate_update_arguments,
+    validate_version_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -281,6 +282,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
     ) -> VersionInfo:
+        validate_version_text(title, description)
         self._finish_any_pending_rename_naming(network.project_name)
         with project_lock(self._root, network.project_name):
             if not has_json_project(self._root, network.project_name):
@@ -341,6 +343,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         restored_from: VersionId | None = None,
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
+        validate_version_text(title, description)
         # The lock _existing holds covers the write as well as the read: without that,
         # two writers read one version, both pass the check, and the second rename
         # discards the first's write.

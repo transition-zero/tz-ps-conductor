@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ProjectModel, ProjectRecord
+from tz_ps_models import ProjectModel, ProjectRecord, validate_project_name
 
 
 def _project(**overrides: Any) -> ProjectModel:
@@ -71,6 +71,17 @@ class TestProjectModel:
 
     def test_accepts_a_name_a_path_can_carry_once_encoded(self) -> None:
         assert _project(name="north south%1").name == "north south%1"
+
+
+class TestValidateProjectName:
+    @pytest.mark.parametrize("name", ["", "acme"])
+    def test_answers_a_name_a_project_may_carry(self, name: str) -> None:
+        assert validate_project_name(name) == name
+
+    @pytest.mark.parametrize("name", ["_unassigned", "north/south", " acme"])
+    def test_refuses_a_name_no_project_may_carry(self, name: str) -> None:
+        with pytest.raises(ValueError):
+            validate_project_name(name)
 
 
 class TestProjectRecord:

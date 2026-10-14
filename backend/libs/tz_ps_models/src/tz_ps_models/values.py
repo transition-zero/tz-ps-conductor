@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple, TypeAlias, TypeGuard
 
 from tz_ps_models.errors import AttributeFailure, BreakpointOrderError
-from tz_ps_models.types import ExtendedFloat
+from tz_ps_models.types import ExtendedFloat, validate_storable_text
 
 # bool must come before float: in Python bool is a subclass of int, and Pydantic
 # would otherwise coerce True/False to 1.0/0.0 if float were matched first.
@@ -23,6 +23,12 @@ def is_series_value(value: Any) -> TypeGuard[list[Any] | tuple[Any, ...]]:
 
 def is_metadata_value(value: Any) -> bool:
     return isinstance(value, (bool, int, float, str))
+
+
+def validate_storable_metadata(name: str, value: object) -> None:
+    validate_storable_text(name)
+    if isinstance(value, str):
+        validate_storable_text(value)
 
 
 def is_curve_value(value: Any) -> TypeGuard[Mapping[Any, Any]]:
