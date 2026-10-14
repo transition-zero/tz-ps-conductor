@@ -7,7 +7,7 @@ from __future__ import annotations
 from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Literal, Self
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import model_validator
 from tz_ps_models import Config
@@ -73,7 +73,10 @@ class StorageConfig(Config):
 
     @property
     def warehouse_location(self) -> str:
-        return self.warehouse_url or str(self.resolved_root_path)
+        """For the log, so a URL loses its query string, which can carry a password."""
+        if self.warehouse_url is None:
+            return str(self.resolved_root_path)
+        return urlunsplit(urlsplit(self.warehouse_url)._replace(query=""))
 
     @property
     def duckdb_limits(self) -> DuckdbLimits:

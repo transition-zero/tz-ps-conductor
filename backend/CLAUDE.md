@@ -350,6 +350,8 @@ repeated here.
   every other kind refuses it, so a misread kind cannot be ignored quietly. It starts
   `postgresql+asyncpg://` and carries no password: the driver reads `PGPASSWORD` or a
   password file, as the telemetry endpoint keeps its credentials out of the document.
+  Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
+  string, because a `password` key there reaches the driver too.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
