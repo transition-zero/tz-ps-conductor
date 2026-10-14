@@ -12,7 +12,7 @@ from shutil import rmtree
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
-from tz_ps_models import SERIES_COLUMNS, SeriesIdentity, list_component_keys
+from tz_ps_models import SERIES_COLUMNS, SeriesIdentity, ValueKind, list_component_keys
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -135,10 +135,6 @@ def _split_one_parameter(
     del parameter[_VALUES]
 
 
-_CONSTANT = "constant"
-_CURVE = "curve"
-
-
 def is_a_series(parameter: dict[str, Any]) -> bool:
     """A constant is one number whatever its length says, so the limit never applies.
 
@@ -150,7 +146,7 @@ def is_a_series(parameter: dict[str, Any]) -> bool:
     Absence means series: ``Parameter`` omits ``value_kind`` from the wire when it is
     the default, so comparing against "series" matches nothing a real network produces.
     """
-    return parameter.get("value_kind", "") not in (_CONSTANT, _CURVE)
+    return parameter.get("value_kind", "") not in (ValueKind.CONSTANT, ValueKind.CURVE)
 
 
 def build_held_apart_parameter(identity: dict[str, Any], length: int) -> dict[str, Any]:

@@ -64,6 +64,7 @@ import type {
   ComponentTypeSummaryPage,
   Framework,
   FrameworkPage,
+  SolveOptionPage,
   StandardTypePage
 } from '../model';
 
@@ -71,11 +72,12 @@ import {
   getGetFrameworkComponentTypeResponseMock,
   getGetFrameworkResponseMock,
   getListFrameworkComponentTypesResponseMock,
+  getListFrameworkSolveOptionsResponseMock,
   getListFrameworkStandardTypesResponseMock,
   getListFrameworksResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock } from './registry.faker.ts';
+export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock } from './registry.faker.ts';
 
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
@@ -137,10 +139,23 @@ export const getListFrameworkStandardTypesMockHandler = (overrideResponse?: Stan
       })
   }, options)
 }
+
+export const getListFrameworkSolveOptionsMockHandler = (overrideResponse?: SolveOptionPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<SolveOptionPage> | SolveOptionPage), options?: RequestHandlerOptions) => {
+  return http.get('*/frameworks/:framework/solve-options', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListFrameworkSolveOptionsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getRegistryMock = () => [
   getListFrameworksMockHandler(),
   getGetFrameworkMockHandler(),
   getListFrameworkComponentTypesMockHandler(),
   getGetFrameworkComponentTypeMockHandler(),
-  getListFrameworkStandardTypesMockHandler()
+  getListFrameworkStandardTypesMockHandler(),
+  getListFrameworkSolveOptionsMockHandler()
 ]
