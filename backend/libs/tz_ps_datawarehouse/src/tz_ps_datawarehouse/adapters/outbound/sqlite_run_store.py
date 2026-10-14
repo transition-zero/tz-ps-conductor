@@ -242,6 +242,9 @@ class SqliteRunStore(DurableRunStore):
         attempt: JobAttempt | None = None,
     ) -> RunLog:
         with self._engine.connect() as connection:
+            # One snapshot for the lines and the restart count: a restart committed
+            # between the two reads would tag the lines it dropped with its new count.
+            connection.exec_driver_sql("BEGIN")
             self._get_run(connection, run_id)
             chosen = attempt if attempt is not None else _find_latest_attempt(connection, run_id)
             if chosen is None:
