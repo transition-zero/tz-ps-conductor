@@ -232,3 +232,20 @@ test("a field's error is part of its accessible description", async () => {
 	expect(nameError).toHaveTextContent(/\S/);
 	expect(name).toHaveAccessibleDescription(nameError?.textContent ?? "");
 });
+
+test("a field's warning is part of its accessible description", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, " ES2 ");
+
+	// Assert
+	expect(name).toHaveAccessibleDescription(
+		expect.stringContaining("The spaces at the start and end will be removed."),
+	);
+});

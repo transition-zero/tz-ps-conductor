@@ -2,7 +2,7 @@ import { EraserIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { Checkbox } from "#/ui/components/checkbox";
 
-/** `value` null or undefined is unset: the checkbox shows `fallback`, muted. */
+/** `value` null is unset: the checkbox shows `fallback`, muted. */
 export function BoolToggle({
 	id,
 	name,
@@ -15,19 +15,19 @@ export function BoolToggle({
 }: {
 	id?: string;
 	name: string;
-	value: unknown;
-	fallback: unknown;
+	value: boolean | null;
+	fallback: boolean | null;
 	resettable: boolean;
 	disabled?: boolean;
 	describedBy?: string;
 	onChange: (value: boolean | null) => void;
 }) {
-	const unset = value === null || value === undefined;
+	const unset = value === null;
 	return (
 		<span className="inline-flex items-center gap-1.5 align-middle">
 			<Checkbox
 				id={id}
-				checked={unset ? fallback === true : value === true}
+				checked={unset ? fallback === true : value}
 				disabled={disabled}
 				aria-label={unset ? `${name}, default` : name}
 				aria-describedby={describedBy}

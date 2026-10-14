@@ -138,6 +138,27 @@ test("a bool cell shows its value as a checkbox, an unset one its default's valu
 	).toBeNull();
 });
 
+test("a bool cell holding a value that is not a bool shows its default", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				componentPage([
+					component("Generator", "solar", { committable: "true" }),
+				]),
+			),
+		),
+	);
+
+	// Act
+	await renderComponentGrid();
+	await cell("solar", "committable");
+
+	// Assert
+	expect(box("Committable of solar, default")).not.toBeChecked();
+});
+
 test("one click on a bool cell flips it and marks the draft changed", async () => {
 	// Arrange
 	arrange();

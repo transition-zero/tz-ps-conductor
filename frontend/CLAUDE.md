@@ -365,8 +365,9 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   the caller's.
 - `onSpace(row)` on a column runs when Space is pressed on its focused cell with no
   editor open, as a bool cell flips itself. `equals` decides whether a cell's value
-  changed; a renderer that shows more than its value, as a bool cell shows "default",
-  sets it so the grid redraws the cell when the row changes.
+  changed; a renderer that shows more than its value, as a component field's cell
+  shows a set value apart from its default, sets it so the grid redraws the cell when
+  the row changes.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and

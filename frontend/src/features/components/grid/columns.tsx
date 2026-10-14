@@ -35,6 +35,7 @@ import {
 	valueEditor,
 } from "./editors";
 import {
+	asBool,
 	isNumeric,
 	isSeriesCapable,
 	isSet,
@@ -319,8 +320,8 @@ function fieldCell(
 			return (
 				<BoolToggle
 					name={`${field.display_name} of ${row.key}`}
-					value={isSet(data, field.name) ? data[field.name] : null}
-					fallback={field.default}
+					value={asBool(isSet(data, field.name) ? data[field.name] : null)}
+					fallback={asBool(field.default)}
 					resettable={field.required !== true}
 					disabled={!isEditing(context) || !editable(row)}
 					onChange={(value) => {
@@ -428,9 +429,6 @@ function editing(field: FieldDescription, context: GridContext) {
 		return { editable, editor: fieldEditor(field, context) };
 	}
 	return {
-		// The value a bool cell sorts by is the default when unset, so a reset to
-		// unset changes no value, and the grid would keep the cell as it was.
-		equals: () => false,
 		onSpace: (row: DraftRow) => {
 			if (!editable(row)) {
 				return false;
@@ -606,6 +604,8 @@ export function componentColumns(
 							},
 						}),
 				cellRenderer: fieldCell(field, context),
+				// A cell shows set or default, which its sort value cannot tell apart.
+				equals: () => false,
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),

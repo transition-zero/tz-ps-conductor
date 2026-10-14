@@ -2,7 +2,11 @@ import { CaretDownIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type ReactNode, useId, useState } from "react";
-import { FieldMessage } from "#/features/forms/field-message";
+import {
+	FieldMessage,
+	type FieldMessages,
+	messageOf,
+} from "#/features/forms/field-message";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
@@ -21,6 +25,7 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 import { BoolToggle } from "../bool-toggle";
+import { asBool } from "../grid/grid-fields";
 import { defaultPlaceholder } from "../grid/values";
 import {
 	listedNames,
@@ -50,15 +55,16 @@ function SheetRow({
 	hint?: string;
 	help?: string;
 	invalid: boolean;
-	message: ReactNode;
+	message: FieldMessages;
 	children: (describedBy: string | undefined) => ReactNode;
 }) {
 	const [focused, setFocused] = useState(false);
 	const helpId = useId();
 	const messageId = useId();
 	const helped = help !== undefined && help !== "";
+	const shown = messageOf(message) !== null;
 	const describedBy =
-		[...(invalid ? [messageId] : []), ...(helped ? [helpId] : [])].join(" ") ||
+		[...(shown ? [messageId] : []), ...(helped ? [helpId] : [])].join(" ") ||
 		undefined;
 	return (
 		<Field
@@ -82,7 +88,7 @@ function SheetRow({
 			<div className="relative flex min-w-0 flex-col gap-1">
 				{children(describedBy)}
 				<div id={messageId} className="empty:hidden">
-					{message}
+					<FieldMessage {...message} compact />
 				</div>
 				{helped && (
 					<p
@@ -155,7 +161,7 @@ export function NameField({
 			htmlFor="add-component-name"
 			hint="required"
 			invalid={error !== undefined}
-			message={<FieldMessage error={error} value={value} compact />}
+			message={{ error, value }}
 		>
 			{(describedBy) => (
 				<Input
@@ -214,7 +220,7 @@ export function SheetField({
 			hint={hintOf(field, targets)}
 			help={field.description}
 			invalid={invalid}
-			message={<FieldMessage error={error} warning={warning} compact />}
+			message={{ error, warning }}
 		>
 			{(describedBy) =>
 				targets.length > 0 ? (
@@ -236,7 +242,7 @@ export function SheetField({
 							id={id}
 							name={field.display_name}
 							value={text === "" ? null : text === "true"}
-							fallback={field.default}
+							fallback={asBool(field.default)}
 							resettable={field.required !== true}
 							describedBy={describedBy}
 							onChange={(value) => onText(value === null ? "" : String(value))}
