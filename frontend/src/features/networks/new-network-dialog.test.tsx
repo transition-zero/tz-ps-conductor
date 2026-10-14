@@ -944,7 +944,7 @@ test.each([
 	},
 );
 
-test("the step is one choice of six presets or Custom, Hourly at first", async () => {
+test("the step is one choice of six presets or Custom, above Every, Hourly at first", async () => {
 	// Arrange
 	const dialog = await openDialog();
 
@@ -971,6 +971,9 @@ test("the step is one choice of six presets or Custom, Hourly at first", async (
 		"true",
 	);
 	expect(within(dialog).getByLabelText("Every")).toBeDisabled();
+	expect(
+		step.compareDocumentPosition(within(dialog).getByLabelText("Every")),
+	).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
 test("Custom unlocks the step from the preset's values and keeps it while edited", async () => {

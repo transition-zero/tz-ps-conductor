@@ -282,6 +282,35 @@ export const TimeAxisFields = withFieldGroup({
 								<group.Subscribe selector={(state) => state.values.preset}>
 									{(selected) => (
 										<Field>
+											<ToggleGroup
+												aria-label="Step"
+												className="h-8 w-full gap-0 bg-muted p-[3px] text-muted-foreground"
+												value={[selected]}
+												onValueChange={(next) => {
+													const choice = STEP_CHOICES.find(
+														(item) => item === next[0],
+													);
+													if (choice === undefined) {
+														return;
+													}
+													onEdit();
+													if (choice !== "Custom") {
+														group.setFieldValue("unit", PRESETS[choice].unit);
+														group.setFieldValue("every", PRESETS[choice].every);
+													}
+													group.setFieldValue("preset", choice);
+												}}
+											>
+												{STEP_CHOICES.map((choice) => (
+													<ToggleGroupItem
+														key={choice}
+														value={choice}
+														className="h-full flex-1 rounded-md border border-transparent px-1.5 text-foreground/60 hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:text-muted-foreground dark:aria-pressed:border-input dark:aria-pressed:bg-input/30 dark:aria-pressed:text-foreground"
+													>
+														{choice}
+													</ToggleGroupItem>
+												))}
+											</ToggleGroup>
 											<FieldLabel htmlFor={`${idPrefix}-every`}>
 												Every
 											</FieldLabel>
@@ -360,38 +389,6 @@ export const TimeAxisFields = withFieldGroup({
 													)}
 												</group.Field>
 											</div>
-											<ToggleGroup
-												aria-label="Step"
-												variant="outline"
-												size="sm"
-												spacing={1}
-												className="flex-wrap"
-												value={[selected]}
-												onValueChange={(next) => {
-													const choice = STEP_CHOICES.find(
-														(item) => item === next[0],
-													);
-													if (choice === undefined) {
-														return;
-													}
-													onEdit();
-													if (choice !== "Custom") {
-														group.setFieldValue("unit", PRESETS[choice].unit);
-														group.setFieldValue("every", PRESETS[choice].every);
-													}
-													group.setFieldValue("preset", choice);
-												}}
-											>
-												{STEP_CHOICES.map((choice) => (
-													<ToggleGroupItem
-														key={choice}
-														value={choice}
-														className="px-2"
-													>
-														{choice}
-													</ToggleGroupItem>
-												))}
-											</ToggleGroup>
 										</Field>
 									)}
 								</group.Subscribe>
