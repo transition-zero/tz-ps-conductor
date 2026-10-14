@@ -232,6 +232,16 @@ def test_a_repeated_mapping_key_is_refused_at_any_depth(text: str) -> None:
         load_calliope_yaml(text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["[" * 5000 + "]" * 5000, "a:\n" + "".join(f"{' ' * i}b:\n" for i in range(1, 2000))],
+    ids=["sequences", "mappings"],
+)
+def test_a_document_nested_too_deeply_is_refused_as_a_yaml_error(text: str) -> None:
+    with pytest.raises(yaml.YAMLError, match="nested too deeply"):
+        load_calliope_yaml(text)
+
+
 def test_a_dotted_key_through_a_scalar_is_refused() -> None:
     with pytest.raises(MathContentError, match=r"'a\.b'.*'a'"):
         hash_math_content({"a": 1, "a.b": 2})
