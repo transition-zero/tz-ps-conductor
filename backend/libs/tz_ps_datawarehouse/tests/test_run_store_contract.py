@@ -832,3 +832,17 @@ def test_an_idempotency_key_holding_the_nul_character_is_refused(run_store: RunS
 
     # Assert
     assert run_store.read_count(RunFilter()) == 0
+
+
+def test_a_logged_line_holding_the_nul_character_keeps_its_other_characters(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("iteration\x0012", "next"))
+
+    # Assert
+    log = run_store.read_log(submission.run_id, limit=10)
+    assert _read_texts(log) == ["iteration�12", "next"]

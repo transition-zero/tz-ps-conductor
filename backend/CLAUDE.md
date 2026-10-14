@@ -877,6 +877,8 @@ repeated here.
   `validate_storable_text` / `StorableText` (tz_ps_models) is the one check; the models and
   the HTTP request schemas apply it. The warehouse checks its own text arguments with
   `validate_version_text` and `validate_renameable`, and each series change's attributes.
+  A solver log line is the one exception: `LogLine` replaces each NUL with U+FFFD, because
+  a solver may write any character and a refused line would cost its whole batch.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **A model serializes deterministically: equal content gives equal bytes.** A

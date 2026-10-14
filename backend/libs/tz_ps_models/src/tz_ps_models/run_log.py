@@ -6,7 +6,11 @@ from datetime import datetime
 from enum import StrEnum
 from typing import NamedTuple
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
+
+from tz_ps_models.types import NUL_CHARACTER
+
+REPLACEMENT_CHARACTER = "\ufffd"
 
 
 class LogSource(StrEnum):
@@ -34,6 +38,12 @@ class LogLine(BaseModel):
     at: datetime
     source: LogSource
     text: str
+
+    @field_validator("text")
+    @classmethod
+    def _normalise_text(cls, text: str) -> str:
+        """A solver may write any character, and PostgreSQL cannot store the NUL character."""
+        return text.replace(NUL_CHARACTER, REPLACEMENT_CHARACTER)
 
 
 class RunLogLine(BaseModel):
