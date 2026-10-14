@@ -1747,10 +1747,12 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             What the file reader could not carry into the network, such as a row with no
-            name. Each has type `network-file-warning` and a location of the component
-            type, then its name and attribute where known (`Carrier`,
-            `Generator.gen1.p_nom`). Empty until the import ends; a failed import keeps
-            those raised before it failed.
+            name. Each has a location of the component type, then its name and attribute
+            where known (`Carrier`, `Generator.gen1.p_nom`). A value the framework
+            refuses, or a series holding one, is left out of the network and reported
+            with type `network-file-value-left-out`, its message naming the value and
+            the reason; every other warning has type `network-file-warning`. Empty until
+            the import ends; a failed import keeps those raised before it failed.
 
     ImportStatus:
       type: string
@@ -2106,9 +2108,11 @@ paths:
         - name: title
           in: query
           required: false
-          schema: {type: [string, 'null']}
+          schema: {type: [string, 'null'], minLength: 1, pattern: '^[^\r\n]*$'}
           description: >-
-            The first version's title, on one line. Left out, it names the file.
+            The first version's title, on one line. A blank title, or one with a line
+            break, is refused with 422 `validation-failed` at `query.title`. Left out,
+            it names the file.
         - name: description
           in: query
           required: false

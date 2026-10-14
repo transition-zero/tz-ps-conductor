@@ -1809,6 +1809,19 @@ lost.
   `network-file-warning`, located as `Type.name.attribute` with the framework's type
   name, on a failed import too. An INFO record, such as an empty unnamed row, is not
   reported. A new reader warning must pass the extra, or the import does not report it.
+- **An import leaves out a value the framework refuses, rather than failing the file**
+  (owner, 2026-10-13). `tz_ps_pypsa.invalid_values` holds it. A static value refused at
+  one field of one component is left unset, so the framework's default applies; a series
+  holding a refused value is left out whole. Each is logged with
+  `build_log_extra(..., value_left_out=True)`, which `NetworkFileWarning.value_left_out`
+  carries and the import resource reports as type `network-file-value-left-out`, for a
+  person to put right in the editor. A component that cannot be built without the value
+  (a required field such as `bus`) fails the import as `invalid-network-values`. An error
+  located at no single field keeps the generic-component fallback, which still holds
+  none of the values left out. An unreadable file and a time axis the reader refuses
+  still fail the import. Only what the framework's models
+  refuse is left out: a dangling reference or a number outside its range imports as it
+  stands, as before.
 
 ### Results
 
