@@ -1,14 +1,16 @@
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 
+export type Messages = Readonly<Record<string, string>>;
+
 // PyPSA defaults a GlobalConstraint's sense to `==`, so a CO2 limit left at the default
 // holds emissions at the constant rather than capping them.
-export function senseWarning(
+export function constraintAdvisories(
 	componentType: string,
 	fields: readonly FieldDescription[],
 	texts: Readonly<Record<string, string>>,
-): string | undefined {
+): Messages {
 	if (componentType !== "GlobalConstraint") {
-		return undefined;
+		return {};
 	}
 	const effective = (name: string) => {
 		const text = texts[name]?.trim() ?? "";
@@ -17,6 +19,6 @@ export function senseWarning(
 			: fields.find((field) => field.name === name)?.default;
 	};
 	return effective("type") === "primary_energy" && effective("sense") === "=="
-		? "With == the total is held at the constant; a cap needs <=."
-		: undefined;
+		? { sense: "With == the total is held at the constant; a cap needs <=." }
+		: {};
 }

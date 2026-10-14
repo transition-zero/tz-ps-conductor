@@ -28,7 +28,7 @@ import {
 } from "../grid/values";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular } from "../type-label";
-import { senseWarning } from "./sense-warning";
+import { constraintAdvisories, type Messages } from "./sense-warning";
 import { HeldNote, NameField, SheetField, SheetSection } from "./sheet-field";
 
 export interface AddComponentProps {
@@ -53,7 +53,6 @@ export interface SheetSource {
 }
 
 type Texts = Readonly<Record<string, string>>;
-type Messages = Readonly<Record<string, string>>;
 
 function withMessage(
 	messages: Messages,
@@ -262,7 +261,7 @@ function AddComponentForm({
 		onDone();
 	};
 
-	const sense = senseWarning(componentType, fields, texts);
+	const advisories = constraintAdvisories(componentType, fields, texts);
 
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
@@ -275,9 +274,7 @@ function AddComponentForm({
 			targets={targetsOf(field)}
 			text={texts[field.name] ?? ""}
 			error={attempted ? errorOf(field) : undefined}
-			warning={
-				warnings[field.name] ?? (field.name === "sense" ? sense : undefined)
-			}
+			warning={warnings[field.name] ?? advisories[field.name]}
 			onText={(text) => setText(field.name, text)}
 			onWarning={(warning) =>
 				setWarnings((current) => withMessage(current, field.name, warning))
