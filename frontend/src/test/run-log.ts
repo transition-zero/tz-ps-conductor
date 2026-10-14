@@ -11,7 +11,7 @@ export class FakeLog {
 	ended = false;
 	reads: URLSearchParams[] = [];
 	private seq = 0;
-	private attempt: RunLogAttempt = { job_id: "job-1", attempt: 1 };
+	private attempt: RunLogAttempt = { job_id: "job-1", attempt: 1, restart: 0 };
 
 	write(
 		texts: string[],
@@ -38,7 +38,14 @@ export class FakeLog {
 	}
 
 	retry(job_id: string, attempt: number) {
-		this.attempt = { job_id, attempt };
+		this.attempt = { job_id, attempt, restart: 0 };
+	}
+
+	restart(marker: string) {
+		const { attempt } = this;
+		this.lines = this.lines.filter((line) => line.attempt !== attempt);
+		this.attempt = { ...attempt, restart: attempt.restart + 1 };
+		return this.write([marker], "composer");
 	}
 
 	serve() {
