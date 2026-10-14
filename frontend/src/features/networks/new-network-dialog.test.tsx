@@ -455,9 +455,16 @@ async function defineAxis(
 	{
 		start,
 		end,
-		step,
-		hours,
-	}: { start: string; end: string; step?: string; hours?: string },
+		preset,
+		every,
+		unit,
+	}: {
+		start: string;
+		end: string;
+		preset?: string;
+		every?: string;
+		unit?: string;
+	},
 ) {
 	await chooseAxis(dialog, "Define");
 	fireEvent.change(within(dialog).getByLabelText("Start"), {
@@ -466,14 +473,22 @@ async function defineAxis(
 	fireEvent.change(within(dialog).getByLabelText("End (inclusive)"), {
 		target: { value: end },
 	});
-	if (step !== undefined) {
-		await userEvent.click(within(dialog).getByLabelText("Step"));
-		await userEvent.click(await screen.findByRole("option", { name: step }));
+	if (preset !== undefined) {
+		await userEvent.click(within(dialog).getByRole("button", { name: preset }));
 	}
-	if (hours !== undefined) {
-		const field = within(dialog).getByLabelText("Hours per step");
+	if (unit !== undefined || every !== undefined) {
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Custom" }),
+		);
+	}
+	if (unit !== undefined) {
+		await userEvent.click(within(dialog).getByLabelText("Unit"));
+		await userEvent.click(await screen.findByRole("option", { name: unit }));
+	}
+	if (every !== undefined) {
+		const field = within(dialog).getByLabelText("Every");
 		await userEvent.clear(field);
-		await userEvent.type(field, hours);
+		await userEvent.type(field, every);
 	}
 }
 
@@ -565,7 +580,7 @@ test("a daily step moves a day at a time, across a month's end", async () => {
 	await defineAxis(dialog, {
 		start: "2030-02-27T00:00",
 		end: "2030-03-01T00:00",
-		step: "1 day",
+		preset: "Daily",
 	});
 	await create(dialog);
 
@@ -588,7 +603,8 @@ test("a 15-minute step makes four timesteps an hour", async () => {
 	await defineAxis(dialog, {
 		start: "2030-01-01T00:00",
 		end: "2030-01-01T01:00",
-		step: "15 minutes",
+		every: "15",
+		unit: "minutes",
 	});
 	await create(dialog);
 
@@ -653,8 +669,8 @@ test("an end off the step stops at the last step that fits, and says so", async 
 	await defineAxis(dialog, {
 		start: "2030-01-01T00:00",
 		end: "2030-01-01T08:00",
-		step: "N hours",
-		hours: "3",
+		unit: "hours",
+		every: "3",
 	});
 
 	// Assert
@@ -685,7 +701,8 @@ test.each([
 		{
 			start: "2030-01-01T00:00",
 			end: "2033-01-01T00:00",
-			step: "15 minutes",
+			every: "15",
+			unit: "minutes",
 		},
 		"At most 100,000 timesteps; this makes 105,217.",
 	],
@@ -701,8 +718,8 @@ test.each([
 		{
 			start: "2030-01-01T00:00",
 			end: "2030-01-02T00:00",
-			step: "N hours",
-			hours: "1.5",
+			unit: "hours",
+			every: "1.5",
 		},
 		"Enter a whole number of hours of at least 1.",
 	],
@@ -723,6 +740,345 @@ test.each([
 		expect(sent.body).toBeUndefined();
 	},
 );
+
+test.each([
+	[
+		"a monthly step lands on the 1st of each month",
+		{ start: "2030-01-01T00:00", end: "2030-12-01T00:00", preset: "Monthly" },
+		"12 timesteps monthly, 2030-01-01T00:00 to 2030-12-01T00:00",
+		Array.from(
+			{ length: 12 },
+			(_, month) => `2030-${String(month + 1).padStart(2, "0")}-01T00:00`,
+		),
+	],
+	[
+		"a step of 5 years counts calendar years",
+		{
+			start: "2025-01-01T00:00",
+			end: "2050-01-01T00:00",
+			every: "5",
+			unit: "years",
+		},
+		"6 timesteps every 5 years, 2025-01-01T00:00 to 2050-01-01T00:00",
+		[
+			"2025-01-01T00:00",
+			"2030-01-01T00:00",
+			"2035-01-01T00:00",
+			"2040-01-01T00:00",
+			"2045-01-01T00:00",
+			"2050-01-01T00:00",
+		],
+	],
+	[
+		"a step of 6 months keeps the start's time of day",
+		{
+			start: "2030-01-15T12:30",
+			end: "2031-07-15T12:30",
+			every: "6",
+			unit: "months",
+		},
+		"4 timesteps every 6 months, 2030-01-15T12:30 to 2031-07-15T12:30",
+		[
+			"2030-01-15T12:30",
+			"2030-07-15T12:30",
+			"2031-01-15T12:30",
+			"2031-07-15T12:30",
+		],
+	],
+	[
+		"a month step from the 31st clamps to each month's last day and returns to the 31st",
+		{ start: "2030-01-31T00:00", end: "2030-04-30T00:00", preset: "Monthly" },
+		"4 timesteps monthly, 2030-01-31T00:00 to 2030-04-30T00:00",
+		[
+			"2030-01-31T00:00",
+			"2030-02-28T00:00",
+			"2030-03-31T00:00",
+			"2030-04-30T00:00",
+		],
+	],
+	[
+		"a year step from 29 February clamps in a common year and returns in a leap year",
+		{ start: "2028-02-29T00:00", end: "2032-02-29T00:00", preset: "Yearly" },
+		"5 timesteps yearly, 2028-02-29T00:00 to 2032-02-29T00:00",
+		[
+			"2028-02-29T00:00",
+			"2029-02-28T00:00",
+			"2030-02-28T00:00",
+			"2031-02-28T00:00",
+			"2032-02-29T00:00",
+		],
+	],
+	[
+		"a month step before the year 100 keeps its year and clamps in a leap year",
+		{ start: "0004-01-31T00:00", end: "0004-03-31T00:00", preset: "Monthly" },
+		"3 timesteps monthly, 0004-01-31T00:00 to 0004-03-31T00:00",
+		["0004-01-31T00:00", "0004-02-29T00:00", "0004-03-31T00:00"],
+	],
+	[
+		"a step of 6 hours counts four a day",
+		{
+			start: "2030-01-01T00:00",
+			end: "2030-01-02T00:00",
+			every: "6",
+			unit: "hours",
+		},
+		"5 timesteps every 6 hours, 2030-01-01T00:00 to 2030-01-02T00:00",
+		[
+			"2030-01-01T00:00",
+			"2030-01-01T06:00",
+			"2030-01-01T12:00",
+			"2030-01-01T18:00",
+			"2030-01-02T00:00",
+		],
+	],
+	[
+		"a weekly step moves 7 days at a time",
+		{ start: "2030-01-01T00:00", end: "2030-01-15T00:00", preset: "Weekly" },
+		"3 timesteps weekly, 2030-01-01T00:00 to 2030-01-15T00:00",
+		["2030-01-01T00:00", "2030-01-08T00:00", "2030-01-15T00:00"],
+	],
+	[
+		"a step of 10 minutes counts six an hour",
+		{
+			start: "2030-01-01T00:00",
+			end: "2030-01-01T00:30",
+			every: "10",
+			unit: "minutes",
+		},
+		"4 timesteps every 10 minutes, 2030-01-01T00:00 to 2030-01-01T00:30",
+		[
+			"2030-01-01T00:00",
+			"2030-01-01T00:10",
+			"2030-01-01T00:20",
+			"2030-01-01T00:30",
+		],
+	],
+])("%s, and is sent", async (_, axis, summary, timesteps) => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await defineAxis(dialog, axis);
+
+	// Assert
+	expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
+
+	// Act
+	await create(dialog);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent.body).toEqual({ name: "scratch", framework: "PyPSA", timesteps });
+});
+
+test.each([
+	[
+		"days",
+		"2030-01-01T00:00",
+		"2030-01-11T00:00",
+		"2030-01-10T00:00",
+		4,
+		"every 3 days",
+	],
+	[
+		"months",
+		"2030-01-15T00:00",
+		"2030-07-10T00:00",
+		"2030-04-15T00:00",
+		2,
+		"quarterly",
+	],
+])(
+	"an end off a step of 3 %s stops at the last step that fits",
+	async (unit, start, end, last, count, words) => {
+		// Arrange
+		const dialog = await openDialog();
+
+		// Act
+		await defineAxis(dialog, { start, end, every: "3", unit });
+
+		// Assert
+		expect(within(dialog).getByRole("status")).toHaveTextContent(
+			`${count} timesteps ${words}, ${start} to ${last}`,
+		);
+		expect(
+			within(dialog).getByText(
+				`The end, ${end}, is not on a step, so the last timestep is ${last}.`,
+			),
+		).toBeInTheDocument();
+	},
+);
+
+test.each([
+	["Hourly", "1", "hours", "hourly"],
+	["Daily", "1", "days", "daily"],
+	["Weekly", "7", "days", "weekly"],
+	["Monthly", "1", "months", "monthly"],
+	["Quarterly", "3", "months", "quarterly"],
+	["Yearly", "1", "years", "yearly"],
+])(
+	"the %s preset fills every %s %s, locks them and the summary reads %s",
+	async (preset, every, unit, words) => {
+		// Arrange
+		const dialog = await openDialog();
+		await chooseAxis(dialog, "Define");
+
+		// Act
+		await userEvent.click(within(dialog).getByRole("button", { name: preset }));
+
+		// Assert
+		expect(within(dialog).getByLabelText("Every")).toHaveValue(every);
+		expect(within(dialog).getByLabelText("Every")).toBeDisabled();
+		expect(within(dialog).getByLabelText("Unit")).toHaveTextContent(unit);
+		expect(within(dialog).getByLabelText("Unit")).toBeDisabled();
+		expect(
+			within(dialog)
+				.getAllByRole("button", { pressed: true })
+				.map((item) => item.textContent),
+		).toEqual([preset]);
+		expect(within(dialog).getByRole("status")).toHaveTextContent(
+			new RegExp(`timesteps? ${words}, `),
+		);
+	},
+);
+
+test("the step is one choice of six presets or Custom, above Every, Hourly at first", async () => {
+	// Arrange
+	const dialog = await openDialog();
+
+	// Act
+	await chooseAxis(dialog, "Define");
+
+	// Assert
+	const step = within(dialog).getByRole("group", { name: "Step" });
+	expect(
+		within(step)
+			.getAllByRole("button")
+			.map((item) => item.textContent),
+	).toEqual([
+		"Hourly",
+		"Daily",
+		"Weekly",
+		"Monthly",
+		"Quarterly",
+		"Yearly",
+		"Custom",
+	]);
+	expect(within(step).getByRole("button", { name: "Hourly" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(within(dialog).getByLabelText("Every")).toBeDisabled();
+	expect(
+		step.compareDocumentPosition(within(dialog).getByLabelText("Every")),
+	).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+test("Custom unlocks the step from the preset's values and keeps it while edited", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Daily" }));
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Custom" }));
+
+	// Assert
+	const field = within(dialog).getByLabelText("Every");
+	expect(field).toBeEnabled();
+	expect(field).toHaveValue("1");
+	expect(within(dialog).getByLabelText("Unit")).toBeEnabled();
+	expect(within(dialog).getByLabelText("Unit")).toHaveTextContent("days");
+
+	// Act
+	await userEvent.clear(field);
+	await userEvent.type(field, "7");
+
+	// Assert
+	expect(
+		within(dialog)
+			.getAllByRole("button", { pressed: true })
+			.map((item) => item.textContent),
+	).toEqual(["Custom"]);
+	expect(within(dialog).getByRole("status")).toHaveTextContent("weekly, ");
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Monthly" }),
+	);
+
+	// Assert
+	expect(within(dialog).getByLabelText("Every")).toBeDisabled();
+	expect(within(dialog).getByRole("status")).toHaveTextContent("monthly, ");
+});
+
+test("selecting the pressed step again keeps it selected", async () => {
+	// Arrange
+	const dialog = await openDialog();
+	await chooseAxis(dialog, "Define");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Hourly" }));
+
+	// Assert
+	expect(
+		within(dialog).getByRole("button", { name: "Hourly" }),
+	).toHaveAttribute("aria-pressed", "true");
+});
+
+test.each(["7", "60", "2"])(
+	"a step of %s minutes is refused on the field, not sent",
+	async (every) => {
+		// Arrange
+		const sent = createScratch();
+		const dialog = await openDialog();
+		await typeName(dialog, "scratch");
+
+		// Act
+		await defineAxis(dialog, {
+			start: "2030-01-01T00:00",
+			end: "2030-01-02T00:00",
+			unit: "minutes",
+			every,
+		});
+		await create(dialog);
+
+		// Assert
+		expect(
+			await within(dialog).findByText("Enter 1, 5, 10, 15, 20 or 30 minutes."),
+		).toBeInTheDocument();
+		expect(within(dialog).getByLabelText("Every")).toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+		expect(sent.body).toBeUndefined();
+	},
+);
+
+test("a month step past the limit is refused before it is sent", async () => {
+	// Arrange
+	const sent = createScratch();
+	const dialog = await openDialog();
+	await typeName(dialog, "scratch");
+
+	// Act
+	await defineAxis(dialog, {
+		start: "0001-01-01T00:00",
+		end: "9999-01-01T00:00",
+		preset: "Monthly",
+	});
+	await create(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"At most 100,000 timesteps; this makes 119,977.",
+		),
+	).toBeInTheDocument();
+	expect(sent.body).toBeUndefined();
+});
 
 test("None sends no time axis, even after one was defined", async () => {
 	// Arrange

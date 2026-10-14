@@ -14,6 +14,7 @@ from typing import Any
 
 import pandas as pd
 
+from tz_ps_pypsa.registry.default_fields import DEFAULT_INPUTS, DEFAULT_OUTPUTS
 from tz_ps_pypsa.registry.vocabulary import (
     NON_FINITE,
     SERIES_CAPABLE_TYPES,
@@ -21,6 +22,7 @@ from tz_ps_pypsa.registry.vocabulary import (
     Attribute,
     FieldType,
     Status,
+    find_default_rank,
     parse_attributes,
     parse_curve_capacities,
     parse_curve_fields,
@@ -95,12 +97,15 @@ def read_registry_version() -> str:
 
 
 __all__ = [
+    "DEFAULT_INPUTS",
+    "DEFAULT_OUTPUTS",
     "NON_FINITE",
     "SERIES_CAPABLE_TYPES",
     "UNSET",
     "Attribute",
     "FieldType",
     "Status",
+    "find_default_rank",
     "parse_default",
     "parse_curve_fields",
     "parse_curve_capacities",

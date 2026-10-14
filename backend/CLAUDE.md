@@ -1033,6 +1033,14 @@ repeated here.
   `bus<n>` or `carrier`, or the `bus` port family, has no entry, so a registry bump adding
   one stops until it is named. `strength` decides what a save does with a reference
   that names nothing. `referenced_by` on the type description is worked out per request.
+- **Which fields a client shows by default is a hand-kept overlay too,**
+  `registry/default_fields.py`, because the registry does not say. `DEFAULT_INPUTS` and
+  `DEFAULT_OUTPUTS` list each type's fields in rank order, inputs and outputs apart;
+  `find_default_rank` reads them and the generator writes the rank into
+  `ParameterType.default_rank`, so a change to a list needs `make models`.
+  `libs/tz_ps_pypsa/tests/test_default_fields.py` fails when a listed name is not a field
+  the registry declares for its type, so a registry bump that drops one stops until the
+  list is fixed. A framework may rank no field.
 - **A registry bump may loosen what an attribute accepts, never narrow it.**
   `make registry-narrowing-check` refuses a lost shape, a removed input, one newly
   required with no default, a dropped port-expansion family or standard type, and an
@@ -1066,11 +1074,13 @@ repeated here.
     as its base `bus1` is. It is generated from the same `port_expansion` block as
     `expanded_output_pattern`, which nothing derives from it, because it alone holds
     the port number pattern.
-  - **A refused port attribute reports under its own name.** The generated
-    `_raise_attribute_errors` helper raises through
+  - **A refused port attribute reports under its own name.**
+    `ComponentModel._raise_attribute_errors` raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
     carrying `loc`, so `invalid-component-attributes` names `body.bus02` and two strays
-    are fixed in one round trip.
+    are fixed in one round trip. The generated port validator and
+    `ComponentModel._validate_metadata` both raise through it, so a value refused for
+    the NUL character, a series, a curve or its type names `body.carrier`.
   - **mypy sees a multi-port model through a generated constructor stub.** The
     generator writes an `__init__` under `if TYPE_CHECKING:` naming every declared
     field, then `**kwargs: Any`, so `Link(..., bus2="c")` type-checks with no ignore.
@@ -1695,9 +1705,10 @@ lost.
   network's next write, so a replay before then finds the saved network; after a later write
   it reads `network-exists`.
 - **`import_staged_file` reports a failure, never raises it,** or the import would stay
-  `running`. `Project.import_network` loads the file, sets the network's name to the
-  requested one (never the name inside the file) and saves version 1, titled
-  `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
+  `running`. `Project.import_network` loads the file under the requested name, which the
+  framework's `import_network(network, name=...)` gives the model before validating it, so
+  the name inside the file never decides the import, even when empty. It saves version 1,
+  titled `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
   first match winning: `NetworkLoadError` is `network-file-unreadable` with its
   `LoadFailureReason` as `load_failure_reason`; `NetworkAlreadyExistsError`
   `network-exists` (another write took the name while the import waited, not a replay of this import's own save);

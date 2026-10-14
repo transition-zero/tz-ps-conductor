@@ -200,10 +200,13 @@ class Framework(Protocol):
         """
         raise NotImplementedError("`build_component` method is not implemented")
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         """
         Import a network model into the framework registry.
         :param network: network to be imported via the framework's factory function
+        :param name: the model's name in place of the one ``network`` holds. An
+            implementer names the model with it before validating it, so a source with
+            no name of its own imports.
         :return: NetworkModel of the network
         """
         raise NotImplementedError("`import_network` method is not implemented")
@@ -290,7 +293,7 @@ class ComponentModelFramework(Framework):
 
         return ComponentModel(**data)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented for ComponentModelFramework")
 
 
