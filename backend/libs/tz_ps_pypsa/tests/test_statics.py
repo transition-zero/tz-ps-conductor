@@ -893,8 +893,8 @@ class TestTheGenericFallbackAfterAValueIsLeftOut:
 
     @staticmethod
     def _refuse_a_generator_without_p_nom(monkeypatch: pytest.MonkeyPatch) -> None:
-        # No registry model refuses a combination at no single field today, so the seam
-        # stands in for one.
+        # No registry model refuses a combination at no single field today, so this stand-in
+        # for `parse_component` refuses one.
         def refusing(metadata: dict[str, Any]) -> Any:
             if metadata["component_type"] == "Generator" and "p_nom" not in metadata:
                 raise ValidationError.from_exception_data(
