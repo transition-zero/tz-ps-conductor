@@ -48,6 +48,7 @@ from tz_ps_pypsa.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
+    find_default_rank,
     parse_attributes,
     parse_curve_axes,
     parse_curve_capacities,
@@ -327,7 +328,10 @@ def _reference_literal(reference: FieldReference) -> str:
 
 
 def _parameter_type_literal(
-    attr: Attribute, curve: str | None = None, references: str | None = None
+    attr: Attribute,
+    curve: str | None = None,
+    references: str | None = None,
+    default_rank: int | None = None,
 ) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
@@ -367,6 +371,8 @@ def _parameter_type_literal(
         lines.append(f"    curve={curve},")
     if references is not None:
         lines.append(f"    references={references},")
+    if default_rank is not None:
+        lines.append(f"    default_rank={default_rank},")
     lines.append(")")
     return "\n".join(lines)
 
@@ -909,7 +915,12 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                 )
         curves = _curve_support_literals(component, attributes)
         parameter_types_by_stem[stem] = [
-            _parameter_type_literal(a, curves.get(a.name), _field_reference_literal(stem, a))
+            _parameter_type_literal(
+                a,
+                curves.get(a.name),
+                _field_reference_literal(stem, a),
+                find_default_rank(stem, a),
+            )
             for a in parameter_attributes
         ]
     files["__init__.py"] = _init_module(

@@ -307,9 +307,8 @@ test("a restart of the same attempt drops the lines read before it", async () =>
 	await waitFor(() => expect(shownLines()).toEqual(["first try"]));
 
 	// Act
-	const restart =
-		"The attempt restarted after a recovery; the lines it wrote before were dropped.";
-	log.write([restart], "composer");
+	const restart = "Starting over.";
+	log.restart(restart);
 	log.write(["second try"]);
 	await tick(2_000);
 
