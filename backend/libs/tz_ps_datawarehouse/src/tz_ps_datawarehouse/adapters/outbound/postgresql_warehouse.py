@@ -9,7 +9,7 @@ from functools import partial
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine, migrate_to_head
-from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import STOP_SECONDS, EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
@@ -51,7 +51,7 @@ def build_async_postgresql_warehouse(url: str) -> AsyncWarehouse:
 
 def _dispose_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThread) -> None:
     try:
-        loop_thread.run_until_complete(_stop_engine(engine), timeout=STOP_SECONDS)
+        loop_thread.run_until_complete(_stop_engine(engine), timeout=loop_thread.stop_seconds)
     except TimeoutError:
         logger.warning("the warehouse event loop is busy, so its connections end with the process")
 

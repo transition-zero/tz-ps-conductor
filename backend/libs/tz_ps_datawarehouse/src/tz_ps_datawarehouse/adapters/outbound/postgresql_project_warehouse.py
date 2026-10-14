@@ -83,7 +83,7 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
     ) -> ProjectRecord:
         async with self._engine.begin() as connection:
             project_id = await _lock_project(connection, old)
-            validate_renameable(logger, old, new_name)
+            validate_renameable(logger, old, new_name, description)
             if old == new_name:
                 return await _update_description(connection, project_id, description)
             record = await _move_project(connection, project_id, old, new_name, description)

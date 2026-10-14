@@ -3,7 +3,7 @@ from __future__ import annotations
 import errno
 import json
 import logging
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Any, cast
@@ -34,6 +34,7 @@ from tz_ps_models import (
 )
 
 from tests.steps.api_client import (
+    JSON_MEDIA_TYPE,
     NETWORK,
     PROJECT,
     build_client,
@@ -46,6 +47,7 @@ from tests.steps.api_client import (
     network_url,
     networks_url,
     patch,
+    patch_bytes,
     poll_until_terminal,
     post,
     put,
@@ -407,6 +409,111 @@ def _a_body_naming_the_import_only_field(client: TestClient) -> Response:
     )
 
 
+_HOLDING_NUL = "2030\x00pathways"
+
+
+def _create_project_described_with_nul(client: TestClient) -> Response:
+    return post(client, "/api/projects", {"name": PROJECT, "description": _HOLDING_NUL})
+
+
+def _describe_project_with_nul(client: TestClient) -> Response:
+    create_project(client)
+    return _patch_project(client, PROJECT, {"description": _HOLDING_NUL})
+
+
+def _create_network_described_with_nul(client: TestClient) -> Response:
+    create_project(client)
+    body = {"name": NETWORK, "framework": "pypsa", "description": _HOLDING_NUL}
+    return post(client, networks_url(), body)
+
+
+def _describe_network_with_nul(client: TestClient) -> Response:
+    create_project(client)
+    create_network(client)
+    return patch(client, network_url(), {"description": _HOLDING_NUL})
+
+
+def _create_network_with_a_nul_timestep(client: TestClient) -> Response:
+    create_project(client)
+    return create_network(client, timesteps=["t0", _HOLDING_NUL])
+
+
+def _replace_timesteps_with_a_nul_timestep(client: TestClient) -> Response:
+    create_project(client)
+    create_network(client)
+    return put(client, f"{network_url()}/timesteps", {"timesteps": ["t0", _HOLDING_NUL]})
+
+
+def _name_a_bus_with_nul(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    return post(client, components_url("buses"), {"component_type": "Bus", "name": _HOLDING_NUL})
+
+
+def _edit_components_with_text(client: TestClient, text: Mapping[str, str]) -> Response:
+    store_dispatch_network(client)
+    operation = {"op": "create", "type": "buses", "name": "zone_9", "body": {}}
+    return post(client, f"{network_url()}/components:batch", {"operations": [operation], **text})
+
+
+def _title_a_batch_with_nul(client: TestClient) -> Response:
+    return _edit_components_with_text(client, {"title": _HOLDING_NUL})
+
+
+def _describe_a_batch_with_nul(client: TestClient) -> Response:
+    return _edit_components_with_text(client, {"description": _HOLDING_NUL})
+
+
+def _restore_with_text(client: TestClient, text: Mapping[str, str]) -> Response:
+    store_dispatch_network(client)
+    first = get(client, f"{network_url()}/versions").json()["items"][0]["version_id"]
+    return post(client, f"{network_url()}/versions/{first}:restore", text)
+
+
+def _title_a_restore_with_nul(client: TestClient) -> Response:
+    return _restore_with_text(client, {"title": _HOLDING_NUL})
+
+
+def _describe_a_restore_with_nul(client: TestClient) -> Response:
+    return _restore_with_text(client, {"description": _HOLDING_NUL})
+
+
+def _copy_with_text(client: TestClient, text: Mapping[str, str]) -> Response:
+    store_dispatch_network(client)
+    return post(client, f"{network_url()}:copy", {"name": "scenario-a", **text})
+
+
+def _title_a_copy_with_nul(client: TestClient) -> Response:
+    return _copy_with_text(client, {"title": _HOLDING_NUL})
+
+
+def _describe_a_copy_with_nul(client: TestClient) -> Response:
+    return _copy_with_text(client, {"description": _HOLDING_NUL})
+
+
+def _describe_a_series_write_with_nul(client: TestClient) -> Response:
+    store_dispatch_network(client)
+    url = f"{network_url()}/series?description=2030%00pathways"
+    return patch_bytes(client, url, b"{}", JSON_MEDIA_TYPE)
+
+
+def _import_with_text(client: TestClient, text: Mapping[str, str]) -> Response:
+    create_project(client)
+    response: Response = client.post(
+        f"{networks_url()}:import",
+        params={"name": "imported", "framework": "pypsa", **text},
+        files={"file": ("network.nc", b"not a network")},
+    )
+    return response
+
+
+def _title_an_import_with_nul(client: TestClient) -> Response:
+    return _import_with_text(client, {"title": _HOLDING_NUL})
+
+
+def _describe_an_import_with_nul(client: TestClient) -> Response:
+    return _import_with_text(client, {"description": _HOLDING_NUL})
+
+
 _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "an unknown project": _unknown_project,
     "an unknown network": _unknown_network,
@@ -446,6 +553,22 @@ _REQUEST_BY_CASE: dict[str, Callable[[TestClient], Response]] = {
     "a delete of the only version": _a_delete_of_the_only_version,
     "a delete of the current version": _a_delete_of_the_current_version,
     "a delete of a version others derive from": _a_delete_of_a_version_others_derive_from,
+    "a project description holding NUL": _create_project_described_with_nul,
+    "a project change holding NUL": _describe_project_with_nul,
+    "a network description holding NUL": _create_network_described_with_nul,
+    "a network description change holding NUL": _describe_network_with_nul,
+    "a timestep label holding NUL": _create_network_with_a_nul_timestep,
+    "a replaced timestep label holding NUL": _replace_timesteps_with_a_nul_timestep,
+    "a component name holding NUL": _name_a_bus_with_nul,
+    "a batch title holding NUL": _title_a_batch_with_nul,
+    "a batch description holding NUL": _describe_a_batch_with_nul,
+    "a restore title holding NUL": _title_a_restore_with_nul,
+    "a restore description holding NUL": _describe_a_restore_with_nul,
+    "a copy title holding NUL": _title_a_copy_with_nul,
+    "a copy description holding NUL": _describe_a_copy_with_nul,
+    "a series write description holding NUL": _describe_a_series_write_with_nul,
+    "an import title holding NUL": _title_an_import_with_nul,
+    "an import description holding NUL": _describe_an_import_with_nul,
     _UNMAPPED: _unmapped,
 }
 

@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from tz_ps_models.types import NamedModel, validate_addressable_name
+from tz_ps_models.types import NamedModel, StorableText, validate_addressable_name
 
 UNASSIGNED_PROJECT_TOKEN = "_unassigned"
 """The name HTTP addresses the reserved project by; refused so only one project answers to it."""
@@ -24,20 +24,24 @@ class ProjectModel(NamedModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    description: str = ""
+    description: StorableText = ""
 
     @field_validator("name")
     @classmethod
     def _validate_name(cls, name: str) -> str:
-        if name == "":
-            return name
-        if name.strip() != name:
-            if name.strip() == "":
-                raise ValueError("name must be non-empty")
-            raise ValueError(f"name {name!r} has leading/trailing whitespace")
-        if name == UNASSIGNED_PROJECT_TOKEN:
-            raise ValueError(f"name {name!r} is reserved for the unassigned project")
-        return validate_addressable_name(name)
+        return validate_project_name(name)
+
+
+def validate_project_name(name: str) -> str:
+    if name == "":
+        return name
+    if name.strip() != name:
+        if name.strip() == "":
+            raise ValueError("name must be non-empty")
+        raise ValueError(f"name {name!r} has leading/trailing whitespace")
+    if name == UNASSIGNED_PROJECT_TOKEN:
+        raise ValueError(f"name {name!r} is reserved for the unassigned project")
+    return validate_addressable_name(name)
 
 
 class ProjectRecord(BaseModel):
