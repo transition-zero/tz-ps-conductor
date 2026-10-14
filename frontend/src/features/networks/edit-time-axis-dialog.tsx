@@ -354,7 +354,7 @@ function ReplaceForm({
 		defaultValues: {
 			timeAxis:
 				span !== undefined
-					? { ...defaultTimeAxis("define"), ...span }
+					? defaultTimeAxis("define", span)
 					: defaultTimeAxis(timesteps.length > 0 ? "csv" : "define"),
 		},
 		onSubmit: async ({ value }) => {

@@ -514,6 +514,7 @@ class FieldDescription(BaseModel):
     is_output: bool
     curve: CurveSupport | None
     references: FieldReference | None
+    default_rank: int | None
 
 
 class PortFamily(BaseModel):
@@ -569,6 +570,7 @@ class RunPage(BaseModel):
 class RunLogAttempt(BaseModel):
     job_id: str
     attempt: int
+    restart: int
 
 
 class RunLogPage(BaseModel):

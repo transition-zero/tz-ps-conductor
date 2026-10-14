@@ -68,6 +68,27 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 		],
 	}),
 	carriers: componentTypeDescription("Carrier", "carriers"),
+	global_constraints: componentTypeDescription(
+		"GlobalConstraint",
+		"global_constraints",
+		{
+			fields: [
+				field("type", {
+					display_name: "Type",
+					value_type: "string",
+					default: "primary_energy",
+					default_rank: 1,
+				}),
+				field("sense", {
+					display_name: "Sense",
+					value_type: "string",
+					default: "==",
+					default_rank: 2,
+				}),
+				field("constant", { display_name: "Constant", default: 0 }),
+			],
+		},
+	),
 };
 
 const SAVED: Record<string, ComponentBody[]> = {
@@ -269,6 +290,109 @@ test("a column the person shows is among the sheet's common fields", async () =>
 	// Assert
 	const common = within(sheet.getByRole("region", { name: "Common fields" }));
 	expect(common.getByRole("textbox", { name: "Efficiency" })).toBeVisible();
+});
+
+test("the sheet's common fields are the ranked fields in rank order, whatever columns the grid shows", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/generators", () =>
+			HttpResponse.json(
+				componentTypeDescription("Generator", "generators", {
+					fields: [
+						field("bus", {
+							display_name: "Bus",
+							value_type: "string",
+							required: true,
+							references: fieldReference("Bus"),
+							default_rank: 1,
+						}),
+						field("p_nom", { display_name: "P Nom", default: 0 }),
+						field("marginal_cost", {
+							display_name: "Marginal Cost",
+							default: 0,
+							default_rank: 3,
+						}),
+						field("efficiency", {
+							display_name: "Efficiency",
+							default: 1,
+							default_rank: 2,
+						}),
+					],
+				}),
+			),
+		),
+	);
+	localStorage.setItem(
+		"composer.columns.PyPSA/generators",
+		JSON.stringify(["bus"]),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const common = within(sheet.getByRole("region", { name: "Common fields" }));
+	expect(
+		common.getAllByRole("textbox").map((input) => input.getAttribute("id")),
+	).toEqual(["add-component-efficiency", "add-component-marginal_cost"]);
+	expect(sheet.queryByRole("textbox", { name: "P Nom" })).toBeNull();
+});
+
+async function openConstraintSheet() {
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("GlobalConstraint", "global_constraints"),
+			]),
+		),
+	);
+	await renderComponentGrid("global_constraints");
+	return openSheet("Add global constraint");
+}
+
+const SENSE_WARNING =
+	"With == the total is held at the constant; a cap needs <=.";
+
+test("a primary energy constraint left at the default sense warns that it is not a cap", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const sheet = await openConstraintSheet();
+
+	// Assert
+	expect(await sheet.findByText(SENSE_WARNING)).toBeVisible();
+});
+
+test("a primary energy constraint whose sense is <= does not warn", async () => {
+	// Arrange
+	arrange();
+	const sheet = await openConstraintSheet();
+
+	// Act
+	await userEvent.type(sheet.getByRole("textbox", { name: "Sense" }), "<=");
+
+	// Assert
+	expect(sheet.queryByText(SENSE_WARNING)).toBeNull();
+});
+
+test("a constraint of another type set to == does not warn", async () => {
+	// Arrange
+	arrange();
+	const sheet = await openConstraintSheet();
+
+	// Act
+	await userEvent.type(
+		sheet.getByRole("textbox", { name: "Type" }),
+		"operational_limit",
+	);
+	await userEvent.type(sheet.getByRole("textbox", { name: "Sense" }), "==");
+
+	// Assert
+	expect(sheet.queryByText(SENSE_WARNING)).toBeNull();
 });
 
 test("the name suggested is the next free New generator", async () => {

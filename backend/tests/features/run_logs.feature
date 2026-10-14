@@ -92,6 +92,7 @@ Feature: A run's log is read from a cursor
     And the run's log is read
     Then the log holds a restart note from composer, then "second try" from the solver
     And the log shows attempt 1 of the run's job
+    And the log counts the attempt's restarts as 1
 
   Scenario: The log of a run that does not exist is not found
     When the log of run "does-not-exist" is read
