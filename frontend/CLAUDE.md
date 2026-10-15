@@ -529,11 +529,12 @@ The design is `docs/specs/2026-10-07-end-to-end-journeys-design.md`.
   against the bundle already there. Neither is part of `make check`.
 - **Visual baselines are Linux renders** from the pinned Playwright image, in
   `e2e/__snapshots__/`. A run on macOS skips the visual assertions.
-  `make e2e-visual` runs the `@visual` tests with that image's browser through Docker,
-  and `make e2e-update-snapshots` regenerates the baselines there. Take screenshots
-  through `expectScreen` in `e2e/support/visual.ts`, which takes light and dark, masks
-  server timestamps and waits out toasts. `@playwright/test`, `PLAYWRIGHT_IMAGE` in
-  the `Makefile` and the image in `e2e.yml` move together.
+  `make -C frontend e2e-visual` runs the `@visual` tests with that image's browser
+  through Docker, and `make -C frontend e2e-update-snapshots` regenerates the baselines
+  there. Take screenshots through `expectScreen` in `e2e/support/visual.ts`, which
+  takes light and dark, masks server timestamps and waits out toasts.
+  `@playwright/test`, `PLAYWRIGHT_IMAGE` in the `Makefile` and the image in `e2e.yml`
+  move together.
 - `e2e.yml` runs the suite in that image on a PR touching either stack. It is
   path-filtered, so it is not a required check.
 
