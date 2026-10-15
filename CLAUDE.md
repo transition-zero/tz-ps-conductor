@@ -265,13 +265,19 @@ shape of another response or from the config.
 - **A capability is named for what the user can do** (`network_history`), not for the
   adapter behind it, so a new backend changes the server's answer and not the frontend.
 - **Each is `{is_available, reason, detail}`.** `reason` is a fixed slug the frontend
-  matches on, as it matches a problem's `type`; `detail` is the words to show, which may
-  be reworded. A new reason is a contract change.
+  matches on, as it matches a problem's `type`, and a new reason is a contract change.
+  `detail` is a sentence a page may show, chiefly as the remedy, and may be reworded; the
+  page writes its own context around it.
+- **The capability types live in `backend/src/tz_ps_composer/capabilities.py`,** because
+  they describe the server and not the domain, so they do not go in `tz_ps_models`.
 - **The source of truth is the running server**, such as `NetworkWarehouse.keeps_history`,
   since the server may fall back from what the config names.
-- The route sends an `ETag` and `Cache-Control: no-cache`, and the frontend reads it once
-  per page load, through `capabilitiesQueryOptions()` in
-  `frontend/src/features/capabilities/capabilities.ts`, from the query cache.
+- The route sends an `ETag` and `Cache-Control: no-cache`. A page loader that depends on
+  a capability reads it again on each navigation with `loadCapabilities` from
+  `frontend/src/features/capabilities/capabilities.ts`, so an open tab sees a restart onto
+  other storage; the browser revalidates, so a repeat read is a 304. A component that
+  reads it from the cache alone, through `keepsHistory`, treats a pending or failed read
+  as the capability available.
 
 ## Decisions
 

@@ -57,6 +57,6 @@ export interface Capability {
   is_available: boolean;
   /** Why the capability is or is not available, as a fixed slug to match on. `configured`: the server's configuration chose it. `git-not-installed`: the configuration named no storage kind and git is not on the path, so the server keeps one version of each network. */
   reason: CapabilityReason;
-  /** Words to show a user, which may be reworded. */
+  /** A sentence a client may show a user, especially as the remedy when the capability is not available. It may be reworded, so do not match on it. A page is expected to write its own context around it, such as what the missing capability means for what it shows. */
   detail: string;
 }

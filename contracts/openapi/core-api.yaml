@@ -447,7 +447,11 @@ components:
             is not on the path, so the server keeps one version of each network.
         detail:
           type: string
-          description: Words to show a user, which may be reworded.
+          description: >-
+            A sentence a client may show a user, especially as the remedy when
+            the capability is not available. It may be reworded, so do not
+            match on it. A page is expected to write its own context around
+            it, such as what the missing capability means for what it shows.
 
     NetworkVersionComparison:
       type: object
