@@ -85,7 +85,7 @@ export function NetworkNode({
 				trigger={
 					<SidebarMenuAction
 						aria-label={`${name} actions`}
-						className="top-1 group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 aria-expanded:opacity-100 md:opacity-0"
+						className="top-0.5 group-focus-within/menu-sub-item:opacity-100 group-hover/menu-sub-item:opacity-100 aria-expanded:opacity-100 md:opacity-0"
 					/>
 				}
 			/>
