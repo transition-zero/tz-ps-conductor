@@ -1,27 +1,23 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { fetchFresh } from "#/lib/fetch-fresh";
 import {
 	getCapabilities,
+	getGetCapabilitiesQueryKey,
 	getGetCapabilitiesSuspenseQueryOptions,
 } from "#/sdk/generated/capabilities/capabilities";
 import type { Capabilities } from "#/sdk/generated/model/capabilities";
 
-// The read takes no abort signal. With one, the page being left unsubscribes the last
-// observer mid-read, which cancels it, and the next page's loader gets the old answer.
 export function capabilitiesQueryOptions() {
-	return {
-		...getGetCapabilitiesSuspenseQueryOptions(),
-		queryFn: () => getCapabilities(),
-	};
+	return getGetCapabilitiesSuspenseQueryOptions();
 }
 
 // Read again on every navigation, so an open tab sees a restart onto other storage.
 // The route answers an ETag with no-cache, so the browser revalidates and a repeat
 // read is a 304.
 export function loadCapabilities(queryClient: QueryClient) {
-	return queryClient.fetchQuery({
-		...capabilitiesQueryOptions(),
-		staleTime: 0,
-	});
+	return fetchFresh(queryClient, getGetCapabilitiesQueryKey(), () =>
+		getCapabilities(),
+	);
 }
 
 // A read still pending, or one that failed, counts as keeping history: that shows what

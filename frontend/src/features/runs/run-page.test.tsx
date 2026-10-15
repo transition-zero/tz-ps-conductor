@@ -1242,6 +1242,44 @@ describe("Storage that keeps one version", () => {
 		expect(header().queryByText("v-9")).toBeNull();
 	});
 
+	test("a navigation after an edit elsewhere reads the current version afresh, and stops offering the replaced results", async () => {
+		// Arrange
+		let current = "v-10";
+		arrangeOneVersion("one version", { current: "v-10" });
+		server.use(
+			http.get("*/projects/:project/networks/:name", ({ request }) => {
+				const asked = new URL(request.url).searchParams.get("version");
+				return HttpResponse.json(
+					network("Iberia 2035", "iberia-base", {
+						version_id: asked ?? current,
+						timesteps: ["t1", "t2", "t3"],
+						component_counts: { generators: 2, buses: 1 },
+					}),
+				);
+			}),
+		);
+		const { router } = await renderRun();
+		expect(
+			await screen.findByRole("button", { name: "Download results (JSON)" }),
+		).toBeVisible();
+		current = "v-11";
+
+		// Act
+		await act(() =>
+			router.navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project: "Iberia 2035", name: "iberia-base" },
+			}),
+		);
+		await act(() => router.navigate({ to: "/runs/$id", params: { id: ID } }));
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(
+			screen.queryByRole("button", { name: "Download results (JSON)" }),
+		).toBeNull();
+	});
+
 	test("each navigation to the run page reads the capabilities again, so a restart onto this storage shows", async () => {
 		// Arrange
 		arrangeOneVersion("one version");

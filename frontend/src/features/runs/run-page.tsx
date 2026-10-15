@@ -15,8 +15,13 @@ import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog"
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
+import { fetchFresh } from "#/lib/fetch-fresh";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
+import {
+	getGetNetworkQueryKey,
+	getNetwork,
+} from "#/sdk/generated/networks/networks";
 import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
 import {
 	PageBody,
@@ -111,8 +116,10 @@ async function isReplacedOnLoad(
 	solved: Solved,
 ): Promise<boolean> {
 	try {
-		const current = await queryClient.ensureQueryData(
-			currentNetworkQueryOptions(solved),
+		const current = await fetchFresh(
+			queryClient,
+			getGetNetworkQueryKey(solved.project, solved.network),
+			() => getNetwork(solved.project, solved.network),
 		);
 		return current.version_id !== solved.version;
 	} catch {

@@ -16,12 +16,17 @@ import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { fetchFresh } from "#/lib/fetch-fresh";
 import { plural } from "#/lib/format-number";
 import { shortId } from "#/lib/short-id";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
+	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
+	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsSuspenseQueryOptions,
+	getNetwork,
+	listNetworkVersions,
 } from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -53,11 +58,13 @@ export async function loadVersionsPage(
 ): Promise<void> {
 	try {
 		await Promise.all([
-			queryClient.ensureQueryData(
-				getGetNetworkSuspenseQueryOptions(project, name),
+			fetchFresh(queryClient, getGetNetworkQueryKey(project, name), () =>
+				getNetwork(project, name),
 			),
-			queryClient.ensureQueryData(
-				getListNetworkVersionsSuspenseQueryOptions(project, name),
+			fetchFresh(
+				queryClient,
+				getListNetworkVersionsQueryKey(project, name),
+				() => listNetworkVersions(project, name),
 			),
 			loadCapabilities(queryClient),
 		]);

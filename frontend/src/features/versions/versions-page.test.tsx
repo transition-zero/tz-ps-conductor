@@ -21,6 +21,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -311,6 +312,38 @@ test("a storage that keeps no history shows its one version and says so", async 
 	expect(row).toHaveTextContent("Current version");
 	expect(row).not.toHaveTextContent("v1");
 	expect(screen.queryByText("current v1")).toBeNull();
+});
+
+test("a navigation after a restart onto storage that keeps one version lists the server's versions, not the cached ones", async () => {
+	// Arrange
+	serveHistory();
+	const { router } = await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+	expect(await rows()).toHaveLength(HISTORY.length);
+	serveHistory(
+		[version(1, "", { version_id: "f-1", parent_version_id: null })],
+		"f-1",
+		false,
+	);
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/versions",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+
+	// Assert
+	await screen.findByText("This storage keeps only the current version.");
+	const listed = await rows();
+	expect(listed).toHaveLength(1);
+	expect(listed[0]?.dataset.versionId).toBe("f-1");
 });
 
 test("a storage chosen for want of git says what to do", async () => {
