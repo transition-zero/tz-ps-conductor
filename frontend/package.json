@@ -24,6 +24,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "check:boundaries": "node scripts/check-boundaries.ts",
     "a11y-audit": "node scripts/a11y-audit.ts",
@@ -59,6 +60,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@faker-js/faker": "^10.6.0",
+    "@playwright/test": "1.60.0",
     "@tanstack/devtools-vite": "latest",
     "@tanstack/react-query-devtools": "^5.104.1",
     "@tanstack/router-cli": "^1.167.41",

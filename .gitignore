@@ -309,6 +309,8 @@ dist-ssr
 .vinxi
 __unconfig*
 todos.json
+frontend/playwright-report/
+frontend/test-results/
 .vercel
 .env*
 
