@@ -1,9 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 
-// Baselines are Linux renders from the pinned Playwright image: in CI, or through
-// `make e2e-visual`, which drives that image's browser over a websocket.
-export const visualEnabled =
-	process.platform === "linux" || Boolean(process.env.E2E_BROWSER_WS_ENDPOINT);
+// Baselines are renders from the pinned Playwright image, so only the runs that use it
+// set E2E_VISUAL: the CI job, and `make e2e-visual`, which drives that image's browser
+// over a websocket. Any other host, Linux included, renders differently.
+export const visualEnabled = process.env.E2E_VISUAL === "1";
 
 const SERVER_TIMESTAMPS = [
 	'[col-id="created_at"]',

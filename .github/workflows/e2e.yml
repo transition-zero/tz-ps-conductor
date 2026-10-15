@@ -12,6 +12,7 @@ on:
       - "frontend/**"
       - "!frontend/**/*.md"
       - "contracts/**"
+      - "Makefile"
       - ".github/workflows/e2e.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -21,6 +22,7 @@ on:
       - "frontend/**"
       - "!frontend/**/*.md"
       - "contracts/**"
+      - "Makefile"
       - ".github/workflows/e2e.yml"
 
 permissions:
@@ -86,6 +88,8 @@ jobs:
         run: make bundle
 
       - name: Run the journeys
+        env:
+          E2E_VISUAL: "1"
         run: make -C frontend e2e
 
       - name: Upload the report

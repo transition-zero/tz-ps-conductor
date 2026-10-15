@@ -56,8 +56,10 @@ check: lint typecheck test build
 
 # The end-to-end suite runs against the build `make bundle` copied into the backend,
 # so build and bundle first, or run the root `make e2e`. Visual assertions are skipped
-# off Linux: the baselines are renders from the image below.
+# unless E2E_VISUAL is set: the baselines are renders from the image below. The browser
+# install is a no-op once Playwright's Chromium is cached.
 e2e:
+	pnpm exec playwright install chromium
 	pnpm exec playwright test
 
 # Bump the tag and the digest with @playwright/test: the image's browser has to be
@@ -79,7 +81,7 @@ define run_in_image
 		tries=$$((tries + 1)); [ $$tries -lt 120 ] || { echo "The Playwright server did not start." >&2; exit 1; }; \
 		sleep 1; \
 	done; \
-	E2E_BROWSER_WS_ENDPOINT=ws://127.0.0.1:$(PLAYWRIGHT_SERVER_PORT)/ pnpm exec playwright test --grep @visual $(1)
+	E2E_VISUAL=1 E2E_BROWSER_WS_ENDPOINT=ws://127.0.0.1:$(PLAYWRIGHT_SERVER_PORT)/ pnpm exec playwright test --grep @visual $(1)
 endef
 
 e2e-visual:

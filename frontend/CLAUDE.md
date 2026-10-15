@@ -526,9 +526,12 @@ The design is `docs/specs/2026-10-07-end-to-end-journeys-design.md`.
 - Assert on roles, labels and visible text; grid cells by `[row-id] [col-id]`. Wait
   on what the user sees, never on a timeout.
 - Root `make e2e` builds, bundles and runs the suite. `make -C frontend e2e` runs it
-  against the bundle already there. Neither is part of `make check`.
-- **Visual baselines are Linux renders** from the pinned Playwright image, in
-  `e2e/__snapshots__/`. A run on macOS skips the visual assertions.
+  against the bundle already there, after `pnpm exec playwright install chromium`, so a
+  first run downloads the browser `pnpm install` does not. Neither is part of
+  `make check`.
+- **Visual baselines are renders** from the pinned Playwright image, in
+  `e2e/__snapshots__/`. Only a run with `E2E_VISUAL=1` asserts them, which the CI job
+  and the two targets below set; any other run, on Linux too, skips them.
   `make -C frontend e2e-visual` runs the `@visual` tests with that image's browser
   through Docker, and `make -C frontend e2e-update-snapshots` regenerates the baselines
   there. Take screenshots through `expectScreen` in `e2e/support/visual.ts`, which
