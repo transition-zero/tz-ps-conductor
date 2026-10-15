@@ -1,3 +1,4 @@
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import type { Run } from "#/sdk/generated/model/run";
 import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 
@@ -25,3 +26,19 @@ export function solvedNetworkQueryOptions(solved: Solved) {
 		version: solved.version,
 	});
 }
+
+export function currentNetworkQueryOptions(solved: Solved) {
+	return getGetNetworkQueryOptions(solved.project, solved.network);
+}
+
+// On storage that keeps one version, either answer means a later write replaced it.
+export function isReplacedProblem(error: unknown): boolean {
+	const problem = readProblem(error);
+	return (
+		problem !== undefined &&
+		["version-not-found", "results-expired"].includes(problemSlug(problem))
+	);
+}
+
+export const REPLACED_NOTE =
+	"This storage keeps only the current version of each network, and a later edit replaced this run's results.";

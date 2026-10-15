@@ -1,6 +1,7 @@
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { Network } from "#/sdk/generated/model/network";
@@ -22,6 +23,7 @@ import {
 } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
 import {
+	capabilities,
 	component,
 	componentPage,
 	componentTypeDescription,
@@ -186,7 +188,6 @@ function arrangeNetwork({
 					}),
 					version(9, "Edit 3 generators", { version_id: "v-9" }),
 				],
-				keeps_history: true,
 			};
 		}),
 		getListFrameworkComponentTypesMockHandler(
@@ -1103,4 +1104,189 @@ test("a run that has not succeeded offers no save as new network", async () => {
 	expect(
 		screen.queryByRole("button", { name: "Save as new network…" }),
 	).toBeNull();
+});
+
+describe("Storage that keeps one version", () => {
+	const downloads = captureDownloads();
+	const REPLACED =
+		"This storage keeps only the current version of each network, and a later edit replaced this run's results.";
+	const REMEDY =
+		"git is not on the path. Install git, or set storage.warehouse_kind.";
+
+	// The one version this storage keeps is listed as v1 with no title, under the
+	// current id; a version id it no longer holds answers 404.
+	function arrangeOneVersion(
+		history: "one version" | "git missing",
+		{ current = "v-11" } = {},
+	) {
+		arrangeNetwork();
+		const outputReads: string[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities(history)),
+			http.get("*/projects/:project/networks/:name", ({ request }) => {
+				const asked = new URL(request.url).searchParams.get("version");
+				if (asked !== null) {
+					outputReads.push(asked);
+				}
+				if (asked !== null && asked !== current) {
+					return problemResponse(
+						404,
+						"version-not-found",
+						`network has no version ${asked}`,
+					);
+				}
+				return HttpResponse.json(
+					network("Iberia 2035", "iberia-base", {
+						version_id: asked ?? current,
+						timesteps: ["t1", "t2", "t3"],
+						component_counts: { generators: 2, buses: 1 },
+					}),
+				);
+			}),
+			getListNetworkVersionsMockHandler({
+				items: [version(1, "", { version_id: current })],
+			}),
+		);
+		arrangeRun(SUCCEEDED);
+		return outputReads;
+	}
+
+	test("after a later edit, the Results tab says the edit replaced the results, and reads no results", async () => {
+		// Arrange
+		const outputReads = arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(screen.queryByText(REMEDY)).toBeNull();
+		expect(screen.queryByText("Could not read the solved network.")).toBeNull();
+		expect(outputReads).toEqual([]);
+	});
+
+	test("when the server chose this storage for want of git, the note says what to do", async () => {
+		// Arrange
+		arrangeOneVersion("git missing");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await screen.findByText(`${REPLACED} ${REMEDY}`)).toBeVisible();
+	});
+
+	test("after a later edit, the run offers neither save as new network nor the download", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		await screen.findByText(REPLACED);
+		expect(
+			screen.queryByRole("button", { name: "Save as new network…" }),
+		).toBeNull();
+		expect(
+			screen.queryByRole("button", { name: "Download results (JSON)" }),
+		).toBeNull();
+	});
+
+	test("after a later edit, the output version card says the edit replaced it, and shows no id", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		const output = screen.getByRole("region", { name: "Output version" });
+		expect(
+			await within(output).findByText("A later edit replaced this version."),
+		).toBeVisible();
+		expect(output).not.toHaveTextContent("v-10");
+		expect(output).not.toHaveTextContent("v-9");
+		expect(header().queryByText("v-9")).toBeNull();
+	});
+
+	test("while the run's version is current, the run offers its results and names it the current version", async () => {
+		// Arrange
+		arrangeOneVersion("one version", { current: "v-10" });
+
+		// Act
+		await renderRun();
+
+		// Assert
+		const output = screen.getByRole("region", { name: "Output version" });
+		expect(
+			await within(output).findByRole("link", { name: "Current version" }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Save as new network…" }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		).toBeVisible();
+		expect(screen.queryByText(REPLACED)).toBeNull();
+	});
+
+	test("a version that answers 404 after the page read the current one shows the note", async () => {
+		// Arrange
+		arrangeOneVersion("one version", { current: "v-10" });
+		server.use(
+			http.get("*/projects/:project/networks/:name", ({ request }) =>
+				new URL(request.url).searchParams.get("version") === null
+					? HttpResponse.json(
+							network("Iberia 2035", "iberia-base", { version_id: "v-10" }),
+						)
+					: problemResponse(404, "version-not-found", "no version v-10"),
+			),
+		);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(screen.queryByText("Could not read the solved network.")).toBeNull();
+	});
+
+	test("results that expire after the page read the current version toast the note, and the run stops offering them", async () => {
+		// Arrange
+		let current = "v-10";
+		arrangeOneVersion("one version", { current: "v-10" });
+		server.use(
+			http.get("*/projects/:project/networks/:name", ({ request }) => {
+				const asked = new URL(request.url).searchParams.get("version");
+				return HttpResponse.json(
+					network("Iberia 2035", "iberia-base", {
+						version_id: asked ?? current,
+						timesteps: ["t1"],
+						component_counts: { generators: 2, buses: 1 },
+					}),
+				);
+			}),
+		);
+		arrangeResults(() => {
+			current = "v-11";
+			return problemResponse(409, "results-expired", "results are gone");
+		});
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		expect(await screen.findAllByText(REPLACED)).not.toHaveLength(0);
+		expect(screen.queryByText("results are gone")).toBeNull();
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("button", { name: "Download results (JSON)" }),
+			).toBeNull(),
+		);
+		expect(downloads).toEqual([]);
+	});
 });

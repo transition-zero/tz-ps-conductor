@@ -80,7 +80,7 @@ function arrange(
 		}),
 		http.get("*/projects/:project/networks/:name/versions", () => {
 			state.reads.versions += 1;
-			return HttpResponse.json({ items: state.head, keeps_history: true });
+			return HttpResponse.json({ items: state.head });
 		}),
 		http.post(
 			"*/projects/:project/networks/:name/versions/:versionId\\:restore",

@@ -142,7 +142,6 @@ function arrange(answer: () => ComponentBatchWrite = () => written()) {
 				version(9, "Edit", { version_id: "v-9" }),
 				version(8, "Update series", { version_id: "v-8" }),
 			],
-			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([

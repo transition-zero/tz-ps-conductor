@@ -95,7 +95,6 @@ function arrange({
 				version(9, "Coal retirement 2033", { version_id: "v-9" }),
 				version(8, "Update series", { version_id: "v-8" }),
 			],
-			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([

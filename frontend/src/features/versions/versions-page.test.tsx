@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
@@ -11,6 +12,7 @@ import {
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
 import {
+	capabilities,
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	network,
@@ -74,10 +76,10 @@ function serveHistory(
 		getGetNetworkMockHandler(
 			network("Iberia 2035", "iberia-base", { version_id: current }),
 		),
-		getListNetworkVersionsMockHandler({
-			items,
-			keeps_history: keepsHistory,
-		}),
+		getListNetworkVersionsMockHandler({ items }),
+		getGetCapabilitiesMockHandler(
+			capabilities(keepsHistory ? "kept" : "one version"),
+		),
 	);
 }
 
@@ -302,9 +304,28 @@ test("a storage that keeps no history shows its one version and says so", async 
 	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
 
 	// Assert
-	expect(await rows()).toHaveLength(1);
+	const [row] = await rows();
 	expect(
 		screen.getByText("This storage keeps only the current version."),
+	).toBeVisible();
+	expect(row).toHaveTextContent("Current version");
+	expect(row).not.toHaveTextContent("v1");
+	expect(screen.queryByText("current v1")).toBeNull();
+});
+
+test("a storage chosen for want of git says what to do", async () => {
+	// Arrange
+	serveHistory([HISTORY[4] as NetworkVersion], "v-4", false);
+	server.use(getGetCapabilitiesMockHandler(capabilities("git missing")));
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This storage keeps only the current version. git is not on the path. Install git, or set storage.warehouse_kind.",
+		),
 	).toBeVisible();
 });
 
@@ -475,7 +496,7 @@ function serveBodies() {
 				}),
 			);
 		}),
-		getListNetworkVersionsMockHandler({ items: HISTORY, keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: HISTORY }),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Bus", "buses"),

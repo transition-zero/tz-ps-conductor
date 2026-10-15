@@ -1,3 +1,4 @@
+import type { Capabilities } from "#/sdk/generated/model/capabilities";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentPage } from "#/sdk/generated/model/componentPage";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
@@ -314,4 +315,30 @@ export function pypsaSolveOptions(
 			}),
 		],
 	};
+}
+
+// The server's three answers, worded as it words them.
+const NETWORK_HISTORY = {
+	kept: {
+		is_available: true,
+		reason: "configured",
+		detail: "This storage keeps every version of each network.",
+	},
+	"one version": {
+		is_available: false,
+		reason: "configured",
+		detail: "This storage keeps only the current version of each network.",
+	},
+	"git missing": {
+		is_available: false,
+		reason: "git-not-installed",
+		detail:
+			"git is not on the path. Install git, or set storage.warehouse_kind.",
+	},
+} as const satisfies Record<string, Capabilities["network_history"]>;
+
+export function capabilities(
+	history: keyof typeof NETWORK_HISTORY = "kept",
+): Capabilities {
+	return { network_history: { ...NETWORK_HISTORY[history] } };
 }

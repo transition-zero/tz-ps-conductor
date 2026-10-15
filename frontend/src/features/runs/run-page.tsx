@@ -1,10 +1,12 @@
 import {
 	type QueryClient,
+	useQuery,
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -34,10 +36,18 @@ import { PreviewedRunPill } from "./run-log-preview";
 import { RunResults } from "./run-results";
 import { RUN_POLL_MS } from "./run-status";
 import { formatSolveParam } from "./solve-options";
-import { solvedFrom } from "./solved";
+import {
+	currentNetworkQueryOptions,
+	isReplacedProblem,
+	type Solved,
+	solvedFrom,
+	solvedNetworkQueryOptions,
+} from "./solved";
 import { prefetchRunResults } from "./solved-components";
 
 type RunTab = "log" | "results";
+
+const NO_NETWORK: Solved = { project: "", network: "", version: "" };
 
 // With no tab, the page opens on the tab the run's status suggests.
 export interface RunPageSearch {
@@ -76,12 +86,36 @@ export async function loadRunPage(
 	} catch (error) {
 		throw notFoundFrom(error, { run: id });
 	}
+	const { network_history: history } = await queryClient.ensureQueryData(
+		capabilitiesQueryOptions(),
+	);
 	const solved = solvedFrom(run);
+	if (
+		solved !== undefined &&
+		!history.is_available &&
+		(await isReplacedOnLoad(queryClient, solved))
+	) {
+		return;
+	}
 	if (solved !== undefined && search.tab !== "log") {
 		// A read that fails here is left for the results pane, which reports it.
 		await prefetchRunResults(queryClient, solved, search.type).catch(
 			() => undefined,
 		);
+	}
+}
+
+async function isReplacedOnLoad(
+	queryClient: QueryClient,
+	solved: Solved,
+): Promise<boolean> {
+	try {
+		const current = await queryClient.ensureQueryData(
+			currentNetworkQueryOptions(solved),
+		);
+		return current.version_id !== solved.version;
+	} catch {
+		return false;
 	}
 }
 
@@ -101,6 +135,22 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	const succeeded = run.status === "succeeded";
 	const tab: RunTab = succeeded ? (search.tab ?? "results") : "log";
 	const solved = solvedFrom(run);
+	const {
+		data: { network_history: history },
+	} = useSuspenseQuery(capabilitiesQueryOptions());
+	const watched = solved !== undefined && !history.is_available;
+	const current = useQuery({
+		...currentNetworkQueryOptions(solved ?? NO_NETWORK),
+		enabled: watched,
+	});
+	const movedOn =
+		current.data !== undefined && current.data.version_id !== solved?.version;
+	const output = useQuery({
+		...solvedNetworkQueryOptions(solved ?? NO_NETWORK),
+		enabled: watched && !movedOn,
+	});
+	const replaced = watched && (movedOn || isReplacedProblem(output.error));
+	const offered = replaced ? undefined : solved;
 
 	return (
 		<PageBody>
@@ -135,16 +185,16 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 					</PageHeaderSubtitle>
 					<SolveParams params={run.solve_params} />
 				</PageHeaderHeading>
-				{solved !== undefined && (
+				{offered !== undefined && (
 					<PageHeaderActions>
 						<SaveAsNetworkButton
-							project={solved.project}
-							name={solved.network}
-							versionId={solved.version}
+							project={offered.project}
+							name={offered.network}
+							versionId={offered.version}
 						>
 							Save as new network…
 						</SaveAsNetworkButton>
-						<DownloadResults run={run} solved={solved} />
+						<DownloadResults run={run} solved={offered} history={history} />
 					</PageHeaderActions>
 				)}
 			</PageHeader>
@@ -181,7 +231,13 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				</TabsContent>
 				<TabsContent value="results" className="flex min-h-0 flex-col gap-4">
 					{succeeded && (
-						<RunResults run={run} solved={solved} type={search.type} />
+						<RunResults
+							run={run}
+							solved={solved}
+							type={search.type}
+							history={history}
+							replaced={replaced}
+						/>
 					)}
 				</TabsContent>
 			</Tabs>

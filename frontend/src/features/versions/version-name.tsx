@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Skeleton } from "#/ui/components/skeleton";
@@ -19,30 +20,43 @@ export function VersionName({
 		...getListNetworkVersionsQueryOptions(network.project, network.name),
 		enabled: link || versionId != null,
 	});
+	const capabilities = useQuery(capabilitiesQueryOptions());
 	if (!link && versionId == null) {
 		return null;
 	}
-	if (versions.isPending) {
+	if (versions.isPending || capabilities.isPending) {
 		return <Skeleton className="h-4 w-32" />;
 	}
 	if (link && versions.isError) {
 		return <span className="text-muted-foreground">Version unavailable</span>;
 	}
+	const keepsHistory =
+		capabilities.data?.network_history.is_available !== false;
 	const version = findVersion(versions.data?.items, versionId);
 	if (version === undefined) {
+		if (!keepsHistory) {
+			return <span className="text-muted-foreground">a replaced version</span>;
+		}
 		return link ? (
 			<span className="text-muted-foreground">Unknown version</span>
 		) : (
 			<span className="font-mono">{versionId}</span>
 		);
 	}
-	if (!link) {
-		return (
-			<span>
-				<span>v{version.version_number}</span>{" "}
-				<span className="text-foreground">{version.title}</span>
+	const name = keepsHistory ? (
+		<>
+			<span>v{version.version_number}</span>{" "}
+			<span className={link ? undefined : "text-foreground"}>
+				{version.title}
 			</span>
-		);
+		</>
+	) : (
+		<span className={link ? undefined : "text-foreground"}>
+			Current version
+		</span>
+	);
+	if (!link) {
+		return <span>{name}</span>;
 	}
 	return (
 		<Link
@@ -50,7 +64,7 @@ export function VersionName({
 			params={{ project: network.project, name: network.name }}
 			className="text-link"
 		>
-			<span>v{version.version_number}</span> {version.title}
+			{name}
 		</Link>
 	);
 }

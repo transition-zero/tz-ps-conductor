@@ -52,6 +52,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './capabilities.ts';
+export * from './capability.ts';
+export * from './capabilityReason.ts';
 export * from './changedComponent.ts';
 export * from './changedSeries.ts';
 export * from './comparedComponent.ts';

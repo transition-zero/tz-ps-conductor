@@ -1,21 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { HistoryNote } from "#/features/capabilities/history-note";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
+import type { Capability } from "#/sdk/generated/model/capability";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
 import { formatObjective, formatSolveTime, fullObjective } from "./run-format";
-import type { Solved } from "./solved";
+import { REPLACED_NOTE, type Solved } from "./solved";
 import { TypeRail } from "./solved-components";
 
 function versionOrId(
 	versions: readonly NetworkVersion[] | undefined,
 	id: string,
+	keepsHistory: boolean,
 ): string {
 	const version = findVersion(versions, id);
-	return version === undefined ? id : versionLabel(version);
+	if (version !== undefined) {
+		return versionLabel(version, keepsHistory);
+	}
+	return keepsHistory ? id : "an earlier version";
 }
 
 function ResultCard({
@@ -39,11 +45,16 @@ export function RunResults({
 	run,
 	solved,
 	type,
+	history,
+	replaced,
 }: {
 	run: Run;
 	solved: Solved | undefined;
 	type: string | undefined;
+	history: Capability;
+	replaced: boolean;
 }) {
+	const keepsHistory = history.is_available;
 	const versions = useQuery({
 		...getListNetworkVersionsQueryOptions(
 			solved?.project ?? "",
@@ -78,6 +89,10 @@ export function RunResults({
 				<ResultCard label="Output version">
 					{solved === undefined ? (
 						<span className="text-muted-foreground">Not stored</span>
+					) : replaced ? (
+						<span className="text-muted-foreground">
+							A later edit replaced this version.
+						</span>
 					) : (
 						<>
 							<Link
@@ -85,20 +100,32 @@ export function RunResults({
 								params={{ project: solved.project, name: solved.network }}
 								className="text-link"
 							>
-								{versionOrId(versions.data?.items, solved.version)}
+								{versionOrId(
+									versions.data?.items,
+									solved.version,
+									keepsHistory,
+								)}
 							</Link>
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
-									{versionOrId(versions.data?.items, run.network.version_id)}
+									{versionOrId(
+										versions.data?.items,
+										run.network.version_id,
+										keepsHistory,
+									)}
 								</span>
 							)}
 						</>
 					)}
 				</ResultCard>
 			</div>
-			{solved !== undefined && (
-				<TypeRail run={run} solved={solved} type={type} />
+			{replaced ? (
+				<HistoryNote history={history}>{REPLACED_NOTE}</HistoryNote>
+			) : (
+				solved !== undefined && (
+					<TypeRail run={run} solved={solved} type={type} />
+				)
 			)}
 		</>
 	);

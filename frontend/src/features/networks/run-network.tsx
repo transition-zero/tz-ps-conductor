@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
 import {
 	type DraftDialog,
 	DraftDialogs,
@@ -81,6 +82,9 @@ export function RunNetworkButton({
 	const versions = useQuery(
 		getListNetworkVersionsQueryOptions(project, network.name),
 	);
+	const capabilities = useQuery(capabilitiesQueryOptions());
+	const keepsHistory =
+		capabilities.data?.network_history.is_available !== false;
 	const solveOptions = useQuery({
 		...getListFrameworkSolveOptionsQueryOptions(network.framework),
 		enabled: open !== undefined,
@@ -213,7 +217,9 @@ export function RunNetworkButton({
 			: draft.baseVersion === network.version_id
 				? "save"
 				: "rebase";
-	const current = findVersion(versions.data?.items, network.version_id);
+	const current = keepsHistory
+		? findVersion(versions.data?.items, network.version_id)
+		: undefined;
 	const maps = typeMaps(types.data?.items ?? []);
 
 	return (
@@ -279,7 +285,7 @@ export function RunNetworkButton({
 							<AlertDialogDescription>
 								{current === undefined
 									? `This solves the current version of ${network.name}.`
-									: `This solves ${versionLabel(current)}, the current version of ${network.name}.`}
+									: `This solves ${versionLabel(current, keepsHistory)}, the current version of ${network.name}.`}
 							</AlertDialogDescription>
 						</AlertDialogHeader>
 						{refusal.form !== undefined && (
