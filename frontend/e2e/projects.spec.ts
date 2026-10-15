@@ -345,12 +345,56 @@ test.describe("Delete project", () => {
 			.getByLabel(`Type ${project} to confirm`)
 			.fill(project.toLowerCase());
 		await expect(confirm).toBeDisabled();
+		await dialog.getByLabel(`Type ${project} to confirm`).fill(project);
+		await expect(confirm).toBeEnabled();
 		await dialog.getByRole("button", { name: "Cancel" }).click();
 		await expect(dialog).toBeHidden();
 		const stored = await request.get(
 			`/api/projects/${encodeURIComponent(project)}`,
 		);
 		expect(stored.status()).toBe(200);
+	});
+
+	test("a project with networks deletes with them once the name is typed", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const project = uniqueName(testInfo, "Busy");
+		await createProject(request, { name: project });
+		await createNetwork(request, project, {
+			name: "Gone",
+			framework: "PyPSA",
+			timesteps: hourlyTimesteps("2030-01-01T00:00", 2),
+		});
+		await page.goto(projectUrl(project));
+
+		// Act
+		await page.getByRole("button", { name: "Project actions" }).click();
+		await page.getByRole("menuitem", { name: "Delete project" }).click();
+		const dialog = page.getByRole("alertdialog", {
+			name: `Delete ${project}?`,
+		});
+		await dialog.getByLabel(`Type ${project} to confirm`).fill(project);
+		await dialog.getByRole("button", { name: "Delete" }).click();
+
+		// Assert
+		await expect(page.getByText(`Deleted ${project}.`)).toBeVisible();
+		await expect(page).toHaveURL(/\/projects$/);
+		const main = page.getByRole("main");
+		await expect(
+			main.getByRole("heading", { name: "Projects", level: 1 }),
+		).toBeVisible();
+		await expect(main.locator(`[row-id="${project}"]`)).toHaveCount(0);
+		await expect(
+			page
+				.getByRole("navigation", { name: "Projects" })
+				.getByRole("link", { name: project, exact: true }),
+		).toHaveCount(0);
+		const stored = await request.get(
+			`/api/projects/${encodeURIComponent(project)}`,
+		);
+		expect(stored.status()).toBe(404);
 	});
 
 	test("an empty project deletes from its page, with no stale row", async ({
