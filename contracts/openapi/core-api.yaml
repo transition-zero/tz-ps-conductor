@@ -4153,8 +4153,15 @@ paths:
         The optional body's `solve_params` chooses how the network is solved, from
         the options list_framework_solve_options publishes for its framework. Left
         out, or empty, the run is solved with the framework's defaults.
+
+        Send an `If-Match` naming the version to solve, as the confirmation that
+        led to the run showed it. While that version is still the network's
+        current version the run solves it, and the run's `network.version_id`
+        names it; otherwise the answer is 412 and no run is queued. Left out, the
+        run solves whatever version is current when the request is read.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: false
         content:
@@ -4179,10 +4186,19 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`), so no run was queued. Read the
+            network again and submit for its current version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
             The network is not runnable (e.g. no components), the
-            Idempotency-Key was blank, or a solve param is not one the framework
+            Idempotency-Key was blank, the `If-Match` is not one strong
+            entity-tag, or a solve param is not one the framework
             offers (`invalid-solve-params`, with one `errors` entry per refused
             param, located as `body.solve_params.<name>`).
           content:
