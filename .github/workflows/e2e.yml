@@ -87,6 +87,14 @@ jobs:
       - name: Build and bundle
         run: make bundle
 
+      # Quickstart 3's solar series, downloaded from model.energy by the journey and
+      # checked against its SHA-256, which the key names.
+      - name: Cache the downloaded series
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: frontend/e2e/.cache
+          key: e2e-seville-solar-f41bcace470e
+
       - name: Run the journeys
         env:
           E2E_VISUAL: "1"

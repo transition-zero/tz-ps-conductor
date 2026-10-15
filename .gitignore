@@ -311,6 +311,7 @@ __unconfig*
 todos.json
 frontend/playwright-report/
 frontend/test-results/
+frontend/e2e/.cache/
 .vercel
 .env*
 
