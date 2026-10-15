@@ -110,6 +110,12 @@ def _build_text_in_a_number() -> pypsa.Network:
     return network
 
 
+def _build_negative_capacity() -> pypsa.Network:
+    network = _build_two_generators()
+    network.components["generators"].static.loc["g0", "p_nom"] = -900.0
+    return network
+
+
 def _build_text_in_a_series() -> pypsa.Network:
     network = _build_two_generators()
     network.components["generators"].dynamic["p_max_pu"] = pd.DataFrame(
@@ -134,6 +140,7 @@ _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "valid-values.nc": _build_two_generators,
     "text-in-a-number.nc": _build_text_in_a_number,
     "text-in-a-series.nc": _build_text_in_a_series,
+    "negative-capacity.nc": _build_negative_capacity,
     "multi-period.nc": _build_multi_period,
 }
 

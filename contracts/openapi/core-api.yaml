@@ -997,6 +997,10 @@ components:
             `unresolved-advisory-reference`, located as
             `<component_type>.<name>.<attribute>`, whichever component holds
             it.
+            A component the write created or changed that sets a nominal
+            capacity (`p_nom`, `s_nom`, `e_nom` and their `_min` and `_max`
+            bounds) below zero is listed as `negative-capacity`, located at the
+            attribute. The value is saved as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}

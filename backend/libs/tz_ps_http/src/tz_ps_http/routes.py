@@ -59,6 +59,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     list_incoming_references,
+    list_negative_capacities,
     validate_storable_text,
 )
 from tz_ps_models.values import CurvePoints, is_curve_value
@@ -1285,7 +1286,7 @@ def create_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
-        warnings=_list_reference_warnings(network),
+        warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([component])],
         removed=[],
     )
 
@@ -1373,7 +1374,7 @@ def update_component(
     return schemas.ComponentWrite(
         version_id=version_id,
         component=_build_component_body(updated, spellings),
-        warnings=_list_reference_warnings(network),
+        warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([updated])],
         removed=[],
     )
 
@@ -1455,6 +1456,16 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
         )
         for unresolved in network.list_unresolved_references()
         if unresolved.strength is ReferenceStrength.ADVISORY
+    ]
+
+
+def _list_capacity_warnings(components: list[ComponentModel]) -> list[schemas.WriteWarning]:
+    return [
+        schemas.WriteWarning(
+            type="negative-capacity", location=negative.location, message=negative.message
+        )
+        for component in components
+        for negative in list_negative_capacities(component)
     ]
 
 
@@ -1552,7 +1563,10 @@ def edit_components(
     return schemas.ComponentBatchWrite(
         version_id=version_id,
         components=edits.components,
-        warnings=_list_reference_warnings(network),
+        warnings=[
+            *_list_reference_warnings(network),
+            *_list_capacity_warnings(edits.list_written_components()),
+        ],
         removed=edits.removed,
     )
 
@@ -1603,6 +1617,11 @@ class _ComponentEdits:
             component = self._update(declared, operation.name, body)
         self.written_by[(component.component_type, component.name)] = index
         self.components.append(_build_component_body(component, self._spellings))
+
+    def list_written_components(self) -> list[ComponentModel]:
+        """As the batch leaves them: one it wrote and then deleted is not among them."""
+        held = (self._network.find_component(*key) for key in self.written_by)
+        return [component for component in held if component is not None]
 
     def validate_no_required_referrers(self) -> None:
         """Against the batch's end state, so a bus deleted with what requires it passes."""
