@@ -605,13 +605,19 @@ components:
           items: {type: string}
         outputs:
           type: object
+          description: |
+            url_token → output field → component name → value, as a run's
+            results are: a number for a constant, an array aligned to
+            `snapshots` for a series.
           additionalProperties:
             type: object
             additionalProperties:
               type: object
               additionalProperties:
-                type: array
-                items: {type: number}
+                oneOf:
+                  - type: number
+                  - type: array
+                    items: {type: number}
 
     SeriesPatch:
       type: object
@@ -1789,10 +1795,12 @@ components:
     RunResults:
       type: object
       description: |
-        Results of a completed run: the objective value plus output
-        series addressable as
-        `outputs.{url_token}.{field}.{component_name}`. Every
-        series is aligned to the `snapshots` array. A run whose objective
+        Results of a completed run: the objective value plus the outputs,
+        addressable as `outputs.{url_token}.{field}.{component_name}`. An
+        output is a number when it is one constant over the whole horizon,
+        such as a solved capacity (`p_nom_opt`), and an array when it is a
+        series; every series is aligned to the `snapshots` array, whatever
+        its length. A run whose objective
         is not finite answers 409 `objective-unreportable` here, while the
         run itself reports the objective as its `ExtendedFloat` sentinel.
       required: [run_id, objective, snapshots, outputs]
@@ -1808,16 +1816,19 @@ components:
         outputs:
           type: object
           description: |
-            url_token → output field → component name → series. Keyed by the
-            plural, the spelling that addresses the collection, not by the
-            singular a component body carries.
+            url_token → output field → component name → value: a number for
+            a constant, an array for a series. Keyed by the plural, the
+            spelling that addresses the collection, not by the singular a
+            component body carries.
           additionalProperties:
             type: object
             additionalProperties:
               type: object
               additionalProperties:
-                type: array
-                items: {type: number}
+                oneOf:
+                  - type: number
+                  - type: array
+                    items: {type: number}
 
 paths:
 

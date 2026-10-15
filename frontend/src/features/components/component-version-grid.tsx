@@ -30,15 +30,19 @@ import { typeLabel, typeMaps } from "./type-label";
 const rowId = (row: DraftRow) => row.key;
 
 type TypeOutputs = Readonly<
-	Record<string, Readonly<Record<string, unknown[]>>>
+	Record<string, Readonly<Record<string, number | readonly number[]>>>
 >;
 
-// A version's outputs are in its results, not its component bodies: a list of one
-// is a static value, and a longer list a series over the snapshots.
+// A version's outputs are in its results, not its component bodies: a number is a
+// constant, and a list a series over the snapshots, shown in the cell when it holds
+// one value.
 function withOutputs(body: ComponentBody, outputs: TypeOutputs): ComponentBody {
 	const values = Object.entries(outputs).flatMap(([field, byName]) => {
-		const list = byName[body.name];
-		return list?.length === 1 ? [[field, list[0]] as const] : [];
+		const value = byName[body.name];
+		if (typeof value === "number") {
+			return [[field, value] as const];
+		}
+		return value?.length === 1 ? [[field, value[0]] as const] : [];
 	});
 	return values.length === 0
 		? body
@@ -48,19 +52,12 @@ function withOutputs(body: ComponentBody, outputs: TypeOutputs): ComponentBody {
 function outputSeries(outputs: TypeOutputs): TypeSeries {
 	return Object.fromEntries(
 		Object.entries(outputs).flatMap(([field, byName]) => {
-			const series = Object.entries(byName).filter(
-				([, list]) => list.length > 1,
+			const series = Object.entries(byName).flatMap(([name, value]) =>
+				typeof value !== "number" && value.length > 1
+					? [[name, value.length] as const]
+					: [],
 			);
-			return series.length === 0
-				? []
-				: [
-						[
-							field,
-							Object.fromEntries(
-								series.map(([name, list]) => [name, list.length]),
-							),
-						],
-					];
+			return series.length === 0 ? [] : [[field, Object.fromEntries(series)]];
 		}),
 	);
 }
@@ -69,7 +66,7 @@ function typeOutputs(
 	results: NetworkResults | undefined,
 	type: string,
 ): TypeOutputs {
-	return (results?.outputs[type] ?? {}) as TypeOutputs;
+	return results?.outputs[type] ?? {};
 }
 
 // A type's components as one saved version holds them, outputs included, with no
