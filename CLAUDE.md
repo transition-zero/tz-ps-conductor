@@ -66,8 +66,9 @@ required check pending forever.
   dispatch or when `release.yml` calls it**, so none carries the draft guard. A real
   release or nightly refuses to start off `main`; a dry run may start from any branch.
   `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
-  is unset. A published nightly's release notes, which list only the changes since the
-  previous nightly, go to Slack when the secret `SLACK_NIGHTLY_WEBHOOK_URL` is set.
+  is unset. A published nightly's release notes go to Slack when the secret
+  `SLACK_NIGHTLY_WEBHOOK_URL` is set. They list the changes since the previous nightly,
+  or GitHub's default range for the first nightly.
 - **`preview.yml` runs only on a new PR comment (`issue_comment`) or a closed PR
   (`pull_request_target`),** both from `main`'s copy of the file. A member of
   `software-team` deploys any open PR with `/preview` and removes it with `/preview stop`;
