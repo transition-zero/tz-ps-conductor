@@ -541,6 +541,11 @@ The design is `docs/specs/2026-10-07-end-to-end-journeys-design.md`.
   `page.route` on `/api/**`, for failures the real backend cannot produce on demand.
 - Assert on roles, labels and visible text; grid cells by `[row-id] [col-id]`. Wait
   on what the user sees, never on a timeout.
+- `quickstarts.spec.ts` builds PyPSA's three quickstarts through the UI. Quickstart 3
+  downloads model.energy's 2011 Seville solar series (ERA5 by way of atlite; contains
+  modified Copernicus Climate Change Service information) into the gitignored
+  `e2e/.cache/`, checked by its SHA-256, and is not committed. Offline, a local run
+  skips it with a note; in CI it fails.
 - Root `make e2e` builds, bundles and runs the suite. `make -C frontend e2e` runs it
   against the bundle already there, after `pnpm exec playwright install chromium`, so a
   first run downloads the browser `pnpm install` does not. Neither is part of

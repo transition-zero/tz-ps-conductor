@@ -26,7 +26,7 @@ export async function newProject(page: Page, name: string) {
 export async function newNetwork(
 	page: Page,
 	name: string,
-	axis: { start: string; end: string },
+	axis?: { start: string; end: string },
 ) {
 	await page
 		.getByRole("main")
@@ -35,13 +35,15 @@ export async function newNetwork(
 		.click();
 	const dialog = page.getByRole("dialog", { name: "New network" });
 	await dialog.getByLabel("Name").fill(name);
-	await dialog
-		.getByRole("group", { name: "Time axis" })
-		.getByRole("tab", { name: "Define" })
-		.click();
-	await dialog.getByLabel("Start").fill(axis.start);
-	await dialog.getByLabel("End (inclusive)").fill(axis.end);
-	await dialog.getByRole("button", { name: "Hourly" }).click();
+	if (axis !== undefined) {
+		await dialog
+			.getByRole("group", { name: "Time axis" })
+			.getByRole("tab", { name: "Define" })
+			.click();
+		await dialog.getByLabel("Start").fill(axis.start);
+		await dialog.getByLabel("End (inclusive)").fill(axis.end);
+		await dialog.getByRole("button", { name: "Hourly" }).click();
+	}
 	await dialog.getByRole("button", { name: "Create network" }).click();
 	await expect(
 		page.getByRole("main").getByRole("heading", { name, level: 1 }),
@@ -95,7 +97,9 @@ export async function addComponent(
 	await main.getByRole("button", { name: "Add component" }).click();
 	await page.getByRole("menuitem", { name: spec.type, exact: true }).click();
 	const sheet = page.getByRole("dialog", { name: /^Add / });
-	await sheet.getByRole("textbox", { name: "Name" }).fill(spec.name);
+	await sheet
+		.getByRole("textbox", { name: "Name", exact: true })
+		.fill(spec.name);
 	for (const [label, name] of Object.entries(spec.references ?? {})) {
 		await pick(page, sheet, label, name);
 	}

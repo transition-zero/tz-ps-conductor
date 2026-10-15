@@ -1,5 +1,4 @@
-import { resolve } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import {
 	addComponent,
 	newNetwork,
@@ -12,8 +11,7 @@ import {
 import { expect, test } from "./support/fixtures";
 import { revealCell } from "./support/grid";
 import { uniqueName } from "./support/seed";
-
-const SEVILLE_SOLAR = resolve(import.meta.dirname, "fixtures/seville-2011.csv");
+import { sevilleSolar } from "./support/solar";
 
 // The docs solved with Gurobi; these solve with HiGHS.
 const OBJECTIVE = 0.001;
@@ -76,17 +74,16 @@ async function seriesMean(page: Page, component: string, attribute: string) {
 	return { min, max, mean };
 }
 
-test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch, prices and flow", async ({
-	page,
-}, testInfo) => {
-	test.setTimeout(240_000);
-	// Arrange
+const ONE_HOUR = { start: "2026-01-01T00:00", end: "2026-01-01T00:00" };
+
+async function buildQuickstart1(
+	page: Page,
+	testInfo: TestInfo,
+	network: string,
+	axis?: { start: string; end: string },
+) {
 	await newProject(page, uniqueName(testInfo, "Quickstart 1"));
-	const network = "Markets";
-	await newNetwork(page, network, {
-		start: "2026-01-01T00:00",
-		end: "2026-01-01T00:00",
-	});
+	await newNetwork(page, network, axis);
 	for (const zone of ["zone_1", "zone_2"]) {
 		await addComponent(page, network, { type: "Bus", name: zone });
 	}
@@ -129,6 +126,114 @@ test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch
 		fields: { X: "0.01", "S Nom": "400" },
 	});
 	await saveVersion(page, "Quickstart 1: markets");
+}
+
+async function buildQuickstart3(
+	page: Page,
+	testInfo: TestInfo,
+	network: string,
+) {
+	const solar = await sevilleSolar();
+	if ("problem" in solar) {
+		if (process.env.CI) {
+			throw new Error(
+				`Quickstart 3 needs model.energy's solar series: ${solar.problem}`,
+			);
+		}
+		test.skip(
+			true,
+			`model.energy's solar series is not to hand: ${solar.problem}`,
+		);
+		return;
+	}
+	await newProject(page, uniqueName(testInfo, "Quickstart 3"));
+	await newNetwork(page, network, {
+		start: "2011-01-01T00:00",
+		end: "2011-12-31T23:00",
+	});
+	await expect(
+		page
+			.getByRole("region", { name: "Time axis" })
+			.locator("dt")
+			.filter({ hasText: /^Timesteps$/ })
+			.locator("xpath=following-sibling::dd[1]"),
+	).toHaveText("8,760");
+	for (const carrier of ["grid", "solar", "battery"]) {
+		await addComponent(page, network, { type: "Carrier", name: carrier });
+	}
+	await addComponent(page, network, { type: "Bus", name: "seville" });
+	await addComponent(page, network, {
+		type: "Load",
+		name: "demand",
+		references: { Bus: "seville" },
+		fields: { "P Set": "100" },
+	});
+	await addComponent(page, network, {
+		type: "Generator",
+		name: "grid",
+		references: { Bus: "seville", Carrier: "grid" },
+		fields: { "P Nom": "100", "Marginal Cost": "120" },
+	});
+	// annuity(0.05, 25) * 400_000
+	await addComponent(page, network, {
+		type: "Generator",
+		name: "solar",
+		references: { Bus: "seville", Carrier: "solar" },
+		fields: { "Capital Cost": "28380.98291969184" },
+		checked: ["P Nom Extendable"],
+	});
+	// annuity(0.05, 10) * 170_000 + 4 * annuity(0.05, 25) * 150_000, and sqrt(0.9)
+	await addComponent(page, network, {
+		type: "StorageUnit",
+		name: "battery",
+		references: { Bus: "seville", Carrier: "battery" },
+		fields: {
+			"Capital Cost": "64587.252123665385",
+			"Efficiency Store": "0.9486832980505138",
+			"Efficiency Dispatch": "0.9486832980505138",
+			"Max Hours": "4",
+		},
+		checked: ["P Nom Extendable"],
+	});
+	await saveVersion(page, "Quickstart 3: investment and storage");
+	await expect(page.getByText("Saved v2.", { exact: true })).toBeVisible();
+	await openNetworkPage(page, network);
+	await page
+		.getByRole("region", { name: "Components" })
+		.getByRole("link", { name: "Generator 2" })
+		.click();
+	const chip = await revealCell(page, "solar", "p_max_pu");
+	await chip
+		.getByRole("button", { name: "Add a p_max_pu series for solar" })
+		.click();
+	await page
+		.getByRole("dialog", { name: "solar · p_max_pu" })
+		.getByRole("button", { name: "Upload CSV…" })
+		.click();
+	const upload = page.getByRole("dialog", {
+		name: "Upload p_max_pu for solar",
+	});
+	const chooser = page.waitForEvent("filechooser");
+	await upload.getByRole("button", { name: "CSV file" }).click();
+	await (await chooser).setFiles(solar.path);
+	await expect(
+		upload.getByRole("button", { name: "Column 2: Values" }),
+	).toBeVisible();
+	await expect(upload.getByRole("status")).toHaveText(
+		"8,760 rows matched by timestep · every timestep has a value",
+	);
+	await upload.getByRole("button", { name: "Save as a new version" }).click();
+	await expect(upload).toBeHidden({ timeout: 60_000 });
+	await page.keyboard.press("Escape");
+}
+
+test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch, prices and flow", async ({
+	page,
+}, testInfo) => {
+	test.setTimeout(240_000);
+	// Arrange
+	const network = "Markets";
+	await buildQuickstart1(page, testInfo, network, ONE_HOUR);
 
 	// Act
 	await runToResults(page, network, 120_000);
@@ -150,6 +255,21 @@ test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch
 	expectWithin(await output(page, "line_1", "p0"), 400, MW);
 });
 
+test("Quickstart 1 on a network with no time axis solves to the docs' objective", async ({
+	page,
+}, testInfo) => {
+	test.setTimeout(240_000);
+	// Arrange
+	const network = "Markets, no axis";
+	await buildQuickstart1(page, testInfo, network);
+
+	// Act
+	await runToResults(page, network, 120_000);
+
+	// Assert
+	expectWithin(await objective(page), 39_450, 39_450 * OBJECTIVE);
+});
+
 test("Quickstart 2, power flow: the optimisation built and solved in the UI, with the docs' dispatch, prices and flows", async ({
 	page,
 }, testInfo) => {
@@ -157,10 +277,7 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 	// Arrange
 	await newProject(page, uniqueName(testInfo, "Quickstart 2"));
 	const network = "Power flow";
-	await newNetwork(page, network, {
-		start: "2026-01-01T00:00",
-		end: "2026-01-01T00:00",
-	});
+	await newNetwork(page, network, ONE_HOUR);
 	for (const zone of ["zone_1", "zone_2", "zone_3"]) {
 		await addComponent(page, network, {
 			type: "Bus",
@@ -239,82 +356,8 @@ test("Quickstart 3, investment and storage: a year of hourly solar built and sol
 }, testInfo) => {
 	test.setTimeout(900_000);
 	// Arrange
-	await newProject(page, uniqueName(testInfo, "Quickstart 3"));
 	const network = "Seville";
-	await newNetwork(page, network, {
-		start: "2011-01-01T00:00",
-		end: "2011-12-31T23:00",
-	});
-	await expect(
-		page
-			.getByRole("region", { name: "Time axis" })
-			.locator("dt")
-			.filter({ hasText: /^Timesteps$/ })
-			.locator("xpath=following-sibling::dd[1]"),
-	).toHaveText("8,760");
-	await addComponent(page, network, { type: "Bus", name: "seville" });
-	await addComponent(page, network, {
-		type: "Load",
-		name: "demand",
-		references: { Bus: "seville" },
-		fields: { "P Set": "100" },
-	});
-	await addComponent(page, network, {
-		type: "Generator",
-		name: "grid",
-		references: { Bus: "seville", Carrier: "grid" },
-		fields: { "P Nom": "100", "Marginal Cost": "120" },
-	});
-	// annuity(0.05, 25) * 400_000
-	await addComponent(page, network, {
-		type: "Generator",
-		name: "solar",
-		references: { Bus: "seville", Carrier: "solar" },
-		fields: { "Capital Cost": "28380.98291969184" },
-		checked: ["P Nom Extendable"],
-	});
-	// annuity(0.05, 10) * 170_000 + 4 * annuity(0.05, 25) * 150_000, and sqrt(0.9)
-	await addComponent(page, network, {
-		type: "StorageUnit",
-		name: "battery",
-		references: { Bus: "seville", Carrier: "battery" },
-		fields: {
-			"Capital Cost": "64587.252123665385",
-			"Efficiency Store": "0.9486832980505138",
-			"Efficiency Dispatch": "0.9486832980505138",
-			"Max Hours": "4",
-		},
-		checked: ["P Nom Extendable"],
-	});
-	await saveVersion(page, "Quickstart 3: investment and storage");
-	await openNetworkPage(page, network);
-	await page
-		.getByRole("region", { name: "Components" })
-		.getByRole("link", { name: "Generator 2" })
-		.click();
-	const chip = await revealCell(page, "solar", "p_max_pu");
-	await chip
-		.getByRole("button", { name: "Add a p_max_pu series for solar" })
-		.click();
-	await page
-		.getByRole("dialog", { name: "solar · p_max_pu" })
-		.getByRole("button", { name: "Upload CSV…" })
-		.click();
-	const upload = page.getByRole("dialog", {
-		name: "Upload p_max_pu for solar",
-	});
-	const chooser = page.waitForEvent("filechooser");
-	await upload.getByRole("button", { name: "CSV file" }).click();
-	await (await chooser).setFiles(SEVILLE_SOLAR);
-	await expect(
-		upload.getByRole("button", { name: "Column 2: Values" }),
-	).toBeVisible();
-	await expect(upload.getByRole("status")).toHaveText(
-		"8,760 rows matched by timestep · every timestep has a value",
-	);
-	await upload.getByRole("button", { name: "Save as a new version" }).click();
-	await expect(upload).toBeHidden({ timeout: 60_000 });
-	await page.keyboard.press("Escape");
+	await buildQuickstart3(page, testInfo, network);
 
 	// Act
 	await runToResults(page, network, 600_000);
@@ -329,4 +372,30 @@ test("Quickstart 3, investment and storage: a year of hourly solar built and sol
 	const battery = await seriesMean(page, "battery", "p_nom_opt");
 	expect(battery.min).toBe(battery.max);
 	expectWithin(battery.mean, 345.05, 345.05 * CAPACITY);
+});
+
+test.fixme("#863: Quickstart 3's results grid shows each solved capacity as a number @slow", async ({
+	page,
+}, testInfo) => {
+	test.setTimeout(900_000);
+	// Arrange
+	const network = "Seville";
+	await buildQuickstart3(page, testInfo, network);
+
+	// Act
+	await runToResults(page, network, 600_000);
+
+	// Assert
+	await solved(page, "Generator");
+	expectWithin(
+		await output(page, "solar", "p_nom_opt"),
+		656.63,
+		656.63 * CAPACITY,
+	);
+	await solved(page, "StorageUnit");
+	expectWithin(
+		await output(page, "battery", "p_nom_opt"),
+		345.05,
+		345.05 * CAPACITY,
+	);
 });
