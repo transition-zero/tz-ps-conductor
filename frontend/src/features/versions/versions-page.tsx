@@ -7,7 +7,10 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
+import {
+	capabilitiesQueryOptions,
+	loadCapabilities,
+} from "#/features/capabilities/capabilities";
 import { HistoryNote } from "#/features/capabilities/history-note";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
@@ -56,7 +59,7 @@ export async function loadVersionsPage(
 			queryClient.ensureQueryData(
 				getListNetworkVersionsSuspenseQueryOptions(project, name),
 			),
-			queryClient.ensureQueryData(capabilitiesQueryOptions()),
+			loadCapabilities(queryClient),
 		]);
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name });

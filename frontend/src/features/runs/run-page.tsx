@@ -6,7 +6,10 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
+import {
+	capabilitiesQueryOptions,
+	loadCapabilities,
+} from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -30,7 +33,7 @@ import {
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
 import { DownloadResults } from "./download-results";
-import { formatMoment, isInFlight } from "./run-format";
+import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
 import { RunResults } from "./run-results";
@@ -86,9 +89,7 @@ export async function loadRunPage(
 	} catch (error) {
 		throw notFoundFrom(error, { run: id });
 	}
-	const { network_history: history } = await queryClient.ensureQueryData(
-		capabilitiesQueryOptions(),
-	);
+	const { network_history: history } = await loadCapabilities(queryClient);
 	const solved = solvedFrom(run);
 	if (
 		solved !== undefined &&
@@ -177,7 +178,11 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>
-								<VersionName network={run.network} />
+								{history.is_available || run.started_at == null ? (
+									<VersionName network={run.network} />
+								) : (
+									<span>{formatNetworkAsRead(run)}</span>
+								)}
 							</>
 						)}
 						<span aria-hidden>·</span>

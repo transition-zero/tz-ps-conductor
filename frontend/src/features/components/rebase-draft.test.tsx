@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import {
@@ -11,6 +12,7 @@ import {
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
+	capabilities,
 	component,
 	componentPage,
 	componentTypeDescription,
@@ -519,4 +521,60 @@ test("while re-applying the dialog shows no close button", async () => {
 	).not.toBeInTheDocument();
 	release();
 	await screen.findByRole("dialog", { name: "Save a new version" });
+});
+
+function onOneVersion() {
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("one version")),
+		getListNetworkVersionsMockHandler({
+			items: [version(1, "", { version_id: "v-9" })],
+		}),
+	);
+}
+
+test("on storage that keeps one version, the stale draft bar names the current version", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	onOneVersion();
+	storeDraft([EDIT_P_NOM, DELETE_COAL]);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const bar = await screen.findByRole("region", { name: "Draft" });
+	expect(
+		await within(bar).findByRole("button", {
+			name: "Re-apply on the current version…",
+		}),
+	).toBeEnabled();
+	expect(
+		within(bar).getByText("iberia-base changed while you edited"),
+	).toBeInTheDocument();
+	expect(bar).not.toHaveTextContent("v1");
+});
+
+test("on storage that keeps one version, the rebase dialog names the current version", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	onOneVersion();
+	storeDraft([EDIT_P_NOM, DELETE_COAL]);
+	await renderComponentGrid();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Re-apply on the current version…",
+		}),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Re-apply your changes on the current version",
+	});
+	await within(dialog).findByRole("list", { name: "Changes" });
+	expect(dialog).toHaveTextContent(
+		"The current version was saved after you started.",
+	);
+	expect(dialog).not.toHaveTextContent("v1");
 });

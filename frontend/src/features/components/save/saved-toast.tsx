@@ -36,14 +36,12 @@ export function removedDifference(
 }
 
 export function toastSaved(
-	versionNumber: number | undefined,
+	versionName: string | undefined,
 	warnings: readonly WriteWarning[],
 	removed: readonly string[],
 ) {
 	const saved =
-		versionNumber === undefined
-			? "Saved a new version"
-			: `Saved v${versionNumber}`;
+		versionName === undefined ? "Saved a new version" : `Saved ${versionName}`;
 	if (warnings.length === 0 && removed.length === 0) {
 		toast.success(`${saved}.`);
 		return;

@@ -1206,8 +1206,53 @@ describe("Storage that keeps one version", () => {
 			await within(output).findByText("A later edit replaced this version."),
 		).toBeVisible();
 		expect(output).not.toHaveTextContent("v-10");
-		expect(output).not.toHaveTextContent("v-9");
+		expect(
+			within(output).getByText(
+				"Solved from the network as it was at 7 Oct 2026 14:02:12",
+			),
+		).toBeVisible();
+	});
+
+	test("the run header names the network as it was when the run started", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			header().getByText("the network as it was at 7 Oct 2026 14:02:12"),
+		).toBeVisible();
 		expect(header().queryByText("v-9")).toBeNull();
+	});
+
+	test("each navigation to the run page reads the capabilities again, so a restart onto this storage shows", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+		const answers = [capabilities("kept"), capabilities("one version")];
+		const reads: number[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(() => {
+				reads.push(reads.length);
+				return answers[Math.min(reads.length - 1, 1)] ?? capabilities();
+			}),
+		);
+		const { router } = await renderRun();
+		expect(screen.queryByText(REPLACED)).toBeNull();
+
+		// Act
+		await act(() =>
+			router.navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project: "Iberia 2035", name: "iberia-base" },
+			}),
+		);
+		await act(() => router.navigate({ to: "/runs/$id", params: { id: ID } }));
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(reads).toHaveLength(2);
 	});
 
 	test("while the run's version is current, the run offers its results and names it the current version", async () => {
@@ -1229,6 +1274,25 @@ describe("Storage that keeps one version", () => {
 			screen.getByRole("button", { name: "Download results (JSON)" }),
 		).toBeVisible();
 		expect(screen.queryByText(REPLACED)).toBeNull();
+	});
+
+	test("the solved series sheet names the run's version the current version", async () => {
+		// Arrange
+		arrangeOneVersion("one version", { current: "v-10" });
+		await renderRun(`${PAGE}?type=generators`);
+
+		// Act
+		await userEvent.click(
+			await within(
+				await screen.findByTestId(gridTestId.cell("ES1-solar", "p")),
+			).findByRole("button", { name: "Open the p series of ES1-solar" }),
+		);
+
+		// Assert
+		const sheet = within(await screen.findByRole("dialog"));
+		expect(await sheet.findByText(/^Output of run/)).toHaveTextContent(
+			"Output of run 3f2a91c4, current version",
+		);
 	});
 
 	test("a version that answers 404 after the page read the current one shows the note", async () => {

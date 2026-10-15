@@ -1,6 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { capabilitiesQueryOptions } from "#/features/capabilities/capabilities";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Skeleton } from "#/ui/components/skeleton";
@@ -30,20 +33,16 @@ export function VersionName({
 	if (link && versions.isError) {
 		return <span className="text-muted-foreground">Version unavailable</span>;
 	}
-	const keepsHistory =
-		capabilities.data?.network_history.is_available !== false;
+	const isHistoryKept = keepsHistory(capabilities.data);
 	const version = findVersion(versions.data?.items, versionId);
 	if (version === undefined) {
-		if (!keepsHistory) {
-			return <span className="text-muted-foreground">a replaced version</span>;
-		}
 		return link ? (
 			<span className="text-muted-foreground">Unknown version</span>
 		) : (
 			<span className="font-mono">{versionId}</span>
 		);
 	}
-	const name = keepsHistory ? (
+	const name = isHistoryKept ? (
 		<>
 			<span>v{version.version_number}</span>{" "}
 			<span className={link ? undefined : "text-foreground"}>

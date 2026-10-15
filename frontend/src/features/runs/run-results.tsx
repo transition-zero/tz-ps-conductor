@@ -8,7 +8,12 @@ import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
-import { formatObjective, formatSolveTime, fullObjective } from "./run-format";
+import {
+	formatNetworkAsRead,
+	formatObjective,
+	formatSolveTime,
+	fullObjective,
+} from "./run-format";
 import { REPLACED_NOTE, type Solved } from "./solved";
 import { TypeRail } from "./solved-components";
 
@@ -21,7 +26,7 @@ function versionOrId(
 	if (version !== undefined) {
 		return versionLabel(version, keepsHistory);
 	}
-	return keepsHistory ? id : "an earlier version";
+	return id;
 }
 
 function ResultCard({
@@ -89,31 +94,35 @@ export function RunResults({
 				<ResultCard label="Output version">
 					{solved === undefined ? (
 						<span className="text-muted-foreground">Not stored</span>
-					) : replaced ? (
-						<span className="text-muted-foreground">
-							A later edit replaced this version.
-						</span>
 					) : (
 						<>
-							<Link
-								to="/projects/$project/networks/$name"
-								params={{ project: solved.project, name: solved.network }}
-								className="text-link"
-							>
-								{versionOrId(
-									versions.data?.items,
-									solved.version,
-									keepsHistory,
-								)}
-							</Link>
+							{replaced ? (
+								<span className="text-muted-foreground">
+									A later edit replaced this version.
+								</span>
+							) : (
+								<Link
+									to="/projects/$project/networks/$name"
+									params={{ project: solved.project, name: solved.network }}
+									className="text-link"
+								>
+									{versionOrId(
+										versions.data?.items,
+										solved.version,
+										keepsHistory,
+									)}
+								</Link>
+							)}
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
-									{versionOrId(
-										versions.data?.items,
-										run.network.version_id,
-										keepsHistory,
-									)}
+									{keepsHistory
+										? versionOrId(
+												versions.data?.items,
+												run.network.version_id,
+												keepsHistory,
+											)
+										: formatNetworkAsRead(run)}
 								</span>
 							)}
 						</>
