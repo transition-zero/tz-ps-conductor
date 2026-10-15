@@ -619,6 +619,13 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
+- **`GET /capabilities` answers what a user can do on this server,** built by
+  `dependencies.build_capabilities()` from the warehouse the server opened, never from the
+  config: a document can name GIT while the server runs on JSON files. `network_history`
+  is `NetworkWarehouse.keeps_history`; its `reason` is `git-not-installed` when the
+  composition root fell back (the document names no kind), else `configured`. A reason is
+  a `CapabilityReason` member, whose value a client matches on. It answers an `ETag`, a
+  digest of the body, and `Cache-Control: no-cache`, as a framework read does.
 - **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
   framework's solver on this machine can honour them** (`Runner.build_solve_options`), in
   declared order, as `SolveOptionPage`. Its tag digests the framework's `revision` with
@@ -1221,8 +1228,8 @@ repeated here.
   `authoring_import_id`. Git writes it as an `Authoring-Import` trailer
   on that commit alone.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
-  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
-  listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
+  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which
+  `GET /capabilities` reports as `network_history`. It accepts a `SolveResult`, `parent_version_id`,
   `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
   them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, an `authoring_import_id` is kept until the next write so a

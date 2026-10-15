@@ -37,6 +37,8 @@ from tz_ps_models import (
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 
+from tz_ps_composer.capabilities import CapabilityReason
+
 PROBLEM_JSON = "application/problem+json"
 
 ComponentBody = dict[str, Any]
@@ -246,7 +248,6 @@ class NetworkVersion(BaseModel):
 
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
-    keeps_history: bool
 
 
 ComponentsByType = dict[str, list[ComponentBody]]
@@ -461,6 +462,16 @@ class Framework(BaseModel):
 
 class FrameworkPage(BaseModel):
     items: list[Framework]
+
+
+class Capability(BaseModel):
+    is_available: bool
+    reason: CapabilityReason
+    detail: str
+
+
+class Capabilities(BaseModel):
+    network_history: Capability
 
 
 class ComponentTypeSummary(BaseModel):

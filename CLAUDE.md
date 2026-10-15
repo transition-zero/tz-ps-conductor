@@ -257,6 +257,22 @@ points at a deleted file is worse than no comment.
 - `/epic` (`.claude/skills/epic/`) runs this process; `/stack` moves a stack's rungs onto
   their parents after a change.
 
+## Capabilities
+
+The frontend learns what the server can do from `GET /api/capabilities`, never from the
+shape of another response or from the config.
+
+- **A capability is named for what the user can do** (`network_history`), not for the
+  adapter behind it, so a new backend changes the server's answer and not the frontend.
+- **Each is `{is_available, reason, detail}`.** `reason` is a fixed slug the frontend
+  matches on, as it matches a problem's `type`; `detail` is the words to show, which may
+  be reworded. A new reason is a contract change.
+- **The source of truth is the running server**, such as `NetworkWarehouse.keeps_history`,
+  since the server may fall back from what the config names.
+- The route sends an `ETag` and `Cache-Control: no-cache`, and the frontend reads it once
+  per page load, through `capabilitiesQueryOptions()` in
+  `frontend/src/features/capabilities/capabilities.ts`, from the query cache.
+
 ## Decisions
 
 - When work requires choosing a convention rather than applying an existing one —

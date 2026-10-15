@@ -32,6 +32,7 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import Runner, SolverRegistry
 
+from tz_ps_composer.capabilities import Capabilities, build_network_history
 from tz_ps_composer.compute_config import ComputeConfig
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
@@ -356,7 +357,7 @@ def _build_warehouse_storage_config() -> StorageConfig:
     """Only a kind the document leaves unnamed falls back: one that names GIT asked for
     it, and still gets GitNotInstalledError from the library."""
     storage = get_config(StorageConfig)
-    if "warehouse_kind" in storage.model_fields_set or shutil.which("git") is not None:
+    if _names_warehouse_kind(storage) or shutil.which("git") is not None:
         return storage
     logger.warning(
         "git is not on the path, so the warehouse is %s and keeps one version of each "
@@ -364,6 +365,21 @@ def _build_warehouse_storage_config() -> StorageConfig:
         WarehouseKind.NON_VERSIONED.value,
     )
     return storage.model_copy(update={"warehouse_kind": WarehouseKind.NON_VERSIONED})
+
+
+def _names_warehouse_kind(storage: StorageConfig) -> bool:
+    return "warehouse_kind" in storage.model_fields_set
+
+
+def build_capabilities() -> Capabilities:
+    """A warehouse that keeps no history on a document naming no kind is the fallback
+    for want of git, since the kind it leaves to default keeps history."""
+    return Capabilities(
+        network_history=build_network_history(
+            keeps_history=get_warehouse().networks.keeps_history,
+            is_git_fallback=not _names_warehouse_kind(get_config(StorageConfig)),
+        )
+    )
 
 
 def _read_raw_sections() -> dict[str, object]:
