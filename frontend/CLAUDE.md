@@ -75,8 +75,8 @@ pnpm a11y-audit       # accessibility audit; needs Chrome, so prefer make a11y-a
 `make dev` at the repo root runs this dev server and the API together.
 
 `make a11y-audit` audits the app already running at `A11Y_BASE_URL` (default
-`http://localhost:3000`, so start `make dev` first). It installs Puppeteer's Chrome,
-whose install script `pnpm-workspace.yaml` turns off, imports
+`http://localhost:3000`, so start `make dev` first). It installs Playwright's Chromium,
+which Puppeteer drives, so the audit and the end-to-end suite share one browser download, imports
 `backend/tests/fixtures/example_3.nc` as network `example3` in project `demo` through
 the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
 pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
@@ -85,7 +85,8 @@ since the rail's row actions are transparent until then. The reports, `report.md
 `failing.json` and `status` go to `a11y-report/` (`--out` or `A11Y_OUT_DIR`), and a run
 removes only those files there. It exits non-zero when any audit fails, and writes no
 `status` when the crawl misses `/projects` or `/frameworks`. The nightly `a11y-audit.yml`
-runs it. What counts as failing, the report and the tracking issue's plan live in
+runs it against the bundle `make bundle` builds and `tz-ps-composer serve` serves, the
+build users run. What counts as failing, the report and the tracking issue's plan live in
 `scripts/a11y-findings.ts`, which has no side effects and is tested there;
 `scripts/a11y-issue.ts` writes the plan out for the workflow.
 
