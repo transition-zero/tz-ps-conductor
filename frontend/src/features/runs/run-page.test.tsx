@@ -1227,6 +1227,21 @@ describe("Storage that keeps one version", () => {
 		expect(header().queryByText("v-9")).toBeNull();
 	});
 
+	test("a queued run whose input version a later edit replaced names the network as it was when submitted", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+		arrangeRun(QUEUED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			header().getByText("the network as it was at 7 Oct 2026 14:02:11"),
+		).toBeVisible();
+		expect(header().queryByText("v-9")).toBeNull();
+	});
+
 	test("each navigation to the run page reads the capabilities again, so a restart onto this storage shows", async () => {
 		// Arrange
 		arrangeOneVersion("one version");

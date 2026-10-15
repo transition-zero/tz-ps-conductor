@@ -77,7 +77,9 @@ export function formatMoment(iso: string): string {
 	return `${formatDate(iso)} ${formatClock(iso)}`;
 }
 
-// Storage that keeps one version cannot name the version a run read, only when it read it.
+// Storage that keeps one version cannot name the version a run read, only its time. A
+// run reads the version current at submission and fails if that is gone, so a queued
+// run's submit time is accurate.
 export function formatNetworkAsRead(
 	run: Pick<Run, "started_at" | "submitted_at">,
 ) {

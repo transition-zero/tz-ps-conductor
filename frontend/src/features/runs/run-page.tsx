@@ -178,7 +178,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>
-								{history.is_available || run.started_at == null ? (
+								{history.is_available ? (
 									<VersionName network={run.network} />
 								) : (
 									<span>{formatNetworkAsRead(run)}</span>
