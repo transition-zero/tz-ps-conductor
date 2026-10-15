@@ -260,6 +260,11 @@ function collect(
 ) {
 	for (const ref of lhr.categories.accessibility?.auditRefs ?? []) {
 		const result = lhr.audits[ref.id];
+		if (result?.scoreDisplayMode === "error") {
+			throw new Error(
+				`${path} (${theme}): ${ref.id} errored: ${result.errorMessage ?? "no message"}`,
+			);
+		}
 		if (result?.scoreDisplayMode !== "binary" || result.score !== 0) continue;
 		const failure = failures.get(ref.id) ?? {
 			title: result.title,
