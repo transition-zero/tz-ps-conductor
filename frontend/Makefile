@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api routes check e2e e2e-visual e2e-update-snapshots
+.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api routes check e2e e2e-visual e2e-update-snapshots a11y-audit
 
 # `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
@@ -89,3 +89,8 @@ e2e-visual:
 
 e2e-update-snapshots:
 	$(call run_in_image,--update-snapshots)
+
+# Needs the app and API running; CLAUDE.md's Commands section says how it runs.
+a11y-audit:
+	pnpm exec puppeteer browsers install chrome
+	pnpm a11y-audit
