@@ -70,8 +70,10 @@ required check pending forever.
 - **`a11y-audit.yml` runs nightly and on dispatch,** never on a PR, so it carries no
   draft guard. It starts the API and dev server as `make dev` does, on a temporary
   storage root, and runs `make -C frontend a11y-audit`. Any failing audit fails the run
-  and opens or updates the one open issue labelled `a11y-audit`, listing each audit with
-  its pages, themes and selectors; a clean run comments on that issue and closes it.
+  and opens or updates its tracking issue, listing each audit with its pages, themes and
+  selectors, and comments when the set of failing audits changes; a clean run comments
+  on that issue and closes it. The issue is the open one labelled `a11y-audit` whose
+  body carries the hidden marker; a labelled issue without it is never touched.
   Only a run from `main` touches issues, so a dispatch from another branch is a dry run.
   The Lighthouse reports are the run's `a11y-report` artifact either way.
 - **`preview.yml` runs only on a new PR comment (`issue_comment`) or a closed PR

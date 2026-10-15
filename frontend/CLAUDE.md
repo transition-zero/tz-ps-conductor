@@ -81,10 +81,13 @@ whose install script `pnpm-workspace.yaml` turns off, imports
 the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
 pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
 each page in the light and dark themes, plus the network page with a rail row hovered,
-since the rail's row actions are transparent until then. The reports, `report.md` and
-`status` go to `a11y-report/` (`--out` or `A11Y_OUT_DIR`), and a run removes only those
-files there. It exits non-zero when any audit fails, and writes no `status` when the
-crawl misses `/projects` or `/frameworks`. The nightly `a11y-audit.yml` runs it.
+since the rail's row actions are transparent until then. The reports, `report.md`,
+`failing.json` and `status` go to `a11y-report/` (`--out` or `A11Y_OUT_DIR`), and a run
+removes only those files there. It exits non-zero when any audit fails, and writes no
+`status` when the crawl misses `/projects` or `/frameworks`. The nightly `a11y-audit.yml`
+runs it. What counts as failing, the report and the tracking issue's plan live in
+`scripts/a11y-findings.ts`, which has no side effects and is tested there;
+`scripts/a11y-issue.ts` writes the plan out for the workflow.
 
 ## Layout
 

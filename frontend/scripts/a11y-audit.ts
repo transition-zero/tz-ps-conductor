@@ -17,18 +17,24 @@ import lighthouse, {
 } from "lighthouse";
 import puppeteer, { type Browser, type Page } from "puppeteer";
 import type { NetworkImport } from "../src/sdk/generated/model/networkImport.ts";
+import {
+	collect,
+	type Failure,
+	HOVER_LABEL,
+	HOVER_PATH,
+	NETWORK,
+	PROJECT,
+	report,
+	routeShape,
+	THEMES,
+	type Theme,
+} from "./a11y-findings.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = resolve(HERE, "../../backend/tests/fixtures/example_3.nc");
 const ROUTE_TREE = resolve(HERE, "../src/routeTree.gen.ts");
 
-const PROJECT = "demo";
-const NETWORK = "example3";
 const START_PATHS = ["/projects", "/frameworks"];
-const HOVER_PATH = `/projects/${PROJECT}/networks/${NETWORK}`;
-const HOVER_LABEL = `${HOVER_PATH} (rail row hovered)`;
-const THEMES = ["light", "dark"] as const;
-type Theme = (typeof THEMES)[number];
 
 const { values: options } = parseArgs({
 	options: {
@@ -51,13 +57,7 @@ if (!(perRoute >= 1 && maxPages >= START_PATHS.length)) {
 	);
 }
 // Every file the audit writes matches this, and nothing else in `--out` is removed.
-const OUTPUT = /^(.+\.report\.(json|html)|report\.md|status)$/;
-
-interface Failure {
-	title: string;
-	pages: Map<string, Theme[]>;
-	selectors: Set<string>;
-}
+const OUTPUT = /^(.+\.report\.(json|html)|report\.md|failing\.json|status)$/;
 
 async function api(path: string, init?: RequestInit): Promise<Response> {
 	return fetch(new URL(`/api${path}`, base), init);
@@ -102,20 +102,6 @@ function routePatterns(): string[][] {
 	return [...block[1].matchAll(/'([^']*)'/g)]
 		.map((match) => (match[1] ?? "").split("/").filter(Boolean))
 		.filter((segments) => !segments.includes("$"));
-}
-
-// Static segments beat parameters, so `/versions/compare` is not taken for a `$type`.
-function routeShape(patterns: string[][], path: string): string | undefined {
-	const segments = path.split("/").filter(Boolean);
-	const matches = patterns.filter(
-		(pattern) =>
-			pattern.length === segments.length &&
-			pattern.every((part, i) => part.startsWith("$") || part === segments[i]),
-	);
-	const params = (pattern: string[]) =>
-		pattern.filter((part) => part.startsWith("$")).length;
-	matches.sort((a, b) => params(a) - params(b));
-	return matches[0] && `/${matches[0].join("/")}`;
 }
 
 // A tab per URL: the dev server's devtools hold an event stream open for each load,
@@ -243,96 +229,6 @@ async function keep(
 	return run.lhr;
 }
 
-function shortSelector(selector: string): string {
-	const tail = selector
-		.split(" > ")
-		.slice(-2)
-		.join(" > ")
-		.replace(/#base-ui-[\w-]+/g, "");
-	return tail.length > 80 ? `${tail.slice(0, 77)}...` : tail;
-}
-
-function collect(
-	failures: Map<string, Failure>,
-	lhr: Result,
-	path: string,
-	theme: Theme,
-) {
-	for (const ref of lhr.categories.accessibility?.auditRefs ?? []) {
-		const result = lhr.audits[ref.id];
-		if (result?.scoreDisplayMode === "error") {
-			throw new Error(
-				`${path} (${theme}): ${ref.id} errored: ${result.errorMessage ?? "no message"}`,
-			);
-		}
-		if (result?.scoreDisplayMode !== "binary" || result.score !== 0) continue;
-		const failure = failures.get(ref.id) ?? {
-			title: result.title,
-			pages: new Map(),
-			selectors: new Set(),
-		};
-		failure.pages.set(path, [...(failure.pages.get(path) ?? []), theme]);
-		const items = (
-			result.details as { items?: { node?: { selector?: string } }[] }
-		)?.items;
-		for (const item of items ?? []) {
-			if (item.node?.selector)
-				failure.selectors.add(shortSelector(item.node.selector));
-		}
-		failures.set(ref.id, failure);
-	}
-}
-
-const MAX_ROWS = 25;
-const MAX_SELECTORS = 6;
-
-function report(pages: string[], failures: Map<string, Failure>): string {
-	const failing = new Set(
-		[...failures.values()].flatMap((f) => [...f.pages.keys()]),
-	);
-	const lines = [
-		`Lighthouse audited ${pages.length - 1} pages found from \`/projects\` and \`/frameworks\`, and \`${HOVER_PATH}\` with a rail row hovered, each in the light and dark themes, against project \`${PROJECT}\` with network \`${NETWORK}\`.`,
-		"",
-		failures.size === 0
-			? "**No accessibility audit fails.**"
-			: `**${failures.size} audits fail, on ${failing.size} of the ${pages.length} audited.**`,
-	];
-	for (const [id, failure] of [...failures].sort(([a], [b]) =>
-		a.localeCompare(b),
-	)) {
-		const rows = [...failure.pages].sort(([a], [b]) => a.localeCompare(b));
-		lines.push(
-			"",
-			`### \`${id}\``,
-			"",
-			failure.title,
-			"",
-			"| Page | Themes |",
-			"| --- | --- |",
-		);
-		for (const [path, themes] of rows.slice(0, MAX_ROWS)) {
-			lines.push(`| \`${path}\` | ${themes.join(", ")} |`);
-		}
-		if (rows.length > MAX_ROWS)
-			lines.push(`| and ${rows.length - MAX_ROWS} more | |`);
-		const selectors = [...failure.selectors];
-		if (selectors.length > 0) {
-			const shown = selectors
-				.slice(0, MAX_SELECTORS)
-				.map((s) => `\`${s.replaceAll("|", "\\|")}\``);
-			const more =
-				selectors.length > MAX_SELECTORS
-					? `, and ${selectors.length - MAX_SELECTORS} more`
-					: "";
-			lines.push("", `Selectors: ${shown.join(", ")}${more}.`);
-		}
-	}
-	lines.push("", "<details><summary>Pages audited</summary>", "");
-	for (const path of pages) lines.push(`- \`${path}\``);
-	lines.push("", "</details>");
-	return `${lines.join("\n")}\n`;
-}
-
 mkdirSync(outDir, { recursive: true });
 for (const file of readdirSync(outDir)) {
 	if (OUTPUT.test(file)) rmSync(join(outDir, file));
@@ -364,6 +260,10 @@ try {
 	}
 	const markdown = report([...pages, HOVER_LABEL], failures);
 	writeFileSync(join(outDir, "report.md"), markdown);
+	writeFileSync(
+		join(outDir, "failing.json"),
+		JSON.stringify([...failures.keys()]),
+	);
 	writeFileSync(
 		join(outDir, "status"),
 		failures.size === 0 ? "clean\n" : "failing\n",
