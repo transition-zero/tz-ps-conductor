@@ -66,7 +66,9 @@ required check pending forever.
   dispatch or when `release.yml` calls it**, so none carries the draft guard. A real
   release or nightly refuses to start off `main`; a dry run may start from any branch.
   `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
-  is unset.
+  is unset. A published nightly's release notes go to Slack when the secret
+  `SLACK_NIGHTLY_WEBHOOK_URL` is set. They list the changes since the previous nightly,
+  or GitHub's default range for the first nightly.
 - **`a11y-audit.yml` runs nightly and on dispatch,** never on a PR, so it carries no
   draft guard. It starts the API and dev server as `make dev` does, on a temporary
   storage root, and runs `make -C frontend a11y-audit`. Any failing audit fails the run
