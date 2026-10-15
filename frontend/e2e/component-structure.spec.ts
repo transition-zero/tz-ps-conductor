@@ -100,8 +100,11 @@ test("Add puts a green row in the draft, warns of a dangling carrier, and the sa
 	await saveDraft(page);
 
 	// Assert
-	await expect(page.getByText("Saved v4 · 1 warning.")).toBeVisible();
-	await expect(page.getByText(/biomass/).last()).toBeVisible();
+	const toast = page
+		.locator("[data-sonner-toast]")
+		.filter({ hasText: "Saved v4 · 1 warning." });
+	await expect(toast.getByRole("listitem")).toHaveCount(1);
+	await expect(toast.getByRole("listitem")).toContainText("biomass");
 	await expect(row).not.toHaveClass(ADDED);
 	await expect(cell(page, "es-biomass", "carrier")).toContainText("biomass");
 	await expect(
