@@ -24,6 +24,19 @@ function countBatches(page: Page) {
 	return batches;
 }
 
+function countSeriesPatches(page: Page) {
+	const patches: string[] = [];
+	page.on("request", (sent) => {
+		if (
+			sent.method() === "PATCH" &&
+			new URL(sent.url()).pathname.endsWith("/series")
+		) {
+			patches.push(sent.url());
+		}
+	});
+	return patches;
+}
+
 async function openSave(page: Page) {
 	await draftBar(page).getByRole("button", { name: "Save version…" }).click();
 	return page.getByRole("dialog", { name: "Save a new version" });
@@ -478,6 +491,7 @@ test.describe("series", () => {
 		const chooser = page.waitForEvent("filechooser");
 		await dialog.getByRole("button", { name: "CSV file" }).click();
 		await (await chooser).setFiles(csv);
+		const patches = countSeriesPatches(page);
 
 		// Act
 		await dialog.getByRole("button", { name: "Save as a new version" }).click();
@@ -492,6 +506,16 @@ test.describe("series", () => {
 		await expect(
 			main.getByRole("columnheader", { name: "es-coal per unit · no series" }),
 		).toBeVisible();
+		await cell(page, "0", "es-gas").click();
+		await expect(async () => {
+			await page.keyboard.press("ArrowRight");
+			await expect(cell(page, "0", "pt-gas")).toBeVisible({ timeout: 200 });
+		}).toPass();
+		await expect(
+			main.getByRole("columnheader", { name: "pt-gas per unit", exact: true }),
+		).toBeVisible();
+		await expect(cell(page, "0", "pt-gas")).toHaveText("0.9");
+		expect(patches).toHaveLength(1);
 	});
 
 	test("Copy from… copies another component's series into this one", async ({
