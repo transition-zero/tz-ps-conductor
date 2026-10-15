@@ -1,8 +1,20 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import lighthouse, { desktopConfig, type Flags, type Result } from "lighthouse";
+import lighthouse, {
+	desktopConfig,
+	type Flags,
+	type Result,
+	type RunnerResult,
+	snapshot,
+} from "lighthouse";
 import puppeteer, { type Browser, type Page } from "puppeteer";
 import type { NetworkImport } from "../src/sdk/generated/model/networkImport.ts";
 
@@ -13,6 +25,8 @@ const ROUTE_TREE = resolve(HERE, "../src/routeTree.gen.ts");
 const PROJECT = "demo";
 const NETWORK = "example3";
 const START_PATHS = ["/projects", "/frameworks"];
+const HOVER_PATH = `/projects/${PROJECT}/networks/${NETWORK}`;
+const HOVER_LABEL = `${HOVER_PATH} (rail row hovered)`;
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 
@@ -31,6 +45,13 @@ const base = new URL(options["base-url"]);
 const outDir = resolve(options.out);
 const perRoute = Number(options["per-route"]);
 const maxPages = Number(options["max-pages"]);
+if (!(perRoute >= 1 && maxPages >= START_PATHS.length)) {
+	throw new Error(
+		`--per-route must be 1 or more, --max-pages ${START_PATHS.length} or more`,
+	);
+}
+// Every file the audit writes matches this, and nothing else in `--out` is removed.
+const OUTPUT = /^(.+\.report\.(json|html)|report\.md|status)$/;
 
 interface Failure {
 	title: string;
@@ -111,6 +132,14 @@ async function inTab<T>(
 	}
 }
 
+// A page that polls never goes quiet, so the wait gives up after ten seconds.
+async function open(page: Page, path: string): Promise<void> {
+	await page.goto(new URL(path, base).href, { waitUntil: "load" });
+	await page
+		.waitForNetworkIdle({ idleTime: 500, concurrency: 1, timeout: 10_000 })
+		.catch(() => undefined);
+}
+
 async function crawl(browser: Browser): Promise<string[]> {
 	const patterns = routePatterns();
 	const perShape = new Map<string, number>();
@@ -132,11 +161,7 @@ async function crawl(browser: Browser): Promise<string[]> {
 		console.error(`Crawling ${path}`);
 
 		const hrefs = await inTab(browser, async (page) => {
-			await page.goto(new URL(path, base).href, { waitUntil: "load" });
-			// A page that polls never goes quiet, so its links are read once the wait runs out.
-			await page
-				.waitForNetworkIdle({ idleTime: 500, concurrency: 1, timeout: 10_000 })
-				.catch(() => undefined);
+			await open(page, path);
 			return page.$$eval("a[href]", (links) =>
 				links.map((link) => (link as HTMLAnchorElement).href),
 			);
@@ -181,6 +206,26 @@ async function audit(page: Page, path: string, theme: Theme): Promise<Result> {
 		desktopConfig,
 		page,
 	);
+	return keep(run, page, path, theme);
+}
+
+// The rail's row actions stay transparent until their row is hovered, and Lighthouse
+// passes over what cannot be seen. Hovering the deepest row shows its ancestors' too.
+async function auditRailHover(page: Page, theme: Theme): Promise<Result> {
+	await open(page, HOVER_PATH);
+	const row = (await page.$$(':has(> [data-sidebar="menu-action"])')).at(-1);
+	if (!row) throw new Error(`The rail on ${HOVER_PATH} shows no row actions`);
+	await row.hover();
+	const run = await snapshot(page, { config: desktopConfig, flags });
+	return keep(run, page, HOVER_LABEL, theme);
+}
+
+async function keep(
+	run: RunnerResult | undefined,
+	page: Page,
+	path: string,
+	theme: Theme,
+): Promise<Result> {
 	if (!run) throw new Error(`Lighthouse returned nothing for ${path}`);
 	if (run.lhr.runtimeError) {
 		throw new Error(`${path} (${theme}): ${run.lhr.runtimeError.message}`);
@@ -191,7 +236,7 @@ async function audit(page: Page, path: string, theme: Theme): Promise<Result> {
 	if (dark !== (theme === "dark")) {
 		throw new Error(`${path} rendered in the wrong theme for a ${theme} audit`);
 	}
-	const name = `${path.slice(1).replaceAll("/", "_") || "root"}.${theme}`;
+	const name = `${path.slice(1).replace(/[^\w-]+/g, "_") || "root"}.${theme}`;
 	const [json, html] = run.report as string[];
 	writeFileSync(join(outDir, `${name}.report.json`), json ?? "");
 	writeFileSync(join(outDir, `${name}.report.html`), html ?? "");
@@ -241,11 +286,11 @@ function report(pages: string[], failures: Map<string, Failure>): string {
 		[...failures.values()].flatMap((f) => [...f.pages.keys()]),
 	);
 	const lines = [
-		`Lighthouse audited ${pages.length} pages from \`/projects\` and \`/frameworks\`, each in the light and dark themes, against project \`${PROJECT}\` with network \`${NETWORK}\`.`,
+		`Lighthouse audited ${pages.length - 1} pages found from \`/projects\` and \`/frameworks\`, and \`${HOVER_PATH}\` with a rail row hovered, each in the light and dark themes, against project \`${PROJECT}\` with network \`${NETWORK}\`.`,
 		"",
 		failures.size === 0
 			? "**No accessibility audit fails.**"
-			: `**${failures.size} audits fail, on ${failing.size} of ${pages.length} pages.**`,
+			: `**${failures.size} audits fail, on ${failing.size} of the ${pages.length} audited.**`,
 	];
 	for (const [id, failure] of [...failures].sort(([a], [b]) =>
 		a.localeCompare(b),
@@ -283,8 +328,10 @@ function report(pages: string[], failures: Map<string, Failure>): string {
 	return `${lines.join("\n")}\n`;
 }
 
-rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
+for (const file of readdirSync(outDir)) {
+	if (OUTPUT.test(file)) rmSync(join(outDir, file));
+}
 
 await seed();
 
@@ -295,6 +342,9 @@ const browser = await puppeteer.launch({
 });
 try {
 	const pages = await crawl(browser);
+	const missed = START_PATHS.filter((path) => !pages.includes(path));
+	if (missed.length > 0)
+		throw new Error(`The crawl missed ${missed.join(", ")}`);
 	const failures = new Map<string, Failure>();
 	for (const theme of THEMES) {
 		await applyTheme(browser, theme);
@@ -303,8 +353,11 @@ try {
 			const lhr = await inTab(browser, (page) => audit(page, path, theme));
 			collect(failures, lhr, path, theme);
 		}
+		console.error(`Auditing ${HOVER_LABEL} (${theme})`);
+		const lhr = await inTab(browser, (page) => auditRailHover(page, theme));
+		collect(failures, lhr, HOVER_LABEL, theme);
 	}
-	const markdown = report(pages, failures);
+	const markdown = report([...pages, HOVER_LABEL], failures);
 	writeFileSync(join(outDir, "report.md"), markdown);
 	writeFileSync(
 		join(outDir, "status"),

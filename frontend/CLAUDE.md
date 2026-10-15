@@ -66,7 +66,7 @@ pnpm check            # biome: lint + format + import order + banned packages
 pnpm exec biome check --write   # apply the fixable ones
 pnpm generate-api     # regenerate src/sdk/generated from contracts/openapi
 pnpm generate-routes  # regenerate routeTree.gen.ts by hand
-pnpm a11y-audit       # Lighthouse accessibility audit of a running app; see below
+pnpm a11y-audit       # accessibility audit; needs Chrome, so prefer make a11y-audit
 ```
 
 `vite dev` and `vite build` regenerate the route tree themselves, so
@@ -80,9 +80,11 @@ whose install script `pnpm-workspace.yaml` turns off, imports
 `backend/tests/fixtures/example_3.nc` as network `example3` in project `demo` through
 the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
 pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
-each page in the light and dark themes. The reports and `report.md` go to
-`a11y-report/`. It exits non-zero when any audit fails. The nightly `a11y-audit.yml`
-runs it.
+each page in the light and dark themes, plus the network page with a rail row hovered,
+since the rail's row actions are transparent until then. The reports, `report.md` and
+`status` go to `a11y-report/` (`--out` or `A11Y_OUT_DIR`), and a run removes only those
+files there. It exits non-zero when any audit fails, and writes no `status` when the
+crawl misses `/projects` or `/frameworks`. The nightly `a11y-audit.yml` runs it.
 
 ## Layout
 
