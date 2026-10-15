@@ -47,7 +47,7 @@ export function BoolToggle({
 							event.stopPropagation();
 							onChange(null);
 						}}
-						className="rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+						className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						<EraserIcon className="size-3.5" />
 					</button>

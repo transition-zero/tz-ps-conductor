@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api routes check
+.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api routes check a11y-audit
 
 # `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
@@ -53,3 +53,8 @@ routes:
 # `build` earns its place here: an import that resolves for tsc and vitest but not
 # for the bundler — a moved stylesheet, say — fails nothing else.
 check: lint typecheck test build
+
+# Needs the app and API running; CLAUDE.md's Commands section says how it runs.
+a11y-audit:
+	pnpm exec puppeteer browsers install chrome
+	pnpm a11y-audit
