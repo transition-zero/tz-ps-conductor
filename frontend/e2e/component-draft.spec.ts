@@ -529,6 +529,14 @@ test.describe("series", () => {
 		await expect(dialog).toBeHidden();
 		const sheet = page.getByRole("dialog", { name: "es-coal · marginal_cost" });
 		await expect(sheet.getByText("0.550417")).toBeVisible();
+		await expect(
+			sheet
+				.getByRole("list", { name: "Values" })
+				.getByRole("listitem")
+				.first()
+				.locator("span")
+				.last(),
+		).toHaveText("0.9");
 		await page.keyboard.press("Escape");
 		await expect(
 			page.getByRole("button", {
