@@ -7,12 +7,15 @@ import { findVersion } from "./version-label";
 
 // The network body names its version only by id, so the number and title come
 // from the version listing.
+// `link` leads to the network's versions; `linkToVersion` to this version's own page.
 export function VersionName({
 	network,
 	link = false,
+	linkToVersion = false,
 }: {
 	network: Pick<Network, "project" | "name" | "version_id">;
 	link?: boolean;
+	linkToVersion?: boolean;
 }) {
 	const versionId = network.version_id;
 	const versions = useQuery({
@@ -34,6 +37,21 @@ export function VersionName({
 			<span className="text-muted-foreground">Unknown version</span>
 		) : (
 			<span className="font-mono">{versionId}</span>
+		);
+	}
+	if (linkToVersion) {
+		return (
+			<Link
+				to="/projects/$project/networks/$name/versions/$version"
+				params={{
+					project: network.project,
+					name: network.name,
+					version: version.version_id,
+				}}
+				className="text-link"
+			>
+				<span>v{version.version_number}</span> {version.title}
+			</Link>
 		);
 	}
 	if (!link) {

@@ -1,6 +1,7 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
+import { Fragment, type ReactNode } from "react";
 import { ComponentVersionGrid } from "#/features/components/component-version-grid";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import { heldTypes } from "#/features/components/type-label";
@@ -95,7 +96,45 @@ export function TypeRail({
 	solved: Solved;
 	type: string | undefined;
 }) {
-	const network = useQuery(solvedNetworkQueryOptions(solved));
+	return (
+		<VersionTypeRail
+			version={solved}
+			type={type}
+			label="Solved components"
+			summary="Read-only · outputs highlighted"
+			typeLink={(urlToken, props) => (
+				<Link
+					to="/runs/$id"
+					params={{ id: run.id }}
+					search={(previous) => ({ ...previous, type: urlToken })}
+					{...props}
+				/>
+			)}
+		/>
+	);
+}
+
+interface TypeLinkProps {
+	"aria-current": "page" | undefined;
+	className: string;
+	children: ReactNode;
+}
+
+// The types one version holds, each opening its components read-only at that version.
+export function VersionTypeRail({
+	version,
+	type,
+	label,
+	summary,
+	typeLink,
+}: {
+	version: Solved;
+	type: string | undefined;
+	label: string;
+	summary: string;
+	typeLink: (urlToken: string, props: TypeLinkProps) => ReactNode;
+}) {
+	const network = useQuery(solvedNetworkQueryOptions(version));
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(
 			network.data?.framework ?? "",
@@ -105,7 +144,7 @@ export function TypeRail({
 	if (network.isError || types.isError) {
 		return (
 			<p className="p-4 text-muted-foreground text-sm">
-				Could not read the solved network.
+				Could not read the network at this version.
 			</p>
 		);
 	}
@@ -117,43 +156,45 @@ export function TypeRail({
 	return (
 		<div className="grid min-h-96 flex-1 grid-cols-[12rem_1fr] overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
 			<nav
-				aria-label="Solved components"
+				aria-label={label}
 				className="flex flex-col gap-0.5 overflow-auto border-e p-2 text-sm"
 			>
-				<SectionLabel className="px-2 py-1">Solved components</SectionLabel>
+				<SectionLabel className="px-2 py-1">{label}</SectionLabel>
 				{held.map((item) => (
-					<Link
-						key={item.url_token}
-						to="/runs/$id"
-						params={{ id: run.id }}
-						search={(previous) => ({ ...previous, type: item.url_token })}
-						aria-current={item.url_token === current ? "page" : undefined}
-						className={cn(
-							"flex items-center justify-between rounded-md px-2 py-1 hover:bg-foreground/5",
-							item.url_token === current && "bg-foreground/[0.07] font-medium",
-						)}
-					>
-						<span>{item.component_type}</span>
-						<span className="text-muted-foreground text-xs tabular-nums">
-							{formatCount(counts[item.url_token] ?? 0)}
-						</span>
-					</Link>
+					<Fragment key={item.url_token}>
+						{typeLink(item.url_token, {
+							"aria-current": item.url_token === current ? "page" : undefined,
+							className: cn(
+								"flex items-center justify-between rounded-md px-2 py-1 hover:bg-foreground/5",
+								item.url_token === current &&
+									"bg-foreground/[0.07] font-medium",
+							),
+							children: (
+								<>
+									<span>{item.component_type}</span>
+									<span className="text-muted-foreground text-xs tabular-nums">
+										{formatCount(counts[item.url_token] ?? 0)}
+									</span>
+								</>
+							),
+						})}
+					</Fragment>
 				))}
 			</nav>
 			<div className="flex min-h-0 min-w-0 flex-col p-2">
 				{current === undefined ? (
 					<p className="p-2 text-muted-foreground text-sm">
-						The solved network holds no components.
+						This version holds no components.
 					</p>
 				) : (
 					<ComponentVersionGrid
 						key={current}
-						project={solved.project}
-						network={solved.network}
+						project={version.project}
+						network={version.network}
 						framework={network.data.framework}
-						version={solved.version}
+						version={version.version}
 						type={current}
-						summary="Read-only · outputs highlighted"
+						summary={summary}
 					/>
 				)}
 			</div>

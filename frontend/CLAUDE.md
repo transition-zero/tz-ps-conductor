@@ -195,11 +195,13 @@ hooks.
   The explorer and the pages read the same queries, so one invalidation refreshes
   both.
 - A loader throws `notFoundFrom(error, names)` from
-  `src/features/shell/shell-not-found.tsx`, with `names` one of `{ project, network? }`,
-  `{ framework, componentType? }` or `{ run }`: a 404 whose slug is the not-found slug
-  of one of those records becomes `notFound()` carrying that record, and the route's
-  `notFoundComponent` renders it. Any other error, a 404 for a record the page does
-  not name included, passes through unchanged to the `errorComponent`.
+  `src/features/shell/shell-not-found.tsx`, with `names` one of
+  `{ project, network?, version? }`, `{ framework, componentType? }` or `{ run }`: a 404
+  whose slug is the not-found slug of one of those records becomes `notFound()` carrying
+  that record, and the route's `notFoundComponent` renders it. A missing version leads
+  back to its network's Versions page rather than to Projects. Any other error, a 404
+  for a record the page does not name included, passes through unchanged to the
+  `errorComponent`.
 - Every page route under `_shell` sets `pendingComponent`, `errorComponent` and
   `notFoundComponent` from `src/features/shell`. TanStack Router renders a route's
   error or not-found component in place of that route's own component, so set on
@@ -347,6 +349,7 @@ finding.
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 | A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
 | A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
+| One version's component types as a rail, each opening its grid read-only at that version; the run page's solved grid is one | `VersionTypeRail` | `features/runs/solved-components` |
 
 ## Grids
 

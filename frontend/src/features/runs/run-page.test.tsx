@@ -255,7 +255,7 @@ function tab(name: "Log" | "Results") {
 	return screen.getByRole("tab", { name });
 }
 
-test("a queued run names itself, its status, the network and version it solves, and when it was submitted", async () => {
+test("a queued run names itself, its status, the network and version it solves, linking to that version's page, and when it was submitted", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -271,8 +271,12 @@ test("a queued run names itself, its status, the network and version it solves, 
 	expect(
 		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
 	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
-	expect(await screen.findByText("Edit 3 generators")).toBeInTheDocument();
-	expect(screen.getByText("v9")).toBeInTheDocument();
+	expect(
+		await header().findByRole("link", { name: "v9 Edit 3 generators" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
+	);
 	expect(screen.getByText("submitted 7 Oct 2026 14:02:11")).toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
 });
@@ -509,7 +513,7 @@ test("choosing a tab records it in the URL", async () => {
 	expect(router.state.location.search).toEqual({ tab: "log" });
 });
 
-test("the Results tab shows the objective, the solve time, and the output version it links to", async () => {
+test("the Results tab shows the objective, the solve time, and the output and solved versions, each linking to its version's page", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
@@ -531,10 +535,18 @@ test("the Results tab shows the objective, the solve time, and the output versio
 		await within(output).findByRole("link", {
 			name: "v10 Results of run 3f2a91c4",
 		}),
-	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-10",
+	);
+	const solvedFrom = within(output).getByText(/^Solved from/);
+	expect(solvedFrom).toHaveTextContent("Solved from v9 Edit 3 generators");
 	expect(
-		within(output).getByText("Solved from v9 Edit 3 generators"),
-	).toBeInTheDocument();
+		within(solvedFrom).getByRole("link", { name: "v9 Edit 3 generators" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
+	);
 });
 
 test("the solved grid reads the output version, shows p_nom_opt beside p_nom as an output, and offers no editing", async () => {

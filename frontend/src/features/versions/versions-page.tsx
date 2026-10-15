@@ -253,9 +253,14 @@ function VersionRow({
 			/>
 			<HistoryGutter row={row} laneCount={laneCount} />
 			<div className="flex h-full min-w-0 flex-1 items-center gap-3 border-b pr-4 group-last:border-b-0">
-				<span className="w-10 shrink-0 font-medium">
+				<Link
+					to="/projects/$project/networks/$name/versions/$version"
+					params={{ project, name, version: version.version_id }}
+					aria-label={`Open ${label}`}
+					className="w-10 shrink-0 font-medium hover:underline"
+				>
 					v{version.version_number}
-				</span>
+				</Link>
 				<div className="flex min-w-0 flex-1 flex-col">
 					<span className="flex min-w-0 items-center gap-2">
 						<button

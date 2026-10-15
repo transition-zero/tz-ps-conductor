@@ -201,7 +201,30 @@ test("a run's version links to its run and names the version it ran from", async
 	expect(
 		within(rowOf(items, "v-4")).getByRole("link", { name: "run 3f2a91c4" }),
 	).toHaveAttribute("href", `/runs/${RUN_CURRENT}`);
-	expect(within(rowOf(items, "v-3")).queryByRole("link")).toBeNull();
+	expect(
+		within(rowOf(items, "v-3")).queryByRole("link", { name: /^run / }),
+	).toBeNull();
+});
+
+test("each version links to its own page", async () => {
+	// Arrange
+	serveHistory();
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const items = await rows();
+	expect(
+		within(rowOf(items, "v-3-run")).getByRole("link", {
+			name: `Open v3 results of run ${RUN_OVERTAKEN.slice(0, 8)}`,
+		}),
+	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-3-run`);
+	expect(
+		within(rowOf(items, "v-4")).getByRole("link", {
+			name: `Open v4 results of run ${RUN_CURRENT.slice(0, 8)}`,
+		}),
+	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-4`);
 });
 
 test("compare with current opens the comparison from that version to the current one", async () => {

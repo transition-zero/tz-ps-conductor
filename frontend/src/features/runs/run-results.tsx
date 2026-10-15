@@ -81,8 +81,12 @@ export function RunResults({
 					) : (
 						<>
 							<Link
-								to="/projects/$project/networks/$name"
-								params={{ project: solved.project, name: solved.network }}
+								to="/projects/$project/networks/$name/versions/$version"
+								params={{
+									project: solved.project,
+									name: solved.network,
+									version: solved.version,
+								}}
 								className="text-link"
 							>
 								{versionOrId(versions.data?.items, solved.version)}
@@ -90,7 +94,17 @@ export function RunResults({
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
-									{versionOrId(versions.data?.items, run.network.version_id)}
+									<Link
+										to="/projects/$project/networks/$name/versions/$version"
+										params={{
+											project: solved.project,
+											name: solved.network,
+											version: run.network.version_id,
+										}}
+										className="text-link"
+									>
+										{versionOrId(versions.data?.items, run.network.version_id)}
+									</Link>
 								</span>
 							)}
 						</>

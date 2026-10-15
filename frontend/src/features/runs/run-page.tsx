@@ -127,7 +127,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>
-								<VersionName network={run.network} />
+								<VersionName network={run.network} linkToVersion />
 							</>
 						)}
 						<span aria-hidden>·</span>
