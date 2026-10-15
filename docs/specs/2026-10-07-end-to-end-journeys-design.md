@@ -29,7 +29,9 @@ Pin the app's user journeys in a real browser against the real backend, so a cha
 - visual snapshots of each main screen in light and dark;
 - local and CI runs.
 
-**Out:** solves, runs and results (not in the UI yet); import (#325); mobile viewports (the app is desktop-first); browsers other than Chromium.
+**Out:** mobile viewports (the app is desktop-first); browsers other than Chromium.
+
+**Brought in later (owner, 2026-10-15):** runs, import and the other network-level flows the app gained after this design was written. Part 3 pins that a run starts, logs, succeeds and lands its results; Part 6 checks solved numbers against PyPSA's quickstarts.
 
 ## Why this is not trivial
 
@@ -100,7 +102,7 @@ Pin the app's user journeys in a real browser against the real backend, so a cha
 - **One canonical platform: Linux, in the official Playwright image** `mcr.microsoft.com/playwright:v<pinned>-noble`, pinned by digest.
   - CI runs the suite in that container.
   - Locally, `make -C frontend e2e-visual` runs the visual tests in the same image through Docker. It checks `docker info` first and says so if Docker is not running.
-  - A plain local run (macOS) skips visual assertions.
+  - Only a run with `E2E_VISUAL=1` asserts the baselines: the CI job, `make -C frontend e2e-visual` and `make -C frontend e2e-update-snapshots` set it. Any other run, on any host, skips them, since a native Linux or WSL browser renders differently from the image.
   - `make -C frontend e2e-update-snapshots` regenerates the baselines in the image.
 - **Determinism:**
   - `timezoneId: "UTC"`, `locale: "en-GB"`;
@@ -265,12 +267,25 @@ Each journey is pinned by its spec. (V) marks a visual snapshot in light and dar
 All the shell, explorer and projects journeys above.
 
 ### Part 3. Networks and frameworks
-All the networks and frameworks journeys above.
+All the networks and frameworks journeys above, and a journey for each network-level flow the app gained since this design was written:
+- **Edit time axis:** replace the axis of a network with no series, and slice the axis of one whose series use it.
+- **Version history:** list the versions newest first and show one's summary, compare a version with the current one (and swap), and restore an earlier version as a new one.
+- **Save as new network:** copy the current version into another project from the menu, and copy a listed earlier version.
+- **Load a model:** import a PyPSA `.nc` file as a network's first version, with the import report.
+- **Run:** start a run from the network page, follow it to the run page, see its solver log, and see it succeed and land its results as a new version. Solved numbers are Part 6's.
 
 ### Part 4. Component editor: browse, draft and save, batch updates
 `component-browse` and `component-draft`.
 
 ### Part 5. Component editor: add, delete and rebase; failure modes
 `component-structure`, `component-rebase` and `failures`.
+
+### Part 6. The three PyPSA quickstarts, through the UI
+
+Build PyPSA's three quickstarts with clicks, typing and uploads only, solve each with Run, and check the run page's results against the published figures. The plan is on #335 (2026-10-14).
+
+### When the UI falls short (owner, 2026-10-15)
+
+Check correctness however the UI currently allows, and mark the missing or wrong UI behaviour as a `test.fixme` citing its filed bug. The gap then shows in the test report, and the fixme passes once the bug is fixed. This replaces the earlier rule that a UI gap is filed and its step skipped, not worked around, for every part from Part 6 on.
 
 After the parts: a follow-up for a nightly run on `main` with the full suite repeated three times to surface flakes, if the owner wants one.
