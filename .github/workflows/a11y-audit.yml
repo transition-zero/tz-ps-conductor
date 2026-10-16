@@ -1,7 +1,8 @@
 name: Accessibility audit
 
 # Lighthouse's accessibility audit of the pages a crawl from /projects and /frameworks
-# finds, in the light and dark themes, against the API and dev server `make dev` runs.
+# finds, in the light and dark themes, against the built frontend the backend serves,
+# as the end-to-end job does.
 # A failing audit fails the run and opens or updates its tracking issue, which is
 # labelled a11y-audit and carries a hidden marker; frontend/scripts/a11y-findings.ts
 # plans the change. A clean run closes it. Only a run from main touches issues, so a
@@ -56,21 +57,34 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
-      # The same sync `make -C backend serve` runs, here so the wait below covers only
-      # the server starting.
-      - name: Install the API
+      - name: Resolve supported Python versions
+        id: resolve
         working-directory: backend
-        run: uv sync --package tz-ps-http --extra pypsa
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-      - name: Start the API and the dev server
+      - name: Set up Python ${{ steps.resolve.outputs.latest }}
+        working-directory: backend
+        run: uv python install ${{ steps.resolve.outputs.latest }}
+
+      # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
+      - name: Sync what serve needs
+        working-directory: backend
+        run: uv sync --locked --package tz-ps-app
+
+      - name: Build and bundle
+        run: make bundle
+
+      - name: Start the app
         run: |
           mkdir -p "$RUNNER_TEMP/servers"
-          export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$RUNNER_TEMP/storage\"}}"
-          setsid nohup make -C backend serve > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
+          cd backend
+          setsid nohup uv run --no-sync tz-ps-composer serve --no-open --port 3000 --root "$RUNNER_TEMP/storage" > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/servers/backend.pid"
-          setsid nohup pnpm --dir frontend dev --host 127.0.0.1 > "$RUNNER_TEMP/servers/frontend.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/servers/frontend.pid"
           curl --retry 90 --retry-delay 2 --retry-all-errors -fsS -o /dev/null "$A11Y_BASE_URL/api/projects"
+
+      - name: Install Chromium's system libraries
+        working-directory: frontend
+        run: pnpm exec playwright install-deps chromium
 
       - name: Audit
         working-directory: frontend

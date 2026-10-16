@@ -5,6 +5,7 @@ import {
 	componentTypeDescription,
 	field,
 	fieldReference,
+	portFamily,
 } from "#/test/fixtures";
 import { createComponent, editField, emptyDraft } from "../draft/draft";
 import { type DeleteReading, type DraftReferences, planDeletes } from "./plan";
@@ -137,12 +138,7 @@ describe("the draft's own creates", () => {
 						field("bus1", { references: fieldReference("Bus") }),
 					],
 					port_families: [
-						{
-							name: "bus",
-							base: "bus1",
-							input: true,
-							references: fieldReference("Bus"),
-						},
+						portFamily("bus", "bus1", { references: fieldReference("Bus") }),
 					],
 				}),
 			],

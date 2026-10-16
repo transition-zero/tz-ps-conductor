@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
+# Registry hash: sha256:c129a674ed3c66291f0ec3ec3d308a4b5303e4af66d562a7519f2b0dc289ef37
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -2012,22 +2012,39 @@ component_types = (
         framework_name=FRAMEWORK_NAME,
         url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
-        expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         port_families=(
             PortFamily(
                 name="bus",
                 base="bus1",
                 input=True,
+                pattern="^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
                 references=FieldReference(
                     kind=ReferenceKind.COMPONENT,
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
             ),
-            PortFamily(name="delay", base="delay", input=True),
-            PortFamily(name="cyclic_delay", base="cyclic_delay", input=True),
-            PortFamily(name="efficiency", base="efficiency", input=True),
-            PortFamily(name="p", base="p1", input=False),
+            PortFamily(
+                name="delay",
+                base="delay",
+                input=True,
+                pattern="^delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="cyclic_delay",
+                base="cyclic_delay",
+                input=True,
+                pattern="^cyclic_delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="efficiency",
+                base="efficiency",
+                input=True,
+                pattern="^efficiency(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="p", base="p1", input=False, pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])"
+            ),
         ),
         parameter_types=(
             ParameterType(
@@ -2986,22 +3003,39 @@ component_types = (
         framework_name=FRAMEWORK_NAME,
         url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
-        expanded_output_pattern="^(?:p)(?:[2-9]|[1-9]\\d+)$",
         port_families=(
             PortFamily(
                 name="bus",
                 base="bus1",
                 input=True,
+                pattern="^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
                 references=FieldReference(
                     kind=ReferenceKind.COMPONENT,
                     component_types=("Bus",),
                     strength=ReferenceStrength.REQUIRED,
                 ),
             ),
-            PortFamily(name="delay", base="delay1", input=True),
-            PortFamily(name="cyclic_delay", base="cyclic_delay1", input=True),
-            PortFamily(name="rate", base="rate1", input=True),
-            PortFamily(name="p", base="p1", input=False),
+            PortFamily(
+                name="delay",
+                base="delay1",
+                input=True,
+                pattern="^delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="cyclic_delay",
+                base="cyclic_delay1",
+                input=True,
+                pattern="^cyclic_delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="rate",
+                base="rate1",
+                input=True,
+                pattern="^rate(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+            ),
+            PortFamily(
+                name="p", base="p1", input=False, pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])"
+            ),
         ),
         parameter_types=(
             ParameterType(

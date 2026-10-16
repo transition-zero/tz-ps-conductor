@@ -28,7 +28,7 @@ Common tasks are exposed via the `Makefile`:
 | `make test`        | Run the test suite with pytest. |
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
-| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
+| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
@@ -177,7 +177,10 @@ This runs `scripts/serve.sh`, which syncs the workspace with
 `--package tz-ps-http --extra pypsa` and starts the API on `http://127.0.0.1:8080`.
 The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
-solved for real. Change the address under `http_server` in the config file (see
+solved for real. Calliope is off by default. To turn it on, run
+`make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
+`--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 
 ```bash

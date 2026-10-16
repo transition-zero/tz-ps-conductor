@@ -42,13 +42,16 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
+| `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
+| `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
+| `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
+| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -56,7 +59,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 Before committing, opening a PR, or reporting work finished, run the whole gate and show
 the output: `make lint`, `make test`, `make test-bdd`,
-`make registry-check`, `make registry-narrowing-check`, `make maintainability`. Never
+`make registry-check`, `make registry-narrowing-check`, `make calliope-registry-check`,
+`make calliope-registry-narrowing-check`, `make maintainability`. Never
 report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
 nothing else broke, because `src/` and `libs/` are imported widely.
 
@@ -564,6 +568,14 @@ repeated here.
   (Line and Transformer `type`) is satisfied by a component of its target type or by a name
   in `Framework.list_standard_types` for that type. Adding a component never checks, so a
   network may be built in any order.
+- **A negative nominal capacity is saved and warned about.** A framework lists its capacity
+  attributes in `ComponentModel.nominal_capacities`; PyPSA's come from the registry's
+  `nominal_capacities`, as `curves` come from its `curves`. `list_negative_capacities`
+  answers each one set below zero. A component write lists those of the components it
+  created or changed (a batch, those it left changed) in `ComponentWrite.warnings` as
+  `negative-capacity`, not the network's, so a later save, or a write that changes nothing,
+  does not repeat it. `import_pypsa_network`
+  logs the same as a `NetworkFileWarning`.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
@@ -662,6 +674,11 @@ repeated here.
   compares under the same lock or ref transaction as the write. A project or network
   `DELETE` takes no `If-Match`, because its storage takes no guard. A component
   `DELETE` is a network update, so it takes one as every other component write does.
+  `POST …/runs` takes one too, and writes no version, so the route compares it with the
+  version it loaded (`_refuse_a_stale_if_match`) and queues nothing on a 412. That is
+  enough because the run's `NetworkRef` names the loaded version: a save landing after
+  the check cannot change what the run solves. Left out, the run solves the version
+  current when the request is read.
 - **`POST …/networks/{name}:copy` writes one version of a network as the first version of
   a new one,** in the source's project unless the body's `project` names another
   (`_unassigned` included), at the current version unless `version_id` names another.
@@ -933,6 +950,12 @@ repeated here.
   to a component is not checked, because a component cannot see the network's timesteps.
   The keyword form of an add and `ComponentHandle.set` check a count at the call once the
   timesteps are known, and a pandas `Series` must be indexed by those timesteps in order.
+- **A framework adds whole-network rules through `Framework.list_network_problems(model)`.**
+  It answers `[]` by default, and `validate_values` adds its answer to the same
+  `InvalidNetworkValuesError` when the framework is registered. A problem of a component
+  as a whole is located at its `name`, which a batch moves to `operations[n].name`. It
+  runs in every save and nothing catches what it raises, so an implementer must not
+  raise for any network it can describe, whatever value kind a generic component holds.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType.default`
   describes what the framework fills, for a client to show; nothing resolves it into
@@ -943,13 +966,11 @@ repeated here.
 - **Whether an attribute may carry a series a caller writes is
   `is_writable_outside_a_solve`.**
   False for one the framework declares `SeriesSupport.NONE` and for one it declares
-  `is_output_field`, since only a solve writes an output. True where the framework
-  declares nothing at all: a multi-port component grows an attribute per network
-  instance, so `efficiency2` is capable exactly when `efficiency` is and no
-  `ParameterType` reaches it. The cost is that a misspelt attribute is stored rather than
-  refused; refusing one needs `ComponentType` to carry the port numbers for inputs, as
-  `expanded_output_pattern` does for outputs. `port_families` names each family and its
-  base, not the numbers a port may take.
+  `is_output_field`, since only a solve writes an output. A member of a declared family
+  answers as its base, through `ComponentType.find_parameter_type`: `efficiency2` as
+  `efficiency`, `bus2` as `bus1` (refused), `p2` as `p1` (refused). True where the
+  framework declares nothing at all, so a misspelt attribute is stored rather than
+  refused. The attribute is matched exactly and the component type case-insensitively.
 - **A component cannot reach its framework.** `get_series_fields` and
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
@@ -984,9 +1005,9 @@ repeated here.
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
-  `is_output_attribute` is a declared `is_output_field` or a name matching
-  `expanded_output_pattern` (a three-port link's `p2`). It takes an attribute name,
-  because a stored result has no component object to read names off.
+  `is_output_attribute` answers whether `find_parameter_type` finds an `is_output_field`,
+  so a member of an output family (a three-port link's `p2`, as `p1`) is one. It takes an
+  attribute name, because a stored result has no component object to read names off.
 - **Editing the inputs drops the results.** `NetworkModel.clear_results` runs on every
   edit the network owns, so a model can never claim results for inputs it no longer
   has. A framework this deployment does not register cannot say what an output is, so
@@ -1005,8 +1026,8 @@ repeated here.
   `NOT_RUN`.
 - **What a value names is read from `FieldReference`, the one declaration.**
   `ComponentType.find_reference(attribute)` answers a declared field's reference, or, for
-  an attribute that is an input port family's name and a port number (`bus2`), the
-  family's. `tz_ps_models.references` holds the searches over it:
+  an attribute a family's `pattern` matches in full (`bus2`), the family's.
+  `tz_ps_models.references` holds the searches over it:
   `list_incoming_references` for a type (the framework route's `referenced_by`),
   `list_referrers` for one component of a network, and `list_dependents` for what a
   cascade delete removes. A `type_from_field` reference (a
@@ -1053,6 +1074,16 @@ repeated here.
   required with no default, a dropped port-expansion family or standard type, and an
   unrecognised type token. Each makes stored data unreadable; a series on an attribute
   that no longer accepts one is dropped at import with no warning.
+- **The Calliope registry is generated from Calliope's built-in maths files**
+  (`ci_scripts/generate_calliope_registry.py`, artefact
+  `libs/tz_ps_calliope/src/tz_ps_calliope/registry/calliope.gen.json`). It parses them
+  with `tz_ps_calliope.math_yaml`, which reads YAML 1.2 as Calliope does, so `1e6` is a
+  float; never parse Calliope maths with plain `yaml.safe_load`. A parameter is
+  series-capable when it has a `resample_method` and an expression indexed over
+  `timesteps` names it. The generator imports `tz_ps_calliope`, so its CI job syncs the
+  workspace first. Its skew check compares the artefact with the `calliope==` pin in the
+  `dev` group of `pyproject.toml`. `tz_ps_calliope` is in `_NOT_RELEASED` in
+  `generate_release_manifest.py`, so the published wheel holds none of it.
 - **When a registry description changes, check whether the code changed too.** The
   checks compare type, status and default only. PyPSA's `fix(docs):` usually means the
   old description was wrong rather than the behaviour new.
@@ -1072,15 +1103,15 @@ repeated here.
   - A port attribute is series-capable exactly when its base is:
     `ComponentModel.can_hold_series` is the hook, checked *alongside* a resolved
     `capable` set, which is incomplete for an expandable type, never a denial.
-  - **A port's solved flow is an output no parameter type names.**
-    `ComponentType.expanded_output_pattern`, generated from families marked
-    `input: false`, is what `is_output_attribute` adds; without it the solver computes
-    the flow and the API drops it.
   - **`ComponentType.port_families` describes every family, input and output,** as
-    `{name, base, input}`, for a client to read: a member such as `bus2` is described
-    as its base `bus1` is. It is generated from the same `port_expansion` block as
-    `expanded_output_pattern`, which nothing derives from it, because it alone holds
-    the port number pattern.
+    `{name, base, input, pattern}`: a member is a name `pattern` matches in full, and
+    is described as its base is, so `bus2` as `bus1` and the solved flow `p2` as the
+    output `p1`. Without the output family the solver computes the flow and the API
+    drops it. The generator writes each `pattern` as
+    `^<name><port_pattern>(?![\s\S])` from the registry's `port_expansion` block; the
+    end anchor reads the same in Python and ECMAScript, where Python's `$` would also
+    match before a final newline. The generated `_PORT_ATTRIBUTE` validator on each
+    multi-port model keeps its own regex.
   - **A refused port attribute reports under its own name.**
     `ComponentModel._raise_attribute_errors` raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
@@ -1097,6 +1128,34 @@ repeated here.
     `ComponentModel` reaches the stub through `_INHERITED_FIELD_ANNOTATIONS`, and
     generation fails until a new one is named there. See
     `docs/specs/2026-09-29-typed-expanded-ports-design.md`.
+- **Calliope** (`tz_ps_calliope`) builds four types, `Global`, `Node`, `Tech` and
+  `TechNode`, and their pydantic classes from the registry at runtime; nothing is
+  generated. See `docs/specs/2026-10-01-calliope-framework-design.md`.
+  - **A value Calliope indexes is one attribute named `family[dimension=label,...]`**,
+    such as `cost_flow_cap[carriers=power,costs=monetary]`. The dimensions are written in
+    one canonical order (`attribute_names.sort_dimensions`: the base maths' order, then
+    alphabetical), so one value has one spelling. A label holds no `[`, `]`, `,`, `=` or
+    whitespace. Build a name with `build_attribute_name`, never by hand.
+  - **Every input is declared on all four types** except `base_tech`, carriers and links
+    (`Tech` only), `latitude` and `longitude` (`Node` only) and the inputs Calliope works
+    out itself (on none). `UNNAMEABLE_DIMENSIONS` says which dimensions a type may not
+    name, because the component already is that node or tech.
+  - **The component checks run when a component is written**, in the class's validator: a
+    value's kind, a series only where the base takes one, the name's grammar, family
+    and order, scalars only in `unmapped`. Each refusal is 422
+    `invalid-component-attributes` naming the attribute.
+  - **The whole-network checks run in `validate()`, and so at every save and solve**, through
+    `CalliopeFramework.list_network_problems` (`rules.py`): at most one `Global`, named `global`;
+    a `TechNode` named `{tech}@{node}` and not of a transmission tech; links
+    set on a transmission tech alone, to two different nodes, and no `Tech` input naming
+    `nodes`; the shape of `Global.math` and only declared dimensions; one set
+    of dimensions per family per tech; one level per family. A problem about
+    a component as a whole is located at its `name`. The rules read every value as held,
+    because a component that failed to build its class can hold any kind, and they must
+    not raise.
+  - **Renaming a `Tech` or `Node` does not rename its `TechNode`s.** The references
+    follow, the name does not, and the `TechNode` naming check refuses the save; rename both in one
+    `components:batch`.
 
 ### Storage: shape of the contracts
 

@@ -33,6 +33,9 @@ pypsa = ["tz-ps-pypsa", "tz-ps-reader-pypsa", "tz-ps-solver-pypsa"]
 # the pypsa runtime, so a host that only accepts and validates an upload installs
 # neither the framework nor its solver stack.
 pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
+# The Calliope framework. It is not in the published wheel (_NOT_RELEASED in
+# ci_scripts/generate_release_manifest.py), so only a workspace install has it.
+calliope = ["tz-ps-calliope"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
 # the two depend on each other. Install the API with `uv sync --package tz-ps-http`.
 
@@ -41,10 +44,16 @@ pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # from (see ci_scripts/generate_registry.py). Never installed at runtime;
 # exists so Dependabot proposes version bumps as reviewable registry diffs.
 registry = ["pypsa==1.3.0"]
+# The same for the Calliope maths the Calliope registry is generated from (see
+# ci_scripts/generate_calliope_registry.py).
+calliope-registry = ["calliope==0.7.0"]
 
 dev = [
     "ipykernel>=7.3.0",
     "pypsa==1.3.0",
+    # The Calliope registry check compares its artefact with this pin until the Calliope
+    # solver package exists to pin it.
+    "calliope==0.7.0",
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.6",
@@ -61,6 +70,8 @@ dev = [
     "pandas-stubs~=3.0.5",
     "import-linter>=2",
     "httpx>=0.27",
+    # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.
+    "jsonschema>=4.26",
     "pytest-bdd>=8",
     "tz-ps-testing",
     # The acceptance scenarios drive the HTTP app, so the suite needs it. Dev-only: a
@@ -126,6 +137,7 @@ mypy_path = [
     "libs/tz_ps_app/src",
     "libs/tz_ps_testing/src",
     "libs/tz_ps_durable_runner/src",
+    "libs/tz_ps_calliope/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.12/3.13) type-checks against its own version, so a stub that
@@ -135,6 +147,12 @@ mypy_path = [
 # The notebook-execution libs used only by the e2e notebook test ship no types.
 [[tool.mypy.overrides]]
 module = ["nbclient.*", "nbformat.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# jsonschema ships no py.typed marker; only the scenarios import it.
+[[tool.mypy.overrides]]
+module = ["jsonschema.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -149,6 +167,8 @@ follow_imports = "skip"
 # All packages install into one shared venv, so nothing at the Python level
 # stops them importing each other — these contracts are the only enforcement.
 [tool.importlinter]
+# Lets a forbidden contract name a third-party package such as calliope.
+include_external_packages = true
 root_packages = [
     "tz_ps_composer",
     "tz_ps_pypsa",
@@ -164,6 +184,7 @@ root_packages = [
     "tz_ps_app",
     "tz_ps_testing",
     "tz_ps_durable_runner",
+    "tz_ps_calliope",
 ]
 
 # tz_ps_testing ships pytest fixtures and is only ever in a dev group, so a shipped
@@ -185,6 +206,7 @@ source_modules = [
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_durable_runner",
+    "tz_ps_calliope",
 ]
 forbidden_modules = ["tz_ps_testing"]
 
@@ -244,7 +266,7 @@ layers = [
     "tz_ps_http",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_runner | tz_ps_durable_runner",
-    "tz_ps_pypsa | tz_ps_datawarehouse | tz_ps_local_objectstore",
+    "tz_ps_pypsa | tz_ps_calliope | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
@@ -274,6 +296,7 @@ forbidden_modules = [
     "tz_ps_pypsa",
     "tz_ps_solver_pypsa",
     "tz_ps_reader_pypsa",
+    "tz_ps_calliope",
 ]
 
 # The runner reaches a framework only through the Solver contract, resolved by entry
@@ -282,7 +305,7 @@ forbidden_modules = [
 name = "the runner does not know about frameworks"
 type = "forbidden"
 source_modules = ["tz_ps_runner"]
-forbidden_modules = ["tz_ps_pypsa"]
+forbidden_modules = ["tz_ps_pypsa", "tz_ps_calliope"]
 
 # The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
 # framework or solver is the deployment layer's job (entry-point discovery).
@@ -293,6 +316,7 @@ source_modules = ["tz_ps_http"]
 forbidden_modules = [
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
+    "tz_ps_calliope",
 ]
 
 # The durable adapters must not reach the runner they plug into, nor any entry point,
@@ -307,7 +331,16 @@ forbidden_modules = [
     "tz_ps_http",
     "tz_ps_solver_pypsa",
     "tz_ps_pypsa",
+    "tz_ps_calliope",
 ]
+
+# The framework package describes a model and must stay importable on a host that
+# installs neither Calliope nor xarray.
+[[tool.importlinter.contracts]]
+name = "tz_ps_calliope imports neither calliope nor xarray"
+type = "forbidden"
+source_modules = ["tz_ps_calliope"]
+forbidden_modules = ["calliope", "xarray"]
 
 [tool.coverage.run]
 source = [
@@ -324,6 +357,7 @@ source = [
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_durable_runner",
+    "tz_ps_calliope",
 ]
 branch = true
 
@@ -347,3 +381,4 @@ tz-ps-runner = { workspace = true }
 tz-ps-solver-pypsa = { workspace = true }
 tz-ps-reader-pypsa = { workspace = true }
 tz-ps-testing = { workspace = true }
+tz-ps-calliope = { workspace = true }
