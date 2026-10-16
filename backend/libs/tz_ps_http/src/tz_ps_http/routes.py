@@ -31,6 +31,7 @@ from tz_ps_models import (
     AttributeFailure,
     ComponentModel,
     ComponentType,
+    ConstraintCheck,
     CopiedFrom,
     CurveSupport,
     CustomConstraint,
@@ -519,6 +520,59 @@ def write_network_constraints(
         )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/constraints:check",
+    operation_id="check_network_constraints",
+    response_model=schemas.ConstraintCheck,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Check a list of custom constraints against the network's current version, as a "
+        "save would, and write nothing. Each constraint answers its errors and warnings "
+        "with their positions, and how many components each of its quantities matches."
+    ),
+)
+def check_network_constraints(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkConstraints,
+    projects: ProjectsDep,
+) -> schemas.ConstraintCheck:
+    sent = [CustomConstraint.model_validate(each.model_dump()) for each in body.constraints]
+    check = projects.get(project).check_constraints(name, sent)
+    return schemas.ConstraintCheck(
+        constraints=[
+            _build_checked_constraint(index, constraint.name, check)
+            for index, constraint in enumerate(sent)
+        ]
+    )
+
+
+def _build_checked_constraint(
+    index: int, name: str, check: ConstraintCheck
+) -> schemas.CheckedConstraint:
+    return schemas.CheckedConstraint(
+        name=name,
+        problems=[
+            schemas.ConstraintCheckProblem(
+                severity=problem.severity, message=problem.message, position=problem.position
+            )
+            for problem in check.problems
+            if problem.index == index
+        ],
+        quantities=[
+            schemas.QuantityMatchCount(
+                quantity=count.quantity,
+                position=count.position,
+                variables=count.variables,
+                constants=count.constants,
+            )
+            for count in check.quantities
+            if count.index == index
+        ],
+    )
 
 
 @router.post(

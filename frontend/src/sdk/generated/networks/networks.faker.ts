@@ -55,7 +55,11 @@ import {
   faker
 } from '@faker-js/faker';
 
+import {
+  ProblemSeverity
+} from '../model';
 import type {
+  ConstraintCheck,
   CopiedFrom,
   Network,
   NetworkPage,
@@ -106,6 +110,8 @@ export const getWriteNetworkTimestepsResponseMock = (overrideResponse: Partial<E
 export const getWriteNetworkConstraintsResponseCopiedFromMock = (overrideResponse: Partial<CopiedFrom> = {}): CopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), network: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 
 export const getWriteNetworkConstraintsResponseMock = (overrideResponse: Partial<Extract<NetworkVersion, object>> = {}): NetworkVersion => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), restored_from: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), copied_from: faker.helpers.arrayElement([{...getWriteNetworkConstraintsResponseCopiedFromMock()},null,]), ...overrideResponse})
+
+export const getCheckNetworkConstraintsResponseMock = (overrideResponse: Partial<Extract<ConstraintCheck, object>> = {}): ConstraintCheck => ({constraints: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), problems: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({severity: faker.helpers.arrayElement(Object.values(ProblemSeverity)), message: faker.string.alpha({length: {min: 10, max: 20}}), position: faker.helpers.arrayElement([faker.number.int(), null])})), quantities: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({quantity: faker.string.alpha({length: {min: 10, max: 20}}), position: faker.number.int(), variables: faker.number.int(), constants: faker.number.int()}))})), ...overrideResponse})
 
 export const getSliceNetworkTimestepsResponseCopiedFromMock = (overrideResponse: Partial<CopiedFrom> = {}): CopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), network: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 

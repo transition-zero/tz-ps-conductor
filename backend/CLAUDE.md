@@ -763,6 +763,21 @@ repeated here.
   `body.constraints.<n>.expression` with its `position`). The default `check_constraints`
   parses each expression with `tz_ps_constraints`; a framework adds its own name and
   filter checks on top. A framework that is not registered gets the parse alone.
+  **A save refuses only a problem of `ProblemSeverity.ERROR`;** a `WARNING`, such as a
+  filter that matches no component, is kept, since filters are evaluated at solve.
+- **`POST …/networks/{name}/constraints:check` checks a list against the current version
+  and writes nothing.** It takes the PUT's body and answers `ConstraintCheck`, one
+  `CheckedConstraint {name, problems, quantities}` per constraint sent: every problem with
+  its `severity` and `position`, and for each quantity, in the order written, how many
+  components it matches as `variables` and `constants`
+  (`Framework.count_constraint_matches`, empty while the constraint holds an error).
+  `Project.check_constraints` calls `NetworkModel.check_constraints`, which shares the save's
+  check. PyPSA's vocabulary is `tz_ps_pypsa.constraints`: `build_vocabulary` takes each
+  type's `p_nom`, `s_nom` or `e_nom` that the registry declares with its `_extendable`
+  switch, then the listed dispatch quantities and `Load.p_set`; filter keys are `name`,
+  `carrier` where the type declares it, and `bus`, which reads `bus0` on a type with no
+  `bus`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
+  PyPSA static-frame row, so a solve resolves it as the check does.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other

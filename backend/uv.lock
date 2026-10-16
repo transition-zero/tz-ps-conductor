@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12, <3.14"
 resolution-markers = [
     "platform_machine == 'ARM64' and sys_platform == 'win32'",
@@ -3255,6 +3255,7 @@ source = { editable = "libs/tz_ps_pypsa" }
 dependencies = [
     { name = "pandas" },
     { name = "pydantic" },
+    { name = "tz-ps-constraints" },
     { name = "tz-ps-models" },
 ]
 
@@ -3262,6 +3263,7 @@ dependencies = [
 requires-dist = [
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
 

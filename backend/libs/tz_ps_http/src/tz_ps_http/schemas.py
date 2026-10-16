@@ -23,6 +23,7 @@ from tz_ps_models import (
     ImportStatus,
     NetworkRef,
     NetworkStatus,
+    ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
     RunLogLine,
@@ -228,6 +229,38 @@ class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+
+
+class ConstraintCheckProblem(BaseModel):
+    severity: ProblemSeverity
+    """A save refuses an ``error`` and keeps a constraint whose problems are all
+    ``warning``s."""
+    message: str
+    position: int | None
+    """The 0-based offset, in code points, of the character at fault in the expression."""
+
+
+class QuantityMatchCount(BaseModel):
+    """For a PyPSA capacity, a variable is an extendable component and a constant a fixed
+    one."""
+
+    quantity: str
+    position: int
+    """Where the quantity's ``sum`` starts in the expression."""
+    variables: int
+    constants: int
+
+
+class CheckedConstraint(BaseModel):
+    name: str
+    problems: list[ConstraintCheckProblem]
+    quantities: list[QuantityMatchCount]
+    """Each quantity in the order written; empty while the constraint holds an error."""
+
+
+class ConstraintCheck(BaseModel):
+    constraints: list[CheckedConstraint]
+    """One per constraint sent, in the order sent."""
 
 
 class TimestepsSlice(BaseModel):

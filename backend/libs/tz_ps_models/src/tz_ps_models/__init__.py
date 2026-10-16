@@ -8,7 +8,13 @@ from tz_ps_models.component import (
     StandardType,
 )
 from tz_ps_models.config import Config
-from tz_ps_models.constraints import ConstraintProblem, CustomConstraint
+from tz_ps_models.constraints import (
+    ConstraintCheck,
+    ConstraintProblem,
+    CustomConstraint,
+    ProblemSeverity,
+    QuantityMatchCount,
+)
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
@@ -143,9 +149,12 @@ __all__ = [
     "ComponentModelType",
     "ComponentKey",
     "Config",
+    "ConstraintCheck",
     "ConstraintProblem",
     "ConstraintsNotSupportedError",
     "CustomConstraint",
+    "ProblemSeverity",
+    "QuantityMatchCount",
     "ComponentType",
     "CurveSupport",
     "FieldReference",

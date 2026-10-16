@@ -9,7 +9,12 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
-from tz_ps_models.constraints import ConstraintProblem, CustomConstraint, list_syntax_problems
+from tz_ps_models.constraints import (
+    ConstraintProblem,
+    CustomConstraint,
+    QuantityMatchCount,
+    list_syntax_problems,
+)
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -220,6 +225,14 @@ class Framework(Protocol):
         one, which finds what the shared grammar refuses.
         """
         return list_syntax_problems(constraints)
+
+    def count_constraint_matches(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[QuantityMatchCount]:
+        """How many components of ``network`` each quantity matches, in the order the
+        quantities are written, for each constraint ``check_constraints`` finds no error
+        in. Called only while ``supports_constraints`` is True, and must not raise."""
+        return []
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:

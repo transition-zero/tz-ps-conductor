@@ -882,6 +882,71 @@ components:
             in the order given. Their names must be distinct, ignoring case. Empty
             removes them all.
 
+    ConstraintCheck:
+      type: object
+      required: [constraints]
+      properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/CheckedConstraint'}
+          description: One per constraint sent, in the order sent.
+
+    CheckedConstraint:
+      type: object
+      required: [name, problems, quantities]
+      properties:
+        name: {type: string}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintCheckProblem'}
+        quantities:
+          type: array
+          items: {$ref: '#/components/schemas/QuantityMatchCount'}
+          description: |
+            Each quantity of the expression, in the order written. Empty while the
+            constraint holds an error.
+
+    ConstraintCheckProblem:
+      type: object
+      required: [severity, message, position]
+      properties:
+        severity:
+          $ref: '#/components/schemas/ProblemSeverity'
+        message: {type: string}
+        position:
+          type: [integer, 'null']
+          description: |
+            The 0-based offset, in code points, of the character at fault in the
+            expression.
+
+    ProblemSeverity:
+      type: string
+      enum: [error, warning]
+      description: |
+        A save refuses a constraint holding an `error`, and keeps one whose problems
+        are all `warning`s, such as a filter that matches no component.
+
+    QuantityMatchCount:
+      type: object
+      required: [quantity, position, variables, constants]
+      properties:
+        quantity:
+          type: string
+          description: The quantity's name as written, such as `Link.p_nom`.
+        position:
+          type: integer
+          description: Where the quantity's `sum` starts in the expression.
+        variables:
+          type: integer
+          description: |
+            The components matched that are decision variables of the solve: for a
+            PyPSA capacity, the extendable ones; for a dispatch quantity, every one.
+        constants:
+          type: integer
+          description: |
+            The components matched that are fixed numbers: for a PyPSA capacity, the
+            fixed ones; for an input such as `Load.p_set`, every one.
+
     TimestepsSlice:
       type: object
       additionalProperties: false
@@ -2586,9 +2651,11 @@ paths:
         for any other edit. The list the network already holds writes nothing, and
         the body reports the current version, whatever `If-Match` says.
 
-        Each expression is checked against the shared grammar before anything is
-        written, and the whole list is refused when one does not parse, or when the
-        network's framework takes no custom constraints.
+        Each expression is checked against the shared grammar and the network's
+        framework before anything is written, and the whole list is refused when one
+        holds an error, or when the network's framework takes no custom constraints.
+        A warning, such as a filter that matches no component, is not refused;
+        `POST …/constraints:check` reports both.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -2627,8 +2694,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            An expression does not parse (`/problems/invalid-constraints`): `errors`
-            holds one entry per constraint refused, located as
+            An expression does not parse, or names a quantity or a filter key the
+            network's framework does not offer (`/problems/invalid-constraints`): `errors`
+            holds one entry per error, located as
             `body.constraints.<n>.expression`, with the `position` of the character
             at fault, and `detail` names the constraints. Or the network's framework
             takes no custom constraints (`/problems/constraints-not-supported`). Or a
@@ -2646,6 +2714,57 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/constraints:check:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: check_network_constraints
+      summary: Check custom constraints against a network, writing nothing.
+      description: |
+        Checks each constraint sent against the network's current version, as a save
+        would, and answers, per constraint, its errors and warnings with their
+        positions, and how many components each of its quantities matches. A save
+        refuses a constraint holding an error and keeps one holding only warnings.
+        Nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkConstraints'}
+      responses:
+        '200':
+          description: The check of each constraint, in the order sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConstraintCheck'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network's framework takes no custom constraints
+            (`/problems/constraints-not-supported`). Or a validation error
+            (`validation-failed`): the body names no constraints, or names another
+            field, a name is blank or repeated, an expression is empty, or a
+            constraint names another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot read its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
