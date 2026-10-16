@@ -167,20 +167,23 @@ def test_every_framework_package_is_installed_by_the_deployment(deployment: str)
     later series write is refused without naming the framework as the cause.
 
     CI syncs every extra, so it cannot catch a framework a deployment does not
-    install. This reads what the deployment actually runs.
+    install. This reads what the deployment actually runs. A script may keep a
+    framework behind a switch such as `CALLIOPE=1`, so it has several `uv sync`
+    lines: every framework must be installed by at least one of them.
     """
     root = Path(__file__).resolve().parents[1]
     invocations = _sync_invocations((root / deployment).read_text(encoding="utf-8"))
     assert invocations, f"no uv sync found in {deployment}; this test needs updating"
 
+    installed: set[str] = set()
     for invocation in invocations:
-        _, installed = _extras_installed(root, invocation)
-        for distribution in _framework_distributions(root):
-            assert distribution in installed, (
-                f"{distribution} declares a framework entry point but {deployment} "
-                f"does not install it, so a deployed service would silently have no "
-                f"such framework."
-            )
+        installed |= _extras_installed(root, invocation)[1]
+    for distribution in _framework_distributions(root):
+        assert distribution in installed, (
+            f"{distribution} declares a framework entry point but {deployment} "
+            f"does not install it on any path, so a deployed service would silently "
+            f"have no such framework."
+        )
 
 
 _ENTRY_POINT_GROUPS = (

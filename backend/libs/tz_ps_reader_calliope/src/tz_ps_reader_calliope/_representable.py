@@ -1,10 +1,12 @@
 """What a Calliope model may hold for Composer to represent it, each refusal naming why.
 
-The reader refuses; ``import_network`` then trusts the ReadModel it is given.
+The reader refuses; ``import_network`` then trusts the ReadModel it is given. A model for
+another Calliope version imports with a warning instead.
 """
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from collections.abc import Collection, Mapping
 from typing import Any, Final
@@ -15,6 +17,8 @@ from tz_ps_calliope.attribute_names import AttributeNameError, validate_label
 from tz_ps_calliope.component_types import FREE_TEXT
 from tz_ps_calliope.import_network import list_tech_level_conflicts, list_tech_node_name_conflicts
 from tz_ps_calliope.registry import EntryKind, load_registry, read_registry_version
+from tz_ps_calliope.rules import GLOBAL_NAME
+from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
 # Inputs Calliope works out from the model itself, which Composer does not store.
@@ -24,6 +28,8 @@ DERIVED_INPUTS: Final[Mapping[str, str]] = {
 }
 
 _TIME_SETTINGS: Final = ("time_cluster", "resample")
+
+logger = logging.getLogger(__name__)
 
 
 def _refuse(detail: str) -> NetworkLoadError:
@@ -40,20 +46,26 @@ def validate_config(init: Mapping[str, Any], runtime: Mapping[str, Any]) -> None
     mode = init.get("mode") or "base"
     if mode != "base":
         raise _refuse(f'config.init.mode is "{mode}"; Composer represents mode "base" only')
-    _validate_version(init.get("calliope_version"), runtime.get("calliope_version_initialised"))
+    _warn_on_other_version(init.get("calliope_version"), "calliope_version")
+    _warn_on_other_version(
+        runtime.get("calliope_version_initialised"), "calliope_version_initialised"
+    )
 
 
-def _validate_version(declared: object, initialised: object) -> None:
+def _warn_on_other_version(found: object, attribute: str) -> None:
+    """Calliope's maths and defaults can differ between versions, so a file for another
+    one imports, and the person is told which versions differ."""
     pinned = read_registry_version()
-    if declared is not None and str(declared) != pinned:
-        raise _refuse(
-            f'the model is for Calliope "{declared}"; Composer reads Calliope "{pinned}" models'
-        )
-    if initialised is not None and not str(initialised).startswith(pinned):
-        raise _refuse(
-            f'the model was built by Calliope "{initialised}"; Composer reads Calliope '
-            f'"{pinned}" models'
-        )
+    if found is None or str(found).startswith(pinned):
+        return
+    logger.warning(
+        'the model was written by Calliope "%s", and Composer holds Calliope "%s" models; '
+        "its values and maths are imported as they stand, and Calliope's defaults may differ "
+        "between the two versions",
+        found,
+        pinned,
+        extra=NetworkFileWarning.build_log_extra("Global", GLOBAL_NAME, attribute),
+    )
 
 
 def validate_labels(inputs: xr.Dataset) -> None:
@@ -76,22 +88,24 @@ def validate_labels(inputs: xr.Dataset) -> None:
 
 
 def validate_inputs(inputs: xr.Dataset, custom: Collection[str]) -> None:
-    declared = {
-        name
-        for name, entry in load_registry().entries.items()
-        if entry.kind in (EntryKind.PARAMETER, EntryKind.LOOKUP)
-    }
     for name, variable in inputs.data_vars.items():
         if name in custom and "timesteps" in variable.dims:
             raise _refuse(
                 f'"{name}", which only the model\'s custom maths declares, varies over '
                 "timesteps; Composer holds such a value as a constant only"
             )
-        if not ({name} & (declared | set(custom) | FREE_TEXT | set(DERIVED_INPUTS))):
-            raise _refuse(
-                f'the input "{name}" is declared neither by Calliope {read_registry_version()} '
-                "nor by the model's custom maths"
-            )
+
+
+def list_undeclared_inputs(inputs: xr.Dataset, custom: Collection[str]) -> list[str]:
+    """The inputs neither Calliope nor the model's custom maths declares. The reader keeps
+    them, as it keeps a custom input, and warns."""
+    declared = {
+        name
+        for name, entry in load_registry().entries.items()
+        if entry.kind in (EntryKind.PARAMETER, EntryKind.LOOKUP)
+    }
+    known = declared | set(custom) | FREE_TEXT | set(DERIVED_INPUTS)
+    return [str(name) for name in inputs.data_vars if name not in known]
 
 
 def validate_tech_level_values(read: ReadModel) -> None:

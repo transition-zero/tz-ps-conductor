@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 import xarray as xr
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_reader_calliope.loader import load_calliope_model
 
@@ -270,3 +272,68 @@ def test_two_tech_node_pairs_that_compose_to_one_name_are_refused_naming_both(
     assert "a@b@c" in detail
     assert "tech 'a@b' at node 'c'" in detail
     assert "tech 'a' at node 'b@c'" in detail
+
+
+def _find_warnings(caplog: pytest.LogCaptureFixture) -> list[NetworkFileWarning]:
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    return [warning for warning in found if warning is not None]
+
+
+def _add_undeclared_inputs(inputs: xr.Dataset) -> xr.Dataset:
+    per_tech = xr.DataArray([2.5, 3.5], dims=["techs"], coords={"techs": ["ccgt", "csp"]})
+    over_time = xr.DataArray([1.0] * inputs.sizes["timesteps"], dims=["timesteps"])
+    return inputs.assign(mystery_ratio=per_tech, mystery_series=over_time)
+
+
+def test_an_undeclared_input_imports_with_a_warning_and_the_value_in_unmapped(
+    rewrite_calliope_file: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", inputs=_add_undeclared_inputs)
+
+    with caplog.at_level(logging.WARNING):
+        read = load_calliope_model(path)
+    model = CalliopeFramework().import_network(read)
+
+    held = {c.name: c.unmapped for c in model.components if c.component_type == "Tech"}
+    assert held["ccgt"]["mystery_ratio"] == 2.5
+    assert held["csp"]["mystery_ratio"] == 3.5
+    kept = [w for w in _find_warnings(caplog) if w.attribute == "mystery_ratio"]
+    assert {(w.component_type, w.name) for w in kept} == {("Tech", "ccgt"), ("Tech", "csp")}
+    assert not any(w.value_left_out for w in kept)
+
+
+def test_an_undeclared_input_over_timesteps_is_left_out_with_a_warning(
+    rewrite_calliope_file: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", inputs=_add_undeclared_inputs)
+
+    with caplog.at_level(logging.WARNING):
+        read = load_calliope_model(path)
+
+    assert "mystery_series" not in read.inputs
+    (left_out,) = [w for w in _find_warnings(caplog) if w.attribute == "mystery_series"]
+    assert (left_out.component_type, left_out.name) == ("Global", "global")
+    assert left_out.value_left_out
+
+
+def _set_calliope_version(version: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    def change(config: dict[str, Any]) -> dict[str, Any]:
+        config["init"]["calliope_version"] = version
+        return config
+
+    return change
+
+
+def test_a_model_for_another_calliope_version_imports_with_a_warning_naming_both(
+    rewrite_calliope_file: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", config=_set_calliope_version("0.6.10"))
+
+    with caplog.at_level(logging.WARNING):
+        read = load_calliope_model(path)
+
+    assert read.inputs
+    (warning,) = [w for w in _find_warnings(caplog) if w.attribute == "calliope_version"]
+    assert (warning.component_type, warning.name) == ("Global", "global")
+    assert '"0.6.10"' in warning.message
+    assert '"0.7.0"' in warning.message

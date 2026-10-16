@@ -291,7 +291,9 @@ def test_an_unknown_run_parameter_fails_before_the_handover_is_read(
 def test_a_value_calliope_refuses_fails_the_run_as_a_solver_error(
     load_calliope_fixture: Any, build_solve_request: Any
 ) -> None:
-    request = build_solve_request(load_calliope_fixture("national_scale"), {"backend": "nope"})
+    request = build_solve_request(
+        load_calliope_fixture("national_scale"), {"zero_threshold": "nope"}
+    )
 
     with pytest.raises(SolveError) as raised:
         _solver().solve(request)

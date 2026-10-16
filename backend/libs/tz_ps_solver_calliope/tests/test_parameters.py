@@ -9,7 +9,7 @@ def test_an_unknown_run_parameter_is_refused_naming_it_and_the_accepted_keys() -
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     with pytest.raises(SolveError) as raised:
-        validate_run_parameters({"solver": "highs", "solver_option": {}})
+        validate_run_parameters({"solver_option": {}})
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert "'solver_option'" in str(raised.value)
@@ -29,11 +29,34 @@ def test_backend_goes_to_the_build_and_every_other_key_to_the_solve() -> None:
     from tz_ps_solver_calliope.parameters import validate_run_parameters
 
     parameters = validate_run_parameters(
-        {"backend": "pyomo", "solver": "glpk", "solver_options": {"threads": 1}}
+        {"backend": "highs", "zero_threshold": 1e-9, "solver_options": {"threads": 1}}
     )
 
-    assert parameters.backend == "pyomo"
-    assert parameters.solve == {"solver": "glpk", "solver_options": {"threads": 1}}
+    assert parameters.backend == "highs"
+    assert parameters.solve == {"zero_threshold": 1e-9, "solver_options": {"threads": 1}}
+
+
+@pytest.mark.parametrize("backend", ["pyomo", "gurobi"])
+def test_a_backend_other_than_highs_is_refused_naming_it(backend: str) -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({"backend": backend})
+
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert f"'{backend}'" in str(raised.value)
+    assert "highs" in str(raised.value)
+
+
+@pytest.mark.parametrize("name", ["solver", "solver_io"])
+def test_a_solver_choice_is_refused_as_an_unknown_run_parameter(name: str) -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({name: "glpk"})
+
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert f"'{name}'" in str(raised.value)
 
 
 @pytest.mark.parametrize("option", ["log_file", "solution_file", "write_model_file"])
@@ -66,3 +89,13 @@ def test_every_allowed_solver_option_is_a_highs_option() -> None:
     for name in ACCEPTED_SOLVER_OPTIONS:
         status, _ = options.getOptionValue(name)
         assert status == highspy.HighsStatus.kOk, name
+
+
+def test_shadow_prices_are_refused_as_an_unknown_run_parameter() -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({"shadow_prices": ["balance_demand"]})
+
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert "'shadow_prices'" in str(raised.value)

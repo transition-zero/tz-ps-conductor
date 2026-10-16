@@ -35,10 +35,29 @@ Feature: Importing a Calliope model from a NetCDF file or a model.yaml
       | config.init.time_cluster is set                                  | "time_cluster"                          |
       | config.init.resample is set                                      | "resample"                              |
       | config.init.mode is "operate"                                    | "mode" and "operate"                    |
-      | calliope_version is "0.6.10"                                     | "0.6.10" and "0.7.0"                    |
       | a custom-maths parameter varies over timesteps                   | "seasonal_factor"                       |
       | the file is named model.json                                     | "'.json'"                               |
       | a transmission link's flow_cap_max differs between its two nodes | "flow_cap_max" and "region1_to_region2" |
+
+  Scenario: A model for another Calliope version imports with a warning naming both versions
+    Given a copy of the Calliope fixture "national_scale.nc" in which calliope_version is "0.6.10"
+    When the Calliope file is loaded with load_network_file
+    Then the imported network validates with no problem
+    And the import warns at Global.global.calliope_version naming "0.6.10" and "0.7.0"
+
+  Scenario: An input nothing declares imports into unmapped with a warning
+    Given a copy of the Calliope fixture "national_scale.nc" in which an input no maths declares is added
+    When the Calliope file is loaded with load_network_file
+    Then the imported network validates with no problem
+    And "mystery_ratio" is unmapped on Tech "ccgt" as 2.5
+    And the import warns at Tech.ccgt.mystery_ratio naming "mystery_ratio"
+
+  Scenario: An input nothing declares that varies over timesteps is left out with a warning
+    Given a copy of the Calliope fixture "national_scale.nc" in which an undeclared input varies over timesteps
+    When the Calliope file is loaded with load_network_file
+    Then the imported network validates with no problem
+    And no component holds "mystery_series"
+    And the import warns at Global.global.mystery_series naming "mystery_series"
 
   Scenario: An imported Calliope network accepts a pandas Series on the same dates
     Given the committed Calliope fixture "national_scale.nc"
