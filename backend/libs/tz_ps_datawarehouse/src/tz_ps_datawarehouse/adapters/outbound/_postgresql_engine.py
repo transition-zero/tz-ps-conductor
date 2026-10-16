@@ -32,14 +32,19 @@ def build_engine(url: str, limits: PostgresqlLimits) -> AsyncEngine:
     )
 
 
-def migrate_to_head(url: str) -> None:
-    """A worker thread runs it on a loop of its own, so a caller on a running loop can call it."""
+def migrate_to_head(url: str, limits: PostgresqlLimits) -> None:
+    """A worker thread runs it on a loop of its own, so a caller on a running loop can call it.
+
+    Only the connect is limited: a migration waits on the advisory lock while another
+    process migrates."""
     with ThreadPoolExecutor(max_workers=1) as worker:
-        worker.submit(lambda: asyncio.run(_migrate(url))).result()
+        worker.submit(lambda: asyncio.run(_migrate(url, limits))).result()
 
 
-async def _migrate(url: str) -> None:
-    engine = create_async_engine(url, poolclass=NullPool)
+async def _migrate(url: str, limits: PostgresqlLimits) -> None:
+    engine = create_async_engine(
+        url, poolclass=NullPool, connect_args={"timeout": limits.connect_timeout_seconds}
+    )
     try:
         async with engine.begin() as connection:
             await connection.execute(

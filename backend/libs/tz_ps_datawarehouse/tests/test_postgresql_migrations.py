@@ -57,7 +57,7 @@ def test_migrate_takes_a_fresh_database_from_no_tables_to_every_spine_table(
     before = _list_tables(postgresql_url)
 
     # Act
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Assert
     assert before == set()
@@ -77,7 +77,7 @@ async def _read_the_difference(engine: AsyncEngine) -> list[Any]:
 def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(postgresql_url: str) -> None:
     """A column added to _postgresql_schema.py without a revision fails here."""
     # Arrange
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Act
     difference = _run_on_the_database(postgresql_url, _read_the_difference)
@@ -94,10 +94,10 @@ async def _count_version_rows(engine: AsyncEngine) -> int:
 
 def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
     # Arrange
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Act
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Assert
     assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
@@ -111,7 +111,9 @@ async def _migrate_while_the_lock_is_held(url: str) -> bool:
             await connection.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
             )
-            migration = asyncio.create_task(asyncio.to_thread(migrate_to_head, url))
+            migration = asyncio.create_task(
+                asyncio.to_thread(migrate_to_head, url, PostgresqlLimits())
+            )
             await asyncio.sleep(_BLOCKED_SECONDS)
             has_waited = not migration.done()
         await migration

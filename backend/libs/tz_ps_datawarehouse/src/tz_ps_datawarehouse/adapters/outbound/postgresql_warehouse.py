@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 def build_postgresql_warehouse(url: str, limits: PostgresqlLimits) -> Warehouse:
     """Every call runs on one event loop thread of its own, which ``stop`` ends."""
-    migrate_to_head(url)
+    migrate_to_head(url, limits)
     engine = build_engine(url, limits)
     running = ExitStack()
     loop_thread = running.enter_context(EventLoopThread(call_seconds=limits.call_timeout_seconds))
@@ -41,7 +41,7 @@ def build_postgresql_warehouse(url: str, limits: PostgresqlLimits) -> Warehouse:
 
 
 def build_async_postgresql_warehouse(url: str, limits: PostgresqlLimits) -> AsyncWarehouse:
-    migrate_to_head(url)
+    migrate_to_head(url, limits)
     engine = build_engine(url, limits)
     return AsyncWarehouse(
         networks=PostgresqlNetworkWarehouse(engine),
