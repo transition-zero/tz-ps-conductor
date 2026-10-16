@@ -19,6 +19,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models import Config
+from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 
 _OWN_LOGGER_NAMES = (
     "tz_ps_datawarehouse",
@@ -34,13 +35,17 @@ SOLVER_ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 def _list_logger_names() -> tuple[str, ...]:
     """The packages whose logs this configures.
 
-    A framework or solver package is found through its entry point rather than named
-    here: nothing above that layer may name one, and reading the entry point metadata
-    does not import it.
+    A framework, solver or file-loader package is found through its entry point rather
+    than named here: nothing above that layer may name one, and reading the entry point
+    metadata does not import it.
     """
     plugins = {
         entry_point.value.partition(":")[0].partition(".")[0]
-        for group in (FRAMEWORK_ENTRY_POINT_GROUP, SOLVER_ENTRY_POINT_GROUP)
+        for group in (
+            FRAMEWORK_ENTRY_POINT_GROUP,
+            SOLVER_ENTRY_POINT_GROUP,
+            FILE_LOADER_ENTRY_POINT_GROUP,
+        )
         for entry_point in importlib.metadata.entry_points(group=group)
     }
     return (*_OWN_LOGGER_NAMES, *sorted(plugins))
