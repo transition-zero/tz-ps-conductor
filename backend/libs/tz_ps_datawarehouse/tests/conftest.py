@@ -172,8 +172,9 @@ def _sqlite_import_store_through_the_async_form(request: pytest.FixtureRequest) 
 def _postgresql_import_store(request: pytest.FixtureRequest) -> ImportStore:
     loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
     url = request.getfixturevalue("postgresql_url")
-    migrate_to_head(url)
-    engine = build_engine(url, PostgresqlLimits())
+    limits = PostgresqlLimits()
+    migrate_to_head(url, limits)
+    engine = build_engine(url, limits)
     request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
     return SyncImportStore(PostgresqlImportStore(engine), loop_thread)
 

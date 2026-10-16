@@ -42,7 +42,7 @@ def build_postgresql_import_store(started: LoopBoundEngine) -> ImportStore:
 
 
 def build_async_postgresql_import_store(url: str, limits: PostgresqlLimits) -> AsyncImportStore:
-    migrate_to_head(url)
+    migrate_to_head(url, limits)
     return PostgresqlImportStore(build_engine(url, limits))
 
 
