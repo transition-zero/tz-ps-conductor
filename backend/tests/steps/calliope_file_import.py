@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 import re
 from collections import Counter
 from collections.abc import Callable
@@ -14,6 +15,7 @@ import xarray as xr
 import yaml
 from pytest_bdd import given, parsers, then, when
 from tz_ps_calliope import CalliopeFramework  # noqa: F401 - importing registers Calliope
+from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import NetworkLoadError
 
 from tz_ps_composer.network import Network
@@ -29,6 +31,7 @@ class CalliopeImportContext:
     error: BaseException | None = None
     pair: dict[str, Path] = field(default_factory=dict)
     loaded: dict[str, Network] = field(default_factory=dict)
+    warnings: list[NetworkFileWarning] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -81,6 +84,16 @@ def _declare_seasonal_factor(attributes: dict[str, Any]) -> None:
     attributes["math"] = yaml.safe_dump(math)
 
 
+def _add_undeclared_ratio(inputs: xr.Dataset) -> xr.Dataset:
+    ratio = xr.DataArray([2.5, 3.5], dims=["techs"], coords={"techs": ["ccgt", "csp"]})
+    return inputs.assign(mystery_ratio=ratio)
+
+
+def _add_undeclared_series(inputs: xr.Dataset) -> xr.Dataset:
+    series = xr.DataArray([1.0] * inputs.sizes["timesteps"], dims=["timesteps"])
+    return inputs.assign(mystery_series=series)
+
+
 def _split_link_capacity(inputs: xr.Dataset) -> xr.Dataset:
     capacity = inputs["flow_cap_max"].copy()
     capacity.loc[{"nodes": "region1", "techs": "region1_to_region2"}] = 10000.0
@@ -100,6 +113,12 @@ _CHANGES: dict[str, Callable[[Path], Path]] = {
     ),
     'calliope_version is "0.6.10"': lambda target: _rewrite(
         target, attributes=_edit_config(lambda init: init.update(calliope_version="0.6.10"))
+    ),
+    "an input no maths declares is added": lambda target: _rewrite(
+        target, inputs=_add_undeclared_ratio
+    ),
+    "an undeclared input varies over timesteps": lambda target: _rewrite(
+        target, inputs=_add_undeclared_series
     ),
     "a custom-maths parameter varies over timesteps": lambda target: _rewrite(
         target, inputs=_add_seasonal_factor, attributes=_declare_seasonal_factor
@@ -123,14 +142,17 @@ def _(calliope_import_context: CalliopeImportContext, change: str, tmp_path: Pat
 
 @given("the Calliope file is loaded with load_network_file")
 @when("the Calliope file is loaded with load_network_file")
-def _(calliope_import_context: CalliopeImportContext) -> None:
+def _(calliope_import_context: CalliopeImportContext, caplog: pytest.LogCaptureFixture) -> None:
     assert calliope_import_context.path is not None
     try:
-        calliope_import_context.network = Network.load_network_file(
-            "calliope", calliope_import_context.path
-        )
+        with caplog.at_level(logging.WARNING):
+            calliope_import_context.network = Network.load_network_file(
+                "calliope", calliope_import_context.path
+            )
     except NetworkLoadError as error:
         calliope_import_context.error = error
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    calliope_import_context.warnings = [warning for warning in found if warning is not None]
 
 
 @then(
@@ -205,6 +227,30 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
         if "heat_to_power_ratio" in component.unmapped
     }
     assert found == expected
+
+
+@then(
+    parsers.re(r'"(?P<attribute>\w+)" is unmapped on Tech "(?P<tech>[^"]+)" as (?P<value>[\d.]+)$')
+)
+def _(
+    calliope_import_context: CalliopeImportContext, attribute: str, tech: str, value: str
+) -> None:
+    held = _imported(calliope_import_context).get_component_handle("Tech", tech)
+    assert held.component.unmapped[attribute] == float(value)
+
+
+@then(parsers.re(r'no component holds "(?P<attribute>\w+)"$'))
+def _(calliope_import_context: CalliopeImportContext, attribute: str) -> None:
+    model = _imported(calliope_import_context).model
+    assert not [c for c in model.components if attribute in c.unmapped or attribute in c.metadata]
+
+
+@then(parsers.re(r"the import warns at (?P<location>\S+) naming (?P<named>.+)$"))
+def _(calliope_import_context: CalliopeImportContext, location: str, named: str) -> None:
+    here = [w for w in calliope_import_context.warnings if w.location == location]
+    assert here, (location, [w.location for w in calliope_import_context.warnings])
+    for fragment in re.findall(r'"([^"]+)"', named):
+        assert any(fragment in w.message or fragment == w.attribute for w in here), fragment
 
 
 @then(parsers.re(r"NetworkLoadError is raised naming (?P<named>.+)$"))

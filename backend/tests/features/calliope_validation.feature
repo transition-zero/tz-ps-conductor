@@ -3,7 +3,7 @@
 
 Feature: Checking a Calliope network as a whole
 
-  Some of Calliope's rules are about the network as a whole: one Global named global,
+  Some of Calliope's rules are about the network as a whole: at most one Global, named global,
   TechNodes named tech@node, transmission links, the dimensions custom maths declares,
   and one set of dimensions and one level per family. validate() reports every problem
   in one error, and save and solve call it first.
@@ -31,6 +31,11 @@ Feature: Checking a Calliope network as a whole
       | base_tech "transmission", link_from and link_to "region1" | link_to                     |
       | base_tech "supply", link_from "region1"                   | link_from                   |
       | base_tech "supply", "flow_cap_max[nodes=region1]" 10.0    | flow_cap_max[nodes=region1] |
+
+  Scenario: a network with no Global passes
+    Given a Calliope network with Nodes "region1" and "region2"
+    When validate() runs
+    Then no problem is reported
 
   Scenario Outline: a malformed Global math or an undeclared dimension is reported
     Given a Calliope network whose Global has math <math>

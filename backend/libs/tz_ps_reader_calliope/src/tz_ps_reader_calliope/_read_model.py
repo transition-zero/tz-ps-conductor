@@ -3,6 +3,7 @@ they were read from."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import Any
 
@@ -10,17 +11,22 @@ import pandas as pd
 import xarray as xr
 from tz_ps_calliope import ReadModel
 from tz_ps_calliope.math_yaml import hash_math_content
-from tz_ps_calliope.registry import Dtype, EntryKind, load_registry
+from tz_ps_calliope.registry import Dtype, EntryKind, load_registry, read_registry_version
+from tz_ps_calliope.rules import GLOBAL_NAME
+from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
 from tz_ps_reader_calliope._representable import (
     DERIVED_INPUTS,
+    list_undeclared_inputs,
     validate_config,
     validate_inputs,
     validate_labels,
     validate_tech_level_values,
     validate_tech_node_names,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def listify(value: Any) -> list[Any]:
@@ -52,6 +58,9 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     applied = _build_math(init, _read_mapping(math, "init", "math.init"))
     custom = _list_custom_inputs(applied)
     validate_inputs(inputs, custom.keys())
+    undeclared = list_undeclared_inputs(inputs, custom.keys())
+    inputs = _leave_out_undeclared_series(inputs, undeclared)
+    undeclared = [name for name in undeclared if name in inputs.data_vars]
     timesteps = _read_timesteps(inputs)
     inputs = inputs.assign_coords(timesteps=timesteps) if len(timesteps) else inputs
     read = ReadModel(
@@ -62,10 +71,41 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
         settings=_read_settings(init, build),
         math=applied,
         custom_parameters=frozenset(custom),
+        undeclared_inputs=frozenset(undeclared),
     )
     validate_tech_level_values(read)
     validate_tech_node_names(read)
     return read
+
+
+def _leave_out_undeclared_series(inputs: xr.Dataset, undeclared: list[str]) -> xr.Dataset:
+    """A component's ``unmapped`` holds constants only, so an undeclared input that varies
+    over timesteps cannot be kept. It is left out and each component that held it is told,
+    rather than refusing a file the rest of which Composer can represent."""
+    series = [name for name in undeclared if "timesteps" in inputs[name].dims]
+    for name in series:
+        for component_type, component_name in _list_holders(inputs[name]):
+            logger.warning(
+                'the input "%s" is declared neither by Calliope %s nor by the model\'s custom '
+                "maths, and varies over timesteps, which `unmapped` cannot hold; it is left out",
+                name,
+                read_registry_version(),
+                extra=NetworkFileWarning.build_log_extra(
+                    component_type, component_name, name, value_left_out=True
+                ),
+            )
+    return inputs.drop_vars(series)
+
+
+def _list_holders(variable: xr.DataArray) -> list[tuple[str, str]]:
+    """The Tech, Node or Global a value is indexed at. A value over both nodes and techs is
+    located at the Tech, because the component that holds it depends on the other values."""
+    values = variable.to_series().dropna()
+    for dimension, component_type in (("techs", "Tech"), ("nodes", "Node")):
+        if dimension in variable.dims:
+            held = values.index.get_level_values(dimension).unique()
+            return [(component_type, str(label)) for label in held]
+    return [("Global", GLOBAL_NAME)]
 
 
 def _read_timesteps(inputs: xr.Dataset) -> pd.DatetimeIndex:
