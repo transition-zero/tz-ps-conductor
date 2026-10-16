@@ -32,7 +32,7 @@ from tz_ps_models.errors import (
     MalformedParameterError,
     ValueCountError,
 )
-from tz_ps_models.types import ExtendedFloat, NamedModel
+from tz_ps_models.types import ExtendedFloat, NamedModel, StorableText
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 
 if TYPE_CHECKING:
@@ -197,6 +197,15 @@ class ParameterType(NamedModel):
         default=None, description="What the field's value names, or None where it names nothing"
     )
 
+    default_rank: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Where a client shows the field by default, counting from 1 among the type's "
+            "inputs or among its outputs, or None where it is shown only on request"
+        ),
+    )
+
 
 class Parameter(BaseModel):
     """One attribute's values for one component, frozen.
@@ -212,7 +221,7 @@ class Parameter(BaseModel):
     # written back without it.
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    attribute: str
+    attribute: StorableText
     value_kind: ValueKind = ValueKind.SERIES
     x_values: tuple[float, ...] = ()
     """The x coordinate each value sits at. Empty for every kind but a curve."""

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 import pytest
 from pydantic import ValidationError
@@ -227,6 +227,63 @@ def test_metadata_rejects_invalid_value_type() -> None:
         ComponentModel(name="bus_1", component_type="Bus", tags=["a", "b"])  # type: ignore[call-arg]
 
 
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        pytest.param("carrier", "gas\x00", id="text holding the NUL character"),
+        pytest.param("p_max_pu", [0.5, 0.6], id="a series on an attribute that takes none"),
+        pytest.param(
+            "efficiency", {0.0: 0.0, 1.0: 0.5}, id="a curve on an attribute that takes none"
+        ),
+        pytest.param("label", object(), id="a value of no supported type"),
+    ],
+)
+def test_a_refused_attribute_value_is_located_at_its_attribute(
+    attribute: str, value: object
+) -> None:
+    # Act
+    with pytest.raises(ValidationError) as raised:
+        ComponentModel.model_validate(
+            {"name": "gas", "component_type": "Generator", attribute: value}
+        )
+
+    # Assert
+    assert [error["loc"] for error in raised.value.errors()] == [(attribute,)]
+
+
+def test_every_refused_attribute_value_is_located_in_one_error() -> None:
+    # Act
+    with pytest.raises(ValidationError) as raised:
+        ComponentModel.model_validate(
+            {"name": "gas", "component_type": "Generator", "carrier": "gas\x00", "p_nom": [1.0]}
+        )
+
+    # Assert
+    assert [error["loc"] for error in raised.value.errors()] == [("carrier",), ("p_nom",)]
+
+
+class _CurveCapable(ComponentModel):
+    curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost"})
+
+
+@pytest.mark.parametrize(
+    "curve",
+    [
+        pytest.param({"0": 0.0, "0.0": 9.0}, id="a breakpoint written twice"),
+        pytest.param({"zero": 0.0}, id="a breakpoint that is not a number"),
+    ],
+)
+def test_a_refused_curve_is_located_at_its_attribute(curve: dict[str, float]) -> None:
+    # Act
+    with pytest.raises(ValidationError) as raised:
+        _CurveCapable.model_validate(
+            {"name": "gas", "component_type": "Generator", "capital_cost": curve}
+        )
+
+    # Assert
+    assert [error["loc"] for error in raised.value.errors()] == [("capital_cost",)]
+
+
 def test_metadata_accepts_int_values() -> None:
     c = ComponentModel(name="bus_1", component_type="Bus", build_year=2020)  # type: ignore[call-arg]
     assert c.metadata["build_year"] == 2020
@@ -337,7 +394,7 @@ class _MockFramework(Framework):
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         return ComponentModel(name=data["name"], component_type="test")
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented")
 
 

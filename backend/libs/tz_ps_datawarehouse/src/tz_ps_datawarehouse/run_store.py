@@ -172,8 +172,9 @@ class RunStore(Protocol):
         """Drop every line of this attempt, and no other's, before a recovered step
         writes it again.
 
-        When there was a line to drop, a ``COMPOSER`` line notes the restart, so a
-        caller may restart every attempt before its first write. Raises UnknownJobError
+        When there was a line to drop, a ``COMPOSER`` line notes the restart and the
+        attempt's ``restart`` count rises, so a caller may restart every attempt before
+        its first write. Raises UnknownJobError
         if absent.
         """
         ...

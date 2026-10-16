@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     FailureReason,
+    Framework,
     Job,
     JobStatus,
     NetworkKey,
@@ -31,11 +32,12 @@ from tz_ps_models import (
     RunMeasurements,
     RunResult,
     RunView,
+    SolveOptions,
     VersionId,
 )
-from tz_ps_ports import Executor, SolverDependencies
+from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
-from tz_ps_runner.errors import RunNotFinishedError
+from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
 from tz_ps_runner.fold import build_run_result
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
@@ -99,6 +101,18 @@ class Runner:
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
             self._dispatch(submission.job_id, network, params)
         return submission.run_id
+
+    def build_solve_options(self, framework_name: str) -> SolveOptions:
+        """The options the framework declares, as its solver on this machine can honour
+        them. Raises UnknownFrameworkError for a framework nothing registers."""
+        declared = Framework.get(framework_name).solve_options
+        try:
+            solver = self.solvers.get_solver(framework_name)
+        except UnknownSolverError:
+            return declared
+        if isinstance(solver, SolveOptionsBuilder):
+            return solver.build_solve_options(declared)
+        return declared
 
     def _is_awaiting_dispatch(self, job_id: str) -> bool:
         """An executor records the workflow before it enqueues, so no workflow id means

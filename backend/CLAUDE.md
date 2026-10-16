@@ -244,8 +244,8 @@ repeated here.
 - **`tz_ps_datawarehouse` owns the warehouse and run-store contracts plus their
   adapters, and depends only on `tz_ps_models`, `tz_ps_ports` and
   `tz_ps_duckdb_filesystem`.** `tz_ps_runner`,
-  `tz_ps_durable_runner` and `tz_ps_http` depend on it for those contracts alone, so its
-  database driver is an optional extra (`sqlite`).
+  `tz_ps_durable_runner` and `tz_ps_http` depend on it for those contracts alone, so each
+  database driver is an optional extra (`sqlite`, `postgresql`).
 - **`tz_ps_ports` is a layer of its own, below `tz_ps_datawarehouse`,** and depends on
   `tz_ps_models` alone. It holds the compute and execution seams (`Solver`, `Executor`)
   and the object store port. Keep that one dependency: no DuckDB and no cloud SDK,
@@ -316,8 +316,10 @@ repeated here.
   in-flight jobs against it. The start-up sweep runs while the runner is built, which is
   why the lifespan resolves it rather than the first request.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called
-  from the transport's shutdown path and from `clear_dependencies()` — `clear_runner()`
-  and `stop_telemetry()` so far.
+  from the transport's shutdown path and from `clear_dependencies()` — `stop_runner()`,
+  `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
+  `Warehouse.stop`, which a backend fills when it starts something, and runs after
+  `stop_runner()`, because the runner holds the warehouse.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -355,6 +357,12 @@ repeated here.
   variables stay live (`OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_EXPORTER_OTLP_HEADERS`,
   `OTEL_SDK_DISABLED`, batch sizes, the metric export interval), so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+- **`storage.warehouse_url`:** the database of a `POSTGRESQL` warehouse, which needs it;
+  every other kind refuses it, so a misread kind cannot be ignored quietly. It starts
+  `postgresql+asyncpg://` and carries no password: the driver reads `PGPASSWORD` or a
+  password file, as the telemetry endpoint keeps its credentials out of the document.
+  Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
+  string, because a `password` key there reaches the driver too.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
@@ -471,6 +479,9 @@ repeated here.
   created and then never be readable. `tz_ps_http.schemas.AddressableName` restates the
   rule so the failure is a 422 with a field entry, and `routes._build_path`
   percent-encodes every `Location` header, because the rule still admits a space.
+  `validate_project_name` (tz_ps_models `project.py`) is the whole rule for a project
+  name, and it accepts `""`, the reserved project. `ProjectModel`, the warehouse's
+  `validate_renameable` and `tz_ps_http.schemas.ProjectName` call it; do not copy it.
 - **A component is addressed as `…/components/{type}/{component_name:path}`.** The name
   is the rest of the path, so an imported PyPSA bus named `north/south` is read with the
   slash left in or percent-encoded, and a component name is not an `AddressableName`.
@@ -619,6 +630,17 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
+- **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
+  framework's solver on this machine can honour them** (`Runner.build_solve_options`), in
+  declared order, as `SolveOptionPage`. Its tag digests the framework's `revision` with
+  `SolveOptions.revision`, because the solver list is a fact about the machine that
+  `revision` does not cover. `POST …/runs` takes an optional `{solve_params}` body;
+  `Network.solve` checks non-empty params against the same options before it saves, so a
+  refusal stores nothing: `InvalidSolveParamsError`, 422 `invalid-solve-params`, one
+  `errors` entry per param located as `body.solve_params.<name>` (a raw solver option as
+  `body.solve_params.solver_options.<key>`), in location order. A `null` value is the
+  option left unchosen. The run stores the params as sent and every run read answers
+  them.
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
@@ -856,6 +878,10 @@ repeated here.
   or trailing `/`, a backslash, a colon (`C:/x` and `C:x` make a join discard the store
   root on Windows), a `.` or `..` segment, and an empty segment. Never use a `Path` or a
   plain `str` where a key belongs.
+- **No stored text holds the NUL character, because PostgreSQL cannot store it.**
+  `validate_storable_text` / `StorableText` (tz_ps_models) is the one check; the models and
+  the HTTP request schemas apply it. The warehouse checks its own text arguments with
+  `validate_version_text` and `validate_renameable`, and each series change's attributes.
 - **Frozen models:** update with `model_copy(update=...)`, never by rebuilding
   field-by-field, which silently drops fields the call does not name.
 - **A model serializes deterministically: equal content gives equal bytes.** A
@@ -944,6 +970,13 @@ repeated here.
   on a `model_copy` first. When any is refused, it raises one `ValueShapeError` naming
   each refusal, and nothing is written. Do not swap the copy in: the identity check would
   then fail. Series and curve writes go through `Network.set_parameter`.
+- **A boolean in an `INT` or `FLOAT` attribute is refused for every Python caller.**
+  Pydantic reads `True` as `1.0`. `numeric_attributes.py` checks around
+  `Network.add_component`, `add_or_replace_component`, `update_component`, and the
+  handle's `set` and `set_curve`, and lists the booleans after the framework's own failures
+  in one error. Each of these builds first and writes after the check, so a refused call
+  changes nothing. The component routes check the whole body as well, because a refused
+  build of the values never reaches a curve's breakpoints.
 - **A piecewise linear curve is a third `ValueKind`, written through `set_curve`.**
   `get_component_handle("Link", "ccgt").set_curve(efficiency={0.0: 0.0, 1.0: 0.6})`
   stores a `Parameter` with `ValueKind.CURVE`, `x_values` and `values`, and clears the
@@ -1015,6 +1048,14 @@ repeated here.
   `bus<n>` or `carrier`, or the `bus` port family, has no entry, so a registry bump adding
   one stops until it is named. `strength` decides what a save does with a reference
   that names nothing. `referenced_by` on the type description is worked out per request.
+- **Which fields a client shows by default is a hand-kept overlay too,**
+  `registry/default_fields.py`, because the registry does not say. `DEFAULT_INPUTS` and
+  `DEFAULT_OUTPUTS` list each type's fields in rank order, inputs and outputs apart;
+  `find_default_rank` reads them and the generator writes the rank into
+  `ParameterType.default_rank`, so a change to a list needs `make models`.
+  `libs/tz_ps_pypsa/tests/test_default_fields.py` fails when a listed name is not a field
+  the registry declares for its type, so a registry bump that drops one stops until the
+  list is fixed. A framework may rank no field.
 - **A registry bump may loosen what an attribute accepts, never narrow it.**
   `make registry-narrowing-check` refuses a lost shape, a removed input, one newly
   required with no default, a dropped port-expansion family or standard type, and an
@@ -1058,11 +1099,13 @@ repeated here.
     end anchor reads the same in Python and ECMAScript, where Python's `$` would also
     match before a final newline. The generated `_PORT_ATTRIBUTE` validator on each
     multi-port model keeps its own regex.
-  - **A refused port attribute reports under its own name.** The generated
-    `_raise_attribute_errors` helper raises through
+  - **A refused port attribute reports under its own name.**
+    `ComponentModel._raise_attribute_errors` raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
     carrying `loc`, so `invalid-component-attributes` names `body.bus02` and two strays
-    are fixed in one round trip.
+    are fixed in one round trip. The generated port validator and
+    `ComponentModel._validate_metadata` both raise through it, so a value refused for
+    the NUL character, a series, a curve or its type names `body.carrier`.
   - **mypy sees a multi-port model through a generated constructor stub.** The
     generator writes an `__init__` under `if TYPE_CHECKING:` naming every declared
     field, then `**kwargs: Any`, so `Link(..., bus2="c")` type-checks with no ignore.
@@ -1191,6 +1234,16 @@ repeated here.
     `run_until_complete` keeps asyncio's own name. A call from the loop's own thread
     raises `RuntimeError`, because it would wait forever. Closing the block cancels each
     call still running on the loop thread, and its caller gets `CancelledError`.
+  - **The PostgreSQL warehouse is the one async adapter.** `build_warehouse` wraps it in
+    the `Sync…` classes on one `EventLoopThread` of its own, held open on an `ExitStack`,
+    and its `Warehouse.stop` closes that stack: it disposes of the engine on that loop, then
+    ends the loop's block. `build_async_warehouse` answers it unwrapped, with its own engine,
+    whose connections open on the caller's loop. The end of the block waits
+    `EventLoopThread(stop_seconds=10.0)` for a call that blocks the loop, then leaves the
+    daemon thread to end with the process. The engine close waits the same time.
+    It also cancels each call that still waits, so its caller gets `CancelledError`, and a
+    later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
+    process while a non-daemon caller thread, such as an AnyIO worker, still waits.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
@@ -1482,6 +1535,36 @@ lost.
   `NetworkNotFoundError` / `ProjectNotFoundError`: a call reporting absence deletes
   nothing.
 
+### Storage: the PostgreSQL warehouse
+
+- **Only the revisions in `adapters/outbound/_postgresql_migrations` create or change the
+  schema,** an Alembic environment of its own beside the SQLite run store's. Both factories
+  migrate to head before they answer, under one transaction-level advisory lock
+  (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
+  `_postgresql_schema.py` and add a revision together; `test_postgresql_migrations.py`
+  fails if they disagree. Author one from `backend/` with
+  `uv run alembic -n postgresql revision -m "..."`, adding
+  `-x url=postgresql+asyncpg://...` and `--autogenerate` against a running database.
+- **The reserved project is a row,** which the first revision writes, so a network of the
+  unassigned project references it like any other.
+- **The row locks hold the contract's lock order.** A network write takes its project's row
+  `FOR KEY SHARE` before it touches the network; a project delete takes it `FOR UPDATE`, and
+  a rename takes it `FOR UPDATE` before it reads `renamed_at`. Without the shared lock, a
+  network added during a rename lands under the new name, and one added during a delete
+  fails on the foreign key rather than with `ProjectNotFoundError`.
+- **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
+  database was created with.
+- **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
+  Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
+  empty database for each test (`postgresql_url`). The contract suites reach it as the
+  `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
+  `_Warehouses.stores_components` is False skips, through `needs_components`, every test
+  that reads a version's content back; that marks a backend still being built, not a
+  guarantee it does not keep.
+- **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
+  the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
+  waits off the event loop, which the other thread's call needs.
+
 ### Storage: the run store
 
 - **SQLite holds runs and jobs because the durable path writes from many processes;**
@@ -1689,9 +1772,10 @@ lost.
   network's next write, so a replay before then finds the saved network; after a later write
   it reads `network-exists`.
 - **`import_staged_file` reports a failure, never raises it,** or the import would stay
-  `running`. `Project.import_network` loads the file, sets the network's name to the
-  requested one (never the name inside the file) and saves version 1, titled
-  `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
+  `running`. `Project.import_network` loads the file under the requested name, which the
+  framework's `import_network(network, name=...)` gives the model before validating it, so
+  the name inside the file never decides the import, even when empty. It saves version 1,
+  titled `Import <file_name>` unless the request has a title. `_REASON_BY_ERROR` maps the error,
   first match winning: `NetworkLoadError` is `network-file-unreadable` with its
   `LoadFailureReason` as `load_failure_reason`; `NetworkAlreadyExistsError`
   `network-exists` (another write took the name while the import waited, not a replay of this import's own save);
@@ -1711,6 +1795,19 @@ lost.
   `network-file-warning`, located as `Type.name.attribute` with the framework's type
   name, on a failed import too. An INFO record, such as an empty unnamed row, is not
   reported. A new reader warning must pass the extra, or the import does not report it.
+- **An import leaves out a value the framework refuses, rather than failing the file**
+  (owner, 2026-10-13). `tz_ps_pypsa.invalid_values` holds it. A static value refused at
+  one field of one component is left unset, so the framework's default applies; a series
+  holding a refused value is left out whole. Each is logged with
+  `build_log_extra(..., value_left_out=True)`, which `NetworkFileWarning.value_left_out`
+  carries and the import resource reports as type `network-file-value-left-out`, for a
+  person to put right in the editor. A component that cannot be built without the value
+  (a required field such as `bus`) fails the import as `invalid-network-values`. An error
+  located at no single field keeps the generic-component fallback, which still holds
+  none of the values left out. An unreadable file and a time axis the reader refuses
+  still fail the import. Only what the framework's models
+  refuse is left out: a dangling reference or a number outside its range imports as it
+  stands, as before.
 
 ### Results
 
@@ -1868,6 +1965,29 @@ DuckDB binds that solver alone.
   pass `log_to_console=False`:** the owner chose to keep HiGHS on the server's console.
   HiGHS writes from C to file descriptor 1, so never redirect it to capture the output;
   that would take every concurrent solve's and the server's own.
+- **A framework declares its solve options; its solver narrows what depends on the
+  machine.** `Framework.solve_options` (`tz_ps_models.SolveOptions`) lists each option's
+  type, default, description, allowed values, minimum and the conditions it applies
+  under; it is part of `revision`. A solver that is also a `SolveOptionsBuilder`
+  (`tz_ps_ports`) narrows it in `build_solve_options`, reading the machine once at
+  creation: `PyPSASolver` narrows `solver`, which PyPSA declares open, to
+  `linopy.licensed_solvers` (`available_solvers` is only what is installed), and `method`
+  to the values a throwaway `highspy.Highs()` accepts, because linopy ignores a refused
+  HiGHS option and solves with the default. A solver that is not one publishes the
+  declared options unchanged. The PyPSA solver maps `SolveRequest.params` onto `optimize`
+  in `_optimize_call.py`, reading only names the framework declares, so an unknown key
+  never reaches PyPSA; the HiGHS options go into `solver_options` under HiGHS's names.
+  With no params the call is `optimize(include_objective_constant=False)`. The call it
+  makes, without `log_fn`, is the solver log's first line, source `composer`.
+- **A raw solver option is accepted only by name, from an allow list** (owner,
+  2026-10-13). A `mapping` option admits only its `allowed_keys`, so a key it does not
+  list is 422 at `body.solve_params.solver_options.<key>`. A raw option reaches the
+  solver unchecked, and HiGHS's `solution_file` and `write_*` options write to the
+  server's disk. `HIGHS_SOLVER_OPTIONS` (`tz_ps_pypsa.solve_options`) is the HiGHS list,
+  and an addition must touch no file, log, clock or process and repeat no declared
+  option; another solver takes no raw option until it has a list of its own.
+  `_optimize_call.py` passes only listed keys too, so params that skipped the check
+  never reach HiGHS.
 - **The PyPSA solver deletes every file in `<spill_directory>/solver-logs/` when it is
   created** (owner, 2026-10-10). A file is left there by a process killed mid-solve, or
   on Windows when HiGHS still held it as the solve ended; the delete at the solve's end is

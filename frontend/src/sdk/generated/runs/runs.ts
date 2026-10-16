@@ -84,6 +84,7 @@ import type {
   GetRunLogParams,
   ListRunsParams,
   Run,
+  RunCreate,
   RunLogPage,
   RunPage,
   RunResults
@@ -135,17 +136,36 @@ export const getCreateRunUrl = (project: string,
  * the first response. A replay of a run that failed returns that failed
  * run and starts no further attempt; submit again without the key to run
  * the network once more.
+ *
+ * The optional body's `solve_params` chooses how the network is solved, from
+ * the options list_framework_solve_options publishes for its framework. Left
+ * out, or empty, the run is solved with the framework's defaults.
  * @summary Submit an asynchronous optimisation run.
  */
 export const createRun = async (project: string,
-    name: string, options?: Parameters<typeof customFetch>[1]): Promise<Run> => {
+    name: string,
+    runCreate?: RunCreate, options?: Parameters<typeof customFetch>[1]): Promise<Run> => {
 
-  return customFetch<Run>(getCreateRunUrl(project,name),
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Run>(getCreateRunUrl(project,name),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(runCreate)
   }
 );}
 
@@ -170,9 +190,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof createRun>>, CreateRunMutationVariables> = (props) => {
-          const {project,name} = props ?? {};
+          const {project,name,data} = props ?? {};
 
-          return  createRun(project,name,requestOptions)
+          return  createRun(project,name,data,requestOptions)
         }
 
 
@@ -183,9 +203,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CreateRunMutationResult = NonNullable<Awaited<ReturnType<typeof createRun>>>
-
+    export type CreateRunMutationBody = RunCreate | undefined
     export type CreateRunMutationError = ErrorType<Error>
-    export type CreateRunMutationVariables = {project: string;name: string}
+    export type CreateRunMutationVariables = {project: string;name: string;data?: RunCreate}
 
     /**
  * @summary Submit an asynchronous optimisation run.

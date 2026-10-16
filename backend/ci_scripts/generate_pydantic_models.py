@@ -48,6 +48,7 @@ from tz_ps_pypsa.registry.vocabulary import (
     UNSET,
     Attribute,
     FieldType,
+    find_default_rank,
     parse_attributes,
     parse_curve_axes,
     parse_curve_capacities,
@@ -327,7 +328,10 @@ def _reference_literal(reference: FieldReference) -> str:
 
 
 def _parameter_type_literal(
-    attr: Attribute, curve: str | None = None, references: str | None = None
+    attr: Attribute,
+    curve: str | None = None,
+    references: str | None = None,
+    default_rank: int | None = None,
 ) -> str:
     """One ParameterType(...) entry for an attribute of a component type.
 
@@ -367,6 +371,8 @@ def _parameter_type_literal(
         lines.append(f"    curve={curve},")
     if references is not None:
         lines.append(f"    references={references},")
+    if default_rank is not None:
+        lines.append(f"    default_rank={default_rank},")
     lines.append(")")
     return "\n".join(lines)
 
@@ -410,6 +416,7 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         # write, and building a TypeAdapter compiles a core schema each time.
         if family not in cls._PORT_ADAPTER:
             base = cls.model_fields[cls._PORT_BASE[family]]
+            assert base.annotation is not None
             cls._PORT_ADAPTER[family] = TypeAdapter(base.annotation)
         return cls._PORT_ADAPTER[family]
 
@@ -440,14 +447,6 @@ _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile
         if match is None:
             return name
         return cls._PORT_BASE[match.group("family")]
-
-    def _raise_attribute_errors(self, errors: list[InitErrorDetails]) -> NoReturn:
-        """Raise with one error per attribute, each carrying its own location.
-
-        A model validator's own raise reports the model, not the field, so a caller
-        would be told the body is wrong and left to read the name out of the prose.
-        """
-        raise ValidationError.from_exception_data(type(self).__name__, errors)
 
     def _validate_each_port_attribute(self) -> None:
         extras = self.__pydantic_extra__
@@ -639,7 +638,7 @@ def _model_module(
     ]
     if expansion is not None:
         lines.append("import re")
-        typing_import = "from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn"
+        typing_import = "from typing import TYPE_CHECKING, Any, ClassVar, Literal"
     # One import line: emitting two makes ruff's isort merge them, and the file
     # then no longer matches what the generator produces.
     abstract = [
@@ -896,7 +895,12 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
                 )
         curves = _curve_support_literals(component, attributes)
         parameter_types_by_stem[stem] = [
-            _parameter_type_literal(a, curves.get(a.name), _field_reference_literal(stem, a))
+            _parameter_type_literal(
+                a,
+                curves.get(a.name),
+                _field_reference_literal(stem, a),
+                find_default_rank(stem, a),
+            )
             for a in parameter_attributes
         ]
     files["__init__.py"] = _init_module(
