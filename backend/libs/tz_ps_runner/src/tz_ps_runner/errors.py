@@ -23,9 +23,6 @@ class RunCancelledError(RunNotFinishedError):
 
 
 class RunFinishedError(ValueError):
-    """Raised when a run that succeeded, failed or began to write its results is
-    cancelled."""
-
     def __init__(self, run_id: str, status: str) -> None:
         super().__init__(
             f"run {run_id!r} has finished or is writing its results (status {status}), "

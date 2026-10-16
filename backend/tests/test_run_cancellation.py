@@ -25,8 +25,6 @@ _CHILD = "tests.support.cancel_child"
 
 
 class _NoExecutor:
-    """The cancelling process does not run the solve, so it has no work to stop."""
-
     def submit_solve(self, job_id: str, network: NetworkRef, params: object) -> None:
         raise AssertionError("this process submits nothing")
 

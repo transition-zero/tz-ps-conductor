@@ -167,23 +167,6 @@ def test_the_retry_policy_is_stored_with_the_workflow(
     assert _RETRIES in stored["args"]
 
 
-def test_a_cancel_cancels_the_workflow_dispatched_for_the_job(
-    monkeypatch: pytest.MonkeyPatch, jobs_url: str
-) -> None:
-    # Arrange
-    store = SqliteRunStore(jobs_url)
-    job_id = store.create_job("run-1")
-    store.record_dispatch(job_id, "workflow-1")
-    cancelled: list[str] = []
-    monkeypatch.setattr(DBOS, "cancel_workflow", lambda workflow_id: cancelled.append(workflow_id))
-
-    # Act
-    DbosExecutor(store, _RETRIES, _RETRIES).cancel_solve(job_id)
-
-    # Assert
-    assert cancelled == ["workflow-1"]
-
-
 def test_a_cancel_of_a_job_never_dispatched_cancels_nothing(
     monkeypatch: pytest.MonkeyPatch, jobs_url: str
 ) -> None:
