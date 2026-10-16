@@ -1845,8 +1845,9 @@ lost.
   - The process is a change behind the `Solver` port only: no step, parameter or
     returned type of the workflow changed, so it needed no `APPLICATION_VERSION` bump.
 - **A cancel is `Runner.cancel(run_id)`, `SolveRun.cancel()` and `POST /runs/{id}/cancel`,
-  and it acts on the run's latest job alone.** It records `Outcome.build_cancelled()`
-  (status `JobStatus.CANCELLED`, no failure reason), then calls `Executor.cancel_solve`,
+  and it acts on the run's latest job alone.** `RunStore.mark_cancelled` records
+  `Outcome.build_cancelled()` (status `JobStatus.CANCELLED`, no failure reason) and
+  answers the job's status after the call, then the runner calls `Executor.cancel_solve`,
   which `DbosExecutor` turns into `DBOS.cancel_workflow`: that takes a queued job off
   its queue, ends a wait between two attempts, and starts no further step. **Record
   before you cancel the workflow:** the start-up sweep fails a job with no outcome whose
@@ -1860,12 +1861,12 @@ lost.
     solver in the calling process may ignore the question, and its solve runs to its end.
   - **The first outcome wins, and a cancel is not a fault.** An outcome recorded over a
     cancel answers `RecordResult.CANCELLED`, never `CONFLICT`, and a cancel that finds
-    the job finished or publishing answers `RecordResult.TOO_LATE`. The worker does not
-    start a solve whose `mark_running` answers `CANCELLED`.
+    the job finished or publishing leaves it as it is. The worker does not start a solve
+    whose `mark_running` answers `CANCELLED`.
   - **A cancel loses once the publish starts, so a cancelled run never has a result
     version.** `LocalSolveWorker.publish` calls `RunStore.mark_publishing` before it
-    writes, which stamps the job's `publish_started_at` (revision 0010), and the store
-    writes a cancelled outcome only while that is null. A publish that finds the job
+    writes, which stamps the job's `publish_started_at` (revision 0010), and
+    `mark_cancelled` writes only while that is null. A publish that finds the job
     cancelled writes nothing.
   - A cancelled run reads `cancelled` over HTTP, its `finished_at` stays None, its log is
     complete, and `GET /runs/{id}/results` answers 409 `run-cancelled`

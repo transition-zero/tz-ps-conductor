@@ -53,7 +53,6 @@ class RecordResult(Enum):
     DUPLICATE = "duplicate"  # same terminal status already recorded; first write stands
     CONFLICT = "conflict"  # a *different* terminal status was refused
     CANCELLED = "cancelled"  # the job was cancelled first; the cancel stands, and no fault
-    TOO_LATE = "too_late"  # a cancel found the job finished or publishing its results
 
 
 class Outcome(BaseModel):

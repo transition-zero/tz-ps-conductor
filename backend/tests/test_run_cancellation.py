@@ -17,7 +17,7 @@ import tz_ps_datawarehouse as datawarehouse
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import NetworkRef
-from tz_ps_runner import HandoverSpace, JobStatus, Runner, SolveProcessSettings, SolveRun
+from tz_ps_runner import HandoverSpace, JobStatus, Runner, SolveProcessSettings
 
 from tests.support.cancel_child import RUN_ID, STATUS
 from tests.support.solve_process_stand_in import HEARTBEATS, beat
@@ -49,14 +49,6 @@ def _use_the_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(dependencies, "build_solve_process_settings", build_stand_in_settings)
 
 
-async def _await(run: SolveRun) -> None:
-    await asyncio.wait_for(_await_run(run), TIMEOUT_SECONDS)
-
-
-async def _await_run(run: SolveRun) -> None:
-    await run
-
-
 def test_awaiting_a_run_returns_after_it_is_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
     _use_the_stand_in(monkeypatch)
@@ -68,7 +60,7 @@ def test_awaiting_a_run_returns_after_it_is_cancelled(monkeypatch: pytest.Monkey
 
     # Act
     run.cancel()
-    asyncio.run(_await(run))
+    asyncio.run(asyncio.wait_for(run, TIMEOUT_SECONDS))
 
     # Assert
     assert run.get_status() is JobStatus.CANCELLED

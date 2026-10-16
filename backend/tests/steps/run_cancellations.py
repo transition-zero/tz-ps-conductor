@@ -137,10 +137,6 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str, key: str)
 
 
 @when("the run is cancelled")
-def _(lifecycle_context: LifecycleContext) -> None:
-    _cancel(lifecycle_context, lifecycle_context.run_id)
-
-
 @when("the first run is cancelled")
 def _(lifecycle_context: LifecycleContext) -> None:
     _cancel(lifecycle_context, lifecycle_context.run_id)

@@ -194,6 +194,20 @@ class SqliteRunStore(DurableRunStore):
                 logger.info("job %r is publishing its results", job_id)
             return self._get_job(connection, job_id).status
 
+    def mark_cancelled(self, job_id: str) -> JobStatus:
+        cancelled = {
+            "status": JobStatus.CANCELLED.value,
+            "outcome_json": serialize_model(Outcome.build_cancelled()),
+            "finished_at": _build_now_timestamp(),
+        }
+        with self._engine.begin() as connection:
+            if _advance(connection, job_id, cancelled, JOBS.c.publish_started_at.is_(None)):
+                _close_the_run_of_job(
+                    connection, job_id, finished=False, output_version_id=None, measurements=None
+                )
+                logger.info("job %r is cancelled", job_id)
+            return self._get_job(connection, job_id).status
+
     def record_outcome(
         self,
         job_id: str,
@@ -208,7 +222,7 @@ class SqliteRunStore(DurableRunStore):
             "finished_at": _build_now_timestamp(),
         }
         with self._engine.begin() as connection:
-            if not _advance(connection, job_id, values, *_build_outcome_guard(outcome)):
+            if not _advance(connection, job_id, values):
                 return _report_refused_outcome(self._get_job(connection, job_id), outcome)
             _close_the_run_of_job(
                 connection,
@@ -599,14 +613,6 @@ def _advance(
     )
 
 
-def _build_outcome_guard(outcome: Outcome) -> tuple[ColumnElement[bool], ...]:
-    """A cancel loses once the attempt has begun to publish, so a cancelled run never
-    has a result version."""
-    if outcome.status is JobStatus.CANCELLED:
-        return (JOBS.c.publish_started_at.is_(None),)
-    return ()
-
-
 def _claim_dispatch(connection: Connection, job_id: str, workflow_id: str) -> bool:
     return bool(
         connection.execute(
@@ -630,9 +636,6 @@ def _report_refused_outcome(job: Job, outcome: Outcome) -> RecordResult:
             "job %r was cancelled; its %s outcome is dropped", job.job_id, outcome.status.value
         )
         return RecordResult.CANCELLED
-    if outcome.status is JobStatus.CANCELLED:
-        logger.info("job %r is %s, so the cancel is refused", job.job_id, job.status.value)
-        return RecordResult.TOO_LATE
     logger.error(
         "conflicting outcome for job %r: recorded %s, refused %s",
         job.job_id,

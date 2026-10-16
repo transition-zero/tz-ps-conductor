@@ -248,6 +248,9 @@ class ThreadedDurableRunStore:
     async def mark_publishing(self, job_id: str) -> JobStatus:
         return await to_thread(self._store.mark_publishing, job_id)
 
+    async def mark_cancelled(self, job_id: str) -> JobStatus:
+        return await to_thread(self._store.mark_cancelled, job_id)
+
     async def record_outcome(
         self,
         job_id: str,

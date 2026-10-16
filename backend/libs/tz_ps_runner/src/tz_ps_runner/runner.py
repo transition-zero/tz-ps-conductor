@@ -162,9 +162,7 @@ class Runner:
         return self.runs.get_job(job_id).status
 
     def cancel(self, run_id: str) -> None:
-        """Record a cancelled outcome on the run's latest attempt, then stop its work.
-
-        A run already cancelled is left as it is. Raises RunNotFoundError for an unknown
+        """A run already cancelled is left as it is. Raises RunNotFoundError for an unknown
         run, and RunFinishedError for one that succeeded, failed or began to write its
         results. A solve that runs now stops when its solver next asks
         ``SolveRequest.cancellation``.
@@ -172,8 +170,10 @@ class Runner:
         job_id = self.get_latest_job(run_id).job_id
         # Recorded first: the start-up sweep fails a job with no outcome whose workflow
         # is gone, so a stop between the two would leave the run failed, not cancelled.
-        if self.record_outcome(job_id, Outcome.build_cancelled()) is RecordResult.TOO_LATE:
-            raise RunFinishedError(run_id, self.get_status(run_id).value)
+        status = self.runs.mark_cancelled(job_id)
+        if status is not JobStatus.CANCELLED:
+            raise RunFinishedError(run_id, status.value)
+        self._set_waiter_result(job_id)
         self._stop_the_work(job_id)
 
     def _stop_the_work(self, job_id: str) -> None:

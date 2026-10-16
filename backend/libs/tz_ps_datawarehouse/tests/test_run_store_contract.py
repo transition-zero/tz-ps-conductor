@@ -816,11 +816,11 @@ def test_a_cancel_of_a_live_job_is_applied(run_store: RunStore) -> None:
     job_id = run_store.create_job(RUN)
     run_store.mark_running(job_id)
 
-    result = run_store.record_outcome(job_id, Outcome.build_cancelled())
+    status = run_store.mark_cancelled(job_id)
 
     job = run_store.get_job(job_id)
-    assert (result, job.status, job.outcome) == (
-        RecordResult.APPLIED,
+    assert (status, job.status, job.outcome) == (
+        JobStatus.CANCELLED,
         JobStatus.CANCELLED,
         Outcome.build_cancelled(),
     )
@@ -830,38 +830,36 @@ def test_a_cancel_of_a_live_job_is_applied(run_store: RunStore) -> None:
 def test_a_cancelled_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None:
     submission = run_store.submit(RunRequest())
 
-    run_store.record_outcome(submission.job_id, Outcome.build_cancelled())
+    run_store.mark_cancelled(submission.job_id)
 
     assert run_store.get(submission.run_id).finished_at is None
 
 
-def test_a_second_cancel_is_a_duplicate(run_store: RunStore) -> None:
+def test_a_second_cancel_answers_cancelled(run_store: RunStore) -> None:
     job_id = run_store.create_job(RUN)
-    run_store.record_outcome(job_id, Outcome.build_cancelled())
+    run_store.mark_cancelled(job_id)
 
-    assert run_store.record_outcome(job_id, Outcome.build_cancelled()) is RecordResult.DUPLICATE
+    assert run_store.mark_cancelled(job_id) is JobStatus.CANCELLED
 
 
 @pytest.mark.parametrize(
     "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.INFEASIBLE)]
 )
-def test_a_cancel_of_a_finished_job_is_too_late(run_store: RunStore, outcome: Outcome) -> None:
+def test_a_cancel_of_a_finished_job_is_refused(run_store: RunStore, outcome: Outcome) -> None:
     job_id = run_store.create_job(RUN)
     run_store.record_outcome(job_id, outcome)
 
-    result = run_store.record_outcome(job_id, Outcome.build_cancelled())
+    assert run_store.mark_cancelled(job_id) is outcome.status
+    assert run_store.get_job(job_id).outcome == outcome
 
-    assert (result, run_store.get_job(job_id).status) == (RecordResult.TOO_LATE, outcome.status)
 
-
-def test_a_cancel_of_a_job_that_began_to_publish_is_too_late(run_store: RunStore) -> None:
+def test_a_cancel_of_a_job_that_began_to_publish_is_refused(run_store: RunStore) -> None:
     job_id = run_store.create_job(RUN)
     run_store.mark_running(job_id)
     run_store.mark_publishing(job_id)
 
-    result = run_store.record_outcome(job_id, Outcome.build_cancelled())
-
-    assert (result, run_store.get_job(job_id).status) == (RecordResult.TOO_LATE, JobStatus.RUNNING)
+    assert run_store.mark_cancelled(job_id) is JobStatus.RUNNING
+    assert run_store.get_job(job_id).outcome is None
 
 
 def test_a_job_that_began_to_publish_still_takes_its_own_outcome(run_store: RunStore) -> None:
@@ -879,7 +877,7 @@ def test_an_outcome_after_a_cancel_is_dropped_without_a_conflict(
 ) -> None:
     # Arrange
     job_id = run_store.create_job(RUN)
-    run_store.record_outcome(job_id, Outcome.build_cancelled())
+    run_store.mark_cancelled(job_id)
 
     # Act
     with caplog.at_level(logging.ERROR):
@@ -902,7 +900,7 @@ def test_mark_publishing_answers_the_status_of_a_live_job(run_store: RunStore) -
 
 def test_mark_publishing_answers_cancelled_for_a_cancelled_job(run_store: RunStore) -> None:
     job_id = run_store.create_job(RUN)
-    run_store.record_outcome(job_id, Outcome.build_cancelled())
+    run_store.mark_cancelled(job_id)
 
     assert run_store.mark_publishing(job_id) is JobStatus.CANCELLED
 
@@ -910,3 +908,8 @@ def test_mark_publishing_answers_cancelled_for_a_cancelled_job(run_store: RunSto
 def test_mark_publishing_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.mark_publishing("no-such-job")
+
+
+def test_mark_cancelled_on_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.mark_cancelled("no-such-job")
