@@ -159,6 +159,11 @@ class ComponentModel(NamedModel):
     """Attributes whose curve may not cross zero. Empty on the framework-neutral
     base; a framework's generated models override it."""
 
+    nominal_capacities: ClassVar[frozenset[str]] = frozenset()
+    """Attributes that size the component, which a person is likely mistyping when
+    one is below zero. Empty on the framework-neutral base; a framework's generated
+    models override it."""
+
     @classmethod
     def _normalise_curve_base(cls, name: str) -> str:
         """The attribute whose curve rules govern ``name``.

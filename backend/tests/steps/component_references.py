@@ -46,3 +46,9 @@ def _(lifecycle_context: LifecycleContext, slug: str, location: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     body: Any = _body(lifecycle_context)
     assert body["warnings"] == [], body
+
+
+@then(parsers.parse('the write\'s warning names "{text}"'))
+def _(lifecycle_context: LifecycleContext, text: str) -> None:
+    (warning,) = _body(lifecycle_context)["warnings"]
+    assert text in warning["message"], warning

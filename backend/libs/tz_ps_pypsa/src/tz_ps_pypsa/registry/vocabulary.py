@@ -174,6 +174,15 @@ def parse_one_sign_curves(component: dict[str, Any], capable: frozenset[str]) ->
     )
 
 
+def parse_nominal_capacities(
+    component: dict[str, Any], attributes: list[Attribute]
+) -> frozenset[str]:
+    """The input fields that size the component: its nominal capacity and the bounds
+    on it. Those the registry declares and the component writes."""
+    written = {a.name for a in attributes if a.is_input}
+    return frozenset(name for name in component.get("nominal_capacities") or () if name in written)
+
+
 def _list_members(declared: str, capable: frozenset[str]) -> list[str]:
     """The capable fields one declared curve attribute covers.
 
