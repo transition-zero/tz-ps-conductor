@@ -183,8 +183,8 @@ hooks.
 - Never write a hook around a generated builder. A plain function that returns
   query options is fine.
 - **A loader that combines the capabilities with what they describe reads both fresh**,
-  with `fetchFresh` from `src/lib/fetch-fresh.ts` (`staleTime: 0`, and a read that takes
-  no abort signal), since another tab or a server restart can change them while the
+  with `fetchFresh` from `src/lib/fetch-fresh.ts`, which reads past the cache and any
+  read of the same key in flight, since another tab or a server restart can change them while the
   cache still holds the old answer. The run and Versions page loaders do this.
 - **A run's log is Orval's infinite query** (`get_run_log`'s `useInfinite` override,
   paged by `after`), built by `runLogQueryOptions(id)` and followed by
