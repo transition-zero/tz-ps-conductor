@@ -16,9 +16,9 @@ from tz_ps_datawarehouse.adapters.outbound._import_records import (
 )
 from tz_ps_datawarehouse.adapters.outbound._import_statements import ImportStatements
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
+    LoopBoundEngine,
     build_engine,
     migrate_to_head,
-    start_migrated_engine,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import IMPORTS
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncImportStore
@@ -36,9 +36,8 @@ def _serialize_time(at: datetime) -> datetime:
 _STATEMENTS = ImportStatements(IMPORTS, _serialize_time)
 
 
-def build_postgresql_import_store(url: str, limits: PostgresqlLimits) -> ImportStore:
-    """Every call runs on one event loop thread of its own, which ends with the process."""
-    started = start_migrated_engine(url, limits)
+def build_postgresql_import_store(started: LoopBoundEngine) -> ImportStore:
+    """Every call runs on the engine's loop thread; whoever started the engine stops it."""
     return SyncImportStore(PostgresqlImportStore(started.engine), started.loop_thread)
 
 

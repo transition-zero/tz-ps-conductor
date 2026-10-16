@@ -215,7 +215,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One `Persistence` holds the warehouse, the run store and the import store.**
   `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
-  it. For a `POSTGRESQL` warehouse the warehouse and the run store share one engine, so
+  it. For a `POSTGRESQL` warehouse all three share one engine, so
   `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
