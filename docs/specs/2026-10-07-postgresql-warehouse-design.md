@@ -537,16 +537,26 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 
 ### 11.1 The engine's settings
 
-`build_engine` sets these values. They are constants in the engine module, not config fields.
+`build_engine` sets these values. Each value except `pool_pre_ping` is a key of the `storage.postgresql_limits` group in the config document, and the table gives its default. `StorageConfig` refuses the group unless `warehouse_kind` is `POSTGRESQL`.
 
-| Setting | Value | Reason |
+```json
+{
+  "storage": {
+    "warehouse_kind": "POSTGRESQL",
+    "warehouse_url": "postgresql+asyncpg://db.internal/composer",
+    "postgresql_limits": {"pool_size": 20, "command_timeout_seconds": 120}
+  }
+}
+```
+
+| Key | Default | Reason |
 |---|---|---|
-| `pool_pre_ping` | on | The pool tests a connection before it gives it to a call. A restart or a failover closes each pooled connection, and the test replaces it, so no request fails. The cost is one round trip for each checkout. |
+| (`pool_pre_ping`, not configurable) | on | The pool tests a connection before it gives it to a call. A restart or a failover closes each pooled connection, and the test replaces it, so no request fails. The cost is one round trip for each checkout. |
 | `pool_size` | 10 | The connections that stay open while idle. Several processes fit under the default `max_connections` of 100. |
 | `max_overflow` | 40 | The pool holds 50 connections in a burst: one for each of the 40 AnyIO worker threads, and 10 for the runner's workers. |
-| Connect timeout (asyncpg `timeout`) | 10 seconds | A server that does not answer in this time is down or cut off. The asyncpg default is 60 seconds. |
-| Command timeout (asyncpg `command_timeout`) | 60 seconds | Longer than one statement of a call. It ends a statement that waits on a lock or on a lost server. The test before use obeys it too. |
-| Limit of one call of the sync form | 300 seconds | `EventLoopThread` cancels a call that runs longer. It ends a call that waits on something the driver's limits do not cover. |
+| `connect_timeout_seconds` (asyncpg `timeout`) | 10 seconds | A server that does not answer in this time is down or cut off. The asyncpg default is 60 seconds. |
+| `command_timeout_seconds` (asyncpg `command_timeout`) | 60 seconds | Longer than one statement of a call. It ends a statement that waits on a lock or on a lost server. The test before use obeys it too. |
+| `call_timeout_seconds` (one call of the sync form) | 300 seconds | `EventLoopThread` cancels a call that runs longer. It ends a call that waits on something the driver's limits do not cover. |
 
 When a call of the sync form passes a limit, it raises `StorageTimeoutError`, a subclass of `TimeoutError`. The cause holds the timeout that the driver or the wait raised.
 
