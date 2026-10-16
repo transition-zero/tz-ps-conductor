@@ -744,6 +744,23 @@ repeated here.
   `version-conflict` rather than a cut at the wrong positions.
   A network holding no series goes the same way. `Network.slice_timesteps` is the
   in-memory twin, and makes a Python float per number.
+- **`PUT …/networks/{name}/constraints` replaces a network's custom constraints,** as
+  `PUT …/timesteps` replaces its axis: one version titled `replace constraints`, taking
+  `If-Match`, answering `NetworkVersion`, the list already held writing nothing whatever
+  `If-Match` says, and a stale `If-Match` 412 before the list is checked.
+  `NetworkModel.constraints` is a tuple of `CustomConstraint {name, expression,
+  description}` in the modeller's order; a name held twice is refused by the model and,
+  first, by `schemas.NetworkConstraints` at `body.constraints`. `NetworkRecord` reads them
+  off the stored document, so the network body and compare (by name) build no model.
+  **The check is `NetworkModel.validate_constraints`,** which `Network.validate` runs at
+  every save and solve and `Project.update_constraints` runs before it writes: a
+  framework whose `supports_constraints` is False refuses any (422
+  `constraints-not-supported`), and otherwise `Framework.check_constraints` answers every
+  problem as a `ConstraintProblem {index, name, message, position}`, raised as
+  `InvalidConstraintsError` (422 `invalid-constraints`, each entry located
+  `body.constraints.<n>.expression` with its `position`). The default `check_constraints`
+  parses each expression with `tz_ps_constraints`; a framework adds its own name and
+  filter checks on top. A framework that is not registered gets the parse alone.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other

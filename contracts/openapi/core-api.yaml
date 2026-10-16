@@ -243,8 +243,9 @@ components:
           description: |
             Located failures, present on `/problems/validation-failed`,
             `/problems/invalid-component-attributes`,
-            `/problems/invalid-uploaded-series` and
-            `/problems/invalid-network-values`. The location is a dotted body
+            `/problems/invalid-uploaded-series`,
+            `/problems/invalid-network-values` and
+            `/problems/invalid-constraints`. The location is a dotted body
             field path, or the `ComponentType.name.attribute` identifier of a
             refused series or of a value that makes the network invalid.
           items:
@@ -253,6 +254,13 @@ components:
             properties:
               location: {type: string}
               message: {type: string}
+              position:
+                type: integer
+                minimum: 0
+                description: >-
+                  On `/problems/invalid-constraints`, the 0-based offset of the
+                  character at fault in the expression the location names, counted
+                  in Unicode code points.
 
     Project:
       type: object
@@ -351,6 +359,13 @@ components:
           description: >-
             What this network is. Read at the version this body reports, like
             `metadata`, since a change to it saves a new version.
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: >-
+            The custom constraints a solve applies, in the order they were written.
+            Read at the version this body reports, like `metadata`, since a change
+            to them saves a new version.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -358,6 +373,26 @@ components:
             How many components the network holds of each type, keyed by the
             type's url token. A type it holds none of is absent, as is one the
             framework does not declare. Read at the version this body reports.
+
+    Constraint:
+      type: object
+      additionalProperties: false
+      required: [name, expression]
+      description: |
+        A custom constraint: a linear expression a solve holds, such as
+        `sum(Link.p_nom[carrier="battery charger"]) == 0.95 * sum(Link.p_nom[carrier="battery discharger"])`.
+        The quantity names and filter keys are the network's framework's own.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            Unique within the network, matched exactly. No leading or trailing
+            whitespace.
+        expression: {type: string, minLength: 1}
+        description:
+          type: string
+          description: Left out, it is empty.
 
     NetworkVersion:
       type: object
@@ -419,7 +454,7 @@ components:
 
     NetworkVersionComparison:
       type: object
-      required: [from, to, timesteps, description, components, series, summary]
+      required: [from, to, timesteps, description, components, series, constraints, summary]
       description: |
         What differs between two versions of a network, read from the
         versions' stored documents. Neither version's results are compared, and
@@ -439,6 +474,7 @@ components:
             out.
           additionalProperties: {$ref: '#/components/schemas/ComponentTypeComparison'}
         series: {$ref: '#/components/schemas/SeriesComparison'}
+        constraints: {$ref: '#/components/schemas/ConstraintComparison'}
         summary: {$ref: '#/components/schemas/ComparisonSummary'}
 
     TimestepsComparison:
@@ -563,6 +599,37 @@ components:
         component: {type: string}
         from_length: {type: integer, minimum: 1}
         to_length: {type: integer, minimum: 1}
+
+    ConstraintComparison:
+      type: object
+      required: [added, removed, changed]
+      description: |
+        The custom constraints each version holds, matched by name, so a renamed
+        constraint is one removed and one added, and a change of order alone is no
+        difference. Each list is ordered by name.
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: In `to` and not in `from`.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: In `from` and not in `to`.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedConstraint'}
+          description: In both, with a different expression or description.
+
+    ChangedConstraint:
+      type: object
+      required: [name, fields]
+      properties:
+        name: {type: string}
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/FieldChange'}
+          description: Each of `expression` and `description` that differs, by field name.
 
     ComparisonSummary:
       type: object
@@ -793,6 +860,18 @@ components:
             The network's new time axis, as labels a solve uses for its snapshots.
             They must be distinct, and are kept in the order given. Empty leaves the
             network with no time axis.
+
+    NetworkConstraints:
+      type: object
+      additionalProperties: false
+      required: [constraints]
+      properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The network's new custom constraints, replacing every one it holds, kept
+            in the order given. Their names must be distinct. Empty removes them all.
 
     TimestepsSlice:
       type: object
@@ -2479,6 +2558,84 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/constraints:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    put:
+      tags: [networks]
+      operationId: write_network_constraints
+      summary: Replace a network's custom constraints.
+      description: |
+        Saves a new version holding the constraints sent, in place of every one the
+        network held. Its results are dropped and the network reports `not_run`, as
+        for any other edit. The list the network already holds writes nothing, and
+        the body reports the current version, whatever `If-Match` says.
+
+        Each expression is checked against the shared grammar before anything is
+        written, and the whole list is refused when one does not parse, or when the
+        network's framework takes no custom constraints.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkConstraints'}
+      responses:
+        '200':
+          description: The version holding the constraints.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). A refusal that a stale `If-Match`
+            names is reported this way too, so the client reads the network again
+            first.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            An expression does not parse (`/problems/invalid-constraints`): `errors`
+            holds one entry per constraint refused, located as
+            `body.constraints.<n>.expression`, with the `position` of the character
+            at fault, and `detail` names the constraints. Or the network's framework
+            takes no custom constraints (`/problems/constraints-not-supported`). Or a
+            validation error (`validation-failed`): the body names no constraints, or
+            names another field, a name is blank or repeated, an expression is
+            empty, a constraint names another field, or the `If-Match` is not one
+            strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/timesteps:slice:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -3120,9 +3277,9 @@ paths:
       description: |
         What differs from one version to another, whichever derives from which:
         the components added, removed and changed field by field, the time axis,
-        the description, and the input series by identity and length. Each
-        version's results are left out, and no series' values are read, so this
-        is cheap whatever the network's size.
+        the description, the custom constraints by name, and the input series by
+        identity and length. Each version's results are left out, and no series'
+        values are read, so this is cheap whatever the network's size.
 
         Comparing a version with itself answers no difference. A file-backed
         warehouse keeps one version, so only the current version's id resolves

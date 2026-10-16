@@ -8,10 +8,13 @@ from tz_ps_models.component import (
     StandardType,
 )
 from tz_ps_models.config import Config
+from tz_ps_models.constraints import ConstraintProblem, CustomConstraint
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    ConstraintsNotSupportedError,
     Inconsistency,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     InvalidSolveParamsError,
@@ -140,11 +143,15 @@ __all__ = [
     "ComponentModelType",
     "ComponentKey",
     "Config",
+    "ConstraintProblem",
+    "ConstraintsNotSupportedError",
+    "CustomConstraint",
     "ComponentType",
     "CurveSupport",
     "FieldReference",
     "AttachedComponentRenameError",
     "Inconsistency",
+    "InvalidConstraintsError",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "InvalidSolveParamsError",

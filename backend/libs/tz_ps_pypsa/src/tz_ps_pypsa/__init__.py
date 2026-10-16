@@ -31,6 +31,10 @@ class PyPSAFramework(Framework):
     def solve_options(self) -> SolveOptions:
         return PYPSA_SOLVE_OPTIONS
 
+    @property
+    def supports_constraints(self) -> bool:
+        return True
+
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)
 

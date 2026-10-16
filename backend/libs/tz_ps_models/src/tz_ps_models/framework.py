@@ -4,11 +4,12 @@ import hashlib
 import json
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.constraints import ConstraintProblem, CustomConstraint, list_syntax_problems
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -201,6 +202,24 @@ class Framework(Protocol):
         component holds.
         """
         return []
+
+    @property
+    def supports_constraints(self) -> bool:
+        """Whether a network of this framework may hold custom constraints. A network
+        holding any is refused at save while this is False."""
+        return False
+
+    def check_constraints(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``constraints`` on ``network``, with no refusal raised, so a
+        check that saves nothing can report them too. Called only while
+        ``supports_constraints`` is True.
+
+        An override adds the framework's own checks of names and filter keys to this
+        one, which finds what the shared grammar refuses.
+        """
+        return list_syntax_problems(constraints)
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
