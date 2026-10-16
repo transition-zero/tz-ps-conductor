@@ -40,6 +40,7 @@ import {
 	PageHeaderHeading,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import { Skeleton } from "#/ui/components/skeleton";
 import {
 	compareLink,
 	DescriptionSection,
@@ -50,6 +51,7 @@ import {
 	TypeSection,
 } from "./compare-sections";
 import { RestoreVersionDialog } from "./restore-dialog";
+import { VersionSummary, versionBodyQueryOptions } from "./version-summary";
 
 export interface CompareSearch {
 	from: string;
@@ -223,10 +225,25 @@ function Comparison({
 					)}
 				</PageHeaderActions>
 			</PageHeader>
-			<div className="flex flex-wrap items-center gap-3">
-				<VersionCard label="From" version={from} current={isCurrent(from)} />
-				<ArrowRightIcon aria-hidden className="text-muted-foreground" />
-				<VersionCard label="To" version={to} current={isCurrent(to)} />
+			<div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-3">
+				<VersionCard
+					project={project}
+					name={name}
+					label="From"
+					version={from}
+					current={isCurrent(from)}
+				/>
+				<ArrowRightIcon
+					aria-hidden
+					className="self-center text-muted-foreground"
+				/>
+				<VersionCard
+					project={project}
+					name={name}
+					label="To"
+					version={to}
+					current={isCurrent(to)}
+				/>
 			</div>
 			<SummaryChips comparison={comparison} />
 			{same ? (
@@ -296,14 +313,21 @@ function holdsSameContent(comparison: NetworkVersionComparison): boolean {
 }
 
 function VersionCard({
+	project,
+	name,
 	label,
 	version,
 	current,
 }: {
+	project: string;
+	name: string;
 	label: string;
 	version: NetworkVersion;
 	current: boolean;
 }) {
+	const body = useQuery(
+		versionBodyQueryOptions(project, name, version.version_id),
+	);
 	return (
 		<article
 			aria-label={label}
@@ -321,6 +345,20 @@ function VersionCard({
 					{shortId(version.version_id)}
 				</span>
 			</p>
+			<div className="mt-2 border-t pt-2">
+				{body.isPending ? (
+					<Skeleton className="h-10 w-full" />
+				) : body.isError ? (
+					<p className="text-muted-foreground text-xs">
+						Could not read this version.
+					</p>
+				) : (
+					<VersionSummary
+						network={body.data}
+						runId={version.authoring_run_id}
+					/>
+				)}
+			</div>
 		</article>
 	);
 }

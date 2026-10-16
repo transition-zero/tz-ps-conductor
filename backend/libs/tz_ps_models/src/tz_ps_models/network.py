@@ -48,13 +48,16 @@ from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
+    StorableText,
     validate_addressable_name,
+    validate_storable_text,
 )
 from tz_ps_models.values import (
     MetadataValue,
     is_metadata_value,
     normalise_extended_float,
     normalise_timestep,
+    validate_storable_metadata,
 )
 from tz_ps_models.version import VersionInfo
 
@@ -93,7 +96,7 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     except TypeError as exc:
         raise ValueError("timesteps must be an iterable") from exc
 
-    timesteps = [normalise_timestep(item) for item in raw]
+    timesteps = [validate_storable_text(normalise_timestep(item)) for item in raw]
 
     duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
     if duplicates:
@@ -128,13 +131,13 @@ class NetworkModel(NamedModel):
     @field_validator("framework_name")
     @classmethod
     def _validate_framework(cls, framework: str) -> str:
-        return NamedModel.normalise_name(framework, "framework name")
+        return validate_storable_text(NamedModel.normalise_name(framework, "framework name"))
 
     project_name: str = Field(
         default="", description="Name of the project this network belongs to."
     )
 
-    description: str = Field(
+    description: StorableText = Field(
         default="", description="What this network is, in the modeller's words."
     )
 
@@ -156,6 +159,7 @@ class NetworkModel(NamedModel):
                 raise ValueError(
                     f"network metadata {name!r} is not a supported value type ({type(value)})"
                 )
+            validate_storable_metadata(name, value)
         if OBJECTIVE in metadata:
             metadata = {**metadata, OBJECTIVE: _check_objective(metadata[OBJECTIVE])}
         return dict(sorted(metadata.items()))

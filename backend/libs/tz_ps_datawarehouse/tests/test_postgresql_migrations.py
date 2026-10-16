@@ -1,0 +1,144 @@
+"""Only the migrations create and change the PostgreSQL schema, so they have to agree with
+the tables the adapters query."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from pathlib import Path
+from typing import Any
+
+import tz_ps_datawarehouse
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import Connection, inspect, text
+from sqlalchemy.ext.asyncio import AsyncEngine
+from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
+    MIGRATION_LOCK_KEY,
+    build_engine,
+    migrate_to_head,
+)
+from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA
+
+SPINE_TABLES = {"project", "project_alias", "network", "version"}
+ALEMBIC_VERSION = "alembic_version"
+_BLOCKED_SECONDS = 0.5
+"""How long a blocked migration is watched to prove it blocked."""
+CREATE_ALL_CALL = re.compile(r"\.create_all\(")
+
+
+def _run_on_the_database(url: str, work: Any) -> Any:
+    async def run() -> Any:
+        engine = build_engine(url)
+        try:
+            return await work(engine)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+async def _read_table_names(engine: AsyncEngine) -> set[str]:
+    async with engine.connect() as connection:
+        names: list[str] = await connection.run_sync(lambda sync: inspect(sync).get_table_names())
+    return set(names)
+
+
+def _list_tables(url: str) -> set[str]:
+    tables: set[str] = _run_on_the_database(url, _read_table_names)
+    return tables
+
+
+def test_migrate_takes_a_fresh_database_from_no_tables_to_every_spine_table(
+    postgresql_url: str,
+) -> None:
+    # Arrange
+    before = _list_tables(postgresql_url)
+
+    # Act
+    migrate_to_head(postgresql_url)
+
+    # Assert
+    assert before == set()
+    assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
+
+
+def _compare_with_the_schema(connection: Connection) -> list[Any]:
+    return list(compare_metadata(MigrationContext.configure(connection), METADATA))
+
+
+async def _read_the_difference(engine: AsyncEngine) -> list[Any]:
+    async with engine.connect() as connection:
+        difference: list[Any] = await connection.run_sync(_compare_with_the_schema)
+    return difference
+
+
+def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(postgresql_url: str) -> None:
+    """A column added to _postgresql_schema.py without a revision fails here."""
+    # Arrange
+    migrate_to_head(postgresql_url)
+
+    # Act
+    difference = _run_on_the_database(postgresql_url, _read_the_difference)
+
+    # Assert
+    assert difference == []
+
+
+async def _count_version_rows(engine: AsyncEngine) -> int:
+    async with engine.connect() as connection:
+        count = (await connection.execute(text(f"SELECT count(*) FROM {ALEMBIC_VERSION}"))).scalar()
+    return int(count or 0)
+
+
+def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url)
+
+    # Act
+    migrate_to_head(postgresql_url)
+
+    # Assert
+    assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
+    assert _run_on_the_database(postgresql_url, _count_version_rows) == 1
+
+
+async def _migrate_while_the_lock_is_held(url: str) -> bool:
+    holder = build_engine(url)
+    try:
+        async with holder.begin() as connection:
+            await connection.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
+            )
+            migration = asyncio.create_task(asyncio.to_thread(migrate_to_head, url))
+            await asyncio.sleep(_BLOCKED_SECONDS)
+            has_waited = not migration.done()
+        await migration
+        return has_waited
+    finally:
+        await holder.dispose()
+
+
+def test_a_migration_waits_while_another_process_migrates(postgresql_url: str) -> None:
+    """Processes that start together on one empty database must apply each revision once."""
+    # Act
+    has_waited = asyncio.run(_migrate_while_the_lock_is_held(postgresql_url))
+
+    # Assert
+    assert has_waited
+    assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
+
+
+def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
+    # Arrange
+    package = Path(tz_ps_datawarehouse.__file__).parent
+
+    # Act
+    creating = [
+        path.name
+        for path in package.rglob("*.py")
+        if CREATE_ALL_CALL.search(path.read_text("utf-8"))
+    ]
+
+    # Assert
+    assert creating == []

@@ -39,3 +39,6 @@ Feature: The running API matches the published contract
 
   Scenario: Every path parameter is described as the app takes it
     Then each path parameter has the type the app gives it, and no list of values the app lacks
+
+  Scenario: Every request field is limited as the app limits it
+    Then each request field has the pattern, length, format and values the app gives it

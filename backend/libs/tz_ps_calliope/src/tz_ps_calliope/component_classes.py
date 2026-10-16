@@ -179,21 +179,27 @@ def _build_forbidden_error(name: str, value: Any) -> InitErrorDetails:
 def _build_member_adapter(
     component_class: type[CalliopeComponent], family: str
 ) -> TypeAdapter[Any]:
-    return TypeAdapter(component_class.model_fields[family].annotation)
+    annotation = component_class.model_fields[family].annotation
+    if annotation is None:
+        raise ValueError(f"family {family!r} of {component_class.__name__} has no annotation")
+    return TypeAdapter(annotation)
 
 
 def build_component_class(
     component_type: ComponentType, registry: Registry
 ) -> type[CalliopeComponent]:
+    type_literal: Any = Literal[component_type.name]
     fields: dict[str, Any] = {
-        parameter.name: _build_field(parameter, registry)
-        for parameter in component_type.parameter_types
-        if not parameter.is_output_field
+        "component_type": (type_literal, component_type.name),
+        **{
+            parameter.name: _build_field(parameter, registry)
+            for parameter in component_type.parameter_types
+            if not parameter.is_output_field
+        },
     }
     component_class: type[CalliopeComponent] = create_model(
         component_type.name,
         __base__=CalliopeComponent,
-        component_type=(Literal[component_type.name], component_type.name),
         **fields,
     )
     component_class.series_fields = component_type.series_fields

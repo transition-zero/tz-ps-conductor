@@ -277,6 +277,54 @@ test("a queued run names itself, its status, the network and version it solves, 
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
 });
 
+function solveOptions() {
+	const list = header().queryByRole("list", { name: "Solve options" });
+	return list === null
+		? []
+		: within(list)
+				.getAllByRole("listitem")
+				.map((item) => item.textContent);
+}
+
+test("a run's header lists the solve options it was submitted with", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun({
+		...QUEUED,
+		solve_params: {
+			method: "hipo",
+			threads: 8,
+			crossover: true,
+			solver_options: { presolve: "off", random_seed: 7 },
+		},
+	});
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(solveOptions()).toEqual([
+		"method hipo",
+		"threads 8",
+		"crossover true",
+		"solver_options presolve=off, random_seed=7",
+	]);
+});
+
+test("a run submitted with no choice says it solved with the defaults", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(QUEUED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	expect(header().getByText("Solve options")).toBeInTheDocument();
+	expect(header().getByText("Defaults")).toBeInTheDocument();
+	expect(solveOptions()).toEqual([]);
+});
+
 test("a run whose version is not listed shows the version's id", async () => {
 	// Arrange
 	arrangeNetwork();
@@ -538,6 +586,45 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
 	expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const ranks: Record<string, number> = {
+		bus: 1,
+		p_nom: 2,
+		p_max_out: 2,
+		p: 1,
+	};
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) => ({
+							...described,
+							default_rank: ranks[described.name] ?? null,
+						})),
+					},
+		),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+
+	// Assert
+	await screen.findByTestId(gridTestId.headerCell("p_max_out"));
+	const column = (id: string) =>
+		Number(
+			screen
+				.getByTestId(gridTestId.headerCell(id))
+				.getAttribute("aria-colindex"),
+		);
+	const order = ["bus", "p_nom", "p", "p_max_out"];
+	expect(order.map(column)).toEqual(order.map(column).sort((a, b) => a - b));
 });
 
 test("a succeeded run's solved grid is read before the page shows", async () => {
@@ -917,6 +1004,28 @@ test("a running run's status pill previews the log on hover and on keyboard focu
 	await waitFor(() =>
 		expect(preview()).toHaveTextContent("Running HiGHS 1.11.0"),
 	);
+});
+
+test("the preview drops the lines read before a restart of the attempt", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrangeNetwork();
+	arrangeRun(RUNNING);
+	const log = new FakeLog().serve();
+	log.write(["first try"]);
+	await renderRun();
+	await userEvent.hover(statusPill(/^Running · /));
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await waitFor(() => expect(preview()).toHaveTextContent("first try"));
+
+	// Act
+	log.restart("Starting over.");
+	log.write(["second try"]);
+	await act(() => vi.advanceTimersByTimeAsync(2_000));
+
+	// Assert
+	await waitFor(() => expect(preview()).toHaveTextContent("second try"));
+	expect(preview()).not.toHaveTextContent("first try");
 });
 
 test("a finished run's status pill shows no preview and takes no focus", async () => {

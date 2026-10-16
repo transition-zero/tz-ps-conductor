@@ -79,6 +79,9 @@ class UnknownAttributeError(ModelsError): ...
 class InvalidObjectKeyError(ModelsError): ...
 
 
+class NulCharacterError(ModelsError): ...
+
+
 class MalformedParameterError(ModelsError): ...
 
 
@@ -94,6 +97,26 @@ class Inconsistency(NamedTuple):
     @property
     def location(self) -> str:
         return f"{self.component_type}.{self.name}.{self.attribute}"
+
+
+class SolveParamFailure(NamedTuple):
+    param: str
+    """The dotted path within the solve params, carrying no transport prefix."""
+
+    message: str
+
+
+class InvalidSolveParamsError(ModelsError):
+    def __init__(self, failures: Iterable[SolveParamFailure]) -> None:
+        self.failures = tuple(failures)
+        listed = "; ".join(f"{failure.param} {failure.message}" for failure in self.failures)
+        super().__init__(f"the solve params hold {len(self.failures)} problem(s): {listed}")
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the failures.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidSolveParamsError], tuple[tuple[SolveParamFailure, ...]]]:
+        return (type(self), (self.failures,))
 
 
 class InvalidNetworkValuesError(ModelsError):
