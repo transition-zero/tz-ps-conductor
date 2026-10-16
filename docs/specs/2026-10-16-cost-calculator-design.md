@@ -29,7 +29,7 @@ The panel shows each factor as a line of the breakdown, and warns, without block
 
 - the component has `overnight_cost` set, so PyPSA ignores the `capital_cost` written here;
 - the network has no time axis, so PyPSA uses one snapshot and the horizon is 1/8760;
-- always, as a note: the rate and lifetime are used for this calculation only. They are not written, and the component's `lifetime` (which also retires assets in multi-period models) is left as it is.
+- always, as a note: the rate and lifetime aren't saved, and the component's `lifetime` (which also retires assets in multi-period models) is left as it is.
 
 The last discount rate, lifetime, units and FOM are remembered in this browser, per component type.
 
