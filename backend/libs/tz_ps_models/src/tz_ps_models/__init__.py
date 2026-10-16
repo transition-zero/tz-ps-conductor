@@ -13,8 +13,11 @@ from tz_ps_models.errors import (
     Inconsistency,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
+    InvalidSolveParamsError,
     MalformedParameterError,
     ModelsError,
+    NulCharacterError,
+    SolveParamFailure,
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -70,6 +73,7 @@ from tz_ps_models.project import (
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
+    validate_project_name,
 )
 from tz_ps_models.references import (
     IncomingReference,
@@ -91,11 +95,19 @@ from tz_ps_models.series_table import (
     SeriesSelection,
     SolvedSeriesFile,
 )
+from tz_ps_models.solve_options import (
+    SolveOption,
+    SolveOptionCondition,
+    SolveOptions,
+    SolveOptionType,
+)
 from tz_ps_models.types import (
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
+    StorableText,
     validate_addressable_name,
+    validate_storable_text,
 )
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
 
@@ -103,6 +115,8 @@ __all__ = [
     "ExtendedFloat",
     "NamedModel",
     "validate_addressable_name",
+    "StorableText",
+    "validate_storable_text",
     "Framework",
     "NetworkModel",
     "NetworkKey",
@@ -120,6 +134,7 @@ __all__ = [
     "ProjectModel",
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
+    "validate_project_name",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -131,8 +146,15 @@ __all__ = [
     "Inconsistency",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
+    "InvalidSolveParamsError",
+    "SolveParamFailure",
+    "SolveOption",
+    "SolveOptionCondition",
+    "SolveOptions",
+    "SolveOptionType",
     "MalformedParameterError",
     "ModelsError",
+    "NulCharacterError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",
     "UndeclaredComponentWarning",

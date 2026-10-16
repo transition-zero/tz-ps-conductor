@@ -10,13 +10,6 @@ import {
 import type { DataGridEditorProps } from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Alert } from "#/ui/components/alert";
-import {
-	Command,
-	CommandGroup,
-	CommandItem,
-	CommandList,
-	CommandSeparator,
-} from "#/ui/components/command";
 import { Input } from "#/ui/components/input";
 import { type DraftRow, overlayRows } from "../draft/draft";
 import {
@@ -56,12 +49,6 @@ function EditorPanel({
 			{children}
 		</div>
 	);
-}
-
-function editorTitle(field: FieldDescription): string {
-	return field.unit === null
-		? field.display_name
-		: `${field.display_name} · ${field.unit}`;
 }
 
 function defaultLabel(field: FieldDescription): string {
@@ -186,42 +173,6 @@ function asText(value: unknown): string {
 
 export function valueEditor(field: FieldDescription, context: EditContext) {
 	return function ValueEditor({ row, close, cell }: EditorProps) {
-		if (field.value_type === "bool") {
-			const commit = (value: boolean | null) => {
-				context.edit(row, field.name, value);
-				close();
-			};
-			return (
-				<EditorPanel title={editorTitle(field)}>
-					<Command className="rounded-md! p-0">
-						<CommandList>
-							<CommandGroup>
-								{[true, false].map((choice) => (
-									<CommandItem
-										key={String(choice)}
-										value={String(choice)}
-										data-checked={row.body[field.name] === choice}
-										onSelect={() => commit(choice)}
-									>
-										{String(choice)}
-									</CommandItem>
-								))}
-							</CommandGroup>
-							{field.required !== true && (
-								<>
-									<CommandSeparator />
-									<CommandGroup>
-										<CommandItem value="reset" onSelect={() => commit(null)}>
-											{defaultLabel(field)}
-										</CommandItem>
-									</CommandGroup>
-								</>
-							)}
-						</CommandList>
-					</Command>
-				</EditorPanel>
-			);
-		}
 		return (
 			<TextEditor
 				label={field.display_name}

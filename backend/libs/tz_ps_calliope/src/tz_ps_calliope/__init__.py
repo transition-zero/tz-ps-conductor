@@ -42,10 +42,10 @@ class CalliopeFramework(Framework):
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         return list_network_problems(model)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         if not isinstance(network, ReadModel):
             raise TypeError(f"a Calliope network is imported from a ReadModel, not {network!r}")
-        return import_read_model(network, self.build_component)
+        return import_read_model(network, self.build_component, name=name)
 
 
 # Cached: the registry is fixed for the process, and building a class compiles its schema.

@@ -63,17 +63,22 @@ class _PerNode:
 
 
 def import_read_model(
-    read: ReadModel, build_component: Callable[[dict[str, Any]], ComponentModel]
+    read: ReadModel,
+    build_component: Callable[[dict[str, Any]], ComponentModel],
+    *,
+    name: str | None = None,
 ) -> NetworkModel:
     transmission = _find_transmission_techs(read)
     held: defaultdict[_Key, _Held] = defaultdict(_Held)
     per_node: defaultdict[_PerNode, dict[str, _Value]] = defaultdict(dict)
-    for name, values in read.inputs.items():
-        _place_input(read, name, values, held, per_node)
+    for input_name, values in read.inputs.items():
+        _place_input(read, input_name, values, held, per_node)
     _lift(read, transmission, per_node, held)
     _place_settings(read, held[(GLOBAL, GLOBAL_NAME)])
     model = NetworkModel(
-        name=read.name, framework_name=FRAMEWORK_NAME, timesteps=normalise_timesteps(read.timesteps)
+        name=read.name if name is None else name,
+        framework_name=FRAMEWORK_NAME,
+        timesteps=normalise_timesteps(read.timesteps),
     )
     model.set_components(
         [

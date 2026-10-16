@@ -16,6 +16,7 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
+from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value, normalise_series
 
@@ -156,6 +157,13 @@ class Framework(Protocol):
         return None
 
     @property
+    def solve_options(self) -> SolveOptions:
+        """The options a solve of this framework's networks takes, as the framework
+        declares them. A choice that depends on the machine, such as the installed
+        solvers, is narrowed by the solver, not here."""
+        return SolveOptions()
+
+    @property
     def revision(self) -> str:
         """A digest of everything the framework describes, so a cache keyed on it goes
         stale exactly when a description served from it would change."""
@@ -165,6 +173,7 @@ class Framework(Protocol):
             "component_types": [
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
+            "solve_options": self.solve_options.model_dump(mode="json"),
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -202,10 +211,13 @@ class Framework(Protocol):
         """
         raise NotImplementedError("`build_component` method is not implemented")
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         """
         Import a network model into the framework registry.
         :param network: network to be imported via the framework's factory function
+        :param name: the model's name in place of the one ``network`` holds. An
+            implementer names the model with it before validating it, so a source with
+            no name of its own imports.
         :return: NetworkModel of the network
         """
         raise NotImplementedError("`import_network` method is not implemented")
@@ -292,7 +304,7 @@ class ComponentModelFramework(Framework):
 
         return ComponentModel(**data)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` not implemented for ComponentModelFramework")
 
 

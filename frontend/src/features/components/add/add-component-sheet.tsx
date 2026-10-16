@@ -28,6 +28,7 @@ import {
 } from "../grid/values";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular } from "../type-label";
+import { constraintAdvisories, type Messages } from "./sense-warning";
 import { HeldNote, NameField, SheetField, SheetSection } from "./sheet-field";
 
 export interface AddComponentProps {
@@ -52,7 +53,6 @@ export interface SheetSource {
 }
 
 type Texts = Readonly<Record<string, string>>;
-type Messages = Readonly<Record<string, string>>;
 
 function withMessage(
 	messages: Messages,
@@ -160,14 +160,14 @@ function AddComponentForm({
 		.filter(
 			(field) => !heldSeries.includes(field) && !heldCurves.includes(field),
 		);
+	const isUsual = (field: FieldDescription) =>
+		field.default_rank !== null || shownColumns.has(field.name);
 	const [initial] = useState<Texts>(() => sourceTexts(inputs, source));
 	const [texts, setTexts] = useState<Texts>(initial);
 	const [showAll, setShowAll] = useState(() =>
 		fields.some(
 			(field) =>
-				field.required !== true &&
-				!shownColumns.has(field.name) &&
-				field.name in texts,
+				field.required !== true && !isUsual(field) && field.name in texts,
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
@@ -177,10 +177,10 @@ function AddComponentForm({
 
 	const required = inputs.filter((field) => field.required === true);
 	const usual = inputs.filter(
-		(field) => field.required !== true && shownColumns.has(field.name),
+		(field) => field.required !== true && isUsual(field),
 	);
 	const others = inputs.filter(
-		(field) => field.required !== true && !shownColumns.has(field.name),
+		(field) => field.required !== true && !isUsual(field),
 	);
 
 	const trimmed = name.trim();
@@ -261,6 +261,8 @@ function AddComponentForm({
 		onDone();
 	};
 
+	const advisories = constraintAdvisories(componentType, fields, texts);
+
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
 
@@ -272,7 +274,7 @@ function AddComponentForm({
 			targets={targetsOf(field)}
 			text={texts[field.name] ?? ""}
 			error={attempted ? errorOf(field) : undefined}
-			warning={warnings[field.name]}
+			warning={warnings[field.name] ?? advisories[field.name]}
 			onText={(text) => setText(field.name, text)}
 			onWarning={(warning) =>
 				setWarnings((current) => withMessage(current, field.name, warning))
@@ -285,7 +287,7 @@ function AddComponentForm({
 
 	return (
 		<form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+			<div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
 				{source?.mode === "duplicate" && (
 					<HeldNote
 						label="Series are not copied"
@@ -294,7 +296,7 @@ function AddComponentForm({
 				)}
 				<HeldNote label="Series are not edited here" fields={heldSeries} />
 				<HeldNote label="Curves are not edited here" fields={heldCurves} />
-				<FieldGroup className="gap-1">
+				<FieldGroup className="gap-2">
 					<NameField
 						value={name}
 						error={attempted || nameTouched ? nameError : undefined}

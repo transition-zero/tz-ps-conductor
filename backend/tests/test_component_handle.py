@@ -195,3 +195,23 @@ def test_set_refuses_a_private_name_on_a_generic_component_and_writes_nothing() 
         handle.set(_explicit_parameters=1.0)
 
     assert handle.component.model_dump() == {"name": "b", "component_type": "Bus", "unmapped": {}}
+
+
+def test_set_refuses_a_boolean_in_a_numeric_attribute_and_writes_nothing() -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    with pytest.raises(ValueShapeError, match="p_nom - a boolean is not a number"):
+        handle.set(p_nom=True, marginal_cost=3.0)
+
+    assert handle.find_value("marginal_cost") is None
+
+
+def test_set_curve_refuses_a_boolean_level_in_a_numeric_attribute() -> None:
+    handle = _generator_network().get_component_handle("Generator", "wind")
+
+    with pytest.raises(
+        ValueShapeError, match="capital_cost - breakpoint 0: a boolean is not a number"
+    ):
+        handle.set_curve(capital_cost={0: True, 1: 2.0})
+
+    assert handle.find_curve("capital_cost") is None

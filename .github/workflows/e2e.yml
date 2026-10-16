@@ -1,0 +1,117 @@
+name: End-to-end
+
+# Both stacks are in the filter: the journeys drive the bundled frontend against the
+# real backend, so a change to either side can break one. Path-filtered, so this job
+# must not be marked required.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "!backend/**/*.md"
+      - "frontend/**"
+      - "!frontend/**/*.md"
+      - "contracts/**"
+      - "Makefile"
+      - ".github/workflows/e2e.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "backend/**"
+      - "!backend/**/*.md"
+      - "frontend/**"
+      - "!frontend/**/*.md"
+      - "contracts/**"
+      - "Makefile"
+      - ".github/workflows/e2e.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The image the visual baselines are taken in. Bump it with @playwright/test and
+    # PLAYWRIGHT_IMAGE in frontend/Makefile.
+    container:
+      image: mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Playwright image has git and Node but no make.
+      - name: Install make
+        run: apt-get update && apt-get install -y --no-install-recommends make
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Resolve supported Python versions
+        id: resolve
+        working-directory: backend
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.resolve.outputs.latest }}
+        working-directory: backend
+        run: uv python install ${{ steps.resolve.outputs.latest }}
+
+      # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
+      - name: Sync what serve needs
+        working-directory: backend
+        run: uv sync --locked --package tz-ps-app
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and bundle
+        run: make bundle
+
+      # Quickstart 3's solar series, downloaded from model.energy by the journey and
+      # checked against its SHA-256, which the key names.
+      - name: Cache the downloaded series
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: frontend/e2e/.cache
+          key: e2e-seville-solar-f41bcace470e
+
+      - name: Run the journeys
+        env:
+          E2E_VISUAL: "1"
+        run: make -C frontend e2e
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 14
+
+      - name: Upload traces and diffs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-test-results
+          path: frontend/test-results/
+          retention-days: 14
