@@ -1188,8 +1188,9 @@ repeated here.
     It also cancels each call that still waits, so its caller gets `CancelledError`, and a
     later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
     process while a non-daemon caller thread, such as an AnyIO worker, still waits.
-  - **The PostgreSQL engine tests each pooled connection before use,** so a restart
-    fails no request. The driver limits each connect and each statement, and the sync form
+  - **The PostgreSQL engine tests each pooled connection before use,** so a connection
+    a restart left stale is replaced at its next checkout. A call already running when the
+    server restarts still fails. The driver limits each connect and each statement, and the sync form
     limits each call with `EventLoopThread(call_seconds=...)`; `storage.postgresql_limits`
     sets each limit and the pool size. A sync call that passes a limit raises
     `StorageTimeoutError`; the async form still raises the builtin `TimeoutError`.
