@@ -12,7 +12,7 @@ Feature: Negative capacities on write and import
     And {"component_type": "<type>", "name": "x", "bus": "b", "<attribute>": -900.0} is sent to "<segment>" of "acme"/"baseline"
     Then the API answers 201
     And the write warns "negative-capacity" at "<type>.x.<attribute>"
-    And the write's warning names "-900"
+    And the write's warning names "-900.0 is below zero"
 
     Examples:
       | type      | segment    | attribute |
@@ -50,6 +50,29 @@ Feature: Negative capacities on write and import
     Then the API answers 201
     And the write answers no warnings
 
+  Scenario: A patch that changes nothing does not repeat the warning
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched with {"p_nom": -5.0}
+    And "generators/gas" of "acme"/"baseline" is patched with {"p_nom": -5.0}
+    Then the API answers 200
+    And the write answers no warnings
+
+  Scenario: A batch update that changes nothing does not repeat the warning
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched with {"p_nom": -5.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": -5.0}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    And the write answers no warnings
+
+  Scenario: The warning names the value as saved, at full precision
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "generators/gas" of "acme"/"baseline" is patched with {"p_nom": -900.0001}
+    Then the API answers 200
+    And the write's warning names "-900.0001"
+
   Scenario: A batch warns for each component it leaves with a negative capacity
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline"
@@ -63,5 +86,5 @@ Feature: Negative capacities on write and import
     When "negative-capacity.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "negative-capacity.nc"
-    And the import's only warning is located at "Generator.g0.p_nom" and names "-900"
+    And the import's only warning is located at "Generator.g0.p_nom" and names "-900.0 is below zero"
     And generator "g0" of network "iberia" of "acme" holds no "p_max_pu" and p_nom -900

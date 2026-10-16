@@ -568,8 +568,9 @@ repeated here.
   attributes in `ComponentModel.nominal_capacities`; PyPSA's come from the registry's
   `nominal_capacities`, as `curves` come from its `curves`. `list_negative_capacities`
   answers each one set below zero. A component write lists those of the components it
-  wrote (a batch, those it left) in `ComponentWrite.warnings` as `negative-capacity`, not
-  the network's, so a later save of something else does not repeat it. `import_pypsa_network`
+  created or changed (a batch, those it left changed) in `ComponentWrite.warnings` as
+  `negative-capacity`, not the network's, so a later save, or a write that changes nothing,
+  does not repeat it. `import_pypsa_network`
   logs the same as a `NetworkFileWarning`.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url

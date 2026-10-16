@@ -1374,7 +1374,10 @@ def update_component(
     return schemas.ComponentWrite(
         version_id=version_id,
         component=_build_component_body(updated, spellings),
-        warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([updated])],
+        warnings=[
+            *_list_reference_warnings(network),
+            *_list_capacity_warnings([updated] if updated != held else []),
+        ],
         removed=[],
     )
 
@@ -1619,9 +1622,15 @@ class _ComponentEdits:
         self.components.append(_build_component_body(component, self._spellings))
 
     def list_written_components(self) -> list[ComponentModel]:
-        """As the batch leaves them: one it wrote and then deleted is not among them."""
+        """As the batch leaves them: one it wrote and then deleted, or left as loaded, is not
+        among them."""
         held = (self._network.find_component(*key) for key in self.written_by)
-        return [component for component in held if component is not None]
+        return [
+            component
+            for component in held
+            if component is not None
+            and component != self._loaded.get((component.component_type, component.name))
+        ]
 
     def validate_no_required_referrers(self) -> None:
         """Against the batch's end state, so a bus deleted with what requires it passes."""

@@ -1089,7 +1089,9 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             The network's advisory references that name nothing, as a single
-            component write lists them.
+            component write lists them, and each nominal capacity below zero
+            of a component the batch created or changed and kept, as
+            `negative-capacity`.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
