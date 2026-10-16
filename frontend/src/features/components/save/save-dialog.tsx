@@ -86,9 +86,9 @@ export function SaveVersionDialog({
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
 	onStale: () => void;
-	// Offers Save and run beside Save only, called once the version is saved. It must
-	// not reject: a rejection would leave the saved version's draft showing.
-	run?: () => Promise<void>;
+	// Offers Save and run beside Save only, called with the version once it is saved.
+	// It must not reject: a rejection would leave the saved version's draft showing.
+	run?: (version: string) => Promise<void>;
 	runOptions?: RunOptions;
 }) {
 	const queryClient = useQueryClient();
@@ -184,7 +184,7 @@ export function SaveVersionDialog({
 			),
 		]);
 		if (andRun && run !== undefined) {
-			await run();
+			await run(written.version_id);
 		}
 		writeDraft(project, network, undefined);
 		const number = await queryClient
