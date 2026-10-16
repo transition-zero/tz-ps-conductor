@@ -1147,6 +1147,12 @@ repeated here.
     then trusts it: a value over nodes and techs goes on the `Tech` when every active
     node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
     kept, including one equal to the default, because custom maths can change a default.
+    The reader keeps an input that neither Calliope nor the model's custom maths declares
+    in `unmapped`, and warns by logging with `NetworkFileWarning.build_log_extra`, located
+    at its component and attribute. One that varies over timesteps cannot go in
+    `unmapped`, so it is left out with a `value_left_out` warning. It refuses a bad label,
+    a version other than the registry's, a mode other than `base`, time clustering or
+    resampling, and a custom input that varies over timesteps.
     The reader also refuses a file whose tech and node pairs compose to one `TechNode` name
     (tech `a@b` at node `c` and tech `a` at node `b@c` both give `a@b@c`), naming both pairs.
   - **A `model.yaml` is read by Calliope itself** (`_model_yaml.py`, the one reader module

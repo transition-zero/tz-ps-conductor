@@ -331,7 +331,8 @@ entry point and hands its result to the framework. On a host without the Calliop
 extras it raises `ImportError` naming the extra, as it does for PyPSA, because the
 reader is looked up before the framework.
 
-A loader refuses with `NetworkLoadError`, naming the cause:
+A loader refuses with `NetworkLoadError`, naming the cause, and warns about a case it can
+carry over:
 
 - a path that is neither `.nc` nor `.yaml`/`.yml`;
 - a `model.yaml` on a host without the `yaml` extra, naming the extra;
@@ -341,6 +342,13 @@ A loader refuses with `NetworkLoadError`, naming the cause:
 - a label that contains `[`, `]`, `,`, `=` or whitespace ("Indexed attributes");
 - a transmission tech's value, or a Tech-only input such as `carrier_in`, that differs
   between the tech's active nodes, because Composer stores it once, on the `Tech`.
+
+An undeclared input is reported as a network file warning (`NetworkFileWarning`):
+
+- an input that neither Calliope nor the model's custom maths declares goes into
+  `unmapped` as a custom input does, with a warning at the component and attribute that
+  hold it. One that varies over timesteps cannot go there, so it is left out with a
+  `value_left_out` warning.
 
 The reader checks the last rule through
 `tz_ps_calliope.import_network.list_tech_level_conflicts`, which places values with the
@@ -670,7 +678,8 @@ narrowing check allows.
 - A parameter declared only by a model's custom maths (`heat_to_power_ratio` in
   `urban_scale`) goes into `unmapped` on the component its index places it on.
   `unmapped` holds scalars, so a custom parameter that varies over time is refused at
-  import (decision 9).
+  import (decision 9). An input that nothing declares is placed the same way and imports
+  with a warning.
 
 ### Model settings and maths
 

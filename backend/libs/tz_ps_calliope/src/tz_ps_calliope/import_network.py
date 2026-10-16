@@ -7,6 +7,7 @@ and all are exactly equal. Otherwise each active node's value stays on its TechN
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from collections.abc import Callable, Hashable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -14,7 +15,7 @@ from typing import Any, Final
 
 import pandas as pd
 import yaml
-from tz_ps_models import ComponentModel, NetworkModel
+from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
 from tz_ps_models.network import normalise_timesteps
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 
@@ -35,6 +36,8 @@ SETTINGS: Final = ("mode", "ensure_feasibility", "objective")
 
 _COMPONENT_DIMENSIONS: Final = frozenset({"nodes", "techs"})
 _UNSET: Final = object()
+
+logger = logging.getLogger(__name__)
 
 _Value = MetadataValue | tuple[MetadataValue, ...]
 _Key = tuple[str, str]
@@ -74,6 +77,7 @@ def import_read_model(
     for input_name, values in read.inputs.items():
         _place_input(read, input_name, values, held, per_node)
     _lift(read, transmission, per_node, held)
+    _warn_on_undeclared_inputs(read, held)
     _place_settings(read, held[(GLOBAL, GLOBAL_NAME)])
     model = NetworkModel(
         name=read.name if name is None else name,
@@ -103,7 +107,9 @@ def _place_input(
     held: defaultdict[_Key, _Held],
     per_node: defaultdict[_PerNode, dict[str, _Value]],
 ) -> None:
-    is_unmapped = name in FREE_TEXT or name in read.custom_parameters
+    is_unmapped = (
+        name in FREE_TEXT or name in read.custom_parameters or name in read.undeclared_inputs
+    )
     for coordinates, value in _iterate_values(values, read.timesteps):
         labels = {d: label for d, label in coordinates.items() if d not in _COMPONENT_DIMENSIONS}
         attribute = build_attribute_name(name, labels)
@@ -247,6 +253,21 @@ def _lift(
                 if node in by_node:
                     target = held[(TECH_NODE, f"{placed.tech}@{node}")]
                     target.put(placed.attribute, by_node[node], is_unmapped=placed.is_unmapped)
+
+
+def _warn_on_undeclared_inputs(read: ReadModel, held: Mapping[_Key, _Held]) -> None:
+    """One warning for each place an undeclared input landed, so a person can find it."""
+    if not read.undeclared_inputs:
+        return
+    for (component_type, name), placed in held.items():
+        for attribute in placed.unmapped:
+            if attribute.partition("[")[0] in read.undeclared_inputs:
+                logger.warning(
+                    "%r is declared neither by Calliope nor by the model's custom maths; "
+                    "it is imported into `unmapped` as it stands",
+                    attribute,
+                    extra=NetworkFileWarning.build_log_extra(component_type, name, attribute),
+                )
 
 
 def _place_settings(read: ReadModel, held: _Held) -> None:

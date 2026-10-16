@@ -28,6 +28,10 @@ class ReadModel:
     math: Mapping[str, Mapping[str, Any] | None]
     custom_parameters: frozenset[str]
     """Inputs only the model's custom maths declares, which go into ``unmapped``."""
+    undeclared_inputs: frozenset[str] = frozenset()
+    """Inputs neither Calliope nor the model's custom maths declares. They go into
+    ``unmapped`` too, and the import warns for each place one lands. Each holds constants
+    only: the reader leaves out one that varies over timesteps."""
 
 
 def list_dimensions(values: pd.Series) -> list[str]:

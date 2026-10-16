@@ -76,22 +76,24 @@ def validate_labels(inputs: xr.Dataset) -> None:
 
 
 def validate_inputs(inputs: xr.Dataset, custom: Collection[str]) -> None:
-    declared = {
-        name
-        for name, entry in load_registry().entries.items()
-        if entry.kind in (EntryKind.PARAMETER, EntryKind.LOOKUP)
-    }
     for name, variable in inputs.data_vars.items():
         if name in custom and "timesteps" in variable.dims:
             raise _refuse(
                 f'"{name}", which only the model\'s custom maths declares, varies over '
                 "timesteps; Composer holds such a value as a constant only"
             )
-        if not ({name} & (declared | set(custom) | FREE_TEXT | set(DERIVED_INPUTS))):
-            raise _refuse(
-                f'the input "{name}" is declared neither by Calliope {read_registry_version()} '
-                "nor by the model's custom maths"
-            )
+
+
+def list_undeclared_inputs(inputs: xr.Dataset, custom: Collection[str]) -> list[str]:
+    """The inputs neither Calliope nor the model's custom maths declares. The reader keeps
+    them, as it keeps a custom input, and warns."""
+    declared = {
+        name
+        for name, entry in load_registry().entries.items()
+        if entry.kind in (EntryKind.PARAMETER, EntryKind.LOOKUP)
+    }
+    known = declared | set(custom) | FREE_TEXT | set(DERIVED_INPUTS)
+    return [str(name) for name in inputs.data_vars if name not in known]
 
 
 def validate_tech_level_values(read: ReadModel) -> None:
