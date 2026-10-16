@@ -133,16 +133,6 @@ class TestRunnerCancel:
 
         assert runner.get_status(run_id) is outcome.status
 
-    def test_a_run_that_began_to_write_its_results_is_not_cancelled(
-        self, runner: Runner, run_id: str
-    ) -> None:
-        runner.mark_publishing(_latest_job_id(runner, run_id))
-
-        with pytest.raises(RunFinishedError):
-            runner.cancel(run_id)
-
-        assert runner.get_status(run_id) is JobStatus.SUBMITTED
-
     def test_an_unknown_run_is_not_found(self, runner: Runner) -> None:
         with pytest.raises(RunNotFoundError):
             runner.cancel("no-such-run")

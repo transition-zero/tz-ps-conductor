@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import json
 import time
 from collections.abc import Mapping
@@ -12,11 +11,14 @@ import pytest
 from dbos import DBOS, WorkflowStatusString
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_runner import SolveProcessSettings
 
 from tests.steps.api_client import build_client, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
-from tests.support.solve_process_stand_in import ATTEMPTS, HEARTBEATS, TARGET_BY_MODE
+from tests.support.solve_process_stand_in import (
+    ATTEMPTS,
+    HEARTBEATS,
+    build_stand_in_settings_builder,
+)
 from tests.support.waits import stops_growing, wait_until
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config
@@ -44,11 +46,7 @@ def _start_with_stand_in(
 ) -> None:
     monkeypatch.setenv(ENV_VAR, json.dumps({"durable": dict(durable)}))
     clear_dependencies()
-    real = dependencies.build_solve_process_settings
-
-    def build_stand_in_settings(storage: StorageConfig) -> SolveProcessSettings:
-        return dataclasses.replace(real(storage), target=TARGET_BY_MODE[mode])
-
+    build_stand_in_settings = build_stand_in_settings_builder(mode)
     monkeypatch.setattr(dependencies, "build_solve_process_settings", build_stand_in_settings)
     _start(context, build_client(context.stack))
 

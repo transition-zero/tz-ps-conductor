@@ -6,6 +6,11 @@ that the process is gone; ``transient`` fails each attempt with a transient erro
 
 from __future__ import annotations
 
+import dataclasses
+from collections.abc import Callable
+
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_runner import SolveProcessSettings
 from tz_ps_runner.process_solver import SolveProcessTarget
 from tz_ps_testing.solve_process_stand_ins import (
     ATTEMPTS,
@@ -14,11 +19,22 @@ from tz_ps_testing.solve_process_stand_ins import (
     fail_once_under_the_storage_root,
 )
 
-__all__ = ["ATTEMPTS", "HEARTBEATS", "TARGET_BY_MODE", "beat"]
+from tz_ps_composer import dependencies
 
-beat = beat_under_the_storage_root
+__all__ = ["ATTEMPTS", "HEARTBEATS", "build_stand_in_settings_builder"]
 
-TARGET_BY_MODE: dict[str, SolveProcessTarget] = {
+_TARGET_BY_MODE: dict[str, SolveProcessTarget] = {
     "endless": beat_under_the_storage_root,
     "transient": fail_once_under_the_storage_root,
 }
+
+
+def build_stand_in_settings_builder(
+    mode: str,
+) -> Callable[[StorageConfig], SolveProcessSettings]:
+    build_real_settings = dependencies.build_solve_process_settings
+
+    def build_stand_in_settings(storage: StorageConfig) -> SolveProcessSettings:
+        return dataclasses.replace(build_real_settings(storage), target=_TARGET_BY_MODE[mode])
+
+    return build_stand_in_settings

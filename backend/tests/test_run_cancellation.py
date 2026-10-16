@@ -5,7 +5,6 @@ is stopped."""
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import json
 import os
 import subprocess
@@ -17,17 +16,17 @@ import tz_ps_datawarehouse as datawarehouse
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import NetworkRef
-from tz_ps_runner import HandoverSpace, JobStatus, Runner, SolveProcessSettings
+from tz_ps_runner import HandoverSpace, JobStatus, Runner
 
 from tests.support.cancel_child import RUN_ID, STATUS
-from tests.support.solve_process_stand_in import HEARTBEATS, beat
+from tests.support.solve_process_stand_in import HEARTBEATS, build_stand_in_settings_builder
 from tests.support.waits import TIMEOUT_SECONDS, stops_growing, wait_until
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import ENV_VAR, build_object_store, get_config
 from tz_ps_composer.network import Network
 
-_SUPPORT = Path(__file__).parent / "support"
-_CHILD = _SUPPORT / "cancel_child.py"
+_BACKEND = Path(__file__).parent.parent
+_CHILD = "tests.support.cancel_child"
 
 
 class _NoExecutor:
@@ -41,11 +40,7 @@ class _NoExecutor:
 
 
 def _use_the_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    real = dependencies.build_solve_process_settings
-
-    def build_stand_in_settings(storage: StorageConfig) -> SolveProcessSettings:
-        return dataclasses.replace(real(storage), target=beat)
-
+    build_stand_in_settings = build_stand_in_settings_builder("endless")
     monkeypatch.setattr(dependencies, "build_solve_process_settings", build_stand_in_settings)
 
 
@@ -84,7 +79,9 @@ def test_a_cancel_from_one_process_stops_a_solve_another_process_started(
     # Arrange
     storage = StorageConfig(root_path=str(tmp_path))
     environment = {**os.environ, ENV_VAR: json.dumps({"storage": {"root_path": str(tmp_path)}})}
-    child = subprocess.Popen([sys.executable, str(_CHILD), str(tmp_path)], env=environment)
+    child = subprocess.Popen(
+        [sys.executable, "-m", _CHILD, str(tmp_path)], cwd=_BACKEND, env=environment
+    )
     try:
         wait_until((tmp_path / RUN_ID).exists)
         run_id = (tmp_path / RUN_ID).read_text()
