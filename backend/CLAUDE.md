@@ -1163,6 +1163,9 @@ repeated here.
     inputs and attributes then go through the same checks and `ReadModel` builder as a
     NetCDF file (`_read_model.py`). No scenario or override is applied, and Calliope reads
     every file the definition names, so load only a `model.yaml` you trust.
+    An HTTP upload is never read as one: staging names every upload `<id>.nc`, and
+    `NetworkImports.submit` refuses a file name ending `.yaml` or `.yml` before a byte is
+    staged (`UnsupportedImportFileError`, 415 `unsupported-media-type`).
 
 ### Storage: shape of the contracts
 
