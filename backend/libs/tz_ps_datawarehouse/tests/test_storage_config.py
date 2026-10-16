@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_datawarehouse import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse import PostgresqlLimits, StorageConfig, WarehouseKind
 
 
 def test_the_object_store_sits_beside_the_state_under_the_root(tmp_path: Path) -> None:
@@ -144,3 +144,73 @@ def test_a_keyframe_interval_for_a_kind_that_reads_none_is_refused(kind: Warehou
     # Act / Assert
     with pytest.raises(ValidationError, match="keyframe_interval is read only"):
         StorageConfig(warehouse_kind=kind, keyframe_interval=50)
+
+
+def test_postgresql_limits_left_out_take_their_defaults() -> None:
+    # Act
+    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=_DATABASE_URL)
+
+    # Assert
+    assert storage.postgresql_limits == PostgresqlLimits(
+        pool_size=10,
+        max_overflow=40,
+        connect_timeout_seconds=10.0,
+        command_timeout_seconds=60.0,
+        call_timeout_seconds=300.0,
+    )
+
+
+def test_postgresql_limits_are_read_from_the_document_and_the_rest_keep_their_defaults() -> None:
+    # Act
+    storage = StorageConfig.model_validate(
+        {
+            "warehouse_kind": "POSTGRESQL",
+            "warehouse_url": _DATABASE_URL,
+            "postgresql_limits": {"pool_size": 20, "command_timeout_seconds": 120},
+        }
+    )
+
+    # Assert
+    assert storage.postgresql_limits == PostgresqlLimits(
+        pool_size=20, command_timeout_seconds=120.0
+    )
+
+
+def test_a_misspelt_postgresql_limit_is_refused() -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="pool_sise"):
+        StorageConfig.model_validate(
+            {
+                "warehouse_kind": "POSTGRESQL",
+                "warehouse_url": _DATABASE_URL,
+                "postgresql_limits": {"pool_sise": 20},
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [
+        "pool_size",
+        "connect_timeout_seconds",
+        "command_timeout_seconds",
+        "call_timeout_seconds",
+    ],
+)
+def test_a_postgresql_limit_of_zero_is_refused(limit: str) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match=limit):
+        PostgresqlLimits.model_validate({limit: 0})
+
+
+def test_a_negative_max_overflow_is_refused() -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="max_overflow"):
+        PostgresqlLimits(max_overflow=-1)
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
+def test_postgresql_limits_for_a_kind_that_reads_none_are_refused(kind: WarehouseKind) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="postgresql_limits is read only"):
+        StorageConfig(warehouse_kind=kind, postgresql_limits=PostgresqlLimits(pool_size=20))
