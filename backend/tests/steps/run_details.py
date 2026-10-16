@@ -3,8 +3,10 @@ scenario wrote straight into an old database in ``run_details_context``."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +17,19 @@ from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import DurableRunStore
 from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, Outcome, SeriesIdentity
+from tz_ps_models import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    FailureReason,
+    Job,
+    Outcome,
+    RecordResult,
+    Run,
+    RunMeasurements,
+    RunView,
+    SeriesIdentity,
+    VersionId,
+)
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.solved_handover import write_solved_handover
 
@@ -89,6 +103,61 @@ def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore) -> None:
 def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore) -> None:
     solved = _reporting_measurements(1500.0, 1.0)
     _start_with_solver(lifecycle_context, run_store, solved, is_provisioned=False)
+
+
+class _OutcomeAfterTheNextRead(SqliteRunStore):
+    """Holds each outcome back until a run read has answered, so the outcome is recorded
+    between that read and the next one."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self._held: list[Callable[[], RecordResult]] = []
+
+    def record_outcome(
+        self,
+        job_id: str,
+        outcome: Outcome,
+        *,
+        output_version_id: VersionId | None = None,
+        measurements: RunMeasurements | None = None,
+    ) -> RecordResult:
+        record = partial(
+            super().record_outcome,
+            job_id,
+            outcome,
+            output_version_id=output_version_id,
+            measurements=measurements,
+        )
+        self._held.append(record)
+        return RecordResult.APPLIED
+
+    def get(self, run_id: str) -> Run:
+        run = super().get(run_id)
+        self._record_the_held_outcomes()
+        return run
+
+    def get_latest_job(self, run_id: str) -> Job:
+        attempt = super().get_latest_job(run_id)
+        self._record_the_held_outcomes()
+        return attempt
+
+    def get_view(self, run_id: str) -> RunView:
+        view = super().get_view(run_id)
+        self._record_the_held_outcomes()
+        return view
+
+    def _record_the_held_outcomes(self) -> None:
+        while self._held:
+            self._held.pop(0)()
+
+
+@given(
+    "a running API whose solver reports an objective of 1500.0 in 2.5 seconds, on a run "
+    "store that records each outcome just after a run read answers"
+)
+def _(lifecycle_context: LifecycleContext, tmp_path: Path) -> None:
+    store = _OutcomeAfterTheNextRead(f"sqlite:///{tmp_path / 'outcome-after-a-read.sqlite'}")
+    _start_with_solver(lifecycle_context, store, _reporting_measurements(1500.0, 2.5))
 
 
 @given("a running API on a run store holding runs recorded before runs kept their times")
@@ -202,6 +271,12 @@ def _(lifecycle_context: LifecycleContext, objective: float, seconds: float) -> 
 def _(lifecycle_context: LifecycleContext, sentinel: str) -> None:
     run = _body(lifecycle_context)
     assert run["objective"] == sentinel, run
+
+
+@then("the submission reads the run as running")
+def _(lifecycle_context: LifecycleContext) -> None:
+    run = _body(lifecycle_context)
+    assert run["status"] == "running", run
 
 
 @then("the run reports no objective and no solve time")

@@ -16,6 +16,18 @@ Feature: A run says when it happened, why it failed, and what it found
     And the run reports no failure reason
     And the run is listed as it reads
 
+  # The submission's own read is the one the outcome lands after, so the submission sees
+  # the run as it was before its outcome, and every later read sees the outcome.
+  Scenario: A run read while its outcome is recorded reports the run at one moment
+    Given a running API whose solver reports an objective of 1500.0 in 2.5 seconds, on a run store that records each outcome just after a run read answers
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    Then the submission reads the run as running
+    And the run reports no objective and no solve time
+    When the run is polled until it reaches a terminal state
+    Then the run succeeded
+    And the run reports an objective of 1500.0 and a solve time of 2.5 seconds
+
   # SQLite stores a NaN REAL as NULL, which is why the run store keeps the objective as text.
   Scenario Outline: An objective no number can hold is reported as its sentinel
     Given a running API whose solver reports an objective of "<objective>" in 2.5 seconds

@@ -254,6 +254,9 @@ class SyncDurableRunStore:
     def get_latest_job(self, run_id: str) -> Job:
         return self._loop_thread.run_until_complete(self._store.get_latest_job(run_id))
 
+    def get_view(self, run_id: str) -> RunView:
+        return self._loop_thread.run_until_complete(self._store.get_view(run_id))
+
     def mark_running(self, job_id: str) -> JobStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(job_id))
 

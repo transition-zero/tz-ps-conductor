@@ -116,6 +116,15 @@ class RunStore(Protocol):
         """
         ...
 
+    def get_view(self, run_id: str) -> RunView:
+        """The run paired with its most recent attempt, as ``list`` pairs them.
+
+        An implementer must read both in one snapshot. ``record_outcome`` writes the
+        attempt's status and the run's measurements together, so a pair read apart can
+        report a success with no objective. Raises RunNotFoundError if absent.
+        """
+        ...
+
     def mark_running(self, job_id: str) -> JobStatus:
         """Advance a job to RUNNING, stamping its ``started_at`` the first time, and
         return its status after the call.
@@ -264,6 +273,8 @@ class AsyncRunStore(Protocol):
     async def has_job(self, job_id: str) -> bool: ...
 
     async def get_latest_job(self, run_id: str) -> Job: ...
+
+    async def get_view(self, run_id: str) -> RunView: ...
 
     async def mark_running(self, job_id: str) -> JobStatus: ...
 

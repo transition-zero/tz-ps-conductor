@@ -50,7 +50,7 @@ from tz_ps_models import (
     ParameterType,
     ProjectRecord,
     ReferenceStrength,
-    Run,
+    RunView,
     StorableText,
     UnknownComponentTypeError,
     UnknownFrameworkError,
@@ -2461,9 +2461,7 @@ def create_run(
         idempotency_key=idempotency_key,
     )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
-    return _build_run_resource(
-        runner.get_run(submitted.run_id), runner.get_latest_job(submitted.run_id)
-    )
+    return _build_run_resource(runner.get_run_view(submitted.run_id))
 
 
 @router.get(
@@ -2487,7 +2485,7 @@ def list_runs(
     run_filter = _build_run_filter(project, network)
     views = runner.list_runs(run_filter, offset=offset, limit=limit)
     return schemas.RunPage(
-        items=[_build_run_resource(view.run, view.latest_attempt) for view in views],
+        items=[_build_run_resource(view) for view in views],
         total=runner.read_run_count(run_filter),
         limit=limit,
         offset=offset,
@@ -2518,7 +2516,7 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    return _build_run_resource(runner.get_run(run_id), runner.get_latest_job(run_id))
+    return _build_run_resource(runner.get_run_view(run_id))
 
 
 @router.get(
@@ -2582,7 +2580,8 @@ _RUN_STATUS_BY_JOB_STATUS = {
 }
 
 
-def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
+def _build_run_resource(view: RunView) -> schemas.Run:
+    run, attempt = view.run, view.latest_attempt
     return schemas.Run(
         id=run.run_id,
         status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],

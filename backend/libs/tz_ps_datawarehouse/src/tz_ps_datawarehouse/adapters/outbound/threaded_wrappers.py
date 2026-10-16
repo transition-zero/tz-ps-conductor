@@ -233,6 +233,9 @@ class ThreadedDurableRunStore:
     async def get_latest_job(self, run_id: str) -> Job:
         return await to_thread(self._store.get_latest_job, run_id)
 
+    async def get_view(self, run_id: str) -> RunView:
+        return await to_thread(self._store.get_view, run_id)
+
     async def mark_running(self, job_id: str) -> JobStatus:
         return await to_thread(self._store.mark_running, job_id)
 
