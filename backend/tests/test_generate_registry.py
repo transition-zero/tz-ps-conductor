@@ -462,7 +462,7 @@ class TestTheCurveDeclaration:
 
     def test_the_schema_version_records_the_new_section(self) -> None:
         registry: dict[str, Any] = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        assert registry["schema_version"] == 6
+        assert registry["schema_version"] == 7
 
     def test_a_conversion_curve_is_flagged_as_keeping_one_sign(
         self, components: dict[str, Any]

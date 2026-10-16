@@ -36,7 +36,7 @@ OUTPUT = (
 )
 SOLVER_PYPROJECT = BACKEND_DIR / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
 RAW_BASE = "https://raw.githubusercontent.com/PyPSA/PyPSA"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 @dataclass(frozen=True)

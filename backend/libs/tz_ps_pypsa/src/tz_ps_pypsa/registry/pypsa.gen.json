@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "source": {
     "repository": "PyPSA/PyPSA",
     "tag": "v1.3.0",
@@ -4841,5 +4841,5 @@
       }
     ]
   },
-  "content_hash": "sha256:9bcbcb382d49f034feec0f3513e4bcc3f01474093592047e505090e01852b8a4"
+  "content_hash": "sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88"
 }
