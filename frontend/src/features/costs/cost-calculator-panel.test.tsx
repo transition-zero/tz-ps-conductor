@@ -236,7 +236,7 @@ test("the breakdown lists each factor, and the horizon scales a 168-step network
 		"Overnight cost2,000 currency/kW",
 		"kW to MW× 1,000",
 		"Annuity, 5 % over 30 years× 0.065051",
-		"FOM, 2 % a year+ 40,000 currency/MW",
+		"FOM2 % a year",
 		"Annual cost170,103 currency/MW",
 		"Model horizon× 168 / 8,760",
 		"Capital Cost3,262.25",
@@ -263,6 +263,22 @@ test("with the horizon switched off the annual cost is written", async () => {
 	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
 		"130103",
 	);
+});
+
+test("an amount FOM is shown as entered, in its unit a year", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Amount" }));
+	await typeInto(panel, "FOM", "40");
+
+	// Assert
+	expect(breakdown(panel)).toContain("FOM40 currency/kW a year");
 });
 
 test("a component with an overnight cost set warns that PyPSA ignores the capital cost", async () => {
@@ -295,7 +311,7 @@ test("a component with no overnight cost has no such warning", async () => {
 	expect(panel.queryByText(/Overnight Cost is set/)).toBeNull();
 });
 
-test("the rate and lifetime are noted as used for this calculation only", async () => {
+test("the rate and lifetime are noted as not saved", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -305,11 +321,7 @@ test("the rate and lifetime are noted as used for this calculation only", async 
 	const panel = await openCalculator(sheet);
 
 	// Assert
-	expect(
-		panel.getByText(
-			"The rate and lifetime are used for this calculation only. They are not written, and the component's Lifetime is left as it is.",
-		),
-	).toBeVisible();
+	expect(panel.getByText("Rate and lifetime aren't saved.")).toBeVisible();
 });
 
 test("a network with no time axis warns that the horizon is one snapshot", async () => {

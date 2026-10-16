@@ -404,14 +404,10 @@ export function CostCalculatorPanel({
 						× {shown(usable.annuity)}
 					</Line>
 					{values.fom !== 0 && (
-						<Line
-							label={
-								fomKind === "percent"
-									? `FOM, ${formatNumber(values.fom)} % a year`
-									: `FOM, ${withUnit(formatNumber(values.fom), enteredUnit)} a year`
-							}
-						>
-							{withUnit(`+ ${shown(usable.fom)}`, field.unit ?? "")}
+						<Line label="FOM">
+							{fomKind === "percent"
+								? `${formatNumber(values.fom)} % a year`
+								: `${withUnit(formatNumber(values.fom), enteredUnit)} a year`}
 						</Line>
 					)}
 					<Line label="Annual cost">
@@ -457,10 +453,7 @@ export function CostCalculatorPanel({
 				{horizonOn && note !== undefined && (
 					<p className="text-muted-foreground">{note}</p>
 				)}
-				<p className="text-muted-foreground">
-					The rate and lifetime are used for this calculation only. They are not
-					written, and the component's Lifetime is left as it is.
-				</p>
+				<p className="text-muted-foreground">Rate and lifetime aren't saved.</p>
 			</div>
 			<div className="flex items-center justify-end gap-2 border-t pt-2">
 				{replaces !== undefined && (
