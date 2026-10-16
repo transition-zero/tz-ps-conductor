@@ -50,9 +50,9 @@ from tz_ps_datawarehouse.adapters.outbound._run_statements import (
     RunStatements,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
+    LoopBoundEngine,
     build_engine,
     migrate_to_head,
-    start_migrated_engine,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     JOBS,
@@ -96,10 +96,9 @@ _DEFAULT_LOG_CAP = LogCap()
 
 
 def build_postgresql_run_store(
-    url: str, limits: PostgresqlLimits, log_cap: LogCap = _DEFAULT_LOG_CAP
+    started: LoopBoundEngine, log_cap: LogCap = _DEFAULT_LOG_CAP
 ) -> DurableRunStore:
-    """Every call runs on one event loop thread of its own, which ends with the process."""
-    started = start_migrated_engine(url, limits)
+    """Every call runs on the engine's loop thread; whoever started the engine stops it."""
     store = PostgresqlRunStore(started.engine, log_cap)
     return SyncDurableRunStore(store, started.loop_thread)
 

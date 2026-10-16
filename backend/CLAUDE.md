@@ -253,7 +253,8 @@ repeated here.
   a consumer.
 - **Contracts at the package root, adapters behind a factory.** The root
   `tz_ps_datawarehouse` re-exports contracts, config, errors a caller can act on, and
-  `build_warehouse`/`build_run_store` with their async forms; it exports no adapter, and
+  `build_persistence`, and `build_warehouse`/`build_run_store` with their async forms; it
+  exports no adapter, and
   no wrapper. The `WarehouseKind` branch
   lives in `tz_ps_datawarehouse.factories`. The factories import their adapters inside
   the function bodies, because importing a contract must not pull sqlalchemy in; that is
@@ -312,9 +313,14 @@ repeated here.
   why the lifespan resolves it rather than the first request.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called
   from the transport's shutdown path and from `clear_dependencies()` — `stop_runner()`,
-  `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
-  `Warehouse.stop`, which a backend fills when it starts something, and runs after
-  `stop_runner()`, because the runner holds the warehouse.
+  `stop_persistence()` and `stop_telemetry()` so far. `stop_persistence()` calls
+  `Persistence.stop`, which a backend fills when it starts something, and runs after
+  `stop_runner()`, because the runner holds the warehouse and the run store.
+- **One `Persistence` holds the warehouse, the run store and the import store.**
+  `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+  `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
+  it. For a `POSTGRESQL` warehouse the warehouse and the run store share one engine, so
+  `storage.postgresql_limits` sizes one pool for the process.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -1626,10 +1632,12 @@ lost.
   `_run_log_statements.RunLogStatements`, and build their models in `_run_records`, so the
   two cannot answer differently. Only the time columns differ: text on SQLite, `timestamptz`
   on PostgreSQL.
-- **The PostgreSQL run store has no stop.** `build_run_store` runs it on an
-  `EventLoopThread` of its own, which ends with the process, because the `DurableRunStore`
-  port has no `stop` and `Warehouse.stop` does not reach it. A test that must close its
-  connections builds `PostgresqlRunStore` on a loop it owns, as the contract suite does.
+- **The PostgreSQL run store stops with the persistence that built it.** In
+  `build_persistence` it runs on the warehouse's engine and loop thread, and
+  `Persistence.stop` ends both. `build_run_store` alone starts an engine of its own, which
+  ends with the process, because the `DurableRunStore` port has no `stop`. A test that
+  must close its connections builds `PostgresqlRunStore` on a loop it owns, as the
+  contract suite does.
 - **A job names its run with no foreign key, on either database.** `create_job` does not
   check that its run exists, and the contract suite creates a job for a run no store holds.
 - **SQLite holds runs and jobs because the durable path writes from many processes;**

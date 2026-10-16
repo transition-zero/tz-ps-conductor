@@ -39,11 +39,13 @@ from tz_ps_datawarehouse.factories import (
     build_async_run_store,
     build_async_warehouse,
     build_import_store,
+    build_persistence,
     build_run_store,
     build_warehouse,
 )
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
+from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
@@ -100,6 +102,7 @@ __all__ = [
     "SeriesChange",
     "TimestepsChange",
     "SolveResult",
+    "Persistence",
     "Warehouse",
     # errors
     "CorruptRecordError",
@@ -129,6 +132,7 @@ __all__ = [
     "build_async_run_store",
     "build_async_warehouse",
     "build_import_store",
+    "build_persistence",
     "build_run_store",
     "build_warehouse",
 ]

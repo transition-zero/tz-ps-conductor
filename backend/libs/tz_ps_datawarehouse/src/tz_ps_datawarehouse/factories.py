@@ -4,12 +4,57 @@ future driver-backed backend cannot leak into a contract import."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
+from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
+
+
+def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> Persistence:
+    """A ``POSTGRESQL`` warehouse and its run store share one engine, so one pool."""
+    cap = log_cap if log_cap is not None else LogCap()
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_persistence(storage, cap)
+    warehouse = build_warehouse(storage)
+    return Persistence(
+        warehouse=warehouse,
+        run_store=build_run_store(storage, cap),
+        import_store=build_import_store(storage),
+        stop=warehouse.stop,
+    )
+
+
+def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import (
+        build_postgresql_run_store,
+    )
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
+        build_postgresql_warehouse,
+    )
+
+    started = _start_postgresql_engine(storage)
+    return Persistence(
+        warehouse=build_postgresql_warehouse(
+            started, storage.duckdb_limits, storage.keyframe_interval
+        ),
+        run_store=build_postgresql_run_store(started, log_cap),
+        import_store=build_import_store(storage),
+        stop=started.stop,
+    )
+
+
+def _start_postgresql_engine(storage: StorageConfig) -> LoopBoundEngine:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import start_migrated_engine
+
+    return start_migrated_engine(_get_warehouse_url(storage), storage.postgresql_limits)
 
 
 def build_warehouse(storage: StorageConfig) -> Warehouse:
@@ -68,9 +113,7 @@ def _build_postgresql_run_store(storage: StorageConfig, log_cap: LogCap) -> Dura
         build_postgresql_run_store,
     )
 
-    return build_postgresql_run_store(
-        _get_warehouse_url(storage), storage.postgresql_limits, log_cap
-    )
+    return build_postgresql_run_store(_start_postgresql_engine(storage), log_cap)
 
 
 def _build_async_postgresql_run_store(
@@ -117,12 +160,11 @@ def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
         build_postgresql_warehouse,
     )
 
-    return build_postgresql_warehouse(
-        _get_warehouse_url(storage),
-        storage.duckdb_limits,
-        storage.keyframe_interval,
-        storage.postgresql_limits,
+    started = _start_postgresql_engine(storage)
+    warehouse = build_postgresql_warehouse(
+        started, storage.duckdb_limits, storage.keyframe_interval
     )
+    return replace(warehouse, stop=started.stop)
 
 
 def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:

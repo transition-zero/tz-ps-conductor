@@ -5,9 +5,9 @@ from __future__ import annotations
 from functools import partial
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
+    LoopBoundEngine,
     build_engine,
     migrate_to_head,
-    start_migrated_engine,
     stop_engine,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_search import (
@@ -30,16 +30,15 @@ from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 
 def build_postgresql_warehouse(
-    url: str, limits: DuckdbLimits, keyframe_interval: int, postgresql_limits: PostgresqlLimits
+    started: LoopBoundEngine, limits: DuckdbLimits, keyframe_interval: int
 ) -> Warehouse:
-    """Every call runs on one event loop thread of its own, which ``stop`` ends."""
-    engine, loop_thread, stop = start_migrated_engine(url, postgresql_limits)
+    """Every call runs on the engine's loop thread; whoever started the engine stops it."""
+    engine, loop_thread, _ = started
     return Warehouse(
         networks=SyncNetworkWarehouse(
             PostgresqlNetworkWarehouse(engine, limits, keyframe_interval), loop_thread
         ),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
-        stop=stop,
         search=SyncNetworkSearch(PostgresqlNetworkSearch(engine), loop_thread),
     )
 
