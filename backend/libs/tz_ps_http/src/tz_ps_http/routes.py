@@ -2406,10 +2406,11 @@ def _find_imported_network(
     operation_id="create_run",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=schemas.Run,
-    responses=schemas.build_problem_responses(404, 409, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
     tags=["runs"],
     description=(
-        "Submit a run for the stored network's latest version. `solve_params` chooses "
+        "Submit a run for the stored network's latest version, or, with `If-Match`, for "
+        "the version it names while that is still the latest. `solve_params` chooses "
         "how it is solved, from the framework's solve options; left out, the run is "
         "solved with the framework's defaults."
     ),
@@ -2422,8 +2423,10 @@ def create_run(
     projects: ProjectsDep,
     body: Annotated[schemas.RunCreate | None, RequestBody()] = None,
     idempotency_key: IdempotencyKey = None,
+    if_match: IfMatch = None,
 ) -> schemas.Run:
     network = _get_network(project, name, projects)
+    _refuse_a_stale_if_match(network, if_match)
     submitted = network.solve(
         params=(body or schemas.RunCreate()).solve_params,
         runner=runner,

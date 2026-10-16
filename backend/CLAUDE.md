@@ -659,6 +659,11 @@ repeated here.
   compares under the same lock or ref transaction as the write. A project or network
   `DELETE` takes no `If-Match`, because its storage takes no guard. A component
   `DELETE` is a network update, so it takes one as every other component write does.
+  `POST …/runs` takes one too, and writes no version, so the route compares it with the
+  version it loaded (`_refuse_a_stale_if_match`) and queues nothing on a 412. That is
+  enough because the run's `NetworkRef` names the loaded version: a save landing after
+  the check cannot change what the run solves. Left out, the run solves the version
+  current when the request is read.
 - **`POST …/networks/{name}:copy` writes one version of a network as the first version of
   a new one,** in the source's project unless the body's `project` names another
   (`_unassigned` included), at the current version unless `version_id` names another.
