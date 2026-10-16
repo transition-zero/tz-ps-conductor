@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_models import (
+    ConstraintCheck,
     CopiedFrom,
     CustomConstraint,
     NetworkKey,
@@ -638,6 +639,14 @@ class Project:
         return self.save_network(
             network, title=title, description=description, expected_version_id=current
         )
+
+    def check_constraints(
+        self, name: str, constraints: Sequence[CustomConstraint]
+    ) -> ConstraintCheck:
+        """Check ``constraints`` against the current version of one of this project's
+        networks, as a save would, warnings included, and write nothing. Raises
+        ConstraintsNotSupportedError for a framework that takes none."""
+        return self.get_network(name).model.check_constraints(constraints)
 
     def slice_timesteps(
         self,

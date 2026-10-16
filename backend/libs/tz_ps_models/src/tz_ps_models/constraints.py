@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field
@@ -18,8 +19,16 @@ class CustomConstraint(NamedModel):
     description: StorableText = ""
 
 
+class ProblemSeverity(StrEnum):
+    ERROR = "error"
+    WARNING = "warning"
+
+
 @dataclass(frozen=True)
 class ConstraintProblem:
+    """A save refuses an ``ERROR`` and keeps a constraint whose problems are all
+    ``WARNING``s."""
+
     index: int
     """Where the constraint stands in the network's list, from 0."""
 
@@ -27,6 +36,28 @@ class ConstraintProblem:
     message: str
     position: int | None = None
     """The 0-based offset in the expression, in code points, of the character at fault."""
+
+    severity: ProblemSeverity = ProblemSeverity.ERROR
+
+
+@dataclass(frozen=True)
+class QuantityMatchCount:
+    """How many components one quantity of a constraint matches on a network: each
+    ``variable`` is a decision variable of the solve, each ``constant`` a fixed number,
+    such as a fixed capacity or an input."""
+
+    index: int
+    name: str
+    quantity: str
+    position: int
+    variables: int
+    constants: int
+
+
+@dataclass(frozen=True)
+class ConstraintCheck:
+    problems: tuple[ConstraintProblem, ...]
+    quantities: tuple[QuantityMatchCount, ...]
 
 
 def normalise_constraints(value: Any) -> tuple[CustomConstraint, ...]:

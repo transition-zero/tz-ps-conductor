@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pytest_bdd import given, parsers, then, when
+
+from tests.steps.api_client import add_components, create_network, create_project, network_url, post
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+
+BATTERY_COMPONENTS: tuple[dict[str, Any], ...] = (
+    {"component_type": "Bus", "name": "zone_1"},
+    {"component_type": "Bus", "name": "zone_2"},
+    {"component_type": "Bus", "name": "zone_3"},
+    {
+        "component_type": "Link",
+        "name": "charger_a",
+        "bus0": "zone_1",
+        "bus1": "zone_2",
+        "carrier": "battery charger",
+        "p_nom_extendable": True,
+    },
+    {
+        "component_type": "Link",
+        "name": "charger_b",
+        "bus0": "zone_1",
+        "bus1": "zone_2",
+        "carrier": "battery charger",
+        "p_nom_extendable": True,
+    },
+    {
+        "component_type": "Link",
+        "name": "charger_c",
+        "bus0": "zone_3",
+        "bus1": "zone_2",
+        "carrier": "battery charger",
+        "p_nom": 10.0,
+    },
+    {
+        "component_type": "Link",
+        "name": "discharger",
+        "bus0": "zone_2",
+        "bus1": "zone_1",
+        "carrier": "battery discharger",
+        "p_nom": 10.0,
+    },
+    {
+        "component_type": "Generator",
+        "name": "gas",
+        "bus": "zone_1",
+        "carrier": "gas",
+        "p_nom": 100.0,
+    },
+    {
+        "component_type": "Generator",
+        "name": "wind",
+        "bus": "zone_1",
+        "carrier": "wind",
+        "p_nom_extendable": True,
+    },
+    {"component_type": "Load", "name": "demand", "bus": "zone_1", "p_set": 30.0},
+)
+
+
+def _check_url(project: str = "acme", network: str = "baseline") -> str:
+    return f"{network_url(project, network)}/constraints:check"
+
+
+@given(parsers.parse('project "{project}" holds the battery network "{network}"'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    created = create_network(client, project, network, "pypsa")
+    assert created.status_code == 201, created.text
+    for response in add_components(client, BATTERY_COMPONENTS, project, network):
+        assert response.status_code == 201, response.text
+
+
+@when(
+    parsers.re(
+        r"the constraints (?P<constraints>\[.*\]) are checked against "
+        r'(?:the network|network "(?P<network>[^"]+)" of "(?P<project>[^"]+)")$'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    constraints: str,
+    network: str | None,
+    project: str | None,
+) -> None:
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        _check_url(project or "acme", network or "baseline"),
+        {"constraints": json.loads(constraints)},
+    )
+
+
+@then("the check reports")
+def _(lifecycle_context: LifecycleContext, docstring: str) -> None:
+    body = _body(lifecycle_context)
+    assert body == json.loads(docstring), body
+
+
+@then(parsers.parse('the check warns "{message}" at position {position:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int) -> None:
+    problems = _body(lifecycle_context)["constraints"][0]["problems"]
+    assert problems == [{"severity": "warning", "message": message, "position": position}], problems

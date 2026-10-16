@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import cache
+from typing import Protocol
+
+from tz_ps_constraints import (
+    Constant,
+    ConstraintSyntaxError,
+    Filter,
+    Quantity,
+    Term,
+    parse_constraint,
+)
+from tz_ps_models import (
+    ComponentType,
+    ConstraintProblem,
+    CustomConstraint,
+    NetworkModel,
+    ProblemSeverity,
+    QuantityMatchCount,
+)
+
+from tz_ps_pypsa.models import component_types
+
+CAPACITY_ATTRIBUTES = ("p_nom", "s_nom", "e_nom")
+DISPATCH_QUANTITIES = (
+    ("Generator", "p"),
+    ("Link", "p0"),
+    ("Link", "p1"),
+    ("StorageUnit", "p_dispatch"),
+)
+INPUT_QUANTITIES = (("Load", "p_set"),)
+
+NAME_KEY = "name"
+
+
+class QuantityKind(StrEnum):
+    CAPACITY = "capacity"
+    """A variable for an extendable component, a constant for a fixed one."""
+    DISPATCH = "dispatch"
+    """A variable at every timestep."""
+    INPUT = "input"
+    """A constant."""
+
+
+@dataclass(frozen=True)
+class QuantityDefinition:
+    component_type: str
+    attribute: str
+    kind: QuantityKind
+    filter_attributes: Mapping[str, str]
+    """Each filter key the type takes, and the attribute it reads. A type with no ``bus``
+    reads its ``bus0`` for that key, so a branch is filtered by the bus it starts at."""
+
+    @property
+    def name(self) -> str:
+        return f"{self.component_type}.{self.attribute}"
+
+    @property
+    def extendable_attribute(self) -> str | None:
+        return f"{self.attribute}_extendable" if self.kind is QuantityKind.CAPACITY else None
+
+
+@dataclass(frozen=True)
+class QuantityMatches:
+    """The names of the components a quantity matches, apart by whether each is a decision
+    variable of the solve or a constant."""
+
+    variables: tuple[str, ...]
+    constants: tuple[str, ...]
+
+
+class ComponentValues(Protocol):
+    """A component's static values by attribute: a dict, or a row of a PyPSA static frame."""
+
+    def get(self, key: str, /) -> object: ...
+
+
+@cache
+def build_vocabulary() -> Mapping[str, QuantityDefinition]:
+    """Every ``Type.attr`` a PyPSA constraint may name, in the order the types are declared,
+    capacities first. A capacity is any of ``CAPACITY_ATTRIBUTES`` the registry declares
+    with its ``_extendable`` switch."""
+    by_name = {declared.name: declared for declared in component_types}
+    vocabulary: dict[str, QuantityDefinition] = {}
+    for declared in component_types:
+        for attribute in CAPACITY_ATTRIBUTES:
+            if _declares(declared, attribute) and _declares(declared, f"{attribute}_extendable"):
+                _add(vocabulary, declared, attribute, QuantityKind.CAPACITY)
+    for kind, listed in (
+        (QuantityKind.DISPATCH, DISPATCH_QUANTITIES),
+        (QuantityKind.INPUT, INPUT_QUANTITIES),
+    ):
+        for type_name, attribute in listed:
+            listed_type = by_name.get(type_name)
+            if listed_type is not None and _declares(listed_type, attribute):
+                _add(vocabulary, listed_type, attribute, kind)
+    return vocabulary
+
+
+def _declares(declared: ComponentType, attribute: str) -> bool:
+    return declared.find_parameter_type(attribute) is not None
+
+
+def _add(
+    vocabulary: dict[str, QuantityDefinition],
+    declared: ComponentType,
+    attribute: str,
+    kind: QuantityKind,
+) -> None:
+    definition = QuantityDefinition(
+        declared.name, attribute, kind, _build_filter_attributes(declared)
+    )
+    vocabulary[definition.name] = definition
+
+
+def _build_filter_attributes(declared: ComponentType) -> dict[str, str]:
+    attributes = {NAME_KEY: NAME_KEY}
+    if _declares(declared, "carrier"):
+        attributes["carrier"] = "carrier"
+    for bus in ("bus", "bus0"):
+        if _declares(declared, bus):
+            attributes["bus"] = bus
+            break
+    return attributes
+
+
+def find_quantity_definition(name: str) -> QuantityDefinition | None:
+    return build_vocabulary().get(name)
+
+
+def select_matches(
+    definition: QuantityDefinition,
+    quantity: Quantity,
+    components: Iterable[tuple[str, ComponentValues]],
+) -> QuantityMatches:
+    """The components of ``definition``'s type that every filter of ``quantity`` admits.
+    ``components`` are that type's, by name; a solve passes the rows of the PyPSA network's
+    static frame, so a check and a solve resolve a quantity alike. A value is compared as
+    text, exactly."""
+    variables: list[str] = []
+    constants: list[str] = []
+    for name, values in components:
+        if not all(_admits(definition, name, values, each) for each in quantity.filters):
+            continue
+        if _is_variable(definition, values):
+            variables.append(name)
+        else:
+            constants.append(name)
+    return QuantityMatches(tuple(variables), tuple(constants))
+
+
+def _admits(
+    definition: QuantityDefinition,
+    name: str,
+    values: ComponentValues,
+    wanted: Filter,
+) -> bool:
+    held = _read_text(definition, name, values, wanted.key)
+    return held is not None and held in wanted.values
+
+
+def _read_text(
+    definition: QuantityDefinition, name: str, values: ComponentValues, key: str
+) -> str | None:
+    if key == NAME_KEY:
+        return name
+    held = values.get(definition.filter_attributes[key])
+    return None if held is None else str(held)
+
+
+def _is_variable(definition: QuantityDefinition, values: ComponentValues) -> bool:
+    if definition.kind is QuantityKind.DISPATCH:
+        return True
+    switch = definition.extendable_attribute
+    return switch is not None and bool(values.get(switch))
+
+
+def list_constraint_problems(
+    network: NetworkModel, constraints: Sequence[CustomConstraint]
+) -> list[ConstraintProblem]:
+    problems: list[ConstraintProblem] = []
+    for index, constraint in enumerate(constraints):
+        try:
+            parsed = parse_constraint(constraint.expression)
+        except ConstraintSyntaxError as refusal:
+            problems.append(
+                ConstraintProblem(index, constraint.name, refusal.message, refusal.position)
+            )
+            continue
+        for quantity in _list_quantities(parsed.left + parsed.right):
+            problems += [
+                ConstraintProblem(index, constraint.name, message, position, severity)
+                for message, position, severity in _check_quantity(network, quantity)
+            ]
+    return problems
+
+
+def count_quantity_matches(
+    network: NetworkModel, constraints: Sequence[CustomConstraint]
+) -> list[QuantityMatchCount]:
+    counts: list[QuantityMatchCount] = []
+    for index, constraint in enumerate(constraints):
+        resolved = _resolve_constraint(constraint.expression)
+        if resolved is None:
+            continue
+        for quantity, definition in resolved:
+            matches = select_matches(
+                definition, quantity, _list_component_values(network, definition)
+            )
+            counts.append(
+                QuantityMatchCount(
+                    index,
+                    constraint.name,
+                    quantity.name,
+                    quantity.position,
+                    len(matches.variables),
+                    len(matches.constants),
+                )
+            )
+    return counts
+
+
+def _resolve_constraint(expression: str) -> list[tuple[Quantity, QuantityDefinition]] | None:
+    """Each quantity with its definition, or None when any part of the expression is an
+    error."""
+    try:
+        parsed = parse_constraint(expression)
+    except ConstraintSyntaxError:
+        return None
+    resolved = []
+    for quantity in _list_quantities(parsed.left + parsed.right):
+        definition = find_quantity_definition(quantity.name)
+        if definition is None or _list_key_errors(definition, quantity):
+            return None
+        resolved.append((quantity, definition))
+    return resolved
+
+
+def _list_quantities(parts: Iterable[Term | Constant]) -> Iterator[Quantity]:
+    for part in parts:
+        if isinstance(part, Term):
+            yield part.quantity
+
+
+_Finding = tuple[str, int, ProblemSeverity]
+
+
+def _check_quantity(network: NetworkModel, quantity: Quantity) -> list[_Finding]:
+    definition = find_quantity_definition(quantity.name)
+    if definition is None:
+        return [
+            (_describe_unknown_name(quantity.name), quantity.name_position, ProblemSeverity.ERROR)
+        ]
+    errors = _list_key_errors(definition, quantity)
+    if errors:
+        return errors
+    return _list_unmatched(definition, quantity, _list_component_values(network, definition))
+
+
+def _describe_unknown_name(name: str) -> str:
+    type_name, dot, attribute = name.partition(".")
+    if not dot or not attribute:
+        return f"Write a PyPSA quantity as `Type.attribute`, such as `Link.p_nom`, not `{name}`."
+    if not any(declared.name == type_name for declared in component_types):
+        return f"PyPSA has no component type `{type_name}`."
+    offered = [
+        each.name for each in build_vocabulary().values() if each.component_type == type_name
+    ]
+    if not offered:
+        return f"`{name}` is not a quantity a constraint can use. {type_name} offers none."
+    listed = _join([f"`{each}`" for each in offered], "and")
+    return f"`{name}` is not a quantity a constraint can use. {type_name} offers {listed}."
+
+
+def _list_key_errors(definition: QuantityDefinition, quantity: Quantity) -> list[_Finding]:
+    taken = _join([f"`{key}`" for key in definition.filter_attributes], "or")
+    return [
+        (
+            f"{definition.component_type} cannot be filtered by `{each.key}`. Use {taken}.",
+            each.position,
+            ProblemSeverity.ERROR,
+        )
+        for each in quantity.filters
+        if each.key not in definition.filter_attributes
+    ]
+
+
+def _list_unmatched(
+    definition: QuantityDefinition,
+    quantity: Quantity,
+    components: list[tuple[str, ComponentValues]],
+) -> list[_Finding]:
+    warnings: list[_Finding] = []
+    for each in quantity.filters:
+        held = {_read_text(definition, name, values, each.key) for name, values in components}
+        warnings += [
+            (_describe_unheld(definition, each.key, value), each.position, ProblemSeverity.WARNING)
+            for value in each.values
+            if value not in held
+        ]
+    if warnings:
+        return warnings
+    matches = select_matches(definition, quantity, components)
+    if matches.variables or matches.constants:
+        return []
+    if not components:
+        message = f"The network holds no {definition.component_type}."
+    else:
+        message = f"No {definition.component_type} matches all of these filters."
+    return [(message, quantity.position, ProblemSeverity.WARNING)]
+
+
+def _describe_unheld(definition: QuantityDefinition, key: str, value: str) -> str:
+    if key == NAME_KEY:
+        return f"No {definition.component_type} is named `{value}`."
+    attribute = definition.filter_attributes[key]
+    return f"No {definition.component_type} has {attribute} `{value}`."
+
+
+def _list_component_values(
+    network: NetworkModel, definition: QuantityDefinition
+) -> list[tuple[str, ComponentValues]]:
+    attributes = [*definition.filter_attributes.values()]
+    if definition.extendable_attribute is not None:
+        attributes.append(definition.extendable_attribute)
+    return [
+        (
+            component.name,
+            {attribute: getattr(component, attribute, None) for attribute in attributes},
+        )
+        for component in network.list_components(definition.component_type)
+    ]
+
+
+def _join(items: Sequence[str], conjunction: str) -> str:
+    if len(items) < 2:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} {conjunction} {items[-1]}"

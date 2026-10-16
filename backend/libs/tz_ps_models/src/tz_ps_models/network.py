@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections import Counter
-from collections.abc import Mapping, Set
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, cast, overload
@@ -34,7 +34,11 @@ from tz_ps_models.component import (
     get_component_type_name,
 )
 from tz_ps_models.constraints import (
+    ConstraintCheck,
+    ConstraintProblem,
     CustomConstraint,
+    ProblemSeverity,
+    QuantityMatchCount,
     list_syntax_problems,
     normalise_constraints,
 )
@@ -629,21 +633,41 @@ class NetworkModel(NamedModel):
             )
 
     def validate_constraints(self) -> None:
-        """Raise InvalidConstraintsError listing every problem the framework's
-        ``check_constraints`` finds, or ConstraintsNotSupportedError when the framework
-        takes none. A network whose framework is not registered is checked against the
-        shared grammar alone."""
+        """Raise InvalidConstraintsError listing every error the framework's
+        ``check_constraints`` finds, warnings left out, or ConstraintsNotSupportedError when
+        the framework takes none. A network whose framework is not registered is checked
+        against the shared grammar alone."""
         if not self.constraints:
             return
+        errors = [
+            problem
+            for problem in self._list_constraint_problems(self.constraints)
+            if problem.severity is ProblemSeverity.ERROR
+        ]
+        if errors:
+            raise InvalidConstraintsError(errors)
+
+    def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+        """Every problem of ``constraints`` on this network, warnings included, and how
+        many components each quantity matches, raising nothing for a problem. Raises
+        ConstraintsNotSupportedError as ``validate_constraints`` does."""
+        problems = self._list_constraint_problems(constraints)
+        quantities: list[QuantityMatchCount] = []
+        if constraints and Framework.is_registered(self.framework_name):
+            quantities = self.framework.count_constraint_matches(self, constraints)
+        return ConstraintCheck(problems=tuple(problems), quantities=tuple(quantities))
+
+    def _list_constraint_problems(
+        self, constraints: Sequence[CustomConstraint]
+    ) -> list[ConstraintProblem]:
+        if not constraints:
+            return []
         if not Framework.is_registered(self.framework_name):
-            problems = list_syntax_problems(self.constraints)
-        else:
-            framework = self.framework
-            if not framework.supports_constraints:
-                raise ConstraintsNotSupportedError(framework.name)
-            problems = framework.check_constraints(self, self.constraints)
-        if problems:
-            raise InvalidConstraintsError(problems)
+            return list_syntax_problems(constraints)
+        framework = self.framework
+        if not framework.supports_constraints:
+            raise ConstraintsNotSupportedError(framework.name)
+        return framework.check_constraints(self, constraints)
 
     def _list_framework_problems(self) -> list[Inconsistency]:
         if not Framework.is_registered(self.framework_name):

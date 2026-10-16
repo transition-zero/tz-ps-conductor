@@ -1,0 +1,141 @@
+# Bound to tests/steps/pypsa_constraint_check.py, with wordings from network_constraints.py,
+# series_patch.py and api_lifecycle.py, and run by tests/test_features.py.
+#
+# The battery network, on PyPSA, holds three buses; links "charger_a" and "charger_b"
+# (extendable) and "charger_c" (fixed), all carrier "battery charger", from "zone_1",
+# "zone_1" and "zone_3" to "zone_2"; link "discharger" (fixed, carrier
+# "battery discharger") from "zone_2" to "zone_1"; generators "gas" (fixed, carrier "gas")
+# and "wind" (extendable, carrier "wind"); and load "demand".
+
+Feature: PyPSA checks the names and filters of a network's custom constraints
+
+  Scenario Outline: A save refuses a constraint PyPSA cannot resolve at its position, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    And the network's current version is remembered
+    When the constraints of the network are replaced with [{"name": "fine", "expression": "sum(Generator.p_nom[carrier=\"sollar\"]) >= 0"}, {"name": "broken", "expression": "<expression>"}]
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal locates "body.constraints.1.expression" at position <position>
+    And the refusal says "<message>"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | case                          | expression                                    | position | message                                 |
+      | an unknown component type     | sum(Generator.p_nom) + sum(Foo.p_nom) <= 5    | 27       | PyPSA has no component type `Foo`       |
+      | an attribute not offered      | sum(Link.p) <= 5                              | 4        | `Link.p` is not a quantity              |
+      | a name with no type           | sum(flow_cap) <= 5                            | 4        | Write a PyPSA quantity as               |
+      | an unknown filter key         | sum(Generator.p_nom[country=\"x\"]) <= 5      | 20       | cannot be filtered by `country`         |
+      | a link filtered by its bus0   | sum(Link.p_nom[bus0=\"zone_1\"]) <= 5         | 15       | cannot be filtered by `bus0`            |
+      | a carrier the type lacks      | sum(Transformer.s_nom[carrier=\"x\"]) <= 5    | 22       | cannot be filtered by `carrier`         |
+
+  Scenario: A check reports each quantity's matches, split into variables and constants
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints [{"name": "ratio", "expression": "sum(Link.p_nom[carrier=\"battery charger\"]) == 0.95 * sum(Link.p_nom[carrier=\"battery discharger\"])"}, {"name": "share", "expression": "sum(Generator.p[carrier=\"wind\"]) >= 0.3 * sum(Load.p_set)"}] are checked against the network
+    Then the API answers 200
+    And the check reports
+      """
+      {
+        "constraints": [
+          {
+            "name": "ratio",
+            "problems": [],
+            "quantities": [
+              {"quantity": "Link.p_nom", "position": 0, "variables": 2, "constants": 1},
+              {"quantity": "Link.p_nom", "position": 53, "variables": 0, "constants": 1}
+            ]
+          },
+          {
+            "name": "share",
+            "problems": [],
+            "quantities": [
+              {"quantity": "Generator.p", "position": 0, "variables": 1, "constants": 0},
+              {"quantity": "Load.p_set", "position": 42, "variables": 0, "constants": 1}
+            ]
+          }
+        ]
+      }
+      """
+
+  Scenario: A link's bus filter matches its bus0 alone
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints [{"name": "into", "expression": "sum(Link.p_nom[bus=\"zone_2\"]) <= 5"}] are checked against the network
+    Then the API answers 200
+    And the check reports
+      """
+      {
+        "constraints": [
+          {
+            "name": "into",
+            "problems": [],
+            "quantities": [{"quantity": "Link.p_nom", "position": 0, "variables": 0, "constants": 1}]
+          }
+        ]
+      }
+      """
+
+  Scenario: A check reports what a save would refuse, with its position, and writes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    And the network's current version is remembered
+    When the constraints [{"name": "typo", "expression": "sum(Link.p) <= 5"}, {"name": "broken", "expression": "sum(Link.p_nom) > 5"}] are checked against the network
+    Then the API answers 200
+    And the check reports
+      """
+      {
+        "constraints": [
+          {
+            "name": "typo",
+            "problems": [
+              {"severity": "error", "message": "`Link.p` is not a quantity a constraint can use. Link offers `Link.p_nom`, `Link.p0` and `Link.p1`.", "position": 4}
+            ],
+            "quantities": []
+          },
+          {
+            "name": "broken",
+            "problems": [
+              {"severity": "error", "message": "Use `>=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed.", "position": 16}
+            ],
+            "quantities": []
+          }
+        ]
+      }
+      """
+    And the network is still at the version that was remembered
+
+  Scenario Outline: A filter that matches nothing is a warning on a check, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints [{"name": "cap", "expression": "<expression>"}] are checked against the network
+    Then the API answers 200
+    And the check warns "<message>" at position <position>
+
+    Examples:
+      | case                         | expression                                               | position | message                                |
+      | a carrier nothing carries    | sum(Generator.p_nom[carrier=\"sollar\"]) <= 5            | 20       | No Generator has carrier `sollar`.     |
+      | filters that never coincide  | sum(Generator.p_nom[carrier=\"gas\", name=\"wind\"]) <= 5 | 0        | No Generator matches all of these filters. |
+      | a type the network lacks     | sum(Store.e_nom) <= 5                                    | 0        | The network holds no Store.            |
+
+  Scenario: A save whose only problem is a filter that matches nothing succeeds
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom[carrier=\"sollar\"]) <= 5"}]
+    Then the API answers 200
+    When network "baseline" of "acme" is fetched
+    Then the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p_nom[carrier=\"sollar\"]) <= 5", "description": ""}]
+
+  Scenario: A check on a network that does not exist is refused
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And the constraints [] are checked against network "ghost" of "acme"
+    Then the API answers 404
+    And the problem is a "network-not-found"
+
+  Scenario: A check on a framework that takes no constraints is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" on a stub framework "plain-fw" that takes no constraints
+    When the constraints [{"name": "cap", "expression": "sum(x) <= 5"}] are checked against the network
+    Then the API answers 422
+    And the problem is a "constraints-not-supported"
