@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_calliope.attribute_names import build_attribute_name, parse_attribute_name
+from tz_ps_models import InvalidSolveParamsError
 
 from tests.steps.api_client import (
     PROJECT,
@@ -51,6 +52,7 @@ class CalliopeSolveContext:
     run: dict[str, Any] = field(default_factory=dict)
     held_before: set[tuple[str, str]] = field(default_factory=set)
     capacity: float | None = None
+    refusal: str = ""
     direct: _DirectSolve | None = None
 
 
@@ -259,6 +261,24 @@ def _(
     calliope_solve_context.run = poll_until_terminal(
         _client(lifecycle_context), calliope_solve_context.run_id
     ).json()
+
+
+@when(
+    parsers.re(
+        r"a run is submitted for the Calliope network with params (?P<params>\{.*\}) and "
+        r"refused$"
+    )
+)
+def _(calliope_solve_context: CalliopeSolveContext, params: str) -> None:
+    network = _project().get_network(_NETWORK)
+    with pytest.raises(InvalidSolveParamsError) as refused:
+        network.solve(params=json.loads(params))
+    calliope_solve_context.refusal = str(refused.value)
+
+
+@then(parsers.re(r'the submission names "(?P<named>[^"]+)"$'))
+def _(calliope_solve_context: CalliopeSolveContext, named: str) -> None:
+    assert named in calliope_solve_context.refusal, calliope_solve_context.refusal
 
 
 @then("the Calliope run succeeds")
