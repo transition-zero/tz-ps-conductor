@@ -2028,7 +2028,8 @@ DuckDB binds that solver alone.
   Calliope runs on the HiGHS backend only (`ACCEPTED_BACKENDS`): `solver` and `solver_io`
   are not accepted, because only Calliope's Pyomo backend reads them and there `solver`
   names a program to run on the solving host. Both the run check at submission and the
-  solver refuse any other backend.
+  solver refuse any other backend. `shadow_prices` is not accepted either, until solve
+  options can hold a list.
 - **A solved frame may hold NaN, and the output handover keeps its row.** DuckDB reads a
   pandas NaN as NULL and a plain `UNPIVOT` drops a NULL, so a timestep would go missing
   and the warehouse would refuse the series. `_output_handover` unpivots with `INCLUDE

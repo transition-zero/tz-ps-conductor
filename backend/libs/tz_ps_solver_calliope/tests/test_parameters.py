@@ -89,3 +89,13 @@ def test_every_allowed_solver_option_is_a_highs_option() -> None:
     for name in ACCEPTED_SOLVER_OPTIONS:
         status, _ = options.getOptionValue(name)
         assert status == highspy.HighsStatus.kOk, name
+
+
+def test_shadow_prices_are_refused_as_an_unknown_run_parameter() -> None:
+    from tz_ps_solver_calliope.parameters import validate_run_parameters
+
+    with pytest.raises(SolveError) as raised:
+        validate_run_parameters({"shadow_prices": ["balance_demand"]})
+
+    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert "'shadow_prices'" in str(raised.value)

@@ -5,18 +5,18 @@ from tz_ps_models import SolveOption, SolveOptions, SolveOptionType
 BACKEND: Final = "backend"
 DEFAULT_BACKEND: Final = "highs"
 SOLVER_OPTIONS: Final = "solver_options"
+ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
 
 # A closed set: an unknown key fails the run rather than being ignored, so a
 # misspelt option cannot silently solve with the default. ``solver`` and ``solver_io``
 # are absent because only Calliope's Pyomo backend reads them, where ``solver`` names a
-# program to run on the solving host; the HiGHS backend ignores both.
-ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
-
+# program to run on the solving host; the HiGHS backend ignores both. ``shadow_prices`` is
+# absent because it takes a list of constraint names and a solve option holds only a
+# scalar or a mapping, so the run check could not declare it.
 ACCEPTED_PARAMETERS: Final = (
     BACKEND,
     SOLVER_OPTIONS,
     "zero_threshold",
-    "shadow_prices",
     "postprocessing_active",
 )
 
@@ -43,8 +43,6 @@ ACCEPTED_SOLVER_OPTIONS: Final = (
     "mip_feasibility_tolerance",
 )
 
-# ``shadow_prices`` is accepted by the solver but not declared here: it takes a list of
-# constraint names, and a solve option holds only a scalar or a mapping.
 CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
     options=(
         SolveOption(

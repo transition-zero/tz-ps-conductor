@@ -5,10 +5,16 @@ from tz_ps_calliope.solve_options import ACCEPTED_PARAMETERS, ACCEPTED_SOLVER_OP
 from tz_ps_models import InvalidSolveParamsError
 
 
-def test_every_accepted_parameter_but_a_list_is_declared() -> None:
+def test_every_accepted_parameter_is_declared() -> None:
     declared = {option.name for option in CalliopeFramework().solve_options.options}
 
-    assert set(ACCEPTED_PARAMETERS) - declared == {"shadow_prices"}
+    assert set(ACCEPTED_PARAMETERS) == declared
+
+
+def test_shadow_prices_are_refused_naming_them() -> None:
+    assert "shadow_prices" not in ACCEPTED_PARAMETERS
+    with pytest.raises(InvalidSolveParamsError, match="shadow_prices"):
+        CalliopeFramework().solve_options.validate_params({"shadow_prices": ["balance_demand"]})
 
 
 def test_a_run_the_solver_accepts_passes_the_declared_options() -> None:
