@@ -163,9 +163,7 @@ function Choice<T extends string>({
 	return (
 		<ToggleGroup
 			aria-label={label}
-			variant="outline"
-			size="sm"
-			spacing={0}
+			className="h-7 gap-0 bg-muted p-[3px] text-muted-foreground"
 			value={[value]}
 			onValueChange={(next) => {
 				const picked = options.find((option) => option.value === next[0]);
@@ -178,7 +176,7 @@ function Choice<T extends string>({
 				<ToggleGroupItem
 					key={option.value}
 					value={option.value}
-					className="h-6 px-2 text-xs"
+					className="h-full rounded-md border border-transparent px-2 text-foreground/60 text-xs hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:text-muted-foreground dark:aria-pressed:border-input dark:aria-pressed:bg-input/30 dark:aria-pressed:text-foreground"
 				>
 					{option.label}
 				</ToggleGroupItem>
@@ -524,7 +522,7 @@ export function CostCalculatorButton(props: CostCalculatorProps) {
 			    InputGroupAddon there would move focus to its input. */}
 			<PopoverContent
 				align="end"
-				className="w-80"
+				className="w-84"
 				onClick={(event) => event.stopPropagation()}
 			>
 				<PopoverTitle>Cost calculator</PopoverTitle>
