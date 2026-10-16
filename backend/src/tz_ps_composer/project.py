@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     CopiedFrom,
+    CustomConstraint,
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
@@ -603,6 +604,37 @@ class Project:
         network.timesteps = timesteps
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
+        return self.save_network(
+            network, title=title, description=description, expected_version_id=current
+        )
+
+    def update_constraints(
+        self,
+        name: str,
+        constraints: Sequence[CustomConstraint],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the custom constraints of one of this project's networks, as the
+        ``Network.constraints`` setter does, dropping the results. The list already held
+        writes nothing and answers the current version.
+
+        A stale ``expected_version_id`` raises VersionConflictError before the
+        constraints are checked. Raises InvalidConstraintsError or
+        ConstraintsNotSupportedError, before anything is written, and otherwise what
+        ``save_network`` raises.
+        """
+        record = self.get_network_record(name)
+        current = record.version.version_id
+        if tuple(constraints) == record.constraints:
+            return record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(record.key, expected_version_id, current)
+        network = self.get_network(name)
+        network.constraints = constraints
+        network.model.validate_constraints()
         return self.save_network(
             network, title=title, description=description, expected_version_id=current
         )

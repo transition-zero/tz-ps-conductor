@@ -33,8 +33,15 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
+from tz_ps_models.constraints import (
+    CustomConstraint,
+    list_syntax_problems,
+    normalise_constraints,
+)
 from tz_ps_models.errors import (
+    ConstraintsNotSupportedError,
     Inconsistency,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     MalformedParameterError,
     UndeclaredComponentWarning,
@@ -219,6 +226,20 @@ class NetworkModel(NamedModel):
     def _serialize_timesteps(self, data: tuple[str, ...]) -> list[str]:
         return list(data)
 
+    constraints: tuple[CustomConstraint, ...] = Field(
+        default=(),
+        description="Custom constraints a solve applies, in the modeller's order.",
+    )
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _normalise_constraints(cls, value: Any) -> tuple[CustomConstraint, ...]:
+        return normalise_constraints(value)
+
+    @field_serializer("constraints")
+    def _serialize_constraints(self, data: tuple[CustomConstraint, ...]) -> list[dict[str, Any]]:
+        return [constraint.model_dump() for constraint in data]
+
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
@@ -232,6 +253,8 @@ class NetworkModel(NamedModel):
             if self.description != other.description:
                 return False
             if self.timesteps != other.timesteps:
+                return False
+            if self.constraints != other.constraints:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -258,6 +281,8 @@ class NetworkModel(NamedModel):
         # update, so canonicalise the timesteps update to the declared tuple.
         if update is not None and "timesteps" in update:
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
+        if update is not None and "constraints" in update:
+            update = {**update, "constraints": normalise_constraints(update["constraints"])}
         return super().model_copy(update=update, deep=deep)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
@@ -602,6 +627,23 @@ class NetworkModel(NamedModel):
             raise InvalidNetworkValuesError(
                 sorted(problems, key=lambda each: (each.component_type, each.name, each.attribute))
             )
+
+    def validate_constraints(self) -> None:
+        """Raise InvalidConstraintsError listing every problem the framework's
+        ``check_constraints`` finds, or ConstraintsNotSupportedError when the framework
+        takes none. A network whose framework is not registered is checked against the
+        shared grammar alone."""
+        if not self.constraints:
+            return
+        if not Framework.is_registered(self.framework_name):
+            problems = list_syntax_problems(self.constraints)
+        else:
+            framework = self.framework
+            if not framework.supports_constraints:
+                raise ConstraintsNotSupportedError(framework.name)
+            problems = framework.check_constraints(self, self.constraints)
+        if problems:
+            raise InvalidConstraintsError(problems)
 
     def _list_framework_problems(self) -> list[Inconsistency]:
         if not Framework.is_registered(self.framework_name):
@@ -1114,6 +1156,8 @@ class NetworkRecord(BaseModel):
     has to be without reading the network's values."""
 
     description: str = ""
+
+    constraints: tuple[CustomConstraint, ...] = ()
 
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two

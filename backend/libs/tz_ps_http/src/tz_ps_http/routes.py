@@ -33,6 +33,7 @@ from tz_ps_models import (
     ComponentType,
     CopiedFrom,
     CurveSupport,
+    CustomConstraint,
     FailureReason,
     FieldReference,
     Framework,
@@ -93,6 +94,8 @@ from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_nu
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
+    ConstraintComparison,
+    FieldChange,
     SeriesComparison,
     VersionComparison,
 )
@@ -476,6 +479,39 @@ def write_network_timesteps(
             name,
             body.timesteps,
             title="replace timesteps",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/constraints",
+    operation_id="write_network_constraints",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's custom constraints with the list sent, saving a new "
+        "version. The results of the previous version are dropped, as they are for any "
+        "other edit. The list it already holds writes nothing."
+    ),
+)
+def write_network_constraints(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkConstraints,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_constraints(
+            name,
+            [CustomConstraint.model_validate(sent.model_dump()) for sent in body.constraints],
+            title="replace constraints",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
@@ -992,8 +1028,8 @@ def get_network_version(
     description=(
         "What differs between two versions of the network, whichever derives from which: "
         "components added, removed and changed field by field, the time axis, the "
-        "description, and the input series by identity and length. No series' values "
-        "are read."
+        "description, the custom constraints by name, and the input series by identity "
+        "and length. No series' values are read."
     ),
 )
 def compare_network_versions(
@@ -1052,14 +1088,7 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
             changed=[
                 schemas.ChangedComponent(
                     name=component.name,
-                    fields=[
-                        schemas.FieldChange(
-                            field=change.field,
-                            from_value=change.from_value,
-                            to_value=change.to_value,
-                        )
-                        for change in component.fields
-                    ],
+                    fields=[_build_field_change(change) for change in component.fields],
                 )
                 for component in compared.changed
             ],
@@ -1081,11 +1110,32 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
         ),
         components=components,
         series=_build_series_comparison(comparison.series),
+        constraints=_build_constraint_comparison(comparison.constraints),
         summary=schemas.ComparisonSummary(
             added=sum(len(compared.added) for compared in components.values()),
             removed=sum(len(compared.removed) for compared in components.values()),
             changed=sum(len(compared.changed) for compared in components.values()),
         ),
+    )
+
+
+def _build_field_change(change: FieldChange) -> schemas.FieldChange:
+    return schemas.FieldChange(
+        field=change.field, from_value=change.from_value, to_value=change.to_value
+    )
+
+
+def _build_constraint_comparison(compared: ConstraintComparison) -> schemas.ConstraintComparison:
+    return schemas.ConstraintComparison(
+        added=[_build_constraint_resource(constraint) for constraint in compared.added],
+        removed=[_build_constraint_resource(constraint) for constraint in compared.removed],
+        changed=[
+            schemas.ChangedConstraint(
+                name=changed.name,
+                fields=[_build_field_change(change) for change in changed.fields],
+            )
+            for changed in compared.changed
+        ],
     )
 
 
@@ -1181,8 +1231,13 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         metadata=dict(record.metadata),
         timesteps=list(record.timesteps),
         description=record.description,
+        constraints=[_build_constraint_resource(held) for held in record.constraints],
         component_counts=_count_components_by_url_token(record),
     )
+
+
+def _build_constraint_resource(constraint: CustomConstraint) -> schemas.Constraint:
+    return schemas.Constraint.model_validate(constraint.model_dump())
 
 
 def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:

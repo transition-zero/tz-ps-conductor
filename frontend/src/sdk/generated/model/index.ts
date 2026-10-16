@@ -53,6 +53,7 @@
  */
 
 export * from './changedComponent.ts';
+export * from './changedConstraint.ts';
 export * from './changedSeries.ts';
 export * from './comparedComponent.ts';
 export * from './comparedComponentBody.ts';
@@ -75,6 +76,8 @@ export * from './componentTypeSummary.ts';
 export * from './componentTypeSummaryPage.ts';
 export * from './componentUpdate.ts';
 export * from './componentWrite.ts';
+export * from './constraint.ts';
+export * from './constraintComparison.ts';
 export * from './copiedFrom.ts';
 export * from './curveSupport.ts';
 export * from './deleteComponentParams.ts';
@@ -117,6 +120,7 @@ export * from './networkComponentCounts.ts';
 export * from './networkComponents.ts';
 export * from './networkComponentsComponents.ts';
 export * from './networkComponentsComponentsItem.ts';
+export * from './networkConstraints.ts';
 export * from './networkCopy.ts';
 export * from './networkCreate.ts';
 export * from './networkImport.ts';

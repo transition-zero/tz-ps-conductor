@@ -3228,10 +3228,14 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_models" }
 dependencies = [
     { name = "pydantic" },
+    { name = "tz-ps-constraints" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.7" },
+    { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
+]
 
 [[package]]
 name = "tz-ps-ports"
