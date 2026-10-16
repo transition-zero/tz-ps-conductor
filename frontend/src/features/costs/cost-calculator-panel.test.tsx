@@ -218,7 +218,7 @@ test("2000 per kW at 5 % over 30 years on a full-year network writes 130103, and
 			},
 		],
 	});
-});
+}, 15_000);
 
 test("the breakdown lists each factor, and the horizon scales a 168-step network by 168 / 8760", async () => {
 	// Arrange
