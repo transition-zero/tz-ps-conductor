@@ -72,11 +72,12 @@ jobs:
           # back to test on macOS again.
           # - macos-latest
         python-version: ${{ fromJSON(needs.versions.outputs.all) }}
-        # Every leg's suite is split in three, which run side by side and cost the
-        # same minutes as one: serially, Linux on 3.13 outgrew its 30 minutes and
-        # Windows runs four times as long. test_features.py is about half of
-        # `tests`' time, so it is a shard of its own. The last shard must --ignore
-        # every file another shard names, or that file runs twice.
+        # Every leg's suite is split in three (Windows splits test_features.py again,
+        # below), which run side by side and cost the same minutes as one: serially,
+        # Linux on 3.13 outgrew its 30 minutes and Windows runs four times as long.
+        # test_features.py is about half of `tests`' time, so it is a shard of its
+        # own. The last shard must --ignore every file another shard names, or that
+        # file runs twice.
         suite:
           - libs
           - tests/test_features.py
@@ -88,9 +89,15 @@ jobs:
           - os: windows-latest
             python-version: ${{ needs.versions.outputs.latest }}
             suite: libs
+          # On Windows test_features.py runs in two halves: whole, it takes most of an hour,
+          # because every git call the warehouse makes starts a process and a process
+          # start there costs about 30 ms. --shard is defined in tests/conftest.py.
           - os: windows-latest
             python-version: ${{ needs.versions.outputs.latest }}
-            suite: tests/test_features.py
+            suite: tests/test_features.py --shard=1/2
+          - os: windows-latest
+            python-version: ${{ needs.versions.outputs.latest }}
+            suite: tests/test_features.py --shard=2/2
           - os: windows-latest
             python-version: ${{ needs.versions.outputs.latest }}
             suite: tests --ignore=tests/test_features.py
@@ -110,15 +117,11 @@ jobs:
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
 
       # Git for Windows' cmd\git.exe and bin\git.exe are launchers that start the real
-      # git.exe in its exec path, so each git call the warehouse makes would start two
-      # processes: about 40 ms a call on the runner, against 28 ms for the real one.
+      # git.exe in its exec path, so through them each git call the warehouse makes
+      # starts two processes, and a process start is most of a git call's cost there.
       - name: Put git's own binary first on PATH
         if: runner.os == 'Windows'
         run: Add-Content -Path $env:GITHUB_PATH -Value (git --exec-path).Replace('/', '\')
-
-      - name: Probe git spawn cost
-        if: runner.os == 'Windows'
-        run: uv run python ci_scripts/git_spawn_probe.py
 
       - name: Test
         # GNU make is not on PATH on the Windows runner image, so call pytest
