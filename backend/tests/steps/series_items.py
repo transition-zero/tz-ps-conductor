@@ -15,7 +15,14 @@ from tz_ps_models import (
     ValueType,
 )
 
-from tests.steps.api_client import JSON_MEDIA_TYPE, create_network, create_project, get, post
+from tests.steps.api_client import (
+    JSON_MEDIA_TYPE,
+    add_components,
+    create_network,
+    create_project,
+    get,
+    post,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.framework_description import _StubFramework
 from tests.steps.network_versions import VersionsContext
@@ -115,6 +122,34 @@ def _(
         {"component_type": "Tech", "name": component_name},
     )
     assert added.status_code == 201, added.json()
+
+
+@given(
+    parsers.parse(
+        'project "{project}" holds network "{network}" over 2 timesteps with buses '
+        '"{first}", "{second}" and "{third}" and a link "{link}" with bus2 "{bus2}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    project: str,
+    network: str,
+    first: str,
+    second: str,
+    third: str,
+    link: str,
+    bus2: str,
+) -> None:
+    client = _client(lifecycle_context)
+    create_project(client, project)
+    created = create_network(client, project, network, timesteps=TWO_TIMESTEPS)
+    assert created.status_code == 201, created.json()
+    bodies = (
+        *({"component_type": "Bus", "name": bus} for bus in (first, second, third)),
+        {"component_type": "Link", "name": link, "bus0": first, "bus1": second, "bus2": bus2},
+    )
+    for added in add_components(client, bodies, project, network):
+        assert added.status_code == 201, added.json()
 
 
 @when(

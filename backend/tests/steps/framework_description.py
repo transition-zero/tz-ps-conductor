@@ -32,6 +32,11 @@ class FrameworkReadContext:
     stub: _StubFramework | None = None
 
 
+@dataclass
+class FamilyPatternContext:
+    pattern: str = ""
+
+
 class _StubFramework(Framework):
     def __init__(self, name: str, declared: tuple[ComponentType, ...]) -> None:
         self._name = name
@@ -59,6 +64,11 @@ class _StubFramework(Framework):
 @pytest.fixture
 def framework_read_context() -> FrameworkReadContext:
     return FrameworkReadContext()
+
+
+@pytest.fixture
+def family_pattern_context() -> FamilyPatternContext:
+    return FamilyPatternContext()
 
 
 def _send(context: LifecycleContext, url: str, if_none_match: str | None = None) -> Response:
@@ -573,3 +583,29 @@ def _(
 @then("no standard types are listed")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _list_standard_types(lifecycle_context) == []
+
+
+@when(parsers.parse("a client gets the {framework} {component_type} component type"))
+def _(lifecycle_context: LifecycleContext, framework: str, component_type: str) -> None:
+    url_token = Framework.get(framework).get_component_type(component_type).url_token
+    _send(lifecycle_context, f"{FRAMEWORKS_URL}/{framework}/component-types/{url_token}")
+
+
+@then(parsers.parse('its families include "{family}" with a pattern that fully matches "{member}"'))
+def _(
+    lifecycle_context: LifecycleContext,
+    family_pattern_context: FamilyPatternContext,
+    family: str,
+    member: str,
+) -> None:
+    assert _response(lifecycle_context).status_code == 200
+    families = {listed["name"]: listed for listed in _port_families(lifecycle_context)}
+    assert family in families, sorted(families)
+    family_pattern_context.pattern = families[family].get("pattern", "")
+    assert re.fullmatch(family_pattern_context.pattern, member), families[family]
+
+
+@then(parsers.parse('the pattern does not match "{non_member}"'))
+def _(family_pattern_context: FamilyPatternContext, non_member: str) -> None:
+    assert family_pattern_context.pattern
+    assert re.fullmatch(family_pattern_context.pattern, non_member) is None
