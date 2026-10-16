@@ -298,8 +298,6 @@ class LocalSolveWorker:
         )
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
-        """Claims the publish before it writes, so a cancel that arrives later is refused
-        and a cancelled run never has a result version."""
         try:
             run = self._lifecycle.get_run_of_job(job_id)
             status = self._lifecycle.mark_publishing(job_id)
