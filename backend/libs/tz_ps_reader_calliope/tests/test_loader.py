@@ -314,3 +314,26 @@ def test_an_undeclared_input_over_timesteps_is_left_out_with_a_warning(
     (left_out,) = [w for w in _find_warnings(caplog) if w.attribute == "mystery_series"]
     assert (left_out.component_type, left_out.name) == ("Global", "global")
     assert left_out.value_left_out
+
+
+def _set_calliope_version(version: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    def change(config: dict[str, Any]) -> dict[str, Any]:
+        config["init"]["calliope_version"] = version
+        return config
+
+    return change
+
+
+def test_a_model_for_another_calliope_version_imports_with_a_warning_naming_both(
+    rewrite_calliope_file: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    path = rewrite_calliope_file("national_scale.nc", config=_set_calliope_version("0.6.10"))
+
+    with caplog.at_level(logging.WARNING):
+        read = load_calliope_model(path)
+
+    assert read.inputs
+    (warning,) = [w for w in _find_warnings(caplog) if w.attribute == "calliope_version"]
+    assert (warning.component_type, warning.name) == ("Global", "global")
+    assert '"0.6.10"' in warning.message
+    assert '"0.7.0"' in warning.message

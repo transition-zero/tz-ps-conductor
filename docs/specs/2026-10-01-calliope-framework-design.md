@@ -331,20 +331,21 @@ entry point and hands its result to the framework. On a host without the Calliop
 extras it raises `ImportError` naming the extra, as it does for PyPSA, because the
 reader is looked up before the framework.
 
-A loader refuses with `NetworkLoadError`, naming the cause, and warns about a case it can
-carry over:
+A loader refuses with `NetworkLoadError`, naming the cause, and warns about two cases
+it can carry over:
 
 - a path that is neither `.nc` nor `.yaml`/`.yml`;
 - a `model.yaml` on a host without the `yaml` extra, naming the extra;
 - a model with `resample` or `time_cluster` set, or a `mode` other than `base`;
-- a `calliope_version` other than the pinned one;
 - a time-varying parameter declared only by custom maths (decision 9);
 - a label that contains `[`, `]`, `,`, `=` or whitespace ("Indexed attributes");
 - a transmission tech's value, or a Tech-only input such as `carrier_in`, that differs
   between the tech's active nodes, because Composer stores it once, on the `Tech`.
 
-An undeclared input is reported as a network file warning (`NetworkFileWarning`):
+The two warnings are logged as network file warnings (`NetworkFileWarning`):
 
+- a `calliope_version` other than the pinned one imports, with a warning at
+  `Global.global.calliope_version` naming both versions;
 - an input that neither Calliope nor the model's custom maths declares goes into
   `unmapped` as a custom input does, with a warning at the component and attribute that
   hold it. One that varies over timesteps cannot go there, so it is left out with a
