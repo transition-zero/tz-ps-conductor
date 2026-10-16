@@ -225,8 +225,10 @@ def _imports_module(path: Path, module: str) -> bool:
 
 
 # PyPSA-only modules that need no pypsa import. _solve_log.py routes the pypsa and
-# linopy loggers by name and reads the HiGHS log file linopy writes.
-_PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset({"_solve_log.py"})
+# linopy loggers by name and reads the HiGHS log file linopy writes. _optimize_call.py
+# builds the optimize arguments from tz_ps_pypsa.solve_options, which names the options
+# without importing pypsa.
+_PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset({"_solve_log.py", "_optimize_call.py"})
 
 
 def test_every_pypsa_solver_module_imports_pypsa() -> None:
