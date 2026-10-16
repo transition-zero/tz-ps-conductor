@@ -573,6 +573,14 @@ repeated here.
   (Line and Transformer `type`) is satisfied by a component of its target type or by a name
   in `Framework.list_standard_types` for that type. Adding a component never checks, so a
   network may be built in any order.
+- **A negative nominal capacity is saved and warned about.** A framework lists its capacity
+  attributes in `ComponentModel.nominal_capacities`; PyPSA's come from the registry's
+  `nominal_capacities`, as `curves` come from its `curves`. `list_negative_capacities`
+  answers each one set below zero. A component write lists those of the components it
+  created or changed (a batch, those it left changed) in `ComponentWrite.warnings` as
+  `negative-capacity`, not the network's, so a later save, or a write that changes nothing,
+  does not repeat it. `import_pypsa_network`
+  logs the same as a `NetworkFileWarning`.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
@@ -664,6 +672,11 @@ repeated here.
   compares under the same lock or ref transaction as the write. A project or network
   `DELETE` takes no `If-Match`, because its storage takes no guard. A component
   `DELETE` is a network update, so it takes one as every other component write does.
+  `POST …/runs` takes one too, and writes no version, so the route compares it with the
+  version it loaded (`_refuse_a_stale_if_match`) and queues nothing on a 412. That is
+  enough because the run's `NetworkRef` names the loaded version: a save landing after
+  the check cannot change what the run solves. Left out, the run solves the version
+  current when the request is read.
 - **`POST …/networks/{name}:copy` writes one version of a network as the first version of
   a new one,** in the source's project unless the body's `project` names another
   (`_unassigned` included), at the current version unless `version_id` names another.

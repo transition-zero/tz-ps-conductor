@@ -92,5 +92,5 @@ e2e-update-snapshots:
 
 # Needs the app and API running; CLAUDE.md's Commands section says how it runs.
 a11y-audit:
-	pnpm exec puppeteer browsers install chrome
+	pnpm exec playwright install chromium
 	pnpm a11y-audit
