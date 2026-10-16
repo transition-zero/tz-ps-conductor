@@ -142,6 +142,7 @@ mypy_path = [
     "libs/tz_ps_reader_calliope/src",
     "libs/tz_ps_solver_support/src",
     "libs/tz_ps_solver_calliope/src",
+    "libs/tz_ps_constraints/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.12/3.13) type-checks against its own version, so a stub that
@@ -193,6 +194,7 @@ root_packages = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
+    "tz_ps_constraints",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
@@ -261,6 +263,7 @@ layers = [
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
+    "tz_ps_constraints",
 ]
 
 # The solver and the warehouse read and write the same object store after #208, so a
@@ -384,6 +387,15 @@ forbidden_modules = [
     "tz_ps_solver_calliope",
 ]
 
+# The constraint grammar is shared by every framework, which supplies its own names. The
+# layers contract keeps it off every workspace package; this keeps it off the frameworks'
+# own runtimes.
+[[tool.importlinter.contracts]]
+name = "the constraint grammar does not know about frameworks"
+type = "forbidden"
+source_modules = ["tz_ps_constraints"]
+forbidden_modules = ["pypsa", "calliope", "linopy"]
+
 [tool.coverage.run]
 source = [
     "tz_ps_composer",
@@ -404,6 +416,7 @@ source = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
+    "tz_ps_constraints",
 ]
 branch = true
 
@@ -432,3 +445,4 @@ tz-ps-reader-support = { workspace = true }
 tz-ps-reader-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
+tz-ps-constraints = { workspace = true }
