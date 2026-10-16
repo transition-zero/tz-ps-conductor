@@ -1,13 +1,14 @@
 from functools import cache
 from typing import Any
 
-from tz_ps_models import ComponentModel, ComponentType, NetworkModel, StandardType
+from tz_ps_models import ComponentModel, ComponentType, NetworkModel, SolveOptions, StandardType
 from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import ParameterType
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.parameters import list_parameter_types
+from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 
 
 class PyPSAFramework(Framework):
@@ -25,6 +26,10 @@ class PyPSAFramework(Framework):
         from tz_ps_pypsa.registry import read_registry_version
 
         return read_registry_version()
+
+    @property
+    def solve_options(self) -> SolveOptions:
+        return PYPSA_SOLVE_OPTIONS
 
     def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
         return _list_standard_types(self.get_component_type(component_type).name)
@@ -45,7 +50,7 @@ class PyPSAFramework(Framework):
             raise ValueError(f"Invalid component type for {self.name} framework")
         return list_parameter_types(component_type)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         """Import a PyPSA Network into the canonical NetworkModel.
 
         Imports tz_ps_pypsa.statics (and therefore pandas) lazily, so importing
@@ -54,7 +59,7 @@ class PyPSAFramework(Framework):
         """
         from tz_ps_pypsa.statics import import_pypsa_network
 
-        return import_pypsa_network(network)
+        return import_pypsa_network(network, name=name)
 
 
 # Cached: every caller shares each StandardType's values dict, so none may mutate it.

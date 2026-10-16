@@ -31,6 +31,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     InvalidNetworkValuesError,
+    InvalidSolveParamsError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueCountError,
@@ -55,11 +56,12 @@ from tz_ps_composer import (
     TimestepsSliceRefusedError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
-    clear_runner,
     get_config,
     get_import_store,
     get_runner,
     get_warehouse,
+    stop_runner,
+    stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.telemetry import (
@@ -267,6 +269,22 @@ def _build_network_values_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_refused_solve_params_detail(exc: Exception) -> str:
+    count = len(cast(InvalidSolveParamsError, exc).failures)
+    return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
+
+
+def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(
+            location=_build_location(("body", "solve_params", failure.param)),
+            message=failure.message,
+        )
+        for failure in cast(InvalidSolveParamsError, exc).failures
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 @dataclass(frozen=True)
 class Problem:
     """How one kind of error is reported to the client, as an RFC 9457 problem document.
@@ -414,6 +432,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_network_values_problems,
         log_detail=str,
     ),
+    InvalidSolveParamsError: Problem(
+        422,
+        "invalid-solve-params",
+        "Invalid solve params",
+        _build_refused_solve_params_detail,
+        _build_refused_solve_params,
+        log_detail=str,
+    ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
     CorruptRecordError: Problem(
         500,
@@ -550,17 +576,33 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
         yield
-        await asyncio.to_thread(clear_runner)
     except BaseException:
-        # A failed stop here is logged rather than raised, so it cannot replace the
-        # startup error that is the reason the lifespan is ending.
-        try:
-            await asyncio.to_thread(stop_telemetry)
-        except Exception:
-            logger.exception("telemetry did not stop cleanly after a failed startup")
+        await _stop_dependencies_after_a_failure()
         raise
-    # A worker thread: the final flush is network I/O and must not run on the event loop.
-    await asyncio.to_thread(stop_telemetry)
+    # Outside the try, so a failed stop here does not run the stops a second time.
+    await _stop_dependencies()
+
+
+async def _stop_dependencies() -> None:
+    # A worker thread for each: the final flush is network I/O, and DBOS refuses a running loop.
+    try:
+        await asyncio.to_thread(stop_runner)
+    finally:
+        try:
+            await asyncio.to_thread(stop_warehouse)
+        finally:
+            await asyncio.to_thread(stop_telemetry)
+
+
+async def _stop_dependencies_after_a_failure() -> None:
+    """Logs a failed stop rather than raising it, so it cannot replace the error that is
+    the reason the lifespan is ending. The runner stops before the warehouse, because
+    get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
+    for stop in (stop_runner, stop_warehouse, stop_telemetry):
+        try:
+            await asyncio.to_thread(stop)
+        except Exception:
+            logger.exception("%s failed after a failed startup", stop.__name__)
 
 
 def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:

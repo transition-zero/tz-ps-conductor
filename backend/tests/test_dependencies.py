@@ -7,14 +7,17 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import tz_ps_datawarehouse
 from tz_ps_datawarehouse import (
     RunRequest,
     StorageConfig,
+    Warehouse,
     WarehouseKind,
 )
+from tz_ps_datawarehouse import build_warehouse as build_real_warehouse
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
@@ -33,10 +36,11 @@ from tz_ps_composer.dependencies import (
     build_solver_dependencies,
     build_warehouse,
     clear_dependencies,
-    clear_runner,
     get_config,
     get_runner,
     get_warehouse,
+    stop_runner,
+    stop_warehouse,
 )
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import FileLoggingConfig
@@ -345,12 +349,12 @@ class TestGetRunner:
     def test_stop_runner_drops_the_memoised_runner(self) -> None:
         before = get_runner()
 
-        clear_runner()
+        stop_runner()
 
         assert get_runner() is not before
 
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
-        clear_runner()
+        stop_runner()
 
     def test_start_up_deletes_left_solver_logs_before_the_durable_runtime_launches(
         self, monkeypatch: pytest.MonkeyPatch
@@ -435,6 +439,57 @@ class TestGetWarehouse:
         )
 
         assert [record.project.name for record in get_warehouse().projects.list()] == [""]
+
+
+def _build_a_warehouse_that_records_its_stop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[Warehouse]:
+    """Answers the warehouses each stop was called on, in order."""
+    stopped: list[Warehouse] = []
+
+    def build(storage: StorageConfig) -> Warehouse:
+        built = build_real_warehouse(storage)
+        recording = Warehouse(
+            built.networks, built.projects, stop=lambda: stopped.append(recording)
+        )
+        return recording
+
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_warehouse", build)
+    return stopped
+
+
+class TestStopWarehouse:
+    def test_stops_the_warehouse_and_drops_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Arrange
+        stopped = _build_a_warehouse_that_records_its_stop(monkeypatch)
+        first = get_warehouse()
+
+        # Act
+        stop_warehouse()
+
+        # Assert
+        assert stopped == [first]
+        assert get_warehouse() is not first
+
+    def test_is_harmless_before_anything_is_built(self) -> None:
+        # Act
+        stop_warehouse()
+
+        # Assert
+        assert get_warehouse() is get_warehouse()
+
+    def test_clearing_the_dependencies_stops_the_warehouse(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        stopped = _build_a_warehouse_that_records_its_stop(monkeypatch)
+        first = get_warehouse()
+
+        # Act
+        clear_dependencies()
+
+        # Assert
+        assert stopped == [first]
 
 
 class TestStorageConfig:
@@ -583,7 +638,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies, "configure_logging", lambda *_: order.append("configure_logging")
     )
     monkeypatch.setattr(dependencies, "discover_frameworks", lambda: order.append("discover"))
-    monkeypatch.setattr(dependencies, "build_warehouse", lambda: object())
+    monkeypatch.setattr(dependencies, "build_warehouse", lambda: Warehouse(Mock(), Mock()))
     monkeypatch.setattr(dependencies, "build_runner", lambda: object())
     monkeypatch.setattr(dependencies, "_warehouse", None)
     monkeypatch.setattr(dependencies, "_runner", None)

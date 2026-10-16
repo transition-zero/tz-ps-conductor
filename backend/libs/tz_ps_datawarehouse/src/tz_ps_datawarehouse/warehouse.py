@@ -21,7 +21,8 @@ stored body, which is where listing reads it from.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import logging
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -44,20 +45,40 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    validate_project_name,
+    validate_storable_text,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
+
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.errors import ReservedProjectError
+
+RESERVED_PROJECT = ""
+
+
+def _stop_nothing() -> None:
+    return None
+
+
+async def _stop_nothing_async() -> None:
+    return None
 
 
 @dataclass(frozen=True)
 class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
+    stop: Callable[[], None] = _stop_nothing
+    """Ends what the backend started for this warehouse, such as a connection pool. Never
+    raises; no call to either half may follow it."""
 
 
 @dataclass(frozen=True)
 class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
+    stop: Callable[[], Awaitable[None]] = _stop_nothing_async
+    """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
 
 @dataclass(frozen=True)
@@ -173,6 +194,26 @@ def find_renamed_project(
         current, since, renamed = step.new_name, step.renamed_at, True
 
 
+def validate_not_reserved(target_logger: logging.Logger, name: str) -> None:
+    if name == RESERVED_PROJECT:
+        raise_logged(target_logger, ReservedProjectError(name))
+
+
+def validate_renameable(
+    target_logger: logging.Logger, old: str, new_name: str, description: str | None
+) -> None:
+    for name in (old, new_name):
+        validate_not_reserved(target_logger, name)
+    validate_project_name(new_name)
+    if description is not None:
+        validate_storable_text(description)
+
+
+def validate_version_text(title: str, description: str) -> None:
+    for text in (title, description):
+        validate_storable_text(text)
+
+
 class ProjectWarehouse(Protocol):
     def create(self, project: ProjectModel) -> ProjectRecord:
         """Create a project record, answering with the record written.
@@ -214,8 +255,8 @@ class ProjectWarehouse(Protocol):
 
         Raises ProjectNotFoundError for an absent ``old`` before checking ``new_name``;
         ReservedProjectError when either is the empty name; ValueError for a ``new_name``
-        ``ProjectModel`` refuses; ProjectAlreadyExistsError when it is taken. A refused
-        rename moves nothing.
+        ``ProjectModel`` refuses; NulCharacterError for a ``description`` holding the NUL
+        character; ProjectAlreadyExistsError when it is taken. A refused rename moves nothing.
         """
         ...
 
@@ -311,6 +352,8 @@ class NetworkWarehouse(Protocol):
         Raises ProjectNotFoundError if ``network.project`` does not exist (an empty
         ``network.project`` is the reserved unassigned project and always exists).
         Raises NetworkAlreadyExistsError if ``network.network_key`` already exists.
+        Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
+        the NUL character.
         """
         ...
 
@@ -424,11 +467,12 @@ class NetworkWarehouse(Protocol):
         the results survive, as the stored network.
 
         Raises NetworkNotFoundError if the network key does not exist, on every adapter.
-        A versioned adapter also raises VersionNotFoundError when ``parent_version_id``
-        names no version of this network. A write that is not a ``SolveResult`` raises
-        VersionConflictError when the record moved on while it was being prepared; an
-        authored write does not, for the reason above — it keeps its version and leaves
-        the current one where the other writer put it.
+        Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
+        the NUL character. A versioned adapter also raises VersionNotFoundError when
+        ``parent_version_id`` names no version of this network. A write that is not a
+        ``SolveResult`` raises VersionConflictError when the record moved on while it was
+        being prepared; an authored write does not, for the reason above — it keeps its
+        version and leaves the current one where the other writer put it.
         """
         ...
 

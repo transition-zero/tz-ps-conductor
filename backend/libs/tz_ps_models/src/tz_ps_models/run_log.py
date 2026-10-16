@@ -13,16 +13,19 @@ class LogSource(StrEnum):
     SOLVER = "solver"
     PYPSA = "pypsa"
     LINOPY = "linopy"
-    # A line the run store writes itself: a restart, or the lines the cap dropped.
+    # A line Composer writes itself: the solve call a solver makes, a restart, or the
+    # lines the cap dropped.
     COMPOSER = "composer"
 
 
 class JobAttempt(NamedTuple):
     """``attempt`` counts from 1 within one job: a transient retry is the next attempt at
-    the same job, and a recovered step repeats the attempt it was on."""
+    the same job, and a recovered step repeats the attempt it was on. ``restart`` counts
+    those repeats."""
 
     job_id: str
     attempt: int
+    restart: int = 0
 
 
 class LogLine(BaseModel):

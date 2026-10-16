@@ -46,6 +46,14 @@ Feature: One component, and the version every component route answers
     Then the API answers 404
     And the problem is a "component-not-found"
 
+  Scenario: A component named with the NUL character is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When "buses/zone%001" of "acme"/"baseline" is read
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "path.component_name"
+
   Scenario: A component is not found under another type's url token
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components

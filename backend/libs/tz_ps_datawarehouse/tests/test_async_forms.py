@@ -5,8 +5,8 @@ import concurrent.futures
 import contextvars
 import inspect
 import threading
-from collections.abc import Callable
-from contextlib import ExitStack
+from collections.abc import Callable, Coroutine
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,7 +24,17 @@ from tz_ps_datawarehouse import (
     build_async_run_store,
     build_async_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound import (
+    postgresql_warehouse as postgresql_warehouse_module,
+)
+from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import build_engine
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.adapters.outbound.postgresql_network_warehouse import (
+    PostgresqlNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql_project_warehouse import (
+    PostgresqlProjectWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncNetworkWarehouse,
@@ -68,6 +78,30 @@ class TestEachBackendAnswersThroughItsAsyncForm:
         # Assert
         assert (name, keys) == ("baseline", [KEY])
 
+    def test_a_network_saved_through_the_async_postgresql_form_is_listed(
+        self, postgresql_url: str
+    ) -> None:
+        # Arrange
+        warehouse = build_async_warehouse(
+            StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        )
+        network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
+
+        async def save_then_read() -> tuple[str, list[NetworkKey]]:
+            try:
+                await warehouse.projects.create(ProjectModel(name="acme"))
+                await warehouse.networks.add(network, "create network")
+                project = await warehouse.projects.get("acme")
+                return project.project.name, await warehouse.networks.list("acme")
+            finally:
+                await warehouse.stop()
+
+        # Act
+        name, keys = asyncio.run(save_then_read())
+
+        # Assert
+        assert (name, keys) == ("acme", [KEY])
+
     def test_a_run_recorded_through_the_async_form_reads_back_finished(
         self, tmp_path: Path
     ) -> None:
@@ -107,6 +141,16 @@ class _LoopRecordingNetworks:
 
 def _sync_projects(inner: object, event_loop_thread: EventLoopThread) -> SyncProjectWarehouse:
     return SyncProjectWarehouse(cast(AsyncProjectWarehouse, inner), event_loop_thread)
+
+
+def _build_blocking_caller(
+    event_loop_thread: EventLoopThread, coroutine: Coroutine[Any, Any, None]
+) -> threading.Thread:
+    def call() -> None:
+        with suppress(concurrent.futures.CancelledError):
+            event_loop_thread.run_until_complete(coroutine)
+
+    return threading.Thread(target=call, daemon=True)
 
 
 class TestTheSyncWrapper:
@@ -222,6 +266,127 @@ class TestTheSyncWrapper:
             "a warehouse call outside the loop's with block would never finish"
         ]
 
+    def test_the_end_of_the_block_returns_while_a_call_blocks_the_loop(self) -> None:
+        # Arrange
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
+        release = threading.Event()
+
+        async def block_the_loop() -> None:
+            release.wait(timeout=10)
+
+        caller = _build_blocking_caller(event_loop_thread, block_the_loop())
+        caller.start()
+        stopping = threading.Thread(target=running.close, daemon=True)
+
+        # Act
+        stopping.start()
+        stopping.join(timeout=5)
+
+        # Assert
+        has_returned = not stopping.is_alive()
+        release.set()
+        assert has_returned
+
+    def test_the_caller_of_a_call_that_blocks_the_loop_is_cancelled_when_the_block_ends(
+        self,
+    ) -> None:
+        # Arrange
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
+        blocking, release = threading.Event(), threading.Event()
+        raised: list[BaseException] = []
+
+        async def block_the_loop() -> None:
+            blocking.set()
+            release.wait(timeout=10)
+
+        def call() -> None:
+            try:
+                event_loop_thread.run_until_complete(block_the_loop())
+            except concurrent.futures.CancelledError as error:
+                raised.append(error)
+
+        caller = threading.Thread(target=call, daemon=True)
+        caller.start()
+        assert blocking.wait(timeout=5)
+
+        # Act
+        running.close()
+        caller.join(timeout=5)
+
+        # Assert
+        has_returned = not caller.is_alive()
+        release.set()
+        assert has_returned
+        assert len(raised) == 1
+
+    def test_a_call_after_the_block_ends_while_a_call_blocks_the_loop_raises(self) -> None:
+        # Arrange
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
+        blocking, release = threading.Event(), threading.Event()
+        raised: list[BaseException] = []
+
+        async def block_the_loop() -> None:
+            blocking.set()
+            release.wait(timeout=10)
+
+        blocker = _build_blocking_caller(event_loop_thread, block_the_loop())
+        blocker.start()
+        assert blocking.wait(timeout=5)
+        running.close()
+        projects = _sync_projects(_AnsweringProjects(), event_loop_thread)
+
+        def call() -> None:
+            try:
+                projects.exists("acme")
+            except RuntimeError as error:
+                raised.append(error)
+
+        caller = threading.Thread(target=call, daemon=True)
+
+        # Act
+        caller.start()
+        caller.join(timeout=5)
+
+        # Assert
+        has_returned = not caller.is_alive()
+        release.set()
+        assert has_returned
+        assert [str(error) for error in raised] == [
+            "a warehouse call outside the loop's with block would never finish"
+        ]
+
+    def test_the_postgresql_warehouse_disposes_of_its_engine_while_a_call_blocks_the_loop(
+        self,
+    ) -> None:
+        # Arrange
+        running = ExitStack()
+        event_loop_thread = running.enter_context(EventLoopThread(stop_seconds=0.1))
+        blocking, release = threading.Event(), threading.Event()
+
+        async def block_the_loop() -> None:
+            blocking.set()
+            release.wait(timeout=10)
+
+        caller = _build_blocking_caller(event_loop_thread, block_the_loop())
+        caller.start()
+        assert blocking.wait(timeout=5)
+        engine = build_engine("postgresql+asyncpg://localhost/never-opened")
+        dispose = postgresql_warehouse_module._dispose_on_the_loop_thread
+        disposing = threading.Thread(target=dispose, args=(engine, event_loop_thread), daemon=True)
+
+        # Act
+        disposing.start()
+        disposing.join(timeout=5)
+
+        # Assert
+        has_returned = not disposing.is_alive()
+        running.close()
+        release.set()
+        assert has_returned
+
     def test_a_call_still_running_when_the_block_closes_is_cancelled(self) -> None:
         # Arrange
         is_sleeping = threading.Event()
@@ -327,6 +492,8 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
     (ThreadedProjectWarehouse, AsyncProjectWarehouse),
     (ThreadedDurableRunStore, AsyncDurableRunStore),
+    (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
+    (PostgresqlProjectWarehouse, AsyncProjectWarehouse),
 ]
 
 

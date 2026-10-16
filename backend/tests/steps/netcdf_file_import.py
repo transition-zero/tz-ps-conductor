@@ -57,6 +57,13 @@ def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
     netcdf_import_context.path = _write(network, tmp_path / "net.nc")
 
 
+@given("a NetCDF file written by PyPSA whose network has no name")
+def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
+    network = pypsa.Network(name="")
+    network.add("Bus", "b0")
+    netcdf_import_context.path = _write(network, tmp_path / "unnamed.nc")
+
+
 @given("a NetCDF file written by PyPSA whose network has no components")
 def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
     netcdf_import_context.path = _write(pypsa.Network(name="skeleton"), tmp_path / "empty.nc")
@@ -117,6 +124,14 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     _import(netcdf_import_context)
 
 
+@when(parsers.parse('the file is passed to the file-import entrypoint naming the network "{name}"'))
+def _(netcdf_import_context: NetcdfImportContext, name: str) -> None:
+    assert netcdf_import_context.path is not None
+    netcdf_import_context.network = Network.load_network_file(
+        "pypsa", netcdf_import_context.path, name=name
+    )
+
+
 @when('a .nc path is passed to the file-import entrypoint for the "pypsa" framework')
 def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
     netcdf_import_context.path = tmp_path / "never-read.nc"
@@ -128,6 +143,12 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.error is None
     assert netcdf_import_context.network is not None
     assert netcdf_import_context.network.name == "small-net"
+
+
+@then(parsers.parse('a composer Network called "{name}" is returned'))
+def _(netcdf_import_context: NetcdfImportContext, name: str) -> None:
+    assert netcdf_import_context.network is not None
+    assert netcdf_import_context.network.name == name
 
 
 @then("it holds 2 Bus components and 1 Generator component")
