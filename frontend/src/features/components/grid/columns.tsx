@@ -85,7 +85,11 @@ function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 		return null;
 	}
 	const row = draftRow.body;
-	const value = isSet(row, field.name) ? row[field.name] : field.default;
+	const value = isSet(row, field.name)
+		? row[field.name]
+		: field.is_output
+			? null
+			: field.default;
 	if (value === null || value === undefined) {
 		return null;
 	}

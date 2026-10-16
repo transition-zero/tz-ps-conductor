@@ -632,6 +632,44 @@ test("an output a solved component holds no value for shows a dash, not its defa
 	).toHaveTextContent("0");
 });
 
+test("an output a solved component holds no value for sorts with the empty cells, not by its default", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) =>
+							described.name === "p_nom_opt"
+								? { ...described, default: 0, default_rank: 1 }
+								: described,
+						),
+					},
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p_nom_opt: { "ES1-solar": [-5] } } },
+		}),
+	);
+	await renderRun(`${PAGE}?type=generators`);
+	const header = within(
+		await screen.findByTestId(gridTestId.headerCell("p_nom_opt")),
+	);
+
+	// Act
+	await userEvent.click(await header.findByText("P Nom Opt"));
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
+			.getAttribute("row-index"),
+	).toBe("0");
+});
+
 test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {
 	// Arrange
 	arrangeNetwork();
