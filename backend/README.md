@@ -174,10 +174,11 @@ make serve
 ```
 
 This runs `scripts/serve.sh`, which syncs the workspace with
-`--package tz-ps-http --extra pypsa` and starts the API on `http://127.0.0.1:8080`.
-The `pypsa` extra
+`--package tz-ps-http --extra pypsa --extra calliope` and starts the API on
+`http://127.0.0.1:8080`. The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
-solved for real. Calliope is off by default. To turn it on, run
+solved for real. The `calliope` extra brings the Calliope framework, its solver and the
+Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
 `--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
 Change the address under `http_server` in the config file (see
@@ -261,8 +262,9 @@ backend/
 - `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_composer` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
 - `tz_ps_reader_pypsa` — the PyPSA file reader: `load_pypsa_network`, which satisfies the `FileLoader` contract.
-- `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and the import of a read model into a network (`import_network`). Imports neither `calliope` nor `xarray`.
-- `tz_ps_reader_calliope` — the Calliope file reader: `load_calliope_model` reads a NetCDF file with xarray, with no Calliope installed, and a `model.yaml` through Calliope when the `yaml` extra is installed. Not in the published wheel.
+- `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
+- `tz_ps_reader_calliope` — the Calliope file reader: `load_calliope_model` reads a NetCDF file with xarray, with no Calliope installed, and a `model.yaml` through Calliope when the `yaml` extra is installed.
+- `tz_ps_solver_calliope` — the Calliope solver adapter: checks the Calliope rules, builds and solves the model with Calliope (HiGHS by default), and places each result on the component its dimensions name. This package and the `model.yaml` reader in `tz_ps_reader_calliope` (`_model_yaml.py`, behind the `yaml` extra) are the only code that imports `calliope`. Not in the published wheel.
 - `tz_ps_reader_support` — what every file reader does before it knows the framework: refuse a URL or a directory, open the NetCDF file with xarray, and turn a failure into a `LoadFailureReason`. It names no framework.
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
