@@ -66,6 +66,30 @@ def test_regenerating_from_the_pinned_maths_reproduces_the_artefact(
     assert generated == generator.OUTPUT.read_text(encoding="utf-8")
 
 
+def test_a_parameter_named_only_in_a_where_is_not_series_capable() -> None:
+    # Arrange
+    maths = {
+        "parameters": {
+            "tested": {"resample_method": "mean"},
+            "read": {"resample_method": "mean"},
+        },
+        "constraints": {
+            "over_time": {
+                "foreach": ["nodes", "timesteps"],
+                "where": "tested",
+                "equations": [{"where": "tested", "expression": "flow_out <= read"}],
+            }
+        },
+    }
+
+    # Act
+    entries = _generator().build_entries({"base": maths})
+
+    # Assert
+    assert entries["read"]["series"] is True
+    assert entries["tested"]["series"] is False
+
+
 def test_a_hand_edit_fails_the_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

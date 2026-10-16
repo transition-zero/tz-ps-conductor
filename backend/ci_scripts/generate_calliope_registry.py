@@ -66,8 +66,9 @@ _EXPRESSION_SECTIONS = (
     "objectives",
     "postprocessed",
 )
-# Prose that names a parameter without reading it.
-_PROSE_KEYS = frozenset({"title", "description", "unit"})
+# Keys whose text names a parameter without reading it. `where` only tests whether a value
+# is defined, and appears on a component and inside its equations, slices and sub-expressions.
+_NON_EXPRESSION_KEYS = frozenset({"title", "description", "unit", "where"})
 
 # The four build settings Composer holds as `Global` attributes. Calliope declares them in
 # its configuration schema, not in a maths file, so they are stated here.
@@ -163,15 +164,27 @@ def _declarations(maths: Mapping[str, Any], section: str) -> Iterator[tuple[str,
             yield name, body
 
 
+def _expression_parts(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {
+            key: _expression_parts(value)
+            for key, value in node.items()
+            if key not in _NON_EXPRESSION_KEYS
+        }
+    if isinstance(node, list):
+        return [_expression_parts(item) for item in node]
+    return node
+
+
 def _reads_over_time(maths_files: Mapping[str, Any]) -> str:
-    """The expression text of every entry indexed over timesteps, for the series scan."""
+    """The expression text of every entry indexed over timesteps, for the series scan.
+    Conditions are left out."""
     texts = []
     for maths in maths_files.values():
         for section in _EXPRESSION_SECTIONS:
             for _, body in _declarations(maths, section):
                 if "timesteps" in (body.get("foreach") or ()):
-                    expression = {k: v for k, v in body.items() if k not in _PROSE_KEYS}
-                    texts.append(json.dumps(expression, default=str))
+                    texts.append(json.dumps(_expression_parts(body), default=str))
     return "\n".join(texts)
 
 
