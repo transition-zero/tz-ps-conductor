@@ -1,4 +1,4 @@
-"""Errors private to the runner: neither is raised by a port contract.
+"""Errors private to the runner: none is raised by a port contract.
 
 ``UnknownSolverError`` is translated into a ``SolveError`` before it crosses the
 seam, so it stays here. An exception travels with the contract that documents it —

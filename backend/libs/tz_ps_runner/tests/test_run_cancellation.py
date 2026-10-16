@@ -219,21 +219,7 @@ class TestTheWorkerAndACancel:
 
         assert (attempt.outcome, solver.requests) == (Outcome.build_cancelled(), [])
 
-    def test_a_solver_that_stops_for_the_cancel_ends_the_attempt_cancelled(
-        self, runner: Runner, run_id: str, stored_network: NetworkRef
-    ) -> None:
-        def stop(request: SolveRequest) -> None:
-            raise SolveCancelledError
-
-        runner.solvers.add_solver(_Solver(stop))
-
-        attempt = runner.worker.solve(
-            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
-        )
-
-        assert attempt.outcome == Outcome.build_cancelled()
-
-    def test_a_solver_that_stops_for_the_cancel_leaves_no_handover(
+    def test_a_solver_that_stops_for_the_cancel_ends_the_attempt_cancelled_and_leaves_no_handover(
         self, runner: Runner, run_id: str, stored_network: NetworkRef, handover_store: ObjectStore
     ) -> None:
         def stop_part_way(request: SolveRequest) -> None:
@@ -242,8 +228,11 @@ class TestTheWorkerAndACancel:
 
         runner.solvers.add_solver(_Solver(stop_part_way))
 
-        runner.worker.solve(SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1))
+        attempt = runner.worker.solve(
+            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
+        )
 
+        assert attempt.outcome == Outcome.build_cancelled()
         assert HandoverSpace(handover_store).list_job_ids() == []
 
     def test_an_attempt_cancelled_before_it_starts_discards_the_earlier_handovers(

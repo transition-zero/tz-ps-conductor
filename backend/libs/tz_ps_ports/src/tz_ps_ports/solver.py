@@ -66,9 +66,7 @@ class _DiscardedLog:
 
 class SolveCancellation(Protocol):
     def is_cancelled(self) -> bool:
-        """Whether the solve's run was cancelled.
-
-        An implementer may read storage, so a solver asks at most once per poll. It
+        """An implementer may read storage, so a solver asks at most once per poll. It
         must not raise: a solve does not fail because the answer could not be read.
         """
         ...
