@@ -1,6 +1,4 @@
-"""A cancel through the Python API, on the composition root's runner, whose solves run
-in processes of their own. Each solve process here is the stand-in, which runs until it
-is stopped."""
+"""Each solve process here is the stand-in, which runs until it is stopped."""
 
 from __future__ import annotations
 
