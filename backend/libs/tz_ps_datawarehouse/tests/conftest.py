@@ -22,6 +22,7 @@ from tz_ps_datawarehouse import (
     DurableRunStore,
     LogCap,
     NetworkWarehouse,
+    PostgresqlLimits,
     ProjectWarehouse,
     StorageConfig,
     WarehouseKind,
@@ -208,7 +209,7 @@ def _build_postgresql_run_store(request: pytest.FixtureRequest, log_cap: LogCap)
     loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
     url = request.getfixturevalue("postgresql_url")
     migrate_to_head(url)
-    engine = build_engine(url)
+    engine = build_engine(url, PostgresqlLimits())
     request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
     return SyncDurableRunStore(PostgresqlRunStore(engine, log_cap), loop_thread)
 

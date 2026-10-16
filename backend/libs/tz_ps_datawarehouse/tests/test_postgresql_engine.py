@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import subprocess
 import threading
 import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from typing import Any
 
 import pytest
 from embedded_postgres._commands import POSTGRES_BIN_PATH
@@ -13,19 +15,20 @@ from embedded_postgres.postgres_server import PostgresServer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse import StorageConfig, StorageTimeoutError, WarehouseKind, build_warehouse
-from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
-from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
-    PostgresqlProjectWarehouse,
+from tz_ps_datawarehouse import (
+    PostgresqlLimits,
+    StorageConfig,
+    StorageTimeoutError,
+    Warehouse,
+    WarehouseKind,
+    build_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncProjectWarehouse
 from tz_ps_models import ProjectModel
 
-_SHORT_COMMAND_SECONDS = 0.5
+_SHORT_SECONDS = 0.5
 _LOCK_HELD_SECONDS = 10.0
-"""Longer than the command timeout, and short enough that a missing timeout fails the test
-rather than stopping it."""
+"""Longer than a short limit, and short enough that a missing limit fails the test rather
+than stopping it."""
 
 
 def _restart(server: PostgresServer) -> None:
@@ -41,16 +44,24 @@ def _restart(server: PostgresServer) -> None:
     server.ensure_postgres_running()
 
 
-def test_a_call_after_the_server_restarts_succeeds(
-    restartable_postgresql_server: PostgresServer, restartable_postgresql_url: str
-) -> None:
-    # Arrange
+@contextmanager
+def _start_warehouse(url: str, **limits: Any) -> Iterator[Warehouse]:
     storage = StorageConfig(
-        warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=restartable_postgresql_url
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=url,
+        postgresql_limits=PostgresqlLimits(**limits),
     )
     with ExitStack() as running:
         warehouse = build_warehouse(storage)
         running.callback(warehouse.stop)
+        yield warehouse
+
+
+def test_a_call_after_the_server_restarts_succeeds(
+    restartable_postgresql_server: PostgresServer, restartable_postgresql_url: str
+) -> None:
+    # Arrange
+    with _start_warehouse(restartable_postgresql_url) as warehouse:
         warehouse.projects.create(ProjectModel(name="acme"))
         _restart(restartable_postgresql_server)
 
@@ -62,10 +73,10 @@ def test_a_call_after_the_server_restarts_succeeds(
 
 
 @contextmanager
-def _hold_a_lock_on_every_project(url: str) -> Iterator[None]:
+def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
     is_held, release = threading.Event(), threading.Event()
     holder = threading.Thread(
-        target=lambda: asyncio.run(_lock_the_project_table(url, is_held, release)), daemon=True
+        target=lambda: asyncio.run(_lock_the_table(url, table, is_held, release)), daemon=True
     )
     holder.start()
     assert is_held.wait(timeout=10)
@@ -76,34 +87,89 @@ def _hold_a_lock_on_every_project(url: str) -> Iterator[None]:
         holder.join(timeout=10)
 
 
-async def _lock_the_project_table(
-    url: str, is_held: threading.Event, release: threading.Event
+async def _lock_the_table(
+    url: str, table: str, is_held: threading.Event, release: threading.Event
 ) -> None:
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.begin() as connection:
-            await connection.execute(text("LOCK TABLE project IN ACCESS EXCLUSIVE MODE"))
+            await connection.execute(text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
             is_held.set()
             await asyncio.to_thread(release.wait, _LOCK_HELD_SECONDS)
     finally:
         await engine.dispose()
 
 
-def test_a_statement_that_waits_on_a_lock_fails_after_the_command_timeout(
+def test_a_statement_that_waits_on_a_lock_fails_after_the_configured_command_timeout(
     postgresql_url: str,
 ) -> None:
     # Arrange
-    migrate_to_head(postgresql_url)
-    engine = build_engine(postgresql_url, command_seconds=_SHORT_COMMAND_SECONDS)
-    with EventLoopThread() as loop_thread, _hold_a_lock_on_every_project(postgresql_url):
-        projects = SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread)
+    with (
+        _start_warehouse(postgresql_url, command_timeout_seconds=_SHORT_SECONDS) as warehouse,
+        _hold_a_lock_on(postgresql_url, "project"),
+    ):
         started = time.monotonic()
 
         # Act
         with pytest.raises(StorageTimeoutError):
-            projects.exists("acme")
+            warehouse.projects.exists("acme")
         waited = time.monotonic() - started
-        loop_thread.run_until_complete(engine.dispose())
 
     # Assert
     assert waited < _LOCK_HELD_SECONDS
+
+
+def test_a_call_longer_than_the_configured_call_timeout_fails(postgresql_url: str) -> None:
+    # Arrange
+    limits = {"command_timeout_seconds": 2 * _LOCK_HELD_SECONDS, "call_timeout_seconds": 0.5}
+    with (
+        _start_warehouse(postgresql_url, **limits) as warehouse,
+        _hold_a_lock_on(postgresql_url, "project"),
+    ):
+        started = time.monotonic()
+
+        # Act
+        with pytest.raises(StorageTimeoutError):
+            warehouse.projects.exists("acme")
+        waited = time.monotonic() - started
+
+    # Assert
+    assert waited < _LOCK_HELD_SECONDS
+
+
+_CALL_SECONDS = 3.0
+"""How long the call holding the only connection waits before it is cancelled."""
+
+
+@pytest.mark.parametrize(
+    ("pool_size", "max_overflow", "is_full"), [(1, 0, True), (1, 1, False), (2, 0, False)]
+)
+def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_full(
+    postgresql_url: str, pool_size: int, max_overflow: int, is_full: bool
+) -> None:
+    # Arrange
+    limits = {"pool_size": pool_size, "max_overflow": max_overflow}
+    with (
+        _start_warehouse(postgresql_url, **limits, call_timeout_seconds=_CALL_SECONDS) as warehouse,
+        _hold_a_lock_on(postgresql_url, "network"),
+    ):
+        holder = threading.Thread(target=_list_networks_until_cancelled, args=(warehouse,))
+        holder.start()
+        time.sleep(_SHORT_SECONDS)
+        started = time.monotonic()
+
+        # Act
+        warehouse.projects.exists("acme")
+        waited = time.monotonic() - started
+
+        holder.join(timeout=10)
+
+    # Assert
+    assert (waited > _CALL_SECONDS / 2) is is_full
+
+
+def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
+    """Waits on the network table's lock, holding one pooled connection, until the call
+    timeout cancels it."""
+    with contextlib.suppress(StorageTimeoutError):
+        warehouse.networks.list()

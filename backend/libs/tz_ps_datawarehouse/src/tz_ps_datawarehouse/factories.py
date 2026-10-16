@@ -68,7 +68,9 @@ def _build_postgresql_run_store(storage: StorageConfig, log_cap: LogCap) -> Dura
         build_postgresql_run_store,
     )
 
-    return build_postgresql_run_store(_get_warehouse_url(storage), log_cap)
+    return build_postgresql_run_store(
+        _get_warehouse_url(storage), storage.postgresql_limits, log_cap
+    )
 
 
 def _build_async_postgresql_run_store(
@@ -78,7 +80,9 @@ def _build_async_postgresql_run_store(
         build_async_postgresql_run_store,
     )
 
-    return build_async_postgresql_run_store(_get_warehouse_url(storage), log_cap)
+    return build_async_postgresql_run_store(
+        _get_warehouse_url(storage), storage.postgresql_limits, log_cap
+    )
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
@@ -114,7 +118,10 @@ def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
     )
 
     return build_postgresql_warehouse(
-        _get_warehouse_url(storage), storage.duckdb_limits, storage.keyframe_interval
+        _get_warehouse_url(storage),
+        storage.duckdb_limits,
+        storage.keyframe_interval,
+        storage.postgresql_limits,
     )
 
 
@@ -124,7 +131,10 @@ def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
     )
 
     return build_async_postgresql_warehouse(
-        _get_warehouse_url(storage), storage.duckdb_limits, storage.keyframe_interval
+        _get_warehouse_url(storage),
+        storage.duckdb_limits,
+        storage.keyframe_interval,
+        storage.postgresql_limits,
     )
 
 

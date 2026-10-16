@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 
 logger = logging.getLogger(__name__)
 
@@ -33,41 +34,24 @@ class LoopBoundEngine(NamedTuple):
     stop: Callable[[], None]
 
 
-POOL_SIZE = 10
-"""The connections kept open while idle, few enough that several processes fit under
-PostgreSQL's default ``max_connections`` of 100."""
-
-MAX_OVERFLOW = 40
-"""The pool then holds 50 in a burst: one for each of AnyIO's 40 worker threads, and 10 for
-the runner's workers."""
-
-CONNECT_TIMEOUT_SECONDS = 10.0
-"""asyncpg's own default is 60 seconds."""
-
-COMMAND_TIMEOUT_SECONDS = 60.0
-"""Longer than any one statement a warehouse call sends, so it ends only a statement that
-waits on a lock or on a lost server; the test of a pooled connection before use obeys it too."""
-
-CALL_TIMEOUT_SECONDS = 300.0
-"""The limit of one call of the sync form, which ends a call that waits on something the
-driver's own limits do not cover."""
-
-
-def build_engine(url: str, command_seconds: float = COMMAND_TIMEOUT_SECONDS) -> AsyncEngine:
+def build_engine(url: str, limits: PostgresqlLimits) -> AsyncEngine:
     return create_async_engine(
         url,
         pool_pre_ping=True,
-        pool_size=POOL_SIZE,
-        max_overflow=MAX_OVERFLOW,
-        connect_args={"timeout": CONNECT_TIMEOUT_SECONDS, "command_timeout": command_seconds},
+        pool_size=limits.pool_size,
+        max_overflow=limits.max_overflow,
+        connect_args={
+            "timeout": limits.connect_timeout_seconds,
+            "command_timeout": limits.command_timeout_seconds,
+        },
     )
 
 
-def start_migrated_engine(url: str) -> LoopBoundEngine:
+def start_migrated_engine(url: str, limits: PostgresqlLimits) -> LoopBoundEngine:
     migrate_to_head(url)
-    engine = build_engine(url)
+    engine = build_engine(url, limits)
     running = ExitStack()
-    loop_thread = running.enter_context(EventLoopThread(call_seconds=CALL_TIMEOUT_SECONDS))
+    loop_thread = running.enter_context(EventLoopThread(call_seconds=limits.call_timeout_seconds))
     running.callback(_dispose_on_the_loop_thread, engine, loop_thread)
     return LoopBoundEngine(engine, loop_thread, running.close)
 

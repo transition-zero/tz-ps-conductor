@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     DurableRunStore,
     NetworkSearch,
     NetworkWarehouse,
+    PostgresqlLimits,
     ProjectWarehouse,
     RunRequest,
     StorageConfig,
@@ -412,7 +413,7 @@ class TestTheSyncWrapper:
         caller = _build_blocking_caller(event_loop_thread, block_the_loop())
         caller.start()
         assert blocking.wait(timeout=5)
-        engine = build_engine("postgresql+asyncpg://localhost/never-opened")
+        engine = build_engine("postgresql+asyncpg://localhost/never-opened", PostgresqlLimits())
         dispose = postgresql_engine_module._dispose_on_the_loop_thread
         disposing = threading.Thread(target=dispose, args=(engine, event_loop_thread), daemon=True)
 

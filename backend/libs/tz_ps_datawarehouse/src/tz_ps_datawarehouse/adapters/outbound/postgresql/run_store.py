@@ -68,6 +68,7 @@ from tz_ps_datawarehouse.errors import (
     UnknownJobError,
 )
 from tz_ps_datawarehouse.log_cap import LogCap
+from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
     DurableRunStore,
@@ -94,18 +95,20 @@ _LOG_STATEMENTS = RunLogStatements(RunLogTables(RUN_LOG_LINES, RUN_LOG_RESTARTS)
 _DEFAULT_LOG_CAP = LogCap()
 
 
-def build_postgresql_run_store(url: str, log_cap: LogCap = _DEFAULT_LOG_CAP) -> DurableRunStore:
+def build_postgresql_run_store(
+    url: str, limits: PostgresqlLimits, log_cap: LogCap = _DEFAULT_LOG_CAP
+) -> DurableRunStore:
     """Every call runs on one event loop thread of its own, which ends with the process."""
-    started = start_migrated_engine(url)
+    started = start_migrated_engine(url, limits)
     store = PostgresqlRunStore(started.engine, log_cap)
     return SyncDurableRunStore(store, started.loop_thread)
 
 
 def build_async_postgresql_run_store(
-    url: str, log_cap: LogCap = _DEFAULT_LOG_CAP
+    url: str, limits: PostgresqlLimits, log_cap: LogCap = _DEFAULT_LOG_CAP
 ) -> AsyncDurableRunStore:
     migrate_to_head(url)
-    return PostgresqlRunStore(build_engine(url), log_cap)
+    return PostgresqlRunStore(build_engine(url, limits), log_cap)
 
 
 class PostgresqlRunStore(AsyncDurableRunStore):
