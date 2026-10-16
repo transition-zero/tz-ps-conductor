@@ -1,11 +1,4 @@
-"""Child process for the test that cancels, from another process, a solve this process
-started: submit a solve whose process runs until it is stopped, then await the run.
-
-Run, from ``backend``: python -m tests.support.cancel_child <state_dir>
-
-The config comes from ``TZ_PS_COMPOSER_CONFIG``, which the test sets. The run's id goes to
-``RUN_ID`` once it is submitted, and its status to ``STATUS`` once awaiting it returns.
-"""
+"""The config comes from ``TZ_PS_COMPOSER_CONFIG``, which the test sets."""
 
 from __future__ import annotations
 

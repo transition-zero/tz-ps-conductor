@@ -38,28 +38,28 @@ _KEY = NetworkKey(project="acme", name="baseline")
 
 
 class _RecordingExecutor:
-    def __init__(self) -> None:
-        self.cancelled: list[str] = []
-        self.status_at_cancel: list[JobStatus] = []
-        self.runs: RunStore | None = None
+    def __init__(self, runs: RunStore) -> None:
+        self.runs = runs
+        self.cancelled: list[tuple[str, JobStatus]] = []
 
     def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 
     def cancel_solve(self, job_id: str) -> None:
-        self.cancelled.append(job_id)
-        if self.runs is not None:
-            self.status_at_cancel.append(self.runs.get_job(job_id).status)
+        self.cancelled.append((job_id, self.runs.get_job(job_id).status))
 
 
-class _RefusingExecutor(_RecordingExecutor):
+class _RefusingExecutor:
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+        return None
+
     def cancel_solve(self, job_id: str) -> None:
         raise RuntimeError("the queue did not answer")
 
 
 @pytest.fixture
-def runner_executor() -> Executor:
-    return _RecordingExecutor()
+def runner_executor(run_store: RunStore) -> Executor:
+    return _RecordingExecutor(run_store)
 
 
 class _Solver:
@@ -97,21 +97,12 @@ class TestRunnerCancel:
             Outcome.build_cancelled(),
         )
 
-    def test_the_executor_is_asked_to_stop_the_latest_attempt(
+    def test_the_latest_attempt_is_cancelled_before_the_executor_is_asked_to_stop_it(
         self, runner: Runner, runner_executor: _RecordingExecutor, run_id: str
     ) -> None:
         runner.cancel(run_id)
 
-        assert runner_executor.cancelled == [_latest_job_id(runner, run_id)]
-
-    def test_the_cancel_is_recorded_before_the_executor_is_asked(
-        self, runner: Runner, runner_executor: _RecordingExecutor, run_id: str
-    ) -> None:
-        runner_executor.runs = runner.runs
-
-        runner.cancel(run_id)
-
-        assert runner_executor.status_at_cancel == [JobStatus.CANCELLED]
+        assert runner_executor.cancelled == [(_latest_job_id(runner, run_id), JobStatus.CANCELLED)]
 
     def test_a_second_cancel_changes_nothing(self, runner: Runner, run_id: str) -> None:
         runner.cancel(run_id)

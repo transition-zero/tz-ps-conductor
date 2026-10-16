@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 
 
 class FailureReason(Enum):
@@ -67,16 +67,6 @@ class Outcome(BaseModel):
     ]
     failure_reason: FailureReason | None = None
     detail: str | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _read_a_stored_success_flag(cls, stored: Any) -> Any:
-        """Stored outcomes and workflow checkpoints may still carry ``is_success``."""
-        if isinstance(stored, dict) and "is_success" in stored:
-            stored = dict(stored)
-            is_success = stored.pop("is_success")
-            stored["status"] = JobStatus.SUCCEEDED if is_success else JobStatus.FAILED
-        return stored
 
     @classmethod
     def build_success(cls) -> Outcome:

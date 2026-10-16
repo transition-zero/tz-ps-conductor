@@ -61,19 +61,6 @@ def test_an_outcome_that_has_not_ended_is_refused(status: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("stored", "status"),
-    [
-        ('{"is_success": true}', JobStatus.SUCCEEDED),
-        ('{"is_success": false, "failure_reason": "infeasible"}', JobStatus.FAILED),
-    ],
-)
-def test_an_outcome_stored_as_a_success_flag_reads_as_its_status(
-    stored: str, status: JobStatus
-) -> None:
-    assert Outcome.model_validate_json(stored).status is status
-
-
-@pytest.mark.parametrize(
     "outcome",
     [
         Outcome.build_success(),

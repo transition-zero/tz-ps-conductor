@@ -153,7 +153,7 @@ def test_a_successful_outcome_survives_reopening(database_url: str) -> None:
 
 # A failure reason a later version added: valid JSON this version's Outcome cannot validate.
 _NEWER_REASON = "preempted"
-_NEWER_OUTCOME = f'{{"is_success":false,"failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
+_NEWER_OUTCOME = f'{{"status":"failed","failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
 
 
 def _overwrite_outcome(database_url: str, job_id: str, outcome_json: str) -> None:
@@ -193,7 +193,7 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
     store.record_outcome(job_id, Outcome.build_success())
-    _overwrite_outcome(database_url, job_id, '{"is_success":true,"medium":"parquet"}')
+    _overwrite_outcome(database_url, job_id, '{"status":"succeeded","medium":"parquet"}')
 
     job = SqliteRunStore(database_url).get_job(job_id)
 
