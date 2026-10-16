@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, model_validator
 
 
 class FailureReason(Enum):
@@ -61,37 +62,45 @@ class Outcome(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    is_success: bool
+    status: Annotated[
+        Literal[JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED],
+        BeforeValidator(lambda stored: JobStatus(stored)),
+    ]
     failure_reason: FailureReason | None = None
     detail: str | None = None
-    is_cancelled: bool = False
 
-    @model_validator(mode="after")
-    def _refuse_a_cancel_that_succeeded_or_failed(self) -> Outcome:
-        if self.is_cancelled and (self.is_success or self.failure_reason is not None):
-            raise ValueError("a cancelled outcome neither succeeds nor fails")
-        return self
+    @model_validator(mode="before")
+    @classmethod
+    def _read_a_stored_success_flag(cls, stored: Any) -> Any:
+        """Stored outcomes and workflow checkpoints may still carry ``is_success``."""
+        if isinstance(stored, dict) and "is_success" in stored:
+            stored = dict(stored)
+            is_success = stored.pop("is_success")
+            stored["status"] = JobStatus.SUCCEEDED if is_success else JobStatus.FAILED
+        return stored
 
     @classmethod
     def build_success(cls) -> Outcome:
-        return cls(is_success=True)
+        return cls(status=JobStatus.SUCCEEDED)
 
     @classmethod
     def build_failure(cls, reason: FailureReason, detail: str | None = None) -> Outcome:
         """A failed outcome; ``detail`` is optional except for ``UNKNOWN``, which requires it."""
         if reason is FailureReason.UNKNOWN and not detail:
             raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
-        return cls(is_success=False, failure_reason=reason, detail=detail)
+        return cls(status=JobStatus.FAILED, failure_reason=reason, detail=detail)
 
     @classmethod
     def build_cancelled(cls) -> Outcome:
-        return cls(is_success=False, is_cancelled=True)
+        return cls(status=JobStatus.CANCELLED)
 
     @property
-    def status(self) -> JobStatus:
-        if self.is_cancelled:
-            return JobStatus.CANCELLED
-        return JobStatus.SUCCEEDED if self.is_success else JobStatus.FAILED
+    def is_success(self) -> bool:
+        return self.status is JobStatus.SUCCEEDED
+
+    @property
+    def is_failure(self) -> bool:
+        return self.status is JobStatus.FAILED
 
 
 class Job(BaseModel):

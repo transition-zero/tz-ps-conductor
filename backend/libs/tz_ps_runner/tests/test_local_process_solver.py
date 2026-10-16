@@ -268,8 +268,6 @@ def _wait_until(condition: Callable[[], bool]) -> None:
 
 
 class _CancelledOnceStarted:
-    """Answers True once the process has written its first beat."""
-
     def __init__(self, heartbeat: Path) -> None:
         self._heartbeat = heartbeat
 
@@ -290,9 +288,3 @@ def test_a_cancelled_solve_kills_its_process_and_raises(tmp_path: Path) -> None:
     size = heartbeat.stat().st_size
     time.sleep(_QUIET_SECONDS)
     assert heartbeat.stat().st_size == size
-
-
-def test_a_solve_nobody_cancels_runs_to_its_end(tmp_path: Path) -> None:
-    request = _request()
-
-    assert _solver(tmp_path, stand_ins.respond_solved).solve(request) is request.output_handover

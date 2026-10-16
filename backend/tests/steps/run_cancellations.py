@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,11 +17,10 @@ from tz_ps_runner import SolveProcessSettings
 from tests.steps.api_client import build_client, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tests.support.solve_process_stand_in import ATTEMPTS, HEARTBEATS, TARGET_BY_MODE
+from tests.support.waits import stops_growing, wait_until
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config
 
-_WAIT_SECONDS = 60.0
-_QUIET_SECONDS = 1.0
 # Longer than a solve process takes to start, so one that was going to start has.
 _NO_START_SECONDS = 3.0
 
@@ -67,21 +66,6 @@ def _read_attempts(run_id: str) -> int:
     return len(path.read_text().splitlines()) if path.exists() else 0
 
 
-def _wait_until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _WAIT_SECONDS
-    while time.monotonic() < deadline:
-        if condition():
-            return
-        time.sleep(0.05)
-    raise AssertionError("the condition did not hold in time")
-
-
-def _stops_growing(path: Path) -> bool:
-    before = path.stat().st_size
-    time.sleep(_QUIET_SECONDS)
-    return path.stat().st_size == before
-
-
 def _get_run(context: LifecycleContext, run_id: str) -> Any:
     response = get(_client(context), f"/api/runs/{run_id}")
     assert response.status_code == 200, response.text
@@ -125,12 +109,12 @@ def _(
 
 @when("the run's solve process has started")
 def _(lifecycle_context: LifecycleContext) -> None:
-    _wait_until(_heartbeat(lifecycle_context.run_id).exists)
+    wait_until(_heartbeat(lifecycle_context.run_id).exists)
 
 
 @when("the run's first attempt has failed")
 def _(lifecycle_context: LifecycleContext) -> None:
-    _wait_until(lambda: _read_attempts(lifecycle_context.run_id) == 1)
+    wait_until(lambda: _read_attempts(lifecycle_context.run_id) == 1)
 
 
 @when(parsers.parse('a second run is submitted for "{project}"/"{network}"'))
@@ -190,7 +174,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @then("the run's solve process stops")
 def _(lifecycle_context: LifecycleContext) -> None:
-    _wait_until(lambda: _stops_growing(_heartbeat(lifecycle_context.run_id)))
+    wait_until(lambda: stops_growing(_heartbeat(lifecycle_context.run_id)))
 
 
 def _assert_the_workflow_is_cancelled(run_id: str) -> None:
@@ -220,7 +204,7 @@ def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> Non
 
 @then("no solve process starts for the second run")
 def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> None:
-    _wait_until(lambda: _stops_growing(_heartbeat(lifecycle_context.run_id)))
+    wait_until(lambda: stops_growing(_heartbeat(lifecycle_context.run_id)))
     time.sleep(_NO_START_SECONDS)
     assert not _heartbeat(cancel_context.second_run_id).exists()
 

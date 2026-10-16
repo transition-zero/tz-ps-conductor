@@ -2789,14 +2789,14 @@ def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:
 
 def _build_error_message(job: Job) -> str | None:
     outcome = job.outcome
-    if outcome is None or outcome.is_success or outcome.is_cancelled:
+    if outcome is None or not outcome.is_failure:
         return None
     return outcome.detail or _build_failure_reason(outcome)
 
 
 def _find_failure_reason(job: Job) -> FailureReason | None:
     outcome = job.outcome
-    if outcome is None or outcome.is_success:
+    if outcome is None or not outcome.is_failure:
         return None
     return outcome.failure_reason
 

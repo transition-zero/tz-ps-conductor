@@ -10,8 +10,6 @@ import json
 import os
 import subprocess
 import sys
-import time
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -23,14 +21,13 @@ from tz_ps_runner import HandoverSpace, JobStatus, Runner, SolveProcessSettings,
 
 from tests.support.cancel_child import RUN_ID, STATUS
 from tests.support.solve_process_stand_in import HEARTBEATS, beat
+from tests.support.waits import TIMEOUT_SECONDS, stops_growing, wait_until
 from tz_ps_composer import dependencies
 from tz_ps_composer.dependencies import ENV_VAR, build_object_store, get_config
 from tz_ps_composer.network import Network
 
 _SUPPORT = Path(__file__).parent / "support"
 _CHILD = _SUPPORT / "cancel_child.py"
-_TIMEOUT_SECONDS = 60.0
-_QUIET_SECONDS = 1.0
 
 
 class _NoExecutor:
@@ -43,21 +40,6 @@ class _NoExecutor:
         return None
 
 
-def _wait_until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if condition():
-            return
-        time.sleep(0.05)
-    raise AssertionError("the condition did not hold in time")
-
-
-def _stops_growing(path: Path) -> bool:
-    before = path.stat().st_size
-    time.sleep(_QUIET_SECONDS)
-    return path.stat().st_size == before
-
-
 def _use_the_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
     real = dependencies.build_solve_process_settings
 
@@ -68,7 +50,7 @@ def _use_the_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _await(run: SolveRun) -> None:
-    await asyncio.wait_for(_await_run(run), _TIMEOUT_SECONDS)
+    await asyncio.wait_for(_await_run(run), TIMEOUT_SECONDS)
 
 
 async def _await_run(run: SolveRun) -> None:
@@ -82,7 +64,7 @@ def test_awaiting_a_run_returns_after_it_is_cancelled(monkeypatch: pytest.Monkey
     network.add_component("Bus", "zone_1")
     run = network.solve()
     heartbeat = get_config(StorageConfig).resolved_root_path / HEARTBEATS / run.run_id
-    _wait_until(heartbeat.exists)
+    wait_until(heartbeat.exists)
 
     # Act
     run.cancel()
@@ -90,7 +72,7 @@ def test_awaiting_a_run_returns_after_it_is_cancelled(monkeypatch: pytest.Monkey
 
     # Assert
     assert run.get_status() is JobStatus.CANCELLED
-    _wait_until(lambda: _stops_growing(heartbeat))
+    wait_until(lambda: stops_growing(heartbeat))
 
 
 def _build_cancelling_runner(storage: StorageConfig) -> Runner:
@@ -112,17 +94,17 @@ def test_a_cancel_from_one_process_stops_a_solve_another_process_started(
     environment = {**os.environ, ENV_VAR: json.dumps({"storage": {"root_path": str(tmp_path)}})}
     child = subprocess.Popen([sys.executable, str(_CHILD), str(tmp_path)], env=environment)
     try:
-        _wait_until((tmp_path / RUN_ID).exists)
+        wait_until((tmp_path / RUN_ID).exists)
         run_id = (tmp_path / RUN_ID).read_text()
         heartbeat = tmp_path / HEARTBEATS / run_id
-        _wait_until(heartbeat.exists)
+        wait_until(heartbeat.exists)
 
         # Act
         _build_cancelling_runner(storage).cancel(run_id)
 
         # Assert
-        _wait_until(lambda: _stops_growing(heartbeat))
-        assert child.wait(timeout=_TIMEOUT_SECONDS) == 0
+        wait_until(lambda: stops_growing(heartbeat))
+        assert child.wait(timeout=TIMEOUT_SECONDS) == 0
         assert (tmp_path / STATUS).read_text() == JobStatus.CANCELLED.value
     finally:
         child.kill()

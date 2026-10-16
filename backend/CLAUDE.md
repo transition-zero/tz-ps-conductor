@@ -1871,7 +1871,8 @@ lost.
     complete, and `GET /runs/{id}/results` answers 409 `run-cancelled`
     (`RunCancelledError`, a `RunNotFinishedError`). A replayed idempotency key answers
     with the cancelled run, as it does with a failed one.
-  - `Outcome` gaining `is_cancelled` was the bump of `APPLICATION_VERSION` to 10.
+  - `Outcome` replacing `is_success` with `status` was the bump of `APPLICATION_VERSION`
+    to 10. A stored outcome that still carries `is_success` reads as its status.
 - **Durability is the only execution path.** `tz_ps_durable_runner` holds a DBOS
   `Executor` behind the ports, is the only package that declares `dbos`, and owns its
   `durable` config section and `build_workflows_url`. See
@@ -2137,10 +2138,11 @@ DuckDB binds that solver alone.
   `tz_ps_runner` that nobody configures; the root is not `<root_path>` itself, or a bad
   key could write over `state/jobs.sqlite`.
 - **It is deleted by an action, never by a clock.** `record_outcome` deletes it once the
-  attempt is recorded, and the start-up sweep (`discard_orphan_handovers`) discards those
-  whose job is gone. `discard_handovers` and `list_job_ids` scan a prefix, and
-  `iterate_keys_under` matches whole segments, so `handover/job-21` is not under
-  `handover/job-2`.
+  attempt is recorded, the solve step deletes it when it finds the attempt cancelled,
+  because a cancelled workflow never reaches `record_outcome`, and the start-up sweep
+  (`discard_orphan_handovers`) discards those whose job is gone or ended.
+  `discard_handovers` and `list_job_ids` scan a prefix, and `iterate_keys_under` matches
+  whole segments, so `handover/job-21` is not under `handover/job-2`.
 - **The runner makes both handovers, and a solver makes no key.** `SolveRequest`
   carries `input_handover` and `output_handover`, from
   `HandoverSpace.build_input_handover(job_id, attempt)` and `build_output_handover`, so a

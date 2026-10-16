@@ -602,7 +602,7 @@ def _advance(
 def _build_outcome_guard(outcome: Outcome) -> tuple[ColumnElement[bool], ...]:
     """A cancel loses once the attempt has begun to publish, so a cancelled run never
     has a result version."""
-    if outcome.is_cancelled:
+    if outcome.status is JobStatus.CANCELLED:
         return (JOBS.c.publish_started_at.is_(None),)
     return ()
 
@@ -630,7 +630,7 @@ def _report_refused_outcome(job: Job, outcome: Outcome) -> RecordResult:
             "job %r was cancelled; its %s outcome is dropped", job.job_id, outcome.status.value
         )
         return RecordResult.CANCELLED
-    if outcome.is_cancelled:
+    if outcome.status is JobStatus.CANCELLED:
         logger.info("job %r is %s, so the cancel is refused", job.job_id, job.status.value)
         return RecordResult.TOO_LATE
     logger.error(

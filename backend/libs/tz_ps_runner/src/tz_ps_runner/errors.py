@@ -18,8 +18,6 @@ class RunNotFinishedError(ValueError):
 
 
 class RunCancelledError(RunNotFinishedError):
-    """Raised when results are read from a run that was cancelled."""
-
     def __init__(self, run_id: str) -> None:
         super().__init__(run_id, "cancelled")
 

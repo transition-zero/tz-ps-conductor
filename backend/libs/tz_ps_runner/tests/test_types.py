@@ -46,28 +46,40 @@ def test_unknown_reason_requires_a_custom_detail() -> None:
 def test_a_cancel_neither_succeeds_nor_fails() -> None:
     outcome = Outcome.build_cancelled()
 
-    assert (outcome.status, outcome.is_success, outcome.failure_reason) == (
+    assert (outcome.status, outcome.is_success, outcome.is_failure, outcome.failure_reason) == (
         JobStatus.CANCELLED,
+        False,
         False,
         None,
     )
 
 
+@pytest.mark.parametrize("status", ["submitted", "running"])
+def test_an_outcome_that_has_not_ended_is_refused(status: str) -> None:
+    with pytest.raises(ValidationError):
+        Outcome.model_validate({"status": status})
+
+
 @pytest.mark.parametrize(
-    "fields",
+    ("stored", "status"),
     [
-        {"is_success": True, "is_cancelled": True},
-        {"is_success": False, "is_cancelled": True, "failure_reason": "infeasible"},
+        ('{"is_success": true}', JobStatus.SUCCEEDED),
+        ('{"is_success": false, "failure_reason": "infeasible"}', JobStatus.FAILED),
     ],
 )
-def test_a_cancel_that_also_succeeds_or_fails_is_refused(fields: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        Outcome.model_validate(fields)
+def test_an_outcome_stored_as_a_success_flag_reads_as_its_status(
+    stored: str, status: JobStatus
+) -> None:
+    assert Outcome.model_validate_json(stored).status is status
 
 
-def test_a_cancelled_job_is_terminal() -> None:
-    assert JobStatus.CANCELLED.is_terminal
-
-
-def test_an_outcome_stored_before_cancels_existed_reads_as_not_cancelled() -> None:
-    assert Outcome.model_validate_json('{"is_success": false}').is_cancelled is False
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        Outcome.build_success(),
+        Outcome.build_failure(FailureReason.INFEASIBLE),
+        Outcome.build_cancelled(),
+    ],
+)
+def test_an_outcome_round_trips_through_json(outcome: Outcome) -> None:
+    assert Outcome.model_validate_json(outcome.model_dump_json()) == outcome

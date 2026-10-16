@@ -254,7 +254,7 @@ class LocalSolveWorker:
             return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
         except SolveCancelledError:
             logger.info("job %r stopped solving because its run was cancelled", task.job_id)
-            return SolveAttempt(Outcome.build_cancelled())
+            return self._end_the_cancelled_attempt(task.job_id)
 
     def _solve_the_stored_version(self, task: SolveTask) -> SolveAttempt:
         key = _build_network_key(task.network)
@@ -264,9 +264,15 @@ class LocalSolveWorker:
         with _report_a_storage_failure():
             status = self._lifecycle.mark_running(task.job_id)
         if status is JobStatus.CANCELLED:
-            return SolveAttempt(Outcome.build_cancelled())
+            return self._end_the_cancelled_attempt(task.job_id)
         request = self._build_solve_request(task, key, version_id)
         return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
+
+    def _end_the_cancelled_attempt(self, job_id: str) -> SolveAttempt:
+        """A cancelled workflow never reaches ``record_outcome``, the other step that
+        discards the handovers."""
+        self._handover.discard_handovers(job_id)
+        return SolveAttempt(Outcome.build_cancelled())
 
     def _read_the_record(self, key: NetworkKey, version_id: VersionId) -> NetworkRecord:
         with _report_a_storage_failure():

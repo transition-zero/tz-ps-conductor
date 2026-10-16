@@ -25,6 +25,7 @@ from tz_ps_ports import (
 )
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies, solve_process
 from tz_ps_composer.compute_config import (
     DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
@@ -34,7 +35,6 @@ from tz_ps_composer.dependencies import ENV_VAR
 from tz_ps_composer.logging_config import LoggingConfig
 from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
-_TIMEOUT_SECONDS = 60.0
 _SMALL_LIMIT_BYTES = 256 * 1024**2
 _requires_calliope = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
@@ -283,7 +283,7 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
         capture_output=True,
         text=True,
         check=True,
-        timeout=_TIMEOUT_SECONDS,
+        timeout=TIMEOUT_SECONDS,
     )
 
     assert completed.stdout.strip() == "False True"
@@ -303,7 +303,7 @@ raise SystemExit(1)
 def test_an_allocation_over_the_limit_raises_memory_error() -> None:
     # In a process of its own, because the limit cannot be lifted once it applies.
     completed = subprocess.run(
-        [sys.executable, "-c", _ALLOCATE_OVER_THE_LIMIT], timeout=_TIMEOUT_SECONDS, check=False
+        [sys.executable, "-c", _ALLOCATE_OVER_THE_LIMIT], timeout=TIMEOUT_SECONDS, check=False
     )
 
     assert completed.returncode == 0

@@ -12,12 +12,14 @@ from tz_ps_models import OBJECTIVE, NetworkKey, NetworkRef
 from tz_ps_ports import (
     Executor,
     NetworkHandover,
+    ObjectStore,
     SolveCancelledError,
     SolveRequest,
     SolveTask,
 )
 from tz_ps_runner import (
     FailureReason,
+    HandoverSpace,
     JobStatus,
     Outcome,
     RunCancelledError,
@@ -230,6 +232,35 @@ class TestTheWorkerAndACancel:
         )
 
         assert attempt.outcome == Outcome.build_cancelled()
+
+    def test_a_solver_that_stops_for_the_cancel_leaves_no_handover(
+        self, runner: Runner, run_id: str, stored_network: NetworkRef, handover_store: ObjectStore
+    ) -> None:
+        def stop_part_way(request: SolveRequest) -> None:
+            write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.0})
+            raise SolveCancelledError
+
+        runner.solvers.add_solver(_Solver(stop_part_way))
+
+        runner.worker.solve(SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1))
+
+        assert HandoverSpace(handover_store).list_job_ids() == []
+
+    def test_an_attempt_cancelled_before_it_starts_discards_the_earlier_handovers(
+        self, runner: Runner, run_id: str, stored_network: NetworkRef, handover_store: ObjectStore
+    ) -> None:
+        # Arrange
+        runner.solvers.add_solver(_Solver())
+        job_id = _latest_job_id(runner, run_id)
+        space = HandoverSpace(handover_store)
+        write_solved_handover(space.build_output_handover(job_id, 1), metadata={})
+        runner.cancel(run_id)
+
+        # Act
+        runner.worker.solve(SolveTask(job_id, stored_network, {}, 2))
+
+        # Assert
+        assert space.list_job_ids() == []
 
     def test_a_cancel_after_the_publish_began_loses_and_the_results_stand(
         self, runner: Runner, run_id: str, stored_network: NetworkRef
