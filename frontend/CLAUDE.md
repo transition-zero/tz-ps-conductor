@@ -382,6 +382,11 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
   does. Do not hand the grid API to features through the column context. If a second
   grid wants the same control, move it into the wrapper as a column option.
+- **A popover an editor opens carries `editorPortalClass`** from `src/lib/data-grid`.
+  It renders in a portal outside the editor, and the grid ends the edit on a mousedown
+  outside the editor unless the target sits inside that class. `TextEditor`'s `addon`
+  puts a control such as the cost calculator beside the input, and commits its value
+  in place of the text typed.
 - Community has no clipboard or range selection. `onPaste(text, cell, rows)` hands over
   the text pasted while a cell has focus and no editor is open, read from the paste event
   (not the async clipboard API, so a test drives it with `userEvent.paste`), with the ids

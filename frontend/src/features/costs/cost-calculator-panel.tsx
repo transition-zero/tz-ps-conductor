@@ -39,6 +39,10 @@ export interface CostCalculatorProps {
 	onUse: (value: number) => void;
 }
 
+export function offersCostCalculator(field: FieldDescription): boolean {
+	return field.name === "capital_cost" && field.value_type === "float";
+}
+
 const SCALE_LABELS: Record<Scale, string> = {
 	units: "Units",
 	thousands: "Thousands",

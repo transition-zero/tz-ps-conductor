@@ -9,6 +9,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { offersCostCalculator } from "#/features/costs/cost-calculator-panel";
 import {
 	type DataGridCellProps,
 	type DataGridColumn,
@@ -423,10 +424,14 @@ function isBool(field: FieldDescription): boolean {
 	return field.value_type === "bool" && field.references === null;
 }
 
-function editing(field: FieldDescription, context: GridContext) {
+function editing(
+	field: FieldDescription,
+	fields: readonly FieldDescription[],
+	context: GridContext,
+) {
 	const editable = editableIn(field, context);
 	if (!isBool(field)) {
-		return { editable, editor: fieldEditor(field, context) };
+		return { editable, editor: fieldEditor(field, fields, context) };
 	}
 	return {
 		onSpace: (row: DraftRow) => {
@@ -442,11 +447,22 @@ function editing(field: FieldDescription, context: GridContext) {
 	};
 }
 
-function fieldEditor(field: FieldDescription, context: GridContext) {
+function fieldEditor(
+	field: FieldDescription,
+	fields: readonly FieldDescription[],
+	context: GridContext,
+) {
 	const targets = referenceTargets(field.references, context.tokens);
-	return targets.length === 0
-		? valueEditor(field, context)
-		: referenceEditor(field, targets, context);
+	if (targets.length > 0) {
+		return referenceEditor(field, targets, context);
+	}
+	return valueEditor(
+		field,
+		context,
+		offersCostCalculator(field)
+			? { lengthField: fields.find((other) => other.name === "length") }
+			: undefined,
+	);
 }
 
 // A series or a curve is not edited in a cell, nor is a row the draft deletes.
@@ -616,7 +632,7 @@ export function componentColumns(
 						: field.is_output
 							? OUTPUT
 							: undefined,
-				...(isEditing(context) && editing(field, context)),
+				...(isEditing(context) && editing(field, fields, context)),
 			};
 		}),
 		...(isEditing(context) ? [actionsColumn(context)] : []),
