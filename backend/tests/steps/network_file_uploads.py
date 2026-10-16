@@ -55,6 +55,8 @@ _POLL_TIMEOUT_SECONDS = 120.0
 def _read_upload(file_name: str) -> bytes:
     if file_name == GENERATED_FILE:
         return b"\0" * (_LIMIT_IN_REFUSALS + 1)
+    if file_name.lower().endswith((".yaml", ".yml")):
+        return b"config:\n  init:\n    name: uploaded\n"
     if file_name == GARBAGE_FILE:
         return b"this is not a network file\n" * 64
     if file_name == UNNAMED_ROW_FILE:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import re
 import tomllib
 from pathlib import Path
@@ -120,6 +121,96 @@ def test_every_framework_package_is_installed_by_the_deployment(deployment: str)
         )
 
 
+_ENTRY_POINT_GROUPS = (
+    "tz_ps_composer.frameworks",
+    "tz_ps_composer.file_loaders",
+    "tz_ps_runner.solvers",
+)
+
+# Each sits above the frameworks in the layers, so only a forbidden contract keeps a
+# framework, file loader or solver package out of it.
+_FRAMEWORK_BLIND_CONTRACTS = (
+    "the composer does not know about frameworks",
+    "the runner does not know about frameworks",
+    "tz_ps_http must not import the framework or solver packages",
+    "tz_ps_durable_runner may only depend on tz_ps_models, tz_ps_ports, and tz_ps_datawarehouse",
+)
+
+
+def _list_entry_point_packages(root: Path) -> list[str]:
+    found: set[str] = set()
+    for pyproject in sorted((root / "libs").glob("*/pyproject.toml")):
+        with pyproject.open("rb") as handle:
+            declared = tomllib.load(handle).get("project", {}).get("entry-points", {})
+        for group in _ENTRY_POINT_GROUPS:
+            for target in declared.get(group, {}).values():
+                found.add(target.split(":")[0].split(".")[0])
+    return sorted(found)
+
+
+def _list_missing_bans(config: dict[str, Any], packages: list[str]) -> list[str]:
+    contracts = {contract["name"]: contract for contract in config["contracts"]}
+    missing = []
+    for name in _FRAMEWORK_BLIND_CONTRACTS:
+        forbidden = set(contracts[name]["forbidden_modules"]) if name in contracts else set()
+        missing += [
+            f"{package} is not forbidden in {name!r}"
+            for package in packages
+            if package not in forbidden
+        ]
+    return missing
+
+
+def test_every_entry_point_package_is_in_each_framework_blind_contract() -> None:
+    packages = _list_entry_point_packages(_PYPROJECT.parent)
+    assert {"tz_ps_pypsa", "tz_ps_calliope", "tz_ps_solver_pypsa"} <= set(packages)
+
+    assert _list_missing_bans(_import_linter_config(), packages) == []
+
+
+def test_a_package_missing_from_one_contract_is_named_with_the_contract() -> None:
+    config = copy.deepcopy(_import_linter_config())
+    runner = next(c for c in config["contracts"] if c["name"] == _FRAMEWORK_BLIND_CONTRACTS[1])
+    runner["forbidden_modules"].remove("tz_ps_calliope")
+
+    assert _list_missing_bans(config, _list_entry_point_packages(_PYPROJECT.parent)) == [
+        f"tz_ps_calliope is not forbidden in {_FRAMEWORK_BLIND_CONTRACTS[1]!r}"
+    ]
+
+
+def test_tz_ps_calliope_is_forbidden_calliope_and_xarray() -> None:
+    config = _import_linter_config()
+
+    assert config.get("include_external_packages") is True
+    assert any(
+        contract["type"] == "forbidden"
+        and contract["source_modules"] == ["tz_ps_calliope"]
+        and {"calliope", "xarray"} <= set(contract["forbidden_modules"])
+        for contract in config["contracts"]
+    )
+
+
+def test_every_framework_package_is_forbidden_in_the_support_packages() -> None:
+    # A support package is shared by every framework's reader or solver, so naming one
+    # framework would make the others install it.
+    libs = _PYPROJECT.parent / "libs"
+    support = sorted(member.name for member in libs.glob("tz_ps_*_support") if member.is_dir())
+    assert "tz_ps_reader_support" in support
+
+    contract = next(
+        (
+            contract
+            for contract in _import_linter_config()["contracts"]
+            if contract["type"] == "forbidden" and set(contract["source_modules"]) <= set(support)
+        ),
+        None,
+    )
+
+    assert contract is not None, "no forbidden contract has a support package as its source"
+    assert sorted(contract["source_modules"]) == support
+    assert set(_list_entry_point_packages(_PYPROJECT.parent)) <= set(contract["forbidden_modules"])
+
+
 # The composition root configures the OpenTelemetry SDK once; code below it records
 # signals through opentelemetry-api alone. import-linter cannot forbid a subpackage of
 # an external package, so this scan is what holds the rule.
@@ -228,3 +319,33 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
             else:
                 continue
             assert not any(name.split(".")[0] == "pandas" for name in imported), module
+
+
+def test_only_the_model_yaml_module_of_the_calliope_reader_may_import_calliope() -> None:
+    # A NetCDF file needs no Calliope, so a host that imports only .nc files must not
+    # have to install it. Calliope resolves a model.yaml's templates and imports, so that
+    # one module may.
+    package = _PYPROJECT.parent / "libs" / "tz_ps_reader_calliope" / "src"
+    modules = sorted(
+        ".".join(path.relative_to(package).with_suffix("").parts)
+        for path in package.rglob("*.py")
+        if path.stem not in ("__init__", "_model_yaml")
+    )
+    assert "tz_ps_reader_calliope._netcdf" in modules
+
+    sources = [
+        contract["source_modules"]
+        for contract in _import_linter_config()["contracts"]
+        if contract["type"] == "forbidden" and "calliope" in contract["forbidden_modules"]
+    ]
+
+    def is_covered(module: str) -> bool:
+        return any(
+            module == source or module.startswith(f"{source}.")
+            for listed in sources
+            for source in listed
+        )
+
+    assert [module for module in modules if not is_covered(module)] == []
+    if (package / "tz_ps_reader_calliope" / "_model_yaml.py").is_file():
+        assert not is_covered("tz_ps_reader_calliope._model_yaml")

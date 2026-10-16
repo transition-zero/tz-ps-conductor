@@ -21,7 +21,9 @@ members = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",
+    "tz-ps-reader-calliope",
     "tz-ps-reader-pypsa",
+    "tz-ps-reader-support",
     "tz-ps-runner",
     "tz-ps-solver-pypsa",
     "tz-ps-testing",
@@ -2884,6 +2886,7 @@ name = "tz-ps-calliope"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_calliope" }
 dependencies = [
+    { name = "pandas" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "tz-ps-models" },
@@ -2891,6 +2894,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "pandas", specifier = ">=3.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
@@ -2916,6 +2920,11 @@ dependencies = [
 [package.optional-dependencies]
 calliope = [
     { name = "tz-ps-calliope" },
+    { name = "tz-ps-reader-calliope", extra = ["yaml"] },
+]
+calliope-import = [
+    { name = "tz-ps-calliope" },
+    { name = "tz-ps-reader-calliope" },
 ]
 pypsa = [
     { name = "tz-ps-pypsa" },
@@ -2970,18 +2979,21 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-calliope", marker = "extra == 'calliope'", editable = "libs/tz_ps_calliope" },
+    { name = "tz-ps-calliope", marker = "extra == 'calliope-import'", editable = "libs/tz_ps_calliope" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
     { name = "tz-ps-local-objectstore", editable = "libs/tz_ps_local_objectstore" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_pypsa" },
+    { name = "tz-ps-reader-calliope", marker = "extra == 'calliope-import'", editable = "libs/tz_ps_reader_calliope" },
+    { name = "tz-ps-reader-calliope", extras = ["yaml"], marker = "extra == 'calliope'", editable = "libs/tz_ps_reader_calliope" },
     { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_reader_pypsa" },
     { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_reader_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
 ]
-provides-extras = ["pypsa", "pypsa-import", "calliope"]
+provides-extras = ["pypsa", "pypsa-import", "calliope", "calliope-import"]
 
 [package.metadata.requires-dev]
 calliope-registry = [{ name = "calliope", specifier = "==0.7.0" }]
@@ -3225,15 +3237,67 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tz-ps-reader-calliope"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_reader_calliope" }
+dependencies = [
+    { name = "pandas" },
+    { name = "pyyaml" },
+    { name = "tz-ps-calliope" },
+    { name = "tz-ps-models" },
+    { name = "tz-ps-ports" },
+    { name = "tz-ps-reader-support" },
+    { name = "xarray" },
+]
+
+[package.optional-dependencies]
+yaml = [
+    { name = "calliope" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "calliope", marker = "extra == 'yaml'", specifier = "==0.7.0" },
+    { name = "pandas", specifier = ">=3.0.5" },
+    { name = "pyyaml", specifier = ">=6" },
+    { name = "tz-ps-calliope", editable = "libs/tz_ps_calliope" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-reader-support", editable = "libs/tz_ps_reader_support" },
+    { name = "xarray", specifier = ">=2023.1" },
+]
+provides-extras = ["yaml"]
+
+[[package]]
 name = "tz-ps-reader-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_reader_pypsa" }
 dependencies = [
-    { name = "netcdf4" },
     { name = "pandas" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-pypsa" },
+    { name = "tz-ps-reader-support" },
+    { name = "xarray" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pandas", specifier = ">=3.0.5" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
+    { name = "tz-ps-reader-support", editable = "libs/tz_ps_reader_support" },
+    { name = "xarray", specifier = ">=2023.1" },
+]
+
+[[package]]
+name = "tz-ps-reader-support"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_reader_support" }
+dependencies = [
+    { name = "netcdf4" },
+    { name = "tz-ps-ports" },
     { name = "validators" },
     { name = "xarray" },
 ]
@@ -3241,10 +3305,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "netcdf4", specifier = ">=1.6" },
-    { name = "pandas", specifier = ">=3.0.5" },
-    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
-    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "validators", specifier = ">=0.20" },
     { name = "xarray", specifier = ">=2023.1" },
 ]

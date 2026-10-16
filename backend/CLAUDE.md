@@ -282,6 +282,11 @@ repeated here.
   component capability is its own choice — PyPSA generates a typed class per component;
   a framework may instead keep generic `ComponentModel`s keyed by attribute and declare
   capability from a vendored registry. `get_series_fields` resolves both.
+- **Code that two frameworks' readers share goes in a support package that names no
+  framework.** `tz_ps_reader_support` holds the NetCDF opener. The `the support packages
+  do not know about frameworks` import contract forbids every framework package in it,
+  and `tests/test_import_contracts.py` fails when a `tz_ps_*_support` member or a package
+  declaring a framework, file loader or solver entry point is missing from it.
 - **The OpenTelemetry SDK is configured at the composition root, and nothing below it
   imports the SDK.** `tz_ps_composer.telemetry` sets the global providers once per
   process. A package below the composer takes its tracer, meter or logger from
@@ -1149,6 +1154,31 @@ repeated here.
   - **Renaming a `Tech` or `Node` does not rename its `TechNode`s.** The references
     follow, the name does not, and the `TechNode` naming check refuses the save; rename both in one
     `components:batch`.
+  - **A file becomes a network in two steps.** `tz_ps_reader_calliope` reads a NetCDF
+    file with xarray, no Calliope, into a `ReadModel`, refusing what Composer cannot
+    represent with `NetworkLoadError` naming why. `CalliopeFramework.import_network`
+    then trusts it: a value over nodes and techs goes on the `Tech` when every active
+    node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
+    kept, including one equal to the default, because custom maths can change a default.
+    The reader warns, by logging with `NetworkFileWarning.build_log_extra`, about two
+    things it can carry over: a file written by another Calliope version than the
+    registry's (located at `Global.global.calliope_version`, naming both versions), and
+    an input that neither Calliope nor the model's custom maths declares (kept in
+    `unmapped`, located at its component and attribute). An undeclared input that
+    varies over timesteps cannot go in `unmapped`, so it is left out with a
+    `value_left_out` warning. It still refuses a bad label, a mode other than `base`,
+    time clustering or resampling, and a custom input that varies over timesteps.
+    The reader also refuses a file whose tech and node pairs compose to one `TechNode` name
+    (tech `a@b` at node `c` and tech `a` at node `b@c` both give `a@b@c`), naming both pairs.
+  - **A `model.yaml` is read by Calliope itself** (`_model_yaml.py`, the one reader module
+    import-linter lets import `calliope`, behind the `yaml` extra), because only Calliope
+    resolves its `import` list, templates, data tables on disk and `math_paths`. Its
+    inputs and attributes then go through the same checks and `ReadModel` builder as a
+    NetCDF file (`_read_model.py`). No scenario or override is applied, and Calliope reads
+    every file the definition names, so load only a `model.yaml` you trust.
+    An HTTP upload is never read as one: staging names every upload `<id>.nc`, and
+    `NetworkImports.submit` refuses a file name ending `.yaml` or `.yml` before a byte is
+    staged (`UnsupportedImportFileError`, 415 `unsupported-media-type`).
 
 ### Storage: shape of the contracts
 
@@ -1933,8 +1963,8 @@ DuckDB binds that solver alone.
 - **Neither direction of a handover copy makes a Python object of a number.** Stored
   parquet goes to the handover in one `COPY` and back the same way; only a series held
   inline passes through Python, at most `DEFAULT_MAX_INLINE_SERIES_LENGTH` long.
-- **No `.nc` file passes between packages.** `tz_ps_reader_pypsa` opens one at the edge
-  with xarray and discards it.
+- **No `.nc` file passes between packages.** A reader opens one at the edge with
+  `tz_ps_reader_support.open_dataset` and discards it.
 
 #### Solvers
 
