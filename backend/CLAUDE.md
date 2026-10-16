@@ -51,7 +51,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA runtime and the Calliope framework) and start the HTTP API outside Docker. |
+| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -1132,7 +1132,7 @@ repeated here.
     and order, scalars only in `unmapped`. Each refusal is 422
     `invalid-component-attributes` naming the attribute.
   - **The whole-network checks run in `validate()`, and so at every save and solve**, through
-    `CalliopeFramework.list_network_problems` (`rules.py`): one `Global`, named `global`;
+    `CalliopeFramework.list_network_problems` (`rules.py`): at most one `Global`, named `global`;
     a `TechNode` named `{tech}@{node}` and not of a transmission tech; links
     set on a transmission tech alone, to two different nodes, and no `Tech` input naming
     `nodes`; the shape of `Global.math` and only declared dimensions; one set
@@ -1149,6 +1149,14 @@ repeated here.
     then trusts it: a value over nodes and techs goes on the `Tech` when every active
     node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
     kept, including one equal to the default, because custom maths can change a default.
+    The reader warns, by logging with `NetworkFileWarning.build_log_extra`, about two
+    things it can carry over: a file written by another Calliope version than the
+    registry's (located at `Global.global.calliope_version`, naming both versions), and
+    an input that neither Calliope nor the model's custom maths declares (kept in
+    `unmapped`, located at its component and attribute). An undeclared input that
+    varies over timesteps cannot go in `unmapped`, so it is left out with a
+    `value_left_out` warning. It still refuses a bad label, a mode other than `base`,
+    time clustering or resampling, and a custom input that varies over timesteps.
     The reader also refuses a file whose tech and node pairs compose to one `TechNode` name
     (tech `a@b` at node `c` and tech `a` at node `b@c` both give `a@b@c`), naming both pairs.
   - **A `model.yaml` is read by Calliope itself** (`_model_yaml.py`, the one reader module
@@ -1157,6 +1165,9 @@ repeated here.
     inputs and attributes then go through the same checks and `ReadModel` builder as a
     NetCDF file (`_read_model.py`). No scenario or override is applied, and Calliope reads
     every file the definition names, so load only a `model.yaml` you trust.
+    An HTTP upload is never read as one: staging names every upload `<id>.nc`, and
+    `NetworkImports.submit` refuses a file name ending `.yaml` or `.yml` before a byte is
+    staged (`UnsupportedImportFileError`, 415 `unsupported-media-type`).
 
 ### Storage: shape of the contracts
 

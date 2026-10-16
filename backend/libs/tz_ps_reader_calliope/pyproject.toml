@@ -9,6 +9,7 @@ requires-python = ">=3.12,<3.14"
 # Calliope writes into the file's attributes as YAML.
 dependencies = [
     "tz-ps-calliope",
+    "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-reader-support",
     # Imported directly, not merely reached through xarray: a transitive arrival is not a
@@ -36,6 +37,7 @@ packages = ["src/tz_ps_reader_calliope"]
 
 [tool.uv.sources]
 tz-ps-calliope = { workspace = true }
+tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-reader-support = { workspace = true }
 

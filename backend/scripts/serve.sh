@@ -18,9 +18,15 @@ if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
   export TZ_PS_COMPOSER_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
 fi
 
-# --package selects the API member; its pypsa extra adds the solver and its calliope extra
-# the Calliope framework. The DBOS runtime is a core dependency.
-uv sync --package tz-ps-http --extra pypsa --extra calliope
+# --package selects the API member; its pypsa extra adds the solver. Calliope is opt-in
+# (`CALLIOPE=1`): its extra adds the Calliope framework. uv's sync is exact, so a run
+# without the extra uninstalls tz-ps-calliope and its framework entry point is not found.
+# The DBOS runtime is a core dependency.
+if [[ "${CALLIOPE:-}" == "1" ]]; then
+  uv sync --package tz-ps-http --extra pypsa --extra calliope
+else
+  uv sync --package tz-ps-http --extra pypsa
+fi
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
 # without the extras.
 exec uv run --no-sync tz-ps-http
