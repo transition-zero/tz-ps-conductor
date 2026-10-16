@@ -173,7 +173,7 @@ def _postgresql_import_store(request: pytest.FixtureRequest) -> ImportStore:
     loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
     url = request.getfixturevalue("postgresql_url")
     migrate_to_head(url)
-    engine = build_engine(url)
+    engine = build_engine(url, PostgresqlLimits())
     request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
     return SyncImportStore(PostgresqlImportStore(engine), loop_thread)
 

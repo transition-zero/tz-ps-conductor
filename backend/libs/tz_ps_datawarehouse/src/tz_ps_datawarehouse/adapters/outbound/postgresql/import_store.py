@@ -24,6 +24,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import IMPORTS
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import SyncImportStore
 from tz_ps_datawarehouse.errors import ImportNotFoundError
 from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
+from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 
 logger = logging.getLogger(__name__)
 
@@ -35,15 +36,15 @@ def _serialize_time(at: datetime) -> datetime:
 _STATEMENTS = ImportStatements(IMPORTS, _serialize_time)
 
 
-def build_postgresql_import_store(url: str) -> ImportStore:
+def build_postgresql_import_store(url: str, limits: PostgresqlLimits) -> ImportStore:
     """Every call runs on one event loop thread of its own, which ends with the process."""
-    started = start_migrated_engine(url)
+    started = start_migrated_engine(url, limits)
     return SyncImportStore(PostgresqlImportStore(started.engine), started.loop_thread)
 
 
-def build_async_postgresql_import_store(url: str) -> AsyncImportStore:
+def build_async_postgresql_import_store(url: str, limits: PostgresqlLimits) -> AsyncImportStore:
     migrate_to_head(url)
-    return PostgresqlImportStore(build_engine(url))
+    return PostgresqlImportStore(build_engine(url, limits))
 
 
 class PostgresqlImportStore(AsyncImportStore):

@@ -144,7 +144,7 @@ def _build_postgresql_import_store(storage: StorageConfig) -> ImportStore:
         build_postgresql_import_store,
     )
 
-    return build_postgresql_import_store(_get_warehouse_url(storage))
+    return build_postgresql_import_store(_get_warehouse_url(storage), storage.postgresql_limits)
 
 
 def _build_async_postgresql_import_store(storage: StorageConfig) -> AsyncImportStore:
@@ -152,7 +152,9 @@ def _build_async_postgresql_import_store(storage: StorageConfig) -> AsyncImportS
         build_async_postgresql_import_store,
     )
 
-    return build_async_postgresql_import_store(_get_warehouse_url(storage))
+    return build_async_postgresql_import_store(
+        _get_warehouse_url(storage), storage.postgresql_limits
+    )
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
