@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import time
 from collections.abc import Mapping
@@ -17,6 +18,7 @@ from tz_ps_ports import (
     Solver,
     SolverDependencies,
     SolveRequest,
+    SolveRuntimeLoader,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.solve_options import HIGHS, METHOD, PYPSA_SOLVE_OPTIONS, SOLVER
@@ -29,6 +31,14 @@ if TYPE_CHECKING:
     import pypsa
 
 _OPTIMAL_STATUS = "ok"
+_SOLVE_MODULES = (
+    "duckdb",
+    "pypsa",
+    "tz_ps_solver_support",
+    "tz_ps_solver_pypsa._input_handover",
+    "tz_ps_solver_pypsa._solve_log",
+    "tz_ps_solver_pypsa.statics",
+)
 
 
 def _is_pypsa_importable() -> bool:
@@ -85,7 +95,7 @@ def _clear_highs_log_file(linopy_model: linopy.Model | None, solver_name: object
         highs.setOptionValue("log_file", "")
 
 
-class PyPSASolver(Solver, SolveOptionsBuilder):
+class PyPSASolver(Solver, SolveOptionsBuilder, SolveRuntimeLoader):
     framework = FRAMEWORK_NAME
 
     def __init__(self, dependencies: SolverDependencies) -> None:
@@ -108,6 +118,10 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()
+
+    def load_solve_runtime(self) -> None:
+        for module in _SOLVE_MODULES:
+            importlib.import_module(module)
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         from tz_ps_solver_support import write_output_handover

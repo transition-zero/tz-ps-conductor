@@ -25,6 +25,7 @@ from tz_ps_ports.solver import (
     SolveRequest,
     SolverFactory,
     SolverLog,
+    SolveRuntimeLoader,
 )
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
@@ -38,6 +39,7 @@ __all__ = [
     "StoredObject",
     "Solver",
     "SolveOptionsBuilder",
+    "SolveRuntimeLoader",
     "SolverFactory",
     "SolverDependencies",
     "SolveRequest",

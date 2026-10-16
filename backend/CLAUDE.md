@@ -407,6 +407,17 @@ repeated here.
   format. **The composition root always gives a solver a `SolveLimits`**; `None` on the
   port is for `Runner`'s default registry and a solver that submits its work to a
   service.
+- **`compute.solve_memory_limit_bytes` (default 4 GiB) is the hard limit on one solve's
+  process.** `ComputeConfig` refuses a value at or below `compute.memory_limit_bytes`,
+  because a DuckDB query would then fail on the process's limit before its own limit
+  could spill it; the refusal is an `InvalidConfigError`, so the API does not start. The
+  limits must fit the machine: `worker_concurrency` times this limit, plus what the API
+  uses, stays below the container's limit. `tz_ps_composer.memory_limit` applies it in
+  the solve process: `RLIMIT_DATA` on Linux and macOS, a Job Object with
+  `JOB_OBJECT_LIMIT_PROCESS_MEMORY` on Windows. **`RLIMIT_DATA` counts address space that
+  is reserved and never used:** a solve process on an 8-core Linux machine holds about
+  2 GiB of it before the solve starts, with about 380 MiB resident, so the default leaves
+  a solve about 2 GiB.
 
 ### Errors & HTTP
 
@@ -1719,6 +1730,37 @@ lost.
   start-up sweep to fail one nothing will run. That read is a pre-check;
   **`record_dispatch` is the guard** — it claims with `workflow_id IS NULL` in the WHERE
   clause and reports `DUPLICATE`, and the executor then enqueues nothing.
+- **Each solve runs in a process of its own, and the process exits when the solve
+  ends.** `build_solvers` gives `SolverRegistry` an adapter, so each solver it discovers
+  is wrapped in a `ProcessSolver` (`tz_ps_runner`). The solver inside stays in the API
+  process and answers only `is_provisioned` and `build_solve_options`. `solve` makes a
+  directory under `<root_path>/solve-processes/`, writes the request there, and starts
+  `python -m tz_ps_composer.solve_process <directory>`, which must sit in
+  `tz_ps_composer` because only the composition root names an object store adapter.
+  The process reads its config as the API did, through `TZ_PS_COMPOSER_CONFIG`, which it
+  inherits. It builds the framework's solver with the directory as its spill directory,
+  calls `load_solve_runtime` when the solver is a `SolveRuntimeLoader`, applies the
+  limit, solves, and writes a result file. `tz_ps_runner.process_files` holds the three
+  files: the request, the result, and the log, one `LogLine` per line, which
+  `ProcessSolver` passes to `SolveRequest.log` every `log_poll_seconds`.
+  - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
+    process's stdout and stderr are the API's, so HiGHS stays on the server's console.
+  - **The process exits when its stdin closes.** `ProcessSolver` holds a pipe to it and
+    never writes, so the pipe closes when the API process dies, and a solve left running
+    cannot write to the objects that the recovered attempt writes. The watch reads the
+    raw descriptor, not `sys.stdin`, because a thread blocked in a buffered read stops
+    the interpreter's normal exit.
+  - **A `MemoryError` is `FailureReason.OUT_OF_MEMORY`,** with the limit in the detail,
+    and is not retried. A process that ends with no result, such as a
+    native library that stops the process when an allocation fails, is
+    `SOLVER_ERROR`, naming the exit code.
+  - **A solver whose solve imports libraries that creating it does not is a
+    `SolveRuntimeLoader`.** A library loaded after the limit applies can fail to load,
+    and OpenBLAS ends the process when it cannot allocate.
+  - **`Runner`'s default registry solves in the calling process.** Only the composition
+    root wraps solvers, and the tests construct `Runner` with in-process solvers.
+  - The process is a change behind the `Solver` port only: no step, parameter or
+    returned type of the workflow changed, so it needed no `APPLICATION_VERSION` bump.
 - **Durability is the only execution path.** `tz_ps_durable_runner` holds a DBOS
   `Executor` behind the ports, is the only package that declares `dbos`, and owns its
   `durable` config section and `build_workflows_url`. See
@@ -2048,10 +2090,15 @@ DuckDB binds that solver alone.
   best effort and logs a warning. The composition root creates the solver once, in
   `build_runner`, before `start_durable_runtime` launches DBOS, so no solve of this
   process is running yet; a file that cannot be deleted logs a warning and is skipped.
+  Each solve process creates a solver of its own, whose spill directory is that solve's
+  directory, so its sweep finds nothing of another solve's.
   **Never create a second solver with the same `SolveLimits` while the first can be
   solving:** its sweep would delete the running solve's file. With no `SolveLimits`
   nothing is swept, because the system temp directory is shared.
-  `tests/test_dependencies.py` checks that the files are gone when DBOS launches.
+  `tests/test_dependencies.py` checks that the files are gone when DBOS launches. The
+  same holds for `discard_left_solve_directories`, which `build_solvers` calls on
+  `<root_path>/solve-processes/` before the runtime launches: it deletes a running
+  solve's directory too.
 - **A solver writes status `succeeded` and no other.** A failed solve raises and writes
   no handover (`SolveAttempt.handover = None`); the runner then writes the failed
   attempt's version as `update` with content None and a status. The runner must not

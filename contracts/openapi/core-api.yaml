@@ -1625,6 +1625,7 @@ components:
         - storage_error
         - solver_error
         - retries_exhausted
+        - out_of_memory
         - unknown
 
     RunPage:

@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import threading
 from pathlib import Path
 from typing import TypeVar, cast
@@ -30,9 +31,15 @@ from tz_ps_ports import (
     ObjectStore,
     SolverDependencies,
 )
-from tz_ps_runner import Runner, SolverRegistry
+from tz_ps_runner import (
+    ProcessSolver,
+    Runner,
+    SolveProcessSettings,
+    SolverRegistry,
+    discard_left_solve_directories,
+)
 
-from tz_ps_composer.compute_config import ComputeConfig
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
     start_durable_runner,
@@ -54,6 +61,7 @@ LOG_FILENAME = "tz-ps-composer.log"
 # Delete once no deployment still ships a config predating the `storage` rename.
 REPLACED_KEY = "warehouse"
 REPLACEMENT_KEY = "storage"
+SOLVE_PROCESS_MODULE = "tz_ps_composer.solve_process"
 
 ConfigType = TypeVar("ConfigType", bound=Config)
 
@@ -299,9 +307,25 @@ def build_object_store(storage: StorageConfig) -> ObjectStore:
 
 
 def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRegistry:
-    solvers = SolverRegistry(build_solver_dependencies(storage, object_store))
+    """Each solver solves in a process of its own; the one created here answers only
+    whether it is provisioned and which options it offers."""
+    settings = build_solve_process_settings(storage)
+    discard_left_solve_directories(settings.work_directory)
+    solvers = SolverRegistry(
+        build_solver_dependencies(storage, object_store),
+        lambda solver: ProcessSolver(solver, settings),
+    )
     solvers.discover()
     return solvers
+
+
+def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
+    return SolveProcessSettings(
+        command=(sys.executable, "-m", SOLVE_PROCESS_MODULE),
+        memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
+        work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
+        poll_seconds=get_config(DurableConfig).log_poll_seconds,
+    )
 
 
 def build_solver_dependencies(

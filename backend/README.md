@@ -310,6 +310,31 @@ holding each uploaded file until its import ends, and the object store at
 and a series upload until it is stored. Results are not kept there: a solve writes them
 as a version of the network it read, in the warehouse.
 
+### Each solve runs in a process of its own
+
+The service starts a new process for each solve, and the process exits when the solve
+ends. A solve that crashes or uses too much memory therefore fails alone: the API and
+the other solves keep running. If the service stops, each solve process stops too, and
+DBOS runs the solve again when the service starts.
+
+Each solve process may use `compute.solve_memory_limit_bytes` of memory, 4 GiB by
+default. A solve that goes over it fails with reason `out_of_memory` and is not retried.
+The limit must be above `compute.memory_limit_bytes`, the memory a solve's queries may
+use before they spill to disk, or the service does not start:
+
+```json
+{"compute": {"memory_limit_bytes": 1073741824, "solve_memory_limit_bytes": 4294967296}}
+```
+
+Choose the limits so that they fit the machine or the container:
+`durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory the API
+uses, must be less than the container's limit.
+
+On Linux and macOS the limit counts address space that the libraries reserve and do not
+use. A solve process on an 8-core Linux machine holds about 2 GiB of it before the
+solve starts, so the default leaves a solve about 2 GiB. On Windows the limit counts the
+memory the process commits.
+
 ### The solver log
 
 While a solve runs, the solver's output (HiGHS, through linopy's `log_fn`) and the
@@ -321,11 +346,12 @@ the run page's Log tab shows them as they arrive.
   `log_tail_lines` lines. The lines between them are dropped, and one line from the
   source `composer` says how many. When DBOS recovers an attempt after a crash, the
   lines that attempt wrote before are dropped, and a `composer` line says so.
-- **The file.** HiGHS writes to a file under `<storage.root_path>/solve-spill/solver-logs/`,
-  which is read every `log_poll_seconds` and deleted when the solve ends. A process
-  killed part way through a solve leaves its file there, and so can a solve on Windows.
-  At start-up, before any solve runs, the service deletes every file in that directory.
-  A file it cannot delete is logged as a warning and left.
+- **The file.** HiGHS writes to a file in the solve's own directory,
+  `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
+  `log_poll_seconds`. The solve process passes the lines to the service through a second
+  file in the same directory, and the directory is deleted when the solve ends. A
+  service killed part way through a solve leaves the directory there. At start-up,
+  before any solve runs, the service deletes every directory in `solve-processes`.
 - **The console.** HiGHS still writes to the server's console too, so the terminal or
   `docker logs` shows every solve's output, interleaved when solves run at once.
 

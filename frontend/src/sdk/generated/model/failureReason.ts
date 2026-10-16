@@ -68,5 +68,6 @@ export const FailureReason = {
   storage_error: 'storage_error',
   solver_error: 'solver_error',
   retries_exhausted: 'retries_exhausted',
+  out_of_memory: 'out_of_memory',
   unknown: 'unknown',
 } as const;

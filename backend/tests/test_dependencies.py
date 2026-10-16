@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import shutil
+import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -23,17 +24,19 @@ from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import Runner
+from tz_ps_runner import ProcessSolver, Runner
 
 from tz_ps_composer import dependencies
-from tz_ps_composer.compute_config import SPILL_DIRECTORY
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     ENV_VAR,
     build_logging_config,
     build_object_store,
     build_runner,
+    build_solve_process_settings,
     build_solver_dependencies,
+    build_solvers,
     build_warehouse,
     clear_dependencies,
     get_config,
@@ -377,6 +380,37 @@ class TestGetRunner:
 
         # Assert
         assert left_at_launch == [False]
+
+    def test_start_up_deletes_left_solve_directories_before_the_durable_runtime_launches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        root = get_config(StorageConfig).resolved_root_path
+        left = root / SOLVE_PROCESS_DIRECTORY / "0123abcd" / "request.json"
+        left.parent.mkdir(parents=True)
+        left.write_text("{}")
+        left_at_launch: list[bool] = []
+
+        def record_then_launch(runtime: DurableRuntime) -> None:
+            left_at_launch.append(left.parent.exists())
+            start_durable_runtime(runtime)
+
+        monkeypatch.setattr("tz_ps_composer.durability.start_durable_runtime", record_then_launch)
+
+        # Act
+        build_runner()
+
+        # Assert
+        assert left_at_launch == [False]
+
+    def test_start_up_refuses_a_solve_limit_at_or_below_the_query_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        compute = {"memory_limit_bytes": 2048, "solve_memory_limit_bytes": 2048}
+        _use_inline(monkeypatch, {"compute": compute})
+
+        with pytest.raises(InvalidConfigError, match="solve_memory_limit_bytes"):
+            build_runner()
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
@@ -753,6 +787,43 @@ class TestTheSolverDependencies:
 
         # Assert
         assert dependencies.log_poll_seconds == 0.25
+
+
+class TestTheSolveProcesses:
+    def test_every_discovered_solver_solves_in_a_process_of_its_own(self, tmp_path: Path) -> None:
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
+
+        assert isinstance(solver, ProcessSolver)
+
+    def test_the_process_runs_this_package_s_entry_point_with_this_interpreter(
+        self, tmp_path: Path
+    ) -> None:
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        assert settings.command == (sys.executable, "-m", "tz_ps_composer.solve_process")
+
+    def test_the_process_works_under_the_storage_root(self, tmp_path: Path) -> None:
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        assert settings.work_directory == tmp_path / SOLVE_PROCESS_DIRECTORY
+
+    def test_the_process_is_given_the_configured_solve_limit_and_poll(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        sections = {
+            "compute": {"solve_memory_limit_bytes": 8 * 1024**3},
+            "durable": {"log_poll_seconds": 0.25},
+        }
+        _use_config(monkeypatch, write_config, tmp_path, sections)
+
+        # Act
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        # Assert
+        assert (settings.memory_limit_bytes, settings.poll_seconds) == (8 * 1024**3, 0.25)
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

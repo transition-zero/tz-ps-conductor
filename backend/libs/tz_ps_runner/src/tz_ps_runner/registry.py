@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import logging
+from collections.abc import Callable
 
 from tz_ps_models import NamedModel
 from tz_ps_ports import Solver, SolverDependencies, SolverFactory
@@ -20,10 +21,21 @@ ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 
 logger = logging.getLogger(__name__)
 
+SolverAdapter = Callable[[Solver], Solver]
+
+
+def _keep_as_created(solver: Solver) -> Solver:
+    return solver
+
 
 class SolverRegistry:
-    def __init__(self, dependencies: SolverDependencies) -> None:
+    def __init__(
+        self, dependencies: SolverDependencies, adapt: SolverAdapter = _keep_as_created
+    ) -> None:
+        """``adapt`` wraps each solver that ``discover`` creates; ``add_solver`` adds a
+        solver as given."""
         self._dependencies = dependencies
+        self._adapt = adapt
         self._by_framework: dict[str, Solver] = {}
         self._discovered = False
 
@@ -58,7 +70,7 @@ class SolverRegistry:
         for entry_point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
             try:
                 factory: SolverFactory = entry_point.load()
-                self.add_solver(factory(self._dependencies))
+                self.add_solver(self._adapt(factory(self._dependencies)))
             except Exception:
                 logger.exception("skipping solver plugin %r", entry_point.name)
         self._discovered = True
