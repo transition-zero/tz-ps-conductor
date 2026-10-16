@@ -60,7 +60,7 @@ def test_solver_options_that_are_not_a_mapping_are_refused() -> None:
 
 def test_every_allowed_solver_option_is_a_highs_option() -> None:
     highspy = pytest.importorskip("highspy")
-    from tz_ps_solver_calliope.parameters import ACCEPTED_SOLVER_OPTIONS
+    from tz_ps_calliope.solve_options import ACCEPTED_SOLVER_OPTIONS
 
     options = highspy.Highs()
     for name in ACCEPTED_SOLVER_OPTIONS:

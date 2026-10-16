@@ -1,7 +1,9 @@
 # Bound to tests/steps/network_file_uploads.py and run by tests/test_features.py.
 #
 # The import runs as a durable job on the app's own runtime. "garbage.nc" is generated
-# bytes that are not a network file.
+# bytes that are not a network file; "unnamed-network.nc" and "named-network.nc" are
+# generated networks whose own names are "" and "elsewhere"; the other files these
+# scenarios name without an example_ prefix are generated in the steps as well.
 
 Feature: Running a network file import
 
@@ -16,6 +18,60 @@ Feature: Running a network file import
     And the only version of network "iberia" of "acme" is titled "Import example_3.nc"
     And the import reports no warnings
     And no file is staged
+
+  Scenario: A file whose network has no name imports under the requested name
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "unnamed-network.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "unnamed-network.nc"
+    And network "iberia" of "acme" reads back holding 2 buses and 1 generator
+
+  Scenario: A file with a name of its own imports under the requested name
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "named-network.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "named-network.nc"
+    And network "iberia" of "acme" reads back holding 2 buses and 1 generator
+    And project "acme" holds no network "elsewhere"
+
+  Scenario: A file holding only valid values imports with no warnings
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "valid-values.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "valid-values.nc"
+    And the import reports no warnings
+    And generator "g1" of network "iberia" of "acme" holds no "p_max_pu" and p_nom 50
+
+  Scenario: A value the framework refuses is left unset and reported
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "text-in-a-number.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "text-in-a-number.nc"
+    And the import's only warning is a value left out at "Generator.g0.p_nom", naming "'lots'" and "valid number"
+    And generator "g0" of network "iberia" of "acme" holds no "p_nom" and marginal_cost 7
+    And generator "g1" of network "iberia" of "acme" holds no "p_max_pu" and p_nom 50
+
+  Scenario: A series the framework refuses is left out and reported
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "text-in-a-series.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "text-in-a-series.nc"
+    And the import's only warning is a value left out at "Generator.g0.p_max_pu", naming "'a'" and "valid number"
+    And network "iberia" of "acme" holds a "p_max_pu" series for generator "g1" alone
+
+  Scenario: A file whose time axis is not one list of timesteps fails the import
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "multi-period.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "failed" for network "iberia" of "acme" from file "multi-period.nc"
+    And the import failed as "network-file-unreadable" with no load failure
+    And project "acme" holds no network "iberia"
 
   Scenario: A row the reader skips is reported as a warning located at its type
     Given a running API against an empty warehouse

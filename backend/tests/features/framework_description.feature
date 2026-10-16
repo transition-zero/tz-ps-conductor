@@ -103,8 +103,36 @@ Feature: Describing the installed frameworks over HTTP
     And field "v_nom" has unit null, default null and required null
     And field "v_nom" has curve null
     And field "v_nom" has references null
+    And field "v_nom" has default rank null
     And the type has no port families
     And the type is referenced by no field
+
+  Scenario Outline: A component type ranks the fields a grid shows by default
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And its ranked inputs are, in rank order, <inputs>
+    And its ranked outputs are, in rank order, <outputs>
+
+    Examples:
+      | url_token          | inputs                                                                                                      | outputs                     |
+      | generators         | bus, carrier, p_nom, p_nom_extendable, p_nom_max, capital_cost, marginal_cost, efficiency, p_max_pu, p_min_pu | p, p_nom_opt                |
+      | lines              | bus0, bus1, type, length, x, r, s_nom, s_nom_extendable, s_nom_max, capital_cost, s_max_pu                  | p0, s_nom_opt               |
+      | global_constraints | type, carrier_attribute, sense, constant, bus                                                               | mu                          |
+      | carriers           | co2_emissions, nice_name, color                                                                             | none                        |
+
+  Scenario Outline: A field a modeller seldom sets carries no default rank
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And field "<field>" has default rank null
+
+    Examples:
+      | url_token     | field       |
+      | generators    | committable |
+      | generators    | active      |
+      | generators    | build_year  |
+      | storage_units | inflow      |
 
   # A curve's x is the quantity its breakpoints measure, which is not always the capacity
   # that scales it: a Store's marginal cost varies against p_pu but is scaled by e_nom.

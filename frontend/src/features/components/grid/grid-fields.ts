@@ -20,6 +20,10 @@ export function isSet(row: ComponentBody, key: string): boolean {
 	return value !== undefined && value !== null;
 }
 
+export function asBool(value: unknown): boolean | null {
+	return typeof value === "boolean" ? value : null;
+}
+
 const isPortNumber = (suffix: string) => /^\d+$/.test(suffix);
 
 // A member's suffix is what follows the family name: PyPSA's port number (`2` in
@@ -37,7 +41,13 @@ function memberField(
 		isPortNumber(suffix) && /\d+$/.test(base.display_name)
 			? base.display_name.replace(/\d+$/, suffix)
 			: `${base.display_name} ${suffix}`;
-	return { ...base, name: key, display_name: display, required: false };
+	return {
+		...base,
+		name: key,
+		display_name: display,
+		required: false,
+		default_rank: null,
+	};
 }
 
 // Port numbers in number order, so `bus10` follows `bus3`; anything else in
@@ -77,10 +87,20 @@ function besideItsInput(
 	});
 }
 
-// The input fields a row may carry, in declared order, each port-family member a
-// row or `series` holds (a name the family's published `pattern` matches) placed
-// after its family's base, and with `outputs` the output fields and output family
-// members too, except that an `_opt` output follows its input.
+// Ranked inputs, then ranked outputs, each in rank order, then the rest as declared.
+function inRankOrder(fields: readonly FieldDescription[]): FieldDescription[] {
+	const group = (field: FieldDescription) =>
+		field.default_rank === null ? 2 : field.is_output ? 1 : 0;
+	return [...fields].sort(
+		(a, b) =>
+			group(a) - group(b) || (a.default_rank ?? 0) - (b.default_rank ?? 0),
+	);
+}
+
+// The input fields a row may carry, ranked first, each port-family member a row or
+// `series` holds (a name the family's published `pattern` matches) placed after its
+// family's base, and with `outputs` the output fields and output family members too,
+// except that an `_opt` output follows its input.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
@@ -111,9 +131,28 @@ export function gridFields(
 		membersByBase.set(family.base, members);
 	}
 	return besideItsInput(
-		description.fields.filter((field) => outputs || !field.is_output),
+		inRankOrder(
+			description.fields.filter((field) => outputs || !field.is_output),
+		),
 	).flatMap((field) => [field, ...(membersByBase.get(field.name) ?? [])]);
 }
+
+// PyPSA's unit-commitment inputs, which mean something only once a component is
+// committable. A framework without a `committable` field never shows them this way.
+const UNIT_COMMITMENT = new Set([
+	"committable",
+	"start_up_cost",
+	"shut_down_cost",
+	"stand_by_cost",
+	"min_up_time",
+	"min_down_time",
+	"up_time_before",
+	"down_time_before",
+	"ramp_limit_up",
+	"ramp_limit_down",
+	"ramp_limit_start_up",
+	"ramp_limit_shut_down",
+]);
 
 // Pass `series` where a series is the field's point, as in a solved grid; elsewhere
 // a field only a series holds is left to the column chooser.
@@ -122,13 +161,16 @@ export function defaultColumns(
 	rows: readonly ComponentBody[],
 	series: TypeSeries = {},
 ): Set<string> {
+	const committable = rows.some((row) => row.committable === true);
 	return new Set(
 		fields
 			.filter(
 				(field) =>
+					field.default_rank !== null ||
 					field.required === true ||
 					series[field.name] !== undefined ||
-					rows.some((row) => isSet(row, field.name)),
+					rows.some((row) => isSet(row, field.name)) ||
+					(committable && UNIT_COMMITMENT.has(field.name)),
 			)
 			.map((field) => field.name),
 	);

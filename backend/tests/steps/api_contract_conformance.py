@@ -284,6 +284,74 @@ def _(conformance_context: ConformanceContext) -> None:
     assert not differing, f"contract and app describe path parameters differently: {differing}"
 
 
+_FIELD_LIMITS = ("pattern", "minLength", "maxLength", "format", "enum")
+
+
+@then("each request field has the pattern, length, format and values the app gives it")
+def _(conformance_context: ConformanceContext) -> None:
+    contract, served = conformance_context.contract, conformance_context.served
+    differing = {
+        (contract["paths"][path][method]["operationId"], field_name): limits
+        for path, method in _operations(contract).keys() & _operations(served).keys()
+        for field_name, limits in _build_limit_differences(contract, served, path, method).items()
+    }
+    assert not differing, f"contract and app limit request fields differently: {differing}"
+
+
+def _build_limit_differences(
+    contract: dict[str, Any], served: dict[str, Any], path: str, method: str
+) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    documented = _build_field_limits(contract, path, method)
+    serving = _build_field_limits(served, path, method)
+    return {
+        field_name: (documented[field_name], serving[field_name])
+        for field_name in documented.keys() & serving.keys()
+        if documented[field_name] != serving[field_name]
+    }
+
+
+def _build_field_limits(spec: dict[str, Any], path: str, method: str) -> dict[str, dict[str, Any]]:
+    operation = spec["paths"][path][method]
+    schemas = {
+        **_build_parameter_schemas(spec, path, operation),
+        **_build_body_property_schemas(spec, operation),
+    }
+    return {field_name: _build_limits(spec, schema) for field_name, schema in schemas.items()}
+
+
+def _build_limits(spec: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+    node = _normalise_nullable(spec, schema)
+    return {keyword: node[keyword] for keyword in _FIELD_LIMITS if keyword in node}
+
+
+def _build_parameter_schemas(
+    spec: dict[str, Any], path: str, operation: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    parameters = [*spec["paths"][path].get("parameters", []), *operation.get("parameters", [])]
+    resolved = [_resolve(spec, parameter) or {} for parameter in parameters]
+    return {
+        f"{parameter['in']}.{parameter['name']}": parameter.get("schema", {})
+        for parameter in resolved
+        if "name" in parameter
+    }
+
+
+def _build_body_property_schemas(
+    spec: dict[str, Any], operation: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    return {
+        f"{media} body.{name}": schema
+        for media, body in _request_bodies(operation).items()
+        for name, schema in _normalise_nullable(spec, body).get("properties", {}).items()
+    }
+
+
+def _normalise_nullable(spec: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+    node = _resolve(spec, schema) or {}
+    branches = [branch for branch in node.get("anyOf", ()) if branch.get("type") != "null"]
+    return _normalise_nullable(spec, branches[0]) if len(branches) == 1 else node
+
+
 def _assert_required(
     context: ConformanceContext, documented: dict[str, Any], serving: dict[str, Any], status: str
 ) -> None:

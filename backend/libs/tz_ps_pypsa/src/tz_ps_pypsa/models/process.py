@@ -8,7 +8,7 @@
 
 import re
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from pydantic_core import InitErrorDetails, PydanticCustomError
@@ -483,6 +483,7 @@ class Process(ComponentModel):
         # write, and building a TypeAdapter compiles a core schema each time.
         if family not in cls._PORT_ADAPTER:
             base = cls.model_fields[cls._PORT_BASE[family]]
+            assert base.annotation is not None
             cls._PORT_ADAPTER[family] = TypeAdapter(base.annotation)
         return cls._PORT_ADAPTER[family]
 
@@ -513,14 +514,6 @@ class Process(ComponentModel):
         if match is None:
             return name
         return cls._PORT_BASE[match.group("family")]
-
-    def _raise_attribute_errors(self, errors: list[InitErrorDetails]) -> NoReturn:
-        """Raise with one error per attribute, each carrying its own location.
-
-        A model validator's own raise reports the model, not the field, so a caller
-        would be told the body is wrong and left to read the name out of the prose.
-        """
-        raise ValidationError.from_exception_data(type(self).__name__, errors)
 
     def _validate_each_port_attribute(self) -> None:
         extras = self.__pydantic_extra__

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pypsa
 import pytest
 from httpx import Response
@@ -43,6 +44,8 @@ NETCDF_MEDIA_TYPE = "application/x-netcdf"
 GENERATED_FILE = "big.nc"
 GARBAGE_FILE = "garbage.nc"
 UNNAMED_ROW_FILE = "unnamed-row.nc"
+NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere"}
+INVALID_VALUE_TYPE = "network-file-value-left-out"
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
@@ -56,6 +59,10 @@ def _read_upload(file_name: str) -> bytes:
         return b"this is not a network file\n" * 64
     if file_name == UNNAMED_ROW_FILE:
         return _write_unnamed_row_file()
+    if file_name in NETWORK_NAME_BY_FILE:
+        return _write_network_named(NETWORK_NAME_BY_FILE[file_name])
+    if file_name in _GENERATED_FILES:
+        return _write_netcdf(_GENERATED_FILES[file_name]())
     return (FIXTURES / file_name).read_bytes()
 
 
@@ -70,6 +77,65 @@ def _write_unnamed_row_file() -> bytes:
         path = Path(directory) / UNNAMED_ROW_FILE
         network.export_to_netcdf(str(path))
         return path.read_bytes()
+
+
+def _write_network_named(name: str) -> bytes:
+    network = pypsa.Network(name=name)
+    network.add("Bus", ["b0", "b1"])
+    network.add("Generator", "g0", bus="b0")
+    return _write_netcdf(network)
+
+
+def _write_netcdf(network: pypsa.Network) -> bytes:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "network.nc"
+        network.export_to_netcdf(str(path))
+        return path.read_bytes()
+
+
+def _build_two_generators() -> pypsa.Network:
+    network = pypsa.Network(name="two-generators")
+    network.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", "b0")
+    network.add("Generator", "g0", bus="b0", p_nom=100.0, marginal_cost=7.0)
+    network.add("Generator", "g1", bus="b0", p_nom=50.0)
+    return network
+
+
+def _build_text_in_a_number() -> pypsa.Network:
+    network = _build_two_generators()
+    generators = network.components["generators"].static
+    # NetCDF refuses a column mixing text and numbers, so g1's number goes in as text.
+    generators["p_nom"] = ["lots", "50"]
+    return network
+
+
+def _build_text_in_a_series() -> pypsa.Network:
+    network = _build_two_generators()
+    network.components["generators"].dynamic["p_max_pu"] = pd.DataFrame(
+        {"g0": ["a", "0.5", "1"], "g1": ["1", "0.5", "0.25"]}, index=network.snapshots
+    )
+    return network
+
+
+def _build_multi_period() -> pypsa.Network:
+    network = pypsa.Network(name="multi-period")
+    network.add("Bus", "b0")
+    times = pd.date_range("2030-01-01", periods=2, freq="h")
+    # pypsa types `snapshots` as a plain Sequence; a MultiIndex is what a multi-period
+    # model carries.
+    network.snapshots = pd.MultiIndex.from_product(  # type: ignore[assignment]
+        [[2030, 2040], times], names=["period", "timestep"]
+    )
+    return network
+
+
+_GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
+    "valid-values.nc": _build_two_generators,
+    "text-in-a-number.nc": _build_text_in_a_number,
+    "text-in-a-series.nc": _build_text_in_a_series,
+    "multi-period.nc": _build_multi_period,
+}
 
 
 @dataclass
@@ -396,6 +462,22 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str, file_name
     _assert_holds_what_the_file_holds(response.json(), file_name)
 
 
+@then(
+    parsers.parse(
+        'network "{network}" of "{project}" reads back holding {buses:d} buses and '
+        "{generators:d} generator"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, network: str, project: str, buses: int, generators: int
+) -> None:
+    response = get(_client(lifecycle_context), network_url(project, network))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["name"] == network, body
+    assert body["component_counts"] == {"buses": buses, "generators": generators}, body
+
+
 @then(parsers.parse('the only version of network "{network}" of "{project}" is titled "{title}"'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str, title: str) -> None:
     response = get(_client(lifecycle_context), f"{network_url(project, network)}/versions")
@@ -448,6 +530,56 @@ def _(lifecycle_context: LifecycleContext, location: str, attribute: str) -> Non
     (warning,) = _body(lifecycle_context)["warnings"]
     assert (warning["type"], warning["location"]) == (IMPORT_WARNING_TYPE, location), warning
     assert attribute in warning["message"], warning
+
+
+@then(
+    parsers.parse(
+        'the import\'s only warning is a value left out at "{location}", naming "{value}" '
+        'and "{reason}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, location: str, value: str, reason: str) -> None:
+    (warning,) = _body(lifecycle_context)["warnings"]
+    assert (warning["type"], warning["location"]) == (INVALID_VALUE_TYPE, location), warning
+    assert value in warning["message"] and reason in warning["message"], warning
+
+
+@then(
+    parsers.parse(
+        'generator "{generator}" of network "{network}" of "{project}" holds no "{unset}" '
+        "and {kept} {value:g}"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    generator: str,
+    network: str,
+    project: str,
+    unset: str,
+    kept: str,
+    value: float,
+) -> None:
+    url = f"{network_url(project, network)}/components/generators/{generator}"
+    response = get(_client(lifecycle_context), url)
+    assert response.status_code == 200, response.text
+    component = response.json()["component"]
+    assert component.get(unset) is None, component
+    assert component[kept] == value, component
+
+
+@then(
+    parsers.parse(
+        'network "{network}" of "{project}" holds a "{attribute}" series for generator '
+        '"{generator}" alone'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, network: str, project: str, attribute: str, generator: str
+) -> None:
+    response = get(_client(lifecycle_context), f"{network_url(project, network)}/series:index")
+    assert response.status_code == 200, response.text
+    series = response.json()["series"]
+    assert series == {"generators": {attribute: {generator: 3}}}, series
 
 
 @then(parsers.parse('project "{project}" holds no network "{network}"'))

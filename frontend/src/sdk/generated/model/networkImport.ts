@@ -92,6 +92,6 @@ export interface NetworkImport {
   load_failure_reason?: LoadFailureReason | null;
   /** The network at the version the import wrote, with its component counts and time axis. Null until the import succeeds, and once that version, or the network, is gone or renamed. */
   network?: Network | null;
-  /** What the file reader could not carry into the network, such as a row with no name. Each has type `network-file-warning` and a location of the component type, then its name and attribute where known (`Carrier`, `Generator.gen1.p_nom`). Empty until the import ends; a failed import keeps those raised before it failed. */
+  /** What the file reader could not carry into the network, such as a row with no name. Each has a location of the component type, then its name and attribute where known (`Carrier`, `Generator.gen1.p_nom`). A value the framework refuses, or a series holding one, is left out of the network and reported with type `network-file-value-left-out`, its message naming the value and the reason; every other warning has type `network-file-warning`. Empty until the import ends; a failed import keeps those raised before it failed. */
   warnings: WriteWarning[];
 }

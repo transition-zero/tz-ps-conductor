@@ -20,6 +20,9 @@ updates:
       # Bumped by hand: the Calliope registry is generated from this exact
       # version, so a new Calliope version needs the registry regenerated too.
       - dependency-name: "calliope"
+      # Bumped by hand: the component registry is generated from this exact
+      # version, so a new PyPSA version needs the registry regenerated too.
+      - dependency-name: "pypsa"
     groups:
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:

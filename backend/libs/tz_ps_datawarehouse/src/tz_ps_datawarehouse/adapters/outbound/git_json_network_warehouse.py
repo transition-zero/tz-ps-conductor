@@ -113,6 +113,7 @@ from tz_ps_datawarehouse.warehouse import (
     build_network_as_written,
     list_selected_versions,
     validate_update_arguments,
+    validate_version_text,
 )
 
 logger = logging.getLogger(__name__)
@@ -641,6 +642,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
     ) -> VersionInfo:
+        validate_version_text(title, description)
         return self._write_after_any_pending_rename(
             lambda: self._add_to_an_existing_project(
                 network, title, description, copied_from, authoring_import_id
@@ -725,6 +727,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         restored_from: VersionId | None = None,
     ) -> VersionInfo:
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
+        validate_version_text(title, description)
         write_request = _WriteRequest(key, content, status, title, description, restored_from)
         if not isinstance(content, SolveResult):
             return self._write_after_any_pending_rename(

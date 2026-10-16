@@ -21,6 +21,15 @@ defaults:
   run:
     shell: bash
 
+# Once a nightly is published, `announce` posts its release notes to Slack through the
+# incoming webhook in the repository secret SLACK_NIGHTLY_WEBHOOK_URL. With the secret
+# unset it only says so; a failed post warns and leaves the release as published.
+#
+# One-off setup: create a Slack app with "Incoming Webhooks" on, add a webhook for the
+# channel, then
+#
+#   gh secret set SLACK_NIGHTLY_WEBHOOK_URL --repo transition-zero/tz-ps-composer
+#
 # A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
 jobs:
   plan:
@@ -30,6 +39,7 @@ jobs:
       skip: ${{ steps.plan.outputs.skip }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
+      previous: ${{ steps.plan.outputs.previous }}
       prune: ${{ steps.plan.outputs.prune }}
     steps:
       - name: Refuse a nightly from a branch other than main
@@ -85,8 +95,39 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
         run: |
-          gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
+            --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
+
+  announce:
+    needs: [plan, publish]
+    if: ${{ !inputs.dry_run && needs.plan.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Post the release notes to Slack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $TAG was not posted to Slack."
+            exit 0
+          fi
+          gh release view "$TAG" --json body,url,tagName,assets \
+            | python3 backend/ci_scripts/nightly_slack_message.py > "$RUNNER_TEMP/message.json"
+          if ! curl --fail --silent --show-error --max-time 30 \
+            -H 'Content-type: application/json' \
+            --data @"$RUNNER_TEMP/message.json" "$SLACK_WEBHOOK_URL"; then
+            echo "::warning::Posting $TAG to Slack failed; the release is published."
+          fi
 
   prune:
     needs: [plan, publish]

@@ -16,6 +16,8 @@ import type { Project } from "#/sdk/generated/model/project";
 import type { ProjectPage } from "#/sdk/generated/model/projectPage";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunPage } from "#/sdk/generated/model/runPage";
+import type { SolveOption } from "#/sdk/generated/model/solveOption";
+import type { SolveOptionPage } from "#/sdk/generated/model/solveOptionPage";
 
 export function project(
 	name: string,
@@ -114,6 +116,7 @@ export function field(
 		is_output: false,
 		curve: null,
 		references: null,
+		default_rank: null,
 		...overrides,
 	};
 }
@@ -212,6 +215,7 @@ export function run(id: string, overrides: Partial<Run> = {}): Run {
 		solve_seconds: null,
 		network: null,
 		output_version_id: null,
+		solve_params: {},
 		...overrides,
 	};
 }
@@ -243,5 +247,89 @@ export function networkImport(
 		network: null,
 		warnings: [],
 		...overrides,
+	};
+}
+
+export function solveOption(
+	name: string,
+	valueType: SolveOption["value_type"],
+	overrides: Partial<SolveOption> = {},
+): SolveOption {
+	return {
+		name,
+		value_type: valueType,
+		default: null,
+		description: `What ${name} does.`,
+		allowed_values: null,
+		minimum: null,
+		applies_when: [],
+		...overrides,
+	};
+}
+
+const WITH_HIGHS = [{ option: "solver", values: ["highs"] }];
+
+// PyPSA's options as the API publishes them on a machine with HiGHS alone.
+export function pypsaSolveOptions(
+	solvers: string[] = ["highs"],
+): SolveOptionPage {
+	return {
+		items: [
+			solveOption("solver", "string", {
+				default: "highs",
+				description: "The solver linopy hands the model to.",
+				allowed_values: solvers,
+			}),
+			solveOption("method", "string", {
+				description: "The HiGHS method. Left unchosen, HiGHS chooses.",
+				allowed_values: ["simplex", "ipm", "hipo", "pdlp"],
+				applies_when: WITH_HIGHS,
+			}),
+			solveOption("threads", "integer", {
+				description: "How many threads HiGHS may use.",
+				minimum: 1,
+				applies_when: WITH_HIGHS,
+			}),
+			solveOption("crossover", "boolean", {
+				description: "Whether HiGHS runs crossover.",
+				applies_when: WITH_HIGHS,
+			}),
+			solveOption("time_limit", "number", {
+				description: "The most seconds HiGHS may run before it stops.",
+				minimum: 0,
+				applies_when: WITH_HIGHS,
+			}),
+			solveOption("mip_gap", "number", {
+				description: "The relative MIP gap at which HiGHS stops.",
+				minimum: 0,
+				applies_when: WITH_HIGHS,
+			}),
+			solveOption("solver_options", "mapping", {
+				description: "Further HiGHS options, passed on as given.",
+				allowed_keys: ["presolve", "random_seed"],
+				applies_when: WITH_HIGHS,
+			}),
+			solveOption("include_objective_constant", "boolean", {
+				default: false,
+				description: "Whether the objective includes the constant term.",
+			}),
+			solveOption("linearized_unit_commitment", "boolean", {
+				default: false,
+				description: "Whether unit commitment is relaxed.",
+			}),
+			solveOption("transmission_losses", "integer", {
+				default: 0,
+				minimum: 0,
+				description: "How many tangents approximate the losses.",
+			}),
+			solveOption("assign_all_duals", "boolean", {
+				default: false,
+				description: "Whether every constraint's dual is kept.",
+			}),
+			solveOption("compute_infeasibilities", "boolean", {
+				default: false,
+				description: "Whether an infeasible model's IIS is computed.",
+			}),
+		],
 	};
 }

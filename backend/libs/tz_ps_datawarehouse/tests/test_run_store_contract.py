@@ -770,3 +770,43 @@ def test_a_line_written_after_a_restart_is_past_every_earlier_cursor(run_store: 
     # Assert
     log = run_store.read_log(submission.run_id, after=cursor, limit=10)
     assert _read_texts(log)[-1] == "again"
+
+
+def test_each_restart_of_an_attempt_raises_its_count_by_one(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    retry = run_store.create_job(submission.run_id)
+    run_store.append_log(submission.job_id, 1, _build_lines("one"))
+    run_store.append_log(retry, 1, _build_lines("other job"))
+    first = run_store.read_log(
+        submission.run_id, limit=10, attempt=JobAttempt(submission.job_id, 1)
+    )
+
+    # Act
+    run_store.restart_log(submission.job_id, 1)
+    run_store.append_log(submission.job_id, 1, _build_lines("two"))
+    run_store.restart_log(submission.job_id, 1)
+
+    # Assert
+    def restarts(job_id: str) -> int:
+        log = run_store.read_log(submission.run_id, limit=10, attempt=JobAttempt(job_id, 1))
+        assert log.attempt is not None
+        return log.attempt.restart
+
+    assert first.attempt is not None
+    assert first.attempt.restart == 0
+    assert restarts(submission.job_id) == 2
+    assert restarts(retry) == 0
+
+
+def test_a_restart_that_drops_nothing_is_not_counted(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+
+    # Act
+    run_store.restart_log(submission.job_id, 1)
+    run_store.append_log(submission.job_id, 1, _build_lines("one"))
+
+    # Assert
+    log = run_store.read_log(submission.run_id, limit=10)
+    assert log.attempt == JobAttempt(submission.job_id, 1, restart=0)

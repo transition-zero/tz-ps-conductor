@@ -58,6 +58,13 @@ def _import(read: ReadModel) -> NetworkModel:
     return CalliopeFramework().import_network(read)
 
 
+def test_an_import_takes_the_requested_name_over_the_source_name() -> None:
+    read = _read_model({})
+
+    assert CalliopeFramework().import_network(read, name="requested").name == "requested"
+    assert CalliopeFramework().import_network(read).name == "model"
+
+
 def _find(model: NetworkModel, component_type: str, name: str) -> ComponentModel:
     found = model.find_component(ComponentKey(name=name, component_type=component_type))
     assert found is not None, f"no {component_type} {name!r}"

@@ -42,9 +42,14 @@ from tz_ps_datawarehouse.errors import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
-    ReservedProjectError,
 )
-from tz_ps_datawarehouse.warehouse import ProjectWarehouse, find_renamed_project
+from tz_ps_datawarehouse.warehouse import (
+    RESERVED_PROJECT,
+    ProjectWarehouse,
+    find_renamed_project,
+    validate_not_reserved,
+    validate_renameable,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -229,8 +234,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             raise_logged(logger, ProjectAlreadyExistsError(project.name))
 
     def create(self, project: ProjectModel) -> ProjectRecord:
-        if project.name == "":
-            raise_logged(logger, ReservedProjectError(project.name))
+        validate_not_reserved(logger, project.name)
         self._finish_every_pending_rename(project.name)
         ref = GitJsonProjectWarehouse.build_project_current_ref(
             encode_project_segment(project.name)
@@ -242,8 +246,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return record
 
     def update(self, project: ProjectModel) -> ProjectRecord:
-        if project.name == "":
-            raise_logged(logger, ReservedProjectError(project.name))
+        validate_not_reserved(logger, project.name)
         self._finish_every_pending_rename(project.name)
         # The write itself is deliberately unguarded (see _commit_project), so this
         # existence check is the only thing standing between it and recreating a
@@ -270,7 +273,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         self._finish_every_pending_rename(old, new_name)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
-        self._validate_renameable(old, new_name)
+        validate_renameable(logger, old, new_name, description)
         if old == new_name:
             current = self.get(old)
             if description is None or description == current.project.description:
@@ -289,12 +292,6 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         logger.info("renamed project %r to %r", old, new_name)
         return record
 
-    def _validate_renameable(self, old: str, new_name: str) -> None:
-        for name in (old, new_name):
-            if name == "":
-                raise_logged(logger, ReservedProjectError(name))
-        ProjectModel(name=new_name)
-
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_git_rename.read_aliases(self._root), name, as_of=as_of)
 
@@ -304,11 +301,13 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             self._root, GitJsonProjectWarehouse.build_project_current_ref(segment)
         )
         if current_sha is None:
-            if name == "":
+            if name == RESERVED_PROJECT:
                 # Unguarded: this is a read, and two readers racing to materialize the
                 # reserved project write the same body, so neither may be refused.
                 record = self._commit_project(
-                    ProjectModel(name=""), title="Materialize unassigned project", expected=None
+                    ProjectModel(name=RESERVED_PROJECT),
+                    title="Materialize unassigned project",
+                    expected=None,
                 )
                 logger.info("materialized the reserved unassigned project")
                 return record
@@ -324,8 +323,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return _git.read_project_record(self._reads, segment, commit_sha)
 
     def delete(self, name: str, *, cascade: bool = False) -> None:
-        if name == "":
-            raise_logged(logger, ReservedProjectError(name))
+        validate_not_reserved(logger, name)
         self._finish_every_pending_rename(name)
         if cascade:
             while not self._delete_with_every_network_unless_a_rename_is_pending(name):
@@ -393,7 +391,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         ]
 
     def exists(self, name: str) -> bool:
-        if name == "":
+        if name == RESERVED_PROJECT:
             return True
         ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
         found = _git.find_ref_sha(self._root, ref) is not None
@@ -409,7 +407,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
     def _create_the_reserved_project_if_absent(self) -> None:
         """The reserved project exists by definition but is written on first read, so a
         listing that skipped this would disagree with ``exists("")`` and ``get("")``."""
-        self.get("")
+        self.get(RESERVED_PROJECT)
 
     def list(self) -> list[ProjectRecord]:
         self._create_the_reserved_project_if_absent()
