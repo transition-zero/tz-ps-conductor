@@ -588,6 +588,50 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
+test("an output a solved component holds no value for shows a dash, not its default, while an unset input shows its default", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const ranks: Record<string, number> = {
+		bus: 1,
+		marginal_cost: 2,
+		p_nom_opt: 3,
+	};
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) => ({
+							...described,
+							default_rank: ranks[described.name] ?? null,
+							...(described.name === "p_nom_opt" ? { default: 0 } : {}),
+						})),
+					},
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p_nom_opt: { "ES1-solar": [6912] } } },
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const held = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_nom_opt"),
+	);
+
+	// Assert
+	expect(held).toHaveTextContent("6,912");
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
+	).toHaveTextContent("—");
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-ccgt", "marginal_cost")),
+	).toHaveTextContent("0");
+});
+
 test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {
 	// Arrange
 	arrangeNetwork();

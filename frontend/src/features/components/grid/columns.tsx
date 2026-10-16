@@ -333,7 +333,7 @@ function fieldCell(
 			);
 		}
 		if (!isSet(data, field.name)) {
-			return field.default === null ? (
+			return field.default === null || field.is_output ? (
 				<span className="text-muted-foreground">—</span>
 			) : (
 				<span className="text-muted-foreground italic">
