@@ -465,9 +465,9 @@ function fieldEditor(
 }
 
 // A series or a curve is not edited in a cell, nor is a row the draft deletes.
-function editableIn(
+export function editableIn(
 	field: FieldDescription,
-	context: ViewContext | GridContext,
+	context: Pick<ViewContext, "series">,
 ) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];

@@ -1,3 +1,4 @@
+import { CalculatorIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { spanOf, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
@@ -11,8 +12,15 @@ import {
 	InputGroupText,
 } from "#/ui/components/input-group";
 import { Label } from "#/ui/components/label";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTitle,
+	PopoverTrigger,
+} from "#/ui/components/popover";
 import { ToggleGroup, ToggleGroupItem } from "#/ui/components/toggle-group";
 import {
+	type CostInputs,
 	calculateCost,
 	significant,
 	snapshotCount,
@@ -27,17 +35,44 @@ import {
 	type Scale,
 } from "./remembered-inputs";
 
-export interface CostCalculatorProps {
+interface SharedProps {
 	framework: string;
 	type: string;
 	field: FieldDescription;
+	timesteps: readonly string[];
+}
+
+export interface CostCalculatorProps extends SharedProps {
 	current: string;
 	overnightCostSet: boolean;
 	// Present when the type has a length field; `km` is its value, typed or default.
 	length?: { label: string; km: number };
-	timesteps: readonly string[];
 	onUse: (value: number) => void;
 }
+
+// A row the calculator may write; `skip` is why it may not.
+export interface BulkRow {
+	key: string;
+	lengthKm: number;
+	overnightCostSet: boolean;
+	skip?: string;
+}
+
+export interface BulkWrite {
+	key: string;
+	value: number;
+}
+
+// `lengthLabel` is present when the type has a length field.
+export interface BulkCostCalculatorProps extends SharedProps {
+	rows: readonly BulkRow[];
+	lengthLabel?: string;
+	onApply: (writes: readonly BulkWrite[]) => void;
+}
+
+type Target =
+	| { kind: "one"; props: Omit<CostCalculatorProps, keyof SharedProps> }
+	| { kind: "many"; props: Omit<BulkCostCalculatorProps, keyof SharedProps> };
 
 const SCALE_LABELS: Record<Scale, string> = {
 	units: "Units",
@@ -181,13 +216,44 @@ export function CostCalculatorPanel({
 	framework,
 	type,
 	field,
-	current,
-	overnightCostSet,
-	length,
 	timesteps,
-	onUse,
+	...props
 }: CostCalculatorProps) {
+	return (
+		<Calculator
+			shared={{ framework, type, field, timesteps }}
+			target={{ kind: "one", props }}
+		/>
+	);
+}
+
+export function BulkCostCalculatorPanel({
+	framework,
+	type,
+	field,
+	timesteps,
+	...props
+}: BulkCostCalculatorProps) {
+	return (
+		<Calculator
+			shared={{ framework, type, field, timesteps }}
+			target={{ kind: "many", props }}
+		/>
+	);
+}
+
+function Calculator({
+	shared: { framework, type, field, timesteps },
+	target,
+}: {
+	shared: SharedProps;
+	target: Target;
+}) {
 	const id = useId();
+	const one = target.kind === "one" ? target.props : undefined;
+	const many = target.kind === "many" ? target.props : undefined;
+	const length = one?.length;
+	const lengthLabel = one?.length?.label ?? many?.lengthLabel;
 	const choices = unitChoices(field.unit);
 	const fieldPer = field.unit?.slice(field.unit.lastIndexOf("/") + 1) ?? "";
 	const currency =
@@ -239,12 +305,12 @@ export function CostCalculatorPanel({
 			["fom", "FOM"],
 		] as const
 	).find(([key]) => invalid[key]);
-	const result =
+	const inputs: CostInputs | undefined =
 		firstInvalid === undefined &&
 		values.overnight !== undefined &&
 		values.rate !== undefined &&
 		values.lifetime !== undefined
-			? calculateCost({
+			? {
 					overnight: values.overnight,
 					unitFactor,
 					ratePercent: values.rate,
@@ -255,8 +321,9 @@ export function CostCalculatorPanel({
 							: { amount: values.fom },
 					...(perKm && length !== undefined ? { lengthKm: length.km } : {}),
 					...(horizonOn ? { timesteps: count } : {}),
-				})
+				}
 			: undefined;
+	const result = inputs === undefined ? undefined : calculateCost(inputs);
 	const problem =
 		firstInvalid !== undefined
 			? `Enter a number for ${firstInvalid[1]}.`
@@ -270,14 +337,34 @@ export function CostCalculatorPanel({
 			? result
 			: undefined;
 
+	const plan =
+		many === undefined
+			? undefined
+			: planBulk(many.rows, usable === undefined ? undefined : inputs, {
+					perKm: perKm && lengthLabel !== undefined,
+					value: usable?.value,
+					lengthLabel: lengthLabel ?? "",
+				});
+	const overnightSetCount =
+		many?.rows.filter((row) => row.overnightCostSet).length ?? 0;
+	const canUse =
+		many === undefined
+			? usable !== undefined
+			: plan !== undefined && plan.writes.length > 0;
+
 	const use = () => {
-		if (usable === undefined) {
+		if (!canUse) {
 			return;
 		}
 		remember(framework, type, { scale, per, rate, lifetime, fomKind, fom });
-		onUse(usable.value);
+		if (one !== undefined && usable !== undefined) {
+			one.onUse(usable.value);
+		} else if (many !== undefined && plan !== undefined) {
+			many.onApply(plan.writes);
+		}
 	};
 
+	const current = one?.current ?? "";
 	const currentValue = readNumber(current);
 	const replaces =
 		current.trim() === ""
@@ -367,7 +454,7 @@ export function CostCalculatorPanel({
 					/>
 				</div>
 			</Row>
-			{length !== undefined && (
+			{lengthLabel !== undefined && (
 				<div className="flex items-center gap-2">
 					<Checkbox
 						id={`${id}-per-km`}
@@ -408,6 +495,9 @@ export function CostCalculatorPanel({
 					{perKm && length !== undefined && (
 						<Line label="Length">× {formatNumber(length.km)} km</Line>
 					)}
+					{perKm && many !== undefined && lengthLabel !== undefined && (
+						<Line label={lengthLabel}>× each row's, in km</Line>
+					)}
 					<li className="flex items-center justify-between gap-2">
 						<span className="flex items-center gap-2">
 							<Checkbox
@@ -423,17 +513,31 @@ export function CostCalculatorPanel({
 							{horizonOn ? `× ${formatNumber(count)} / 8,760` : "Annual"}
 						</span>
 					</li>
-					<Line label={field.display_name} strong>
+					<Line
+						label={
+							perKm && many !== undefined
+								? `${field.display_name} per km`
+								: field.display_name
+						}
+						strong
+					>
 						{shown(usable.value)}
 					</Line>
 				</ul>
 			)}
 			<div className="flex flex-col gap-1 text-xs">
 				{problem !== undefined && <p className="text-destructive">{problem}</p>}
-				{overnightCostSet && (
+				{one?.overnightCostSet === true && (
 					<p className="text-warning">
 						Overnight Cost is set on this component, so PyPSA ignores the
 						capital cost written here.
+					</p>
+				)}
+				{many !== undefined && overnightSetCount > 0 && (
+					<p className="text-warning">
+						Overnight Cost is set on {overnightSetCount} of the{" "}
+						{many.rows.length} selected, so PyPSA ignores the capital cost
+						written to {overnightSetCount === 1 ? "it" : "them"}.
 					</p>
 				)}
 				{timesteps.length === 0 && (
@@ -447,23 +551,68 @@ export function CostCalculatorPanel({
 				)}
 				<p className="text-muted-foreground">Rate and lifetime aren't saved.</p>
 			</div>
+			{plan !== undefined && plan.skipped.length > 0 && (
+				<div className="flex flex-col gap-1 border-t pt-2 text-xs">
+					<p className="text-muted-foreground">
+						Not written ({plan.skipped.length})
+					</p>
+					<ul aria-label="Not written" className="flex flex-col gap-0.5">
+						{plan.skipped.map(({ key, reason }) => (
+							<li key={key} className="flex justify-between gap-2">
+								<span className="truncate font-mono">{key}</span>
+								<span className="text-end text-muted-foreground">{reason}</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
 			<div className="flex items-center justify-end gap-2 border-t pt-2">
 				{replaces !== undefined && (
 					<span className="me-auto text-muted-foreground text-xs">
 						Replaces {replaces}
 					</span>
 				)}
-				<Button
-					type="button"
-					size="sm"
-					disabled={usable === undefined}
-					onClick={use}
-				>
-					Use
+				<Button type="button" size="sm" disabled={!canUse} onClick={use}>
+					{many === undefined ? "Use" : `Apply to ${many.rows.length} selected`}
 				</Button>
 			</div>
 		</div>
 	);
+}
+
+function planBulk(
+	rows: readonly BulkRow[],
+	inputs: CostInputs | undefined,
+	{
+		perKm,
+		value,
+		lengthLabel,
+	}: { perKm: boolean; value: number | undefined; lengthLabel: string },
+) {
+	const writes: BulkWrite[] = [];
+	const skipped: { key: string; reason: string }[] = [];
+	for (const row of rows) {
+		if (row.skip !== undefined) {
+			skipped.push({ key: row.key, reason: row.skip });
+		} else if (!perKm) {
+			if (value !== undefined) {
+				writes.push({ key: row.key, value });
+			}
+		} else if (!(row.lengthKm > 0)) {
+			skipped.push({
+				key: row.key,
+				reason: `${lengthLabel} is ${formatNumber(row.lengthKm)} km`,
+			});
+		} else if (inputs !== undefined) {
+			const cost = calculateCost({ ...inputs, lengthKm: row.lengthKm });
+			if ("error" in cost) {
+				skipped.push({ key: row.key, reason: cost.error });
+			} else {
+				writes.push({ key: row.key, value: cost.value });
+			}
+		}
+	}
+	return { writes, skipped };
 }
 
 function Line({
@@ -486,5 +635,32 @@ function Line({
 			<span className="text-muted-foreground">{label}</span>
 			<span className="text-end">{children}</span>
 		</li>
+	);
+}
+
+export function BulkCostCalculatorButton(
+	props: BulkCostCalculatorProps & { disabled: boolean },
+) {
+	const { disabled, ...panel } = props;
+	const [open, setOpen] = useState(false);
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger
+				render={<Button variant="outline" size="sm" disabled={disabled} />}
+			>
+				<CalculatorIcon data-icon="inline-start" />
+				Cost calculator
+			</PopoverTrigger>
+			<PopoverContent align="end" className="w-84">
+				<PopoverTitle>Cost calculator</PopoverTitle>
+				<BulkCostCalculatorPanel
+					{...panel}
+					onApply={(writes) => {
+						panel.onApply(writes);
+						setOpen(false);
+					}}
+				/>
+			</PopoverContent>
+		</Popover>
 	);
 }
