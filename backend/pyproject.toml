@@ -41,10 +41,16 @@ pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 # from (see ci_scripts/generate_registry.py). Never installed at runtime;
 # exists so Dependabot proposes version bumps as reviewable registry diffs.
 registry = ["pypsa==1.3.0"]
+# The same for the Calliope maths the Calliope registry is generated from (see
+# ci_scripts/generate_calliope_registry.py).
+calliope-registry = ["calliope==0.7.0"]
 
 dev = [
     "ipykernel>=7.3.0",
     "pypsa==1.3.0",
+    # The Calliope registry check compares its artefact with this pin until the Calliope
+    # solver package exists to pin it.
+    "calliope==0.7.0",
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.6",
@@ -126,6 +132,7 @@ mypy_path = [
     "libs/tz_ps_app/src",
     "libs/tz_ps_testing/src",
     "libs/tz_ps_durable_runner/src",
+    "libs/tz_ps_calliope/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so each CI
 # matrix job (3.12/3.13) type-checks against its own version, so a stub that
@@ -164,6 +171,7 @@ root_packages = [
     "tz_ps_app",
     "tz_ps_testing",
     "tz_ps_durable_runner",
+    "tz_ps_calliope",
 ]
 
 # tz_ps_testing ships pytest fixtures and is only ever in a dev group, so a shipped
@@ -185,6 +193,7 @@ source_modules = [
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_durable_runner",
+    "tz_ps_calliope",
 ]
 forbidden_modules = ["tz_ps_testing"]
 
@@ -244,7 +253,7 @@ layers = [
     "tz_ps_http",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_runner | tz_ps_durable_runner",
-    "tz_ps_pypsa | tz_ps_datawarehouse | tz_ps_local_objectstore",
+    "tz_ps_pypsa | tz_ps_calliope | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
@@ -324,6 +333,7 @@ source = [
     "tz_ps_http",
     "tz_ps_app",
     "tz_ps_durable_runner",
+    "tz_ps_calliope",
 ]
 branch = true
 
@@ -347,3 +357,4 @@ tz-ps-runner = { workspace = true }
 tz-ps-solver-pypsa = { workspace = true }
 tz-ps-reader-pypsa = { workspace = true }
 tz-ps-testing = { workspace = true }
+tz-ps-calliope = { workspace = true }
