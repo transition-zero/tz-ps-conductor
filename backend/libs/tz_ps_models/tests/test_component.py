@@ -739,3 +739,14 @@ class TestTheLookupFollowsTheFields:
         link.find_parameter_type("efficiency2")
 
         assert link == _link_type()
+
+
+def test_two_equal_types_stay_equal_after_one_is_looked_up() -> None:
+    looked_up, untouched = _link_type(), _link_type()
+    assert looked_up == untouched
+
+    assert looked_up.find_parameter_type("bus1") is not None
+    assert looked_up.find_parameter_type("efficiency2") is not None
+
+    assert looked_up == untouched
+    assert untouched == looked_up
