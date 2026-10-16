@@ -16,7 +16,7 @@ import lighthouse, {
 	type RunnerResult,
 	snapshot,
 } from "lighthouse";
-import puppeteer, { type Page } from "puppeteer";
+import puppeteer, { type Page } from "puppeteer-core";
 import type { NetworkImport } from "../src/sdk/generated/model/networkImport.ts";
 import {
 	collect,

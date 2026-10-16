@@ -76,9 +76,9 @@ pnpm a11y-audit       # accessibility audit; needs Chrome, so prefer make a11y-a
 
 `make a11y-audit` audits the app already running at `A11Y_BASE_URL` (default
 `http://localhost:3000`, so start `make dev` first). It installs Playwright's Chromium,
-which Puppeteer drives, so the audit and the end-to-end suite share one browser download, imports
-`backend/tests/fixtures/example_3.nc` as network `example3` in project `demo` through
-the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
+which `puppeteer-core` drives, so the audit and the end-to-end suite share one browser
+download, imports `backend/tests/fixtures/example_3.nc` as network `example3` in project
+`demo` through the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
 pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
 each page in the light and dark themes, plus the network page with a rail row hovered,
 since the rail's row actions are transparent until then. The reports, `report.md`,
