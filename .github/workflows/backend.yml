@@ -109,11 +109,12 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
 
-      # Git for Windows' cmd\git.exe and bin\git.exe only start mingw64\bin\git.exe, so
-      # through either one every git call the warehouse makes starts two processes.
+      # Git for Windows' cmd\git.exe and bin\git.exe are launchers that start the real
+      # git.exe in its exec path, so each git call the warehouse makes would start two
+      # processes: about 40 ms a call on the runner, against 28 ms for the real one.
       - name: Put git's own binary first on PATH
         if: runner.os == 'Windows'
-        run: Add-Content -Path $env:GITHUB_PATH -Value "$env:ProgramFiles\Git\mingw64\bin"
+        run: Add-Content -Path $env:GITHUB_PATH -Value (git --exec-path).Replace('/', '\')
 
       - name: Probe git spawn cost
         if: runner.os == 'Windows'
