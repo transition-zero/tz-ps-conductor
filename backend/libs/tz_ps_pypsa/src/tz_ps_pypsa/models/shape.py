@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
+# Registry hash: sha256:c129a674ed3c66291f0ec3ec3d308a4b5303e4af66d562a7519f2b0dc289ef37
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Shape component model (input fields only)."""
