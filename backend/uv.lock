@@ -13,6 +13,7 @@ members = [
     "tz-ps-app",
     "tz-ps-calliope",
     "tz-ps-composer-backend",
+    "tz-ps-constraints",
     "tz-ps-datawarehouse",
     "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
@@ -3029,6 +3030,11 @@ dev = [
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 registry = [{ name = "pypsa", specifier = "==1.3.0" }]
+
+[[package]]
+name = "tz-ps-constraints"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_constraints" }
 
 [[package]]
 name = "tz-ps-datawarehouse"
