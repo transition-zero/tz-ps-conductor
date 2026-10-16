@@ -8,10 +8,10 @@ import time
 d = tempfile.mkdtemp()
 subprocess.run(["git", "init", "-q"], cwd=d, check=True)
 cands: list[tuple[str, str]] = [("PATH git", shutil.which("git") or "git")]
-for sub in (("cmd",), ("bin",), ("mingw64", "bin")):
-    exe = os.path.join(os.environ.get("PROGRAMFILES", ""), "Git", *sub, "git.exe")
-    if os.path.exists(exe):
-        cands.append(("/".join(sub), exe))
+git_root = os.path.join(os.environ.get("PROGRAMFILES", ""), "Git")
+for here, _dirs, files in os.walk(git_root):
+    if here.count(os.sep) - git_root.count(os.sep) <= 4 and "git.exe" in files:
+        cands.append((os.path.relpath(here, git_root), os.path.join(here, "git.exe")))
 print("PATH:", os.environ.get("PATH"))
 for label, exe in cands:
     t = time.perf_counter()
