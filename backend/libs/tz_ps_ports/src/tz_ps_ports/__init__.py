@@ -7,6 +7,7 @@ from tz_ps_ports.errors import (
     LoadFailureReason,
     NetworkLoadError,
     ObjectNotFoundError,
+    SolveCancelledError,
     SolveError,
     TransientSolveError,
 )
@@ -18,6 +19,7 @@ from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
+    SolveCancellation,
     SolvedResponse,
     SolveErrorResponse,
     SolveLimits,
@@ -67,6 +69,8 @@ __all__ = [
     "DuplicateHandoverKeyError",
     "NetworkLoadError",
     "ObjectNotFoundError",
+    "SolveCancellation",
+    "SolveCancelledError",
     "SolveError",
     "TransientSolveError",
 ]

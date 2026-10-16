@@ -266,6 +266,9 @@ class SyncDurableRunStore:
     def mark_running(self, job_id: str) -> JobStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(job_id))
 
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_publishing(job_id))
+
     def record_outcome(
         self,
         job_id: str,

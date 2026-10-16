@@ -136,6 +136,16 @@ class RunStore(Protocol):
         """
         ...
 
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        """Record that the job began to write its results, the first time only, and
+        return its status after the call.
+
+        A job that is not live is left untouched. From this call on, a cancel of the job
+        is refused, so a cancelled run never has a result version. Raises
+        UnknownJobError if the job is absent.
+        """
+        ...
+
     def record_outcome(
         self,
         job_id: str,
@@ -161,10 +171,15 @@ class RunStore(Protocol):
         authors a version, carrying its status and no outputs. It stays None for a
         solve of a model that was never saved, which has no network to author.
 
+        A cancelled outcome is written only while the job is live and has not begun to
+        publish (see ``mark_publishing``).
+
         APPLIED when written; DUPLICATE if the same terminal status was already
-        recorded (first write stands); CONFLICT if a *different* terminal status was
-        refused — a genuine fault the adapter logs, which an out-of-process caller
-        should alert on and ack, never retry. Raises UnknownJobError if absent.
+        recorded (first write stands); CANCELLED if the job was cancelled first, which
+        is not a fault; TOO_LATE if a cancel found the job finished or publishing;
+        CONFLICT if a *different* terminal status was refused — a genuine fault the
+        adapter logs, which an out-of-process caller should alert on and ack, never
+        retry. Raises UnknownJobError if absent.
         """
         ...
 
@@ -277,6 +292,8 @@ class AsyncRunStore(Protocol):
     async def get_latest_job(self, run_id: str) -> Job: ...
 
     async def mark_running(self, job_id: str) -> JobStatus: ...
+
+    async def mark_publishing(self, job_id: str) -> JobStatus: ...
 
     async def record_outcome(
         self,

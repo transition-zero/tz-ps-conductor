@@ -64,6 +64,21 @@ class _DiscardedLog:
         pass
 
 
+class SolveCancellation(Protocol):
+    def is_cancelled(self) -> bool:
+        """Whether the solve's run was cancelled.
+
+        An implementer may read storage, so a solver asks at most once per poll. It
+        must not raise: a solve does not fail because the answer could not be read.
+        """
+        ...
+
+
+class _NeverCancelled:
+    def is_cancelled(self) -> bool:
+        return False
+
+
 @dataclass(frozen=True)
 class SolveRequest:
     solve_id: str
@@ -83,6 +98,11 @@ class SolveRequest:
     log: SolverLog = _DiscardedLog()
     """Where the solver writes its output while it solves, for this attempt alone. A
     solver may ignore it."""
+
+    cancellation: SolveCancellation = _NeverCancelled()
+    """A solver that can stop part way may ask it while it solves. When it answers
+    True, the solver stops, writes no output handover and raises
+    ``SolveCancelledError``. A solver may ignore it."""
 
     def build_record(self, framework: str) -> SolveRequestRecord:
         return SolveRequestRecord(

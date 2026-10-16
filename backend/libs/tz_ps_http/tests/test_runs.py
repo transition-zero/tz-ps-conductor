@@ -61,6 +61,9 @@ class _StubSolver:
 
 
 class _NoopExecutor:
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
     def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         return None
 

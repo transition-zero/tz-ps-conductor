@@ -40,7 +40,7 @@ from tz_ps_models import (
     ValueCountError,
     ValueShapeError,
 )
-from tz_ps_runner import RunNotFinishedError
+from tz_ps_runner import RunCancelledError, RunFinishedError, RunNotFinishedError
 
 from tz_ps_composer import (
     ComponentHasReferrersError,
@@ -120,12 +120,13 @@ class _NamesARecord(Protocol):
 
 
 class _CarriesRunId(Protocol):
-    """The shape of the two errors that know which run they are about.
+    """The shape of the errors that know which run they are about.
 
-    An exception handler is only ever handed a plain ``Exception``, so the two functions
-    below cannot read ``run_id`` off it without help. Both ``RunNotFoundError`` and
-    ``RunNotFinishedError`` set ``run_id`` in their ``__init__`` and are the only errors
-    routed to those functions, so the cast below is always safe.
+    An exception handler is only ever handed a plain ``Exception``, so the functions
+    below cannot read ``run_id`` off it without help. ``RunNotFoundError``,
+    ``RunNotFinishedError``, ``RunCancelledError`` and ``RunFinishedError`` set ``run_id``
+    in their ``__init__`` and are the only errors routed to those functions, so the cast
+    below is always safe.
     """
 
     run_id: str
@@ -147,6 +148,17 @@ def _no_such_run(exc: Exception) -> str:
 
 def _run_has_no_results(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
+
+
+def _run_was_cancelled(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
+
+
+def _run_has_finished(exc: Exception) -> str:
+    return (
+        f"run {cast(_CarriesRunId, exc).run_id!r} has finished or is writing its results, "
+        "so it cannot be cancelled"
+    )
 
 
 def _results_cannot_be_read(_exc: Exception) -> str:
@@ -407,6 +419,8 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    RunCancelledError: Problem(409, "run-cancelled", "Run was cancelled", _run_was_cancelled),
+    RunFinishedError: Problem(409, "run-finished", "Run has finished", _run_has_finished),
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),

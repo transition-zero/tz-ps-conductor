@@ -33,6 +33,7 @@ from tz_ps_composer.dependencies import (
     build_logging_config,
     build_object_store,
     build_runner,
+    build_solve_process_settings,
     build_solver_dependencies,
     build_solvers,
     build_warehouse,
@@ -794,6 +795,15 @@ class TestTheSolveProcesses:
         solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
 
         assert isinstance(solver, LocalProcessSolver)
+
+    def test_a_running_solve_asks_for_a_cancel_at_the_configured_poll(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"log_poll_seconds": 0.25}})
+
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        assert settings.poll_seconds == 0.25
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

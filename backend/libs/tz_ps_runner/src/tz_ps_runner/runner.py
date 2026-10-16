@@ -37,7 +37,12 @@ from tz_ps_models import (
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
-from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
+from tz_ps_runner.errors import (
+    RunCancelledError,
+    RunFinishedError,
+    RunNotFinishedError,
+    UnknownSolverError,
+)
 from tz_ps_runner.fold import build_run_result
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
@@ -153,6 +158,32 @@ class Runner:
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
 
+    def get_job_status(self, job_id: str) -> JobStatus:
+        return self.runs.get_job(job_id).status
+
+    def cancel(self, run_id: str) -> None:
+        """Record a cancelled outcome on the run's latest attempt, then stop its work.
+
+        A run already cancelled is left as it is. Raises RunNotFoundError for an unknown
+        run, and RunFinishedError for one that succeeded, failed or began to write its
+        results. A solve that runs now stops when its solver next asks
+        ``SolveRequest.cancellation``.
+        """
+        job_id = self.get_latest_job(run_id).job_id
+        # Recorded first: the start-up sweep fails a job with no outcome whose workflow
+        # is gone, so a stop between the two would leave the run failed, not cancelled.
+        if self.record_outcome(job_id, Outcome.build_cancelled()) is RecordResult.TOO_LATE:
+            raise RunFinishedError(run_id, self.get_status(run_id).value)
+        self._stop_the_work(job_id)
+
+    def _stop_the_work(self, job_id: str) -> None:
+        """The cancel is recorded and stands, so a failure here costs only the queue
+        slot: the solver and the publish each read the record."""
+        try:
+            self.executor.cancel_solve(job_id)
+        except Exception:
+            logger.exception("the executor could not stop job %r", job_id)
+
     def find_outcome(self, run_id: str) -> Outcome | None:
         return self.get_latest_job(run_id).outcome
 
@@ -163,7 +194,7 @@ class Runner:
         # Results key to the run, so a further attempt must not hide them.
         run = self.get_run(run_id)
         if run.finished_at is None:
-            raise RunNotFinishedError(run_id, self.get_status(run_id).value)
+            raise self._build_no_results_error(run_id)
         if run.network is None:
             # It finished; there was simply no stored network for it to author.
             raise UnknownResultError(run_id)
@@ -176,6 +207,12 @@ class Runner:
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
         return build_run_result(authored.network)
+
+    def _build_no_results_error(self, run_id: str) -> RunNotFinishedError:
+        status = self.get_status(run_id)
+        if status is JobStatus.CANCELLED:
+            return RunCancelledError(run_id)
+        return RunNotFinishedError(run_id, status.value)
 
     def _authored(self, key: NetworkKey, run_id: str) -> VersionId | None:
         """A redelivered completion carries an outcome and no version, so the run names
@@ -216,6 +253,9 @@ class Runner:
         RUNNING when applied; the terminal status if a late 'started' arrived after
         the job already finished (see RunStore.mark_running)."""
         return self.runs.mark_running(job_id)
+
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        return self.runs.mark_publishing(job_id)
 
     def record_outcome(
         self,

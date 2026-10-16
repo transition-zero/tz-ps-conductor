@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_runner import FailureReason, JobStatus, Outcome
 
 
@@ -40,3 +41,33 @@ def test_unknown_reason_requires_a_custom_detail() -> None:
     outcome = Outcome.build_failure(FailureReason.UNKNOWN, detail="solver segfaulted")
     assert outcome.failure_reason is FailureReason.UNKNOWN
     assert outcome.detail == "solver segfaulted"
+
+
+def test_a_cancel_neither_succeeds_nor_fails() -> None:
+    outcome = Outcome.build_cancelled()
+
+    assert (outcome.status, outcome.is_success, outcome.failure_reason) == (
+        JobStatus.CANCELLED,
+        False,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"is_success": True, "is_cancelled": True},
+        {"is_success": False, "is_cancelled": True, "failure_reason": "infeasible"},
+    ],
+)
+def test_a_cancel_that_also_succeeds_or_fails_is_refused(fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Outcome.model_validate(fields)
+
+
+def test_a_cancelled_job_is_terminal() -> None:
+    assert JobStatus.CANCELLED.is_terminal
+
+
+def test_an_outcome_stored_before_cancels_existed_reads_as_not_cancelled() -> None:
+    assert Outcome.model_validate_json('{"is_success": false}').is_cancelled is False

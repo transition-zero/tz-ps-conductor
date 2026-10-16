@@ -25,6 +25,8 @@ from tz_ps_ports import (
     TransientSolveErrorResponse,
 )
 
+HEARTBEATS = "heartbeats"
+ATTEMPTS = "attempts"
 _WAIT_SECONDS = 10.0
 _BEAT_SECONDS = 0.02
 
@@ -100,3 +102,31 @@ def beat_into(
 
 def _build_line(text: str) -> LogLine:
     return LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text=text)
+
+
+def beat_under_the_storage_root(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> SolveResponse:
+    """Beats into ``<root>/heartbeats/<solve id>``; the storage root is two levels above the
+    solve directory."""
+    return beat_into(
+        _build_path_under_the_storage_root(HEARTBEATS, request, directory), request, directory, log
+    )
+
+
+def fail_once_under_the_storage_root(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> SolveResponse:
+    """Adds a line to ``<root>/attempts/<solve id>``, then responds with a transient error."""
+    path = _build_path_under_the_storage_root(ATTEMPTS, request, directory)
+    with path.open("a") as attempts:
+        attempts.write("attempt\n")
+    return TransientSolveErrorResponse(detail="the stand-in fails every attempt")
+
+
+def _build_path_under_the_storage_root(
+    folder: str, request: SolveRequestRecord, directory: Path
+) -> Path:
+    path = directory.parent.parent / folder / request.solve_id
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path

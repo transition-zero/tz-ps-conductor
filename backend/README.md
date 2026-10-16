@@ -355,6 +355,17 @@ the run page's Log tab shows them as they arrive.
 - **The console.** HiGHS still writes to the server's console too, so the terminal or
   `docker logs` shows every solve's output, interleaved when solves run at once.
 
+### Cancelling a run
+
+`POST /api/runs/{id}/cancel`, or `run.cancel()` on the `SolveRun` that `Network.solve`
+returns, cancels a queued or running run. The run reads as `cancelled` at once and
+starts no further attempt. A solve that runs now stops within about
+`log_poll_seconds`, when its solve process is killed, even when a notebook that shares
+the storage started it. A cancelled run has no results and writes no network version.
+
+A run that succeeded or failed is not cancelled: the API answers 409 `run-finished`, and
+its result stands. A run that has begun to write its results is refused the same way.
+
 ### Retrying a transient failure
 
 A solve is retried only when the solver says the failure was environmental, by raising

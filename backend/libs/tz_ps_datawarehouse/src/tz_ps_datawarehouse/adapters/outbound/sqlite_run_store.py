@@ -187,6 +187,13 @@ class SqliteRunStore(DurableRunStore):
         logger.info("job %r is running", job_id)
         return JobStatus.RUNNING
 
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        with self._engine.begin() as connection:
+            started = func.coalesce(JOBS.c.publish_started_at, _build_now_timestamp())
+            if _advance(connection, job_id, {"publish_started_at": started}):
+                logger.info("job %r is publishing its results", job_id)
+            return self._get_job(connection, job_id).status
+
     def record_outcome(
         self,
         job_id: str,
@@ -201,7 +208,7 @@ class SqliteRunStore(DurableRunStore):
             "finished_at": _build_now_timestamp(),
         }
         with self._engine.begin() as connection:
-            if not _advance(connection, job_id, values):
+            if not _advance(connection, job_id, values, *_build_outcome_guard(outcome)):
                 return _report_refused_outcome(self._get_job(connection, job_id), outcome)
             _close_the_run_of_job(
                 connection,
@@ -577,14 +584,27 @@ def _parse_objective(stored: str | None) -> ExtendedFloat | None:
     return cast(ExtendedFloat, normalise_extended_float(float(stored)))
 
 
-def _advance(connection: Connection, job_id: str, values: dict[str, Any]) -> bool:
+def _advance(
+    connection: Connection,
+    job_id: str,
+    values: dict[str, Any],
+    *guards: ColumnElement[bool],
+) -> bool:
     return bool(
         connection.execute(
             JOBS.update()
-            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
+            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES), *guards)
             .values(**values)
         ).rowcount
     )
+
+
+def _build_outcome_guard(outcome: Outcome) -> tuple[ColumnElement[bool], ...]:
+    """A cancel loses once the attempt has begun to publish, so a cancelled run never
+    has a result version."""
+    if outcome.is_cancelled:
+        return (JOBS.c.publish_started_at.is_(None),)
+    return ()
 
 
 def _claim_dispatch(connection: Connection, job_id: str, workflow_id: str) -> bool:
@@ -605,6 +625,14 @@ def _report_refused_dispatch(job: Job) -> RecordResult:
 def _report_refused_outcome(job: Job, outcome: Outcome) -> RecordResult:
     if outcome.status is job.status:
         return RecordResult.DUPLICATE
+    if job.status is JobStatus.CANCELLED:
+        logger.info(
+            "job %r was cancelled; its %s outcome is dropped", job.job_id, outcome.status.value
+        )
+        return RecordResult.CANCELLED
+    if outcome.is_cancelled:
+        logger.info("job %r is %s, so the cancel is refused", job.job_id, job.status.value)
+        return RecordResult.TOO_LATE
     logger.error(
         "conflicting outcome for job %r: recorded %s, refused %s",
         job.job_id,
@@ -688,8 +716,10 @@ def _build_outcome(row: Row[Any]) -> Outcome | None:
 
 
 def _build_stand_in_outcome(status: JobStatus) -> Outcome | None:
-    """The status column is authoritative: a failed job still reports a failure, while a
-    succeeded one has lost the reference to its results and can report none."""
+    """The status column is authoritative: a failed or cancelled job still reports so,
+    while a succeeded one has lost the reference to its results and can report none."""
+    if status is JobStatus.CANCELLED:
+        return Outcome.build_cancelled()
     if status is not JobStatus.FAILED:
         return None
     return Outcome.build_failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)

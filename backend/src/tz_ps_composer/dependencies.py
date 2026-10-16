@@ -323,7 +323,9 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
     from tz_ps_composer.solve_process import solve
 
     return SolveProcessSettings(
-        target=solve, work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY
+        target=solve,
+        work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
+        poll_seconds=get_config(DurableConfig).log_poll_seconds,
     )
 
 

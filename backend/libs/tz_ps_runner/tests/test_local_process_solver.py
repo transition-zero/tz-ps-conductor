@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import pickle
 import subprocess
@@ -14,13 +15,20 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
-from tz_ps_ports import NetworkHandover, SolveError, SolveRequest, TransientSolveError
+from tz_ps_ports import (
+    NetworkHandover,
+    SolveCancelledError,
+    SolveError,
+    SolveRequest,
+    TransientSolveError,
+)
 from tz_ps_runner import LocalProcessSolver, SolveProcessSettings, discard_left_solve_directories
 from tz_ps_runner.local_process_solver import SolveProcessTarget
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_parent import HEARTBEAT
 
+_POLL_SECONDS = 0.01
 _WAIT_SECONDS = 10.0
 _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
@@ -60,7 +68,9 @@ class _KeptLog:
 def _solver(
     tmp_path: Path, target: SolveProcessTarget, inner: _Inner | None = None
 ) -> LocalProcessSolver:
-    return LocalProcessSolver(inner or _Inner(), SolveProcessSettings(target, tmp_path / "work"))
+    return LocalProcessSolver(
+        inner or _Inner(), SolveProcessSettings(target, tmp_path / "work", _POLL_SECONDS)
+    )
 
 
 def _handover(name: str) -> NetworkHandover:
@@ -255,3 +265,34 @@ def _wait_until(condition: Callable[[], bool]) -> None:
     while not condition():
         assert time.monotonic() < deadline, "the condition never held"
         time.sleep(0.05)
+
+
+class _CancelledOnceStarted:
+    """Answers True once the process has written its first beat."""
+
+    def __init__(self, heartbeat: Path) -> None:
+        self._heartbeat = heartbeat
+
+    def is_cancelled(self) -> bool:
+        return self._heartbeat.exists()
+
+
+def test_a_cancelled_solve_kills_its_process_and_raises(tmp_path: Path) -> None:
+    # Arrange
+    heartbeat = tmp_path / "heartbeat"
+    request = dataclasses.replace(_request(), cancellation=_CancelledOnceStarted(heartbeat))
+
+    # Act
+    with pytest.raises(SolveCancelledError):
+        _solver(tmp_path, functools.partial(stand_ins.beat_into, heartbeat)).solve(request)
+
+    # Assert
+    size = heartbeat.stat().st_size
+    time.sleep(_QUIET_SECONDS)
+    assert heartbeat.stat().st_size == size
+
+
+def test_a_solve_nobody_cancels_runs_to_its_end(tmp_path: Path) -> None:
+    request = _request()
+
+    assert _solver(tmp_path, stand_ins.respond_solved).solve(request) is request.output_handover

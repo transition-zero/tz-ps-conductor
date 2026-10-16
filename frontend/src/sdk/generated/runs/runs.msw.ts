@@ -67,6 +67,7 @@ import type {
 } from '../model';
 
 import {
+  getCancelRunResponseMock,
   getCreateRunResponseMock,
   getGetRunLogResponseMock,
   getGetRunResponseMock,
@@ -74,7 +75,7 @@ import {
   getListRunsResponseMock
 } from './runs.faker.ts';
 
-export { getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock } from './runs.faker.ts';
+export { getCreateRunResponseMock, getListRunsResponseMock, getGetRunResponseMock, getCancelRunResponseMock, getGetRunLogResponseMock, getGetRunResultsResponseMock } from './runs.faker.ts';
 
 
 export const getCreateRunMockHandler = (overrideResponse?: Run | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
@@ -113,6 +114,18 @@ export const getGetRunMockHandler = (overrideResponse?: Run | ((info: Parameters
   }, options)
 }
 
+export const getCancelRunMockHandler = (overrideResponse?: Run | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Run> | Run), options?: RequestHandlerOptions) => {
+  return http.post('*/runs/:id/cancel', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCancelRunResponseMock(),
+      { status: 202
+      })
+  }, options)
+}
+
 export const getGetRunLogMockHandler = (overrideResponse?: RunLogPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<RunLogPage> | RunLogPage), options?: RequestHandlerOptions) => {
   return http.get('*/runs/:id/log', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
@@ -140,6 +153,7 @@ export const getRunsMock = () => [
   getCreateRunMockHandler(),
   getListRunsMockHandler(),
   getGetRunMockHandler(),
+  getCancelRunMockHandler(),
   getGetRunLogMockHandler(),
   getGetRunResultsMockHandler()
 ]

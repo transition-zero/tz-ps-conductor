@@ -6,6 +6,7 @@ import multiprocessing.connection
 import os
 import shutil
 import threading
+import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -14,6 +15,8 @@ from pathlib import Path
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
+    SolveCancellation,
+    SolveCancelledError,
     SolvedResponse,
     SolveError,
     SolveErrorResponse,
@@ -45,6 +48,9 @@ class SolveProcessSettings:
 
     work_directory: Path
     """Holds one directory for each solve that runs now, and nothing else."""
+
+    poll_seconds: float
+    """How often a running solve asks ``SolveRequest.cancellation``."""
 
 
 class LocalProcessSolver(Solver, SolveOptionsBuilder):
@@ -82,11 +88,29 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         # The child's copy is then the only sender, so the pipe ends when the child does.
         sender.close()
         try:
-            response = _receive_until_the_pipe_ends(receiver, request.log)
+            response = self._receive_until_the_pipe_ends(receiver, request)
         finally:
             _stop(process)
             receiver.close()
         return process.exitcode, response
+
+    def _receive_until_the_pipe_ends(
+        self, receiver: multiprocessing.connection.Connection, request: SolveRequest
+    ) -> SolveResponse | None:
+        """Leaves the child running when it raises; the caller stops it."""
+        response: SolveResponse | None = None
+        checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
+        while True:
+            if receiver.poll(checks.calculate_seconds_to_next()):
+                try:
+                    message = receiver.recv()
+                except (EOFError, OSError):
+                    return response
+                if isinstance(message, _LogLines):
+                    request.log.write(message.lines)
+                else:
+                    response = message
+            checks.validate_not_cancelled()
 
 
 @dataclass(frozen=True)
@@ -94,19 +118,24 @@ class _LogLines:
     lines: tuple[LogLine, ...]
 
 
-def _receive_until_the_pipe_ends(
-    receiver: multiprocessing.connection.Connection, log: SolverLog
-) -> SolveResponse | None:
-    response: SolveResponse | None = None
-    while True:
-        try:
-            message = receiver.recv()
-        except (EOFError, OSError):
-            return response
-        if isinstance(message, _LogLines):
-            log.write(message.lines)
-        else:
-            response = message
+class _CancelChecks:
+    """Asks at least every ``poll_seconds``, so a child that logs without a pause is still
+    stopped."""
+
+    def __init__(self, cancellation: SolveCancellation, poll_seconds: float) -> None:
+        self._cancellation = cancellation
+        self._poll_seconds = poll_seconds
+        self._next = time.monotonic() + poll_seconds
+
+    def calculate_seconds_to_next(self) -> float:
+        return max(0.0, self._next - time.monotonic())
+
+    def validate_not_cancelled(self) -> None:
+        if time.monotonic() < self._next:
+            return
+        if self._cancellation.is_cancelled():
+            raise SolveCancelledError
+        self._next = time.monotonic() + self._poll_seconds
 
 
 def _stop(process: multiprocessing.process.BaseProcess) -> None:

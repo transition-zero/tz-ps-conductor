@@ -44,7 +44,8 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 7: import_durably joins, which a process on 6 has not registered.
 # 8: ImportOutcome, the recorded result of import_durably's import step, gains warnings.
 # 9: NetworkFileWarning, held in ImportOutcome.warnings, gains value_left_out.
-APPLICATION_VERSION = "9"
+# 10: Outcome, held in SolveAttempt and Published, gains is_cancelled.
+APPLICATION_VERSION = "10"
 
 _SUFFIX_LENGTH = 8
 

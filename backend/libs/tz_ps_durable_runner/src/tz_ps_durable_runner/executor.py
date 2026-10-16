@@ -43,6 +43,11 @@ class DbosExecutor(Executor):
                 self._storage_retries,
             )
 
+    def cancel_solve(self, job_id: str) -> None:
+        workflow_id = self._dispatches.get_job(job_id).workflow_id
+        if workflow_id is not None:
+            DBOS.cancel_workflow(workflow_id)
+
 
 class DbosImportExecutor(ImportExecutor):
     def __init__(self, dispatches: ImportStore) -> None:

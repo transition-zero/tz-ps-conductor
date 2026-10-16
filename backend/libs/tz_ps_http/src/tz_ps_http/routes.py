@@ -2685,6 +2685,25 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     return _build_run_resource(view.run, view.latest_attempt)
 
 
+@router.post(
+    "/runs/{id}/cancel",
+    operation_id="cancel_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.Run,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["runs"],
+    description=(
+        "Cancel a queued or running run. The run reads as `cancelled` at once; a solve "
+        "that runs now stops within a second or so, which is why the answer is 202. "
+        "Cancelling a cancelled run changes nothing. A run that succeeded, failed or "
+        "began to write its results is refused with 409 `run-finished`."
+    ),
+)
+def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
+    runner.cancel(run_id)
+    return _read_run_resource(runner, run_id)
+
+
 @router.get(
     "/runs/{id}/log",
     operation_id="get_run_log",
@@ -2700,7 +2719,7 @@ def get_run_log(
 ) -> schemas.RunLogPage:
     # Read before the log: an attempt writes its last line before it ends, so a run that
     # had ended by now has nothing left to write. Read after, a line could slip between.
-    has_ended = runner.get_latest_job(run_id).status in _ENDED_STATUSES
+    has_ended = runner.get_latest_job(run_id).status.is_terminal
     log = runner.runs.read_log(run_id, after=after, limit=limit)
     return schemas.RunLogPage(
         lines=log.lines,
@@ -2708,9 +2727,6 @@ def get_run_log(
         complete=has_ended and (after is None or len(log.lines) < limit),
         attempt=_build_log_attempt(log.attempt),
     )
-
-
-_ENDED_STATUSES = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 
 
 def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | None:
@@ -2744,6 +2760,7 @@ _RUN_STATUS_BY_JOB_STATUS = {
     JobStatus.RUNNING: schemas.RunStatus.RUNNING,
     JobStatus.SUCCEEDED: schemas.RunStatus.SUCCEEDED,
     JobStatus.FAILED: schemas.RunStatus.FAILED,
+    JobStatus.CANCELLED: schemas.RunStatus.CANCELLED,
 }
 
 
@@ -2772,7 +2789,7 @@ def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:
 
 def _build_error_message(job: Job) -> str | None:
     outcome = job.outcome
-    if outcome is None or outcome.is_success:
+    if outcome is None or outcome.is_success or outcome.is_cancelled:
         return None
     return outcome.detail or _build_failure_reason(outcome)
 
