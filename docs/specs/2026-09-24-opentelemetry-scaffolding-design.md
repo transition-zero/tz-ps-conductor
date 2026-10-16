@@ -64,7 +64,7 @@ sequenceDiagram
     T->>G: Give the delegates fresh batch processors and a fresh metric exporter
     L->>D: get_warehouse(), get_runner()
     L->>T: log_telemetry_state(config)
-    L->>D: clear_runner()
+    L->>D: stop_runner(), stop_warehouse()
     L->>T: stop_telemetry(), also after a failed startup
     T->>G: Flush and shut down batch processors and the metric exporter, and clear the delegates
 ```

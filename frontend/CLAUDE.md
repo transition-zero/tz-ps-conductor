@@ -66,12 +66,28 @@ pnpm check            # biome: lint + format + import order + banned packages
 pnpm exec biome check --write   # apply the fixable ones
 pnpm generate-api     # regenerate src/sdk/generated from contracts/openapi
 pnpm generate-routes  # regenerate routeTree.gen.ts by hand
+pnpm a11y-audit       # accessibility audit; needs Chrome, so prefer make a11y-audit
 ```
 
 `vite dev` and `vite build` regenerate the route tree themselves, so
 `generate-routes` is only for when neither has run. `generate-api` has no such hook.
 
 `make dev` at the repo root runs this dev server and the API together.
+
+`make a11y-audit` audits the app already running at `A11Y_BASE_URL` (default
+`http://localhost:3000`, so start `make dev` first). It installs Puppeteer's Chrome,
+whose install script `pnpm-workspace.yaml` turns off, imports
+`backend/tests/fixtures/example_3.nc` as network `example3` in project `demo` through
+the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
+pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
+each page in the light and dark themes, plus the network page with a rail row hovered,
+since the rail's row actions are transparent until then. The reports, `report.md`,
+`failing.json` and `status` go to `a11y-report/` (`--out` or `A11Y_OUT_DIR`), and a run
+removes only those files there. It exits non-zero when any audit fails, and writes no
+`status` when the crawl misses `/projects` or `/frameworks`. The nightly `a11y-audit.yml`
+runs it. What counts as failing, the report and the tracking issue's plan live in
+`scripts/a11y-findings.ts`, which has no side effects and is tested there;
+`scripts/a11y-issue.ts` writes the plan out for the workflow.
 
 ## Layout
 
@@ -217,7 +233,9 @@ hooks.
   `src/features/forms/field-message.tsx`. Its line keeps its height whether it
   shows an error, a warning, a description or nothing, so a message appearing does not
   resize the form. Do not render `FieldError` or `FieldDescription` under a field
-  directly.
+  directly. The add and edit component sheet is the exception: its rows pass `compact`,
+  so an empty line takes no room, and a field's help shows only while focus is in its
+  row (`SheetRow` in `features/components/add/sheet-field.tsx`).
 - **Names are trimmed, not refused.** Spaces at either end show a warning, with a
   tooltip giving the saved name, and the trimmed value is sent. `nameProblem` and
   `projectNameProblem` in `src/features/forms/names.ts` check the trimmed name.
@@ -308,9 +326,10 @@ finding.
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
 | A whole series, read in windows at one version (the latest, or a pinned `version`), and its statistics; with `output`, a solve's output series from that version's results | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
-| A series CSV or its template, and reading a CSV back | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
+| A series CSV or its template, and reading a CSV back once into a `CsvTable` (rows, delimiter, column count) whose labels column is read | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV, each with its file row, and its `name [unit]` header | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
-| An uploaded series file: one column of values, or timestep and value pairs | `readSeriesCsv` | `features/series/csv` |
+| An uploaded series file: one column of values, or timestep and value pairs, read from the columns given, by default the first one or two | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
+| A CSV wider than its reading needs: a preview of a table's first rows whose column headers are clicked to give each a role | `ColumnPicker` | `features/series/column-picker` |
 | Timestep and value pairs put in axis order, date-times matched with or without seconds | `matchTimesteps` | `features/series/match` |
 | Filling a series' gaps forward, back, linearly or with a constant | `fillGaps` | `features/series/fill` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
@@ -326,6 +345,8 @@ finding.
 | A spreadsheet paste as cell edits, a Fill down or Set range dialog, the list of cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
+| A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
+| A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
 
 ## Grids
 
@@ -359,6 +380,11 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   of the rows shown from that cell down, in their order, so a paste can skip the rows a
   filter hides. `onCellFocused` reports the focused cell; what a paste or a range does is
   the caller's.
+- `onSpace(row)` on a column runs when Space is pressed on its focused cell with no
+  editor open, as a bool cell flips itself. `equals` decides whether a cell's value
+  changed; a renderer that shows more than its value, as a component field's cell
+  shows a set value apart from its default, sets it so the grid redraws the cell when
+  the row changes.
 - `columns` must be a module constant or memoised: a new array re-applies the
   column definitions.
 - The theme is `themeQuartz` with every colour a token through `var()`, so light and
@@ -374,6 +400,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   creation.
 - Add a module to `edition.ts` when a wrapper option needs it; the dev validations
   fail the tests otherwise.
+- **A component grid opens on the fields the framework ranks.** `gridFields` puts the
+  ranked inputs, then the ranked outputs, in `default_rank` order, then the rest as
+  declared. `defaultColumns` shows the ranked fields, the required ones, any a row sets,
+  any the solved grid holds a series for, and PyPSA's unit-commitment fields once a row
+  is `committable: true`. A port-family member takes no rank from its base. The add sheet's
+  Common fields are the ranked fields and the columns shown.
 
 ## Copy
 
@@ -490,6 +522,46 @@ under jsdom, which fails every `renderWithRouter` test.
   per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
   rows takes minutes) and assert through `gridTestId` from
   `#/lib/data-grid/testing`.
+
+## End-to-end tests
+
+The design is `docs/specs/2026-10-07-end-to-end-journeys-design.md`.
+
+- Playwright journeys live in `e2e/*.spec.ts`, one file per area, with fixtures,
+  the server, seeding and the visual helper in `e2e/support/`. They are outside
+  `src/`, so the boundary check does not apply; Biome and `tsc` do.
+- **They drive the real backend.** Each Playwright worker starts
+  `tz-ps-composer serve --no-open` on a free port with a fresh temporary git
+  warehouse (`TZ_PS_COMPOSER_CONFIG`), which serves the bundled build and the API
+  from one origin. A test that needs an empty warehouse, or snapshots a listing, sets
+  `test.use({ isolatedServer: true })` for a server of its own. Others share the
+  worker's and name their data uniquely. It runs the backend venv's script with
+  `uv run --no-sync`; a sync there would strip `pre-commit`.
+- Seed over HTTP through `e2e/support/seed.ts`, typed with the generated model types.
+  `iberia()` builds the network most journeys use. The only request interception is
+  `page.route` on `/api/**`, for failures the real backend cannot produce on demand.
+- Assert on roles, labels and visible text; grid cells by `[row-id] [col-id]`. Wait
+  on what the user sees, never on a timeout.
+- `quickstarts.spec.ts` builds PyPSA's three quickstarts through the UI. Quickstart 3
+  downloads model.energy's 2011 Seville solar series (ERA5 by way of atlite; contains
+  modified Copernicus Climate Change Service information) into the gitignored
+  `e2e/.cache/`, checked by its SHA-256, and is not committed. Offline, a local run
+  skips it with a note; in CI it fails.
+- Root `make e2e` builds, bundles and runs the suite. `make -C frontend e2e` runs it
+  against the bundle already there, after `pnpm exec playwright install chromium`, so a
+  first run downloads the browser `pnpm install` does not. Neither is part of
+  `make check`.
+- **Visual baselines are renders** from the pinned Playwright image, in
+  `e2e/__snapshots__/`. Only a run with `E2E_VISUAL=1` asserts them, which the CI job
+  and the two targets below set; any other run, on Linux too, skips them.
+  `make -C frontend e2e-visual` runs the `@visual` tests with that image's browser
+  through Docker, and `make -C frontend e2e-update-snapshots` regenerates the baselines
+  there. Take screenshots through `expectScreen` in `e2e/support/visual.ts`, which
+  takes light and dark, masks server timestamps and waits out toasts.
+  `@playwright/test`, `PLAYWRIGHT_IMAGE` in the `Makefile` and the image in `e2e.yml`
+  move together.
+- `e2e.yml` runs the suite in that image on a PR touching either stack. It is
+  path-filtered, so it is not a required check.
 
 ## Docstrings
 

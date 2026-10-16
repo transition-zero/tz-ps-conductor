@@ -40,7 +40,7 @@ class CalliopeFramework(Framework):
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         return list_network_problems(model)
 
-    def import_network(self, network: Any) -> NetworkModel:
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         raise NotImplementedError("`import_network` is not implemented for Calliope")
 
 

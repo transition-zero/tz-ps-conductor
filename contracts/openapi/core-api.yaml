@@ -1250,6 +1250,80 @@ components:
           description: In `name` order.
           items: {$ref: '#/components/schemas/StandardType'}
 
+    SolveOptionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In the order the framework declares them.
+          items: {$ref: '#/components/schemas/SolveOption'}
+
+    SolveOption:
+      type: object
+      required: [name, value_type, description]
+      properties:
+        name:
+          type: string
+          description: The key a run's `solve_params` chooses this option under.
+        value_type: {$ref: '#/components/schemas/SolveOptionType'}
+        default:
+          description: >-
+            What the solve uses when the option is not chosen. Null leaves it to the
+            solver.
+        description: {type: string}
+        allowed_values:
+          type: [array, 'null']
+          items: {type: string}
+          description: >-
+            The values the option may take, or null for any value of its type. Empty
+            when the machine offers none.
+        minimum:
+          type: [number, 'null']
+          description: The least number the option may take, inclusive.
+        allowed_keys:
+          type: array
+          items: {type: string}
+          default: []
+          description: >-
+            For a `mapping`, the only keys it accepts; any other key is refused with
+            422 `invalid-solve-params` at `body.solve_params.<name>.<key>`, so a mapping
+            with none accepts no key. Empty for every other type.
+        applies_when:
+          type: array
+          items: {$ref: '#/components/schemas/SolveOptionCondition'}
+          description: >-
+            The option may be chosen only while every condition holds, judged on the
+            other option's chosen value or else its default.
+
+    SolveOptionCondition:
+      type: object
+      required: [option, values]
+      properties:
+        option: {type: string}
+        values:
+          type: array
+          items: {type: [string, number, boolean]}
+
+    SolveOptionType:
+      type: string
+      enum: [boolean, integer, number, string, mapping]
+      description: >-
+        `mapping` is an object of option names to strings, numbers or booleans,
+        passed on to the solver as given. Only the names its `allowed_keys` lists
+        are accepted.
+
+    RunCreate:
+      type: object
+      additionalProperties: false
+      properties:
+        solve_params:
+          type: object
+          additionalProperties: true
+          description: >-
+            Keyed by solve option name. A null value leaves the option unchosen; a key
+            the framework does not offer is refused.
+
     IncomingReference:
       type: object
       required: [component_type, field, port_family]
@@ -1405,6 +1479,7 @@ components:
         - is_output
         - curve
         - references
+        - default_rank
       properties:
         name:
           type: string
@@ -1445,6 +1520,13 @@ components:
             a `component` reference the value is the target component's
             `name`; for an `attribute` reference it is an attribute's name,
             e.g. `co2_emissions`.
+        default_rank:
+          type: [integer, 'null']
+          minimum: 1
+          description: >-
+            Where a client shows the field by default, counting from 1 among
+            the type's inputs or, for an output, among its outputs; null where
+            the field is shown only on request. A framework may rank none.
 
     RunNetwork:
       type: object
@@ -1457,7 +1539,7 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at]
+      required: [id, status, submitted_at, solve_params]
       properties:
         id: {type: string}
         status:
@@ -1510,6 +1592,12 @@ components:
             - $ref: '#/components/schemas/RunNetwork'
             - type: 'null'
           description: Null for a run submitted from a network that was never saved.
+        solve_params:
+          type: object
+          additionalProperties: true
+          description: >-
+            The solve params the run was submitted with, as sent; empty for a run
+            solved with the framework's defaults.
         output_version_id:
           type: [string, 'null']
           description: >-
@@ -1571,11 +1659,14 @@ components:
       type: object
       description: >-
         The attempt a log page shows. `job_id` changes when the run is dispatched again,
-        and `attempt` counts from 1 within one job.
-      required: [job_id, attempt]
+        and `attempt` counts from 1 within one job. `restart` counts how many times the
+        attempt's log was started again after a recovery, 0 for one never restarted; when
+        it rises, the lines read before belong to the log the restart dropped.
+      required: [job_id, attempt, restart]
       properties:
         job_id: {type: string}
         attempt: {type: integer}
+        restart: {type: integer}
 
     RunLogPage:
       type: object
@@ -1667,10 +1758,12 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             What the file reader could not carry into the network, such as a row with no
-            name. Each has type `network-file-warning` and a location of the component
-            type, then its name and attribute where known (`Carrier`,
-            `Generator.gen1.p_nom`). Empty until the import ends; a failed import keeps
-            those raised before it failed.
+            name. Each has a location of the component type, then its name and attribute
+            where known (`Carrier`, `Generator.gen1.p_nom`). A value the framework
+            refuses, or a series holding one, is left out of the network and reported
+            with type `network-file-value-left-out`, its message naming the value and
+            the reason; every other warning has type `network-file-warning`. Empty until
+            the import ends; a failed import keeps those raised before it failed.
 
     ImportStatus:
       type: string
@@ -2026,9 +2119,11 @@ paths:
         - name: title
           in: query
           required: false
-          schema: {type: [string, 'null']}
+          schema: {type: [string, 'null'], minLength: 1, pattern: '^[^\r\n]*$'}
           description: >-
-            The first version's title, on one line. Left out, it names the file.
+            The first version's title, on one line. A blank title, or one with a line
+            break, is refused with 422 `validation-failed` at `query.title`. Left out,
+            it names the file.
         - name: description
           in: query
           required: false
@@ -4002,6 +4097,47 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /frameworks/{framework}/solve-options:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_solve_options
+      summary: List the options a run of a network on this framework may choose.
+      description: |
+        In the order the framework declares them. A run chooses among them in
+        `solve_params` (create_run); an option left out takes its `default`. A choice
+        that depends on the machine, such as the PyPSA `solver` or the HiGHS `method`,
+        offers only what this deployment can solve with.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every solve option the framework declares.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: >-
+                A digest of the framework's `revision` and of the options as served,
+                quoted, so it moves when either does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SolveOptionPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/runs:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -4024,8 +4160,17 @@ paths:
         the first response. A replay of a run that failed returns that failed
         run and starts no further attempt; submit again without the key to run
         the network once more.
+
+        The optional body's `solve_params` chooses how the network is solved, from
+        the options list_framework_solve_options publishes for its framework. Left
+        out, or empty, the run is solved with the framework's defaults.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RunCreate'}
       responses:
         '202':
           description: Accepted. Location header points at the run resource.
@@ -4047,8 +4192,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The network is not runnable (e.g. no components), or the
-            Idempotency-Key was blank.
+            The network is not runnable (e.g. no components), the
+            Idempotency-Key was blank, or a solve param is not one the framework
+            offers (`invalid-solve-params`, with one `errors` entry per refused
+            param, located as `body.solve_params.<name>`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -145,3 +145,30 @@ test("on a project's page, clicking its crumb opens the picker", async () => {
 		await screen.findByRole("combobox", { name: "Filter projects" }),
 	).toBeInTheDocument();
 });
+
+test("the picker's popover is named after its trigger", async () => {
+	// Arrange
+	threeProjects();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Iberia 2035" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Switch project" }),
+	).toBeInTheDocument();
+});
+
+test("the picker's list exposes no separator", async () => {
+	// Arrange
+	threeProjects();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Iberia 2035" }));
+
+	// Assert
+	const list = await screen.findByRole("listbox");
+	expect(within(list).queryByRole("separator")).not.toBeInTheDocument();
+});

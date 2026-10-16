@@ -10,6 +10,7 @@ import {
 	stat,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { assignColumn } from "./upload-series-dialog";
 
 const SERIES =
 	"*/projects/:project/networks/:name/series/generators/p_max_pu/:component";
@@ -522,4 +523,238 @@ test("a two-column header whose unit is not the field's warns too", async () => 
 		),
 	).toBeInTheDocument();
 	expect(save(dialog)).toBeEnabled();
+});
+
+const WIDE_SERIES =
+	"id,timestep,p_max_pu [per unit],other,note\n1,2030-01-01T00:00,0.2,9,a\n2,2030-01-01T02:00,0.6,,b\n";
+
+const columnHeader = (dialog: ReturnType<typeof within>, column: number) =>
+	within(dialog.getByRole("table", { name: "File columns" })).getByRole(
+		"button",
+		{ name: new RegExp(`^Column ${column}\\b`) },
+	);
+
+async function pick(
+	dialog: ReturnType<typeof within>,
+	role: "Labels" | "Values",
+	column: number,
+) {
+	await userEvent.click(dialog.getByRole("radio", { name: role }));
+	await userEvent.click(columnHeader(dialog, column));
+}
+
+test("a five-column file reads the labels and values columns clicked, matching timesteps and filling gaps", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, WIDE_SERIES);
+	await dialog.findByRole("table", { name: "File columns" });
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1: Labels");
+	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2: Values");
+
+	// Act
+	await pick(dialog, "Labels", 2);
+	await pick(dialog, "Values", 3);
+
+	// Assert
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1");
+	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2: Labels");
+	expect(columnHeader(dialog, 3)).toHaveAccessibleName("Column 3: Values");
+	expect(
+		await dialog.findByText("2 rows matched by timestep"),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByText("1 timestep has no value: 2030-01-01T01:00"),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(dialog.getByRole("radio", { name: "Forward fill" }));
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]).toMatchObject({
+		description: "Uploaded from solar.csv; forward fill, 1 value filled.",
+		body: { values: [0.2, 0.2, 0.6] },
+	});
+});
+
+test("with no labels column the values column clicked is read in axis order", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, "a,b,c\n1,0.1,x\n2,0.2,\n3,0.3,y\n");
+	await dialog.findByRole("table", { name: "File columns" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "No labels" }));
+	await pick(dialog, "Values", 2);
+
+	// Assert
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1");
+	expect(
+		await dialog.findByText("3 values, matches the time axis"),
+	).toBeInTheDocument();
+	expect(dialog.getByText(/header “b”/)).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0.1, 0.2, 0.3] });
+});
+
+test("another file resets the columns to the first two, and a two-column file shows no preview", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, WIDE_SERIES);
+	await dialog.findByRole("table", { name: "File columns" });
+	await pick(dialog, "Labels", 2);
+	await pick(dialog, "Values", 3);
+
+	// Act
+	await choose(dialog, WIDE_SERIES, "other.csv");
+
+	// Assert
+	await waitFor(() =>
+		expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1: Labels"),
+	);
+	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2: Values");
+	expect(columnHeader(dialog, 3)).toHaveAccessibleName("Column 3");
+
+	// Act
+	await choose(dialog, GAPPED, "two.csv");
+
+	// Assert
+	expect(
+		await dialog.findByText("2 rows matched by timestep"),
+	).toBeInTheDocument();
+	expect(
+		dialog.queryByRole("table", { name: "File columns" }),
+	).not.toBeInTheDocument();
+});
+
+test("a headerless file of several columns delimited by semicolons reads its decimal commas", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		"2030-01-01T00:00;1,5;0,2\n2030-01-01T01:00;2,5;0,4\n2030-01-01T02:00;3,5;0,6\n",
+	);
+	await dialog.findByRole("table", { name: "File columns" });
+
+	// Act
+	await pick(dialog, "Values", 3);
+	await dialog.findByText("3 rows matched by timestep");
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0.2, 0.4, 0.6] });
+});
+
+test("Labels clicked on the values column leaves no values column, and Save off", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, WIDE_SERIES);
+	await dialog.findByRole("table", { name: "File columns" });
+
+	// Act
+	await pick(dialog, "Labels", 2);
+
+	// Assert
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1");
+	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2: Labels");
+	expect(
+		dialog.getByText("Choose the values column: click its header."),
+	).toBeInTheDocument();
+	expect(save(dialog)).toBeDisabled();
+});
+
+test("Values clicked on the labels column reads that column in axis order", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, "a,b,c\n1,0.1,x\n2,0.2,\n3,0.3,y\n");
+	await dialog.findByRole("table", { name: "File columns" });
+
+	// Act
+	await pick(dialog, "Values", 1);
+
+	// Assert
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1: Values");
+	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2");
+	expect(
+		await dialog.findByText("3 values, matches the time axis"),
+	).toBeInTheDocument();
+	expect(dialog.getByText(/header “a”/)).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [1, 2, 3] });
+});
+
+test("No labels is off while no column is the labels, and on again once one is", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const dialog = await openUpload("Open the p_max_pu series of ES1-solar");
+	await choose(dialog, WIDE_SERIES);
+	await dialog.findByRole("table", { name: "File columns" });
+	const noLabels = dialog.getByRole("button", { name: "No labels" });
+	expect(noLabels).toBeEnabled();
+
+	// Act
+	await userEvent.click(noLabels);
+
+	// Assert
+	expect(noLabels).toBeDisabled();
+	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1");
+
+	// Act
+	await pick(dialog, "Labels", 3);
+
+	// Assert
+	expect(noLabels).toBeEnabled();
+	expect(columnHeader(dialog, 3)).toHaveAccessibleName("Column 3: Labels");
+});
+
+test.each([
+	["labels to a free column", "labels", 2, { labels: 2, values: 1 }],
+	[
+		"labels to the values column",
+		"labels",
+		1,
+		{ labels: 1, values: undefined },
+	],
+	[
+		"values to the labels column",
+		"values",
+		0,
+		{ labels: undefined, values: 0 },
+	],
+	["values to a free column", "values", 3, { labels: 0, values: 3 }],
+] as const)("assigning %s gives %j", (_, role, column, expected) => {
+	// Act
+	const columns = assignColumn({ labels: 0, values: 1 }, role, column);
+
+	// Assert
+	expect(columns).toEqual(expected);
 });
