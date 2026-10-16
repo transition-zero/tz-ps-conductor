@@ -252,22 +252,24 @@ NOMINAL_ATTRS = {
     "Store": "e_nom",
     "StorageUnit": "p_nom",
 }
-_CAPACITY_BOUND_SUFFIXES = ("", "_min", "_max")
+_NOMINAL_SUFFIXES = ("", "_min", "_max", "_set", "_mod")
+OTHER_CAPACITIES = {"Carrier": ("max_growth",)}
 
 
-def nominal_capacities_for(component: str, attributes: list[dict[str, str]]) -> list[str] | None:
-    """The nominal capacity of a component and its bounds, or None when it has none.
+def capacities_for(component: str, attributes: list[dict[str, str]]) -> list[str] | None:
+    """The attributes that state a capacity or a bound on one, or None when it has none.
 
     Each must be a float input row: a bump that renames one fails here rather than
     leaving a declaration that names nothing.
     """
     nominal = NOMINAL_ATTRS.get(component)
-    if nominal is None:
+    declared = [nominal + suffix for suffix in _NOMINAL_SUFFIXES] if nominal else []
+    declared.extend(OTHER_CAPACITIES.get(component, ()))
+    if not declared:
         return None
     inputs = {
         row["attribute"]: row["type"] for row in attributes if row["status"].strip() != "Output"
     }
-    declared = [nominal + suffix for suffix in _CAPACITY_BOUND_SUFFIXES]
     for attribute in declared:
         if inputs.get(attribute) != "float":
             raise RegistryError(f"{component}.{attribute} is not a float input in the registry")
@@ -295,9 +297,9 @@ def build_registry(version: str) -> dict[str, Any]:
         curves = curves_for(row["component"], pairings)
         if curves is not None:
             entry["curves"] = curves
-        capacities = nominal_capacities_for(row["component"], attributes)
+        capacities = capacities_for(row["component"], attributes)
         if capacities is not None:
-            entry["nominal_capacities"] = capacities
+            entry["capacities"] = capacities
         components[row["component"]] = entry
     registry: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,

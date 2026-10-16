@@ -21,9 +21,9 @@ class NegativeCapacity(NamedTuple):
 
 
 def list_negative_capacities(component: ComponentModel) -> list[NegativeCapacity]:
-    """Each of the component's nominal capacities set below zero, in attribute order."""
+    """Each of the component's capacities set below zero, in attribute order."""
     negative = []
-    for attribute in sorted(component.nominal_capacities):
+    for attribute in sorted(component.capacities):
         value = component.find_value(attribute)
         if isinstance(value, (int, float)) and value < 0:
             negative.append(

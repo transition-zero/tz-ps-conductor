@@ -50,11 +50,11 @@ from tz_ps_pypsa.registry.vocabulary import (
     FieldType,
     find_default_rank,
     parse_attributes,
+    parse_capacities,
     parse_curve_axes,
     parse_curve_capacities,
     parse_curve_fields,
     parse_default,
-    parse_nominal_capacities,
     parse_one_sign_curves,
     parse_unit,
 )
@@ -617,7 +617,7 @@ def _model_module(
     curves: list[str] | None = None,
     scaled_by: dict[str, str] | None = None,
     one_sign: frozenset[str] | None = None,
-    nominal_capacities: frozenset[str] | None = None,
+    capacities: frozenset[str] | None = None,
 ) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
@@ -699,10 +699,9 @@ def _model_module(
             f"    curve_one_sign: ClassVar[frozenset[str]] = {_frozenset_literal(sorted(one_sign))}"
         )
         lines.append("")
-    if nominal_capacities:
+    if capacities:
         lines.append(
-            "    nominal_capacities: ClassVar[frozenset[str]] = "
-            f"{_frozenset_literal(sorted(nominal_capacities))}"
+            f"    capacities: ClassVar[frozenset[str]] = {_frozenset_literal(sorted(capacities))}"
         )
         lines.append("")
     discriminator = f'    component_type: Literal["{stem}"] = "{stem}"'
@@ -887,7 +886,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             sorted(capable),
             parse_curve_capacities(component, capable),
             parse_one_sign_curves(component, capable),
-            parse_nominal_capacities(component, attributes),
+            parse_capacities(component, attributes),
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]

@@ -999,10 +999,11 @@ components:
             `unresolved-advisory-reference`, located as
             `<component_type>.<name>.<attribute>`, whichever component holds
             it.
-            A component the write created or changed that sets a nominal
-            capacity (`p_nom`, `s_nom`, `e_nom` and their `_min` and `_max`
-            bounds) below zero is listed as `negative-capacity`, located at the
-            attribute. The value is saved as sent.
+            A component the write created or changed that sets a capacity or a
+            bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
+            `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
+            as `negative-capacity`, located at the attribute. The value is saved
+            as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -1091,8 +1092,8 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             The network's advisory references that name nothing, as a single
-            component write lists them, and each nominal capacity below zero
-            of a component the batch created or changed and kept, as
+            component write lists them, and each capacity or bound on one below
+            zero of a component the batch created or changed and kept, as
             `negative-capacity`.
         removed:
           type: array
