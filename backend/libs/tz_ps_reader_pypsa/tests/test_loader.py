@@ -9,9 +9,7 @@ HDF layer.
 
 from __future__ import annotations
 
-import errno
 import importlib.util
-import os
 from pathlib import Path
 from typing import Any
 
@@ -106,7 +104,8 @@ def test_a_path_whose_parent_is_a_file_is_file_not_found(tmp_path: Path) -> None
 
 
 def test_a_directory_is_refused_without_being_opened(tmp_path: Path, monkeypatch: Any) -> None:
-    from tz_ps_reader_pypsa import _opening, loader
+    from tz_ps_reader_pypsa import loader
+    from tz_ps_reader_support import _opening
 
     directory = tmp_path / "adir.nc"
     directory.mkdir()
@@ -122,7 +121,8 @@ def test_a_directory_is_refused_without_being_opened(tmp_path: Path, monkeypatch
 def test_a_remote_url_is_refused_without_being_fetched(monkeypatch: Any) -> None:
     # The reader would fetch a URL handed to it, so the refusal has to happen before
     # the call rather than by classifying what comes back from it.
-    from tz_ps_reader_pypsa import _opening, loader
+    from tz_ps_reader_pypsa import loader
+    from tz_ps_reader_support import _opening
 
     monkeypatch.setattr(_opening, "_open_xarray_dataset", _must_not_be_called)
 
@@ -138,7 +138,8 @@ def test_permission_denied_is_classified(a_pypsa_file: Path, monkeypatch: Any) -
     # containerised CI commonly runs as root, root ignores the read bit, and the
     # test would pass without reproducing the condition. What is under test is the
     # classification, not the operating system's enforcement.
-    from tz_ps_reader_pypsa import _opening, loader
+    from tz_ps_reader_pypsa import loader
+    from tz_ps_reader_support import _opening
 
     monkeypatch.setattr(_opening, "_open_xarray_dataset", _raising(PermissionError(13, "denied")))
 
@@ -180,7 +181,8 @@ def test_an_unclassified_reader_failure_names_its_type(
     # The catch-all means "the load call failed for a reason not otherwise
     # classified", so the detail carries the type name - the difference between a
     # debuggable unknown and an opaque one.
-    from tz_ps_reader_pypsa import _opening, loader
+    from tz_ps_reader_pypsa import loader
+    from tz_ps_reader_support import _opening
 
     monkeypatch.setattr(_opening, "_open_xarray_dataset", _raising(RecursionError("too deep")))
 
@@ -242,68 +244,15 @@ def test_a_file_with_no_version_attribute_but_real_content_loads(
     assert len(buses.static) == 2
 
 
-def _must_not_be_called(path: Path) -> Any:
+def _must_not_be_called(path: Path, group: str | None = None) -> Any:
     raise AssertionError(f"the reader was invoked for {path}")
 
 
 def _raising(error: Exception) -> Any:
-    def _raise(path: Path) -> Any:
+    def _raise(path: Path, group: str | None = None) -> Any:
         raise error
 
     return _raise
-
-
-def test_a_relative_path_holding_a_colon_is_not_mistaken_for_a_url(tmp_path: Path) -> None:
-    # urlparse reads everything before the first colon as a scheme, so a file named
-    # `net:2030.nc` looked like a remote URL and was refused unread.
-    from tz_ps_reader_pypsa._opening import is_remote as _is_remote
-
-    assert not _is_remote("net:2030.nc")
-    assert not _is_remote(str(tmp_path / "scenario:a.nc"))
-
-
-def test_a_real_url_is_still_recognised() -> None:
-    from tz_ps_reader_pypsa._opening import is_remote as _is_remote
-
-    assert _is_remote("https://example.com/net.nc")
-    assert _is_remote("s3://bucket/net.nc")
-
-
-class TestWhatTheOperatingSystemRefused:
-    """An OSError from the reader is two different things. The NetCDF library raises
-    one with its own negative code to say the bytes are wrong; the operating system
-    raises one with a positive errno to say it could not serve the read at all.
-    Calling the second a corrupt file tells a caller to discard a good one.
-    """
-
-    @pytest.mark.parametrize(
-        "code",
-        [errno.EIO, errno.EMFILE, errno.ENOSPC, errno.ENOMEM],
-        ids=["io-error", "too-many-open-files", "disk-full", "out-of-memory"],
-    )
-    def test_an_operating_system_failure_is_not_called_a_bad_file(self, code: int) -> None:
-        from tz_ps_reader_pypsa._opening import as_load_failure as _classify
-
-        reason, detail = _classify(OSError(code, os.strerror(code)))
-
-        assert reason is LoadFailureReason.LOAD_FAILED
-        assert detail == errno.errorcode[code]
-
-    def test_a_netcdf_library_code_is_still_a_bad_file(self) -> None:
-        # What a truncated file actually raises, checked against the reader rather
-        # than assumed: a negative code from the NetCDF layer, not an OS errno.
-        from tz_ps_reader_pypsa._opening import as_load_failure as _classify
-
-        reason, _ = _classify(OSError(-101, "NetCDF: HDF error"))
-
-        assert reason is LoadFailureReason.UNREADABLE_CONTENT
-
-    def test_bytes_that_are_not_netcdf_are_still_a_bad_file(self) -> None:
-        from tz_ps_reader_pypsa._opening import as_load_failure as _classify
-
-        reason, _ = _classify(ValueError("did not find a match in any of xarray's backends"))
-
-        assert reason is LoadFailureReason.UNREADABLE_CONTENT
 
 
 class TestAnythingTheReaderWouldFetch:
@@ -330,10 +279,12 @@ class TestAnythingTheReaderWouldFetch:
         assert raised.value.reason is LoadFailureReason.NOT_A_FILE
 
     def test_a_local_path_with_a_colon_is_still_not_a_url(self, tmp_path: Path) -> None:
-        from tz_ps_reader_pypsa._opening import is_remote as _is_remote
+        from tz_ps_reader_pypsa.loader import load_pypsa_network
 
-        assert not _is_remote(str(tmp_path / "scenario:a.nc"))
-        assert not _is_remote("net:2030.nc")
+        with pytest.raises(NetworkLoadError) as raised:
+            load_pypsa_network(str(tmp_path / "scenario:a.nc"))
+
+        assert raised.value.reason is LoadFailureReason.FILE_NOT_FOUND
 
 
 @requires_pypsa

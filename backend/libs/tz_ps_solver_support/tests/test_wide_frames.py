@@ -3,8 +3,7 @@ from __future__ import annotations
 import pytest
 from tz_ps_models import SERIES_COLUMNS, ObjectKey
 from tz_ps_ports import NetworkHandover
-from tz_ps_solver_pypsa._duckdb import open_connection
-from tz_ps_solver_pypsa._wide_frames import RaggedSeriesError, read_wide_frames
+from tz_ps_solver_support import RaggedSeriesError, open_connection, read_wide_frames
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _TIMESTEPS = ("h0", "h1", "h2")

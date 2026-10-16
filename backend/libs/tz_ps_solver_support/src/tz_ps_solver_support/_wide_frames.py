@@ -1,4 +1,4 @@
-"""The long parquet table of a handover, as the wide frames pypsa holds a series in."""
+"""A handover's long parquet table, as wide frames: timesteps down, one column per component."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 from tz_ps_duckdb_filesystem import SERIES_URL
 
-from tz_ps_solver_pypsa._duckdb import encode_sql_literal
+from tz_ps_solver_support._duckdb import encode_sql_literal
 
 if TYPE_CHECKING:
     import duckdb

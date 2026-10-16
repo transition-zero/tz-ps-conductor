@@ -51,7 +51,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -120,7 +120,8 @@ repeated here.
   through a `pytest11` entry point — `--import-mode=importlib` resolves every `tests/`
   directory to the bare module `tests`, so no member can import another's conftest.
   Consumers put `tz-ps-testing` in a dev group, never in `[project.dependencies]`;
-  import-linter enforces that no shipped module imports it.
+  import-linter enforces that no shipped module imports it, by keeping it the top row of
+  the layers contract.
 - **The test process never resets or replaces an OpenTelemetry global provider.** Each
   can be set only once per process, and `ProxyTracer` caches the first real tracer it
   resolves, so a reset leaves a module-level tracer bound to the old provider. A
@@ -282,6 +283,12 @@ repeated here.
   component capability is its own choice — PyPSA generates a typed class per component;
   a framework may instead keep generic `ComponentModel`s keyed by attribute and declare
   capability from a vendored registry. `get_series_fields` resolves both.
+- **Code that two frameworks' readers or solvers share goes in a support package that
+  names no framework.** `tz_ps_reader_support` holds the NetCDF opener; `tz_ps_solver_support`
+  reads an input handover into a model and wide frames and writes the output handover. The `the support
+  packages do not know about frameworks` import contract forbids every framework package
+  in it, and `tests/test_import_contracts.py` fails when a `tz_ps_*_support` member or a
+  package declaring a framework, file loader or solver entry point is missing from it.
 - **The OpenTelemetry SDK is configured at the composition root, and nothing below it
   imports the SDK.** `tz_ps_composer.telemetry` sets the global providers once per
   process. A package below the composer takes its tracer, meter or logger from
@@ -1074,9 +1081,10 @@ repeated here.
   float; never parse Calliope maths with plain `yaml.safe_load`. A parameter is
   series-capable when it has a `resample_method` and an expression indexed over
   `timesteps` names it. The generator imports `tz_ps_calliope`, so its CI job syncs the
-  workspace first. Its skew check compares the artefact with the `calliope==` pin in the
-  `dev` group of `pyproject.toml`. `tz_ps_calliope` is in `_NOT_RELEASED` in
-  `generate_release_manifest.py`, so the published wheel holds none of it.
+  workspace first. Its skew check compares the artefact with the `calliope==` pin in
+  `libs/tz_ps_solver_calliope/pyproject.toml`, the Calliope the solver runs. Calliope's
+  packages are in `_NOT_RELEASED` in `generate_release_manifest.py`, so the published
+  wheel holds none of them.
 - **When a registry description changes, check whether the code changed too.** The
   checks compare type, status and default only. PyPSA's `fix(docs):` usually means the
   old description was wrong rather than the behaviour new.
@@ -1149,6 +1157,44 @@ repeated here.
   - **Renaming a `Tech` or `Node` does not rename its `TechNode`s.** The references
     follow, the name does not, and the `TechNode` naming check refuses the save; rename both in one
     `components:batch`.
+  - **A file becomes a network in two steps.** `tz_ps_reader_calliope` reads a NetCDF
+    file with xarray, no Calliope, into a `ReadModel`, refusing what Composer cannot
+    represent with `NetworkLoadError` naming why. `CalliopeFramework.import_network`
+    then trusts it: a value over nodes and techs goes on the `Tech` when every active
+    node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
+    kept, including one equal to the default, because custom maths can change a default.
+    The reader warns, by logging with `NetworkFileWarning.build_log_extra`, about two
+    things it can carry over: a file written by another Calliope version than the
+    registry's (located at `Global.global.calliope_version`, naming both versions), and
+    an input that neither Calliope nor the model's custom maths declares (kept in
+    `unmapped`, located at its component and attribute). An undeclared input that
+    varies over timesteps cannot go in `unmapped`, so it is left out with a
+    `value_left_out` warning. It still refuses a bad label, a mode other than `base`,
+    time clustering or resampling, and a custom input that varies over timesteps.
+    The reader also refuses a file whose tech and node pairs compose to one `TechNode` name
+    (tech `a@b` at node `c` and tech `a` at node `b@c` both give `a@b@c`), naming both pairs.
+  - **A `model.yaml` is read by Calliope itself** (`_model_yaml.py`, the one reader module
+    import-linter lets import `calliope`, behind the `yaml` extra), because only Calliope
+    resolves its `import` list, templates, data tables on disk and `math_paths`. Its
+    inputs and attributes then go through the same checks and `ReadModel` builder as a
+    NetCDF file (`_read_model.py`). No scenario or override is applied, and Calliope reads
+    every file the definition names, so load only a `model.yaml` you trust.
+    An HTTP upload is never read as one: staging names every upload `<id>.nc`, and
+    `NetworkImports.submit` refuses a file name ending `.yaml` or `.yml` before a byte is
+    staged (`UnsupportedImportFileError`, 415 `unsupported-media-type`).
+  - **`export.build_model_definition` resolves inheritance itself**, so no two data
+    tables set one Calliope coordinate and table order cannot undo a node override. It
+    writes no file: `math_files` carries each custom maths file for the solver to write.
+    Calliope resolves `math_paths` against `definition_path` itself unless that path is
+    an existing file, so pass the directory the files are in.
+  - **`tz_ps_solver_calliope` runs the whole-network checks again before it builds anything**, because
+    a handover may come from a client that never called `validate()`. It places each
+    result by its dimensions: over `nodes` on the `Node`, over `techs` on the `Tech`, over
+    both on the `TechNode`, or on a transmission `Tech` with `nodes=` in the name, and
+    over neither in the solved version's `metadata`, a non-finite value as its sentinel.
+    A result goes only on a component the network holds, and only when the registry
+    declares it an output. Calliope is imported inside the solve, so the entry point loads
+    and `is_provisioned()` answers `False` on a host without it.
 
 ### Storage: shape of the contracts
 
@@ -1892,7 +1938,8 @@ DuckDB binds that solver alone.
   rule:** fsspec gives `close` no exception state, and DuckDB closes the handle itself.
   **A caller whose DuckDB write raises must `discard`** — `NetworkHandover.discard`
   removes both objects and never raises. Both `write_handover` implementations hold this
-  in the adapter, not the codec.
+  in the adapter, not the codec, and `tz_ps_solver_support.write_output_handover` holds it
+  for every solver.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`FORMAT PARQUET, USE_TMP_FILE FALSE`). Without it DuckDB writes `tmp_<name>` beside an
   existing target and renames, which neither filesystem serves, so a retried attempt
@@ -1933,8 +1980,8 @@ DuckDB binds that solver alone.
 - **Neither direction of a handover copy makes a Python object of a number.** Stored
   parquet goes to the handover in one `COPY` and back the same way; only a series held
   inline passes through Python, at most `DEFAULT_MAX_INLINE_SERIES_LENGTH` long.
-- **No `.nc` file passes between packages.** `tz_ps_reader_pypsa` opens one at the edge
-  with xarray and discards it.
+- **No `.nc` file passes between packages.** A reader opens one at the edge with
+  `tz_ps_reader_support.open_dataset` and discards it.
 
 #### Solvers
 
@@ -1994,12 +2041,30 @@ DuckDB binds that solver alone.
   attempt's version as `update` with content None and a status. The runner must not
   write a failure handover itself, which would teach it the warehouse's document format.
   Where a handover exists, the publish passes no status and the document decides.
+- **A solver accepts a closed set of run-parameter keys and fails the run naming any
+  other**, with `FailureReason.SOLVER_ERROR` and the accepted keys in the detail,
+  so a misspelt option never solves with the default. Calliope's set is
+  `tz_ps_solver_calliope.parameters.ACCEPTED_PARAMETERS`; PyPSA applies the rule when it
+  takes params (#39). The run route takes no params, so only `Network.solve` passes any.
+  `solver_options` is closed the same way, by an allow list of option names
+  (`ACCEPTED_SOLVER_OPTIONS`), because several HiGHS options write files on the solving
+  host; PyPSA must apply the same list when #39 lets params reach its solver.
+  Calliope runs on the HiGHS backend only (`ACCEPTED_BACKENDS`): `solver` and `solver_io`
+  are not accepted, because only Calliope's Pyomo backend reads them and there `solver`
+  names a program to run on the solving host. Both the run check at submission and the
+  solver refuse any other backend. `shadow_prices` is not accepted either, until solve
+  options can hold a list.
+- **A solved frame may hold NaN, and the output handover keeps its row.** DuckDB reads a
+  pandas NaN as NULL and a plain `UNPIVOT` drops a NULL, so a timestep would go missing
+  and the warehouse would refuse the series. `_output_handover` unpivots with `INCLUDE
+  NULLS` and writes NaN back; the results read then leaves that series out whole.
 - **A solver reads series from the parquet object, never from the document.** When it
   rebuilds a `NetworkModel` from the topology it keeps the fields `Parameter` declares
-  (`_input_handover._PARAMETER_FIELDS`) — an allow list, not a deny list of the
+  (`tz_ps_solver_support._input_document._PARAMETER_FIELDS`) — an allow list, not a deny list of the
   warehouse's tags.
-- **Sort before you reshape, and sort the column list the same way.** The solver
-  reshapes one `fetchnumpy` array into pypsa's wide frames (a `PIVOT` cannot spill). A
+- **Sort before you reshape, and sort the column list the same way.**
+  `tz_ps_solver_support.read_wide_frames` reshapes one `fetchnumpy` array into wide frames
+  (a `PIVOT` cannot spill). A
   reshape over physical order puts one component's numbers in another's column **and
   reports no error**, because `DISTINCT … ORDER BY` is lexical (`gen_10` before
   `gen_2`). `_wide_frames._read_values` carries `ORDER BY timestep_index,

@@ -111,6 +111,19 @@ class NetworkNotSolvedError(ComposerError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
+class UnsupportedImportFileError(ComposerError):
+    """An uploaded file of a kind an import never reads. ``file_name`` is the name the
+    client sent."""
+
+    def __init__(self, file_name: str) -> None:
+        super().__init__(
+            f"{file_name!r} is a YAML file; upload a NetCDF file (.nc) instead. A model.yaml "
+            "can name other files and imports on the server's disk, so it is read from "
+            "Python only"
+        )
+        self.file_name = file_name
+
+
 class FileTooLargeError(ComposerError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")

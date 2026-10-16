@@ -11,8 +11,8 @@ from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover, SolveLimits
 
-from tz_ps_solver_pypsa._duckdb import encode_sql_literal, open_connection
-from tz_ps_solver_pypsa.statics import SolvedFrame, SolvedNetwork
+from tz_ps_solver_support._duckdb import encode_sql_literal, open_connection
+from tz_ps_solver_support._output_document import SolvedFrame, SolvedNetwork
 
 if TYPE_CHECKING:
     import duckdb
@@ -31,9 +31,15 @@ it to discover which series the handover holds and does not ask whether it is th
 def write_output_handover(
     handover: NetworkHandover, solved: SolvedNetwork, limits: SolveLimits | None
 ) -> None:
-    _write_topology(handover, solved.document)
-    with open_connection(handover, limits) as connection:
-        _write_series(connection, solved.frames)
+    try:
+        _write_topology(handover, solved.document)
+        with open_connection(handover, limits) as connection:
+            _write_series(connection, solved.frames)
+    except Exception:
+        # A write through a handover commits when its stream closes, so a half
+        # written object outlives the failure unless this takes it back out.
+        handover.discard()
+        raise
 
 
 def _write_topology(handover: NetworkHandover, document: dict[str, Any]) -> None:
@@ -67,13 +73,18 @@ def _build_free_index_name(frames: tuple[SolvedFrame, ...]) -> str:
 
 def _build_every_frame_query(frames: tuple[SolvedFrame, ...], index: str) -> str:
     """DuckDB reads each frame's numpy buffers where they are, so no solved number
-    becomes a Python float. UNPIVOT does the wide-to-long turn in the engine."""
+    becomes a Python float. UNPIVOT does the wide-to-long turn in the engine.
+
+    DuckDB reads a pandas NaN as NULL, and UNPIVOT drops a NULL unless told to include
+    it, which would leave a timestep missing and the warehouse refusing the series. Only
+    the standard UNPIVOT form takes INCLUDE NULLS; the projection turns NULL back into NaN.
+    """
     if not frames:
         return _NO_ROWS
     return " UNION ALL BY NAME ".join(
-        f"SELECT {_build_projection(solved_frame, index)} FROM (UNPIVOT "
-        f"{_build_registered_name(position)} ON COLUMNS(* EXCLUDE ({index})) "
-        "INTO NAME name VALUE value)"
+        f"SELECT {_build_projection(solved_frame, index)} FROM (FROM "
+        f"{_build_registered_name(position)} UNPIVOT INCLUDE NULLS "
+        f"(value FOR name IN (COLUMNS(* EXCLUDE ({index})))))"
         for position, solved_frame in enumerate(frames)
     )
 
@@ -92,7 +103,7 @@ def _build_projection(solved_frame: SolvedFrame, index: str) -> str:
         "component_name": "name",
         "attribute": encode_sql_literal(solved_frame.attribute),
         "timestep_index": index,
-        "value": "value",
+        "value": "coalesce(value, 'NaN'::DOUBLE)",
     }
     return ", ".join(f"{expressions[name]} AS {name}" for name in SERIES_COLUMNS)
 
@@ -101,7 +112,7 @@ def _build_indexed_frame(frame: DataFrame, index: str) -> DataFrame:
     """The frame with its snapshot position as a column, because a pandas index is not
     one and the long table is positional against the network's timesteps.
 
-    A shallow copy, so the solved numbers are not copied and pypsa's own frame does not
+    A shallow copy, so the solved numbers are not copied and the solver's own frame does not
     grow a column. Do not reach for ``stack`` or a ``reset_index`` that mixes dtypes:
     both copy the frame and start building Python objects for the component names.
     """
