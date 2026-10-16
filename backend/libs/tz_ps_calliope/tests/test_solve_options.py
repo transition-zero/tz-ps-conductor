@@ -28,3 +28,16 @@ def test_a_parameter_or_solver_option_off_the_allow_list_is_refused(
     assert "log_file" not in ACCEPTED_SOLVER_OPTIONS
     with pytest.raises(InvalidSolveParamsError):
         CalliopeFramework().solve_options.validate_params(params)
+
+
+@pytest.mark.parametrize("backend", ["pyomo", "gurobi"])
+def test_a_backend_other_than_highs_is_refused_naming_backend(backend: str) -> None:
+    with pytest.raises(InvalidSolveParamsError, match="backend"):
+        CalliopeFramework().solve_options.validate_params({"backend": backend})
+
+
+@pytest.mark.parametrize("name", ["solver", "solver_io"])
+def test_a_solver_choice_is_refused_naming_it(name: str) -> None:
+    assert name not in ACCEPTED_PARAMETERS
+    with pytest.raises(InvalidSolveParamsError, match=name):
+        CalliopeFramework().solve_options.validate_params({name: "glpk"})

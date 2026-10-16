@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from tz_ps_calliope.solve_options import (
+    ACCEPTED_BACKENDS,
     ACCEPTED_PARAMETERS,
     ACCEPTED_SOLVER_OPTIONS,
     BACKEND,
@@ -31,9 +32,15 @@ def validate_run_parameters(params: Mapping[str, object]) -> RunParameters:
             FailureReason.SOLVER_ERROR,
             detail=f"unknown run parameter {named}; accepted: {accepted}",
         )
+    backend = str(params.get(BACKEND, DEFAULT_BACKEND))
+    if backend not in ACCEPTED_BACKENDS:
+        raise SolveError(
+            FailureReason.SOLVER_ERROR,
+            detail=f"backend {backend!r} is not allowed; accepted: {', '.join(ACCEPTED_BACKENDS)}",
+        )
     _validate_solver_options(params.get(SOLVER_OPTIONS, {}))
     return RunParameters(
-        backend=str(params.get(BACKEND, DEFAULT_BACKEND)),
+        backend=backend,
         solve={key: value for key, value in params.items() if key != BACKEND},
     )
 

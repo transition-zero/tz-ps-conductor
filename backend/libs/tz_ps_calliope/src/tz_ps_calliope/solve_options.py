@@ -7,11 +7,13 @@ DEFAULT_BACKEND: Final = "highs"
 SOLVER_OPTIONS: Final = "solver_options"
 
 # A closed set: an unknown key fails the run rather than being ignored, so a
-# misspelt option cannot silently solve with the default.
+# misspelt option cannot silently solve with the default. ``solver`` and ``solver_io``
+# are absent because only Calliope's Pyomo backend reads them, where ``solver`` names a
+# program to run on the solving host; the HiGHS backend ignores both.
+ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
+
 ACCEPTED_PARAMETERS: Final = (
     BACKEND,
-    "solver",
-    "solver_io",
     SOLVER_OPTIONS,
     "zero_threshold",
     "shadow_prices",
@@ -49,20 +51,9 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
             name=BACKEND,
             value_type=SolveOptionType.STRING,
             default=DEFAULT_BACKEND,
-            description="The backend Calliope builds the optimisation problem on.",
-            allowed_values=("highs", "pyomo", "gurobi"),
-        ),
-        SolveOption(
-            name="solver",
-            value_type=SolveOptionType.STRING,
-            description="The solver Calliope hands the problem to. Left unchosen, Calliope's "
-            "own choice applies.",
-        ),
-        SolveOption(
-            name="solver_io",
-            value_type=SolveOptionType.STRING,
-            description="The interface Calliope uses to reach the solver, for a solver that "
-            "has more than one.",
+            description="The backend Calliope builds the optimisation problem on. Only HiGHS "
+            "is accepted.",
+            allowed_values=ACCEPTED_BACKENDS,
         ),
         SolveOption(
             name=SOLVER_OPTIONS,
