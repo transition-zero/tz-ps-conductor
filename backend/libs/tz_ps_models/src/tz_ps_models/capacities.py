@@ -17,7 +17,7 @@ class NegativeCapacity(NamedTuple):
 
     @property
     def message(self) -> str:
-        return f"is {self.value:g}, which is below zero"
+        return f"{self.value:g} is below zero"
 
 
 def list_negative_capacities(component: ComponentModel) -> list[NegativeCapacity]:
