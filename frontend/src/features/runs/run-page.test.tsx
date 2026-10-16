@@ -30,6 +30,7 @@ import {
 	field,
 	network,
 	networkPage,
+	portFamily,
 	run,
 	version,
 } from "#/test/fixtures";
@@ -668,6 +669,62 @@ test("an output a solved component holds no value for sorts with the empty cells
 			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
 			.getAttribute("row-index"),
 	).toBe("0");
+});
+
+test("the solved grid shows each output family member a row or a series holds, and not the empty base", async () => {
+	// Arrange
+	arrangeNetwork({ counts: { techs: 1 } });
+	arrangeRun(SUCCEEDED);
+	// Calliope's members: the family name, then its dimensions in brackets.
+	const outputFamily = (name: string) =>
+		portFamily(name, name, {
+			input: false,
+			pattern: `^${name}\\[[^\\]]+\\](?![\\s\\S])`,
+		});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([componentTypeSummary("Tech", "techs")]),
+		),
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Tech", "techs", {
+				fields: [
+					field("flow_cap_max", { display_name: "Flow Cap Max" }),
+					field("flow_cap", { display_name: "Flow Cap", is_output: true }),
+					field("flow_out", { display_name: "Flow Out", is_output: true }),
+				],
+				port_families: [outputFamily("flow_cap"), outputFamily("flow_out")],
+			}),
+		),
+		getListComponentsMockHandler(
+			componentPage([component("Tech", "ccgt", { flow_cap_max: 50 })], {
+				versionId: "v-10",
+			}),
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: {
+				techs: {
+					"flow_cap[carriers=power]": { ccgt: [10] },
+					"flow_out[carriers=power]": { ccgt: [1, 2, 3] },
+				},
+			},
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=techs`);
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ccgt", "flow_cap[carriers=power]"),
+	);
+
+	// Assert
+	expect(cell).toHaveTextContent("10");
+	expect(
+		await within(
+			screen.getByTestId(gridTestId.cell("ccgt", "flow_out[carriers=power]")),
+		).findByText("series · 3"),
+	).toBeInTheDocument();
+	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
 });
 
 test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {

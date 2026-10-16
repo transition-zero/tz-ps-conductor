@@ -54,6 +54,7 @@ from tz_ps_composer import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     get_config,
@@ -454,6 +455,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422, "component-name-reserved", "Component name is reserved"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
+    UnsupportedImportFileError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     FileTooLargeError: Problem(413, "file-too-large", "File too large"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"

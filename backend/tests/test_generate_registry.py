@@ -139,6 +139,20 @@ def test_the_sign_rule_matches_the_installed_pypsa() -> None:
         assert refused is (attribute in generator.ONE_SIGN_CURVES), attribute
 
 
+def test_the_nominal_capacities_match_the_installed_pypsa(components: dict[str, Any]) -> None:
+    from pypsa.descriptors import nominal_attrs
+
+    declared = {
+        name: entry["nominal_capacities"]
+        for name, entry in components.items()
+        if "nominal_capacities" in entry
+    }
+    assert declared == {
+        name: [nominal, f"{nominal}_min", f"{nominal}_max"]
+        for name, nominal in nominal_attrs.items()
+    }
+
+
 def test_every_multi_port_component_pypsa_declares_is_covered(
     components: dict[str, Any],
 ) -> None:
@@ -442,7 +456,7 @@ class TestTheCurveDeclaration:
 
     def test_the_schema_version_records_the_new_section(self) -> None:
         registry: dict[str, Any] = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        assert registry["schema_version"] == 5
+        assert registry["schema_version"] == 6
 
     def test_a_conversion_curve_is_flagged_as_keeping_one_sign(
         self, components: dict[str, Any]

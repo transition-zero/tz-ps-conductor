@@ -146,8 +146,8 @@ export function ComponentTypeGridPage({
 	const series = seriesIndex.data?.series[type] ?? NO_SERIES;
 
 	const fields = useMemo(
-		() => gridFields(description, bodies),
-		[description, bodies],
+		() => gridFields(description, bodies, { series }),
+		[description, bodies, series],
 	);
 	const defaults = useMemo(
 		() => defaultColumns(fields, bodies),

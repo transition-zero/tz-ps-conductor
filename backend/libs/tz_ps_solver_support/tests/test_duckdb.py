@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from tz_ps_models import ObjectKey
 from tz_ps_ports import NetworkHandover, SolveLimits
-from tz_ps_solver_pypsa._duckdb import encode_sql_literal, open_connection
+from tz_ps_solver_support._duckdb import encode_sql_literal, open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 

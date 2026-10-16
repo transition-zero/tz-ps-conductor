@@ -34,8 +34,8 @@ def list_boolean_failures(
 
 
 def _is_numeric(declared: ComponentType, attribute: str) -> bool:
-    # A port family member (efficiency2) is numeric when its base is, which only the
-    # type's family lookup knows.
+    # A port family member (efficiency2, cost_flow_cap[costs=monetary]) is numeric when its
+    # base is, which only the type's family lookup knows.
     parameter_type = declared.find_parameter_type(attribute)
     return parameter_type is not None and parameter_type.value_type in _NUMERIC_VALUE_TYPES
 

@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "source": {
     "repository": "PyPSA/PyPSA",
     "tag": "v1.3.0",
@@ -727,6 +727,11 @@
           "scaled_by": "p_nom",
           "one_sign": true
         }
+      ],
+      "nominal_capacities": [
+        "p_nom",
+        "p_nom_min",
+        "p_nom_max"
       ]
     },
     "GlobalConstraint": {
@@ -1153,6 +1158,11 @@
           "attribute": "capital_cost",
           "x": "s_nom"
         }
+      ],
+      "nominal_capacities": [
+        "s_nom",
+        "s_nom_min",
+        "s_nom_max"
       ]
     },
     "LineType": {
@@ -1773,6 +1783,11 @@
           "scaled_by": "p_nom",
           "one_sign": true
         }
+      ],
+      "nominal_capacities": [
+        "p_nom",
+        "p_nom_min",
+        "p_nom_max"
       ]
     },
     "Load": {
@@ -2425,6 +2440,11 @@
           "scaled_by": "p_nom",
           "one_sign": true
         }
+      ],
+      "nominal_capacities": [
+        "p_nom",
+        "p_nom_min",
+        "p_nom_max"
       ]
     },
     "Shape": {
@@ -2990,6 +3010,11 @@
           "attribute": "capital_cost",
           "x": "p_nom"
         }
+      ],
+      "nominal_capacities": [
+        "p_nom",
+        "p_nom_min",
+        "p_nom_max"
       ]
     },
     "Store": {
@@ -3327,6 +3352,11 @@
           "attribute": "capital_cost",
           "x": "e_nom"
         }
+      ],
+      "nominal_capacities": [
+        "e_nom",
+        "e_nom_min",
+        "e_nom_max"
       ]
     },
     "SubNetwork": {
@@ -3745,6 +3775,11 @@
           "attribute": "capital_cost",
           "x": "s_nom"
         }
+      ],
+      "nominal_capacities": [
+        "s_nom",
+        "s_nom_min",
+        "s_nom_max"
       ]
     },
     "TransformerType": {
@@ -4789,5 +4824,5 @@
       }
     ]
   },
-  "content_hash": "sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367"
+  "content_hash": "sha256:c129a674ed3c66291f0ec3ec3d308a4b5303e4af66d562a7519f2b0dc289ef37"
 }
