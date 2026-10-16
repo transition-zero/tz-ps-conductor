@@ -1852,8 +1852,6 @@ lost.
   its queue, ends a wait between two attempts, and starts no further step. **Record
   before you cancel the workflow:** the start-up sweep fails a job with no outcome whose
   workflow cannot recover, so the other order leaves a run stopped part way as failed.
-  A cancel answers 202 for a queued, running or cancelled run, 409 `run-finished`
-  (`RunFinishedError`) for one that succeeded or failed, and 404 for an unknown one.
   - **The kill reaches the solve process through the store.** `LocalProcessSolver` asks
     `SolveRequest.cancellation` every `poll_seconds`, which reads the job's status, and
     kills its process and raises `SolveCancelledError` when it reads `CANCELLED`. So a
@@ -1868,12 +1866,6 @@ lost.
     writes, which stamps the job's `publish_started_at` (revision 0010), and
     `mark_cancelled` writes only while that is null. A publish that finds the job
     cancelled writes nothing.
-  - A cancelled run reads `cancelled` over HTTP, its `finished_at` stays None, its log is
-    complete, and `GET /runs/{id}/results` answers 409 `run-cancelled`
-    (`RunCancelledError`, a `RunNotFinishedError`). A replayed idempotency key answers
-    with the cancelled run, as it does with a failed one.
-  - `Outcome` replacing `is_success` with `status` was the bump of `APPLICATION_VERSION`
-    to 10. A stored outcome that still carries `is_success` reads as its status.
 - **Durability is the only execution path.** `tz_ps_durable_runner` holds a DBOS
   `Executor` behind the ports, is the only package that declares `dbos`, and owns its
   `durable` config section and `build_workflows_url`. See
