@@ -115,6 +115,14 @@ test("a lifetime of 0 is refused with the reason", () => {
 	expect(result).toEqual({ error: "Lifetime must be more than 0 years." });
 });
 
+test("a cost too large to hold is refused with the reason", () => {
+	// Act
+	const result = calculateCost({ ...BASE, overnight: 1e306 });
+
+	// Assert
+	expect(result).toEqual({ error: "The cost is too large." });
+});
+
 test("a rate of -100 % or less is refused with the reason", () => {
 	// Act
 	const result = calculateCost({ ...BASE, ratePercent: -100 });

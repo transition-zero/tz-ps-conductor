@@ -70,12 +70,16 @@ export function calculateCost(inputs: CostInputs): CostResult {
 	const perRow = annual * (inputs.lengthKm ?? 1);
 	const horizon =
 		inputs.timesteps === undefined ? 1 : inputs.timesteps / HOURS_A_YEAR;
+	const value = significant(perRow * horizon);
+	if (!Number.isFinite(value)) {
+		return { error: "The cost is too large." };
+	}
 	return {
 		annuity: factor,
 		fom,
 		annual,
 		perRow,
 		horizon,
-		value: significant(perRow * horizon),
+		value,
 	};
 }
