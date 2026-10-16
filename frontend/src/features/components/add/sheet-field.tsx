@@ -3,6 +3,10 @@ import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type ReactNode, useId, useState } from "react";
 import {
+	CostCalculatorButton,
+	type CostCalculatorProps,
+} from "#/features/costs/cost-calculator-panel";
+import {
 	FieldMessage,
 	type FieldMessages,
 	messageOf,
@@ -190,6 +194,11 @@ function hintOf(
 	return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
+export type SheetCalculator = Omit<
+	CostCalculatorProps,
+	"field" | "current" | "onUse"
+>;
+
 export function SheetField({
 	scope,
 	field,
@@ -197,6 +206,7 @@ export function SheetField({
 	text,
 	error,
 	warning,
+	calculator,
 	onText,
 	onWarning,
 	onListedError,
@@ -207,6 +217,7 @@ export function SheetField({
 	text: string;
 	error: string | undefined;
 	warning: string | undefined;
+	calculator?: SheetCalculator;
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
@@ -259,9 +270,19 @@ export function SheetField({
 							className="h-full"
 							onChange={(event) => onText(event.target.value)}
 						/>
-						{field.unit !== null && (
+						{(field.unit !== null || calculator !== undefined) && (
 							<InputGroupAddon align="inline-end">
-								<InputGroupText>{field.unit}</InputGroupText>
+								{field.unit !== null && (
+									<InputGroupText>{field.unit}</InputGroupText>
+								)}
+								{calculator !== undefined && (
+									<CostCalculatorButton
+										{...calculator}
+										field={field}
+										current={text}
+										onUse={(value) => onText(String(value))}
+									/>
+								)}
 							</InputGroupAddon>
 						)}
 					</InputGroup>

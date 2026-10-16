@@ -1,0 +1,610 @@
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { generateTimesteps } from "#/features/networks/timesteps";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	project,
+	projectPage,
+	version,
+} from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
+import { screen, userEvent, waitFor, within } from "#/test/render";
+import { server } from "#/test/server";
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+const CAPITAL_COST = field("capital_cost", {
+	display_name: "Capital Cost",
+	unit: "currency/MW",
+	default: 0,
+	default_rank: 2,
+});
+
+const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
+	generators: componentTypeDescription("Generator", "generators", {
+		fields: [
+			field("p_nom", { display_name: "P Nom", unit: "MW", default_rank: 1 }),
+			CAPITAL_COST,
+			field("overnight_cost", {
+				display_name: "Overnight Cost",
+				unit: "currency/MW",
+				default: "NaN",
+			}),
+			field("lifetime", {
+				display_name: "Lifetime",
+				unit: "years",
+				default: "Infinity",
+			}),
+		],
+	}),
+	lines: componentTypeDescription("Line", "lines", {
+		fields: [
+			field("length", { display_name: "Length", unit: "km", default: 0 }),
+			{ ...CAPITAL_COST, unit: "currency/MVA" },
+		],
+	}),
+};
+
+const SAVED: Record<string, ComponentBody[]> = {
+	generators: [
+		component("Generator", "ES1-solar", { capital_cost: 5000 }),
+		component("Generator", "ES1-gas", { overnight_cost: 400000 }),
+		component("Generator", "ES1-wind", {
+			capital_cost: { "0": 0, "500": 4 },
+		}),
+	],
+	lines: [],
+};
+
+const HOURLY_YEAR = generateTimesteps({
+	start: "2030-01-01T00:00",
+	end: "2030-12-31T23:00",
+	every: "1",
+	unit: "hours",
+});
+
+function arrange({
+	timesteps = HOURLY_YEAR,
+	descriptions = DESCRIPTIONS,
+}: {
+	timesteps?: string[];
+	descriptions?: Record<string, ComponentTypeDescription>;
+} = {}) {
+	const sent: unknown[] = [];
+	const iberia = network("Iberia 2035", "iberia-base", {
+		version_id: "v-8",
+		component_counts: { generators: 3 },
+		timesteps,
+	});
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetNetworkMockHandler(iberia),
+		getListNetworksMockHandler(networkPage([iberia])),
+		getListNetworkVersionsMockHandler({
+			items: [version(9, "Edit", { version_id: "v-9" })],
+			keeps_history: true,
+		}),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Line", "lines"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			HttpResponse.json(descriptions[String(params.type)]),
+		),
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params }) =>
+				HttpResponse.json(componentPage(SAVED[String(params.type)] ?? [])),
+		),
+		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
+		http.post(
+			"*/projects/:project/networks/:name/components\\:batch",
+			async ({ request }) => {
+				sent.push(await request.json());
+				return HttpResponse.json({
+					version_id: "v-9",
+					components: [],
+					warnings: [],
+					removed: [],
+				});
+			},
+		),
+	);
+	return sent;
+}
+
+async function openAdd(label = "Add generator") {
+	await userEvent.click(await screen.findByRole("button", { name: label }));
+	return within(await screen.findByRole("dialog", { name: label }));
+}
+
+async function openEdit(row: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: `Edit ${row}` }),
+	);
+	return within(await screen.findByRole("dialog", { name: `Edit ${row}` }));
+}
+
+async function openCalculator(sheet: ReturnType<typeof within>) {
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Calculate Capital Cost" }),
+	);
+	return within(await screen.findByRole("dialog", { name: "Cost calculator" }));
+}
+
+async function typeInto(
+	scope: ReturnType<typeof within>,
+	label: string,
+	text: string,
+) {
+	const input = scope.getByRole("textbox", { name: label });
+	await userEvent.clear(input);
+	await userEvent.type(input, text);
+}
+
+async function enterCost(
+	panel: ReturnType<typeof within>,
+	{ overnight = "2000", rate = "5", lifetime = "30" } = {},
+) {
+	await typeInto(panel, "Overnight cost", overnight);
+	await userEvent.click(panel.getByRole("button", { name: "kW" }));
+	await typeInto(panel, "Discount rate", rate);
+	await typeInto(panel, "Lifetime", lifetime);
+}
+
+function breakdown(panel: ReturnType<typeof within>) {
+	const list = panel.getByRole("list", { name: "Breakdown" });
+	return within(list)
+		.getAllByRole("listitem")
+		.map((item) => item.textContent);
+}
+
+test("2000 per kW at 5 % over 30 years on a full-year network writes 130103, and Save sends it", async () => {
+	// Arrange
+	const sent = arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	await typeInto(sheet, "Name", "ES1-new");
+	const panel = await openCalculator(sheet);
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+	const written = sheet.getByRole("textbox", { name: "Capital Cost" });
+	const shown = (written as HTMLInputElement).value;
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(shown).toBe("130103");
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({
+		operations: [
+			{
+				op: "create",
+				type: "generators",
+				name: "ES1-new",
+				body: { capital_cost: 130103 },
+			},
+		],
+	});
+});
+
+test("the breakdown lists each factor, and the horizon scales a 168-step network by 168 / 8760", async () => {
+	// Arrange
+	arrange({ timesteps: HOURLY_YEAR.slice(0, 168) });
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+
+	// Act
+	await enterCost(panel);
+	await typeInto(panel, "FOM", "2");
+
+	// Assert
+	expect(breakdown(panel)).toEqual([
+		"Overnight cost2,000 currency/kW",
+		"kW to MW× 1,000",
+		"Annuity, 5 % over 30 years× 0.065051",
+		"FOM, 2 % a year+ 40,000 currency/MW",
+		"Annual cost170,103 currency/MW",
+		"Model horizon× 168 / 8,760",
+		"Capital Cost3,262.25",
+	]);
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"3262.25",
+	);
+});
+
+test("with the horizon switched off the annual cost is written", async () => {
+	// Arrange
+	arrange({ timesteps: HOURLY_YEAR.slice(0, 168) });
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(panel.getByRole("checkbox", { name: "Model horizon" }));
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"130103",
+	);
+});
+
+test("a component with an overnight cost set warns that PyPSA ignores the capital cost", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openEdit("ES1-gas");
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(
+		panel.getByText(
+			"Overnight Cost is set on this component, so PyPSA ignores the capital cost written here.",
+		),
+	).toBeVisible();
+});
+
+test("a component with no overnight cost has no such warning", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openEdit("ES1-solar");
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(panel.queryByText(/Overnight Cost is set/)).toBeNull();
+});
+
+test("the rate and lifetime are noted as used for this calculation only", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(
+		panel.getByText(
+			"The rate and lifetime are used for this calculation only. They are not written, and the component's Lifetime is left as it is.",
+		),
+	).toBeVisible();
+});
+
+test("a network with no time axis warns that the horizon is one snapshot", async () => {
+	// Arrange
+	arrange({ timesteps: [] });
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	expect(
+		panel.getByText(
+			"The network has no time axis, so PyPSA solves one snapshot and the horizon is 1 / 8,760.",
+		),
+	).toBeVisible();
+	expect(breakdown(panel)).toContain("Model horizon× 1 / 8,760");
+});
+
+test("an axis that steps every 3 hours notes that PyPSA counts each timestep as one hour", async () => {
+	// Arrange
+	arrange({
+		timesteps: generateTimesteps({
+			start: "2030-01-01T00:00",
+			end: "2030-12-31T21:00",
+			every: "3",
+			unit: "hours",
+		}),
+	});
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(
+		panel.getByText(
+			"The axis steps every 3 hours, but PyPSA counts each timestep as one hour, so the horizon is 2,920 / 8,760.",
+		),
+	).toBeVisible();
+});
+
+test("an hourly axis has no note on the step", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(panel.queryByText(/counts each timestep as one hour/)).toBeNull();
+});
+
+test("a field that already has a value shows what the result replaces", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openEdit("ES1-solar");
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(panel.getByText("Replaces 5,000")).toBeVisible();
+});
+
+test("an empty field shows nothing replaced", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(panel.queryByText(/^Replaces/)).toBeNull();
+});
+
+test("a capital cost holding a curve has no calculator", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openEdit("ES1-wind");
+
+	// Assert
+	expect(
+		sheet.getByText("Curves are not edited here: Capital Cost."),
+	).toBeInTheDocument();
+	expect(
+		sheet.queryByRole("button", { name: "Calculate Capital Cost" }),
+	).toBeNull();
+});
+
+test("a series-only capital cost has no calculator", async () => {
+	// Arrange
+	arrange({
+		descriptions: {
+			...DESCRIPTIONS,
+			generators: componentTypeDescription("Generator", "generators", {
+				fields: [
+					field("p_nom", { display_name: "P Nom", default_rank: 1 }),
+					{ ...CAPITAL_COST, series_support: "required" },
+				],
+			}),
+		},
+	});
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openAdd();
+
+	// Assert
+	expect(
+		sheet.queryByRole("button", { name: "Calculate Capital Cost" }),
+	).toBeNull();
+});
+
+test("another field has no calculator", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openAdd();
+
+	// Assert
+	expect(sheet.getAllByRole("button", { name: /^Calculate/ })).toHaveLength(1);
+});
+
+test("a lifetime of 0 is refused with the reason and nothing can be used", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+
+	// Act
+	await enterCost(panel, { lifetime: "0" });
+
+	// Assert
+	expect(panel.getByText("Lifetime must be more than 0 years.")).toBeVisible();
+	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
+});
+
+test("per km multiplies by the length typed in the sheet", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("lines");
+	const sheet = await openAdd("Add line");
+	await userEvent.click(sheet.getByRole("button", { name: /^Show all/ }));
+	await typeInto(sheet, "Length", "120");
+	const panel = await openCalculator(sheet);
+	await typeInto(panel, "Overnight cost", "2000");
+	await userEvent.click(panel.getByRole("button", { name: "kVA" }));
+	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Lifetime", "30");
+
+	// Act
+	await userEvent.click(panel.getByRole("checkbox", { name: "Per km" }));
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"15612300",
+	);
+});
+
+test("per km with no length set refuses with the reason", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("lines");
+	const sheet = await openAdd("Add line");
+	const panel = await openCalculator(sheet);
+	await typeInto(panel, "Overnight cost", "2000");
+	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Lifetime", "30");
+
+	// Act
+	await userEvent.click(panel.getByRole("checkbox", { name: "Per km" }));
+
+	// Assert
+	expect(
+		panel.getByText("Set Length to use a cost per km; it is 0 km."),
+	).toBeVisible();
+	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
+});
+
+test("a type with no length offers no per km", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+
+	// Act
+	const panel = await openCalculator(sheet);
+
+	// Assert
+	expect(panel.queryByRole("checkbox", { name: "Per km" })).toBeNull();
+});
+
+test("the last inputs reopen for the same type and not for another", async () => {
+	// Arrange
+	arrange();
+	const first = await renderComponentGrid();
+	const panel = await openCalculator(await openAdd());
+	await enterCost(panel, { rate: "7", lifetime: "25" });
+	await userEvent.click(panel.getByRole("button", { name: "Millions" }));
+	await typeInto(panel, "FOM", "3");
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+	first.unmount();
+
+	// Act
+	const lines = await renderComponentGrid("lines");
+	const other = await openCalculator(await openAdd("Add line"));
+	const otherRate = other.getByRole("textbox", { name: "Discount rate" });
+	const otherValue = (otherRate as HTMLInputElement).value;
+	lines.unmount();
+	await renderComponentGrid();
+	const same = await openCalculator(await openAdd());
+
+	// Assert
+	expect(otherValue).toBe("");
+	expect(same.getByRole("textbox", { name: "Discount rate" })).toHaveValue("7");
+	expect(same.getByRole("textbox", { name: "Lifetime" })).toHaveValue("25");
+	expect(same.getByRole("textbox", { name: "FOM" })).toHaveValue("3");
+	expect(same.getByRole("button", { name: "Millions" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(same.getByRole("button", { name: "kW" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(same.getByRole("textbox", { name: "Overnight cost" })).toHaveValue("");
+});
+
+test("remembered inputs of the wrong shape are ignored", async () => {
+	// Arrange
+	arrange();
+	localStorage.setItem(
+		"composer.costs.PyPSA/generators",
+		JSON.stringify({ rate: 7, lifetime: "25" }),
+	);
+	await renderComponentGrid();
+
+	// Act
+	const panel = await openCalculator(await openAdd());
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "Lifetime" })).toHaveValue("");
+});
+
+test("the calculator still works when storage is blocked", async () => {
+	// Arrange
+	arrange();
+	const getItem = Storage.prototype.getItem;
+	const setItem = Storage.prototype.setItem;
+	const blocked = (key: string) => key.startsWith("composer.costs.");
+	vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+		this: Storage,
+		key,
+	) {
+		if (blocked(key)) {
+			throw new DOMException("denied", "SecurityError");
+		}
+		return getItem.call(this, key);
+	});
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+		this: Storage,
+		key,
+		value,
+	) {
+		if (blocked(key)) {
+			throw new DOMException("denied", "SecurityError");
+		}
+		setItem.call(this, key, value);
+	});
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"130103",
+	);
+});

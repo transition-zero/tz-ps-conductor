@@ -365,6 +365,7 @@ export function ComponentTypeGridPage({
 					}
 				}
 				incoming={incoming}
+				timesteps={networkRead.timesteps ?? NONE}
 				scope={{ project, network, framework }}
 				baseVersion={base}
 				type={type}
