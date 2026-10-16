@@ -568,6 +568,14 @@ repeated here.
   (Line and Transformer `type`) is satisfied by a component of its target type or by a name
   in `Framework.list_standard_types` for that type. Adding a component never checks, so a
   network may be built in any order.
+- **A negative nominal capacity is saved and warned about.** A framework lists its capacity
+  attributes in `ComponentModel.nominal_capacities`; PyPSA's come from the registry's
+  `nominal_capacities`, as `curves` come from its `curves`. `list_negative_capacities`
+  answers each one set below zero. A component write lists those of the components it
+  created or changed (a batch, those it left changed) in `ComponentWrite.warnings` as
+  `negative-capacity`, not the network's, so a later save, or a write that changes nothing,
+  does not repeat it. `import_pypsa_network`
+  logs the same as a `NetworkFileWarning`.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
