@@ -3,10 +3,14 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
+import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
+import yaml
 from httpx import Response
+from jsonschema import Draft202012Validator
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import (
     ComponentModel,
@@ -21,9 +25,18 @@ from tz_ps_models import (
 )
 from tz_ps_pypsa.registry import load_registry_document
 
+from tests.steps.api_client import (
+    build_client,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    post,
+)
 from tests.steps.api_lifecycle import LifecycleContext
 
 FRAMEWORKS_URL = "/api/frameworks"
+CONTRACT = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "core-api.yaml"
 
 
 @dataclass
@@ -35,6 +48,9 @@ class FrameworkReadContext:
 @dataclass
 class FamilyPatternContext:
     pattern: str = ""
+    attribute: str = ""
+    component: Response | None = None
+    description: Response | None = None
 
 
 class _StubFramework(Framework):
@@ -609,3 +625,50 @@ def _(
 def _(family_pattern_context: FamilyPatternContext, non_member: str) -> None:
     assert family_pattern_context.pattern
     assert re.fullmatch(family_pattern_context.pattern, non_member) is None
+
+
+@given(parsers.parse('a Calliope Tech holding "{attribute}"'))
+def _(
+    lifecycle_context: LifecycleContext,
+    family_pattern_context: FamilyPatternContext,
+    attribute: str,
+) -> None:
+    client = build_client(lifecycle_context.stack)
+    lifecycle_context.client = client
+    assert create_project(client).status_code == 201
+    assert create_network(client, framework="calliope").status_code == 201
+    body = {"component_type": "Tech", "name": "ccgt", "base_tech": "supply", attribute: 750.0}
+    written = post(client, components_url("techs"), body)
+    assert written.status_code == 201, written.json()
+    family_pattern_context.attribute = attribute
+
+
+@when("the component and its type's description are read over HTTP")
+def _(lifecycle_context: LifecycleContext, family_pattern_context: FamilyPatternContext) -> None:
+    assert lifecycle_context.client is not None, "no API has been started"
+    client = lifecycle_context.client
+    family_pattern_context.component = get(client, f"{components_url('techs')}/ccgt")
+    family_pattern_context.description = get(
+        client, f"{FRAMEWORKS_URL}/calliope/component-types/techs"
+    )
+
+
+def _validate_against_contract(contract: dict[str, Any], schema: str, body: Any) -> None:
+    rooted = {"$ref": f"#/components/schemas/{schema}", "components": contract["components"]}
+    Draft202012Validator(rooted).validate(body)
+
+
+@then(
+    "both responses validate against contracts/openapi/core-api.yaml, including the "
+    "required PortFamily pattern"
+)
+def _(family_pattern_context: FamilyPatternContext) -> None:
+    contract = yaml.safe_load(CONTRACT.read_text(encoding="utf-8"))
+    assert "pattern" in contract["components"]["schemas"]["PortFamily"]["required"]
+    component, description = family_pattern_context.component, family_pattern_context.description
+    assert component is not None and component.status_code == 200
+    assert description is not None and description.status_code == 200
+    held = component.json()["component"]
+    assert held[family_pattern_context.attribute] == 750.0, held
+    _validate_against_contract(contract, "VersionedComponent", component.json())
+    _validate_against_contract(contract, "ComponentTypeDescription", description.json())

@@ -51,7 +51,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
+| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -1121,6 +1121,34 @@ repeated here.
     `ComponentModel` reaches the stub through `_INHERITED_FIELD_ANNOTATIONS`, and
     generation fails until a new one is named there. See
     `docs/specs/2026-09-29-typed-expanded-ports-design.md`.
+- **Calliope** (`tz_ps_calliope`) builds four types, `Global`, `Node`, `Tech` and
+  `TechNode`, and their pydantic classes from the registry at runtime; nothing is
+  generated. See `docs/specs/2026-10-01-calliope-framework-design.md`.
+  - **A value Calliope indexes is one attribute named `family[dimension=label,...]`**,
+    such as `cost_flow_cap[carriers=power,costs=monetary]`. The dimensions are written in
+    one canonical order (`attribute_names.sort_dimensions`: the base maths' order, then
+    alphabetical), so one value has one spelling. A label holds no `[`, `]`, `,`, `=` or
+    whitespace. Build a name with `build_attribute_name`, never by hand.
+  - **Every input is declared on all four types** except `base_tech`, carriers and links
+    (`Tech` only), `latitude` and `longitude` (`Node` only) and the inputs Calliope works
+    out itself (on none). `UNNAMEABLE_DIMENSIONS` says which dimensions a type may not
+    name, because the component already is that node or tech.
+  - **The component checks run when a component is written**, in the class's validator: a
+    value's kind, a series only where the base takes one, the name's grammar, family
+    and order, scalars only in `unmapped`. Each refusal is 422
+    `invalid-component-attributes` naming the attribute.
+  - **The whole-network checks run in `validate()`, and so at every save and solve**, through
+    `CalliopeFramework.list_network_problems` (`rules.py`): at most one `Global`, named `global`;
+    a `TechNode` named `{tech}@{node}` and not of a transmission tech; links
+    set on a transmission tech alone, to two different nodes, and no `Tech` input naming
+    `nodes`; the shape of `Global.math` and only declared dimensions; one set
+    of dimensions per family per tech; one level per family. A problem about
+    a component as a whole is located at its `name`. The rules read every value as held,
+    because a component that failed to build its class can hold any kind, and they must
+    not raise.
+  - **Renaming a `Tech` or `Node` does not rename its `TechNode`s.** The references
+    follow, the name does not, and the `TechNode` naming check refuses the save; rename both in one
+    `components:batch`.
 
 ### Storage: shape of the contracts
 

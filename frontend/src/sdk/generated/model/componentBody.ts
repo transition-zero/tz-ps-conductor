@@ -74,7 +74,9 @@ import type { ComponentBodyUnmapped } from './componentBodyUnmapped.ts';
  *   each family whose `input` is true, members: names the family's
  *   `pattern` matches in full. PyPSA's members are the family's `name`
  *   followed by a port number of 2 or more, such as `bus2` and
- *   `efficiency3`. A member takes what the family's `base` field takes.
+ *   `efficiency3`; Calliope's are the family's `name` followed by its
+ *   dimensions in brackets, such as `cost_flow_cap[costs=monetary]`.
+ *   A member takes what the family's `base` field takes.
  * * **`unmapped`** is read-only. An import fills it and a request body
  *   that names it is refused with 422.
  */

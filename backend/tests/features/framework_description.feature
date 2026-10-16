@@ -174,7 +174,8 @@ Feature: Describing the installed frameworks over HTTP
     Then the API answers 200
     And the type has no port families
 
-  # A family's pattern is how a client tells a member from any other name.
+  # A family's pattern is how a client tells a member from any other name: PyPSA's
+  # numbered ports and Calliope's bracketed dimensions are both members of a family.
   Scenario Outline: A component type lists its families with their patterns
     Given a running API against an empty warehouse
     When a client gets the <framework> <type> component type
@@ -182,8 +183,14 @@ Feature: Describing the installed frameworks over HTTP
     And the pattern does not match "<non member>"
 
     Examples:
-      | framework | type | family     | member      | non member  |
-      | pypsa     | Link | efficiency | efficiency2 | efficiency1 |
+      | framework | type | family        | member                        | non member     |
+      | calliope  | Tech | cost_flow_cap | cost_flow_cap[costs=monetary] | cost_flow_capx |
+      | pypsa     | Link | efficiency    | efficiency2                   | efficiency1    |
+
+  Scenario: A Calliope component body with a bracketed attribute conforms to the contract
+    Given a Calliope Tech holding "cost_flow_cap[costs=monetary]"
+    When the component and its type's description are read over HTTP
+    Then both responses validate against contracts/openapi/core-api.yaml, including the required PortFamily pattern
 
   # A reference's value is the name of a component of the target type. Required: PyPSA
   # refuses a solve when that component is absent. Advisory: it only warns. A line's type
