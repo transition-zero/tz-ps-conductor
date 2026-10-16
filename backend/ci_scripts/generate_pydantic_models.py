@@ -601,7 +601,7 @@ def _port_expansion_lines(
     # Longest first only matters if one family name is another plus digits -
     # `bus` beside `bus1` would make `bus12` ambiguous. The pattern is anchored,
     # so ordinary prefixes resolve by backtracking either way.
-    names = "|".join(sorted(bases, key=len, reverse=True))
+    names = "|".join(re.escape(name) for name in sorted(bases, key=len, reverse=True))
     pattern = f"^(?P<family>{names}){expansion['port_pattern']}{_END_OF_NAME}"
     body = _PORT_VALIDATOR.format(pattern=pattern, bases=bases, stem=stem)
     return body.split("\n")
@@ -714,7 +714,7 @@ def _model_module(
 
 
 def _port_family_literal(stem: str, family: dict[str, Any], port_pattern: str) -> str:
-    pattern = f"^{family['name']}{port_pattern}{_END_OF_NAME}"
+    pattern = f"^{re.escape(family['name'])}{port_pattern}{_END_OF_NAME}"
     arguments = [
         f"name={_literal(family['name'])}",
         f"base={_literal(family['base'])}",
