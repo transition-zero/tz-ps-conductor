@@ -19,6 +19,9 @@ export function bulkRows(
 				? 0
 				: (finiteIn(row.body, lengthField.name) ??
 					(Number(lengthField.default) || 0)),
+		lengthSet:
+			lengthField !== undefined &&
+			finiteIn(row.body, lengthField.name) !== undefined,
 		overnightCostSet: finiteIn(row.body, "overnight_cost") !== undefined,
 		...(editable(row)
 			? {}

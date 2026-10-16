@@ -204,7 +204,7 @@ test("a link with no length, or a length of 0, is listed and not written", async
 		"Length is 0 km",
 	);
 	expect(within(skipped).getByText("L5").closest("li")).toHaveTextContent(
-		"Length is 0 km",
+		"Length is not set",
 	);
 	expect(within(skipped).queryByText("L1")).toBeNull();
 	expect(patches()).toEqual({ L1: { capital_cost: 13010300 } });

@@ -54,6 +54,7 @@ export interface CostCalculatorProps extends SharedProps {
 export interface BulkRow {
 	key: string;
 	lengthKm: number;
+	lengthSet: boolean;
 	overnightCostSet: boolean;
 	skip?: string;
 }
@@ -601,7 +602,9 @@ function planBulk(
 		} else if (!(row.lengthKm > 0)) {
 			skipped.push({
 				key: row.key,
-				reason: `${lengthLabel} is ${formatNumber(row.lengthKm)} km`,
+				reason: row.lengthSet
+					? `${lengthLabel} is ${formatNumber(row.lengthKm)} km`
+					: `${lengthLabel} is not set`,
 			});
 		} else if (inputs !== undefined) {
 			const cost = calculateCost({ ...inputs, lengthKm: row.lengthKm });
