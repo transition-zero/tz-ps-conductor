@@ -1,9 +1,8 @@
 # Bound to tests/steps/run_cancellations.py and run by tests/test_features.py.
 #
 # "whose solves run until they are stopped" starts tests/support/solve_process_stand_in.py
-# in place of each solve process. It solves nothing and writes into a heartbeat file
-# until it is killed, so a file that stops growing shows that the process is gone. The
-# dispatch network is the one api_lifecycle.feature solves.
+# in place of each solve process. The dispatch network is the one api_lifecycle.feature
+# solves.
 
 Feature: A run is cancelled from the HTTP API
 

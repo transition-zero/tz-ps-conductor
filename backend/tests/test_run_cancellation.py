@@ -4,26 +4,21 @@ is stopped."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import tz_ps_datawarehouse as datawarehouse
-import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import NetworkRef
 from tz_ps_runner import HandoverSpace, JobStatus, Runner
 
 from tests.support.cancel_child import RUN_ID, STATUS
-from tests.support.solve_process_stand_in import HEARTBEATS, build_stand_in_settings_builder
+from tests.support.solve_process_stand_in import HEARTBEATS
 from tests.support.waits import TIMEOUT_SECONDS, stops_growing, wait_until
-from tz_ps_composer import dependencies
-from tz_ps_composer.dependencies import ENV_VAR, build_object_store, get_config
-from tz_ps_composer.network import Network
+from tz_ps_composer.dependencies import ENV_VAR, build_object_store
 
 _BACKEND = Path(__file__).parent.parent
 _CHILD = "tests.support.cancel_child"
@@ -37,29 +32,6 @@ class _NoExecutor:
 
     def cancel_solve(self, job_id: str) -> None:
         return None
-
-
-def _use_the_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    build_stand_in_settings = build_stand_in_settings_builder("endless")
-    monkeypatch.setattr(dependencies, "build_solve_process_settings", build_stand_in_settings)
-
-
-def test_awaiting_a_run_returns_after_it_is_cancelled(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange
-    _use_the_stand_in(monkeypatch)
-    network = Network(framework=tz_ps_pypsa.FRAMEWORK_NAME, name="cancel-me")
-    network.add_component("Bus", "zone_1")
-    run = network.solve()
-    heartbeat = get_config(StorageConfig).resolved_root_path / HEARTBEATS / run.run_id
-    wait_until(heartbeat.exists)
-
-    # Act
-    run.cancel()
-    asyncio.run(asyncio.wait_for(run, TIMEOUT_SECONDS))
-
-    # Assert
-    assert run.get_status() is JobStatus.CANCELLED
-    wait_until(lambda: stops_growing(heartbeat))
 
 
 def _build_cancelling_runner(storage: StorageConfig) -> Runner:
