@@ -9,11 +9,7 @@ from functools import partial
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
-    CALL_TIMEOUT_SECONDS,
-    build_engine,
-    migrate_to_head,
-)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
@@ -24,17 +20,18 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
 )
+from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 logger = logging.getLogger(__name__)
 
 
-def build_postgresql_warehouse(url: str) -> Warehouse:
+def build_postgresql_warehouse(url: str, limits: PostgresqlLimits) -> Warehouse:
     """Every call runs on one event loop thread of its own, which ``stop`` ends."""
     migrate_to_head(url)
-    engine = build_engine(url)
+    engine = build_engine(url, limits)
     running = ExitStack()
-    loop_thread = running.enter_context(EventLoopThread(call_seconds=CALL_TIMEOUT_SECONDS))
+    loop_thread = running.enter_context(EventLoopThread(call_seconds=limits.call_timeout_seconds))
     running.callback(_dispose_on_the_loop_thread, engine, loop_thread)
     return Warehouse(
         networks=SyncNetworkWarehouse(PostgresqlNetworkWarehouse(engine), loop_thread),
@@ -43,9 +40,9 @@ def build_postgresql_warehouse(url: str) -> Warehouse:
     )
 
 
-def build_async_postgresql_warehouse(url: str) -> AsyncWarehouse:
+def build_async_postgresql_warehouse(url: str, limits: PostgresqlLimits) -> AsyncWarehouse:
     migrate_to_head(url)
-    engine = build_engine(url)
+    engine = build_engine(url, limits)
     return AsyncWarehouse(
         networks=PostgresqlNetworkWarehouse(engine),
         projects=PostgresqlProjectWarehouse(engine),

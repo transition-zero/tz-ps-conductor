@@ -15,6 +15,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
+from tz_ps_datawarehouse import PostgresqlLimits
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     MIGRATION_LOCK_KEY,
     build_engine,
@@ -34,7 +35,7 @@ CREATE_ALL_CALL = re.compile(r"\.create_all\(")
 
 def _run_on_the_database(url: str, work: Any) -> Any:
     async def run() -> Any:
-        engine = build_engine(url)
+        engine = build_engine(url, PostgresqlLimits())
         try:
             return await work(engine)
         finally:
@@ -109,7 +110,7 @@ def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
 
 
 async def _migrate_while_the_lock_is_held(url: str) -> bool:
-    holder = build_engine(url)
+    holder = build_engine(url, PostgresqlLimits())
     try:
         async with holder.begin() as connection:
             await connection.execute(
