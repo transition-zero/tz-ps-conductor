@@ -51,7 +51,7 @@ Feature: Choosing how a run is solved
 
   Scenario: The solve options of a framework this deployment lacks are not found
     Given a running API against an empty warehouse
-    When the solve options of framework "calliope" are read
+    When the solve options of framework "genx" are read
     Then the API answers 404
     And the problem is a "framework-not-found"
 
