@@ -48,6 +48,10 @@ APPLICATION_VERSION = "9"
 
 _SUFFIX_LENGTH = 8
 
+# DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
+# DBOS.destroy() joins it, so every stop waits up to one interval.
+_NOTIFICATION_POLL_SECONDS = 0.05
+
 
 class JobCompletion(Protocol):
     """The runner's inbound completion seam, satisfied structurally by ``Runner``.
@@ -139,6 +143,7 @@ def _dbos_config(system_database_url: str) -> DBOSConfig:
         "name": APP_NAME,
         "system_database_url": system_database_url,
         "application_version": APPLICATION_VERSION,
+        "notification_listener_polling_interval_sec": _NOTIFICATION_POLL_SECONDS,
     }
 
 

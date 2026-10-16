@@ -109,6 +109,16 @@ jobs:
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
 
+      # Git for Windows' cmd\git.exe and bin\git.exe only start mingw64\bin\git.exe, so
+      # through either one every git call the warehouse makes starts two processes.
+      - name: Put git's own binary first on PATH
+        if: runner.os == 'Windows'
+        run: Add-Content -Path $env:GITHUB_PATH -Value "$env:ProgramFiles\Git\mingw64\bin"
+
+      - name: Probe git spawn cost
+        if: runner.os == 'Windows'
+        run: uv run python ci_scripts/git_spawn_probe.py
+
       - name: Test
         # GNU make is not on PATH on the Windows runner image, so call pytest
         # through uv directly rather than `make coverage`. `logical`, not
