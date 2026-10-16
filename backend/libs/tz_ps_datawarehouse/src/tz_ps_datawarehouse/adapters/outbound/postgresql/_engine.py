@@ -48,7 +48,7 @@ def build_engine(url: str, limits: PostgresqlLimits) -> AsyncEngine:
 
 
 def start_migrated_engine(url: str, limits: PostgresqlLimits) -> LoopBoundEngine:
-    migrate_to_head(url)
+    migrate_to_head(url, limits)
     engine = build_engine(url, limits)
     running = ExitStack()
     loop_thread = running.enter_context(EventLoopThread(call_seconds=limits.call_timeout_seconds))
@@ -63,10 +63,13 @@ async def stop_engine(engine: AsyncEngine) -> None:
         logger.exception("a PostgreSQL engine did not close its connections")
 
 
-def migrate_to_head(url: str) -> None:
-    """A worker thread runs it on a loop of its own, so a caller on a running loop can call it."""
+def migrate_to_head(url: str, limits: PostgresqlLimits) -> None:
+    """A worker thread runs it on a loop of its own, so a caller on a running loop can call it.
+
+    Only the connect is limited: a migration waits on the advisory lock while another
+    process migrates."""
     with ThreadPoolExecutor(max_workers=1) as worker:
-        worker.submit(lambda: asyncio.run(_migrate(url))).result()
+        worker.submit(lambda: asyncio.run(_migrate(url, limits))).result()
 
 
 def build_migration_config() -> Config:
@@ -82,8 +85,10 @@ def _dispose_on_the_loop_thread(engine: AsyncEngine, loop_thread: EventLoopThrea
         logger.warning("the event loop is busy, so the engine's connections end with the process")
 
 
-async def _migrate(url: str) -> None:
-    engine = create_async_engine(url, poolclass=NullPool)
+async def _migrate(url: str, limits: PostgresqlLimits) -> None:
+    engine = create_async_engine(
+        url, poolclass=NullPool, connect_args={"timeout": limits.connect_timeout_seconds}
+    )
     try:
         async with engine.begin() as connection:
             await connection.execute(

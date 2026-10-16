@@ -46,7 +46,7 @@ def build_postgresql_warehouse(
 def build_async_postgresql_warehouse(
     url: str, limits: DuckdbLimits, keyframe_interval: int, postgresql_limits: PostgresqlLimits
 ) -> AsyncWarehouse:
-    migrate_to_head(url)
+    migrate_to_head(url, postgresql_limits)
     engine = build_engine(url, postgresql_limits)
     return AsyncWarehouse(
         networks=PostgresqlNetworkWarehouse(engine, limits, keyframe_interval),

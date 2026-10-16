@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import socket
 import subprocess
 import threading
 import time
@@ -227,3 +228,30 @@ def test_stopping_the_persistence_stops_the_run_store_too(postgresql_url: str) -
         # Assert
         with pytest.raises(RuntimeError, match="outside the loop's with block"):
             persistence.run_store.exists("run-1")
+
+
+@contextmanager
+def _start_a_server_that_never_answers() -> Iterator[str]:
+    """The operating system completes each connect, and nothing ever reads or replies."""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = listener.getsockname()[1]
+        yield f"postgresql+asyncpg://composer@127.0.0.1:{port}/composer"
+
+
+def test_a_start_against_a_server_that_never_answers_fails_after_the_connect_timeout() -> None:
+    # Arrange
+    with _start_a_server_that_never_answers() as url:
+        storage = StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_url=url,
+            postgresql_limits=PostgresqlLimits(connect_timeout_seconds=_SHORT_SECONDS),
+        )
+        started = time.monotonic()
+
+        # Act
+        with pytest.raises(TimeoutError):
+            build_warehouse(storage)
+        waited = time.monotonic() - started
+
+    # Assert
+    assert waited < _LOCK_HELD_SECONDS

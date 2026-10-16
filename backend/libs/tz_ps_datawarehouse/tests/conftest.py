@@ -208,8 +208,9 @@ def _postgresql_run_store(database_url: str, request: pytest.FixtureRequest) -> 
 def _build_postgresql_run_store(request: pytest.FixtureRequest, log_cap: LogCap) -> DurableRunStore:
     loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
     url = request.getfixturevalue("postgresql_url")
-    migrate_to_head(url)
-    engine = build_engine(url, PostgresqlLimits())
+    limits = PostgresqlLimits()
+    migrate_to_head(url, limits)
+    engine = build_engine(url, limits)
     request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
     return SyncDurableRunStore(PostgresqlRunStore(engine, log_cap), loop_thread)
 

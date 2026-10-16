@@ -551,10 +551,10 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 
 | Key | Default | Reason |
 |---|---|---|
-| (`pool_pre_ping`, not configurable) | on | The pool tests a connection before it gives it to a call. A restart or a failover closes each pooled connection, and the test replaces it, so no request fails. The cost is one round trip for each checkout. |
+| (`pool_pre_ping`, not configurable) | on | The pool tests a connection before it gives it to a call. A restart or a failover closes each pooled connection, and the test replaces it at its next checkout, so an idle stale connection fails no request. A call already running when the server restarts still fails. The cost is one round trip for each checkout. |
 | `pool_size` | 10 | The connections that stay open while idle. Several processes fit under the default `max_connections` of 100. |
 | `max_overflow` | 40 | The pool holds 50 connections in a burst: one for each of the 40 AnyIO worker threads, and 10 for the runner's workers. |
-| `connect_timeout_seconds` (asyncpg `timeout`) | 10 seconds | A server that does not answer in this time is down or cut off. The asyncpg default is 60 seconds. |
+| `connect_timeout_seconds` (asyncpg `timeout`) | 10 seconds | A server that does not answer in this time is down or cut off. The asyncpg default is 60 seconds. The migration at start obeys it too. |
 | `command_timeout_seconds` (asyncpg `command_timeout`) | 60 seconds | Longer than one statement of a call. It ends a statement that waits on a lock or on a lost server. The test before use obeys it too. |
 | `call_timeout_seconds` (one call of the sync form) | 300 seconds | `EventLoopThread` cancels a call that runs longer. It ends a call that waits on something the driver's limits do not cover. |
 
@@ -609,7 +609,7 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 
 1. Async forms of the warehouse ports and the run store port, with the sync forms as wrappers, and async wrappers over the git, JSON and SQLite adapters.
 2. The spine, config, migrations, the driver, the embedded PostgreSQL for tests, and `ProjectWarehouse` on PostgreSQL through the contract suite.
-   - Then the engine's settings of section 11.1 (#847): test a pooled connection before use, so a restart costs no request; limit the time to connect, the time of one command and the time of one call; and size the pool for the 40 AnyIO worker threads.
+   - Then the engine's settings of section 11.1 (#847): test a pooled connection before use, so a connection a restart left stale costs no request; limit the time to connect, the time of one command and the time of one call; and size the pool for the 40 AnyIO worker threads.
 3. `NetworkWarehouse` with lineage reads, the first keyframe and a person's save; no series.
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
 5. Keyframes, `delete_version` and the performance tests.

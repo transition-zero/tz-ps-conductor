@@ -106,7 +106,7 @@ def build_postgresql_run_store(
 def build_async_postgresql_run_store(
     url: str, limits: PostgresqlLimits, log_cap: LogCap = _DEFAULT_LOG_CAP
 ) -> AsyncDurableRunStore:
-    migrate_to_head(url)
+    migrate_to_head(url, limits)
     return PostgresqlRunStore(build_engine(url, limits), log_cap)
 
 
