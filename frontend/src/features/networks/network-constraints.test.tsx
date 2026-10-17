@@ -241,7 +241,54 @@ test("A refused expression is shown under the expression box and the dialog stay
 	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
 });
 
-test("A repeated name is shown under the name box", async () => {
+test("A name already in use in any case is refused under the name box, and nothing is sent", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE]);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "battery BALANCE",
+		expression: CAP.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"A constraint named Battery balance already exists.",
+		),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toBeInvalid();
+	expect(state.written).toEqual([]);
+});
+
+test("Editing a constraint keeps its own name without calling it in use", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE, CAP]);
+	const section = await openPage();
+	await userEvent.click(section.getByRole("button", { name: "Edit Gas cap" }));
+	const dialog = await screen.findByRole("dialog", { name: "Edit constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "gas cap",
+		expression: 'sum(Generator.p[carrier="gas"]) <= 3000',
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Saved constraint gas cap."),
+	).toBeInTheDocument();
+	expect(state.written).toHaveLength(1);
+});
+
+test("A repeated name the API refuses is shown under the name box", async () => {
 	// Arrange
 	serveConstraints([CHARGE]);
 	server.use(
@@ -250,7 +297,7 @@ test("A repeated name is shown under the name box", async () => {
 				errors: [
 					{
 						location: "body.constraints",
-						message: "Constraint names must be distinct: Battery balance.",
+						message: "Constraint names must be distinct: Wind floor.",
 					},
 				],
 			}),
@@ -264,7 +311,7 @@ test("A repeated name is shown under the name box", async () => {
 
 	// Act
 	await fillDialog(dialog, {
-		name: "Battery balance",
+		name: "Wind floor",
 		expression: CAP.expression,
 	});
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -272,7 +319,7 @@ test("A repeated name is shown under the name box", async () => {
 	// Assert
 	expect(
 		await within(dialog).findByText(
-			"Constraint names must be distinct: Battery balance.",
+			"Constraint names must be distinct: Wind floor.",
 		),
 	).toBeInTheDocument();
 	expect(within(dialog).getByLabelText("Name")).toBeInvalid();
