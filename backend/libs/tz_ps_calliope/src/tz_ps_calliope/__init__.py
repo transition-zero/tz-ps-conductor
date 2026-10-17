@@ -1,13 +1,28 @@
+from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
-from tz_ps_models import ComponentModel, ComponentType, NetworkModel, SolveOptions
+from tz_ps_models import (
+    ComponentModel,
+    ComponentType,
+    ConstraintProblem,
+    ConstraintVocabulary,
+    CustomConstraint,
+    NetworkModel,
+    QuantityMatchCount,
+    SolveOptions,
+)
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.framework import Framework
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.component_classes import CalliopeComponent, build_component_class
 from tz_ps_calliope.component_types import build_component_types
+from tz_ps_calliope.constraints import (
+    build_constraint_vocabulary,
+    count_quantity_matches,
+    list_constraint_problems,
+)
 from tz_ps_calliope.import_network import import_read_model
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
@@ -31,6 +46,20 @@ class CalliopeFramework(Framework):
     @property
     def solve_options(self) -> SolveOptions:
         return CALLIOPE_SOLVE_OPTIONS
+
+    @property
+    def constraint_vocabulary(self) -> ConstraintVocabulary:
+        return build_constraint_vocabulary()
+
+    def check_constraints(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[ConstraintProblem]:
+        return list_constraint_problems(network, constraints)
+
+    def count_constraint_matches(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[QuantityMatchCount]:
+        return count_quantity_matches(network, constraints)
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")

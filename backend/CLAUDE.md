@@ -669,7 +669,11 @@ repeated here.
   Its tag is the framework's `revision`, which digests the vocabulary and
   `supports_constraints`; the framework body carries `supports_constraints`. The default
   is empty; PyPSA's is `tz_ps_pypsa.constraints.build_constraint_vocabulary()`, read off
-  `build_vocabulary()`, so it never offers what a save refuses.
+  `build_vocabulary()`, so it never offers what a save refuses. Calliope's is
+  `tz_ps_calliope.constraints.build_constraint_vocabulary()`: `flow_cap`, `storage_cap`
+  (kind `investment`), `flow_out` and `flow_in` (kind `dispatch`), each with the
+  registry's dimensions other than `timesteps` as its filter keys (`nodes`, `techs`,
+  `carriers`; `storage_cap` takes no `carriers`).
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
@@ -806,7 +810,10 @@ repeated here.
   `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
   PyPSA static-frame row, so a solve resolves it as the check does. Both pass the rows
   through `iterate_active_components` first, so an inactive component is neither counted
-  nor matched by a filter.
+  nor matched by a filter. Calliope's `list_variable_entries` gives each index of a
+  variable from how Composer places techs (a TechNode, or a transmission Tech at both
+  ends of its link, with the carriers its `carrier_in`/`carrier_out` flags name), and its
+  counts are the components holding an index a quantity matches, with no constants.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other
@@ -1970,7 +1977,13 @@ lost.
   `Composer-<name>`, leaving inactive components out and counting a quantity that matches
   nothing as 0. A constraint left with no decision variable fails the run before the solve
   with `FailureReason.INVALID`, naming it, and the version that run authored reads
-  `invalid`.
+  `invalid`. The Calliope solver compiles them in
+  `tz_ps_solver_calliope._custom_constraints` to one maths file applied after
+  `Global.math` as `composer_constraints`, each constraint named `composer_<n>` by its
+  place in the list (Calliope takes one snake_case word). A filter becomes a slice naming
+  only labels a match holds, because Calliope refuses a label its dimension lacks, and a
+  flow is weighted by `timestep_weights`. The dual is `backend.shadow_prices.get`, which
+  answers NaN for a MILP, and is then left out.
 - **A run keeps a copy of both, so a listing reads no version.**
   `LocalSolveWorker.record_outcome` reads them off the authored version's record
   (`get_record`, never the model) and passes them to `record_outcome` as

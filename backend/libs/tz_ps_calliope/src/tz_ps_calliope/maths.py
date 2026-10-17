@@ -16,12 +16,27 @@ class MathExport:
     """Relative path -> the content the solver writes there."""
 
 
-def build_math_export(math: object, mode: str) -> MathExport:
+def build_math_export(
+    math: object, mode: str, appended: Mapping[str, Mapping[str, Any]] | None = None
+) -> MathExport:
     """Calliope applies base, then the mode's maths, then ``extra_math`` in order, so a
-    replacement for base or the mode is registered by path but not listed again."""
+    replacement for base or the mode is registered by path but not listed again.
+    ``appended`` files are applied after every file ``math`` names; a name ``math`` already
+    holds raises ValueError."""
     exported = MathExport()
-    if math is None:
-        return exported
+    if math is not None:
+        _add_network_math(exported, math, mode)
+    for name, content in (appended or {}).items():
+        if name in exported.math_paths or name in exported.extra_math:
+            raise ValueError(f"Global math already holds an entry named {name!r}")
+        path = f"math/{name}.yaml"
+        exported.math_paths[name] = path
+        exported.math_files[path] = content
+        exported.extra_math.append(name)
+    return exported
+
+
+def _add_network_math(exported: MathExport, math: object, mode: str) -> None:
     content = load_calliope_yaml(math) if isinstance(math, str) else math
     if not isinstance(content, Mapping):
         raise ValueError("Global math is not a mapping from a maths name to its content")
@@ -32,4 +47,3 @@ def build_math_export(math: object, mode: str) -> MathExport:
             exported.math_files[path] = entry
         if entry is None or name not in ("base", mode):
             exported.extra_math.append(name)
-    return exported
