@@ -1936,9 +1936,10 @@ lost.
   checks the list as a save does, through `NetworkModel.check_constraints`. A constraint
   with an error is left out and reported, and one with only warnings is kept and
   reported, each as a `network-file-warning` located `constraints.<name>.expression`. A
-  key that is not a list is one warning at `constraints`, and a member that is not a
-  constraint object, or that repeats a name, is one warning each. The import never
-  fails for them. "Custom constraints aren't carried by .nc files" is not a warning: the
+  key that is not a list, `null` included, is one warning at `constraints`, and a member
+  that is not a constraint object, or that repeats a name in any case, is one warning
+  each. A `meta` attribute that is not JSON, or not a JSON object, is one warning at
+  `meta`, and the import goes on as if it were empty. The import never fails for them. "Custom constraints aren't carried by .nc files" is not a warning: the
   frontend's import summary shows it when a `.nc` import holds no constraints.
 
 ### Results

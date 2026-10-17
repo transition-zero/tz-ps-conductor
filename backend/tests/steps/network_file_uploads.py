@@ -14,6 +14,7 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
+import xarray as xr
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.routes import get_import_executor_dependency
@@ -65,6 +66,8 @@ def _read_upload(file_name: str) -> bytes:
         return _write_network_named(NETWORK_NAME_BY_FILE[file_name])
     if file_name in _GENERATED_FILES:
         return _write_netcdf(_GENERATED_FILES[file_name]())
+    if file_name in _RAW_META_BY_FILE:
+        return _write_netcdf_with_raw_meta(_RAW_META_BY_FILE[file_name])
     return (FIXTURES / file_name).read_bytes()
 
 
@@ -93,6 +96,22 @@ def _write_netcdf(network: pypsa.Network) -> bytes:
         path = Path(directory) / "network.nc"
         network.export_to_netcdf(str(path))
         return path.read_bytes()
+
+
+# PyPSA always writes `meta` as JSON of a dict, so these are written over its attribute.
+_RAW_META_BY_FILE = {"meta-not-json.nc": "{not json", "meta-not-an-object.nc": "[1, 2]"}
+
+
+def _write_netcdf_with_raw_meta(raw: str) -> bytes:
+    with tempfile.TemporaryDirectory() as directory:
+        exported = Path(directory) / "exported.nc"
+        _build_two_generators().export_to_netcdf(str(exported))
+        with xr.open_dataset(exported) as dataset:
+            loaded = dataset.load()
+        loaded.attrs["meta"] = raw
+        rewritten = Path(directory) / "network.nc"
+        loaded.to_netcdf(rewritten)
+        return rewritten.read_bytes()
 
 
 def _build_two_generators() -> pypsa.Network:
@@ -155,6 +174,10 @@ def _build_with_constraints(constraints: object) -> pypsa.Network:
 
 _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
+    "null-constraints.nc": lambda: _build_with_constraints(None),
+    "constraints-repeated-in-case.nc": lambda: _build_with_constraints(
+        [_CAP, {**_SHARE, "name": "CAP"}]
+    ),
     "one-bad-constraint.nc": lambda: _build_with_constraints([_CAP, _BROKEN]),
     "malformed-constraints.nc": lambda: _build_with_constraints("sum(Generator.p_nom) <= 5"),
     "valid-values.nc": _build_two_generators,

@@ -20,12 +20,13 @@ _LOCATION = "constraints"
 
 def import_constraints(model: NetworkModel, meta: Any) -> None:
     """Reads ``meta["composer"]["constraints"]``, a list of ``{name, expression,
-    description?}``, and checks it as a save would. A constraint with an error is reported
-    and left out; one with only warnings is kept and reported."""
+    description?}``, and checks it as a save would. A constraint with an error, or whose
+    name an earlier one holds in any case, is reported and left out; one with only warnings
+    is kept and reported."""
     composer = meta.get("composer") if isinstance(meta, Mapping) else None
-    held = composer.get("constraints") if isinstance(composer, Mapping) else None
-    if held is None:
+    if not isinstance(composer, Mapping) or "constraints" not in composer:
         return
+    held = composer["constraints"]
     if not isinstance(held, list):
         _warn("`composer.constraints` must be a list of constraint objects.")
         return
@@ -48,10 +49,10 @@ def _read_candidates(held: list[Any]) -> list[CustomConstraint]:
         except ValidationError as refusal:
             _warn(f"Constraint {number} was left out: {_describe(refusal)}.")
             continue
-        if constraint.name in names:
+        if constraint.name.lower() in names:
             _warn(f"Constraint {number} repeats the name `{constraint.name}`, so it is left out.")
             continue
-        names.add(constraint.name)
+        names.add(constraint.name.lower())
         candidates.append(constraint)
     return candidates
 
