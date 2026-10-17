@@ -6,6 +6,7 @@ import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
+import { RunConstraints } from "./run-constraints";
 import { formatObjective, formatSolveTime, fullObjective } from "./run-format";
 import type { Solved } from "./solved";
 import { TypeRail } from "./solved-components";
@@ -97,6 +98,7 @@ export function RunResults({
 					)}
 				</ResultCard>
 			</div>
+			{solved !== undefined && <RunConstraints solved={solved} />}
 			{solved !== undefined && (
 				<TypeRail run={run} solved={solved} type={type} />
 			)}
