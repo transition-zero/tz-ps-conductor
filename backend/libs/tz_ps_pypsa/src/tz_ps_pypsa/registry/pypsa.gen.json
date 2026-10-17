@@ -1,5 +1,5 @@
 {
-  "schema_version": 6,
+  "schema_version": 7,
   "source": {
     "repository": "PyPSA/PyPSA",
     "tag": "v1.3.0",
@@ -216,6 +216,9 @@
           "description": "Maximum capacity ratio for new installed capacity per investment period",
           "status": "Input (optional)"
         }
+      ],
+      "capacities": [
+        "max_growth"
       ]
     },
     "Generator": {
@@ -728,10 +731,12 @@
           "one_sign": true
         }
       ],
-      "nominal_capacities": [
+      "capacities": [
         "p_nom",
         "p_nom_min",
-        "p_nom_max"
+        "p_nom_max",
+        "p_nom_set",
+        "p_nom_mod"
       ]
     },
     "GlobalConstraint": {
@@ -1159,10 +1164,12 @@
           "x": "s_nom"
         }
       ],
-      "nominal_capacities": [
+      "capacities": [
         "s_nom",
         "s_nom_min",
-        "s_nom_max"
+        "s_nom_max",
+        "s_nom_set",
+        "s_nom_mod"
       ]
     },
     "LineType": {
@@ -1784,10 +1791,12 @@
           "one_sign": true
         }
       ],
-      "nominal_capacities": [
+      "capacities": [
         "p_nom",
         "p_nom_min",
-        "p_nom_max"
+        "p_nom_max",
+        "p_nom_set",
+        "p_nom_mod"
       ]
     },
     "Load": {
@@ -2441,10 +2450,12 @@
           "one_sign": true
         }
       ],
-      "nominal_capacities": [
+      "capacities": [
         "p_nom",
         "p_nom_min",
-        "p_nom_max"
+        "p_nom_max",
+        "p_nom_set",
+        "p_nom_mod"
       ]
     },
     "Shape": {
@@ -3011,10 +3022,12 @@
           "x": "p_nom"
         }
       ],
-      "nominal_capacities": [
+      "capacities": [
         "p_nom",
         "p_nom_min",
-        "p_nom_max"
+        "p_nom_max",
+        "p_nom_set",
+        "p_nom_mod"
       ]
     },
     "Store": {
@@ -3353,10 +3366,12 @@
           "x": "e_nom"
         }
       ],
-      "nominal_capacities": [
+      "capacities": [
         "e_nom",
         "e_nom_min",
-        "e_nom_max"
+        "e_nom_max",
+        "e_nom_set",
+        "e_nom_mod"
       ]
     },
     "SubNetwork": {
@@ -3776,10 +3791,12 @@
           "x": "s_nom"
         }
       ],
-      "nominal_capacities": [
+      "capacities": [
         "s_nom",
         "s_nom_min",
-        "s_nom_max"
+        "s_nom_max",
+        "s_nom_set",
+        "s_nom_mod"
       ]
     },
     "TransformerType": {
@@ -4824,5 +4841,5 @@
       }
     ]
   },
-  "content_hash": "sha256:c129a674ed3c66291f0ec3ec3d308a4b5303e4af66d562a7519f2b0dc289ef37"
+  "content_hash": "sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88"
 }
