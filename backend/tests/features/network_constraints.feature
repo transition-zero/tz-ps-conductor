@@ -29,6 +29,29 @@ Feature: A network's custom constraints
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints []
 
+  Scenario: A network is created with its constraints
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework with the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5", "description": "Small"}]
+    Then the API answers 201
+    And the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5", "description": "Small"}]
+    When network "baseline" of "acme" is fetched
+    Then the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5", "description": "Small"}]
+
+  Scenario Outline: A network is not created with constraints a save refuses, <case>
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework with the constraints <constraints>
+    Then the API answers 422
+    And the problem is a "<problem>"
+    When network "baseline" of "acme" is fetched
+    Then the API answers 404
+
+    Examples:
+      | case                     | constraints                                                                                                       | problem             |
+      | a strict inequality      | [{"name": "cap", "expression": "sum(Generator.p_nom) > 5"}]                                                       | invalid-constraints |
+      | a name repeated in case  | [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}, {"name": "CAP", "expression": "sum(Load.p_set) >= 1"}] | validation-failed   |
+
   Scenario Outline: A <framework> network takes constraints
     Given a running API against an empty warehouse
     When project "acme" is created
@@ -162,6 +185,7 @@ Feature: A network's custom constraints
     Examples:
       | case             | body                                                                                                                             |
       | a repeated name  | {"constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}, {"name": "cap", "expression": "sum(Load.p_set) >= 1"}]} |
+      | a name repeated in another case | {"constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}, {"name": "Cap", "expression": "sum(Load.p_set) >= 1"}]} |
       | a blank name     | {"constraints": [{"name": " ", "expression": "sum(Generator.p_nom) <= 5"}]}                                                      |
       | no expression    | {"constraints": [{"name": "cap"}]}                                                                                               |
       | a blank expression | {"constraints": [{"name": "cap", "expression": ""}]}                                                                           |

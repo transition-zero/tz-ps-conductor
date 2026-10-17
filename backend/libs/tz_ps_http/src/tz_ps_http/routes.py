@@ -354,7 +354,7 @@ def _build_project_resource(record: ProjectRecord) -> schemas.Project:
     response_model=schemas.Network,
     responses=schemas.build_problem_responses(404, 409, 422, 503),
     tags=["networks"],
-    description="Create an empty network at version 1.",
+    description="Create a network with no components at version 1, holding any constraints sent.",
 )
 def create_network(
     project: ProjectSegment,
@@ -369,6 +369,8 @@ def create_network(
     network = Network(name=body.name, framework=body.framework)
     network.timesteps = body.timesteps
     network.description = body.description
+    network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
+    network.model.validate_constraints()
     owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
@@ -510,7 +512,7 @@ def write_network_constraints(
     with _validate_if_match(if_match):
         info = projects.get(project).update_constraints(
             name,
-            [CustomConstraint.model_validate(sent.model_dump()) for sent in body.constraints],
+            [_build_custom_constraint(sent) for sent in body.constraints],
             title="replace constraints",
             description=_build_request_note(request),
             expected_version_id=if_match,
@@ -1234,6 +1236,10 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         constraints=[_build_constraint_resource(held) for held in record.constraints],
         component_counts=_count_components_by_url_token(record),
     )
+
+
+def _build_custom_constraint(sent: schemas.Constraint) -> CustomConstraint:
+    return CustomConstraint.model_validate(sent.model_dump())
 
 
 def _build_constraint_resource(constraint: CustomConstraint) -> schemas.Constraint:

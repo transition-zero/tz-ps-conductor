@@ -30,7 +30,7 @@ class ConstraintProblem:
 
 
 def normalise_constraints(value: Any) -> tuple[CustomConstraint, ...]:
-    """Raises ValueError for a name held twice; names are matched exactly."""
+    """Raises ValueError for a name held twice, ignoring case."""
     constraints = tuple(
         item if isinstance(item, CustomConstraint) else CustomConstraint.model_validate(item)
         for item in (value or ())
@@ -40,7 +40,10 @@ def normalise_constraints(value: Any) -> tuple[CustomConstraint, ...]:
 
 
 def validate_distinct_constraint_names(names: Iterable[str]) -> None:
-    repeated = sorted(name for name, count in Counter(names).items() if count > 1)
+    """Names are compared ignoring case, as network names are."""
+    held = list(names)
+    counts = Counter(name.lower() for name in held)
+    repeated = sorted({name for name in held if counts[name.lower()] > 1})
     if repeated:
         raise ValueError(f"constraint names are not unique: {repeated}")
 

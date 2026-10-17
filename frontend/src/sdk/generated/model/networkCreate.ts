@@ -51,6 +51,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { Constraint } from './constraint.ts';
 
 export interface NetworkCreate {
   /** @minLength 1 */
@@ -70,4 +71,10 @@ export interface NetworkCreate {
      */
   timesteps?: string[];
   description?: string;
+  /**
+     * The network's custom constraints, in the order given, checked as a
+     * replace of the constraints checks them. Their names must be distinct,
+     * ignoring case.
+     */
+  constraints?: Constraint[];
 }

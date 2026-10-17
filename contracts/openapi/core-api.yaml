@@ -387,8 +387,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            Unique within the network, matched exactly. No leading or trailing
-            whitespace.
+            Unique within the network, ignoring case, as network names are. No
+            leading or trailing whitespace.
         expression: {type: string, minLength: 1}
         description:
           type: string
@@ -807,6 +807,14 @@ components:
             solve runs against the one its framework invents, and no series can
             be uploaded for it.
         description: {type: string, default: ''}
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          default: []
+          description: |
+            The network's custom constraints, in the order given, checked as a
+            replace of the constraints checks them. Their names must be distinct,
+            ignoring case.
 
     NetworkCopy:
       type: object
@@ -871,7 +879,8 @@ components:
           items: {$ref: '#/components/schemas/Constraint'}
           description: |
             The network's new custom constraints, replacing every one it holds, kept
-            in the order given. Their names must be distinct. Empty removes them all.
+            in the order given. Their names must be distinct, ignoring case. Empty
+            removes them all.
 
     TimestepsSlice:
       type: object
@@ -2163,7 +2172,12 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Validation error, or the framework is not registered here.
+          description: |
+            Validation error, including a repeated constraint name, or the framework
+            is not registered here. A constraint that does not parse is refused as
+            `/problems/invalid-constraints`, located as
+            `body.constraints.<n>.expression`, and constraints on a framework that
+            takes none as `/problems/constraints-not-supported`. Nothing is created.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

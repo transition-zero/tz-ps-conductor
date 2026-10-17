@@ -56,7 +56,8 @@ import type { Constraint } from './constraint.ts';
 export interface NetworkConstraints {
   /**
      * The network's new custom constraints, replacing every one it holds, kept
-     * in the order given. Their names must be distinct. Empty removes them all.
+     * in the order given. Their names must be distinct, ignoring case. Empty
+     * removes them all.
      */
   constraints: Constraint[];
 }

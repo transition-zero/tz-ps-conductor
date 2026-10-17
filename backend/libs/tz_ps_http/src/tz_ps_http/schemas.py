@@ -182,6 +182,19 @@ def _validate_distinct_timesteps(timesteps: list[str]) -> list[str]:
 Timesteps = Annotated[list[TrimmedText], AfterValidator(_validate_distinct_timesteps)]
 
 
+class Constraint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: TrimmedName
+    expression: Annotated[StorableText, Field(min_length=1)]
+    description: StorableText = ""
+
+
+def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constraint]:
+    validate_distinct_constraint_names(constraint.name for constraint in constraints)
+    return constraints
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
@@ -196,6 +209,8 @@ class NetworkCreate(BaseModel):
 
     description: StorableText = ""
 
+    constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)] = []
+
 
 class NetworkUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -207,19 +222,6 @@ class NetworkTimesteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timesteps: Timesteps
-
-
-class Constraint(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: TrimmedName
-    expression: Annotated[StorableText, Field(min_length=1)]
-    description: StorableText = ""
-
-
-def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constraint]:
-    validate_distinct_constraint_names(constraint.name for constraint in constraints)
-    return constraints
 
 
 class NetworkConstraints(BaseModel):
