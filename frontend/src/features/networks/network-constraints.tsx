@@ -83,10 +83,14 @@ export function NetworkConstraints({ network }: { network: Network }) {
 								<span className="flex items-center gap-2">
 									<span className="font-medium">{constraint.name}</span>
 									<CheckState
-										checked={check.data?.constraints.find(
-											(checked, at) =>
-												at === index && checked.name === constraint.name,
-										)}
+										checked={
+											check.isPlaceholderData
+												? undefined
+												: check.data?.constraints.find(
+														(checked, at) =>
+															at === index && checked.name === constraint.name,
+													)
+										}
 									/>
 								</span>
 								<code className="whitespace-pre-wrap break-words font-mono text-xs">

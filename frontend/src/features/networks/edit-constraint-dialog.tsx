@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
-import { nameRefusal } from "#/features/forms/names";
+import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { ifMatch, settle } from "#/features/series/series-write";
@@ -55,16 +55,16 @@ interface Refused {
 }
 
 // The list a check is sent, with the draft at `at` under a name no other constraint
-// holds, so a name still being typed cannot make the whole check a 422.
+// holds in any case, so a name still being typed cannot make the whole check a 422.
 function draftList(
 	constraints: readonly Constraint[],
 	at: number,
 	draft: { name: string; expression: string },
 ): Constraint[] {
 	const others = constraints.filter((_, index) => index !== at);
-	const taken = new Set(others.map(({ name }) => name));
+	const taken = others.map(({ name }) => name);
 	let name = draft.name.trim() || "Draft";
-	for (let suffix = 2; taken.has(name); suffix += 1) {
+	for (let suffix = 2; nameInUse(name, taken) !== undefined; suffix += 1) {
 		name = `Draft ${suffix}`;
 	}
 	const list = constraints.slice();

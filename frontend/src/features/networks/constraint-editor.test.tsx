@@ -437,6 +437,117 @@ test("each listed constraint shows its check: a tick, or how many warnings it ha
 	expect(within(cap).getByText("2 warnings")).toBeInTheDocument();
 });
 
+test("a name typed in another case beside one in use still shows the live check", async () => {
+	// Arrange
+	serveNetwork([CAP]);
+	const expression = "sum(Link.p_nom) <= 10";
+	server.use(
+		http.post(`${CONSTRAINTS}\\:check`, async ({ request }) => {
+			const { constraints } = (await request.json()) as NetworkConstraints;
+			const names = constraints.map(({ name }) => name.toLowerCase());
+			if (new Set(names).size < names.length) {
+				return problemResponse(
+					422,
+					"duplicate-constraint-name",
+					"Two constraints share a name.",
+				);
+			}
+			return HttpResponse.json({
+				constraints: constraints.map((constraint) => ({
+					name: constraint.name,
+					problems: [],
+					quantities:
+						constraint.expression === expression
+							? [
+									{
+										quantity: "Link.p_nom",
+										position: 4,
+										variables: 2,
+										constants: 1,
+									},
+								]
+							: [],
+				})),
+			});
+		}),
+	);
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(within(dialog).getByLabelText("Name"), "gas cap");
+	await enter(box, expression);
+
+	// Assert
+	const matches = await within(dialog).findByRole("list", { name: "Matches" });
+	expect(matches).toHaveTextContent("Link.p_nom: 2 extendable, 1 fixed");
+});
+
+test("a listed constraint shows no check state while its new expression is checked", async () => {
+	// Arrange
+	const edited = "sum(Generator.p) <= 10";
+	let current = network("Iberia 2035", "iberia-base", {
+		version_id: "v-7",
+		constraints: [CAP],
+	});
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(() => current),
+		http.put(CONSTRAINTS, async ({ request }) => {
+			const body = (await request.json()) as NetworkConstraints;
+			current = {
+				...current,
+				version_id: "v-8",
+				constraints: body.constraints,
+			};
+			return HttpResponse.json(version(8, "Saved constraints"));
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const { constraints } = (await request.json()) as NetworkConstraints;
+			if (constraints.some(({ expression }) => expression === edited)) {
+				await held;
+			}
+			return {
+				constraints: constraints.map(({ name, expression }) => ({
+					name,
+					problems:
+						expression === CAP.expression
+							? [
+									{
+										severity: "warning" as const,
+										message: "No Generator has carrier `gas`.",
+										position: 16,
+									},
+								]
+							: [],
+					quantities: [],
+				})),
+			};
+		}),
+	);
+	const section = await openPage();
+	expect(await section.findByText("1 warning")).toBeInTheDocument();
+	await userEvent.click(section.getByRole("button", { name: "Edit Gas cap" }));
+	const dialog = await screen.findByRole("dialog", { name: "Edit constraint" });
+	const box = within(dialog).getByLabelText("Expression");
+	await userEvent.clear(box);
+	await enter(box, edited);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await screen.findByText("Saved constraint Gas cap.");
+	const row = await section.findByRole("listitem");
+	await within(row).findByText(edited);
+
+	// Assert
+	expect(within(row).queryByText("1 warning")).not.toBeInTheDocument();
+	expect(within(row).queryByText("No problems")).not.toBeInTheDocument();
+	release();
+	expect(await within(row).findByText("No problems")).toBeInTheDocument();
+});
+
 test("the Constraints section is hidden for a framework that takes no constraints", async () => {
 	// Arrange
 	serveNetwork([CAP]);
