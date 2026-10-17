@@ -412,3 +412,47 @@ def test_a_milp_reports_whether_a_constraint_binds_and_no_dual() -> None:
     # Assert
     assert metadata[build_constraint_binding_key("wind_share")] is True
     assert build_constraint_dual_key("wind_share") not in metadata
+
+
+@requires_pypsa
+def test_terms_that_cancel_fail_the_run_as_invalid_naming_it() -> None:
+    # Arrange
+    cancelling = ("cancelling", "sum(Generator.p_nom) - sum(Generator.p_nom) <= 5")
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(_three_node_network(cancelling))
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "cancelling" in (raised.value.detail or "")
+
+
+@requires_pypsa
+def test_terms_on_the_same_variables_combine() -> None:
+    # Arrange
+    doubled_less_one = (
+        "solar_cap",
+        '2 * sum(Generator.p_nom[name="sa_solar"]) - sum(Generator.p_nom[name="sa_solar"]) <= 5',
+    )
+
+    # Act
+    written = _solve(_three_node_network(doubled_less_one))
+
+    # Assert
+    assert _whole_horizon_output(written, "Generator", "sa_solar", "p_nom_opt") == pytest.approx(
+        5.0, abs=1e-6
+    )
+
+
+@requires_pypsa
+def test_a_binding_upper_cap_reports_a_negative_dual() -> None:
+    # Arrange
+    cap = ("solar_cap", 'sum(Generator.p_nom[name="sa_solar"]) <= 5')
+
+    # Act
+    metadata = _metadata(_solve(_three_node_network(cap)))
+
+    # Assert
+    assert metadata[build_constraint_binding_key("solar_cap")] is True
+    assert metadata[build_constraint_dual_key("solar_cap")] < 0.0

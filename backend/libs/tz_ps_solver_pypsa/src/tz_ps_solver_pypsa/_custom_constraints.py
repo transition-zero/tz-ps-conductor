@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -74,13 +74,18 @@ def _compile(network: pypsa.Network, constraint: CustomConstraint) -> CompiledCo
             FailureReason.INVALID,
             detail=f"Custom constraint `{constraint.name}` does not resolve on PyPSA.",
         )
-    terms: list[_VariableTerm] = []
+    combined: dict[tuple[str, str, tuple[str, ...]], _VariableTerm] = {}
     right_hand_side = resolved.constant
     for term in resolved.terms:
         variables, constant = _split_term(network, term)
         if variables:
-            terms.append(_VariableTerm(term, variables))
+            definition = term.definition
+            key = (definition.component_type, definition.attribute, variables)
+            held = combined.get(key)
+            coefficient = term.coefficient + (held.term.coefficient if held else 0.0)
+            combined[key] = _VariableTerm(replace(term, coefficient=coefficient), variables)
         right_hand_side -= term.coefficient * constant
+    terms = [variable for variable in combined.values() if variable.term.coefficient != 0.0]
     if not terms:
         raise SolveError(
             FailureReason.INVALID,
