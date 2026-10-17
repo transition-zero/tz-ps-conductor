@@ -89,6 +89,13 @@ export function ConstraintEditor({
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if (event.ctrlKey && event.code === "Space") {
+			event.preventDefault();
+			setCursor(event.currentTarget.selectionStart);
+			setSelected(0);
+			setOpen(true);
+			return;
+		}
 		if (!showing) {
 			return;
 		}
@@ -252,7 +259,8 @@ function useValues(
 	}, [wanted, rows.data]);
 }
 
-// A type with no `bus` is filtered by its `bus0`, as the API reads the key.
+// A type with no `bus` is filtered by its `bus0`, as the API reads the key; `bus0`
+// and `bus1` each read their own end.
 function heldValues(row: ComponentBody, key: string): string[] {
 	if (key === "name") {
 		return [row.name];

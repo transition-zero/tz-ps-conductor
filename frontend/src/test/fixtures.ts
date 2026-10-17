@@ -272,27 +272,28 @@ export function solveOption(
 
 // PyPSA's constraint vocabulary as the API publishes it.
 export function pypsaConstraintVocabulary(): ConstraintVocabulary {
-	const all = ["name", "carrier", "bus"];
+	const one = ["name", "carrier", "bus"];
+	const two = [...one, "bus0", "bus1"];
 	return {
 		quantities: [
-			{ name: "Generator.p_nom", kind: "capacity", filter_keys: all },
-			{ name: "Line.s_nom", kind: "capacity", filter_keys: all },
-			{ name: "Link.p_nom", kind: "capacity", filter_keys: all },
-			{ name: "Process.p_nom", kind: "capacity", filter_keys: all },
-			{ name: "StorageUnit.p_nom", kind: "capacity", filter_keys: all },
-			{ name: "Store.e_nom", kind: "capacity", filter_keys: all },
+			{ name: "Generator.p_nom", kind: "capacity", filter_keys: one },
+			{ name: "Line.s_nom", kind: "capacity", filter_keys: two },
+			{ name: "Link.p_nom", kind: "capacity", filter_keys: two },
+			{ name: "Process.p_nom", kind: "capacity", filter_keys: two },
+			{ name: "StorageUnit.p_nom", kind: "capacity", filter_keys: one },
+			{ name: "Store.e_nom", kind: "capacity", filter_keys: one },
 			{
 				name: "Transformer.s_nom",
 				kind: "capacity",
-				filter_keys: ["name", "bus"],
+				filter_keys: ["name", "bus", "bus0", "bus1"],
 			},
-			{ name: "Generator.p", kind: "dispatch", filter_keys: all },
-			{ name: "Link.p0", kind: "dispatch", filter_keys: all },
-			{ name: "Link.p1", kind: "dispatch", filter_keys: all },
-			{ name: "StorageUnit.p_dispatch", kind: "dispatch", filter_keys: all },
-			{ name: "Load.p_set", kind: "input", filter_keys: all },
+			{ name: "Generator.p", kind: "dispatch", filter_keys: one },
+			{ name: "Link.p0", kind: "dispatch", filter_keys: two },
+			{ name: "Link.p1", kind: "dispatch", filter_keys: two },
+			{ name: "StorageUnit.p_dispatch", kind: "dispatch", filter_keys: one },
+			{ name: "Load.p_set", kind: "input", filter_keys: one },
 		],
-		filter_keys: all,
+		filter_keys: two,
 	};
 }
 

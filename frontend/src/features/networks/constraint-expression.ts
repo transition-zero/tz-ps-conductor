@@ -53,12 +53,15 @@ export function completionAt(
 	return undefined;
 }
 
+// Inside quotes a backslash escapes the character after it, as the API reads a value.
 function openQuoteAt(text: string): number | undefined {
 	let opened: number | undefined;
 	for (let index = 0; index < text.length; index += 1) {
 		const character = text[index];
 		if (opened === undefined && (character === '"' || character === "'")) {
 			opened = index;
+		} else if (opened !== undefined && character === "\\") {
+			index += 1;
 		} else if (opened !== undefined && character === text[opened]) {
 			opened = undefined;
 		}
@@ -83,7 +86,8 @@ export function offersFor(
 }
 
 // The text with `offer` accepted at the cursor, and where the cursor goes after it.
-// A value is always written quoted, so one holding a space still reads as one value.
+// A value is always written quoted, so one holding a space still reads as one value,
+// with its backslashes and its quote escaped.
 export function accept(
 	text: string,
 	cursor: number,
@@ -94,7 +98,10 @@ export function accept(
 	let end = cursor;
 	if (completion.kind === "value") {
 		const quote = completion.quote ?? '"';
-		inserted = `${quote}${offer}${quote}`;
+		const escaped = offer
+			.replaceAll("\\", "\\\\")
+			.replaceAll(quote, `\\${quote}`);
+		inserted = `${quote}${escaped}${quote}`;
 		if (completion.quote !== undefined && text[cursor] === completion.quote) {
 			end += 1;
 		}
@@ -127,7 +134,7 @@ export function underlined(
 	position: number,
 ): { start: number; end: number } {
 	const rest = text.slice(position);
-	const token = /^(?:"[^"]*"?|'[^']*'?|[\w.]+)/.exec(rest);
+	const token = /^(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|[\w.]+)/.exec(rest);
 	const length = token?.[0].length ?? (rest.length > 0 ? 1 : 0);
 	return { start: position, end: position + length };
 }
