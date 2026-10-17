@@ -90,6 +90,27 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
       | bus0 | 0         | 1         |
       | bus1 | 2         | 1         |
 
+  Scenario Outline: A check leaves an inactive component out, as the solve does, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    And the network holds an inactive extendable generator "wind_old" with carrier "wind"
+    When the constraints [{"name": "cap", "expression": "<expression>"}] are checked against the network
+    Then the API answers 200
+    And the check finds no problem and counts <variables> variables and <constants> constants
+
+    Examples:
+      | case             | expression                                   | variables | constants |
+      | by its carrier   | sum(Generator.p_nom[carrier=\"wind\"]) <= 5  | 1         | 0         |
+      | with no filter   | sum(Generator.p_nom) <= 5                    | 1         | 1         |
+
+  Scenario: A filter naming only an inactive component is a warning on a check
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    And the network holds an inactive extendable generator "wind_old" with carrier "wind"
+    When the constraints [{"name": "cap", "expression": "sum(Generator.p_nom[name=\"wind_old\"]) <= 5"}] are checked against the network
+    Then the API answers 200
+    And the check warns "No Generator is named `wind_old`." at position 20
+
   Scenario: A save keeps a constraint filtered by a link's bus1
     Given a running API against an empty warehouse
     And project "acme" holds the battery network "baseline"

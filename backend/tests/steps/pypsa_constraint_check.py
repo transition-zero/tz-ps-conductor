@@ -76,6 +76,24 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
         assert response.status_code == 201, response.text
 
 
+@given(
+    parsers.parse(
+        'the network holds an inactive extendable generator "{name}" with carrier "{carrier}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, name: str, carrier: str) -> None:
+    body = {
+        "component_type": "Generator",
+        "name": name,
+        "bus": "zone_1",
+        "carrier": carrier,
+        "p_nom_extendable": True,
+        "active": False,
+    }
+    for response in add_components(_client(lifecycle_context), (body,)):
+        assert response.status_code == 201, response.text
+
+
 @when(
     parsers.re(
         r"the constraints (?P<constraints>\[.*\]) are checked against "

@@ -37,6 +37,7 @@ DISPATCH_QUANTITIES = (
 INPUT_QUANTITIES = (("Load", "p_set"),)
 
 NAME_KEY = "name"
+ACTIVE_ATTRIBUTE = "active"
 
 
 class QuantityKind(StrEnum):
@@ -171,6 +172,17 @@ def select_matches(
         else:
             constants.append(name)
     return QuantityMatches(tuple(variables), tuple(constants))
+
+
+def iterate_active_components(
+    components: Iterable[tuple[str, ComponentValues]],
+) -> Iterator[tuple[str, ComponentValues]]:
+    """PyPSA makes no variable for an inactive component and leaves it out of the solve, so
+    a check leaves it out too. An unset ``active`` is PyPSA's default, True."""
+    for name, values in components:
+        held = values.get(ACTIVE_ATTRIBUTE)
+        if held is None or bool(held):
+            yield name, values
 
 
 def _admits(
@@ -360,16 +372,17 @@ def _describe_unheld(definition: QuantityDefinition, key: str, value: str) -> st
 def _list_component_values(
     network: NetworkModel, definition: QuantityDefinition
 ) -> list[tuple[str, ComponentValues]]:
-    attributes = [*definition.filter_attributes.values()]
+    attributes = [*definition.filter_attributes.values(), ACTIVE_ATTRIBUTE]
     if definition.extendable_attribute is not None:
         attributes.append(definition.extendable_attribute)
-    return [
+    held = (
         (
             component.name,
             {attribute: getattr(component, attribute, None) for attribute in attributes},
         )
         for component in network.list_components(definition.component_type)
-    ]
+    )
+    return list(iterate_active_components(held))
 
 
 def _join(items: Sequence[str], conjunction: str) -> str:

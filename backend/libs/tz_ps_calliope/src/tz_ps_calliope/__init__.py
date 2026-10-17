@@ -32,10 +32,6 @@ class CalliopeFramework(Framework):
     def solve_options(self) -> SolveOptions:
         return CALLIOPE_SOLVE_OPTIONS
 
-    @property
-    def supports_constraints(self) -> bool:
-        return True
-
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")
         if isinstance(component_type, ComponentType):

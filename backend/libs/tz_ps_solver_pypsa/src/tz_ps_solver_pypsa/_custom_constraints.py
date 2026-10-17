@@ -21,6 +21,7 @@ from tz_ps_pypsa.constraints import (
     ComponentValues,
     QuantityKind,
     ResolvedTerm,
+    iterate_active_components,
     resolve_linear_constraint,
     select_matches,
 )
@@ -110,10 +111,7 @@ def _split_term(network: pypsa.Network, term: ResolvedTerm) -> tuple[tuple[str, 
 
 
 def _iterate_active_rows(static: pd.DataFrame) -> Iterator[tuple[str, ComponentValues]]:
-    """PyPSA makes no variable for an inactive component and leaves it out of the solve."""
-    for name, row in static.iterrows():
-        if bool(row.get("active", True)):
-            yield str(name), row
+    return iterate_active_components((str(name), row) for name, row in static.iterrows())
 
 
 def _sum_input(network: pypsa.Network, term: ResolvedTerm, names: tuple[str, ...]) -> float:

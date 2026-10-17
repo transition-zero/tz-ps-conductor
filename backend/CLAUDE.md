@@ -778,7 +778,9 @@ repeated here.
   `carrier` where the type declares it, and `bus`, which reads `bus0` on a type with no
   `bus`; such a two-ended type (Line, Link, Transformer, Process) also takes `bus0` and
   `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
-  PyPSA static-frame row, so a solve resolves it as the check does.
+  PyPSA static-frame row, so a solve resolves it as the check does. Both pass the rows
+  through `iterate_active_components` first, so an inactive component is neither counted
+  nor matched by a filter.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other
