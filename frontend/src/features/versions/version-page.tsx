@@ -174,8 +174,12 @@ export function VersionPage({
 				</PageHeaderHeading>
 				<PageHeaderActions>
 					{compare !== undefined && (
-						<Button variant="outline" onClick={compare}>
-							Compare with current
+						<Button
+							variant="outline"
+							title="Compare with current"
+							onClick={compare}
+						>
+							Compare
 						</Button>
 					)}
 					<SaveAsNetworkButton
@@ -183,7 +187,7 @@ export function VersionPage({
 						name={name}
 						versionId={versionId}
 					>
-						Save as new network…
+						Save as…
 					</SaveAsNetworkButton>
 					{!isCurrent && (
 						<Button variant="outline" onClick={() => setRestoring(true)}>

@@ -314,7 +314,7 @@ function VersionRow({
 						versionId={version.version_id}
 						onCompareWithCurrent={onCompareWithCurrent}
 						onRestore={onRestore}
-						className="w-96 justify-end"
+						className="w-72 justify-end"
 					/>
 				)}
 			</div>
@@ -338,10 +338,15 @@ function VersionActions({
 	className?: string;
 }) {
 	return (
-		<span className={cn("flex shrink-0 flex-wrap gap-2", className)}>
+		<span className={cn("flex shrink-0 flex-nowrap gap-2", className)}>
 			{onCompareWithCurrent !== undefined && (
-				<Button variant="outline" size="sm" onClick={onCompareWithCurrent}>
-					Compare with current
+				<Button
+					variant="outline"
+					size="sm"
+					title="Compare with current"
+					onClick={onCompareWithCurrent}
+				>
+					Compare
 				</Button>
 			)}
 			<SaveAsNetworkButton
@@ -350,7 +355,7 @@ function VersionActions({
 				versionId={versionId}
 				size="sm"
 			>
-				Save as new network…
+				Save as…
 			</SaveAsNetworkButton>
 			{onRestore !== undefined && (
 				<Button variant="outline" size="sm" onClick={onRestore}>

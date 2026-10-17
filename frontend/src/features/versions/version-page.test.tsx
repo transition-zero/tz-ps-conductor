@@ -173,9 +173,7 @@ test("an older version offers compare with current, which compares it with the c
 	const { router } = await renderWithRouter({ initialLocation: VERSION_PAGE });
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Compare with current" }),
-	);
+	await userEvent.click(await screen.findByRole("button", { name: "Compare" }));
 
 	// Assert
 	expect(router.state.location.pathname).toBe(
@@ -215,9 +213,7 @@ test("the current version offers neither compare with current nor Restore…", a
 		}),
 	).toBeInTheDocument();
 	expect(screen.getByText("current")).toBeInTheDocument();
-	expect(
-		screen.queryByRole("button", { name: "Compare with current" }),
-	).toBeNull();
+	expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Restore…" })).toBeNull();
 });
 
