@@ -1,11 +1,17 @@
 import { setupServer } from "msw/node";
 import { getComponentsMock } from "#/sdk/generated/components/components.msw";
-import { getNetworksMock } from "#/sdk/generated/networks/networks.msw";
+import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
+import {
+	getCheckNetworkConstraintsMockHandler,
+	getNetworksMock,
+} from "#/sdk/generated/networks/networks.msw";
 import {
 	getListProjectsMockHandler,
 	getProjectsMock,
 } from "#/sdk/generated/projects/projects.msw";
 import {
+	getGetFrameworkConstraintVocabularyMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkSolveOptionsMockHandler,
 	getListFrameworksMockHandler,
 	getRegistryMock,
@@ -20,6 +26,7 @@ import {
 	frameworkPage,
 	project,
 	projectPage,
+	pypsaConstraintVocabulary,
 	pypsaSolveOptions,
 	runPage,
 } from "./fixtures";
@@ -31,6 +38,21 @@ export const server = setupServer(
 	// The generated names are random and can repeat, and the framework picker
 	// shows only for more than one; this is the one framework the API installs.
 	getListFrameworksMockHandler(frameworkPage([framework("PyPSA")])),
+	// A generated framework takes constraints or not at random, which shows or hides
+	// the network page's Constraints section.
+	getGetFrameworkMockHandler(framework("PyPSA")),
+	getGetFrameworkConstraintVocabularyMockHandler(pypsaConstraintVocabulary()),
+	// The generated check holds random problems; this one finds none.
+	getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+		const { constraints } = (await request.json()) as NetworkConstraints;
+		return {
+			constraints: constraints.map(({ name }) => ({
+				name,
+				problems: [],
+				quantities: [],
+			})),
+		};
+	}),
 	// The generated options have random names and types; these are PyPSA's.
 	getListFrameworkSolveOptionsMockHandler(pypsaSolveOptions()),
 	// The generated runs have random statuses, and a network page polls while its

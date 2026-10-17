@@ -19,6 +19,8 @@ from tz_ps_constraints import (
 from tz_ps_models import (
     ComponentType,
     ConstraintProblem,
+    ConstraintQuantity,
+    ConstraintVocabulary,
     CustomConstraint,
     NetworkModel,
     ProblemSeverity,
@@ -118,6 +120,20 @@ def build_vocabulary() -> Mapping[str, QuantityDefinition]:
             if listed_type is not None and _declares(listed_type, attribute):
                 _add(vocabulary, listed_type, attribute, kind)
     return vocabulary
+
+
+@cache
+def build_constraint_vocabulary() -> ConstraintVocabulary:
+    quantities = tuple(
+        ConstraintQuantity(
+            name=definition.name,
+            kind=definition.kind.value,
+            filter_keys=tuple(definition.filter_attributes),
+        )
+        for definition in build_vocabulary().values()
+    )
+    filter_keys = dict.fromkeys(key for quantity in quantities for key in quantity.filter_keys)
+    return ConstraintVocabulary(quantities=quantities, filter_keys=tuple(filter_keys))
 
 
 def _declares(declared: ComponentType, attribute: str) -> bool:

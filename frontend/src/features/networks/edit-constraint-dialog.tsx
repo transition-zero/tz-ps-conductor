@@ -1,5 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { WarningIcon } from "@phosphor-icons/react";
+import { useStore } from "@tanstack/react-form";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
@@ -13,6 +15,7 @@ import {
 	getGetNetworkQueryOptions,
 	useWriteNetworkConstraints,
 } from "#/sdk/generated/networks/networks";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	Alert,
 	AlertAction,
@@ -30,13 +33,43 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldError, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { Textarea } from "#/ui/components/textarea";
+import {
+	constraintCheckQueryOptions,
+	describeMatches,
+	errorsOf,
+	useDebounced,
+	warningsOf,
+} from "./constraint-check";
+import { ConstraintEditor } from "./constraint-editor";
 
 type ConstraintField = "name" | "description" | "expression";
 
 interface Base {
 	version: Network["version_id"];
 	constraints: Constraint[];
+}
+
+interface Refused {
+	expression: string;
+	position: number;
+}
+
+// The list a check is sent, with the draft at `at` under a name no other constraint
+// holds, so a name still being typed cannot make the whole check a 422.
+function draftList(
+	constraints: readonly Constraint[],
+	at: number,
+	draft: { name: string; expression: string },
+): Constraint[] {
+	const others = constraints.filter((_, index) => index !== at);
+	const taken = new Set(others.map(({ name }) => name));
+	let name = draft.name.trim() || "Draft";
+	for (let suffix = 2; taken.has(name); suffix += 1) {
+		name = `Draft ${suffix}`;
+	}
+	const list = constraints.slice();
+	list[at] = { name, expression: draft.expression };
+	return list;
 }
 
 export function ConstraintDialog({
@@ -95,6 +128,7 @@ function ConstraintForm({
 	const [stale, setStale] = useState(false);
 	const [reloadError, setReloadError] = useState<string | undefined>(undefined);
 	const { refusal, reset, show, clear } = useRefusal<ConstraintField>();
+	const [refused, setRefused] = useState<Refused | undefined>(undefined);
 	const write = useWriteNetworkConstraints({
 		request: { headers: ifMatch(base.version) },
 	});
@@ -130,6 +164,7 @@ function ConstraintForm({
 		},
 		onSubmit: async ({ value }) => {
 			reset();
+			setRefused(undefined);
 			const next: Constraint = {
 				name: value.name.trim(),
 				expression: value.expression,
@@ -164,6 +199,13 @@ function ConstraintForm({
 					) {
 						setStale(true);
 					} else {
+						const position = problem?.errors?.find(
+							({ location }) =>
+								location === `body.constraints.${at}.expression`,
+						)?.position;
+						if (position !== undefined) {
+							setRefused({ expression: value.expression, position });
+						}
 						const located = mapProblem(error, [
 							`constraints.${at}.name`,
 							`constraints.${at}.expression`,
@@ -189,6 +231,40 @@ function ConstraintForm({
 			}
 		},
 	});
+
+	const vocabulary = useQuery(
+		getGetFrameworkConstraintVocabularyQueryOptions(network.framework),
+	);
+	const quantities = vocabulary.data?.quantities ?? [];
+	const name = useStore(form.store, (state) => state.values.name);
+	const expression = useStore(form.store, (state) => state.values.expression);
+	const at =
+		editing === undefined
+			? base.constraints.length
+			: base.constraints.findIndex(({ name }) => name === editing.name);
+	const checking = useDebounced(expression);
+	const sent = useMemo(
+		() =>
+			at < 0
+				? []
+				: draftList(base.constraints, at, { name, expression: checking }),
+		[base.constraints, at, name, checking],
+	);
+	const check = useQuery({
+		...constraintCheckQueryOptions(network, sent),
+		enabled: at >= 0 && checking.trim() !== "",
+	});
+	const checked =
+		checking === expression && !check.isPlaceholderData && check.isSuccess
+			? check.data.constraints[at]
+			: undefined;
+	const checkError =
+		checked === undefined ? undefined : errorsOf(checked.problems)[0];
+	const warnings = checked === undefined ? [] : warningsOf(checked.problems);
+	const underlineAt =
+		refused !== undefined && refused.expression === expression
+			? refused.position
+			: (checkError?.position ?? undefined);
 
 	return (
 		<form
@@ -283,20 +359,48 @@ function ConstraintForm({
 							<FieldLabel htmlFor="constraint-expression">
 								Expression
 							</FieldLabel>
-							<Textarea
+							<ConstraintEditor
 								id="constraint-expression"
-								rows={4}
-								spellCheck={false}
-								className="font-mono"
+								network={network}
+								vocabulary={quantities}
 								value={field.state.value}
 								onBlur={field.handleBlur}
-								onChange={(event) => {
+								onChange={(next) => {
 									clear("expression");
-									field.handleChange(event.target.value);
+									field.handleChange(next);
 								}}
-								aria-invalid={message !== undefined}
+								invalid={message !== undefined || checkError !== undefined}
+								problemAt={underlineAt}
 							/>
-							<FieldMessage error={message} />
+							<FieldMessage error={message ?? checkError?.message} />
+							{warnings.length > 0 && (
+								<ul aria-label="Warnings" className="grid gap-1 text-sm">
+									{warnings.map((warning) => (
+										<li
+											key={`${warning.position}:${warning.message}`}
+											className="flex items-start gap-1 text-warning"
+										>
+											<WarningIcon
+												aria-hidden
+												className="mt-0.5 size-4 shrink-0"
+											/>
+											{warning.message}
+										</li>
+									))}
+								</ul>
+							)}
+							{checked !== undefined && checked.quantities.length > 0 && (
+								<ul
+									aria-label="Matches"
+									className="grid gap-0.5 font-mono text-muted-foreground text-xs"
+								>
+									{checked.quantities.map((count) => (
+										<li key={`${count.position}`}>
+											{describeMatches(count, quantities)}
+										</li>
+									))}
+								</ul>
+							)}
 						</Field>
 					);
 				}}

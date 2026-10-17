@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from tz_ps_constraints import ConstraintSyntaxError, parse_constraint
 
 from tz_ps_models.types import NamedModel, StorableText
@@ -52,6 +52,26 @@ class QuantityMatchCount:
     position: int
     variables: int
     constants: int
+
+
+class ConstraintQuantity(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str
+    kind: str
+    """The framework's own word for how the quantity enters a solve. PyPSA's are
+    ``capacity`` (a variable when extendable, else a constant), ``dispatch`` and
+    ``input``."""
+
+    filter_keys: tuple[str, ...]
+
+
+class ConstraintVocabulary(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    quantities: tuple[ConstraintQuantity, ...] = ()
+    filter_keys: tuple[str, ...] = ()
+    """Every key any quantity takes, in the order first taken."""
 
 
 @dataclass(frozen=True)

@@ -2047,6 +2047,7 @@ def _build_framework_resource(framework: Framework) -> schemas.Framework:
         version=framework.version,
         revision=framework.revision,
         component_type_count=len(framework.component_types),
+        supports_constraints=framework.supports_constraints,
     )
 
 
@@ -2171,6 +2172,27 @@ def list_framework_solve_options(
     body = schemas.SolveOptionPage(items=list(options.options))
     etag = _build_etag(_hash_revisions([found.revision, options.revision]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/constraint-vocabulary",
+    operation_id="get_framework_constraint_vocabulary",
+    response_model=schemas.ConstraintVocabulary,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The quantities a custom constraint of a network on this framework may name, each "
+        "with the filter keys it takes. Empty for a framework that publishes none."
+    ),
+)
+def get_framework_constraint_vocabulary(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.ConstraintVocabulary | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.ConstraintVocabulary.model_validate(
+        found.constraint_vocabulary.model_dump(mode="json")
+    )
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 
 def _build_component_type_summary(component_type: ComponentType) -> schemas.ComponentTypeSummary:

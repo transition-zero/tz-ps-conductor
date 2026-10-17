@@ -32,6 +32,8 @@ import {
 	useUpdateNetwork,
 } from "#/sdk/generated/networks/networks";
 import {
+	getGetFrameworkConstraintVocabularyQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworksQueryOptions,
 } from "#/sdk/generated/registry/registry";
@@ -74,6 +76,10 @@ export async function loadNetworkPage(
 		);
 		void queryClient.prefetchQuery(
 			getListFrameworkComponentTypesQueryOptions(framework),
+		);
+		void queryClient.prefetchQuery(getGetFrameworkQueryOptions(framework));
+		void queryClient.prefetchQuery(
+			getGetFrameworkConstraintVocabularyQueryOptions(framework),
 		);
 		void queryClient.prefetchQuery(
 			getListNetworkVersionsQueryOptions(project, name),
