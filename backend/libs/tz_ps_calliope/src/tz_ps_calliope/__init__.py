@@ -48,6 +48,10 @@ class CalliopeFramework(Framework):
         return CALLIOPE_SOLVE_OPTIONS
 
     @property
+    def supports_constraints(self) -> bool:
+        return True
+
+    @property
     def constraint_vocabulary(self) -> ConstraintVocabulary:
         return build_constraint_vocabulary()
 
