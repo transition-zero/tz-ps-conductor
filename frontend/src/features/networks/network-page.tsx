@@ -58,6 +58,7 @@ import {
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { NetworkComponents } from "./network-components";
+import { NetworkConstraints } from "./network-constraints";
 import { NetworkLineage } from "./network-lineage";
 import { NetworkTimeAxis } from "./network-time-axis";
 import { RunNetworkButton } from "./run-network";
@@ -264,6 +265,7 @@ export function NetworkPage({
 				<ImportedSummary network={network} />
 				<NetworkComponents network={network} />
 				<NetworkTimeAxis network={network} />
+				<NetworkConstraints network={network} />
 			</PageBody>
 		</div>
 	);
