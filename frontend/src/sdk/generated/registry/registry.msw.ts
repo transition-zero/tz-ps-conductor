@@ -62,6 +62,7 @@ import type {
 import type {
   ComponentTypeDescription,
   ComponentTypeSummaryPage,
+  ConstraintVocabulary,
   Framework,
   FrameworkPage,
   SolveOptionPage,
@@ -70,6 +71,7 @@ import type {
 
 import {
   getGetFrameworkComponentTypeResponseMock,
+  getGetFrameworkConstraintVocabularyResponseMock,
   getGetFrameworkResponseMock,
   getListFrameworkComponentTypesResponseMock,
   getListFrameworkSolveOptionsResponseMock,
@@ -77,7 +79,7 @@ import {
   getListFrameworksResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock } from './registry.faker.ts';
+export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkSolveOptionsResponseMock, getGetFrameworkConstraintVocabularyResponseMock } from './registry.faker.ts';
 
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
@@ -151,11 +153,24 @@ export const getListFrameworkSolveOptionsMockHandler = (overrideResponse?: Solve
       })
   }, options)
 }
+
+export const getGetFrameworkConstraintVocabularyMockHandler = (overrideResponse?: ConstraintVocabulary | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<ConstraintVocabulary> | ConstraintVocabulary), options?: RequestHandlerOptions) => {
+  return http.get('*/frameworks/:framework/constraint-vocabulary', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetFrameworkConstraintVocabularyResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getRegistryMock = () => [
   getListFrameworksMockHandler(),
   getGetFrameworkMockHandler(),
   getListFrameworkComponentTypesMockHandler(),
   getGetFrameworkComponentTypeMockHandler(),
   getListFrameworkStandardTypesMockHandler(),
-  getListFrameworkSolveOptionsMockHandler()
+  getListFrameworkSolveOptionsMockHandler(),
+  getGetFrameworkConstraintVocabularyMockHandler()
 ]

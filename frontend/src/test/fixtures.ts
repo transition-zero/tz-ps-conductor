@@ -4,6 +4,7 @@ import type { ComponentPage } from "#/sdk/generated/model/componentPage";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
+import type { ConstraintVocabulary } from "#/sdk/generated/model/constraintVocabulary";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { Framework } from "#/sdk/generated/model/framework";
@@ -73,6 +74,7 @@ export function framework(
 		version: "1.3.0",
 		revision: `sha256:${name.toLowerCase()}`,
 		component_type_count: 15,
+		supports_constraints: true,
 		...overrides,
 	};
 }
@@ -265,6 +267,32 @@ export function solveOption(
 		minimum: null,
 		applies_when: [],
 		...overrides,
+	};
+}
+
+// PyPSA's constraint vocabulary as the API publishes it.
+export function pypsaConstraintVocabulary(): ConstraintVocabulary {
+	const all = ["name", "carrier", "bus"];
+	return {
+		quantities: [
+			{ name: "Generator.p_nom", kind: "capacity", filter_keys: all },
+			{ name: "Line.s_nom", kind: "capacity", filter_keys: all },
+			{ name: "Link.p_nom", kind: "capacity", filter_keys: all },
+			{ name: "Process.p_nom", kind: "capacity", filter_keys: all },
+			{ name: "StorageUnit.p_nom", kind: "capacity", filter_keys: all },
+			{ name: "Store.e_nom", kind: "capacity", filter_keys: all },
+			{
+				name: "Transformer.s_nom",
+				kind: "capacity",
+				filter_keys: ["name", "bus"],
+			},
+			{ name: "Generator.p", kind: "dispatch", filter_keys: all },
+			{ name: "Link.p0", kind: "dispatch", filter_keys: all },
+			{ name: "Link.p1", kind: "dispatch", filter_keys: all },
+			{ name: "StorageUnit.p_dispatch", kind: "dispatch", filter_keys: all },
+			{ name: "Load.p_set", kind: "input", filter_keys: all },
+		],
+		filter_keys: all,
 	};
 }
 

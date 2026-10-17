@@ -65,6 +65,7 @@ import {
 import type {
   ComponentTypeDescription,
   ComponentTypeSummaryPage,
+  ConstraintVocabulary,
   CurveSupport,
   FieldReference,
   Framework,
@@ -74,9 +75,9 @@ import type {
 } from '../model';
 
 
-export const getListFrameworksResponseMock = (overrideResponse: Partial<Extract<FrameworkPage, object>> = {}): FrameworkPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0})})), ...overrideResponse})
+export const getListFrameworksResponseMock = (overrideResponse: Partial<Extract<FrameworkPage, object>> = {}): FrameworkPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0}), supports_constraints: faker.datatype.boolean()})), ...overrideResponse})
 
-export const getGetFrameworkResponseMock = (overrideResponse: Partial<Extract<Framework, object>> = {}): Framework => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0}), ...overrideResponse})
+export const getGetFrameworkResponseMock = (overrideResponse: Partial<Extract<Framework, object>> = {}): Framework => ({name: faker.string.alpha({length: {min: 10, max: 20}}), version: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), revision: faker.string.alpha({length: {min: 10, max: 20}}), component_type_count: faker.number.int({min: 0}), supports_constraints: faker.datatype.boolean(), ...overrideResponse})
 
 export const getListFrameworkComponentTypesResponseMock = (overrideResponse: Partial<Extract<ComponentTypeSummaryPage, object>> = {}): ComponentTypeSummaryPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.string.alpha({length: {min: 10, max: 20}}), url_token: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), field_count: faker.number.int({min: 0})})), ...overrideResponse})
 
@@ -91,4 +92,6 @@ export const getListFrameworkStandardTypesResponseMock = (overrideResponse: Part
       }})), ...overrideResponse})
 
 export const getListFrameworkSolveOptionsResponseMock = (overrideResponse: Partial<Extract<SolveOptionPage, object>> = {}): SolveOptionPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), value_type: faker.helpers.arrayElement(Object.values(SolveOptionType)), default: faker.helpers.arrayElement([{}, undefined]), description: faker.string.alpha({length: {min: 10, max: 20}}), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), null]), minimum: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), allowed_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), applies_when: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({option: faker.string.alpha({length: {min: 10, max: 20}}), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),])))})), undefined])})), ...overrideResponse})
+
+export const getGetFrameworkConstraintVocabularyResponseMock = (overrideResponse: Partial<Extract<ConstraintVocabulary, object>> = {}): ConstraintVocabulary => ({quantities: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), kind: faker.string.alpha({length: {min: 10, max: 20}}), filter_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}})))})), filter_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), ...overrideResponse})
 

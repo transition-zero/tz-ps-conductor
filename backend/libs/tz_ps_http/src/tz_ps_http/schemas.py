@@ -527,6 +527,18 @@ class Framework(BaseModel):
     version: str | None
     revision: str
     component_type_count: int
+    supports_constraints: bool
+
+
+class ConstraintQuantity(BaseModel):
+    name: str
+    kind: str
+    filter_keys: list[str]
+
+
+class ConstraintVocabulary(BaseModel):
+    quantities: list[ConstraintQuantity]
+    filter_keys: list[str]
 
 
 class FrameworkPage(BaseModel):
