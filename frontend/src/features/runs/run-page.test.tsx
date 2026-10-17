@@ -840,6 +840,63 @@ test("the type rail lists the solved types with their counts, opens on the first
 	).toEqual(["v-10"]);
 });
 
+describe("Constraints", () => {
+	function arrangeConstraints(constraints: NetworkResults["constraints"]) {
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		server.use(
+			getGetNetworkResultsMockHandler({ ...VERSION_RESULTS, constraints }),
+		);
+	}
+
+	test("a run with constraints lists each one's dual and whether it was binding", async () => {
+		// Arrange
+		arrangeConstraints([
+			{ name: "Link cap", dual: -12.5, binding: true },
+			{ name: "Spare", dual: 0, binding: false },
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const binding = within(table).getByRole("row", { name: /Link cap/ });
+		const slack = within(table).getByRole("row", { name: /Spare/ });
+		expect(within(binding).getByText("Link cap")).toBeInTheDocument();
+		expect(within(binding).getByText("-12.5")).toBeInTheDocument();
+		expect(within(binding).getByText("Binding")).toBeInTheDocument();
+		expect(within(slack).getByText("Spare")).toBeInTheDocument();
+		expect(within(slack).getByText("0")).toBeInTheDocument();
+		expect(within(slack).queryByText("Binding")).toBeNull();
+	});
+
+	test("a constraint with no dual, as in a mixed-integer solve, shows a dash", async () => {
+		// Arrange
+		arrangeConstraints([{ name: "Link cap", dual: null, binding: true }]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Link cap/ });
+		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
+	});
+
+	test("a run with no constraints shows no table", async () => {
+		// Arrange
+		arrangeConstraints([]);
+
+		// Act
+		await renderRun();
+		await screen.findByRole("navigation", { name: "Solved components" });
+
+		// Assert
+		expect(screen.queryByRole("table", { name: "Constraints" })).toBeNull();
+	});
+});
+
 describe("Solved series", () => {
 	const downloads = captureDownloads();
 
