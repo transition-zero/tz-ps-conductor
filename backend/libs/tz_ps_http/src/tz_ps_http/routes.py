@@ -2461,9 +2461,8 @@ def create_run(
         idempotency_key=idempotency_key,
     )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
-    return _build_run_resource(
-        runner.get_run(submitted.run_id), runner.get_latest_job(submitted.run_id)
-    )
+    view = runner.get_run_view(submitted.run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
 
 
 @router.get(
@@ -2518,7 +2517,8 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    return _build_run_resource(runner.get_run(run_id), runner.get_latest_job(run_id))
+    view = runner.get_run_view(run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
 
 
 @router.get(
