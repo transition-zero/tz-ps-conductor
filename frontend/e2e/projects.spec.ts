@@ -307,7 +307,7 @@ test.describe("the project page", () => {
 			);
 			await expect(cell("Iberia 2030", "status")).toHaveText("not run");
 			await expect(cell("Empty day", "status")).toHaveText("not run");
-			await expect(cell("Iberia 2030", "framework")).toHaveText("pypsa");
+			await expect(cell("Iberia 2030", "framework")).toHaveText("PyPSA");
 			await expectScreen(page, "project-networks");
 		});
 	});
