@@ -1663,7 +1663,10 @@ lost.
 - **A run is read with the attempt that reports its state.**
   `RunStore.get_latest_job` answers one run's latest attempt in one statement, and
   `RunStore.list` answers `RunView` (a `Run` with its `latest_attempt`), so no caller
-  reads a job per run. There is no `Run`-only listing.
+  reads a job per run. There is no `Run`-only listing. A caller reporting one run reads
+  `RunStore.get_view`, never `get` and `get_latest_job` apart: `record_outcome` can land
+  between those two reads, and the pair then reports `succeeded` with no
+  `output_version_id` or objective.
 - **The run store pages in its query.** `RunStore.list(filter, offset=, limit=)` takes the
   window in SQL, newest first, and `RunStore.read_count(filter)` answers the `total` for the
   same `RunFilter`, so `GET /runs` never reads every run to slice one page.
