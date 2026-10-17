@@ -1,9 +1,9 @@
+import { finiteIn } from "#/features/costs/cost-calculator-helper";
 import type { BulkRow } from "#/features/costs/cost-calculator-panel";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
-import type { DraftRow } from "../draft/draft";
-import { editableIn } from "./columns";
-import { finiteIn } from "./editors";
-import type { TypeSeries } from "./grid-fields";
+import type { DraftRow } from "./draft/draft";
+import { editableIn } from "./grid/columns";
+import type { TypeSeries } from "./grid/grid-fields";
 
 export function bulkRows(
 	rows: readonly DraftRow[],

@@ -9,7 +9,7 @@ import { CostCalculatorPanel } from "./cost-calculator-panel";
 
 const NONE: string[] = [];
 
-function finiteIn(
+export function finiteIn(
 	values: Readonly<Record<string, unknown>>,
 	name: string,
 ): number | undefined {

@@ -31,12 +31,12 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { AddComponentSheet, type SheetSource } from "./add/add-component-sheet";
+import { bulkRows } from "./bulk-cost-rows";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import { useDeleteComponents } from "./delete/use-delete-components";
 import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
-import { bulkRows } from "./grid/bulk-cost-rows";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import {
 	componentColumns,
