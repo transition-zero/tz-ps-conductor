@@ -21,11 +21,15 @@ sum(Generator.p_nom[carrier="solar", bus="SA"]) <= 5000
   ```
   constraint  := expr sense expr            sense := "==" | "<=" | ">="
   expr        := term (("+" | "-") term)*
-  term        := number | number "*" quantity | quantity
+  term        := ["-"] (number | number "*" quantity | quantity)
   quantity    := "sum(" name ["[" filter ("," filter)* "]"] ")"
   filter      := key "=" value | key "in" "(" value ("," value)* ")"
+  value       := word | number | '"' text '"' | "'" text "'"
   ```
 
+  - The parser is a [Lark](https://github.com/lark-parser/lark) LALR grammar in `tz_ps_constraints`. Each error keeps its character position and a message naming what was expected.
+  - A leading `-` negates the term after it, so `-sum(x)` is `-1 * sum(x)`.
+  - A quoted value may escape a quote or a backslash with `\"`, `\'` and `\\`. Any other backslash is kept as written.
   - `name` and the filter keys belong to the framework:
     - PyPSA uses `Type.attr` (`Link.p_nom`, `Store.e_nom`, `Generator.p`, `Load.p_set`), filtered by `name`, `carrier` or `bus`.
     - Calliope uses its variable names (`flow_cap`, `storage_cap`, `flow_out`, `flow_in`), filtered by `techs`, `nodes` or `carriers`.
@@ -47,6 +51,7 @@ sum(Generator.p_nom[carrier="solar", bus="SA"]) <= 5000
 **Left out:**
 - Per-timestep constraints.
 - `for each bus` (or any other group) expansion. The first version writes one constraint per bus.
+- Both of the above extend the Lark grammar when they come, with a new production for the `for each` or per-timestep form.
 - Python `extra_functionality`.
 - `.nc` export, which does not exist yet.
 - Snapshot weightings: dispatch sums use them, but they stay 1 until weightings are stored.
@@ -155,6 +160,7 @@ These were approved together as section 2 of the design, by @jdunkerley in the d
 - **The grammar** lives in a new framework-neutral library. The `Framework` protocol gains `check_constraints(network, constraints)`.
 - **Saving:**
   - A syntax error, an unknown name or filter key, or a framework that does not support constraints is refused with a 422.
+  - A constraint name already used on the network is refused with a 422. Names are compared ignoring case, as network names are, so `Battery` and `battery` cannot both be saved.
   - A filter with no matches is a warning.
 - **PyPSA solve:**
   - Constraints compile to linopy terms through `extra_functionality`, each named `Composer-<name>`.

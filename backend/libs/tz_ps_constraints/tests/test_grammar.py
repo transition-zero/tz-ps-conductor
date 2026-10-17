@@ -89,6 +89,21 @@ def test_minus_negates_the_term_after_it_and_plus_keeps_it() -> None:
     )
 
 
+def test_a_minus_before_sum_negates_the_quantity_as_minus_one_times_it() -> None:
+    # Arrange
+    text = "-sum(a) >= 1 - -sum(b)"
+
+    # Act
+    parsed = parse_constraint(text)
+
+    # Assert
+    assert parsed == ParsedConstraint(
+        left=(Term(-1.0, _build_quantity(text, "a")),),
+        sense=Sense.GREATER_EQUAL,
+        right=(Constant(1.0), Term(1.0, _build_quantity(text, "b"))),
+    )
+
+
 @pytest.mark.parametrize(
     ("symbol", "sense"),
     [("==", Sense.EQUAL), ("<=", Sense.LESS_EQUAL), (">=", Sense.GREATER_EQUAL)],
@@ -191,6 +206,10 @@ def test_filters_are_separated_by_commas_and_keep_their_order() -> None:
         ("VIC", "VIC"),
         ("node.1", "node.1"),
         ("2030", "2030"),
+        (r'"say \"hi\""', 'say "hi"'),
+        (r"'it\'s'", "it's"),
+        (r'"back\\slash"', "back\\slash"),
+        (r'"C:\path"', r"C:\path"),
     ],
 )
 def test_a_value_is_quoted_or_bare_and_a_quoted_one_keeps_its_spaces(
@@ -361,7 +380,6 @@ def test_a_product_of_two_quantities_is_refused_at_the_second_star(text: str) ->
         ("sum(a) * 2 >= 1", 7),
         ("2 * 3 >= 1", 4),
         ("2 sum(a) >= 1", 2),
-        ("-sum(a) >= 1", 1),
         ("Link.p_nom >= 1", 0),
         ("1e400 * sum(a) >= 0", 0),
         ("sum(a) >= - x", 12),
