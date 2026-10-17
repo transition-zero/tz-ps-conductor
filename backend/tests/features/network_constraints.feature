@@ -233,14 +233,14 @@ Feature: A network's custom constraints
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And the dispatch components are added to "acme"/"baseline"
-    And the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]
+    And the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p) <= 500"}]
     And a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     Then the run succeeded
     When the version the run authored of network "baseline" of "acme" is fetched
     Then the API answers 200
     And the body reports status "succeeded"
-    And the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500", "description": ""}]
+    And the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p) <= 500", "description": ""}]
 
     Examples:
       | backend     |

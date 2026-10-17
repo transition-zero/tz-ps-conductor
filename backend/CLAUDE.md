@@ -1903,6 +1903,17 @@ lost.
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as
   `RunAttribute` values. The runner never reads either off the solve.
+- **A custom constraint's result is network metadata too.** A solver writes
+  `build_constraint_binding_key(name)` (a bool) for each constraint it applied, and
+  `build_constraint_dual_key(name)` (a number) when the solve has a dual, which a MILP does
+  not. `build_run_result` reads them back in the network's order as
+  `RunResult.constraints`, which both results routes answer as `constraints: [{name, dual,
+  binding}]`. The PyPSA solver compiles each constraint in
+  `tz_ps_solver_pypsa._custom_constraints` through `extra_functionality`, named
+  `Composer-<name>`, leaving inactive components out and counting a quantity that matches
+  nothing as 0. A constraint left with no decision variable fails the run before the solve
+  with `FailureReason.INVALID`, naming it, and the version that run authored reads
+  `invalid`.
 - **A run keeps a copy of both, so a listing reads no version.**
   `LocalSolveWorker.record_outcome` reads them off the authored version's record
   (`get_record`, never the model) and passes them to `record_outcome` as

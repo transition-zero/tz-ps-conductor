@@ -679,6 +679,30 @@ components:
               additionalProperties:
                 type: array
                 items: {type: number}
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintResult'}
+          description: >-
+            What the solve made of each of the network's custom constraints, in
+            the network's order; empty where it holds none.
+
+    ConstraintResult:
+      type: object
+      description: What a solve made of one custom constraint.
+      required: [name, dual, binding]
+      properties:
+        name: {type: string}
+        dual:
+          type: [number, 'null']
+          description: >-
+            The constraint's shadow price: how much the objective would change
+            if its right-hand side rose by one. Null for a mixed-integer solve,
+            which has no duals.
+        binding:
+          type: boolean
+          description: >-
+            Whether the solve holds the constraint at its bound, within the
+            solver's tolerance. An equality always binds.
 
     SeriesPatch:
       type: object
@@ -1779,6 +1803,7 @@ components:
         - solver_error
         - retries_exhausted
         - unknown
+        - invalid
 
     RunPage:
       type: object
@@ -1989,6 +2014,12 @@ components:
               additionalProperties:
                 type: array
                 items: {type: number}
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintResult'}
+          description: >-
+            What the solve made of each of the network's custom constraints, in
+            the network's order; empty where it holds none.
 
 paths:
 

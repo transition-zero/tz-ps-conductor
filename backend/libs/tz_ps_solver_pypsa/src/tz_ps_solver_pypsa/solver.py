@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -26,7 +26,10 @@ from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
 if TYPE_CHECKING:
     import linopy
+    import pandas as pd
     import pypsa
+
+    from tz_ps_solver_pypsa._custom_constraints import CompiledConstraint
 
 _OPTIMAL_STATUS = "ok"
 
@@ -85,6 +88,18 @@ def _clear_highs_log_file(linopy_model: linopy.Model | None, solver_name: object
         highs.setOptionValue("log_file", "")
 
 
+def _build_extra_functionality(compiled: Sequence[CompiledConstraint]) -> dict[str, Any]:
+    """Nothing for a network holding no constraint, so its call is the one it always was."""
+    if not compiled:
+        return {}
+    from tz_ps_solver_pypsa._custom_constraints import add_compiled_constraints
+
+    def add_to_model(network: pypsa.Network, snapshots: pd.Index) -> None:
+        add_compiled_constraints(network, snapshots, compiled)
+
+    return {"extra_functionality": add_to_model}
+
+
 class PyPSASolver(Solver, SolveOptionsBuilder):
     framework = FRAMEWORK_NAME
 
@@ -112,11 +127,16 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         from tz_ps_solver_support import write_output_handover
 
+        from tz_ps_solver_pypsa._custom_constraints import (
+            build_constraint_metadata,
+            compile_constraints,
+        )
         from tz_ps_solver_pypsa._input_handover import read_input_handover
         from tz_ps_solver_pypsa._solve_log import collect_solve_output
         from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
         read = read_input_handover(request.input_handover, self._limits)
+        compiled = compile_constraints(read.network, read.model.constraints)
         arguments = build_optimize_arguments(request.params)
         request.log.write(
             [
@@ -129,8 +149,14 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
         )
         scratch = self._limits.spill_directory if self._limits is not None else None
         with collect_solve_output(request.log, scratch, self._log_poll_seconds) as log_file:
-            seconds = self._optimize(read.network, log_file, arguments)
-        outcome = SolveMeasurements(self._get_objective(read.network), seconds)
+            seconds = self._optimize(
+                read.network, log_file, {**arguments, **_build_extra_functionality(compiled)}
+            )
+        outcome = SolveMeasurements(
+            self._get_objective(read.network),
+            seconds,
+            build_constraint_metadata(read.network, compiled),
+        )
         write_output_handover(
             request.output_handover,
             build_solved_network(read.model, read.network, outcome),

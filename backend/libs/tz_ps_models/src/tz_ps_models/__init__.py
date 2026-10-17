@@ -96,7 +96,15 @@ from tz_ps_models.references import (
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunMeasurements, RunView
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
-from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
+from tz_ps_models.run_result import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    ConstraintResult,
+    RunAttribute,
+    RunResult,
+    build_constraint_binding_key,
+    build_constraint_dual_key,
+)
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -203,6 +211,9 @@ __all__ = [
     "SOLVE_TIME",
     "RunAttribute",
     "RunResult",
+    "ConstraintResult",
+    "build_constraint_binding_key",
+    "build_constraint_dual_key",
     "SERIES_COLUMNS",
     "HeldSeries",
     "SeriesIdentity",
