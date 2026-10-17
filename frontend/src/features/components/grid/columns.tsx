@@ -9,7 +9,6 @@ import {
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
-import { offersCostCalculator } from "#/features/costs/cost-calculator-panel";
 import {
 	type DataGridCellProps,
 	type DataGridColumn,
@@ -27,6 +26,7 @@ import {
 import { BoolToggle } from "../bool-toggle";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
+import { helpersFor } from "../field-helper";
 import { displayValue } from "../format-value";
 import type { ReferenceTarget } from "../reference-command";
 import {
@@ -458,10 +458,9 @@ function fieldEditor(
 	}
 	return valueEditor(
 		field,
+		fields,
 		context,
-		offersCostCalculator(field)
-			? { lengthField: fields.find((other) => other.name === "length") }
-			: undefined,
+		helpersFor(context.helpers, field, context.type),
 	);
 }
 

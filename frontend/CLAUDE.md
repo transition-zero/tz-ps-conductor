@@ -384,9 +384,10 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   grid wants the same control, move it into the wrapper as a column option.
 - **A popover an editor opens carries `editorPortalClass`** from `src/lib/data-grid`.
   It renders in a portal outside the editor, and the grid ends the edit on a mousedown
-  outside the editor unless the target sits inside that class. `TextEditor`'s `addon`
-  puts a control such as the cost calculator beside the input, and commits its value
-  in place of the text typed.
+  outside the editor unless the target sits inside that class, so the cell editor
+  passes it to `FieldHelperButton` as `popupClassName`. `TextEditor`'s `addon` puts a
+  field's helper buttons beside the input, and commits a helper's value in place of the
+  text typed.
 - Community has no clipboard or range selection. `onPaste(text, cell, rows)` hands over
   the text pasted while a cell has focus and no editor is open, read from the paste event
   (not the async clipboard API, so a test drives it with `userEvent.paste`), with the ids

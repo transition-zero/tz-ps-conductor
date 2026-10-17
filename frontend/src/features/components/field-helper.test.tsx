@@ -1,6 +1,7 @@
 import { MagicWandIcon } from "@phosphor-icons/react";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -8,6 +9,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storedDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -119,4 +121,38 @@ test("a helper the page gives offers its button in the Add sheet, and Use writes
 	expect(
 		sheet.queryByRole("button", { name: "Suggest Marginal Cost" }),
 	).toBeNull();
+});
+
+test("a helper the page gives offers its button in the cell editor, and Use writes its value as a draft edit", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("ES1-gas", "p_nom")),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Suggest P Nom" }),
+	);
+	const panel = within(
+		await screen.findByRole("dialog", { name: "Suggestion" }),
+	);
+	await userEvent.click(
+		panel.getByRole("button", { name: "Use for P Nom over 100" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft()?.entries).toEqual([
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-gas",
+				patch: { p_nom: 42 },
+				before: { p_nom: 100 },
+			},
+		]),
+	);
+	expect(screen.queryByRole("dialog", { name: "Suggestion" })).toBeNull();
 });

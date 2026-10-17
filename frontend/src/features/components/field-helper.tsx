@@ -1,4 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
+import { cn } from "cn";
 import { type ComponentType, useState } from "react";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { InputGroupButton } from "#/ui/components/input-group";
@@ -45,12 +46,14 @@ export function FieldHelperButton({
 	context,
 	field,
 	current,
+	popupClassName,
 	onUse,
 }: {
 	helper: FieldHelper;
 	context: FieldHelperContext;
 	field: FieldDescription;
 	current: unknown;
+	popupClassName?: string;
 	onUse: (value: unknown) => void;
 }) {
 	const [open, setOpen] = useState(false);
@@ -71,7 +74,7 @@ export function FieldHelperButton({
 			    InputGroupAddon there would move focus to its input. */}
 			<PopoverContent
 				align="end"
-				className="w-84"
+				className={cn("w-84", popupClassName)}
 				onClick={(event) => event.stopPropagation()}
 			>
 				<PopoverTitle>{helper.title}</PopoverTitle>

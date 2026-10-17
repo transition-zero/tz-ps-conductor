@@ -9,10 +9,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import {
-	CostCalculatorButton,
-	type CostCalculatorProps,
-} from "#/features/costs/cost-calculator-panel";
 import { type DataGridEditorProps, editorPortalClass } from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Alert } from "#/ui/components/alert";
@@ -23,6 +19,7 @@ import {
 	InputGroupInput,
 } from "#/ui/components/input-group";
 import { type DraftRow, overlayRows } from "../draft/draft";
+import { type FieldHelper, FieldHelperButton } from "../field-helper";
 import {
 	type NetworkScope,
 	ReferenceCommand,
@@ -41,7 +38,7 @@ import {
 export interface EditContext extends NetworkScope {
 	type: string;
 	componentType: string;
-	timesteps: readonly string[];
+	helpers: readonly FieldHelper[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	rename: (row: DraftRow, name: string) => void;
 }
@@ -208,43 +205,11 @@ function asText(value: unknown): string {
 	return value === null || value === undefined ? "" : String(value);
 }
 
-function finiteIn(body: DraftRow["body"], name: string): number | undefined {
-	const value = body[name];
-	const number =
-		typeof value === "number"
-			? value
-			: typeof value === "string" && value.trim() !== ""
-				? Number(value)
-				: Number.NaN;
-	return Number.isFinite(number) ? number : undefined;
-}
-
-function cellCalculator(
-	row: DraftRow,
-	context: EditContext,
-	length: FieldDescription | undefined,
-): Omit<CostCalculatorProps, "field" | "current" | "onUse"> {
-	return {
-		framework: context.framework,
-		type: context.type,
-		overnightCostSet: finiteIn(row.body, "overnight_cost") !== undefined,
-		...(length === undefined
-			? {}
-			: {
-					length: {
-						label: length.display_name,
-						km:
-							finiteIn(row.body, length.name) ?? (Number(length.default) || 0),
-					},
-				}),
-		timesteps: context.timesteps,
-	};
-}
-
 export function valueEditor(
 	field: FieldDescription,
+	fields: readonly FieldDescription[],
 	context: EditContext,
-	calculator?: { lengthField: FieldDescription | undefined },
+	helpers: readonly FieldHelper[],
 ) {
 	return function ValueEditor({ row, close, cell }: EditorProps) {
 		const initial = asText(row.body[field.name]);
@@ -258,16 +223,26 @@ export function valueEditor(
 				check={(text) => parseValue(field, text)}
 				onCommit={(value) => context.edit(row, field.name, value)}
 				close={close}
-				{...(calculator !== undefined && {
-					addon: (commit) => (
-						<CostCalculatorButton
-							{...cellCalculator(row, context, calculator.lengthField)}
-							field={field}
-							current={initial}
-							popupClassName={editorPortalClass}
-							onUse={commit}
-						/>
-					),
+				{...(helpers.length > 0 && {
+					addon: (commit) =>
+						helpers.map((helper) => (
+							<FieldHelperButton
+								key={helper.label}
+								helper={helper}
+								context={{
+									project: context.project,
+									network: context.network,
+									framework: context.framework,
+									type: context.type,
+									fields,
+									values: row.body,
+								}}
+								field={field}
+								current={initial}
+								popupClassName={editorPortalClass}
+								onUse={commit}
+							/>
+						)),
 				})}
 			/>
 		);
