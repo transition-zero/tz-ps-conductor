@@ -31,7 +31,7 @@ sum(Generator.p_nom[carrier="solar", bus="SA"]) <= 5000
   - A leading `-` negates the term after it, so `-sum(x)` is `-1 * sum(x)`.
   - A quoted value may escape a quote or a backslash with `\"`, `\'` and `\\`. Any other backslash is kept as written.
   - `name` and the filter keys belong to the framework:
-    - PyPSA uses `Type.attr` (`Link.p_nom`, `Store.e_nom`, `Generator.p`, `Load.p_set`), filtered by `name`, `carrier` or `bus`.
+    - PyPSA uses `Type.attr` (`Link.p_nom`, `Store.e_nom`, `Generator.p`, `Load.p_set`), filtered by `name`, `carrier` or `bus`. `bus` reads `bus0` on a two-ended type (Line, Link, Transformer, Process), which also takes `bus0` and `bus1`.
     - Calliope uses its variable names (`flow_cap`, `storage_cap`, `flow_out`, `flow_in`), filtered by `techs`, `nodes` or `carriers`.
   - `sum(...)` adds over every match: all matching components, and every timestep for a dispatch quantity. Timesteps are weighted by the snapshot weightings, which are 1 today.
   - Filters are evaluated at solve, so a new component with a matching carrier joins on its own. `name=` pins specific components.

@@ -105,3 +105,15 @@ def _(lifecycle_context: LifecycleContext, docstring: str) -> None:
 def _(lifecycle_context: LifecycleContext, message: str, position: int) -> None:
     problems = _body(lifecycle_context)["constraints"][0]["problems"]
     assert problems == [{"severity": "warning", "message": message, "position": position}], problems
+
+
+@then(
+    parsers.parse(
+        "the check finds no problem and counts {variables:d} variables and {constants:d} constants"
+    )
+)
+def _(lifecycle_context: LifecycleContext, variables: int, constants: int) -> None:
+    checked = _body(lifecycle_context)["constraints"][0]
+    assert checked["problems"] == [], checked
+    counts = [(each["variables"], each["constants"]) for each in checked["quantities"]]
+    assert counts == [(variables, constants)], checked
