@@ -155,6 +155,98 @@ test("inside [carrier= the carriers the quantity's components hold are offered",
 	expect(box).toHaveValue('sum(Generator.p[carrier="wind"');
 });
 
+test("Ctrl+Space opens the completions for the word at the cursor", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await userEvent.type(box, "sum(Li{Escape}{ArrowLeft}");
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.keyboard("{Control>}[Space]{/Control}");
+
+	// Assert
+	expect(optionTexts()).toEqual([
+		"Line.s_nom",
+		"Link.p_nom",
+		"Link.p0",
+		"Link.p1",
+		"Load.p_set",
+	]);
+});
+
+test("a completed value escapes its backslashes and quotes", async () => {
+	// Arrange
+	serveNetwork();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		getListComponentsMockHandler(
+			componentPage([
+				component("Generator", "odd-1", {
+					carrier: String.raw`say "hi" \ bye`,
+				}),
+			]),
+		),
+	);
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Generator.p[[carrier=");
+	await waitFor(() =>
+		expect(optionTexts()).toEqual([String.raw`say "hi" \ bye`]),
+	);
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue(
+		String.raw`sum(Generator.p[carrier="say \"hi\" \\ bye"`,
+	);
+});
+
+test("after a value holding an escaped quote, the next filter key is offered", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await enter(box, String.raw`sum(Link.p_nom[carrier="a\"b", bu`);
+
+	// Assert
+	expect(optionTexts()).toEqual(["bus", "bus0", "bus1"]);
+});
+
+test("inside [bus1= and [bus= a link's bus1 and bus0 values are offered", async () => {
+	// Arrange
+	serveNetwork();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([componentTypeSummary("Link", "links")]),
+		),
+		getListComponentsMockHandler(
+			componentPage([
+				component("Link", "charger", { bus0: "zone_1", bus1: "battery" }),
+				component("Link", "discharger", { bus0: "battery", bus1: "zone_2" }),
+			]),
+		),
+	);
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Link.p_nom[[bus1=");
+
+	// Assert
+	await waitFor(() => expect(optionTexts()).toEqual(["battery", "zone_2"]));
+	await userEvent.clear(box);
+	await userEvent.type(box, "sum(Link.p_nom[[bus=");
+	await waitFor(() => expect(optionTexts()).toEqual(["battery", "zone_1"]));
+});
+
 test("a syntax error is underlined at its position, with its message", async () => {
 	// Arrange
 	serveNetwork();
@@ -181,6 +273,23 @@ test("a syntax error is underlined at its position, with its message", async () 
 	expect(underline).toHaveTextContent("5");
 	expect(underline.previousSibling?.textContent).toBe("sum(Link.p_nom) <= 5 ");
 	expect(box).toHaveAttribute("aria-invalid", "true");
+});
+
+test("an error at a quoted value underlines the whole value, escaped quotes and all", async () => {
+	// Arrange
+	serveNetwork();
+	const expression = String.raw`sum(Generator.p[carrier="a\"b"]) <= 5`;
+	serveCheck(expression, {
+		problems: [{ severity: "error", message: "Not a carrier.", position: 24 }],
+	});
+	const { dialog, box } = await openAddDialog();
+
+	// Act
+	await enter(box, expression);
+
+	// Assert
+	const underline = await within(dialog).findByTestId("expression-underline");
+	expect(underline).toHaveTextContent(String.raw`"a\"b"`);
 });
 
 test("a position past a character outside the Basic Multilingual Plane is counted in code points", async () => {

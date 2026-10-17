@@ -22,20 +22,20 @@ Feature: Publishing what a custom constraint may name
     When the constraint vocabulary of framework "pypsa" is read
     Then the API answers 200
     And the vocabulary lists these quantities in this order
-      | name                   | kind     | filter_keys       |
-      | Generator.p_nom        | capacity | name, carrier, bus |
-      | Line.s_nom             | capacity | name, carrier, bus |
-      | Link.p_nom             | capacity | name, carrier, bus |
-      | Process.p_nom          | capacity | name, carrier, bus |
-      | StorageUnit.p_nom      | capacity | name, carrier, bus |
-      | Store.e_nom            | capacity | name, carrier, bus |
-      | Transformer.s_nom      | capacity | name, bus          |
-      | Generator.p            | dispatch | name, carrier, bus |
-      | Link.p0                | dispatch | name, carrier, bus |
-      | Link.p1                | dispatch | name, carrier, bus |
-      | StorageUnit.p_dispatch | dispatch | name, carrier, bus |
-      | Load.p_set             | input    | name, carrier, bus |
-    And the vocabulary's filter keys are "name, carrier, bus"
+      | name                   | kind     | filter_keys                    |
+      | Generator.p_nom        | capacity | name, carrier, bus             |
+      | Line.s_nom             | capacity | name, carrier, bus, bus0, bus1 |
+      | Link.p_nom             | capacity | name, carrier, bus, bus0, bus1 |
+      | Process.p_nom          | capacity | name, carrier, bus, bus0, bus1 |
+      | StorageUnit.p_nom      | capacity | name, carrier, bus             |
+      | Store.e_nom            | capacity | name, carrier, bus             |
+      | Transformer.s_nom      | capacity | name, bus, bus0, bus1          |
+      | Generator.p            | dispatch | name, carrier, bus             |
+      | Link.p0                | dispatch | name, carrier, bus, bus0, bus1 |
+      | Link.p1                | dispatch | name, carrier, bus, bus0, bus1 |
+      | StorageUnit.p_dispatch | dispatch | name, carrier, bus             |
+      | Load.p_set             | input    | name, carrier, bus             |
+    And the vocabulary's filter keys are "name, carrier, bus, bus0, bus1"
 
   Scenario: A framework that takes no custom constraints publishes an empty vocabulary
     Given a running API against an empty warehouse
