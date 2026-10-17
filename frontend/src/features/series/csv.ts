@@ -24,6 +24,21 @@ const DATE_LIKE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?/;
 
 const TIMESTEP_HEADER = /^timesteps?$/i;
 
+// A spreadsheet runs a cell that opens with one of these as a formula. Written text
+// gets a leading `'`, so a label that already opens with quotes before one of them
+// takes another, and reading removes exactly one.
+const FORMULA_START = /^'*[=+\-@\t\r]/;
+
+const GUARDED = /^'+[=+\-@\t\r]/;
+
+function guardFormula(text: string): string {
+	return FORMULA_START.test(text) ? `'${text}` : text;
+}
+
+function unguardFormula(text: string): string {
+	return GUARDED.test(text) ? text.slice(1) : text;
+}
+
 export function isDateLike(value: string): boolean {
 	return DATE_LIKE.test(value.trim());
 }
@@ -110,7 +125,7 @@ function isLabelsHeader(first: string, second: string | undefined): boolean {
 export function readLabels(table: CsvTable, column: number): LabelsRead {
 	const cells = table.rows.map(({ row, cells }) => ({
 		row,
-		label: (cells[column] ?? "").trim(),
+		label: unguardFormula((cells[column] ?? "").trim()),
 	}));
 	const first = cells[0]?.label;
 	const header =
@@ -189,7 +204,7 @@ export function readValue(
 }
 
 export function readSeriesHeader(cell: string): SeriesHeaderRead {
-	const text = cell.trim();
+	const text = unguardFormula(cell.trim());
 	const [, name, unit] = UNIT_SUFFIX.exec(text) ?? [];
 	return name === undefined || unit === undefined
 		? { text, name: text, unit: undefined }
@@ -282,7 +297,7 @@ function timestepsOf(
 	const cells = new Map(rows.map(({ row, cells }) => [row, cells]));
 	const labels: TimestepRow[] = [];
 	for (const row of valueRows) {
-		const label = (cells.get(row)?.[column] ?? "").trim();
+		const label = unguardFormula((cells.get(row)?.[column] ?? "").trim());
 		if (label === "") {
 			return { problem: `Row ${row} has a value but no timestep.` };
 		}
@@ -347,9 +362,9 @@ export function writeSeriesCsv(
 	values?: readonly ExtendedFloat[],
 ): string {
 	return Papa.unparse({
-		fields: ["timestep", header],
+		fields: ["timestep", guardFormula(header)],
 		data: labels.map((label, index) => [
-			label,
+			guardFormula(label),
 			values === undefined ? "" : String(values[index] ?? ""),
 		]),
 	});
@@ -438,9 +453,9 @@ export function writeWideCsv(
 	columns?: readonly (readonly ExtendedFloat[] | undefined)[],
 ): string {
 	return Papa.unparse({
-		fields: ["timestep", ...headers],
+		fields: ["timestep", ...headers.map(guardFormula)],
 		data: labels.map((label, index) => [
-			label,
+			guardFormula(label),
 			...headers.map((_, column) => {
 				const value = columns?.[column]?.[index];
 				return value === undefined ? "" : String(value);
