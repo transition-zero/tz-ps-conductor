@@ -21,7 +21,7 @@ from tz_ps_models.parameter import ValueKind
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
-from tz_ps_http.schemas import OutputsByType
+from tz_ps_http.schemas import ConstraintResult, OutputsByType
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,10 @@ def get_objective(result: RunResult, subject: str) -> float:
     if _is_non_finite(value):
         raise UnreportableObjectiveError(subject, "no number can hold")
     return float(value)
+
+
+def build_constraint_results(result: RunResult) -> list[ConstraintResult]:
+    return [ConstraintResult.model_validate(held.model_dump()) for held in result.constraints]
 
 
 def build_outputs(result: RunResult) -> OutputsByType:

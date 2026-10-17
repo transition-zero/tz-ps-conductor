@@ -216,6 +216,7 @@ def test_results_of_a_succeeded_run(
         "objective": 1.23,
         "snapshots": [],
         "outputs": {},
+        "constraints": [],
     }
 
 

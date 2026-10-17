@@ -81,6 +81,7 @@ export * from './constraint.ts';
 export * from './constraintCheck.ts';
 export * from './constraintCheckProblem.ts';
 export * from './constraintComparison.ts';
+export * from './constraintResult.ts';
 export * from './copiedFrom.ts';
 export * from './curveSupport.ts';
 export * from './deleteComponentParams.ts';

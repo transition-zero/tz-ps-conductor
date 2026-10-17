@@ -51,6 +51,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ConstraintResult } from './constraintResult.ts';
 import type { NetworkResultsOutputs } from './networkResultsOutputs.ts';
 
 export interface NetworkResults {
@@ -67,4 +68,6 @@ export interface NetworkResults {
   objective: number;
   snapshots: string[];
   outputs: NetworkResultsOutputs;
+  /** What the solve made of each of the network's custom constraints, in the network's order; empty where it holds none. */
+  constraints?: ConstraintResult[];
 }

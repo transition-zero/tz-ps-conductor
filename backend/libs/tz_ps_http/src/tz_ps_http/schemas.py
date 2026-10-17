@@ -320,12 +320,19 @@ class NetworkComponents(BaseModel):
     components: ComponentsByType
 
 
+class ConstraintResult(BaseModel):
+    name: str
+    dual: float | None
+    binding: bool
+
+
 class NetworkResults(BaseModel):
     version_id: str | None = None
     authoring_run_id: str | None = None
     objective: float
     snapshots: list[str]
     outputs: OutputsByType
+    constraints: list[ConstraintResult] = []
 
 
 class _ComponentAttributes(BaseModel):
@@ -818,3 +825,4 @@ class RunResults(BaseModel):
     objective: float
     snapshots: list[str]
     outputs: OutputsByType
+    constraints: list[ConstraintResult] = []

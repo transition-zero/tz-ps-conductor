@@ -113,7 +113,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
 )
 from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
-from tz_ps_http.results import build_outputs, get_objective
+from tz_ps_http.results import build_constraint_results, build_outputs, get_objective
 
 
 def get_runner_dependency() -> Runner:
@@ -1973,6 +1973,7 @@ def get_network_results(
         objective=get_objective(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
+        constraints=build_constraint_results(result),
     )
 
 
@@ -2686,6 +2687,7 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         objective=get_objective(result, f"run {run_id!r}"),
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
+        constraints=build_constraint_results(result),
     )
 
 

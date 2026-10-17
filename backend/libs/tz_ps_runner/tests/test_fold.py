@@ -16,8 +16,18 @@ class TestStatusOf:
 
         assert as_network_status(outcome) is NetworkStatus.INFEASIBLE
 
+    def test_a_network_the_solver_cannot_solve_as_it_stands_is_invalid(self) -> None:
+        outcome = Outcome.build_failure(FailureReason.INVALID)
+
+        assert as_network_status(outcome) is NetworkStatus.INVALID
+
     @pytest.mark.parametrize(
-        "reason", [reason for reason in FailureReason if reason is not FailureReason.INFEASIBLE]
+        "reason",
+        [
+            reason
+            for reason in FailureReason
+            if reason not in (FailureReason.INFEASIBLE, FailureReason.INVALID)
+        ],
     )
     def test_every_other_failure_is_failed(self, reason: FailureReason) -> None:
         # UNKNOWN is the one reason that insists on a detail.
