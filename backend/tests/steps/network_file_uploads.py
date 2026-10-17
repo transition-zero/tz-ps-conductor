@@ -138,7 +138,25 @@ def _build_multi_period() -> pypsa.Network:
     return network
 
 
+_CAP = {
+    "name": "cap",
+    "expression": "sum(Generator.p_nom) <= 200",
+    "description": "Fleet capacity",
+}
+_SHARE = {"name": "share", "expression": "sum(Generator.p_nom) >= 0.5 * sum(Generator.p_nom)"}
+_BROKEN = {"name": "broken", "expression": "sum(Foo.p_nom) <= 5"}
+
+
+def _build_with_constraints(constraints: object) -> pypsa.Network:
+    network = _build_two_generators()
+    network.meta["composer"] = {"constraints": constraints}
+    return network
+
+
 _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
+    "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
+    "one-bad-constraint.nc": lambda: _build_with_constraints([_CAP, _BROKEN]),
+    "malformed-constraints.nc": lambda: _build_with_constraints("sum(Generator.p_nom) <= 5"),
     "valid-values.nc": _build_two_generators,
     "text-in-a-number.nc": _build_text_in_a_number,
     "text-in-a-series.nc": _build_text_in_a_series,
@@ -595,3 +613,38 @@ def _(
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     listed = get(_client(lifecycle_context), networks_url(project)).json()["items"]
     assert network not in [entry["name"] for entry in listed], listed
+
+
+def _read_constraints(lifecycle_context: LifecycleContext, network: str, project: str) -> list[Any]:
+    response = get(_client(lifecycle_context), network_url(project, network))
+    assert response.status_code == 200, response.text
+    return list(response.json().get("constraints") or [])
+
+
+@then(parsers.parse('network "{network}" of "{project}" holds the constraints "{names}"'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, names: str) -> None:
+    held = _read_constraints(lifecycle_context, network, project)
+    assert [constraint["name"] for constraint in held] == names.split(", "), held
+
+
+@then(parsers.parse('network "{network}" of "{project}" holds no constraints'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    assert _read_constraints(lifecycle_context, network, project) == []
+
+
+@then(
+    parsers.parse(
+        'constraint "{name}" of network "{network}" of "{project}" reads "{expression}" '
+        'described as "{description}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    network: str,
+    project: str,
+    expression: str,
+    description: str,
+) -> None:
+    held = {c["name"]: c for c in _read_constraints(lifecycle_context, network, project)}
+    assert (held[name]["expression"], held[name]["description"]) == (expression, description), held

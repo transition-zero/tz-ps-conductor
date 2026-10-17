@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -36,6 +37,7 @@ class ReadNetwork:
     name: str
     components: list[ComponentGroup]
     snapshots: pd.Index | None
+    meta: dict[str, Any]
 
 
 def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
@@ -55,7 +57,16 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         name=str(dataset.attrs.get("network_name", "")),
         components=groups,
         snapshots=snapshots,
+        meta=_read_meta(dataset),
     )
+
+
+def _read_meta(dataset: xr.Dataset) -> dict[str, Any]:
+    try:
+        meta = json.loads(dataset.attrs.get("meta", "{}"))
+    except (TypeError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
 
 
 def _read_snapshots(dataset: xr.Dataset) -> pd.Index | None:

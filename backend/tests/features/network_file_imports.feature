@@ -159,3 +159,45 @@ Feature: Running a network file import
     And the import reads "failed" for network "iberia" of "acme" from file "example_3.nc"
     And the import failed as "dispatch-error" with no load failure
     And no file is staged
+
+  # A PyPSA user carries constraints in `n.meta["composer"]["constraints"]`, which PyPSA
+  # writes into the file as JSON. "constraints-in-meta.nc" holds "cap" and "share",
+  # "one-bad-constraint.nc" holds "cap" and a "broken" one naming a component type PyPSA
+  # lacks, and "malformed-constraints.nc" holds a constraints key that is not a list.
+
+  Scenario: A file carrying constraints in its meta imports them
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "constraints-in-meta.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "constraints-in-meta.nc"
+    And the import reports no warnings
+    And network "iberia" of "acme" holds the constraints "cap, share"
+    And constraint "cap" of network "iberia" of "acme" reads "sum(Generator.p_nom) <= 200" described as "Fleet capacity"
+
+  Scenario: A file with no constraints in its meta imports none
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "valid-values.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "valid-values.nc"
+    And the import reports no warnings
+    And network "iberia" of "acme" holds no constraints
+
+  Scenario: A constraint the network refuses is reported and left out
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "one-bad-constraint.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "one-bad-constraint.nc"
+    And the import's only warning is located at "constraints.broken.expression" and names "PyPSA has no component type `Foo`"
+    And network "iberia" of "acme" holds the constraints "cap"
+
+  Scenario: A constraints key that is not a list is one reported problem
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "malformed-constraints.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "malformed-constraints.nc"
+    And the import's only warning is located at "constraints" and names "must be a list"
+    And network "iberia" of "acme" holds no constraints
