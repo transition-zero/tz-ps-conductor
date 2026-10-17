@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
+import { nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { ifMatch, settle } from "#/features/series/series-write";
@@ -117,6 +118,10 @@ function ConstraintForm({
 		}
 	};
 
+	const otherNames = base.constraints
+		.map(({ name }) => name)
+		.filter((name) => name !== editing?.name);
+
 	const form = useAppForm({
 		defaultValues: {
 			name: editing?.name ?? "",
@@ -221,7 +226,9 @@ function ConstraintForm({
 				name="name"
 				validators={{
 					onChange: ({ value }) =>
-						value.trim() === "" ? "Enter a name" : undefined,
+						nameRefusal(value, otherNames, "constraint", (name) =>
+							name.trim() === "" ? "Enter a name" : undefined,
+						),
 				}}
 			>
 				{(field) => {
