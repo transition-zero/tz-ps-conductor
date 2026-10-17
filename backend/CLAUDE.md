@@ -749,8 +749,10 @@ repeated here.
   `If-Match`, answering `NetworkVersion`, the list already held writing nothing whatever
   `If-Match` says, and a stale `If-Match` 412 before the list is checked.
   `NetworkModel.constraints` is a tuple of `CustomConstraint {name, expression,
-  description}` in the modeller's order; a name held twice is refused by the model and,
-  first, by `schemas.NetworkConstraints` at `body.constraints`. `NetworkRecord` reads them
+  description}` in the modeller's order; a name held twice, compared ignoring case as
+  network names are, is refused by the model and, first, by `schemas.NetworkConstraints`
+  at `body.constraints`. `POST …/networks` takes the same optional `constraints` list and
+  checks it as the replace does before anything is created. `NetworkRecord` reads them
   off the stored document, so the network body and compare (by name) build no model.
   **The check is `NetworkModel.validate_constraints`,** which `Network.validate` runs at
   every save and solve and `Project.update_constraints` runs before it writes: a

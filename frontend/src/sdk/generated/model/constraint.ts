@@ -59,7 +59,7 @@
  */
 export interface Constraint {
   /**
-     * Unique within the network, matched exactly. No leading or trailing whitespace.
+     * Unique within the network, ignoring case, as network names are. No leading or trailing whitespace.
      * @minLength 1
      */
   name: string;

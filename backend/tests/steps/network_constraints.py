@@ -8,7 +8,15 @@ from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, ComponentType, Framework
 
-from tests.steps.api_client import create_network, create_project, get, network_url, put
+from tests.steps.api_client import (
+    create_network,
+    create_project,
+    get,
+    network_url,
+    networks_url,
+    post,
+    put,
+)
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.framework_description import _StubFramework
 from tests.steps.network_versions import VersionsContext
@@ -48,6 +56,23 @@ def _(
     create_project(client, project)
     created = create_network(client, project, network, framework)
     assert created.status_code == 201, created.text
+
+
+@when(
+    parsers.re(
+        r'network "(?P<network>[^"]+)" is created in "(?P<project>[^"]+)" on the '
+        r'"(?P<framework>[^"]+)" framework with the constraints (?P<constraints>\[.*\])$'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    network: str,
+    project: str,
+    framework: str,
+    constraints: str,
+) -> None:
+    body = {"name": network, "framework": framework, "constraints": json.loads(constraints)}
+    lifecycle_context.response = post(_client(lifecycle_context), networks_url(project), body)
 
 
 @when(
