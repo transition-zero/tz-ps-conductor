@@ -4,7 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12,<3.14"
 # The grammar of a custom constraint: text into a tree, with each error at its position.
 # It names no framework; each framework resolves the quantity names itself.
-dependencies = []
+dependencies = ["lark>=1.3"]
 
 [build-system]
 requires = ["hatchling"]
