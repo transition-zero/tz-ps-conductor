@@ -132,12 +132,15 @@ This is a convention: the Forms rule says a form is made with `useAppForm` (`fro
 
 ## Changes by package
 
-- `frontend/src/features/costs/` (new): `annuity.ts`, `cost-calculation.ts` (inputs → value and breakdown lines), `remembered-inputs.ts`, `cost-calculator-panel.tsx`, and their tests.
-- `frontend/src/features/components/add/`: `sheet-field.tsx` gets the calculator button in the `capital_cost` input group (`sheet-field.tsx:180-193`); `add-component-sheet.tsx` passes the sibling texts and the timestep count down.
-- `frontend/src/features/components/grid/editors.tsx`: the `capital_cost` editor gets the button and the panel.
-- `frontend/src/features/components/component-type-grid-page.tsx`: the toolbar action for selected rows, and the timestep count passed to the sheet and the editors.
+The grid and the sheet know only a generic **field helper**, so neither imports `features/costs` (owner decision, 2026-10-17):
+
+- `frontend/src/features/components/field-helper.tsx` (new): the `FieldHelper` type (`label`, `title`, a Phosphor `icon`, `offers(field, type)` and a `Panel` that hands a value back through `onUse`), `helpersFor`, and `FieldHelperButton`, the popover a helper opens from beside a field's input.
+- `frontend/src/features/costs/` (new): `annuity.ts`, `cost-calculation.ts` (inputs → value and breakdown lines), `remembered-inputs.ts`, `cost-calculator-panel.tsx`, and their tests; `cost-calculator-helper.tsx` exports `costCalculatorHelper`, whose `Panel` derives the length, the overnight-cost warning and the timesteps (read from the network query the page's loader ensures) and renders `CostCalculatorPanel`.
+- `frontend/src/features/components/component-type-grid-page.tsx`: composes the helpers, `[costCalculatorHelper]`, and passes them to the sheet and the grid's column context; the toolbar action for selected rows.
+- `frontend/src/features/components/add/`: `add-component-sheet.tsx` passes each field the helpers it offers and the parsed texts as their `values`; `sheet-field.tsx` renders a `FieldHelperButton` for each in the input group.
+- `frontend/src/features/components/grid/`: `columns.tsx` picks the helpers a field offers and `editors.tsx` renders their buttons beside the cell editor's input, with the row's draft body as `values`.
 - `frontend/src/features/components/grid/draft-edits.ts`: a bulk edit of one field across rows inside one `updateDraft`.
-- `frontend/CLAUDE.md`: the shared-pieces row for the calculator, and the Forms line if decision 8 is A.
+- `frontend/CLAUDE.md`: the shared-pieces rows for the calculator and the field helper, the Forms line if decision 8 is A, and the field-helper line.
 - `docs/specs/2026-10-16-cost-calculator-design.md`: the spec, with rung 1.
 
 No backend, contract or SDK change.
@@ -154,6 +157,7 @@ No backend, contract or SDK change.
 | A 3-hourly axis shows the one-hour-per-timestep note; an existing value shows "Replaces …"; the value is written to 6 significant figures | as above |
 | No button on a `capital_cost` holding a curve | as above |
 | Remembered inputs reopen per type, and the panel still works when `localStorage` throws | panel test |
+| A stub helper the page gives shows its button in the Add sheet and the cell editor, and its value is written | `field-helper` test |
 | Cell editor: Use makes a draft edit on the cell; Escape in the panel does not end the grid edit | `component-type-grid-page` test |
 | Bulk: three selected Links in per-km mode each get their own value; a row with no length is listed and not written | `component-type-grid-page` test |
 
