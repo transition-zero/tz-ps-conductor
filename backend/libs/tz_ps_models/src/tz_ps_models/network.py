@@ -242,7 +242,7 @@ class NetworkModel(NamedModel):
 
     @field_serializer("constraints")
     def _serialize_constraints(self, data: tuple[CustomConstraint, ...]) -> list[dict[str, Any]]:
-        return [constraint.model_dump() for constraint in data]
+        return _serialize_constraint_list(data)
 
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
@@ -977,6 +977,40 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     if "components" in document:
         cleared["components"] = _components_without_outputs(framework, document["components"])
     return cleared
+
+
+def build_document_with_constraints(
+    document: Mapping[str, Any], constraints: Sequence[CustomConstraint]
+) -> dict[str, Any]:
+    """Raises ValueError for a name held twice."""
+    return {
+        **document,
+        "constraints": _serialize_constraint_list(normalise_constraints(constraints)),
+    }
+
+
+def _serialize_constraint_list(constraints: Sequence[CustomConstraint]) -> list[dict[str, Any]]:
+    return [constraint.model_dump() for constraint in constraints]
+
+
+_STORAGE_TAGS = ("form", "length")
+"""What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
+``Parameter`` refuses as an extra field."""
+
+
+def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:
+    """A stored network document as a model holding every component and its static values
+    but none of its per-timestep series, so no series is read to build it."""
+    return NetworkModel.model_validate(
+        {
+            **document,
+            "parameters": [
+                {key: value for key, value in parameter.items() if key not in _STORAGE_TAGS}
+                for parameter in _parameters_of(document)
+                if parameter.get("value_kind") in (ValueKind.CONSTANT, ValueKind.CURVE)
+            ],
+        }
+    )
 
 
 def _parameters_without_outputs(

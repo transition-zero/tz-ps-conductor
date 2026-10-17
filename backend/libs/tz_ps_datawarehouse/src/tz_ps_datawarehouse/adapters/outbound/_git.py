@@ -34,8 +34,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
-from pathlib import Path, PurePosixPath
-from typing import NamedTuple
+from pathlib import Path
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -64,6 +64,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_restored_document,
     build_version_to_write,
     holds_a_partition,
+    parse_partition_pair,
+    parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound.stored_network import (
     AUTHORING_IMPORT_KEY,
@@ -396,10 +398,9 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
-    content = json.dumps(version_to_write.document, indent=2) + "\n"
     with tempfile.TemporaryDirectory() as scratch:
         document = Path(scratch) / f"{name_segment}.json"
-        document.write_bytes(content.encode("utf-8"))
+        document.write_bytes(_serialize_document(version_to_write.document))
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
             version_to_write.rows,
@@ -417,6 +418,35 @@ def write_network_tree(
         ]
         blobs = write_objects_from_files(root, [document, *partitions])
         return write_tree(root, dict(zip(names, blobs, strict=True)))
+
+
+def write_network_tree_over_partitions(
+    root: Path, name_segment: str, document: dict[str, Any], partitions_from: str
+) -> str:
+    """A version's document and the partitions of commit ``partitions_from`` it still
+    names, each carried by its blob sha, so no partition is read or written. ``document``
+    must name no partition that commit does not hold."""
+    wanted = parse_partition_pairs(document)
+    entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
+    for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
+        if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
+            entries[path] = blob_sha
+    return write_tree(root, entries)
+
+
+def _serialize_document(document: dict[str, Any]) -> bytes:
+    return (json.dumps(document, indent=2) + "\n").encode("utf-8")
+
+
+def list_blobs_under(root: Path, commit_sha: str, directory: str) -> list[tuple[str, str]]:
+    """Each file under ``directory`` as its path and blob sha."""
+    found = _run_git(["ls-tree", "-r", "-z", commit_sha, "--", f"{directory}/"], cwd=root)
+    blobs = []
+    for entry in found.decode("utf-8").split("\0"):
+        if entry:
+            header, path = entry.split("\t", 1)
+            blobs.append((path, header.split(" ")[2]))
+    return blobs
 
 
 def write_tree(root: Path, entries: Mapping[str, str]) -> str:
@@ -762,19 +792,10 @@ def extract_series(
     dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
     for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
         relative = path[len(SERIES_DIRECTORY) + 1 :]
-        if wanted is not None and _parse_partition_pair(relative) not in wanted:
+        if wanted is not None and parse_partition_pair(relative) not in wanted:
             continue
         extract_blob(root, commit_sha, path, dataset.build_path(relative))
     return dataset
-
-
-def _parse_partition_pair(relative: str) -> tuple[str, str]:
-    """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
-    that stops being hive-partitioned answers empty strings and so matches nothing."""
-    held = dict(
-        segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
-    )
-    return held.get("component_type", ""), held.get("attribute", "")
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
@@ -951,13 +972,17 @@ def is_mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bo
     mirror since", which is what decides whether there is an edit to import. Whether
     the publish completed for git's current tip is the reverse pass's question.
     """
+    recorded = find_mirror_publish(root, ref)
+    return recorded is not None and recorded.mtime_ns == mtime_ns
+
+
+def find_mirror_publish(root: Path, ref: str) -> MirrorPublish | None:
     sha = find_ref_sha(root, ref)
     if sha is None:
-        return False
-    recorded = _parse_mirror_publish(
+        return None
+    return _parse_mirror_publish(
         _run_git(["cat-file", "-p", sha], cwd=root).decode("utf-8", errors="replace")
     )
-    return recorded is not None and recorded.mtime_ns == mtime_ns
 
 
 _CURRENT_REF = "current"

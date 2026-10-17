@@ -748,6 +748,10 @@ repeated here.
   `PUT …/timesteps` replaces its axis: one version titled `replace constraints`, taking
   `If-Match`, answering `NetworkVersion`, the list already held writing nothing whatever
   `If-Match` says, and a stale `If-Match` 412 before the list is checked.
+  **No series is read or written:** `Project.update_constraints` checks a model built from
+  the stored document by `parse_network_without_series` (components and static values,
+  no per-timestep series) and writes a `ConstraintsChange` guarded on the version it read,
+  so a concurrent change is 409 `version-conflict`.
   `NetworkModel.constraints` is a tuple of `CustomConstraint {name, expression,
   description}` in the modeller's order; a name held twice, compared ignoring case as
   network names are, is refused by the model and, first, by `schemas.NetworkConstraints`
@@ -771,10 +775,12 @@ repeated here.
   its `severity` and `position`, and for each quantity, in the order written, how many
   components it matches as `variables` and `constants`
   (`Framework.count_constraint_matches`, empty while the constraint holds an error).
-  `Project.check_constraints` calls `NetworkModel.check_constraints`, which shares the save's
-  check. PyPSA's vocabulary is `tz_ps_pypsa.constraints`: `build_vocabulary` takes each
-  type's `p_nom`, `s_nom` or `e_nom` that the registry declares with its `_extendable`
-  switch, then the listed dispatch quantities and `Load.p_set`; filter keys are `name`,
+  `Project.check_constraints` calls `NetworkModel.check_constraints` on the same
+  series-less model, read off `get_document`, so the editor's check as the user types reads
+  no partition; it shares the save's check, so a framework's `check_constraints` and
+  `count_constraint_matches` must read no series. PyPSA's vocabulary is
+  `tz_ps_pypsa.constraints`: `build_vocabulary` takes each type's `p_nom`, `s_nom` or
+  `e_nom` that the registry declares with its `_extendable` switch, then the listed dispatch quantities and `Load.p_set`; filter keys are `name`,
   `carrier` where the type declares it, and `bus`, which reads `bus0` on a type with no
   `bus`; such a two-ended type (Line, Link, Transformer, Process) also takes `bus0` and
   `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
@@ -1270,9 +1276,9 @@ repeated here.
   reachable from current. It is a required field of the stored document
   (`stored_network.py`); a document missing it is `CorruptRecordError`.
 - **`update` takes the new version's content in whichever form the caller has it** —
-  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | None` — and the
-  `NetworkWarehouse.update` docstring is the contract. Each form carries its own facts,
-  so the signature cannot express a wrong combination: a `SolveResult` holds the run's
+  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange |
+  None` — and the `NetworkWarehouse.update` docstring is the contract. Each form
+  carries its own facts, so the signature cannot express a wrong combination: a `SolveResult` holds the run's
   `RunAttempt` and its handover, or no handover for a solve that produced no results, and
   a `SeriesChange` holds one parquet object of input series and the series to remove. A
   `SeriesChange` version is the parent carrying the change with the parent's outputs
@@ -1282,7 +1288,15 @@ repeated here.
   parquet `length` tags are cut by `build_document_with_kept_timesteps`, and the parent's
   parquet is filtered and renumbered in the copy (`SeriesToCopy.kept_timesteps`), so no
   stored number becomes a Python object. A series stays in the form it had, so a sliced
-  parquet series can be shorter than the inline limit. The traps:
+  parquet series can be shorter than the inline limit. A `ConstraintsChange` holds the
+  new list: the parent's document with `constraints` replaced
+  (`build_document_with_constraints`) and its results dropped, over the parent's own
+  partitions, which no form but this one leaves unread and unwritten. The JSON adapter
+  keeps the record's series directory and removes the partitions the document no longer
+  names; git carries each partition blob by its sha
+  (`_git.write_network_tree_over_partitions`); the mirror keeps its own files only
+  while its publish marker names the parent, and otherwise publishes the whole commit.
+  The traps:
   - `status` wins over the content's own status; left None it comes from the content. A
     call carrying neither numbers nor status raises `ValueError` in
     `validate_update_arguments`, which keeps the return `VersionInfo` rather than

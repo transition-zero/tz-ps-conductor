@@ -51,6 +51,7 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    build_document_with_constraints,
     document_without_results,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
@@ -89,6 +90,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     build_version_with_incoming_series,
     build_version_without_removed_series,
+    parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
 from tz_ps_datawarehouse.adapters.outbound.stored_network import build_record
@@ -106,6 +108,7 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
+    ConstraintsChange,
     NetworkWarehouse,
     SeriesChange,
     SolveResult,
@@ -184,6 +187,10 @@ class _Save:
 
     kept_timesteps: tuple[int, ...] | None = None
 
+    keeps_parent_partitions: bool = False
+    """The document is the parent's with no series changed, so the version carries the
+    parent's partition blobs and the mirror keeps its own files."""
+
     copied_from: CopiedFrom | None = None
 
     authoring_import_id: str | None = None
@@ -205,7 +212,7 @@ class _WriteRequest:
     differently."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
     status: NetworkStatus | None
     title: str
     description: str
@@ -376,7 +383,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 ):
                     continue
                 if held or marker is None:
-                    self._publish_the_current_version(key, project, name)
+                    self._publish_version(key, project, name, self._get_commit_sha(key, None))
                 else:
                     logger.info(
                         "network %r (project %r) was deleted where NON_VERSIONED reads it; "
@@ -386,11 +393,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     )
                     self.delete(key)
 
-    def _publish_the_current_version(self, key: NetworkKey, project: str, name: str) -> None:
-        """The commit's own document and its own parquet, copied across. Reading the
-        version instead would put every stored number into Python to write a document
-        the commit already holds."""
-        commit_sha = self._get_commit_sha(key, None)
+    def _publish_version(self, key: NetworkKey, project: str, name: str, commit_sha: str) -> None:
+        """Call under ``self._mirror.hold(key)``. The commit's own document and its own
+        parquet, copied across. Reading the version instead would put every stored number
+        into Python to write a document the commit already holds."""
         with TemporaryDirectory() as scratch:
             mtime_ns = self._mirror.save_network(
                 key,
@@ -451,7 +457,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 raise _PendingRenameError(key.project)
             self._validate_what_this_builds_on(key, save, refs)
             advanced = self._point_refs_at(key, commit_sha, save)
-            if advanced:
+            if advanced and save.keeps_parent_partitions:
+                self._publish_onto_held_partitions(key, save, commit_sha)
+            elif advanced:
                 mtime_ns = self._mirror.save_network(
                     key,
                     save.document,
@@ -471,6 +479,25 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             ),
             advanced,
         )
+
+    def _publish_onto_held_partitions(self, key: NetworkKey, save: _Save, commit_sha: str) -> None:
+        """Call under ``self._mirror.hold(key)``. The mirror keeps its own partitions only
+        while it holds the parent: one a failed publish left behind holds other numbers,
+        so it takes the whole commit instead."""
+        project, name = _build_segments(key)
+        ref = _git.build_network_mirror_ref(project, name)
+        published = _git.find_mirror_publish(self._root, ref)
+        path = build_network_record_path_from_segments(self._root, project, name)
+        if (
+            published is None
+            or published.commit_sha != save.parent_sha
+            or not path.exists()
+            or path.stat().st_mtime_ns != published.mtime_ns
+        ):
+            self._publish_version(key, project, name, commit_sha)
+            return
+        mtime_ns = self._mirror.save_network_onto_held_partitions(key, save.document)
+        _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
 
     def _read_refs_of(
         self, key: NetworkKey, *versions: VersionId | str | None, also: Sequence[str] = ()
@@ -604,6 +631,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
 
     def _write_tree(self, name_segment: str, save: _Save) -> str:
+        if save.keeps_parent_partitions and save.parent_sha is not None:
+            return _git.write_network_tree_over_partitions(
+                self._root, name_segment, save.document, save.parent_sha
+            )
         version_to_write = build_version_without_removed_series(
             build_version_with_incoming_series(
                 build_version_to_write(save.document, self._max_inline_length), save.reader
@@ -717,7 +748,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -834,6 +870,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 ),
                 removed_series=write_request.removed_series,
                 kept_timesteps=write_request.kept_timesteps,
+                keeps_parent_partitions=isinstance(write_request.content, ConstraintsChange),
             )
             return self._write_version(write_request.key, save)
 
@@ -841,7 +878,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
     ) -> dict[str, Any]:
         """What the new version holds, as a stored network document. Only a whole model
-        builds a NetworkModel; the other three forms read the parent's own document."""
+        builds a NetworkModel; the other forms read the parent's own document."""
         document = self._build_content_document(write_request, name_segment, parent_sha)
         if write_request.status is not None:
             document[_STATUS] = write_request.status.value
@@ -864,6 +901,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
+        if isinstance(content, ConstraintsChange):
+            return build_document_with_constraints(cleared, content.constraints)
         return cleared
 
     def _build_incoming_series_reader(
@@ -894,15 +933,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> StoredSeries | None:
         """The parent version's parquet, unpacked from its commit, narrowed to the
         partitions the new document still names. A whole model holds every number it
-        names, so it carries nothing forward."""
-        if isinstance(write_request.content, NetworkModel):
+        names, so it carries nothing forward, and a constraints change carries the parent's
+        partitions by their blobs."""
+        if isinstance(write_request.content, (NetworkModel, ConstraintsChange)):
             return None
         return _git.extract_series(
             self._root,
             parent_sha,
             scratch,
             self._limits,
-            wanted=_parse_partition_pairs(document),
+            wanted=parse_partition_pairs(document),
         )
 
     def _log_the_write(
@@ -1324,13 +1364,3 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         logger.debug("listed networks for project %r: %d found", name, len(keys))
         return keys
-
-
-def _parse_partition_pairs(document: dict[str, Any]) -> set[tuple[str, str]]:
-    """The ``(component_type, attribute)`` pairs this document still names. A parent's
-    output partitions are absent from it, which is what stops the extraction copying
-    them only for ``StoredSeries.write`` to leave them out again."""
-    return {
-        (str(parameter.get("component_type", "")), str(parameter.get("attribute", "")))
-        for parameter in document.get("parameters") or []
-    }

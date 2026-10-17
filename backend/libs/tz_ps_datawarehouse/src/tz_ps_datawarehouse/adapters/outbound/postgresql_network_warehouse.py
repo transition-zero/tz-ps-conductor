@@ -43,6 +43,7 @@ from tz_ps_datawarehouse.errors import (
 )
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
+    ConstraintsChange,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -94,7 +95,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,

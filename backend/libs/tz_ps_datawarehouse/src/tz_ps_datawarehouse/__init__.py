@@ -55,6 +55,7 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWarehouse,
+    ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -91,6 +92,7 @@ __all__ = [
     "RunSubmission",
     "SeriesChange",
     "TimestepsChange",
+    "ConstraintsChange",
     "SolveResult",
     "Warehouse",
     # errors
