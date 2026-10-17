@@ -776,7 +776,8 @@ repeated here.
   type's `p_nom`, `s_nom` or `e_nom` that the registry declares with its `_extendable`
   switch, then the listed dispatch quantities and `Load.p_set`; filter keys are `name`,
   `carrier` where the type declares it, and `bus`, which reads `bus0` on a type with no
-  `bus`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
+  `bus`; such a two-ended type (Line, Link, Transformer, Process) also takes `bus0` and
+  `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
   PyPSA static-frame row, so a solve resolves it as the check does.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and

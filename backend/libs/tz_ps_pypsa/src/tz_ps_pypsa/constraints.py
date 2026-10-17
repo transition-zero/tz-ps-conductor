@@ -53,7 +53,8 @@ class QuantityDefinition:
     kind: QuantityKind
     filter_attributes: Mapping[str, str]
     """Each filter key the type takes, and the attribute it reads. A type with no ``bus``
-    reads its ``bus0`` for that key, so a branch is filtered by the bus it starts at."""
+    reads its ``bus0`` for that key, so a branch is filtered by the bus it starts at, and
+    takes ``bus0`` and ``bus1`` by name as well."""
 
     @property
     def name(self) -> str:
@@ -121,10 +122,11 @@ def _build_filter_attributes(declared: ComponentType) -> dict[str, str]:
     attributes = {NAME_KEY: NAME_KEY}
     if _declares(declared, "carrier"):
         attributes["carrier"] = "carrier"
-    for bus in ("bus", "bus0"):
-        if _declares(declared, bus):
-            attributes["bus"] = bus
-            break
+    if _declares(declared, "bus"):
+        attributes["bus"] = "bus"
+    elif _declares(declared, "bus0"):
+        attributes["bus"] = "bus0"
+        attributes.update({end: end for end in ("bus0", "bus1") if _declares(declared, end)})
     return attributes
 
 

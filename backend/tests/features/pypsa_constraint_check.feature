@@ -26,7 +26,8 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
       | an attribute not offered      | sum(Link.p) <= 5                              | 4        | `Link.p` is not a quantity              |
       | a name with no type           | sum(flow_cap) <= 5                            | 4        | Write a PyPSA quantity as               |
       | an unknown filter key         | sum(Generator.p_nom[country=\"x\"]) <= 5      | 20       | cannot be filtered by `country`         |
-      | a link filtered by its bus0   | sum(Link.p_nom[bus0=\"zone_1\"]) <= 5         | 15       | cannot be filtered by `bus0`            |
+      | a generator filtered by bus0  | sum(Generator.p_nom[bus0=\"zone_1\"]) <= 5    | 20       | cannot be filtered by `bus0`            |
+      | a link filtered by bus2       | sum(Link.p_nom[bus2=\"zone_1\"]) <= 5         | 15       | Use `name`, `carrier`, `bus`, `bus0` or `bus1` |
       | a carrier the type lacks      | sum(Transformer.s_nom[carrier=\"x\"]) <= 5    | 22       | cannot be filtered by `carrier`         |
 
   Scenario: A check reports each quantity's matches, split into variables and constants
@@ -75,6 +76,25 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
         ]
       }
       """
+
+  Scenario Outline: A link is filtered by the bus at either end, <key>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints [{"name": "ends", "expression": "sum(Link.p_nom[<key>=\"zone_2\"]) <= 5"}] are checked against the network
+    Then the API answers 200
+    And the check finds no problem and counts <variables> variables and <constants> constants
+
+    Examples:
+      | key  | variables | constants |
+      | bus  | 0         | 1         |
+      | bus0 | 0         | 1         |
+      | bus1 | 2         | 1         |
+
+  Scenario: A save keeps a constraint filtered by a link's bus1
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    When the constraints of the network are replaced with [{"name": "into", "expression": "sum(Link.p_nom[bus1=\"zone_2\"]) <= 5"}]
+    Then the API answers 200
 
   Scenario: A check reports what a save would refuse, with its position, and writes nothing
     Given a running API against an empty warehouse
