@@ -1,4 +1,3 @@
-import { CalculatorIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { spanOf, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
@@ -8,17 +7,10 @@ import { Checkbox } from "#/ui/components/checkbox";
 import {
 	InputGroup,
 	InputGroupAddon,
-	InputGroupButton,
 	InputGroupInput,
 	InputGroupText,
 } from "#/ui/components/input-group";
 import { Label } from "#/ui/components/label";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTitle,
-	PopoverTrigger,
-} from "#/ui/components/popover";
 import { ToggleGroup, ToggleGroupItem } from "#/ui/components/toggle-group";
 import {
 	calculateCost,
@@ -494,39 +486,5 @@ function Line({
 			<span className="text-muted-foreground">{label}</span>
 			<span className="text-end">{children}</span>
 		</li>
-	);
-}
-
-export function CostCalculatorButton(props: CostCalculatorProps) {
-	const [open, setOpen] = useState(false);
-	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
-				render={
-					<InputGroupButton
-						size="icon-xs"
-						aria-label={`Calculate ${props.field.display_name}`}
-					/>
-				}
-			>
-				<CalculatorIcon />
-			</PopoverTrigger>
-			{/* React bubbles a click in the portal up to the trigger's parents, and an
-			    InputGroupAddon there would move focus to its input. */}
-			<PopoverContent
-				align="end"
-				className="w-84"
-				onClick={(event) => event.stopPropagation()}
-			>
-				<PopoverTitle>Cost calculator</PopoverTitle>
-				<CostCalculatorPanel
-					{...props}
-					onUse={(value) => {
-						props.onUse(value);
-						setOpen(false);
-					}}
-				/>
-			</PopoverContent>
-		</Popover>
 	);
 }

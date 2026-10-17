@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
+import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
@@ -33,6 +34,7 @@ import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import { useDeleteComponents } from "./delete/use-delete-components";
 import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
+import type { FieldHelper } from "./field-helper";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import {
 	componentColumns,
@@ -87,6 +89,7 @@ export async function loadComponentTypeGridPage(
 }
 
 const NONE: string[] = [];
+const HELPERS: readonly FieldHelper[] = [costCalculatorHelper];
 
 const rowId = (row: DraftRow) => row.key;
 
@@ -365,7 +368,7 @@ export function ComponentTypeGridPage({
 					}
 				}
 				incoming={incoming}
-				timesteps={networkRead.timesteps ?? NONE}
+				helpers={HELPERS}
 				scope={{ project, network, framework }}
 				baseVersion={base}
 				type={type}

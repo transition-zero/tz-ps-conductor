@@ -220,6 +220,10 @@ hooks.
   prop; never cast `form`. Its `fieldComponents` and `formComponents` stay empty until
   a second form needs the same field component.
 - A panel that only computes a value for its caller is not a form.
+- **A pop-out tool for a field is a `FieldHelper`, passed in by the page.** The grid and
+  the sheet never import the feature behind it. `helpersFor` picks the helpers a field
+  offers, and `FieldHelperButton` renders one beside the input as a popover holding its
+  `Panel`, which hands a value back through `onUse`.
 - A form's refusal goes through `mapProblem` in
   `src/features/forms/problem.ts`: to the field its `location` names (with the `body.`
   or `query.` prefix stripped, since an import's name and framework travel in the
@@ -348,7 +352,8 @@ finding.
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 | A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
-| A `capital_cost` from an overnight cost, rate, lifetime and FOM: the annuity, the cost and its factors, the inputs remembered per type, and the panel that hands back the value | `annuity`, `calculateCost`, `CostCalculatorPanel`, `CostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel` |
+| A pop-out tool beside a field's input: the helper type, the helpers a field offers, and its button and popover | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
+| A `capital_cost` from an overnight cost, rate, lifetime and FOM: the annuity, the cost and its factors, the inputs remembered per type, the panel that hands back the value, and the field helper that offers it | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
 | A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
 
 ## Grids

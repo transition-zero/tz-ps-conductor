@@ -20,6 +20,7 @@ import {
 } from "../draft/draft";
 import { updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
+import { type FieldHelper, helpersFor } from "../field-helper";
 import {
 	nameProblem,
 	namesInUse,
@@ -29,13 +30,7 @@ import {
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular } from "../type-label";
 import { constraintAdvisories, type Messages } from "./sense-warning";
-import {
-	HeldNote,
-	NameField,
-	type SheetCalculator,
-	SheetField,
-	SheetSection,
-} from "./sheet-field";
+import { HeldNote, NameField, SheetField, SheetSection } from "./sheet-field";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
@@ -47,7 +42,7 @@ export interface AddComponentProps {
 	rows: readonly DraftRow[];
 	targetsOf: (field: FieldDescription) => ReferenceTarget[];
 	incoming: readonly IncomingField[];
-	timesteps: readonly string[];
+	helpers: readonly FieldHelper[];
 	source?: SheetSource;
 }
 
@@ -134,7 +129,7 @@ function AddComponentForm({
 	rows,
 	targetsOf,
 	incoming,
-	timesteps,
+	helpers,
 	source,
 	onDone,
 }: AddComponentProps & { onDone: () => void }) {
@@ -271,34 +266,18 @@ function AddComponentForm({
 
 	const advisories = constraintAdvisories(componentType, fields, texts);
 
-	const numberIn = (name: string): number | undefined => {
-		const result = parsed.get(name);
-		return result !== undefined &&
-			"value" in result &&
-			typeof result.value === "number" &&
-			Number.isFinite(result.value)
-			? result.value
-			: undefined;
-	};
-	const lengthField = inputs.find((field) => field.name === "length");
-	const calculator: SheetCalculator = {
-		framework: scope.framework,
+	const helperContext = {
+		...scope,
 		type,
-		overnightCostSet: numberIn("overnight_cost") !== undefined,
-		...(lengthField === undefined
-			? {}
-			: {
-					length: {
-						label: lengthField.display_name,
-						km: numberIn("length") ?? (Number(lengthField.default) || 0),
-					},
-				}),
-		timesteps,
+		fields: inputs,
+		values: Object.fromEntries(
+			[...parsed].flatMap(([field, result]) =>
+				"value" in result && result.value !== null
+					? [[field, result.value]]
+					: [],
+			),
+		),
 	};
-	const calculatorFor = (field: FieldDescription) =>
-		field.name === "capital_cost" && field.value_type === "float"
-			? calculator
-			: undefined;
 
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
@@ -312,7 +291,8 @@ function AddComponentForm({
 			text={texts[field.name] ?? ""}
 			error={attempted ? errorOf(field) : undefined}
 			warning={warnings[field.name] ?? advisories[field.name]}
-			calculator={calculatorFor(field)}
+			helpers={helpersFor(helpers, field, type)}
+			helperContext={helperContext}
 			onText={(text) => setText(field.name, text)}
 			onWarning={(warning) =>
 				setWarnings((current) => withMessage(current, field.name, warning))

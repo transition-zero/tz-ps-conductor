@@ -3,10 +3,6 @@ import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type ReactNode, useId, useState } from "react";
 import {
-	CostCalculatorButton,
-	type CostCalculatorProps,
-} from "#/features/costs/cost-calculator-panel";
-import {
 	FieldMessage,
 	type FieldMessages,
 	messageOf,
@@ -29,6 +25,11 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 import { BoolToggle } from "../bool-toggle";
+import {
+	type FieldHelper,
+	FieldHelperButton,
+	type FieldHelperContext,
+} from "../field-helper";
 import { asBool } from "../grid/grid-fields";
 import { defaultPlaceholder } from "../grid/values";
 import {
@@ -194,11 +195,6 @@ function hintOf(
 	return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
-export type SheetCalculator = Omit<
-	CostCalculatorProps,
-	"field" | "current" | "onUse"
->;
-
 export function SheetField({
 	scope,
 	field,
@@ -206,7 +202,8 @@ export function SheetField({
 	text,
 	error,
 	warning,
-	calculator,
+	helpers,
+	helperContext,
 	onText,
 	onWarning,
 	onListedError,
@@ -217,7 +214,8 @@ export function SheetField({
 	text: string;
 	error: string | undefined;
 	warning: string | undefined;
-	calculator?: SheetCalculator;
+	helpers: readonly FieldHelper[];
+	helperContext: FieldHelperContext;
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
@@ -270,19 +268,21 @@ export function SheetField({
 							className="h-full"
 							onChange={(event) => onText(event.target.value)}
 						/>
-						{(field.unit !== null || calculator !== undefined) && (
+						{(field.unit !== null || helpers.length > 0) && (
 							<InputGroupAddon align="inline-end">
 								{field.unit !== null && (
 									<InputGroupText>{field.unit}</InputGroupText>
 								)}
-								{calculator !== undefined && (
-									<CostCalculatorButton
-										{...calculator}
+								{helpers.map((helper) => (
+									<FieldHelperButton
+										key={helper.label}
+										helper={helper}
+										context={helperContext}
 										field={field}
 										current={text}
 										onUse={(value) => onText(String(value))}
 									/>
-								)}
+								))}
 							</InputGroupAddon>
 						)}
 					</InputGroup>
