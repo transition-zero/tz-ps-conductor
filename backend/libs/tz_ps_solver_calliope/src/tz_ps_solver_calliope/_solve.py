@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import yaml
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
-from tz_ps_calliope.rules import list_network_problems
+from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
@@ -25,7 +25,6 @@ from tz_ps_solver_support import (
 )
 
 from tz_ps_solver_calliope._custom_constraints import (
-    MATH_NAME,
     CompiledConstraint,
     build_constraint_math,
     build_constraint_metadata,
@@ -55,7 +54,7 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     # otherwise build a model the rules refuse.
     _validate_rules(document.model)
     compiled = compile_constraints(document.model)
-    appended = {MATH_NAME: build_constraint_math(compiled)} if compiled else None
+    appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     series = _read_series(request.input_handover, document.timesteps, limits)
     exported = build_model_definition(document.model, series, appended)
     solved = _run_calliope(exported, parameters, compiled)

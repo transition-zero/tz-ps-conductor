@@ -814,6 +814,9 @@ repeated here.
   variable from how Composer places techs (a TechNode, or a transmission Tech at both
   ends of its link, with the carriers its `carrier_in`/`carrier_out` flags name), and its
   counts are the components holding an index a quantity matches, with no constants.
+  **The counts come from Composer's placement, not from Calliope's maths,** so a
+  `Global.math` that changes a variable's `where` is not reflected in them: a check can
+  count an index the solve never builds, or miss one it does.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other
@@ -1979,7 +1982,9 @@ lost.
   with `FailureReason.INVALID`, naming it, and the version that run authored reads
   `invalid`. The Calliope solver compiles them in
   `tz_ps_solver_calliope._custom_constraints` to one maths file applied after
-  `Global.math` as `composer_constraints`, each constraint named `composer_<n>` by its
+  `Global.math` as `composer_constraints` (`tz_ps_calliope.rules.CONSTRAINTS_MATH_NAME`,
+  which `Global.math` may not hold, so a save naming it there is refused), each
+  constraint named `composer_<n>` by its
   place in the list (Calliope takes one snake_case word). A filter becomes a slice naming
   only labels a match holds, because Calliope refuses a label its dimension lacks, and a
   flow is weighted by `timestep_weights`. The dual is `backend.shadow_prices.get`, which

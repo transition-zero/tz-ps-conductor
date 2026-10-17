@@ -28,9 +28,6 @@ from tz_ps_ports import SolveError
 if TYPE_CHECKING:
     import calliope.model
 
-MATH_NAME: Final = "composer_constraints"
-"""The maths name the compiled file is applied under, after every file of `Global.math`."""
-
 _WEIGHTS: Final = "timestep_weights"
 
 _BINDING_TOLERANCE: Final = 1e-6
