@@ -6,13 +6,13 @@ from __future__ import annotations
 import asyncio
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 import tz_ps_datawarehouse
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import Connection, inspect, text
+from sqlalchemy import CheckConstraint, Connection, insert, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from tz_ps_datawarehouse import PostgresqlLimits
@@ -21,7 +21,7 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
     build_engine,
     migrate_to_head,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA
+from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA, VALUE
 
 SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
@@ -152,66 +152,278 @@ def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
     assert creating == []
 
 
+_INSERT_NETWORK = text(
+    "INSERT INTO network (project_id, name, created_at, current_version_number)"
+    " SELECT project_id, :name, now(), 1 FROM project WHERE name = '' RETURNING network_id"
+)
+_INSERT_KEYFRAME = text(
+    "INSERT INTO snapshot (network_id, version_number) VALUES (:network_id, :number)"
+    " RETURNING snapshot_id"
+)
+_INSERT_VERSION = text(
+    "INSERT INTO version (network_id, version_number, parent_version_number, ancestors,"
+    " keyframe_snapshot_id, changes_since_keyframe, title, created_at, last_accessed_at,"
+    " status, framework_name, network_description, metadata, timesteps)"
+    " VALUES (:network_id, :number, :parent, :ancestors, :snapshot_id, 0, 'save', now(),"
+    " now(), 'not_run', 'pypsa', '', '{}', '{}')"
+)
+
+
 async def _create_network_with_keyframe(connection: Any, name: str) -> tuple[int, int]:
-    network_id = (
-        await connection.execute(
-            text(
-                "INSERT INTO network (project_id, name, created_at)"
-                " SELECT project_id, :name, now() FROM project WHERE name = ''"
-                " RETURNING network_id"
-            ),
-            {"name": name},
-        )
-    ).scalar_one()
-    snapshot_id = (
-        await connection.execute(
-            text(
-                "INSERT INTO snapshot (network_id, version_number)"
-                " VALUES (:network_id, 1) RETURNING snapshot_id"
-            ),
-            {"network_id": network_id},
-        )
-    ).scalar_one()
-    await connection.execute(
-        text(
-            "INSERT INTO version (network_id, version_number, ancestors, keyframe_snapshot_id,"
-            " changes_since_keyframe, title, created_at, last_accessed_at, status,"
-            " framework_name, network_description, metadata, timesteps)"
-            " VALUES (:network_id, 1, '{1}', :snapshot_id, 0, 'create network', now(), now(),"
-            " 'not_run', 'pypsa', '', '{}', '{}')"
-        ),
-        {"network_id": network_id, "snapshot_id": snapshot_id},
-    )
-    return int(network_id), int(snapshot_id)
+    network_id = (await connection.execute(_INSERT_NETWORK, {"name": name})).scalar_one()
+    snapshot_id = await _create_version_with_keyframe(connection, network_id, [1])
+    return int(network_id), snapshot_id
 
 
-async def _point_north_at_the_keyframe_of(engine: AsyncEngine, owner: str) -> None:
+async def _create_version_with_keyframe(
+    connection: Any, network_id: int, ancestors: list[int]
+) -> int:
+    """The keyframe goes in first, as a first version's does."""
+    number, *older = ancestors
+    keyframe = {"network_id": network_id, "number": number}
+    snapshot_id = (await connection.execute(_INSERT_KEYFRAME, keyframe)).scalar_one()
+    version = keyframe | {"parent": next(iter(older), None), "ancestors": ancestors}
+    await connection.execute(_INSERT_VERSION, version | {"snapshot_id": snapshot_id})
+    return int(snapshot_id)
+
+
+class _Keyframe(NamedTuple):
+    network_id: int
+    snapshot_id: int
+
+
+async def _add_network(engine: AsyncEngine, name: str) -> _Keyframe:
     async with engine.begin() as connection:
-        north, north_snapshot = await _create_network_with_keyframe(connection, "north")
-        _, south_snapshot = await _create_network_with_keyframe(connection, "south")
-        snapshot_id = north_snapshot if owner == "north" else south_snapshot
+        network_id, snapshot_id = await _create_network_with_keyframe(connection, name)
+    return _Keyframe(network_id, snapshot_id)
+
+
+async def _read_keyframe_pointer(engine: AsyncEngine, network_id: int) -> int:
+    statement = text("SELECT keyframe_snapshot_id FROM version WHERE network_id = :id")
+    async with engine.connect() as connection:
+        snapshot_id = (await connection.execute(statement, {"id": network_id})).scalar_one()
+    return int(snapshot_id)
+
+
+async def _point_at_keyframe(engine: AsyncEngine, network_id: int, snapshot_id: int) -> None:
+    async with engine.begin() as connection:
         await connection.execute(
             text("UPDATE version SET keyframe_snapshot_id = :snapshot WHERE network_id = :id"),
-            {"snapshot": snapshot_id, "id": north},
+            {"snapshot": snapshot_id, "id": network_id},
         )
 
 
 def test_a_version_may_point_at_a_keyframe_of_its_own_network(postgresql_url: str) -> None:
     # Arrange
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Act
-    _run_on_the_database(
-        postgresql_url, lambda engine: _point_north_at_the_keyframe_of(engine, "north")
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+
+    # Assert
+    pointer = _run_on_the_database(
+        postgresql_url, lambda engine: _read_keyframe_pointer(engine, north.network_id)
     )
+    assert pointer == north.snapshot_id
 
 
 def test_a_version_may_not_point_at_a_keyframe_of_another_network(postgresql_url: str) -> None:
     # Arrange
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+    south = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "south"))
 
     # Act / Assert
     with pytest.raises(IntegrityError, match="fk_version_keyframe_snapshot_id_network_id"):
         _run_on_the_database(
-            postgresql_url, lambda engine: _point_north_at_the_keyframe_of(engine, "south")
+            postgresql_url,
+            lambda engine: _point_at_keyframe(engine, north.network_id, south.snapshot_id),
         )
+
+
+async def _create_keyframe(engine: AsyncEngine, network_id: int, version_number: int) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            _INSERT_KEYFRAME, {"network_id": network_id, "number": version_number}
+        )
+
+
+def test_a_version_has_at_most_one_keyframe(postgresql_url: str) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+
+    # Act / Assert
+    with pytest.raises(IntegrityError, match="uq_snapshot_network_id_version_number"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _create_keyframe(engine, north.network_id, 1)
+        )
+
+
+def test_a_keyframe_names_a_version_that_exists(postgresql_url: str) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+
+    # Act / Assert
+    with pytest.raises(IntegrityError, match="fk_snapshot_network_id_version_number"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _create_keyframe(engine, north.network_id, 999)
+        )
+
+
+async def _add_second_version(engine: AsyncEngine, network_id: int) -> None:
+    async with engine.begin() as connection:
+        await _create_version_with_keyframe(connection, network_id, [2, 1])
+
+
+async def _delete_version(engine: AsyncEngine, network_id: int, version_number: int) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("DELETE FROM version WHERE network_id = :id AND version_number = :number"),
+            {"id": network_id, "number": version_number},
+        )
+
+
+async def _list_keyframe_versions(engine: AsyncEngine, network_id: int) -> list[int]:
+    statement = text(
+        "SELECT version_number FROM snapshot WHERE network_id = :id ORDER BY version_number"
+    )
+    async with engine.connect() as connection:
+        numbers = (await connection.execute(statement, {"id": network_id})).scalars()
+        return [int(number) for number in numbers]
+
+
+def test_deleting_a_version_deletes_its_keyframe(postgresql_url: str) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+    _run_on_the_database(
+        postgresql_url, lambda engine: _add_second_version(engine, north.network_id)
+    )
+
+    # Act
+    _run_on_the_database(
+        postgresql_url, lambda engine: _delete_version(engine, north.network_id, 2)
+    )
+
+    # Assert
+    keyframes = _run_on_the_database(
+        postgresql_url, lambda engine: _list_keyframe_versions(engine, north.network_id)
+    )
+    assert keyframes == [1]
+
+
+_ACCEPTED_VALUES: dict[str, dict[str, Any]] = {
+    "a number": {"value_kind": "scalar", "number_value": 500.0},
+    "an integer": {"value_kind": "scalar", "number_value": 500.0, "integer_value": 500},
+    "a text": {"value_kind": "scalar", "text_value": "gas"},
+    "a boolean": {"value_kind": "scalar", "boolean_value": True},
+    "a constant": {"value_kind": "constant", "number_value": 0.5},
+    "a curve": {"value_kind": "curve", "curve_x": [0.0, 1.0], "values": [0.0, 0.6]},
+    "a series": {"value_kind": "series", "values": [1.0, 2.0]},
+}
+_REFUSED_VALUES: dict[str, dict[str, Any]] = {
+    "an unknown kind": {"value_kind": "matrix", "number_value": 1.0},
+    "a scalar with no value": {"value_kind": "scalar"},
+    "a scalar with two values": {"value_kind": "scalar", "number_value": 1.0, "text_value": "a"},
+    "an integer beside a text": {"value_kind": "scalar", "text_value": "a", "integer_value": 5},
+    "a scalar with a series": {"value_kind": "scalar", "number_value": 1.0, "values": [1.0]},
+    "a constant beside a text": {"value_kind": "constant", "number_value": 1.0, "text_value": "a"},
+    "a curve with no breakpoints": {"value_kind": "curve", "values": [0.0]},
+    "a curve beside a number": {
+        "value_kind": "curve",
+        "number_value": 1.0,
+        "curve_x": [0.0],
+        "values": [0.0],
+    },
+    "a series with no values": {"value_kind": "series"},
+    "a series with breakpoints": {"value_kind": "series", "curve_x": [0.0], "values": [1.0]},
+}
+
+
+async def _insert_value(engine: AsyncEngine, network_id: int, columns: dict[str, Any]) -> None:
+    statement = insert(VALUE).values(
+        network_id=network_id,
+        component_type="Generator",
+        component_name="gas",
+        attribute="p_nom",
+        is_unmapped=False,
+        is_output=False,
+        added_in=1,
+        **columns,
+    )
+    async with engine.begin() as connection:
+        await connection.execute(statement)
+
+
+async def _count_value_rows(engine: AsyncEngine) -> int:
+    async with engine.connect() as connection:
+        count = (await connection.execute(text("SELECT count(*) FROM value"))).scalar_one()
+    return int(count)
+
+
+@pytest.mark.parametrize("columns", _ACCEPTED_VALUES.values(), ids=list(_ACCEPTED_VALUES))
+def test_a_value_row_fills_the_columns_of_its_kind(
+    postgresql_url: str, columns: dict[str, Any]
+) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+
+    # Act
+    _run_on_the_database(
+        postgresql_url, lambda engine: _insert_value(engine, north.network_id, columns)
+    )
+
+    # Assert
+    assert _run_on_the_database(postgresql_url, _count_value_rows) == 1
+
+
+@pytest.mark.parametrize("columns", _REFUSED_VALUES.values(), ids=list(_REFUSED_VALUES))
+def test_a_value_row_fills_no_column_its_kind_leaves_empty(
+    postgresql_url: str, columns: dict[str, Any]
+) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+
+    # Act / Assert
+    with pytest.raises(IntegrityError, match="ck_value_value_kind"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _insert_value(engine, north.network_id, columns)
+        )
+
+
+def _find_value_kind_check() -> str:
+    check = next(
+        constraint for constraint in VALUE.constraints if isinstance(constraint, CheckConstraint)
+    )
+    return str(check.sqltext)
+
+
+async def _read_value_kind_definitions(engine: AsyncEngine) -> list[str]:
+    async with engine.connect() as connection:
+        await connection.execute(text("CREATE TEMPORARY TABLE probe (LIKE value)"))
+        await connection.execute(
+            text(f"ALTER TABLE probe ADD CONSTRAINT probe_kind CHECK ({_find_value_kind_check()})")
+        )
+        definitions = await connection.execute(
+            text(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
+                " WHERE conname IN ('ck_value_value_kind', 'probe_kind')"
+            )
+        )
+        return [str(definition) for definition in definitions.scalars()]
+
+
+def test_revision_0002_creates_the_value_kind_check_of_the_schema(postgresql_url: str) -> None:
+    """Autogenerate does not compare a check constraint."""
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+
+    # Act
+    created, declared = _run_on_the_database(postgresql_url, _read_value_kind_definitions)
+
+    # Assert
+    assert created == declared

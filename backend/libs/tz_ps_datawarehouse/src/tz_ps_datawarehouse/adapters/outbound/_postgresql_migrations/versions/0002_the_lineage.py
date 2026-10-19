@@ -25,6 +25,7 @@ def upgrade() -> None:
     for listing, listed in (("snapshot_component", "component"), ("snapshot_value", "value")):
         _create_snapshot_rows(listing, listed)
     _add_the_snapshot_columns()
+    _update_the_current_version_to_not_null()
 
 
 def _create_snapshot() -> None:
@@ -43,8 +44,18 @@ def _create_snapshot() -> None:
         sa.UniqueConstraint(
             "snapshot_id", "network_id", name=op.f("uq_snapshot_snapshot_id_network_id")
         ),
+        sa.UniqueConstraint(
+            "network_id", "version_number", name=op.f("uq_snapshot_network_id_version_number")
+        ),
+        sa.ForeignKeyConstraint(
+            ["network_id", "version_number"],
+            ["version.network_id", "version.version_number"],
+            name=op.f("fk_snapshot_network_id_version_number"),
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
     )
-    op.create_index(op.f("ix_snapshot_network_id"), "snapshot", ["network_id"])
 
 
 def _added_in(table: str) -> tuple[sa.Column[int], sa.ForeignKeyConstraint]:
@@ -79,6 +90,21 @@ def _create_component() -> None:
     )
 
 
+_VALUE_KIND_FILLS_ITS_COLUMNS = (
+    "CASE value_kind"
+    " WHEN 'scalar' THEN num_nonnulls(number_value, text_value, boolean_value) = 1"
+    " AND (integer_value IS NULL OR number_value IS NOT NULL)"
+    ' AND num_nonnulls(curve_x, "values") = 0'
+    " WHEN 'constant' THEN number_value IS NOT NULL"
+    ' AND num_nonnulls(integer_value, text_value, boolean_value, curve_x, "values") = 0'
+    " WHEN 'curve' THEN num_nonnulls(curve_x, \"values\") = 2"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value) = 0"
+    " WHEN 'series' THEN \"values\" IS NOT NULL"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value, curve_x) = 0"
+    " ELSE false END"
+)
+
+
 def _create_value() -> None:
     op.create_table(
         "value",
@@ -98,8 +124,10 @@ def _create_value() -> None:
         sa.Column("values", postgresql.ARRAY(sa.Double()), nullable=True),
         *_added_in("value"),
         sa.PrimaryKeyConstraint("row_id", name=op.f("pk_value")),
+        sa.CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name=op.f("ck_value_value_kind")),
     )
     op.create_index(op.f("ix_value_attribute_number_value"), "value", ["attribute", "number_value"])
+    op.create_index(op.f("ix_value_attribute_text_value"), "value", ["attribute", "text_value"])
     op.create_index(op.f("ix_value_network_id_added_in"), "value", ["network_id", "added_in"])
     op.create_index(
         op.f("ix_value_network_id_component_type_component_name_attribute"),
@@ -162,7 +190,12 @@ def _add_the_snapshot_columns() -> None:
     )
 
 
+def _update_the_current_version_to_not_null() -> None:
+    op.alter_column("network", "current_version_number", existing_type=sa.Integer(), nullable=False)
+
+
 def downgrade() -> None:
+    op.alter_column("network", "current_version_number", existing_type=sa.Integer(), nullable=True)
     op.drop_constraint(
         op.f("fk_version_keyframe_snapshot_id_network_id"), "version", type_="foreignkey"
     )

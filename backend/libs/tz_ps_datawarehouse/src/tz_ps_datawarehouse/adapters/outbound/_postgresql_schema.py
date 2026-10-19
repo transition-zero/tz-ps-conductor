@@ -6,6 +6,7 @@ from __future__ import annotations
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Double,
@@ -27,18 +28,9 @@ METADATA = MetaData(
         "uq": "uq_%(table_name)s_%(column_0_N_name)s",
         "fk": "fk_%(table_name)s_%(column_0_N_name)s",
         "pk": "pk_%(table_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
     }
 )
-
-
-def _point_at_own_snapshot(column: str) -> ForeignKeyConstraint:
-    # Checked at commit: a network delete drops a snapshot and its pointer together.
-    return ForeignKeyConstraint(
-        [column, "network_id"],
-        ["snapshot.snapshot_id", "snapshot.network_id"],
-        deferrable=True,
-        initially="DEFERRED",
-    )
 
 
 PROJECT = Table(
@@ -67,8 +59,7 @@ NETWORK = Table(
     Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("current_version_number", Integer, nullable=True),
-    # Null only inside the transaction that adds the network.
+    Column("current_version_number", Integer, nullable=False),
     UniqueConstraint("project_id", "name"),
 )
 
@@ -107,7 +98,14 @@ VERSION = Table(
         ["version.network_id", "version.version_number"],
         ondelete="RESTRICT",
     ),
-    _point_at_own_snapshot("keyframe_snapshot_id"),
+    # Checked at commit: a network delete drops a snapshot and its pointer together.
+    ForeignKeyConstraint(
+        ["keyframe_snapshot_id", "network_id"],
+        ["snapshot.snapshot_id", "snapshot.network_id"],
+        deferrable=True,
+        initially="DEFERRED",
+        use_alter=True,
+    ),
     Index(None, "ancestors", postgresql_using="gin"),
 )
 
@@ -159,6 +157,20 @@ COMPONENT = Table(
 
 COMPONENT_REMOVAL = _removal("component_removal", "component")
 
+_VALUE_KIND_FILLS_ITS_COLUMNS = (
+    "CASE value_kind"
+    " WHEN 'scalar' THEN num_nonnulls(number_value, text_value, boolean_value) = 1"
+    " AND (integer_value IS NULL OR number_value IS NOT NULL)"
+    ' AND num_nonnulls(curve_x, "values") = 0'
+    " WHEN 'constant' THEN number_value IS NOT NULL"
+    ' AND num_nonnulls(integer_value, text_value, boolean_value, curve_x, "values") = 0'
+    " WHEN 'curve' THEN num_nonnulls(curve_x, \"values\") = 2"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value) = 0"
+    " WHEN 'series' THEN \"values\" IS NOT NULL"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value, curve_x) = 0"
+    " ELSE false END"
+)
+
 VALUE = Table(
     "value",
     METADATA,
@@ -181,6 +193,8 @@ VALUE = Table(
     *_added_in_a_version(),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),
+    Index(None, "attribute", "text_value"),
+    CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name="value_kind"),
 )
 
 VALUE_REMOVAL = _removal("value_removal", "value")
@@ -194,11 +208,18 @@ SNAPSHOT = Table(
         BigInteger,
         ForeignKey("network.network_id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     ),
-    # No foreign key: the current snapshot's number moves with every save.
     Column("version_number", Integer, nullable=False),
     UniqueConstraint("snapshot_id", "network_id"),
+    UniqueConstraint("network_id", "version_number"),
+    # Checked at commit: the first version's keyframe is written before its version row.
+    ForeignKeyConstraint(
+        ["network_id", "version_number"],
+        ["version.network_id", "version.version_number"],
+        ondelete="CASCADE",
+        deferrable=True,
+        initially="DEFERRED",
+    ),
 )
 
 

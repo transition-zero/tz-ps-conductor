@@ -1,5 +1,5 @@
-"""The keyframes. A keyframe lists the live rows of the version it is exact for, and
-nothing changes it after it is written."""
+"""A keyframe lists the live rows of the version it is exact for, and nothing changes it
+after it is written."""
 
 from __future__ import annotations
 
