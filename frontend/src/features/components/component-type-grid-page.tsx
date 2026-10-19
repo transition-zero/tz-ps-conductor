@@ -6,6 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
+import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
+import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { DataGrid } from "#/lib/data-grid";
@@ -29,10 +31,12 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { AddComponentSheet, type SheetSource } from "./add/add-component-sheet";
+import { bulkRows } from "./bulk-cost-rows";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
 import { useDeleteComponents } from "./delete/use-delete-components";
 import { type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
+import type { FieldHelper } from "./field-helper";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import {
 	componentColumns,
@@ -87,6 +91,7 @@ export async function loadComponentTypeGridPage(
 }
 
 const NONE: string[] = [];
+const HELPERS: readonly FieldHelper[] = [costCalculatorHelper];
 
 const rowId = (row: DraftRow) => row.key;
 
@@ -202,6 +207,22 @@ export function ComponentTypeGridPage({
 		return rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
 	}, [rows, selected]);
 
+	const edits = useMemo(
+		() => draftEdits({ project, network, base, type, incoming, clearRefusal }),
+		[project, network, base, type, incoming, clearRefusal],
+	);
+	const costField = fields.find((field) =>
+		costCalculatorHelper.offers(field, type),
+	);
+	const costLength = fields.find((field) => field.name === "length");
+	const costRows = useMemo(
+		() =>
+			costField === undefined
+				? []
+				: bulkRows(selectedRows, costField, costLength, series),
+		[selectedRows, costField, costLength, series],
+	);
+
 	const columns = useMemo(
 		() =>
 			componentColumns(fields, visible, {
@@ -210,10 +231,11 @@ export function ComponentTypeGridPage({
 				framework,
 				type,
 				componentType: description.component_type,
+				helpers: HELPERS,
 				tokens,
 				series,
 				openSeries,
-				...draftEdits({ project, network, base, type, incoming, clearRefusal }),
+				...edits,
 				duplicate: (row) => setSourced({ mode: "duplicate", row }),
 				editRow: (row) => setSourced({ mode: "edit", row }),
 				remove: (row) => void deletes.start([row]),
@@ -229,9 +251,7 @@ export function ComponentTypeGridPage({
 			tokens,
 			series,
 			openSeries,
-			base,
-			incoming,
-			clearRefusal,
+			edits,
 			deletes.start,
 		],
 	);
@@ -296,6 +316,26 @@ export function ComponentTypeGridPage({
 							<TrashIcon data-icon="inline-start" />
 							Delete
 						</Button>
+						{costField !== undefined && (
+							<BulkCostCalculatorButton
+								disabled={selectedRows.length === 0}
+								framework={framework}
+								type={type}
+								field={costField}
+								rows={costRows}
+								{...(costLength === undefined
+									? {}
+									: { lengthLabel: costLength.display_name })}
+								timesteps={networkRead.timesteps ?? NONE}
+								onApply={(writes) =>
+									edits.editMany(
+										selectedRows,
+										costField.name,
+										new Map(writes.map(({ key, value }) => [key, value])),
+									)
+								}
+							/>
+						)}
 						<ColumnChooser
 							fields={fields}
 							visible={visible}
@@ -365,6 +405,7 @@ export function ComponentTypeGridPage({
 					}
 				}
 				incoming={incoming}
+				helpers={HELPERS}
 				scope={{ project, network, framework }}
 				baseVersion={base}
 				type={type}

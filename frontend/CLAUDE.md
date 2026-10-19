@@ -219,6 +219,11 @@ hooks.
   `<TimeAxisFields form={form} fields="timeAxis" />`. Either takes `form` as a typed
   prop; never cast `form`. Its `fieldComponents` and `formComponents` stay empty until
   a second form needs the same field component.
+- A panel that only computes a value for its caller is not a form.
+- **A pop-out tool for a field is a `FieldHelper`, passed in by the page.** The grid and
+  the sheet never import the feature behind it. `helpersFor` picks the helpers a field
+  offers, and `FieldHelperButton` renders one beside the input as a popover holding its
+  `Panel`, which hands a value back through `onUse`.
 - A form's refusal goes through `mapProblem` in
   `src/features/forms/problem.ts`: to the field its `location` names (with the `body.`
   or `query.` prefix stripped, since an import's name and framework travel in the
@@ -347,6 +352,8 @@ finding.
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 | A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
+| A pop-out tool beside a field's input: the helper type, the helpers a field offers, and its button and popover | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
+| A `capital_cost` from an overnight cost, rate, lifetime and FOM: the annuity, the cost and its factors, the inputs remembered per type, the panel that hands back the value, the field helper that offers it, and the toolbar action that writes one value for each selected row (per km reads each row's length) | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
 | A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
 
 ## Grids
@@ -375,6 +382,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
   does. Do not hand the grid API to features through the column context. If a second
   grid wants the same control, move it into the wrapper as a column option.
+- **A popover an editor opens carries `editorPortalClass`** from `src/lib/data-grid`.
+  It renders in a portal outside the editor, and the grid ends the edit on a mousedown
+  outside the editor unless the target sits inside that class, so the cell editor
+  passes it to `FieldHelperButton` as `popupClassName`. `TextEditor`'s `addon` puts a
+  field's helper buttons beside the input, and commits a helper's value in place of the
+  text typed.
 - Community has no clipboard or range selection. `onPaste(text, cell, rows)` hands over
   the text pasted while a cell has focus and no editor is open, read from the paste event
   (not the async clipboard API, so a test drives it with `userEvent.paste`), with the ids

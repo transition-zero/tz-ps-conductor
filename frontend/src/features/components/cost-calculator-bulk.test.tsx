@@ -1,0 +1,298 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import { generateTimesteps } from "#/features/networks/timesteps";
+import { gridTestId } from "#/lib/data-grid/testing";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { storedDraft } from "#/test/draft";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
+import { renderComponentGrid } from "#/test/networks";
+import { screen, userEvent, waitFor, within } from "#/test/render";
+import { server } from "#/test/server";
+
+const CAPITAL_COST = field("capital_cost", {
+	display_name: "Capital Cost",
+	unit: "currency/MW",
+	default: 0,
+	default_rank: 2,
+	series_support: "optional",
+});
+
+const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
+	links: componentTypeDescription("Link", "links", {
+		fields: [
+			field("length", {
+				display_name: "Length",
+				unit: "km",
+				default: 0,
+				default_rank: 1,
+			}),
+			CAPITAL_COST,
+			field("overnight_cost", {
+				display_name: "Overnight Cost",
+				unit: "currency/MW",
+				default: "NaN",
+			}),
+		],
+	}),
+	buses: componentTypeDescription("Bus", "buses", {
+		fields: [field("v_nom", { display_name: "V Nom", unit: "kV" })],
+	}),
+};
+
+const SAVED: Record<string, ComponentBody[]> = {
+	links: [
+		component("Link", "L1", { length: 100, capital_cost: 7 }),
+		component("Link", "L2", { length: 25 }),
+		component("Link", "L3", { length: 0.5, overnight_cost: 900 }),
+		component("Link", "L4", { length: 0 }),
+		component("Link", "L5", {}),
+		component("Link", "L6", { length: 10, capital_cost: { "0": 0, "500": 4 } }),
+		component("Link", "L7", { length: 10 }),
+	],
+	buses: [component("Bus", "B1", { v_nom: 110 })],
+};
+
+const HOURLY_YEAR = generateTimesteps({
+	start: "2030-01-01T00:00",
+	end: "2030-12-31T23:00",
+	every: "1",
+	unit: "hours",
+});
+
+function arrange() {
+	const iberia = network("Iberia 2035", "iberia-base", {
+		version_id: "v-8",
+		component_counts: { links: 7, buses: 1 },
+		timesteps: HOURLY_YEAR,
+	});
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Iberia 2035")]),
+		),
+		getGetNetworkMockHandler(iberia),
+		getListNetworksMockHandler(networkPage([iberia])),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Link", "links"),
+				componentTypeSummary("Bus", "buses"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			HttpResponse.json(DESCRIPTIONS[String(params.type)]),
+		),
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params }) =>
+				HttpResponse.json(componentPage(SAVED[String(params.type)] ?? [])),
+		),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-8",
+			series: { links: { capital_cost: { L7: 3 } } },
+		}),
+	);
+}
+
+async function renderLinks() {
+	arrange();
+	await renderComponentGrid("links");
+	await screen.findByTestId(gridTestId.rowNode("L1"));
+}
+
+async function select(...rows: string[]) {
+	for (const row of rows) {
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.selectionColumnCheckbox(row)),
+		);
+	}
+}
+
+async function openCalculator() {
+	await userEvent.click(
+		screen.getByRole("button", { name: "Cost calculator" }),
+	);
+	return within(await screen.findByRole("dialog", { name: "Cost calculator" }));
+}
+
+async function typeInto(
+	scope: ReturnType<typeof within>,
+	label: string,
+	text: string,
+) {
+	const input = scope.getByRole("textbox", { name: label });
+	await userEvent.clear(input);
+	await userEvent.type(input, text);
+}
+
+async function enterCost(panel: ReturnType<typeof within>) {
+	await typeInto(panel, "Overnight cost", "2000");
+	await userEvent.click(panel.getByRole("button", { name: "kW" }));
+	await typeInto(panel, "Discount rate", "5");
+	await typeInto(panel, "Lifetime", "30");
+}
+
+function patches() {
+	return Object.fromEntries(
+		(storedDraft()?.entries ?? []).map(
+			(entry: { name: string; patch: ComponentBody }) => [
+				entry.name,
+				entry.patch,
+			],
+		),
+	);
+}
+
+test("Apply writes each selected link its own cost times its length, to six figures", async () => {
+	// Arrange
+	await renderLinks();
+	await select("L1", "L2", "L3");
+	const panel = await openCalculator();
+	await enterCost(panel);
+	await userEvent.click(panel.getByRole("checkbox", { name: "Per km" }));
+
+	// Act
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 3 selected" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			L1: { capital_cost: 13010300 },
+			L2: { capital_cost: 3252570 },
+			L3: { capital_cost: 65051.4 },
+		}),
+	);
+	expect(storedDraft()?.entries).toHaveLength(3);
+	expect(screen.queryByRole("dialog", { name: "Cost calculator" })).toBeNull();
+});
+
+test("a link with no length, or a length of 0, is listed and not written", async () => {
+	// Arrange
+	await renderLinks();
+	await select("L1", "L4", "L5");
+	const panel = await openCalculator();
+	await enterCost(panel);
+	await userEvent.click(panel.getByRole("checkbox", { name: "Per km" }));
+
+	// Act
+	const skipped = panel.getByRole("list", { name: "Not written" });
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 3 selected" }),
+	);
+
+	// Assert
+	expect(within(skipped).getByText("L4").closest("li")).toHaveTextContent(
+		"Length is 0 km",
+	);
+	expect(within(skipped).getByText("L5").closest("li")).toHaveTextContent(
+		"Length is not set",
+	);
+	expect(within(skipped).queryByText("L1")).toBeNull();
+	expect(patches()).toEqual({ L1: { capital_cost: 13010300 } });
+});
+
+test("a link whose capital cost is a curve or a series is listed and not written", async () => {
+	// Arrange
+	await renderLinks();
+	await select("L2", "L6", "L7");
+	const panel = await openCalculator();
+	await enterCost(panel);
+
+	// Act
+	const skipped = panel.getByRole("list", { name: "Not written" });
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 3 selected" }),
+	);
+
+	// Assert
+	expect(within(skipped).getByText("L6").closest("li")).toHaveTextContent(
+		"curve",
+	);
+	expect(within(skipped).getByText("L7").closest("li")).toHaveTextContent(
+		"series",
+	);
+	expect(patches()).toEqual({ L2: { capital_cost: 130103 } });
+});
+
+test("without per km every selected link gets the same value", async () => {
+	// Arrange
+	await renderLinks();
+	await select("L1", "L2", "L4");
+	const panel = await openCalculator();
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 3 selected" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			L1: { capital_cost: 130103 },
+			L2: { capital_cost: 130103 },
+			L4: { capital_cost: 130103 },
+		}),
+	);
+});
+
+test("the panel warns how many selected links have an overnight cost set", async () => {
+	// Arrange
+	await renderLinks();
+	await select("L1", "L2", "L3");
+
+	// Act
+	const panel = await openCalculator();
+
+	// Assert
+	expect(
+		panel.getByText(/Overnight Cost is set on 1 of the 3 selected/),
+	).toBeInTheDocument();
+});
+
+test("the action is disabled with nothing selected", async () => {
+	// Arrange
+	await renderLinks();
+	const action = screen.getByRole("button", { name: "Cost calculator" });
+
+	// Assert
+	expect(action).toBeDisabled();
+
+	// Act
+	await select("L1");
+
+	// Assert
+	expect(action).toBeEnabled();
+});
+
+test("the action is absent for a type with no capital cost", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("buses");
+	await screen.findByTestId(gridTestId.rowNode("B1"));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "Cost calculator" }),
+	).not.toBeInTheDocument();
+});
