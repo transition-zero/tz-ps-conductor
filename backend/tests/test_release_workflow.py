@@ -156,6 +156,19 @@ def test_a_nightly_is_published_as_a_pre_release_once_its_assets_are_attached() 
     assert "dist/*" in create
 
 
+def test_a_nightlys_notes_start_at_the_previous_nightly() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    plan = _job_running(jobs, "ci_scripts/nightly_release.py")
+    publish = _job_running(jobs, "gh release create")
+    step = next(
+        step for step in jobs[publish]["steps"] if "gh release create" in str(step.get("run", ""))
+    )
+
+    assert _compact(jobs[plan]["outputs"]["previous"]) == "${{steps.plan.outputs.previous}}"
+    assert _compact(step["env"]["PREVIOUS"]) == f"${{{{needs.{plan}.outputs.previous}}}}"
+    assert '--notes-start-tag "$PREVIOUS"' in step["run"]
+
+
 def test_only_a_dry_run_plans_past_a_nightly_already_on_the_date() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
     runs = _runs(jobs[_job_running(jobs, "ci_scripts/nightly_release.py")])

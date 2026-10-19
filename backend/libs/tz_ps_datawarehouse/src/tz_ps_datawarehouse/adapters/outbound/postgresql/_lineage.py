@@ -134,6 +134,7 @@ async def write_live_rows(connection: AsyncConnection, snapshot_id: int, lineage
         live = build_live_rows_query(table, lineage).subquery("live")
         await connection.execute(
             table.snapshot_rows.insert().from_select(
-                ["snapshot_id", "row_id"], select(literal(snapshot_id), live.c.row_id)
+                ["snapshot_id", "row_id", "network_id"],
+                select(literal(snapshot_id), live.c.row_id, literal(lineage.network_id)),
             )
         )

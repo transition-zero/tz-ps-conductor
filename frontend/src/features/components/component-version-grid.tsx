@@ -128,8 +128,8 @@ export function ComponentVersionGrid({
 		() =>
 			description.data === undefined
 				? []
-				: gridFields(description.data, bodies, { outputs: true }),
-		[description.data, bodies],
+				: gridFields(description.data, bodies, { outputs: true, series }),
+		[description.data, bodies, series],
 	);
 	const defaults = useMemo(
 		() => defaultColumns(fields, bodies, series),

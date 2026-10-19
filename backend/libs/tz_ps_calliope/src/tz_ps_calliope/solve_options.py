@@ -1,0 +1,76 @@
+from typing import Final
+
+from tz_ps_models import SolveOption, SolveOptions, SolveOptionType
+
+BACKEND: Final = "backend"
+DEFAULT_BACKEND: Final = "highs"
+SOLVER_OPTIONS: Final = "solver_options"
+ACCEPTED_BACKENDS: Final = (DEFAULT_BACKEND,)
+
+# A closed set: an unknown key fails the run rather than being ignored, so a
+# misspelt option cannot silently solve with the default. ``solver`` and ``solver_io``
+# are absent because only Calliope's Pyomo backend reads them, where ``solver`` names a
+# program to run on the solving host; the HiGHS backend ignores both. ``shadow_prices`` is
+# absent because it takes a list of constraint names and a solve option holds only a
+# scalar or a mapping, so the run check could not declare it.
+ACCEPTED_PARAMETERS: Final = (
+    BACKEND,
+    SOLVER_OPTIONS,
+    "zero_threshold",
+    "postprocessing_active",
+)
+
+# An allow list, not a deny list: several HiGHS options write files on the solving host
+# (log_file, solution_file, write_model_file, write_basis_file and others), and a deny
+# list would admit any such option a later HiGHS adds. These cover what a modeller tunes:
+# when to stop (time_limit, the MIP gaps), which algorithm runs (solver, presolve,
+# run_crossover, simplex_strategy), the tolerances, threads and the random seed. The
+# list applies whichever backend is chosen, so another solver's options are refused too.
+ACCEPTED_SOLVER_OPTIONS: Final = (
+    "time_limit",
+    "mip_rel_gap",
+    "mip_abs_gap",
+    "solver",
+    "presolve",
+    "run_crossover",
+    "simplex_strategy",
+    "parallel",
+    "threads",
+    "random_seed",
+    "primal_feasibility_tolerance",
+    "dual_feasibility_tolerance",
+    "ipm_optimality_tolerance",
+    "mip_feasibility_tolerance",
+)
+
+CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
+    options=(
+        SolveOption(
+            name=BACKEND,
+            value_type=SolveOptionType.STRING,
+            default=DEFAULT_BACKEND,
+            description="The backend Calliope builds the optimisation problem on. Only HiGHS "
+            "is accepted.",
+            allowed_values=ACCEPTED_BACKENDS,
+        ),
+        SolveOption(
+            name=SOLVER_OPTIONS,
+            value_type=SolveOptionType.MAPPING,
+            description="Further solver options, under the solver's own names, passed on as "
+            "given. Only the options listed in allowed_keys are accepted.",
+            allowed_keys=ACCEPTED_SOLVER_OPTIONS,
+        ),
+        SolveOption(
+            name="zero_threshold",
+            value_type=SolveOptionType.NUMBER,
+            minimum=0,
+            description="Result values smaller than this are set to zero, as optimisation "
+            "artefacts.",
+        ),
+        SolveOption(
+            name="postprocessing_active",
+            value_type=SolveOptionType.BOOLEAN,
+            description="Whether Calliope runs its postprocessing after the solve.",
+        ),
+    )
+)

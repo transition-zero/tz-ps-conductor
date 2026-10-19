@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -54,6 +54,16 @@ registry-check:
 NARROWING_ARGS ?=
 registry-narrowing-check:
 	uv run python ci_scripts/check_registry_narrowing.py $(NARROWING_ARGS)
+
+calliope-registry:
+	uv run python ci_scripts/generate_calliope_registry.py
+
+calliope-registry-check:
+	uv run python ci_scripts/generate_calliope_registry.py --check
+
+# The Calliope counterpart of registry-narrowing-check, taking the same NARROWING_ARGS.
+calliope-registry-narrowing-check:
+	uv run python ci_scripts/check_calliope_registry_narrowing.py $(NARROWING_ARGS)
 
 models:
 	uv run python ci_scripts/generate_pydantic_models.py

@@ -157,16 +157,38 @@ def test_a_name_two_members_point_at_the_same_target_is_kept_once(
     assert manifest["project"]["entry-points"] == _committed()["project"]["entry-points"]
 
 
+def _not_released_directories() -> set[str]:
+    return {name.replace("-", "_") for name in gen._NOT_RELEASED}
+
+
 def test_the_wheel_holds_every_shipped_package_and_the_frontend() -> None:
     hatch = _committed()["tool"]["hatch"]["build"]
     shipped = sorted(
         path.parent.relative_to(_BACKEND).as_posix() + f"/src/{path.parent.name}"
         for path in _BACKEND.glob("libs/*/pyproject.toml")
-        if path.parent.name != "tz_ps_testing"
+        if path.parent.name not in _not_released_directories()
     )
 
     assert hatch["targets"]["wheel"]["packages"] == ["src/tz_ps_composer", *shipped]
     assert hatch["artifacts"] == ["libs/tz_ps_app/src/tz_ps_app/static"]
+
+
+def test_no_package_in_the_not_released_set_is_shipped() -> None:
+    # Arrange
+    packages = _committed()["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
+    shipped = {Path(package).name for package in packages}
+
+    # Assert
+    assert {
+        "tz-ps-testing",
+        "tz-ps-calliope",
+        "tz-ps-reader-calliope",
+        "tz-ps-solver-calliope",
+    } == gen._NOT_RELEASED
+    assert shipped & _not_released_directories() == set()
+    assert "tz_ps_calliope" in {
+        path.parent.name for path in _BACKEND.glob("libs/*/pyproject.toml")
+    }, "the set is checked against nothing unless a Calliope member exists"
 
 
 def test_the_committed_manifest_carries_no_version() -> None:

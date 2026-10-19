@@ -111,3 +111,17 @@ def test_a_dry_run_on_a_date_that_already_has_a_nightly_is_built() -> None:
 
     assert completed.returncode == 0, completed.stderr
     assert "skip=false" in completed.stdout.splitlines()
+
+
+def test_the_previous_nightly_is_the_newest_one_before_the_date() -> None:
+    tags = {"v0.1.0-nightly.20260928": _OTHER, "v0.1.0-nightly.20260930": _OTHER}
+
+    plan = _plan(tags, date="20261001")
+
+    assert plan["previous"] == "v0.1.0-nightly.20260930"
+
+
+def test_the_first_nightly_has_no_previous_one() -> None:
+    plan = _plan({"v0.1.0": _OTHER})
+
+    assert plan["previous"] == ""
