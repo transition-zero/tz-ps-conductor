@@ -94,6 +94,7 @@ from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_composer.release import get_release
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -2041,6 +2042,17 @@ def get_capabilities(
     body = schemas.Capabilities.model_validate(capabilities, from_attributes=True)
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/version",
+    operation_id="get_version",
+    response_model=schemas.AppVersion,
+    tags=["capabilities"],
+    description="The version of this server and the release channel it was built for.",
+)
+def get_version() -> schemas.AppVersion:
+    return schemas.AppVersion.model_validate(get_release(), from_attributes=True)
 
 
 def _get_installed_framework(name: str) -> Framework:

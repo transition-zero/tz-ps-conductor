@@ -60,14 +60,16 @@ import type {
 } from 'msw';
 
 import type {
+  AppVersion,
   Capabilities
 } from '../model';
 
 import {
-  getGetCapabilitiesResponseMock
+  getGetCapabilitiesResponseMock,
+  getGetVersionResponseMock
 } from './capabilities.faker.ts';
 
-export { getGetCapabilitiesResponseMock } from './capabilities.faker.ts';
+export { getGetCapabilitiesResponseMock, getGetVersionResponseMock } from './capabilities.faker.ts';
 
 
 export const getGetCapabilitiesMockHandler = (overrideResponse?: Capabilities | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<Capabilities> | Capabilities), options?: RequestHandlerOptions) => {
@@ -81,6 +83,19 @@ export const getGetCapabilitiesMockHandler = (overrideResponse?: Capabilities | 
       })
   }, options)
 }
+
+export const getGetVersionMockHandler = (overrideResponse?: AppVersion | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<AppVersion> | AppVersion), options?: RequestHandlerOptions) => {
+  return http.get('*/version', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetVersionResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getCapabilitiesMock = () => [
-  getGetCapabilitiesMockHandler()
+  getGetCapabilitiesMockHandler(),
+  getGetVersionMockHandler()
 ]

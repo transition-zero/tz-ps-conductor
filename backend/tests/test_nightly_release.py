@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 _SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "nightly_release.py"
 _HEAD = "a" * 40
@@ -36,12 +37,33 @@ def _nightlies(count: int, *, commit: str = _OTHER) -> dict[str, str]:
     return {f"v0.1.0-nightly.202609{day:02d}": commit for day in range(1, count + 1)}
 
 
-def test_the_nightly_is_the_newest_release_with_the_date_as_a_local_version() -> None:
-    plan = _plan({"v0.1.0": _OTHER}, base="0.1.0", date="20261001")
+def test_a_nightly_is_tagged_for_the_patch_after_the_newest_release() -> None:
+    plan = _plan({"v1.2.3": _OTHER}, base="1.2.3", date="20261001")
 
-    assert plan["version"] == "0.1.0+nightly.20261001"
-    assert plan["tag"] == "v0.1.0-nightly.20261001"
+    assert plan["tag"] == "v1.2.4-nightly.20261001"
     assert plan["skip"] == "false"
+
+
+def test_the_first_nightly_follows_the_release_that_does_not_exist_yet() -> None:
+    plan = _plan({}, base="0.0.0", date="20261001")
+
+    assert plan["tag"] == "v0.0.1-nightly.20261001"
+
+
+def test_the_wheel_of_a_nightly_sorts_after_its_release_and_before_the_next_one() -> None:
+    plan = _plan({"v1.2.3": _OTHER}, base="1.2.3", date="20261001")
+
+    nightly = Version(plan["version"])
+
+    assert Version("1.2.3") < nightly < Version("1.2.4")
+    assert plan["version"] == "1.2.4.dev20261001"
+
+
+def test_a_later_nightly_sorts_above_an_earlier_one() -> None:
+    earlier = Version(_plan({}, base="1.2.3", date="20261001")["version"])
+    later = Version(_plan({}, base="1.2.3", date="20261002")["version"])
+
+    assert earlier < later
 
 
 def test_a_head_that_moved_since_the_newest_nightly_is_built() -> None:

@@ -467,6 +467,27 @@ components:
             version, and a run's results on it, cannot be read once a later
             write lands.
 
+    AppVersion:
+      type: object
+      required: [version, channel]
+      description: >-
+        The version of the running server, read from the metadata of the
+        installed wheel.
+      properties:
+        version:
+          type: string
+          description: >-
+            A PEP 440 version: `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a
+            nightly, and `0.0.0+dev` for a source checkout.
+        channel:
+          type: string
+          enum: [stable, nightly, dev]
+          description: >-
+            Which builds this one belongs with, as a fixed slug to match on.
+            `stable`: a release. `nightly`: a nightly pre-release. `dev`: any
+            other build, such as a source checkout, which is never offered an
+            update.
+
     Capability:
       type: object
       required: [is_available, reason, detail]
@@ -4356,6 +4377,18 @@ paths:
               schema: {type: string}
             Cache-Control:
               schema: {type: string, const: no-cache}
+
+  /version:
+    get:
+      tags: [capabilities]
+      operationId: get_version
+      summary: Read the version of this server and its release channel.
+      responses:
+        '200':
+          description: The running version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppVersion'}
 
   /frameworks:
     get:

@@ -56,9 +56,12 @@ import {
 } from '@faker-js/faker';
 
 import type {
+  AppVersion,
   Capabilities
 } from '../model';
 
 
 export const getGetCapabilitiesResponseMock = (overrideResponse: Partial<Extract<Capabilities, object>> = {}): Capabilities => ({network_history: {is_available: faker.datatype.boolean(), reason: faker.helpers.arrayElement(['configured','git-not-installed'] as const), detail: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse})
+
+export const getGetVersionResponseMock = (overrideResponse: Partial<Extract<AppVersion, object>> = {}): AppVersion => ({version: faker.string.alpha({length: {min: 10, max: 20}}), channel: faker.helpers.arrayElement(['stable','nightly','dev'] as const), ...overrideResponse})
 

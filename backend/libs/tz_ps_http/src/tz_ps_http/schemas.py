@@ -40,6 +40,7 @@ from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 
 from tz_ps_composer.capabilities import CapabilityReason
+from tz_ps_composer.release import ReleaseChannel
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -553,6 +554,11 @@ class Capability(BaseModel):
 
 class Capabilities(BaseModel):
     network_history: Capability
+
+
+class AppVersion(BaseModel):
+    version: str
+    channel: ReleaseChannel
 
 
 class ComponentTypeSummary(BaseModel):

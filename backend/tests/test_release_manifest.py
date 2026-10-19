@@ -211,7 +211,9 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
-@pytest.mark.parametrize("version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "$(rm)"])
+@pytest.mark.parametrize(
+    "version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "1.2.3.dev", "1.2.3.dev1x", "$(rm)"]
+)
 def test_staging_refuses_a_version_the_release_flow_does_not_make(
     tmp_path: Path, version: str
 ) -> None:
@@ -224,7 +226,7 @@ def test_staging_refuses_a_version_the_release_flow_does_not_make(
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("version", ["1.2.3", "0.1.0+nightly.20261005", "0.0.0+pr459.596f3f9"])
+@pytest.mark.parametrize("version", ["1.2.3", "0.1.1.dev20261005", "0.0.0+pr459.596f3f9"])
 def test_the_version_check_accepts_every_version_the_release_flow_makes(version: str) -> None:
     assert gen.main(["--validate-version", version]) == 0
 
