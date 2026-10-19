@@ -4,8 +4,6 @@ import contextlib
 import importlib.util
 import json
 import logging
-import subprocess
-import sys
 import threading
 from collections import namedtuple
 from collections.abc import Iterator, Sequence
@@ -1071,29 +1069,3 @@ def test_a_framework_option_defaults_to_what_pypsa_defaults_it_to(name: str) -> 
 
     # Assert
     assert declared == pypsa_default
-
-
-_LOAD_THE_SOLVE_RUNTIME = """
-import sys
-from tz_ps_ports import SolverDependencies
-from tz_ps_solver_pypsa import PyPSASolver
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-solver = PyPSASolver(SolverDependencies(InMemoryObjectStore()))
-before = {"pypsa", "duckdb"} & set(sys.modules)
-solver.load_solve_runtime()
-after = {"pypsa", "duckdb"} & set(sys.modules)
-print(sorted(before), sorted(after))
-"""
-
-
-def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not() -> None:
-    # In a process of its own, because this one has imported both already.
-    completed = subprocess.run(
-        [sys.executable, "-c", _LOAD_THE_SOLVE_RUNTIME],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=120,
-    )
-
-    assert completed.stdout.strip() == "[] ['duckdb', 'pypsa']"

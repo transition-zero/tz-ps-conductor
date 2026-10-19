@@ -3,7 +3,6 @@ from __future__ import annotations
 import importlib.metadata
 import importlib.util
 import json
-import subprocess
 import sys
 from typing import Any
 
@@ -319,30 +318,3 @@ def test_running_out_of_memory_in_calliope_is_not_a_solver_error(
 
     with pytest.raises(MemoryError):
         _solver().solve(request)
-
-
-_LOAD_THE_SOLVE_RUNTIME = """
-import sys
-from tz_ps_ports import SolverDependencies
-from tz_ps_solver_calliope.solver import CalliopeSolver
-from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-solver = CalliopeSolver(SolverDependencies(InMemoryObjectStore()))
-before = {"calliope", "duckdb"} & set(sys.modules)
-solver.load_solve_runtime()
-after = {"calliope", "duckdb"} & set(sys.modules)
-print(sorted(before), sorted(after))
-"""
-
-
-@requires_calliope
-def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not() -> None:
-    # In a process of its own, because this one has imported both already.
-    completed = subprocess.run(
-        [sys.executable, "-c", _LOAD_THE_SOLVE_RUNTIME],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=120,
-    )
-
-    assert completed.stdout.strip() == "[] ['calliope', 'duckdb']"

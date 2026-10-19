@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import importlib.metadata
+import importlib.util
 import json
 import subprocess
 import sys
@@ -24,6 +26,7 @@ from tz_ps_runner.process_files import (
     Transient,
     build_out_of_memory,
 )
+from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
 
 from tests.support.solve_process_parent import HEARTBEAT
 from tz_ps_composer import dependencies, solve_process
@@ -33,12 +36,15 @@ from tz_ps_composer.compute_config import (
 )
 from tz_ps_composer.dependencies import ENV_VAR
 from tz_ps_composer.logging_config import LoggingConfig
-from tz_ps_composer.solve_process import PARENT_GONE_EXIT_CODE
+from tz_ps_composer.solve_process import PARENT_GONE_EXIT_CODE, SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
 _PARENT = Path(__file__).parent / "support" / "solve_process_parent.py"
 _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
 _SMALL_LIMIT_BYTES = 256 * 1024**2
+_requires_calliope = pytest.mark.skipif(
+    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
+)
 
 
 class _ScriptedSolver:
@@ -51,9 +57,6 @@ class _ScriptedSolver:
 
     def is_provisioned(self) -> bool:
         return True
-
-    def load_solve_runtime(self) -> None:
-        self._events.append("load")
 
     def solve(self, request: SolveRequest) -> object:
         self.requests.append(request)
@@ -98,6 +101,9 @@ def _solve_with(
     registry = _Registry(_ScriptedSolver(solve, events))
     monkeypatch.setattr(solve_process, "SolverRegistry", registry)
     monkeypatch.setattr(
+        solve_process, "_load_solve_runtime", lambda framework: events.append(f"load {framework}")
+    )
+    monkeypatch.setattr(
         solve_process, "limit_memory", lambda limit: events.append(f"limit {limit}")
     )
     return solve_process.solve(_request(), tmp_path), registry, events
@@ -123,7 +129,7 @@ class TestSolve:
     ) -> None:
         _, _, events = _solve_with(monkeypatch, tmp_path, lambda request: None)
 
-        assert events == ["load", f"limit {DEFAULT_SOLVE_MEMORY_LIMIT_BYTES}", "solve"]
+        assert events == ["load pypsa", f"limit {DEFAULT_SOLVE_MEMORY_LIMIT_BYTES}", "solve"]
 
     def test_the_solver_is_given_the_request_and_its_handovers(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -245,6 +251,49 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
 
     # Assert
     assert [config.file for config in applied] == [None]
+
+
+def _list_entry_point_names(group: str) -> list[str]:
+    return sorted(entry_point.name for entry_point in importlib.metadata.entry_points(group=group))
+
+
+def test_every_solver_declares_its_solve_runtime() -> None:
+    assert _list_entry_point_names(SOLVE_RUNTIME_ENTRY_POINT_GROUP) == _list_entry_point_names(
+        SOLVER_ENTRY_POINT_GROUP
+    )
+
+
+_LOAD_THE_SOLVE_RUNTIME = """
+import sys
+from tz_ps_ports import SolverDependencies
+from tz_ps_runner import SolverRegistry
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_composer import solve_process
+framework, library = sys.argv[1:]
+solver = SolverRegistry(SolverDependencies(InMemoryObjectStore())).get_solver(framework)
+before = library in sys.modules
+solve_process._load_solve_runtime(solver.framework)
+print(before, library in sys.modules)
+"""
+
+
+@pytest.mark.parametrize(
+    ("framework", "library"),
+    [("pypsa", "pypsa"), pytest.param("calliope", "calliope", marks=_requires_calliope)],
+)
+def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
+    framework: str, library: str
+) -> None:
+    # In a process of its own, because this one has imported both already.
+    completed = subprocess.run(
+        [sys.executable, "-c", _LOAD_THE_SOLVE_RUNTIME, framework, library],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=_TIMEOUT_SECONDS,
+    )
+
+    assert completed.stdout.strip() == "False True"
 
 
 _ALLOCATE_OVER_THE_LIMIT = f"""

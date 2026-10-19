@@ -1739,8 +1739,8 @@ lost.
   `tz_ps_composer` because only the composition root names an object store adapter.
   The process reads its config as the API did, through `TZ_PS_COMPOSER_CONFIG`, which it
   inherits. It builds the framework's solver with the directory as its spill directory,
-  calls `load_solve_runtime` when the solver is a `SolveRuntimeLoader`, applies the
-  limit, solves, and writes a result file. `tz_ps_runner.process_files` holds the three
+  imports the framework's solve runtime, applies the limit, solves, and writes a result
+  file. `tz_ps_runner.process_files` holds the three
   files: the request, the result, and the log, one `LogLine` per line, which
   `ProcessSolver` passes to `SolveRequest.log` every `log_poll_seconds`.
   - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
@@ -1754,9 +1754,15 @@ lost.
     and is not retried. A process that ends with no result, such as a
     native library that stops the process when an allocation fails, is
     `SOLVER_ERROR`, naming the exit code.
-  - **A solver whose solve imports libraries that creating it does not is a
-    `SolveRuntimeLoader`.** A library loaded after the limit applies can fail to load,
-    and OpenBLAS ends the process when it cannot allocate.
+  - **Each solver package names its solve module in the `tz_ps_composer.solve_runtimes`
+    entry-point group, under its framework's name** (`pypsa = "tz_ps_solver_pypsa._solve"`).
+    The solve process imports it before the limit applies, because a library loaded
+    under `RLIMIT_DATA` can fail to reserve its memory, and OpenBLAS then ends the
+    process. It is a declaration and not a method on the `Solver` port, because only
+    this way of limiting memory needs it: a solve host in a container has a cgroup
+    limit, which counts memory in use, from before the process starts.
+    `tests/test_solve_process.py` fails when a `tz_ps_runner.solvers` entry has no
+    entry here.
   - **`Runner`'s default registry solves in the calling process.** Only the composition
     root wraps solvers, and the tests construct `Runner` with in-process solvers.
   - The process is a change behind the `Solver` port only: no step, parameter or

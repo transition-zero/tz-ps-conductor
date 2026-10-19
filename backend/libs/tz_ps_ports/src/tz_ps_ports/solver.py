@@ -131,17 +131,6 @@ class SolveOptionsBuilder(Protocol):
         ...
 
 
-@runtime_checkable
-class SolveRuntimeLoader(Protocol):
-    def load_solve_runtime(self) -> None:
-        """Import every library a solve needs, and do nothing else.
-
-        A solve process calls it before its memory limit applies, because a library
-        loaded after the limit can fail to load.
-        """
-        ...
-
-
 SolverFactory = Callable[[SolverDependencies], Solver]
 """Creates one solver, given everything it needs for every solve it will run.
 

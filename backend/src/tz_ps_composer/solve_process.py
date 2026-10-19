@@ -7,6 +7,7 @@ solve left running then would write to the objects its recovered attempt writes.
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 import os
 import sys
@@ -16,14 +17,13 @@ from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_durable_runner import DurableConfig
-from tz_ps_models import FailureReason
+from tz_ps_models import FailureReason, NamedModel
 from tz_ps_ports import (
     NetworkHandover,
     SolveError,
     Solver,
     SolverDependencies,
     SolveRequest,
-    SolveRuntimeLoader,
     TransientSolveError,
 )
 from tz_ps_runner import SolverRegistry
@@ -45,6 +45,9 @@ from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 from tz_ps_composer.memory_limit import limit_memory
 
 PARENT_GONE_EXIT_CODE = 3
+SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_composer.solve_runtimes"
+"""Each solver names, under its framework's name in any case, the module whose import loads
+every library its solve needs, so this process can import it before the memory limit."""
 _READ_SIZE = 1024
 
 logger = logging.getLogger(__name__)
@@ -107,8 +110,7 @@ def _prepare(request: ProcessRequest, directory: Path) -> _PreparedSolve:
     dependencies = _build_solver_dependencies(directory)
     store = dependencies.object_store
     solver = SolverRegistry(dependencies).get_solver(request.framework)
-    if isinstance(solver, SolveRuntimeLoader):
-        solver.load_solve_runtime()
+    _load_solve_runtime(request.framework)
     solve_request = SolveRequest(
         solve_id=request.solve_id,
         params=request.params,
@@ -117,6 +119,15 @@ def _prepare(request: ProcessRequest, directory: Path) -> _PreparedSolve:
         log=FileSolverLog(directory),
     )
     return _PreparedSolve(solver, solve_request)
+
+
+def _load_solve_runtime(framework: str) -> None:
+    # Before limit_memory: a library loaded under the limit can fail to reserve its memory,
+    # and OpenBLAS then ends the process.
+    name = NamedModel.normalise_name(framework, "framework name")
+    for entry_point in importlib.metadata.entry_points(group=SOLVE_RUNTIME_ENTRY_POINT_GROUP):
+        if NamedModel.normalise_name(entry_point.name) == name:
+            entry_point.load()
 
 
 def _build_solver_dependencies(directory: Path) -> SolverDependencies:

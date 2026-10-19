@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import importlib.util
 
 from tz_ps_models import SolveOptions
@@ -12,14 +11,11 @@ from tz_ps_ports import (
     Solver,
     SolverDependencies,
     SolveRequest,
-    SolveRuntimeLoader,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.solve_options import METHOD, PYPSA_SOLVE_OPTIONS, SOLVER
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
-
-_SOLVE_MODULE = "tz_ps_solver_pypsa._solve"
 
 
 def _is_pypsa_importable() -> bool:
@@ -55,7 +51,7 @@ def _read_accepted_highs_methods() -> tuple[str, ...]:
     )
 
 
-class PyPSASolver(Solver, SolveOptionsBuilder, SolveRuntimeLoader):
+class PyPSASolver(Solver, SolveOptionsBuilder):
     framework = FRAMEWORK_NAME
 
     def __init__(self, dependencies: SolverDependencies) -> None:
@@ -78,9 +74,6 @@ class PyPSASolver(Solver, SolveOptionsBuilder, SolveRuntimeLoader):
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()
-
-    def load_solve_runtime(self) -> None:
-        importlib.import_module(_SOLVE_MODULE)
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         from tz_ps_solver_pypsa._solve import solve_handover
