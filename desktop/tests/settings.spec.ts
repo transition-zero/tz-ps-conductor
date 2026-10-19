@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
 	BACKEND_VARIABLE,
 	CONFIG_VARIABLE,
+	ROOT_VARIABLE,
 	readSettings,
 } from "../src/settings.ts";
 
@@ -16,19 +17,17 @@ const windows = process.platform === "win32";
 const python = windows
 	? ["payload", "python", "python.exe"]
 	: ["payload", "python", "bin", "python3"];
-const git = windows
-	? ["payload", "git", "cmd", "git.exe"]
-	: ["payload", "git", "bin", "git"];
+// Not macOS, so no test but the PATH ones starts a login shell.
+const platform = windows ? "win32" : "linux";
+const LAUNCHD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 test.beforeEach(() => {
 	scratch = mkdtempSync(path.join(tmpdir(), "desktop-settings-"));
 	home = path.join(scratch, "home");
 	resourcesPath = path.join(scratch, "resources");
-	for (const file of [python, git]) {
-		const target = path.join(resourcesPath, ...file);
-		mkdirSync(path.dirname(target), { recursive: true });
-		writeFileSync(target, "");
-	}
+	const target = path.join(resourcesPath, ...python);
+	mkdirSync(path.dirname(target), { recursive: true });
+	writeFileSync(target, "");
 });
 
 test.afterEach(() => {
@@ -41,7 +40,13 @@ function writeDefaultConfig(document: object) {
 	writeFileSync(path.join(directory, "config.json"), JSON.stringify(document));
 }
 
-test("starts the bundled Python with the bundled git, keeping what the default config sets", () => {
+function fakeShell(script: string): string {
+	const shell = path.join(scratch, "shell");
+	writeFileSync(shell, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+	return shell;
+}
+
+test("starts the bundled Python, keeping what the default config sets", () => {
 	// Arrange
 	writeDefaultConfig({
 		logging: { level: "DEBUG" },
@@ -49,7 +54,7 @@ test("starts the bundled Python with the bundled git, keeping what the default c
 	});
 
 	// Act
-	const { backend } = readSettings({}, { resourcesPath, home });
+	const { backend } = readSettings({}, { resourcesPath, home, platform });
 
 	// Assert
 	expect(backend.command).toBe(path.join(resourcesPath, ...python));
@@ -64,37 +69,33 @@ test("starts the bundled Python with the bundled git, keeping what the default c
 	]);
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		logging: { level: "DEBUG" },
-		storage: {
-			max_inline_series_length: 10,
-			git_path: path.join(resourcesPath, ...git),
-		},
+		storage: { max_inline_series_length: 10 },
 		http_server: { port: 0 },
 	});
-	expect(backend.env?.GIT_EXEC_PATH).toContain(
-		path.join(resourcesPath, "payload", "git"),
-	);
 });
 
-test("names no bundled git for a warehouse that is not git", () => {
+test("passes the git the user's config names through untouched", () => {
 	// Arrange
-	writeDefaultConfig({ storage: { warehouse_kind: "NON_VERSIONED" } });
+	writeDefaultConfig({ storage: { git_path: "/opt/git/bin/git" } });
 
 	// Act
-	const { backend } = readSettings({}, { resourcesPath, home });
+	const { backend } = readSettings(
+		{ [ROOT_VARIABLE]: "/data/composer" },
+		{ resourcesPath, home, platform },
+	);
 
 	// Assert
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
-		storage: { warehouse_kind: "NON_VERSIONED" },
+		storage: { git_path: "/opt/git/bin/git", root_path: "/data/composer" },
 		http_server: { port: 0 },
 	});
-	expect(backend.env?.GIT_EXEC_PATH).toBeUndefined();
 });
 
-test("runs the backend the environment names in place of the bundled one, with no bundled git", () => {
+test("runs the backend the environment names in place of the bundled one", () => {
 	// Act
 	const { backend } = readSettings(
 		{ [BACKEND_VARIABLE]: "/elsewhere/tz-ps-composer" },
-		{ resourcesPath, home },
+		{ resourcesPath, home, platform },
 	);
 
 	// Assert
@@ -102,5 +103,41 @@ test("runs the backend the environment names in place of the bundled one, with n
 	expect(backend.args).toEqual(["serve", "--no-open", "--stop-on-stdin-close"]);
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		http_server: { port: 0 },
+	});
+});
+
+test.describe("on macOS", () => {
+	test.skip(windows, "The fake login shell is a POSIX shell script");
+
+	test("gives the backend the login shell's PATH, not the one Finder gave the app", () => {
+		// Arrange
+		const shell = fakeShell(
+			'PATH=/login/bin:/usr/bin:/bin; export PATH; echo "Last login: today"; exec /bin/sh -c "$2"',
+		);
+
+		// Act
+		const { backend } = readSettings(
+			{ SHELL: shell, PATH: LAUNCHD_PATH },
+			{ resourcesPath, home, platform: "darwin" },
+		);
+
+		// Assert
+		expect(backend.env?.PATH).toBe("/login/bin:/usr/bin:/bin");
+	});
+
+	test("adds Homebrew's directories to the inherited PATH when the login shell fails", () => {
+		// Arrange
+		const shell = fakeShell("exit 1");
+
+		// Act
+		const { backend } = readSettings(
+			{ SHELL: shell, PATH: LAUNCHD_PATH },
+			{ resourcesPath, home, platform: "darwin" },
+		);
+
+		// Assert
+		expect(backend.env?.PATH).toBe(
+			`${LAUNCHD_PATH}:/opt/homebrew/bin:/usr/local/bin`,
+		);
 	});
 });

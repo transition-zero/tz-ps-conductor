@@ -87,8 +87,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The standalone Python with Composer and Calliope installed from the lock, and
-      # dugite-native's git. Nothing else on the runner's PATH is used by the app.
+      # The standalone Python with Composer and Calliope installed from the lock. Of the
+      # runner's own tools the app uses only git, which every runner image has.
       - name: Build the payload
         run: node scripts/payload.ts
 

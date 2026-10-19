@@ -19,8 +19,9 @@ specs, comments.
   fake backend, the settings, the payload script) run in plain Node, and the `app`
   project's drive Electron through `_electron`.
 - The payload: python-build-standalone with the workspace's locked environment
-  installed, and dugite-native's git, both downloaded at build time and pinned by
-  version and SHA-256 in `scripts/payload.ts`. Neither is a package dependency.
+  installed, downloaded at build time and pinned by version and SHA-256 in
+  `scripts/payload.ts`. It is not a package dependency. The app carries no git: history
+  uses the git the user has installed, and without one the warehouse keeps one version.
 - No runtime dependencies. `electron` and the tooling are devDependencies, pinned
   exactly. Add a package only on the terms `frontend/CLAUDE.md` sets.
 
@@ -31,7 +32,7 @@ specs, comments.
 ```
 make install    # pnpm install
 make build      # tsc to dist/
-make payload    # the embedded Python and git for this OS, in payload/
+make payload    # the embedded Python for this OS, in payload/
 make package    # payload, then the installer for this OS, in release/
 make start      # build, then run the app
 make lint       # biome check
@@ -92,14 +93,20 @@ tests/
   `tz-ps-composer` to run in place of the bundled one; PATH when there is neither) and
   `TZ_PS_COMPOSER_DESKTOP_ROOT` (the storage root; otherwise `serve`'s default,
   `~/tz-ps-composer`, shared with a `serve` run by hand).
-- **The port, the root and the bundled git travel in `TZ_PS_COMPOSER_CONFIG`.** The
-  backend refuses `--port` and `--root` beside that document, so `readSettings` builds
-  it from the one `serve` would read (the variable, else `~/tz-ps-composer/config.json`)
-  with the app's keys laid over it. `storage.git_path` names the bundled git only for a
-  GIT warehouse with no git of its own, with the environment dugite sets
-  (`GIT_EXEC_PATH`, and the templates or `PREFIX`): this git does not find its helpers
-  from where it lies. A document that cannot be read goes back to the flags, so the
-  backend reports it.
+- **The port and the root travel in `TZ_PS_COMPOSER_CONFIG`.** The backend refuses
+  `--port` and `--root` beside that document, so `readSettings` builds it from the one
+  `serve` would read (the variable, else `~/tz-ps-composer/config.json`) with the app's
+  keys laid over it; every other key, a user's `storage.git_path` among them, passes
+  through. A document that cannot be read goes back to the flags, so the backend
+  reports it.
+- **On macOS the backend gets the login shell's PATH.** An app opened from Finder
+  inherits launchd's `/usr/bin:/bin:/usr/sbin:/sbin`, where Homebrew's git is invisible,
+  so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 5 s
+  timeout; a shell that fails gets the inherited PATH plus `/opt/homebrew/bin` and
+  `/usr/local/bin`. This is done here rather than with `fix-path` or `shell-env`, which
+  would be the app's first runtime dependency. A test that needs a PATH without git on
+  macOS must therefore set `SHELL` to a stand-in that has that PATH, as `app.spec.ts`
+  does.
 - **The window is locked down:** `contextIsolation`, no `nodeIntegration`, `sandbox`.
   Navigation and new windows stay on the backend's origin; any other http, https or
   mailto link goes to the system browser. Every `webContents` gets the same guard, in

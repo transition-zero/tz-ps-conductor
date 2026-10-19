@@ -24,76 +24,24 @@ export interface Pin {
 	readonly sha256: string;
 }
 
-interface Target {
-	readonly python: Pin;
-	readonly git: Pin;
-}
-
 const PYTHON_RELEASE =
 	"https://github.com/astral-sh/python-build-standalone/releases/download/20261003";
 const PYTHON_BUILD = "cpython-3.13.16%2B20261003";
-const GIT_VERSION = "v2.53.0";
-const DUGITE_TAG = "v2.53.0-4";
-const DUGITE_RELEASE = `https://github.com/desktop/dugite-native/releases/download/${DUGITE_TAG}`;
-const DUGITE_BUILD = "dugite-native-v2.53.0-4098283";
 
-const TARGETS: Record<string, Target> = {
+const PYTHONS: Record<string, Pin> = {
 	"darwin-arm64": {
-		python: {
-			url: `${PYTHON_RELEASE}/${PYTHON_BUILD}-aarch64-apple-darwin-install_only.tar.gz`,
-			sha256:
-				"d8975d7df4f08f7b1c7aafcdfacbddcec3d366415f2c1a72b2466b6850815933",
-		},
-		git: {
-			url: `${DUGITE_RELEASE}/${DUGITE_BUILD}-macOS-arm64.tar.gz`,
-			sha256:
-				"f9dc64635a5b62fbd7ad95db73268bbb8912255ac516d65d37bf7af22fcb8ffe",
-		},
+		url: `${PYTHON_RELEASE}/${PYTHON_BUILD}-aarch64-apple-darwin-install_only.tar.gz`,
+		sha256: "d8975d7df4f08f7b1c7aafcdfacbddcec3d366415f2c1a72b2466b6850815933",
 	},
 	"linux-x64": {
-		python: {
-			url: `${PYTHON_RELEASE}/${PYTHON_BUILD}-x86_64-unknown-linux-gnu-install_only.tar.gz`,
-			sha256:
-				"0a0272910b10417c659a9312fb3f2d7a6d774da7bd510999be7a3ba83273dc1f",
-		},
-		git: {
-			url: `${DUGITE_RELEASE}/${DUGITE_BUILD}-ubuntu-x64.tar.gz`,
-			sha256:
-				"cca76aa31ad9e835e771ee7f55b73934777fbd8d16757a10d307ba06de860901",
-		},
+		url: `${PYTHON_RELEASE}/${PYTHON_BUILD}-x86_64-unknown-linux-gnu-install_only.tar.gz`,
+		sha256: "0a0272910b10417c659a9312fb3f2d7a6d774da7bd510999be7a3ba83273dc1f",
 	},
 	"win32-x64": {
-		python: {
-			url: `${PYTHON_RELEASE}/${PYTHON_BUILD}-x86_64-pc-windows-msvc-install_only.tar.gz`,
-			sha256:
-				"5e100ee3d592ff500f4408a624f054d202e32d9dba8a12b2226bef81083fd778",
-		},
-		git: {
-			url: `${DUGITE_RELEASE}/${DUGITE_BUILD}-windows-x64.tar.gz`,
-			sha256:
-				"7b76bc5c32c0d7c5984efdc2a8a32697cf1e8a43bc55176fbf9869c0ee995130",
-		},
+		url: `${PYTHON_RELEASE}/${PYTHON_BUILD}-x86_64-pc-windows-msvc-install_only.tar.gz`,
+		sha256: "5e100ee3d592ff500f4408a624f054d202e32d9dba8a12b2226bef81083fd778",
 	},
 };
-
-// Neither archive carries the GPL text its git is distributed under.
-const GIT_NOTICES: Record<string, Pin> = {
-	"COPYING-git.txt": {
-		url: `https://raw.githubusercontent.com/git/git/${GIT_VERSION}/COPYING`,
-		sha256: "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e",
-	},
-	"COPYING-dugite-native.txt": {
-		url: `https://raw.githubusercontent.com/desktop/dugite-native/${DUGITE_TAG}/LICENSE.md`,
-		sha256: "db296f2f7f35bca3a174efb0eb392b3b17bd94b341851429a3dff411b1c2fc73",
-	},
-};
-
-const GIT_README = `This is Git ${GIT_VERSION.slice(1)}, as dugite-native ${DUGITE_TAG} builds it.
-Both are distributed under the GNU General Public License, version 2: see
-COPYING-git.txt and COPYING-dugite-native.txt. Their source:
-  https://github.com/git/git/tree/${GIT_VERSION}
-  https://github.com/desktop/dugite-native/tree/${DUGITE_TAG}
-`;
 
 // The wheel leaves the Calliope members out, so the desktop installs them beside it.
 const CALLIOPE_MEMBERS = [
@@ -242,13 +190,12 @@ export interface PayloadOptions {
 	readonly work: string;
 }
 
-/** Builds `output/python`, the standalone Python with Composer and Calliope installed,
- * and `output/git`, dugite-native's git with its notices. */
+/** Builds `output/python`, the standalone Python with Composer and Calliope installed. */
 export async function buildPayload(options: PayloadOptions): Promise<void> {
 	const { version, backend, output, work } = options;
 	const key = `${process.platform}-${process.arch}`;
-	const target = TARGETS[key];
-	if (target === undefined) {
+	const pythonPin = PYTHONS[key];
+	if (pythonPin === undefined) {
 		throw new Error(`No payload is pinned for ${key}`);
 	}
 	if (
@@ -268,7 +215,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	}
 
 	// 1. The standalone Python
-	extract(await fetchPinned(target.python, cache), output);
+	extract(await fetchPinned(pythonPin, cache), output);
 	const python = pythonIn(output);
 
 	// 2. The released wheel, stamped with the version, and the Calliope members
@@ -329,18 +276,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		path.join(output, "python"),
 	]);
 
-	// 5. Git and its notices
-	const git = path.join(output, "git");
-	extract(await fetchPinned(target.git, cache), git);
-	for (const [name, pin] of Object.entries(GIT_NOTICES)) {
-		writeFileSync(
-			path.join(git, name),
-			readFileSync(await fetchPinned(pin, cache)),
-		);
-	}
-	writeFileSync(path.join(git, "README.txt"), GIT_README);
-
-	// 6. What it weighs
+	// 5. What it weighs
 	const onlyCalliope = [...requirementNames(requirements)].filter(
 		(name) => !requirementNames(withoutCalliope).has(name),
 	);
@@ -357,7 +293,6 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		target: key,
 		version,
 		python_bytes: directorySize(path.join(output, "python")),
-		git_bytes: directorySize(git),
 		calliope_bytes: calliopeBytes,
 		calliope_only_distributions: onlyCalliope.sort(),
 	};

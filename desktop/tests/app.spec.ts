@@ -1,5 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -378,16 +384,7 @@ async function timeToListening(
 	return { launched, seconds: (Date.now() - started) / 1_000 };
 }
 
-test("keeps version history with the git it carries, with no Python or git on the path", async () => {
-	test.skip(
-		backend !== undefined,
-		"Needs a packaged app running the backend it carries",
-	);
-	// Arrange
-	const bare = withoutOnPath(["git", "python", "python3"]);
-	const cold = await timeToListening(bare);
-	const { app, page } = cold.launched;
-	await expectProjectsPage(page);
+async function createNetwork(page: Page) {
 	await json(
 		page.request.post(apiUrl(page, "/projects"), { data: { name: "smoke" } }),
 		201,
@@ -398,6 +395,30 @@ test("keeps version history with the git it carries, with no Python or git on th
 		}),
 		201,
 	);
+}
+
+/** A PATH with no git and no Python. On macOS the app takes the login shell's PATH, so
+ * the login shell is a stand-in that has this one. */
+function withoutGitOrPython(): NodeJS.ProcessEnv {
+	const bare = withoutOnPath(["git", "python", "python3"]);
+	if (process.platform !== "darwin") {
+		return bare;
+	}
+	const shell = path.join(scratch, "login-shell");
+	writeFileSync(
+		shell,
+		`#!/bin/sh\nPATH='${Object.values(bare)[0]}'\nexport PATH\nexec /bin/sh -c "$2"\n`,
+		{ mode: 0o755 },
+	);
+	return { ...bare, SHELL: shell };
+}
+
+test("keeps version history with the system git", async () => {
+	// Arrange
+	const cold = await timeToListening({});
+	const { app, page } = cold.launched;
+	await expectProjectsPage(page);
+	await createNetwork(page);
 
 	// Act
 	await json(
@@ -419,11 +440,35 @@ test("keeps version history with the git it carries, with no Python or git on th
 	);
 	expect(versions.items).toHaveLength(2);
 	await app.close();
-	const warm = await timeToListening(bare);
+	const warm = await timeToListening({});
 	await warm.launched.app.close();
 	console.log(
 		`Backend listening after ${cold.seconds.toFixed(1)} s on a new root, ${warm.seconds.toFixed(1)} s on that root again`,
 	);
+});
+
+test("starts with no Python or git on the path, and reports history unavailable", async () => {
+	test.skip(
+		backend !== undefined,
+		"Needs a packaged app running the backend it carries",
+	);
+	// Arrange
+	const { app, page } = await launch(withoutGitOrPython());
+	await expectProjectsPage(page);
+
+	// Act
+	await createNetwork(page);
+	const capabilities = await json(
+		page.request.get(apiUrl(page, "/capabilities")),
+		200,
+	);
+
+	// Assert
+	expect(capabilities.network_history).toMatchObject({
+		is_available: false,
+		reason: "git-not-installed",
+	});
+	await app.close();
 });
 
 test("solves a Calliope network", async () => {

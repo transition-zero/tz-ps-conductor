@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { BackendCommand } from "./supervisor.ts";
@@ -10,7 +11,10 @@ const DEFAULT_ROOT = "tz-ps-composer";
 const DEFAULT_CONFIG_FILE = "config.json";
 const LOG_DIRECTORY = "logs";
 const PAYLOAD_DIRECTORY = "payload";
-const GIT_WAREHOUSE = "GIT";
+const LOGIN_SHELL_TIMEOUT_MS = 5_000;
+const PATH_MARKER = "__TZ_PS_COMPOSER_PATH__";
+// Homebrew's prefixes on Apple silicon and on Intel.
+const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export interface DesktopSettings {
 	readonly backend: BackendCommand;
@@ -21,15 +25,10 @@ export interface Installation {
 	/** Where electron-builder puts `extraResources`: `process.resourcesPath`. */
 	readonly resourcesPath: string;
 	readonly home: string;
+	readonly platform: NodeJS.Platform;
 }
 
 type ConfigDocument = Record<string, unknown>;
-
-interface Bundle {
-	readonly python: string;
-	readonly git: string;
-	readonly gitEnv: NodeJS.ProcessEnv;
-}
 
 /** The backend reads one config document, and refuses `--root` or `--port` beside one,
  * so both go into it. It is the one `serve` would read, `TZ_PS_COMPOSER_CONFIG` or else
@@ -40,14 +39,17 @@ export function readSettings(
 	installation: Installation,
 ): DesktopSettings {
 	const override = env[BACKEND_VARIABLE] || undefined;
-	const bundle =
+	const python =
 		override === undefined
-			? findBundle(installation.resourcesPath, env)
+			? findPython(installation.resourcesPath, installation.platform)
 			: undefined;
 	const root = env[ROOT_VARIABLE] || undefined;
 	const document = readConfigDocument(env, installation.home);
 	const args = ["serve", "--no-open", "--stop-on-stdin-close"];
 	const backendEnv: NodeJS.ProcessEnv = { ...env };
+	if (installation.platform === "darwin") {
+		backendEnv.PATH = loginShellPath(env);
+	}
 	let storage: ConfigDocument = {};
 	if (document === undefined) {
 		args.push("--port", "0");
@@ -58,11 +60,6 @@ export function readSettings(
 		storage = { ...asMapping(document.storage) };
 		if (root !== undefined) {
 			storage.root_path = root;
-		}
-		const usesGit = (storage.warehouse_kind ?? GIT_WAREHOUSE) === GIT_WAREHOUSE;
-		if (bundle !== undefined && usesGit && storage.git_path === undefined) {
-			storage.git_path = bundle.git;
-			Object.assign(backendEnv, bundle.gitEnv);
 		}
 		const configured: ConfigDocument = {
 			...document,
@@ -79,10 +76,10 @@ export function readSettings(
 			: root;
 	return {
 		backend:
-			bundle === undefined
+			python === undefined
 				? { command: override ?? DEFAULT_BACKEND, args, env: backendEnv }
 				: {
-						command: bundle.python,
+						command: python,
 						// Isolated, so no PYTHON* variable or user site reaches it; no bytecode
 						// written, so a signed bundle is never modified.
 						args: ["-I", "-B", "-m", "tz_ps_app", ...args],
@@ -95,48 +92,47 @@ export function readSettings(
 	};
 }
 
-/** The layout `scripts/payload.ts` builds. The git environment is what dugite sets: this
- * git was not built to find its own helpers and templates from where it lies. */
-function findBundle(
+/** The layout `scripts/payload.ts` builds. */
+function findPython(
 	resourcesPath: string,
-	env: NodeJS.ProcessEnv,
-): Bundle | undefined {
-	const payload = path.join(resourcesPath, PAYLOAD_DIRECTORY);
-	const gitRoot = path.join(payload, "git");
-	if (process.platform === "win32") {
-		const python = path.join(payload, "python", "python.exe");
-		if (!existsSync(python)) {
-			return undefined;
-		}
-		const mingw = path.join(gitRoot, "mingw64");
-		const pathKey =
-			Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
-		return {
-			python,
-			git: path.join(gitRoot, "cmd", "git.exe"),
-			gitEnv: {
-				GIT_EXEC_PATH: path.join(mingw, "libexec", "git-core"),
-				[pathKey]: [
-					path.join(mingw, "bin"),
-					path.join(mingw, "usr", "bin"),
-					env[pathKey],
-				].join(path.delimiter),
-			},
-		};
-	}
-	const python = path.join(payload, "python", "bin", "python3");
-	if (!existsSync(python)) {
-		return undefined;
-	}
-	return {
-		python,
-		git: path.join(gitRoot, "bin", "git"),
-		gitEnv: {
-			GIT_EXEC_PATH: path.join(gitRoot, "libexec", "git-core"),
-			GIT_TEMPLATE_DIR: path.join(gitRoot, "share", "git-core", "templates"),
-			...(process.platform === "linux" ? { PREFIX: gitRoot } : {}),
+	platform: NodeJS.Platform,
+): string | undefined {
+	const python =
+		platform === "win32"
+			? path.join(resourcesPath, PAYLOAD_DIRECTORY, "python", "python.exe")
+			: path.join(resourcesPath, PAYLOAD_DIRECTORY, "python", "bin", "python3");
+	return existsSync(python) ? python : undefined;
+}
+
+/** An app opened from Finder inherits launchd's PATH, `/usr/bin:/bin:/usr/sbin:/sbin`, so
+ * a git from Homebrew or elsewhere is invisible to the backend; the login shell's PATH
+ * finds it. `printenv` rather than `$PATH`, which fish prints as a list. A shell that
+ * fails or hangs gets the inherited PATH and Homebrew's directories. */
+function loginShellPath(env: NodeJS.ProcessEnv): string {
+	const marker = `printf '%s\\n' ${PATH_MARKER}`;
+	const result = spawnSync(
+		env.SHELL || "/bin/zsh",
+		["-ilc", `${marker}; /usr/bin/printenv PATH; ${marker}`],
+		{
+			env,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+			timeout: LOGIN_SHELL_TIMEOUT_MS,
+			killSignal: "SIGKILL",
 		},
-	};
+	);
+	const parts = (result.stdout ?? "").split(PATH_MARKER);
+	const found = parts.length >= 3 ? parts[1]?.trim() : undefined;
+	if (found) {
+		return found;
+	}
+	const inherited = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+	return [
+		...inherited,
+		...FALLBACK_PATH_DIRECTORIES.filter(
+			(directory) => !inherited.includes(directory),
+		),
+	].join(path.delimiter);
 }
 
 function readConfigDocument(

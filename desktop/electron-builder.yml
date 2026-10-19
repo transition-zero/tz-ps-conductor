@@ -9,7 +9,7 @@ files:
   - dist/**
   - package.json
 
-# The standalone Python and git `make payload` builds, beside the asar rather than in it.
+# The standalone Python `make payload` builds, beside the asar rather than in it.
 extraResources:
   - from: payload
     to: payload

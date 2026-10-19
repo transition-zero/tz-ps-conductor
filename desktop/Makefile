@@ -6,9 +6,9 @@ install:
 build:
 	pnpm build
 
-# The standalone Python with Composer and Calliope installed, and dugite-native's git,
-# in payload/, for this machine's OS and architecture. Needs uv, and the frontend
-# bundled into the backend by the root `make bundle`. VERSION stamps the wheel.
+# The standalone Python with Composer and Calliope installed, in payload/, for this
+# machine's OS and architecture. Needs uv, and the frontend bundled into the backend by
+# the root `make bundle`. VERSION stamps the wheel.
 VERSION ?= 0.0.0+dev
 payload:
 	node scripts/payload.ts --version '$(VERSION)'

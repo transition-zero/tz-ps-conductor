@@ -40,6 +40,7 @@ function run(): void {
 	const settings = readSettings(process.env, {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
+		platform: process.platform,
 	});
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
