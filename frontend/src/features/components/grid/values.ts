@@ -11,7 +11,7 @@ const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
 // `Number` alone would also read hex, binary and octal.
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
-function withoutGrouping(text: string): string | undefined {
+export function withoutGrouping(text: string): string | undefined {
 	if (!text.includes(",")) {
 		return text;
 	}

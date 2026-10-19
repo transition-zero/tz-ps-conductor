@@ -20,6 +20,7 @@ import {
 } from "../draft/draft";
 import { updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
+import { type FieldHelper, helpersFor } from "../field-helper";
 import {
 	nameProblem,
 	namesInUse,
@@ -41,6 +42,7 @@ export interface AddComponentProps {
 	rows: readonly DraftRow[];
 	targetsOf: (field: FieldDescription) => ReferenceTarget[];
 	incoming: readonly IncomingField[];
+	helpers: readonly FieldHelper[];
 	source?: SheetSource;
 }
 
@@ -127,6 +129,7 @@ function AddComponentForm({
 	rows,
 	targetsOf,
 	incoming,
+	helpers,
 	source,
 	onDone,
 }: AddComponentProps & { onDone: () => void }) {
@@ -263,6 +266,19 @@ function AddComponentForm({
 
 	const advisories = constraintAdvisories(componentType, fields, texts);
 
+	const helperContext = {
+		...scope,
+		type,
+		fields: inputs,
+		values: Object.fromEntries(
+			[...parsed].flatMap(([field, result]) =>
+				"value" in result && result.value !== null
+					? [[field, result.value]]
+					: [],
+			),
+		),
+	};
+
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
 
@@ -275,6 +291,8 @@ function AddComponentForm({
 			text={texts[field.name] ?? ""}
 			error={attempted ? errorOf(field) : undefined}
 			warning={warnings[field.name] ?? advisories[field.name]}
+			helpers={helpersFor(helpers, field, type)}
+			helperContext={helperContext}
 			onText={(text) => setText(field.name, text)}
 			onWarning={(warning) =>
 				setWarnings((current) => withMessage(current, field.name, warning))
