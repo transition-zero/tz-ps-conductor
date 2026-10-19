@@ -15,7 +15,7 @@ from tz_ps_ports import Executor, SolveError, Solver
 from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
 from tz_ps_runner.process_solver import (
-    ProcessSolver,
+    LocalProcessSolver,
     SolveProcessSettings,
     discard_left_solve_directories,
 )
@@ -40,7 +40,7 @@ __all__ = [
     "HandoverSpace",
     "discard_orphan_handovers",
     "discard_left_solve_directories",
-    "ProcessSolver",
+    "LocalProcessSolver",
     "SolveProcessSettings",
     "LocalSolveWorker",
     "Runner",

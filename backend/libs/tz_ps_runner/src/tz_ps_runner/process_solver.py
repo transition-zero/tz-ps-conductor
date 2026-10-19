@@ -47,7 +47,7 @@ class SolveProcessSettings:
     """Holds one directory for each solve that runs now, and nothing else."""
 
 
-class ProcessSolver(Solver, SolveOptionsBuilder):
+class LocalProcessSolver(Solver, SolveOptionsBuilder):
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
         self.framework = solver.framework
         self._solver = solver

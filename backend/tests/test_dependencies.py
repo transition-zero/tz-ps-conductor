@@ -23,7 +23,7 @@ from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import ProcessSolver, Runner
+from tz_ps_runner import LocalProcessSolver, Runner
 
 from tz_ps_composer import dependencies
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY
@@ -793,7 +793,7 @@ class TestTheSolveProcesses:
 
         solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
 
-        assert isinstance(solver, ProcessSolver)
+        assert isinstance(solver, LocalProcessSolver)
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

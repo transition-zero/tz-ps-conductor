@@ -1798,7 +1798,7 @@ lost.
   clause and reports `DUPLICATE`, and the executor then enqueues nothing.
 - **Each solve runs in a process of its own, and the process exits when the solve
   ends.** `build_solvers` gives `SolverRegistry` an adapter, so each solver it discovers
-  is wrapped in a `ProcessSolver` (`tz_ps_runner`). The solver inside stays in the API
+  is wrapped in a `LocalProcessSolver` (`tz_ps_runner`). The solver inside stays in the API
   process and answers only `is_provisioned` and `build_solve_options`. `solve` makes a
   directory under `<root_path>/solve-processes/`, the solve's spill directory, and starts
   a `multiprocessing` child with the `spawn` method, never `fork`: a forked child keeps any
@@ -1815,7 +1815,7 @@ lost.
   `SolveErrorResponse` or `TransientSolveErrorResponse` that carries the error it raised.
   A solve on another machine would exchange the same messages. The local transport is
   one `multiprocessing` pipe, from the child to the parent: the log lines as the solver
-  writes them, which `ProcessSolver` passes to `SolveRequest.log` as they arrive, and then
+  writes them, which `LocalProcessSolver` passes to `SolveRequest.log` as they arrive, and then
   the response. The pipe ends when the child does.
   - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
     process's stdout and stderr are the API's, so HiGHS stays on the server's console.

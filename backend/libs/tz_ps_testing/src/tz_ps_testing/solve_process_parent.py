@@ -12,7 +12,7 @@ from pathlib import Path
 
 from tz_ps_models import ObjectKey
 from tz_ps_ports import NetworkHandover, SolveRequest
-from tz_ps_runner import ProcessSolver, SolveProcessSettings
+from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_stand_ins import beat_into
 
@@ -41,7 +41,7 @@ def main(state_directory: Path) -> None:
     target = functools.partial(beat_into, state_directory / HEARTBEAT)
     settings = SolveProcessSettings(target, state_directory / "work")
     store = InMemoryObjectStore()
-    ProcessSolver(_Unused(), settings).solve(
+    LocalProcessSolver(_Unused(), settings).solve(
         SolveRequest("run-1", {}, _build_handover(store, "input"), _build_handover(store, "output"))
     )
 

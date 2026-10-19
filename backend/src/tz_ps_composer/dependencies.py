@@ -31,7 +31,7 @@ from tz_ps_ports import (
     SolverDependencies,
 )
 from tz_ps_runner import (
-    ProcessSolver,
+    LocalProcessSolver,
     Runner,
     SolveProcessSettings,
     SolverRegistry,
@@ -312,7 +312,7 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     discard_left_solve_directories(settings.work_directory)
     solvers = SolverRegistry(
         build_solver_dependencies(storage, object_store),
-        lambda solver: ProcessSolver(solver, settings),
+        lambda solver: LocalProcessSolver(solver, settings),
     )
     solvers.discover()
     return solvers

@@ -1,5 +1,5 @@
-"""ProcessSolver against stand-in solves from ``tz_ps_testing.solve_process_stand_ins``, so
-no framework is needed."""
+"""LocalProcessSolver against stand-in solves from
+``tz_ps_testing.solve_process_stand_ins``, so no framework is needed."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
 from tz_ps_ports import NetworkHandover, SolveError, SolveRequest, TransientSolveError
-from tz_ps_runner import ProcessSolver, SolveProcessSettings, discard_left_solve_directories
+from tz_ps_runner import LocalProcessSolver, SolveProcessSettings, discard_left_solve_directories
 from tz_ps_runner.process_solver import SolveProcessTarget
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -59,8 +59,8 @@ class _KeptLog:
 
 def _solver(
     tmp_path: Path, target: SolveProcessTarget, inner: _Inner | None = None
-) -> ProcessSolver:
-    return ProcessSolver(inner or _Inner(), SolveProcessSettings(target, tmp_path / "work"))
+) -> LocalProcessSolver:
+    return LocalProcessSolver(inner or _Inner(), SolveProcessSettings(target, tmp_path / "work"))
 
 
 def _handover(name: str) -> NetworkHandover:

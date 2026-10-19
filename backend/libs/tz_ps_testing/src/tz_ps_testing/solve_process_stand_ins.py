@@ -1,4 +1,5 @@
-"""Stand-ins for the solve a solve process runs, so a ProcessSolver test needs no framework.
+"""Stand-ins for the solve a solve process runs, so a LocalProcessSolver test needs no
+framework.
 
 A solve process imports its target by name, so each is a module-level function; a test
 binds its leading arguments with ``functools.partial``.

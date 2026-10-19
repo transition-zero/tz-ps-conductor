@@ -1,5 +1,5 @@
-"""One solve, in the process ``tz_ps_runner.ProcessSolver`` starts for it: ``solve`` is the
-target the composition root gives it.
+"""One solve, in the process ``tz_ps_runner.LocalProcessSolver`` starts for it: ``solve``
+is the target the composition root gives it.
 """
 
 from __future__ import annotations
