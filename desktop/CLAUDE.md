@@ -47,7 +47,7 @@ make check      # lint + typecheck + test + build
 default) as `make -C backend release` does, builds the three Calliope members' wheels
 beside it, installs `uv export --frozen` of `tz-ps-app` and the root project's
 `calliope` extra into the standalone Python with `--require-hashes`, then the wheels
-with `--no-deps`, and compiles every module to unchecked-hash bytecode. The work and
+with `--no-deps`, and compiles the standard library and site-packages to unchecked-hash bytecode. The work and
 the downloads stay in `payload-build/`, with `sizes.json`.
 
 `make smoke` without `DESKTOP_APP_EXECUTABLE` runs `dist/` against

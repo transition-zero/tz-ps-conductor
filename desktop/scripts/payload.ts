@@ -127,6 +127,12 @@ function pythonIn(payload: string): string {
 		: path.join(payload, "python", "bin", "python3");
 }
 
+function libraryIn(payload: string): string {
+	return process.platform === "win32"
+		? path.join(payload, "python", "Lib")
+		: path.join(payload, "python", "lib", "python3.13");
+}
+
 function exportRequirements(
 	backend: string,
 	output: string,
@@ -261,8 +267,9 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	run("uv", [...install, "--no-deps", ...built]);
 	run(python, ["-I", "-c", "import tz_ps_app.__main__, tz_ps_solver_calliope"]);
 
-	// 4. Bytecode for everything, checked by hash rather than by the source's mtime,
-	// which an installer need not keep
+	// 4. Bytecode for the standard library and site-packages, checked by hash rather
+	// than by the source's mtime, which an installer need not keep. The Tcl data trees
+	// beside it hold sample .py files that are not valid Python.
 	run(python, [
 		"-I",
 		"-m",
@@ -273,7 +280,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		"0",
 		"--invalidation-mode",
 		"unchecked-hash",
-		path.join(output, "python"),
+		libraryIn(output),
 	]);
 
 	// 5. What it weighs
