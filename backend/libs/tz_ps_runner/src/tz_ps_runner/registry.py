@@ -24,13 +24,9 @@ logger = logging.getLogger(__name__)
 SolverAdapter = Callable[[Solver], Solver]
 
 
-def _keep_as_created(solver: Solver) -> Solver:
-    return solver
-
-
 class SolverRegistry:
     def __init__(
-        self, dependencies: SolverDependencies, adapt: SolverAdapter = _keep_as_created
+        self, dependencies: SolverDependencies, adapt: SolverAdapter | None = None
     ) -> None:
         """``adapt`` wraps each solver that ``discover`` creates; ``add_solver`` adds a
         solver as given."""
@@ -70,7 +66,8 @@ class SolverRegistry:
         for entry_point in importlib.metadata.entry_points(group=ENTRY_POINT_GROUP):
             try:
                 factory: SolverFactory = entry_point.load()
-                self.add_solver(self._adapt(factory(self._dependencies)))
+                created = factory(self._dependencies)
+                self.add_solver(created if self._adapt is None else self._adapt(created))
             except Exception:
                 logger.exception("skipping solver plugin %r", entry_point.name)
         self._discovered = True
