@@ -1,3 +1,6 @@
+// shadcn CLI output with one hand edit: CommandSeparator is aria-hidden, because cmdk
+// gives it role="separator" inside a listbox, which a listbox may not hold.
+// `--overwrite` discards it.
 import { CheckIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { Command as CommandPrimitive } from "cmdk";
 import { cn } from "cn";
@@ -135,6 +138,7 @@ function CommandSeparator({
 	return (
 		<CommandPrimitive.Separator
 			data-slot="command-separator"
+			aria-hidden
 			className={cn("-mx-1 h-px bg-border", className)}
 			{...props}
 		/>

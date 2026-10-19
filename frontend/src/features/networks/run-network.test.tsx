@@ -121,6 +121,7 @@ function arrangeNetwork({ landed }: { landed?: () => boolean } = {}) {
 interface Posted {
 	path: string;
 	idempotencyKey: string | null;
+	ifMatch: string | null;
 }
 
 function arrangeCreate(log: string[] = [], bodies: string[] = []) {
@@ -134,6 +135,7 @@ function arrangeCreate(log: string[] = [], bodies: string[] = []) {
 				posted.push({
 					path: new URL(request.url).pathname,
 					idempotencyKey: request.headers.get("Idempotency-Key"),
+					ifMatch: request.headers.get("If-Match"),
 				});
 				return HttpResponse.json(QUEUED, { status: 202 });
 			},
@@ -148,7 +150,7 @@ function pill() {
 	});
 }
 
-test("Run… names the network and its version, posts a run with an Idempotency-Key, and the pill follows it to success, then stops polling", async () => {
+test("Run… names the network and its version, posts a run of that version with an Idempotency-Key, and the pill follows it to success, then stops polling", async () => {
 	// Arrange
 	pollEveryTick();
 	const posted = arrangeCreate();
@@ -171,6 +173,7 @@ test("Run… names the network and its version, posts a run with an Idempotency-
 		{
 			path: "/api/projects/Iberia%202035/networks/iberia-base/runs",
 			idempotencyKey: expect.stringMatching(/.+/),
+			ifMatch: '"v-8"',
 		},
 	]);
 	expect(reads[0]?.searchParams.get("project")).toBe("Iberia 2035");
@@ -310,7 +313,7 @@ test("a post with no answer re-reads the latest run, so a run the server queued 
 	expect(reads.length).toBeGreaterThanOrEqual(2);
 });
 
-test("Save and run… saves the draft, then posts the run of the new version", async () => {
+test("Save and run… saves the draft, then posts the run of the version the save returned", async () => {
 	// Arrange
 	arrangeNetwork();
 	const log: string[] = [];
@@ -351,6 +354,7 @@ test("Save and run… saves the draft, then posts the run of the new version", a
 	expect(await pill()).toHaveTextContent("Queued");
 	expect(log).toEqual(["batch", "run"]);
 	expect(posted[0]?.idempotencyKey).toMatch(/.+/);
+	expect(posted[0]?.ifMatch).toBe('"v-9"');
 	expect(storedDraft()).toBeNull();
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
@@ -422,6 +426,98 @@ test.each([
 	expect(await screen.findByText(shown)).toBeInTheDocument();
 	expect(log).toEqual(["batch"]);
 	expect(storedDraft()).not.toBeNull();
+});
+
+// The first post meets a version saved since the dialog named its own; every later
+// post is queued.
+function arrangeStaleThenQueued() {
+	const tags: (string | null)[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", ({ request }) => {
+			tags.push(request.headers.get("If-Match"));
+			return tags.length === 1
+				? problemResponse(
+						412,
+						"precondition-failed",
+						"The network is now at another version.",
+					)
+				: HttpResponse.json(QUEUED, { status: 202 });
+		}),
+	);
+	return tags;
+}
+
+test("a run whose version was overtaken says the network changed since the dialog opened, and runs the current version when asked", async () => {
+	// Arrange
+	const tags = arrangeStaleThenQueued();
+	arrangeNetwork({ landed: () => tags.length > 0 });
+	arrangeRuns([]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	const confirm = within(
+		await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+	);
+
+	// Act
+	await userEvent.click(confirm.getByRole("button", { name: "Run" }));
+
+	// Assert
+	expect(
+		await confirm.findByText(
+			"iberia-base changed since this dialog was opened, so nothing was run.",
+		),
+	).toBeInTheDocument();
+	expect(screen.getByText("Not run yet")).toBeInTheDocument();
+	await userEvent.click(
+		confirm.getByRole("button", { name: "Run the current version" }),
+	);
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(tags).toEqual(['"v-8"', '"v-10"']);
+	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+test("Save and run… whose save was overtaken before the run says so, and runs the current version when asked", async () => {
+	// Arrange
+	const tags = arrangeStaleThenQueued();
+	arrangeNetwork({ landed: () => tags.length > 0 });
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () =>
+			HttpResponse.json({
+				version_id: "v-9",
+				components: [],
+				warnings: [],
+				removed: [],
+			}),
+		),
+	);
+	storeDraft([EDIT]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	const confirm = within(
+		await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+	);
+	expect(
+		confirm.getByText(
+			"iberia-base changed after your save, so nothing was run.",
+		),
+	).toBeInTheDocument();
+	expect(storedDraft()).toBeNull();
+	await userEvent.click(
+		confirm.getByRole("button", { name: "Run the current version" }),
+	);
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(tags).toEqual(['"v-9"', '"v-10"']);
 });
 
 test("a draft discarded from its dialogs does not reopen them when the next draft arrives", async () => {

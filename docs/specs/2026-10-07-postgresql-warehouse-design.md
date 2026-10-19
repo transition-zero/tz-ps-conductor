@@ -88,6 +88,7 @@ erDiagram
     VERSION ||--o{ VALUE_REMOVAL : "removed"
     NETWORK ||--o{ SNAPSHOT : "has"
     VERSION }o--|| SNAPSHOT : "nearest keyframe"
+    VERSION ||--o| SNAPSHOT : "keyframe exact for"
     SNAPSHOT ||--o{ SNAPSHOT_COMPONENT : "lists live"
     SNAPSHOT ||--o{ SNAPSHOT_VALUE : "lists live"
 
@@ -152,9 +153,11 @@ erDiagram
         text component_type
         text component_name
         text attribute
+        boolean is_unmapped "an entry of the component's unmapped"
         boolean is_output "from the framework registry"
         text value_kind "scalar, constant, curve or series"
         float8 number_value
+        bigint integer_value "an integer, beside number_value"
         text text_value
         boolean boolean_value
         float8[] curve_x
@@ -169,15 +172,17 @@ erDiagram
     SNAPSHOT {
         bigint snapshot_id PK
         bigint network_id FK
-        int version_number "the version it is exact for"
+        int version_number FK "the version it is exact for"
     }
     SNAPSHOT_COMPONENT {
         bigint snapshot_id PK, FK
         bigint row_id PK, FK
+        bigint network_id FK
     }
     SNAPSHOT_VALUE {
         bigint snapshot_id PK, FK
         bigint row_id PK, FK
+        bigint network_id FK
     }
 ```
 
@@ -204,7 +209,7 @@ CREATE TABLE network (
   project_id              bigint NOT NULL REFERENCES project,
   name                    text NOT NULL,
   created_at              timestamptz NOT NULL,
-  current_version_number  int,
+  current_version_number  int NOT NULL,
   UNIQUE (project_id, name)
 );
 
@@ -246,16 +251,18 @@ CREATE TABLE component (
   component_type  text NOT NULL,
   name            text NOT NULL,
   added_in        int NOT NULL,
+  UNIQUE (row_id, network_id),
   FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE
 );
 CREATE INDEX ON component (network_id, added_in);
 CREATE INDEX ON component (network_id, component_type, name);
 
 CREATE TABLE component_removal (
-  row_id      bigint NOT NULL REFERENCES component ON DELETE CASCADE,
+  row_id      bigint NOT NULL,
   network_id  bigint NOT NULL,
   removed_in  int NOT NULL,
   PRIMARY KEY (row_id, removed_in),
+  FOREIGN KEY (row_id, network_id) REFERENCES component (row_id, network_id) ON DELETE CASCADE,
   FOREIGN KEY (network_id, removed_in) REFERENCES version ON DELETE CASCADE
 );
 
@@ -265,15 +272,29 @@ CREATE TABLE value (
   component_type  text NOT NULL,
   component_name  text NOT NULL,
   attribute       text NOT NULL,
+  is_unmapped     boolean NOT NULL,           -- an entry of the component's unmapped
   is_output       boolean NOT NULL,           -- from the framework registry
   value_kind      text NOT NULL,              -- scalar, constant, curve, series
   number_value    float8,
+  integer_value   bigint,                     -- an integer, beside number_value
   text_value      text,
   boolean_value   boolean,
   curve_x         float8[],
   values          float8[],
   added_in        int NOT NULL,
-  FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE
+  UNIQUE (row_id, network_id),
+  FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE,
+  CONSTRAINT ck_value_value_kind CHECK (CASE value_kind
+    WHEN 'scalar' THEN num_nonnulls(number_value, text_value, boolean_value) = 1
+      AND (integer_value IS NULL OR number_value IS NOT NULL)
+      AND num_nonnulls(curve_x, "values") = 0
+    WHEN 'constant' THEN number_value IS NOT NULL
+      AND num_nonnulls(integer_value, text_value, boolean_value, curve_x, "values") = 0
+    WHEN 'curve' THEN num_nonnulls(curve_x, "values") = 2
+      AND num_nonnulls(number_value, integer_value, text_value, boolean_value) = 0
+    WHEN 'series' THEN "values" IS NOT NULL
+      AND num_nonnulls(number_value, integer_value, text_value, boolean_value, curve_x) = 0
+    ELSE false END)
 );
 CREATE INDEX ON value (network_id, added_in);
 CREATE INDEX ON value (network_id, component_type, component_name, attribute);
@@ -281,17 +302,18 @@ CREATE INDEX ON value (attribute, number_value);   -- "p_nom above 500", any net
 CREATE INDEX ON value (attribute, text_value);     -- "carrier = 'gas'", any network, any version
 
 CREATE TABLE value_removal (
-  row_id      bigint NOT NULL REFERENCES value ON DELETE CASCADE,
+  row_id      bigint NOT NULL,
   network_id  bigint NOT NULL,
   removed_in  int NOT NULL,
   PRIMARY KEY (row_id, removed_in),
+  FOREIGN KEY (row_id, network_id) REFERENCES value (row_id, network_id) ON DELETE CASCADE,
   FOREIGN KEY (network_id, removed_in) REFERENCES version ON DELETE CASCADE
 );
 ```
 
 A value row holds one attribute, so a change to `p_nom` writes one row and not the component's whole body. Every series is a value row, short or long. The 512-value limit, `max_inline_series_length`, exists for JSON files, and this backend does not apply it. An output row is the same shape with `is_output` true, so the indexes serve a search on an output scalar such as `p_nom_opt` the same way they serve an input.
 
-A removal row carries `network_id` only so that its foreign key can name the version that removed the row; the version's key is the network and the number together.
+A removal row carries `network_id` so that its foreign keys can name the version that removed the row and a row of the same network; the version's key is the network and the number together. A keyframe row carries it for the same reason, so that a keyframe lists only rows of its own network. The two keys cost about 0.2 s on a bulk save of 200,000 values, and about 1 s on each keyframe of 200,000 rows.
 
 ### 4.3 Snapshots
 
@@ -300,22 +322,33 @@ CREATE TABLE snapshot (
   snapshot_id     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   network_id      bigint NOT NULL REFERENCES network ON DELETE CASCADE,
   version_number  int NOT NULL,               -- the version this snapshot is exact for
-  UNIQUE (snapshot_id, network_id)
+  UNIQUE (snapshot_id, network_id),
+  UNIQUE (network_id, version_number),
+  FOREIGN KEY (network_id, version_number) REFERENCES version
+    ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
 
 ALTER TABLE version ADD FOREIGN KEY (keyframe_snapshot_id, network_id)
   REFERENCES snapshot (snapshot_id, network_id) DEFERRABLE INITIALLY DEFERRED;
 
 CREATE TABLE snapshot_component (
-  snapshot_id  bigint NOT NULL REFERENCES snapshot ON DELETE CASCADE,
-  row_id       bigint NOT NULL REFERENCES component ON DELETE CASCADE,
-  PRIMARY KEY (snapshot_id, row_id)
+  snapshot_id  bigint NOT NULL,
+  row_id       bigint NOT NULL,
+  network_id   bigint NOT NULL,
+  PRIMARY KEY (snapshot_id, row_id),
+  FOREIGN KEY (snapshot_id, network_id) REFERENCES snapshot (snapshot_id, network_id)
+    ON DELETE CASCADE,
+  FOREIGN KEY (row_id, network_id) REFERENCES component (row_id, network_id) ON DELETE CASCADE
 );
 
 CREATE TABLE snapshot_value (
-  snapshot_id  bigint NOT NULL REFERENCES snapshot ON DELETE CASCADE,
-  row_id       bigint NOT NULL REFERENCES value ON DELETE CASCADE,
-  PRIMARY KEY (snapshot_id, row_id)
+  snapshot_id  bigint NOT NULL,
+  row_id       bigint NOT NULL,
+  network_id   bigint NOT NULL,
+  PRIMARY KEY (snapshot_id, row_id),
+  FOREIGN KEY (snapshot_id, network_id) REFERENCES snapshot (snapshot_id, network_id)
+    ON DELETE CASCADE,
+  FOREIGN KEY (row_id, network_id) REFERENCES value (row_id, network_id) ON DELETE CASCADE
 );
 ```
 
@@ -323,7 +356,7 @@ Every snapshot is a keyframe. `version.keyframe_snapshot_id` names the nearest k
 
 `version` points at a snapshot, and `snapshot` points at `network`, so the pointer gets its foreign key after `snapshot` exists. The key pairs the snapshot with the network, so a version cannot name a missing snapshot or a snapshot of another network. PostgreSQL checks it at commit, because a network delete, and `delete_version` of a version that owns a keyframe, remove a snapshot and the row that points at it in one transaction.
 
-`snapshot.version_number` names the version a keyframe is exact for. It has no foreign key to `version`, because the first version's keyframe is written before the version row that points at it. The immutability of a keyframe is a rule of the code, pinned by the tests of section 12, and not a constraint the schema can state.
+`snapshot.version_number` names the version a keyframe is exact for. A version has at most one keyframe, and its foreign key to `version` refuses a keyframe for a version that does not exist. PostgreSQL checks that key at commit too, because the first version's keyframe is written before the version row that points at it. A delete of the version deletes its keyframe. The immutability of a keyframe is a rule of the code, pinned by the tests of section 12, and not a constraint the schema can state.
 
 The first version of a network gets a keyframe. A later version gets one when `changes_since_keyframe` plus the changes of its own save reach N, whether or not the version becomes current. N is a config value, 50 by default, and section 12 has the test that tunes it. Removals of outputs count as changes, so a run of solves reaches a keyframe as a run of edits does. A snapshot of 10,000 components with 20 attributes each is about 210,000 small rows.
 
@@ -445,7 +478,7 @@ A PostgreSQL array counts from 1 and `keep_indices` counts from 0, so the expres
 
 ### 6.5 Deletes
 
-- `delete_version(V)`: `V` has no children, because `ON DELETE RESTRICT` on the parent column refuses otherwise, and `V` is not current, because the contract refuses that while other versions exist. `ON DELETE CASCADE` from `version` removes the rows `V` added and the removals `V` made. The code also deletes the keyframe that is exact for `V`, if there is one: no other version points at it, because `V` has no children. There is no garbage job.
+- `delete_version(V)`: `V` has no children, because `ON DELETE RESTRICT` on the parent column refuses otherwise, and `V` is not current, because the contract refuses that while other versions exist. `ON DELETE CASCADE` from `version` removes the rows `V` added and the removals `V` made. The cascade also deletes the keyframe that is exact for `V`, if there is one: no other version points at it, because `V` has no children. There is no garbage job.
 - `delete(network)`, and a project delete with `cascade`: `ON DELETE CASCADE` from `network`, in one transaction. The snapshots reference `network` with `ON DELETE CASCADE`, so the delete clears them.
 
 ## 7. The contract's concurrency rules, and how the schema holds them

@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
+# Registry hash: sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Transformer component model (input fields only)."""
@@ -24,6 +24,10 @@ class Transformer(ComponentModel):
     series_fields: ClassVar[frozenset[str]] = frozenset({"phase_shift", "s_max_pu"})
 
     curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost"})
+
+    capacities: ClassVar[frozenset[str]] = frozenset(
+        {"s_nom", "s_nom_max", "s_nom_min", "s_nom_mod", "s_nom_set"}
+    )
 
     name: str = Field(
         description="Unique name",

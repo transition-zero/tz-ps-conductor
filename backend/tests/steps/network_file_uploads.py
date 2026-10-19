@@ -55,6 +55,8 @@ _POLL_TIMEOUT_SECONDS = 120.0
 def _read_upload(file_name: str) -> bytes:
     if file_name == GENERATED_FILE:
         return b"\0" * (_LIMIT_IN_REFUSALS + 1)
+    if file_name.lower().endswith((".yaml", ".yml")):
+        return b"config:\n  init:\n    name: uploaded\n"
     if file_name == GARBAGE_FILE:
         return b"this is not a network file\n" * 64
     if file_name == UNNAMED_ROW_FILE:
@@ -110,6 +112,12 @@ def _build_text_in_a_number() -> pypsa.Network:
     return network
 
 
+def _build_negative_capacity() -> pypsa.Network:
+    network = _build_two_generators()
+    network.components["generators"].static.loc["g0", "p_nom"] = -900.0
+    return network
+
+
 def _build_text_in_a_series() -> pypsa.Network:
     network = _build_two_generators()
     network.components["generators"].dynamic["p_max_pu"] = pd.DataFrame(
@@ -134,6 +142,7 @@ _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "valid-values.nc": _build_two_generators,
     "text-in-a-number.nc": _build_text_in_a_number,
     "text-in-a-series.nc": _build_text_in_a_series,
+    "negative-capacity.nc": _build_negative_capacity,
     "multi-period.nc": _build_multi_period,
 }
 

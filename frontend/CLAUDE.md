@@ -66,12 +66,29 @@ pnpm check            # biome: lint + format + import order + banned packages
 pnpm exec biome check --write   # apply the fixable ones
 pnpm generate-api     # regenerate src/sdk/generated from contracts/openapi
 pnpm generate-routes  # regenerate routeTree.gen.ts by hand
+pnpm a11y-audit       # accessibility audit; needs Chrome, so prefer make a11y-audit
 ```
 
 `vite dev` and `vite build` regenerate the route tree themselves, so
 `generate-routes` is only for when neither has run. `generate-api` has no such hook.
 
 `make dev` at the repo root runs this dev server and the API together.
+
+`make a11y-audit` audits the app already running at `A11Y_BASE_URL` (default
+`http://localhost:3000`, so start `make dev` first). It installs Playwright's Chromium,
+which `puppeteer-core` drives, so the audit and the end-to-end suite share one browser
+download, imports `backend/tests/fixtures/example_3.nc` as network `example3` in project
+`demo` through the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
+pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
+each page in the light and dark themes, plus the network page with a rail row hovered,
+since the rail's row actions are transparent until then. The reports, `report.md`,
+`failing.json` and `status` go to `a11y-report/` (`--out` or `A11Y_OUT_DIR`), and a run
+removes only those files there. It exits non-zero when any audit fails, and writes no
+`status` when the crawl misses `/projects` or `/frameworks`. The nightly `a11y-audit.yml`
+runs it against the bundle `make bundle` builds and `tz-ps-composer serve` serves, the
+build users run. What counts as failing, the report and the tracking issue's plan live in
+`scripts/a11y-findings.ts`, which has no side effects and is tested there;
+`scripts/a11y-issue.ts` writes the plan out for the workflow.
 
 ## Layout
 
@@ -457,7 +474,8 @@ under jsdom, which fails every `renderWithRouter` test.
   or `total` from a faker body: they are random, so `_unassigned` never appears in
   them and a listing's `total` is unrelated to its items.
 - `fieldReference(componentType, overrides?)` in `fixtures.ts` builds a required
-  component reference.
+  component reference, and `portFamily(name, base, overrides?)` an input port family
+  whose `pattern` matches PyPSA's numbered members.
 - `storeDraft` and `storedDraft` in `src/test/draft.ts` write and read a draft under
   the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
@@ -505,6 +523,46 @@ under jsdom, which fails every `renderWithRouter` test.
   per `gridEdition()`. Keep grid fixtures to ten rows or fewer (a jsdom grid of 200
   rows takes minutes) and assert through `gridTestId` from
   `#/lib/data-grid/testing`.
+
+## End-to-end tests
+
+The design is `docs/specs/2026-10-07-end-to-end-journeys-design.md`.
+
+- Playwright journeys live in `e2e/*.spec.ts`, one file per area, with fixtures,
+  the server, seeding and the visual helper in `e2e/support/`. They are outside
+  `src/`, so the boundary check does not apply; Biome and `tsc` do.
+- **They drive the real backend.** Each Playwright worker starts
+  `tz-ps-composer serve --no-open` on a free port with a fresh temporary git
+  warehouse (`TZ_PS_COMPOSER_CONFIG`), which serves the bundled build and the API
+  from one origin. A test that needs an empty warehouse, or snapshots a listing, sets
+  `test.use({ isolatedServer: true })` for a server of its own. Others share the
+  worker's and name their data uniquely. It runs the backend venv's script with
+  `uv run --no-sync`; a sync there would strip `pre-commit`.
+- Seed over HTTP through `e2e/support/seed.ts`, typed with the generated model types.
+  `iberia()` builds the network most journeys use. The only request interception is
+  `page.route` on `/api/**`, for failures the real backend cannot produce on demand.
+- Assert on roles, labels and visible text; grid cells by `[row-id] [col-id]`. Wait
+  on what the user sees, never on a timeout.
+- `quickstarts.spec.ts` builds PyPSA's three quickstarts through the UI. Quickstart 3
+  downloads model.energy's 2011 Seville solar series (ERA5 by way of atlite; contains
+  modified Copernicus Climate Change Service information) into the gitignored
+  `e2e/.cache/`, checked by its SHA-256, and is not committed. Offline, a local run
+  skips it with a note; in CI it fails.
+- Root `make e2e` builds, bundles and runs the suite. `make -C frontend e2e` runs it
+  against the bundle already there, after `pnpm exec playwright install chromium`, so a
+  first run downloads the browser `pnpm install` does not. Neither is part of
+  `make check`.
+- **Visual baselines are renders** from the pinned Playwright image, in
+  `e2e/__snapshots__/`. Only a run with `E2E_VISUAL=1` asserts them, which the CI job
+  and the two targets below set; any other run, on Linux too, skips them.
+  `make -C frontend e2e-visual` runs the `@visual` tests with that image's browser
+  through Docker, and `make -C frontend e2e-update-snapshots` regenerates the baselines
+  there. Take screenshots through `expectScreen` in `e2e/support/visual.ts`, which
+  takes light and dark, masks server timestamps and waits out toasts.
+  `@playwright/test`, `PLAYWRIGHT_IMAGE` in the `Makefile` and the image in `e2e.yml`
+  move together.
+- `e2e.yml` runs the suite in that image on a PR touching either stack. It is
+  path-filtered, so it is not a required check.
 
 ## Docstrings
 

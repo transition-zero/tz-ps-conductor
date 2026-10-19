@@ -3,17 +3,17 @@ versions of a segment added, less the rows they removed."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
     Integer,
     Row,
     Select,
     Table,
     and_,
     any_,
-    bindparam,
     case,
     exists,
     func,
@@ -24,6 +24,11 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
+    COMPONENT_COUNT,
+    KEYFRAME_NUMBER,
+    NETWORK_CREATED_AT,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
     COMPONENT_REMOVAL,
@@ -39,12 +44,12 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._values import SERIES
 
 
 class Lineage(NamedTuple):
-    """Which rows hold the live rows of one version: those of ``snapshot_id``, with the
-    changes of each version in ``segment``."""
+    """The bound values of one version, or the columns of a correlated ``version`` row."""
 
-    network_id: int
-    snapshot_id: int
-    segment: list[int]
+    network_id: ColumnElement[int]
+    snapshot_id: ColumnElement[int]
+    ancestors: ColumnElement[list[int]]
+    keyframe_number: ColumnElement[int]
 
 
 class LineageTable(NamedTuple):
@@ -58,6 +63,16 @@ class LineageTable(NamedTuple):
 COMPONENTS = LineageTable(COMPONENT, COMPONENT_REMOVAL, SNAPSHOT_COMPONENT)
 VALUES = LineageTable(VALUE, VALUE_REMOVAL, SNAPSHOT_VALUE)
 
+VERSION_ROW_LINEAGE = Lineage(
+    VERSION.c.network_id,
+    VERSION.c.keyframe_snapshot_id,
+    VERSION.c.ancestors,
+    select(SNAPSHOT.c.version_number)
+    .where(SNAPSHOT.c.snapshot_id == VERSION.c.keyframe_snapshot_id)
+    .correlate(VERSION)
+    .scalar_subquery(),
+)
+
 
 class VersionAt(NamedTuple):
     row: Row[Any]
@@ -67,59 +82,60 @@ class VersionAt(NamedTuple):
 async def find_version(
     connection: AsyncConnection, network_id: int, version_number: int
 ) -> VersionAt | None:
-    """Every version, the current one included, reads its keyframe, with every ancestor
-    the keyframe's version lacks."""
-    keyframe = SNAPSHOT.alias("keyframe")
-    keyframe_version = VERSION.alias("keyframe_version")
     statement = (
         select(
             VERSION,
             NETWORK.c.current_version_number,
-            NETWORK.c.created_at.label("network_created_at"),
-            keyframe_version.c.ancestors.label("keyframe_ancestors"),
+            NETWORK.c.created_at.label(NETWORK_CREATED_AT),
+            VERSION_ROW_LINEAGE.keyframe_number.label(KEYFRAME_NUMBER),
         )
         .join(NETWORK, NETWORK.c.network_id == VERSION.c.network_id)
-        .join(keyframe, keyframe.c.snapshot_id == VERSION.c.keyframe_snapshot_id)
-        .join(
-            keyframe_version,
-            and_(
-                keyframe_version.c.network_id == VERSION.c.network_id,
-                keyframe_version.c.version_number == keyframe.c.version_number,
-            ),
-        )
         .where(VERSION.c.network_id == network_id, VERSION.c.version_number == version_number)
     )
     row = (await connection.execute(statement)).first()
-    return (
-        None if row is None else VersionAt(row, build_keyframe_lineage(row, row.keyframe_ancestors))
+    return None if row is None else VersionAt(row, _bind_lineage(row))
+
+
+def _bind_lineage(version: Row[Any]) -> Lineage:
+    return Lineage(
+        literal(version.network_id, BigInteger()),
+        literal(version.keyframe_snapshot_id, BigInteger()),
+        literal(version.ancestors, ARRAY(Integer)),
+        literal(version._mapping[KEYFRAME_NUMBER], Integer()),
     )
 
 
-def build_keyframe_lineage(version: Row[Any], keyframe_ancestors: Iterable[int]) -> Lineage:
-    held = set(keyframe_ancestors)
-    segment = [number for number in version.ancestors if number not in held]
-    return Lineage(version.network_id, version.keyframe_snapshot_id, segment)
-
-
 def build_live_rows_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
-    """The two halves never share a row: a snapshot row was added on the keyframe's own
-    ancestors, which the segment leaves out."""
-    segment = bindparam("segment", lineage.segment, type_=ARRAY(Integer))
-    removed = exists().where(
-        table.removals.c.row_id == table.rows.c.row_id, table.removals.c.removed_in == any_(segment)
+    """The two halves never share a row: a snapshot row was added on or before the
+    keyframe's version, which the segment leaves out."""
+    own_tables = (table.rows, table.removals, table.snapshot_rows)
+    removed = (
+        exists()
+        .where(
+            table.removals.c.row_id == table.rows.c.row_id,
+            _is_in_segment(table.removals.c.removed_in, lineage),
+        )
+        .correlate_except(table.removals)
     )
     listed = (
         select(table.rows)
         .join(table.snapshot_rows, table.snapshot_rows.c.row_id == table.rows.c.row_id)
         .where(table.snapshot_rows.c.snapshot_id == lineage.snapshot_id, ~removed)
+        .correlate_except(*own_tables)
     )
-    added = select(table.rows).where(
-        table.rows.c.network_id == lineage.network_id,
-        table.rows.c.added_in == any_(segment),
-        ~removed,
+    added = (
+        select(table.rows)
+        .where(table.rows.c.network_id == lineage.network_id)
+        .where(_is_in_segment(table.rows.c.added_in, lineage), ~removed)
+        .correlate_except(*own_tables)
     )
-    live = union_all(listed, added).subquery("live")
-    return select(live)
+    return select(union_all(listed, added).subquery("live"))
+
+
+def _is_in_segment(number: ColumnElement[int], lineage: Lineage) -> ColumnElement[bool]:
+    """The keyframe is on the version's ancestor list, and a version's number is always
+    above its parent's, so the ancestors newer than the keyframe are those numbered above it."""
+    return and_(number == any_(lineage.ancestors), number > lineage.keyframe_number)
 
 
 VALUE_KEY_COLUMNS = (
@@ -154,17 +170,7 @@ def build_live_values_without_series_query(lineage: Lineage) -> Select[Any]:
 def build_component_count_query(lineage: Lineage) -> Select[Any]:
     live = build_live_rows_query(COMPONENTS, lineage).subquery("live_components")
     return (
-        select(live.c.component_type, func.count().label("count"))
+        select(live.c.component_type, func.count().label(COMPONENT_COUNT))
         .where(live.c.component_type != "")
         .group_by(live.c.component_type)
     )
-
-
-async def write_live_rows(connection: AsyncConnection, snapshot_id: int, lineage: Lineage) -> None:
-    for table in (COMPONENTS, VALUES):
-        live = build_live_rows_query(table, lineage).subquery("live")
-        await connection.execute(
-            table.snapshot_rows.insert().from_select(
-                ["snapshot_id", "row_id"], select(literal(snapshot_id), live.c.row_id)
-            )
-        )
