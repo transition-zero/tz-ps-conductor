@@ -17,6 +17,11 @@ import {
 	type Updater,
 	type UpdateState,
 } from "../src/updates.ts";
+import {
+	type FakeGitHub,
+	type FakeRelease,
+	startFakeGitHub,
+} from "./fixtures/fake-github.ts";
 
 const TOKEN = "gho_fakeTokenForTheTests";
 
@@ -65,18 +70,22 @@ function upToDate(updater: FakeUpdater): void {
 }
 
 let scratch: string;
+let github: FakeGitHub | undefined;
 
 test.beforeEach(() => {
 	scratch = mkdtempSync(path.join(tmpdir(), "desktop-updates-"));
 });
 
-test.afterEach(() => {
+test.afterEach(async () => {
+	await github?.close();
+	github = undefined;
 	rmSync(scratch, { recursive: true, force: true });
 });
 
 function controller(options: Partial<UpdateOptions> = {}) {
 	const states: UpdateState[] = [];
 	const logged: string[] = [];
+	const opened: string[] = [];
 	const updates = new UpdateController({
 		platform: "win32",
 		currentVersion: "1.2.0",
@@ -85,11 +94,40 @@ function controller(options: Partial<UpdateOptions> = {}) {
 		github: undefined,
 		readToken: () => TOKEN,
 		runInProgress: async () => false,
+		openExternal: async (url) => {
+			opened.push(url);
+		},
 		onState: (state) => states.push(state),
 		log: (message) => logged.push(message),
 		...options,
 	});
-	return { updates, states, logged };
+	return { updates, states, logged, opened };
+}
+
+function asset(name: string): Record<string, string> {
+	const file = path.join(scratch, name);
+	writeFileSync(file, name);
+	return { [name]: file };
+}
+
+/** The newest nightly carries no dmg, as on every day but Tuesday. */
+function releases(): FakeRelease[] {
+	return [
+		{
+			tag: "v1.3.1-nightly.20261021",
+			prerelease: true,
+			assets: {
+				...asset("tz-ps-composer-1.3.1-nightly.20261021-win-x64.exe"),
+				...asset("tz-ps-composer-1.3.1-nightly.20261021-linux-x86_64.AppImage"),
+			},
+		},
+		{
+			tag: "v1.3.1-nightly.20261020",
+			prerelease: true,
+			assets: asset("tz-ps-composer-1.3.1-nightly.20261020-mac-arm64.dmg"),
+		},
+		{ tag: "v1.3.0", assets: asset("tz-ps-composer-1.3.0-mac-arm64.dmg") },
+	];
 }
 
 test("checks the private feed with the token gh gives, on the stable channel", async () => {
@@ -247,6 +285,79 @@ test("on Linux outside an AppImage says updates are unavailable", async () => {
 
 	// Assert
 	expect(updates.state.status).toBe("unavailable");
+});
+
+test("on macOS offers the newest release on the channel that carries an arm64 dmg", async () => {
+	// Arrange
+	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	const nightly = controller({
+		platform: "darwin",
+		github: github.url,
+		channel: "nightly",
+	});
+	const stable = controller({ platform: "darwin", github: github.url });
+
+	// Act
+	await nightly.updates.check();
+	await stable.updates.check();
+	await nightly.updates.openDownload();
+
+	// Assert
+	expect(nightly.updates.state).toMatchObject({
+		status: "available",
+		version: "1.3.1-nightly.20261020",
+	});
+	expect(stable.updates.state).toMatchObject({
+		status: "available",
+		version: "1.3.0",
+	});
+	expect(nightly.opened).toEqual([
+		`${github.url}/${OWNER}/${REPO}/releases/tag/v1.3.1-nightly.20261020`,
+	]);
+	expect(github.requests.every((request) => request.authorized)).toBe(true);
+});
+
+test("on macOS switching to nightly offers the newest nightly", async () => {
+	// Arrange
+	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	const { updates } = controller({
+		platform: "darwin",
+		github: github.url,
+		currentVersion: "1.3.0",
+	});
+	await updates.check();
+	const onStable = updates.state.status;
+
+	// Act
+	await updates.setChannel("nightly");
+
+	// Assert
+	expect(onStable).toBe("idle");
+	expect(updates.state).toMatchObject({
+		status: "available",
+		channel: "nightly",
+		version: "1.3.1-nightly.20261020",
+	});
+});
+
+test("on macOS with no token says updates are unavailable on a private repository", async () => {
+	// Arrange
+	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	const { updates } = controller({
+		platform: "darwin",
+		github: github.url,
+		readToken: () => undefined,
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(updates.state).toMatchObject({
+		status: "unavailable",
+		releasesUrl: `${github.url}/${OWNER}/${REPO}/releases`,
+	});
+	expect(github.requests.some((request) => request.authorized)).toBe(false);
 });
 
 async function serveRuns(statuses: readonly string[]) {

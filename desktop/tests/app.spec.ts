@@ -28,6 +28,7 @@ import {
 	REPO,
 	type UpdateState,
 } from "../src/updates.ts";
+import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
 const desktop = path.join(import.meta.dirname, "..");
@@ -70,6 +71,7 @@ interface Launched {
 }
 
 let scratch: string;
+let github: FakeGitHub | undefined;
 const running = new Set<ElectronApplication>();
 
 test.beforeAll(() => {
@@ -91,6 +93,8 @@ test.beforeEach(() => {
 // the root's log open, which Windows will not delete.
 test.afterEach(async () => {
 	await Promise.all([...running].map((app) => app.close()));
+	await github?.close();
+	github = undefined;
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -223,6 +227,7 @@ test("gives the page the desktop bridge and no Node", async () => {
 				"check",
 				"getState",
 				"onStateChange",
+				"openDownload",
 				"restartToInstall",
 				"setChannel",
 			],
@@ -587,9 +592,79 @@ function recorded(app: ElectronApplication) {
 	});
 }
 
+function macDownload(version: string): Record<string, string> {
+	const name = `tz-ps-composer-${version}-mac-arm64.dmg`;
+	const file = path.join(scratch, name);
+	writeFileSync(file, "dmg");
+	return { [name]: file };
+}
+
+test("on macOS reports a newer release, opens its download, and offers the newest nightly once switched to nightly", async () => {
+	test.skip(
+		process.platform !== "darwin",
+		"Only macOS looks for a download rather than installing in place",
+	);
+	// Arrange
+	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	const { app, page, userData } = await launch({
+		[GITHUB_VARIABLE]: github.url,
+	});
+	await expectProjectsPage(page);
+	await recordDialogs(app);
+	const current = await app.evaluate(({ app }) => app.getVersion());
+	const [major, minor, patch] = current.split(/[.-]/).map(Number);
+	const stable = `${major}.${minor}.${(patch ?? 0) + 1}`;
+	const nightly = `${major}.${minor}.${(patch ?? 0) + 2}-nightly.20261020`;
+	github.publish({ tag: `v${stable}`, assets: macDownload(stable) });
+	github.publish({
+		tag: `v${nightly}`,
+		prerelease: true,
+		assets: macDownload(nightly),
+	});
+
+	// Act
+	await page.evaluate(() =>
+		(
+			window as unknown as { desktop: { updates: { check(): Promise<void> } } }
+		).desktop.updates.check(),
+	);
+	const onStable = await updateState(page);
+	await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { updates: { setChannel(c: string): Promise<void> } };
+			}
+		).desktop.updates.setChannel("nightly"),
+	);
+
+	// Assert
+	expect(onStable).toMatchObject({ status: "available", version: stable });
+	expect(await updateState(page)).toMatchObject({
+		status: "available",
+		channel: "nightly",
+		version: nightly,
+	});
+	const releasePage = `${github.url}/${OWNER}/${REPO}/releases/tag`;
+	await expect
+		.poll(() => recorded(app))
+		.toEqual({
+			offered: [
+				`Composer ${stable} is available`,
+				`Composer ${nightly} is available`,
+			],
+			opened: [`${releasePage}/v${stable}`, `${releasePage}/v${nightly}`],
+		});
+	expect(
+		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+	).toEqual({ updateChannel: "nightly" });
+	await app.close();
+});
+
 test("with no gh, does not fail and links the releases page", async () => {
 	// Arrange
+	github = await startFakeGitHub({ releases: [], token: TOKEN });
 	const { app, page } = await launch({
+		[GITHUB_VARIABLE]: github.url,
 		GH_TOKEN: undefined,
 		...withoutTools(["gh"]),
 	});
@@ -606,9 +681,10 @@ test("with no gh, does not fail and links the releases page", async () => {
 		.poll(() => recorded(app))
 		.toEqual({
 			offered: ["Composer cannot check for updates"],
-			opened: [`${NO_GITHUB}/${OWNER}/${REPO}/releases`],
+			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
 		});
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
+	expect(github.requests.some((request) => request.authorized)).toBe(false);
 	await expectProjectsPage(page);
 	await app.close();
 });

@@ -17,8 +17,8 @@ specs, comments.
 - Biome for lint and format, configured as in `frontend/`.
 - Playwright Test for every test: the `node` project's tests (the supervisor against a
   fake backend, the settings, the preferences, the updater against a fake
-  electron-updater, the payload script) run in plain Node, and the `app` project's
-  drive Electron through `_electron`.
+  electron-updater and a stand-in GitHub, the payload script) run in plain Node, and
+  the `app` project's drive Electron through `_electron`.
 - The payload: python-build-standalone with the workspace's locked environment
   installed, downloaded at build time and pinned by version and SHA-256 in
   `scripts/payload.ts`. It is not a package dependency. The app carries no git: history
@@ -86,6 +86,7 @@ tests/
   settings.spec.ts        # the backend command readSettings builds
   preferences.spec.ts     # the preferences file
   updates.spec.ts         # the update controller, against a fake electron-updater
+                          # and fixtures/fake-github.ts
   payload.spec.ts         # the payload script's checksum check
   app.spec.ts             # the app, through _electron
 ```
@@ -141,14 +142,18 @@ tests/
   `latest*.yml`, from `/releases/latest` (never a pre-release) without pre-releases and
   from the newest pre-release with them. `scripts/latest-metadata.sh` copies them.
 - **Updates (`updates.ts`).** Windows (`NsisUpdater`) and an AppImage
-  (`AppImageUpdater`) download in the background and install on quit; macOS and any
-  other Linux build cannot install in place, and say updates are `unavailable`. Each
-  check runs `gh auth token` and hands the token to electron-updater as `token`, which
-  picks its private GitHub provider; with no token, the public one, which works once
-  the repository is public. A check GitHub refuses without a token is `unavailable`,
-  logged once, and the Help menu and its dialog link to the releases page. The token is
-  never stored or logged. Checks run at start and every 4 hours, only in a packaged app
-  or with `TZ_PS_COMPOSER_DESKTOP_GITHUB` set.
+  (`AppImageUpdater`) download in the background and install on quit; any other Linux
+  build cannot install in place, and says updates are `unavailable`. Each check runs
+  `gh auth token` (on macOS with the login shell's PATH) and hands the token to
+  electron-updater as `token`, which picks its private GitHub provider; with no token,
+  the public one, which works once the repository is public. A check GitHub refuses
+  without a token is `unavailable`, logged once, and the Help menu and its dialog link
+  to the releases page. The token is never stored or logged. Checks run at start and
+  every 4 hours, only in a packaged app or with `TZ_PS_COMPOSER_DESKTOP_GITHUB` set.
+- **macOS does not install in place** (unsigned, and electron-updater's `MacUpdater`
+  needs a signed app and a zip). The app reads the releases itself, with the same
+  token, finds the newest one on its channel that carries an arm64 dmg (most nightlies
+  carry none), and offers its release page, once per version per launch.
 - **An update installs on quit only with no run in progress.** `before-quit` asks the
   backend (`GET /api/runs`, every page, for a `queued` or `running` run) before it stops
   it; with a run, the download is kept for a later quit. electron-updater's own
@@ -161,9 +166,9 @@ tests/
   stable sets `latest`, and allows the downgrade only when the running version is a
   nightly.
 - **`TZ_PS_COMPOSER_DESKTOP_GITHUB`** names a stand-in for github.com, served as a
-  GitHub Enterprise host (the API under `/api/v3`). The app's tests point it at the
-  discard port so no test reaches GitHub, and set `GH_TOKEN` so `gh` never hands a
-  test the developer's own token.
+  GitHub Enterprise host (the API under `/api/v3`). The app's tests point it at
+  `tests/fixtures/fake-github.ts`, or at the discard port so no test reaches GitHub,
+  and set `GH_TOKEN` so `gh` never hands a test the developer's own token.
 - **`window.desktop` is the frontend's `DesktopBridge`**
   (`frontend/src/features/updates/desktop-bridge.ts`); `updates` is `DesktopUpdates` in
   `updates.ts`. Its presence alone hides the web app's update banner. Change the two

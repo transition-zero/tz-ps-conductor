@@ -79,6 +79,7 @@ function run(): void {
 		readToken: () => readGhToken(settings.backend.env ?? process.env),
 		runInProgress: async () =>
 			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
+		openExternal: (url) => shell.openExternal(url),
 		onState: (state) => void showUpdateState(state),
 		log: (message) => console.log(message),
 	});
@@ -158,19 +159,38 @@ function run(): void {
 		}
 		buildMenu();
 		const version = state.version;
-		if (
-			state.status !== "ready" ||
-			version === undefined ||
-			offered.has(version)
-		) {
+		const offer =
+			process.platform === "darwin"
+				? state.status === "available"
+				: state.status === "ready";
+		if (!offer || version === undefined || offered.has(version)) {
 			return;
 		}
 		offered.add(version);
-		if (Notification.isSupported()) {
-			new Notification({
-				title: `Composer ${version} is ready`,
-				body: "It installs when you quit Composer.",
-			}).show();
+		if (process.platform !== "darwin") {
+			if (Notification.isSupported()) {
+				new Notification({
+					title: `Composer ${version} is ready`,
+					body: "It installs when you quit Composer.",
+				}).show();
+			}
+			return;
+		}
+		await offerDownload(version);
+	}
+
+	async function offerDownload(version: string): Promise<void> {
+		const response = await showMessage({
+			type: "info",
+			message: `Composer ${version} is available`,
+			detail:
+				"This Mac cannot install it in place. Download it from its release page, then replace the app.",
+			buttons: ["Open the download page", "Later"],
+			defaultId: 0,
+			cancelId: 1,
+		});
+		if (response === 0) {
+			await updates.openDownload();
 		}
 	}
 
@@ -187,7 +207,13 @@ function run(): void {
 	async function checkFromMenu(): Promise<void> {
 		await updates.check();
 		const { status, version, releasesUrl } = updates.state;
-		if (status === "ready") {
+		if (
+			status === "available" &&
+			process.platform === "darwin" &&
+			version !== undefined
+		) {
+			await offerDownload(version);
+		} else if (status === "ready") {
 			const response = await showMessage({
 				type: "info",
 				message: `Composer ${version} is ready`,
@@ -264,6 +290,12 @@ function run(): void {
 				click: () => void restartToInstall(),
 			});
 		}
+		if (status === "available" && process.platform === "darwin") {
+			updateItems.push({
+				label: `Download ${version}…`,
+				click: () => void updates.openDownload(),
+			});
+		}
 		updateItems.push(
 			{
 				label: "Update Channel",
@@ -323,6 +355,10 @@ function run(): void {
 		ipcMain.handle(
 			"updates:restart-to-install",
 			fromBackend(() => restartToInstall()),
+		);
+		ipcMain.handle(
+			"updates:open-download",
+			fromBackend(() => updates.openDownload()),
 		);
 	}
 
