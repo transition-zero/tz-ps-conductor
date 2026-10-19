@@ -58,7 +58,7 @@ updates:
         dependency-type: "production"
         update-types: ["minor", "patch"]
 
-  # Desktop npm dependencies, all of them build tooling.
+  # Desktop npm dependencies: build tooling, and electron-updater at run time.
   - package-ecosystem: "npm"
     directory: "/desktop"
     schedule:
@@ -67,6 +67,10 @@ updates:
     ignore:
       # Held at the major of the Node floor in package.json's engines, as in /frontend.
       - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # Held at 6 while the app is unsigned (the desktop design's decision 5): a later
+      # major is to refuse an update that carries no publisher signature.
+      - dependency-name: "electron-updater"
         update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:

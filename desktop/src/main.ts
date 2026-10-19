@@ -4,16 +4,32 @@ import {
 	app,
 	BrowserWindow,
 	dialog,
+	type IpcMainInvokeEvent,
+	ipcMain,
+	Menu,
+	type MenuItemConstructorOptions,
+	Notification,
 	shell,
 	type WebContents,
 	type WebPreferences,
 } from "electron";
+import electronUpdater from "electron-updater";
+import { Preferences } from "./preferences.ts";
 import { readSettings } from "./settings.ts";
 import {
 	BackendSupervisor,
 	type ReadyBackend,
 	RootInUseError,
 } from "./supervisor.ts";
+import {
+	GITHUB_VARIABLE,
+	isRunInProgress,
+	readGhToken,
+	type UpdateChannel,
+	UpdateController,
+	type Updater,
+	type UpdateState,
+} from "./updates.ts";
 
 const PRODUCT_NAME = "TZ Power System Composer";
 const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
@@ -47,6 +63,25 @@ function run(): void {
 	let offeringLog = false;
 	let stopped = false;
 	let stopping = false;
+	let restartAfterInstall = false;
+	const offered = new Set<string>();
+	const github = process.env[GITHUB_VARIABLE] || undefined;
+	const preferences = new Preferences(
+		path.join(app.getPath("userData"), "preferences.json"),
+		app.getVersion(),
+	);
+	const updates = new UpdateController({
+		platform: process.platform,
+		currentVersion: app.getVersion(),
+		channel: preferences.updateChannel,
+		updater: createUpdater(),
+		github,
+		readToken: () => readGhToken(settings.backend.env ?? process.env),
+		runInProgress: async () =>
+			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
+		onState: (state) => void showUpdateState(state),
+		log: (message) => console.log(message),
+	});
 
 	const supervisor = new BackendSupervisor(settings.backend, {
 		backoffMs: BACKOFF_MS,
@@ -115,6 +150,195 @@ function run(): void {
 			await shell.openPath(settings.logDirectory);
 		}
 		app.quit();
+	}
+
+	async function showUpdateState(state: UpdateState): Promise<void> {
+		for (const shown of BrowserWindow.getAllWindows()) {
+			shown.webContents.send("updates:state", state);
+		}
+		buildMenu();
+		const version = state.version;
+		if (
+			state.status !== "ready" ||
+			version === undefined ||
+			offered.has(version)
+		) {
+			return;
+		}
+		offered.add(version);
+		if (Notification.isSupported()) {
+			new Notification({
+				title: `Composer ${version} is ready`,
+				body: "It installs when you quit Composer.",
+			}).show();
+		}
+	}
+
+	async function showMessage(
+		options: Electron.MessageBoxOptions,
+	): Promise<number> {
+		const { response } =
+			window === undefined
+				? await dialog.showMessageBox(options)
+				: await dialog.showMessageBox(window, options);
+		return response;
+	}
+
+	async function checkFromMenu(): Promise<void> {
+		await updates.check();
+		const { status, version, releasesUrl } = updates.state;
+		if (status === "ready") {
+			const response = await showMessage({
+				type: "info",
+				message: `Composer ${version} is ready`,
+				detail: "It installs when you quit Composer, or now if you restart.",
+				buttons: ["Restart to install", "Later"],
+				defaultId: 0,
+				cancelId: 1,
+			});
+			if (response === 0) {
+				await restartToInstall();
+			}
+		} else if (status === "unavailable" || status === "error") {
+			const response = await showMessage({
+				type: "warning",
+				message:
+					status === "unavailable"
+						? "Composer cannot check for updates"
+						: "The update check failed",
+				detail:
+					status === "unavailable"
+						? "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page."
+						: "New versions are on the releases page.",
+				buttons: ["Open the releases page", "Close"],
+				defaultId: 0,
+				cancelId: 1,
+			});
+			if (response === 0) {
+				await shell.openExternal(releasesUrl);
+			}
+		} else if (status === "idle") {
+			await showMessage({
+				type: "info",
+				message: "Composer is up to date",
+				detail: `${app.getVersion()} is the newest ${updates.state.channel} version.`,
+				buttons: ["Close"],
+			});
+		}
+	}
+
+	async function restartToInstall(): Promise<void> {
+		if (updates.state.status !== "ready") {
+			return;
+		}
+		if (!(await updates.shouldInstallOnQuit())) {
+			await showMessage({
+				type: "info",
+				message: "A run is in progress",
+				detail: `Composer ${updates.state.version} installs when you quit with no run in progress.`,
+				buttons: ["Close"],
+			});
+			return;
+		}
+		restartAfterInstall = true;
+		app.quit();
+	}
+
+	async function chooseChannel(channel: UpdateChannel): Promise<void> {
+		preferences.updateChannel = channel;
+		await updates.setChannel(channel);
+	}
+
+	function buildMenu(): void {
+		const { status, version, channel, releasesUrl } = updates.state;
+		const updateItems: MenuItemConstructorOptions[] = [
+			{
+				id: "check-for-updates",
+				label: "Check for Updates…",
+				click: () => void checkFromMenu(),
+			},
+		];
+		if (status === "ready") {
+			updateItems.push({
+				label: `Restart to Install ${version}`,
+				click: () => void restartToInstall(),
+			});
+		}
+		updateItems.push(
+			{
+				label: "Update Channel",
+				submenu: (["stable", "nightly"] as const).map((choice) => ({
+					label: choice === "stable" ? "Stable" : "Nightly",
+					type: "radio" as const,
+					checked: channel === choice,
+					click: () => void chooseChannel(choice),
+				})),
+			},
+			{ type: "separator" },
+			{
+				id: "releases-page",
+				label: "Releases Page",
+				click: () => void shell.openExternal(releasesUrl),
+			},
+		);
+		Menu.setApplicationMenu(
+			Menu.buildFromTemplate([
+				...(process.platform === "darwin"
+					? [{ role: "appMenu" as const }]
+					: []),
+				{ role: "fileMenu" },
+				{ role: "editMenu" },
+				{ role: "viewMenu" },
+				{ role: "windowMenu" },
+				{ role: "help", submenu: updateItems },
+			]),
+		);
+	}
+
+	function handleUpdates(): void {
+		const fromBackend =
+			<T>(handler: (...args: unknown[]) => T) =>
+			(event: IpcMainInvokeEvent, ...args: unknown[]): T => {
+				if (!isBackend(event.senderFrame?.url ?? "")) {
+					throw new Error("Only Composer's own pages may use the updater");
+				}
+				return handler(...args);
+			};
+		ipcMain.handle(
+			"updates:get-state",
+			fromBackend(() => updates.state),
+		);
+		ipcMain.handle(
+			"updates:check",
+			fromBackend(() => updates.check()),
+		);
+		ipcMain.handle(
+			"updates:set-channel",
+			fromBackend((channel) =>
+				channel === "stable" || channel === "nightly"
+					? chooseChannel(channel)
+					: Promise.reject(new Error(`No update channel ${String(channel)}`)),
+			),
+		);
+		ipcMain.handle(
+			"updates:restart-to-install",
+			fromBackend(() => restartToInstall()),
+		);
+	}
+
+	async function quit(): Promise<void> {
+		let install = false;
+		try {
+			install = await updates.shouldInstallOnQuit();
+		} finally {
+			updates.dispose();
+			await supervisor.stop();
+			stopped = true;
+			if (install) {
+				updates.install(restartAfterInstall);
+			}
+			app.quit();
+		}
 	}
 
 	function isBackend(url: string): boolean {
@@ -194,16 +418,31 @@ function run(): void {
 			return;
 		}
 		stopping = true;
-		void supervisor.stop().finally(() => {
-			stopped = true;
-			app.quit();
-		});
+		void quit();
 	});
 
 	void app.whenReady().then(() => {
+		handleUpdates();
+		buildMenu();
 		window = createWindow();
 		supervisor.start();
+		// Unpackaged, the app is a developer's checkout, with nothing to update to.
+		if (app.isPackaged || github !== undefined) {
+			updates.start();
+		}
 	});
+}
+
+/** In place on Windows and in an AppImage. electron-updater's MacUpdater needs a signed
+ * app, and a Linux build that is not an AppImage has nothing to replace. */
+function createUpdater(): Updater | undefined {
+	if (process.platform === "win32" && app.isPackaged) {
+		return new electronUpdater.NsisUpdater();
+	}
+	if (process.platform === "linux" && process.env.APPIMAGE) {
+		return new electronUpdater.AppImageUpdater();
+	}
+	return undefined;
 }
 
 function statusPage(message: string): string {

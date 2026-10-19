@@ -16,14 +16,16 @@ specs, comments.
   installer, an arm64 dmg and an AppImage, unsigned; the dmg's app is signed ad hoc.
 - Biome for lint and format, configured as in `frontend/`.
 - Playwright Test for every test: the `node` project's tests (the supervisor against a
-  fake backend, the settings, the payload script) run in plain Node, and the `app`
-  project's drive Electron through `_electron`.
+  fake backend, the settings, the preferences, the updater against a fake
+  electron-updater, the payload script) run in plain Node, and the `app` project's
+  drive Electron through `_electron`.
 - The payload: python-build-standalone with the workspace's locked environment
   installed, downloaded at build time and pinned by version and SHA-256 in
   `scripts/payload.ts`. It is not a package dependency. The app carries no git: history
   uses the git the user has installed, and without one the warehouse keeps one version.
-- No runtime dependencies. `electron` and the tooling are devDependencies, pinned
-  exactly. Add a package only on the terms `frontend/CLAUDE.md` sets.
+- One runtime dependency, `electron-updater`, held at 6 (Dependabot ignores its
+  majors). `electron` and the tooling are devDependencies. Every package is pinned
+  exactly; add one only on the terms `frontend/CLAUDE.md` sets.
 
 ## Commands
 
@@ -73,12 +75,17 @@ src/
   main.ts         # the main process: window, single-instance lock, quit, dialogs
   supervisor.ts   # starts, restarts and stops the backend; no Electron imports
   settings.ts     # what the app reads from its environment and its install
+  updates.ts      # the update check, download and install-on-quit; no Electron imports
+  preferences.ts  # what the user chose, in preferences.json under userData
   preload.cts     # the contextBridge; CommonJS, as a sandboxed preload must be
 scripts/
-  payload.ts      # builds payload/: the pins, the downloads, the install
+  payload.ts            # builds payload/: the pins, the downloads, the install
+  latest-metadata.sh    # gives a nightly's update metadata the latest*.yml names too
 tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
   settings.spec.ts        # the backend command readSettings builds
+  preferences.spec.ts     # the preferences file
+  updates.spec.ts         # the update controller, against a fake electron-updater
   payload.spec.ts         # the payload script's checksum check
   app.spec.ts             # the app, through _electron
 ```
@@ -127,13 +134,40 @@ tests/
   `getResolvedPublishConfig` in app-builder-lib 26.15.3). A release carries
   `latest.yml`, `latest-linux.yml` and `latest-mac.yml`, a nightly the `nightly*.yml`
   three, each beside its installer and `.blockmap` (the AppImage's blockmap is inside
-  it). electron-updater 6.8.9's `GitHubProvider` asks a nightly release for
-  `nightly*.yml` and falls back to `latest*.yml`; its `PrivateGitHubProvider` asks every
-  release for `latest*.yml` only. `desktop.yml` fails a build whose metadata is not for
-  its version's channel.
+  it). `desktop.yml` fails a build whose metadata is not for its version's channel.
+- **A nightly carries its metadata under the `latest*.yml` names as well.**
+  electron-updater 6.8.10's `GitHubProvider` asks a nightly release for `nightly*.yml`
+  and falls back to `latest*.yml`, but its `PrivateGitHubProvider` reads only
+  `latest*.yml`, from `/releases/latest` (never a pre-release) without pre-releases and
+  from the newest pre-release with them. `scripts/latest-metadata.sh` copies them.
+- **Updates (`updates.ts`).** Windows (`NsisUpdater`) and an AppImage
+  (`AppImageUpdater`) download in the background and install on quit; macOS and any
+  other Linux build cannot install in place, and say updates are `unavailable`. Each
+  check runs `gh auth token` and hands the token to electron-updater as `token`, which
+  picks its private GitHub provider; with no token, the public one, which works once
+  the repository is public. A check GitHub refuses without a token is `unavailable`,
+  logged once, and the Help menu and its dialog link to the releases page. The token is
+  never stored or logged. Checks run at start and every 4 hours, only in a packaged app
+  or with `TZ_PS_COMPOSER_DESKTOP_GITHUB` set.
+- **An update installs on quit only with no run in progress.** `before-quit` asks the
+  backend (`GET /api/runs`, every page, for a `queued` or `running` run) before it stops
+  it; with a run, the download is kept for a later quit. electron-updater's own
+  `autoInstallOnAppQuit` is off, so nothing else installs it. A backend that cannot be
+  asked has no run in progress.
+- **The channel is a preference**, `stable` or `nightly` in `preferences.json` under
+  `userData`, chosen from Help → Update Channel or `window.desktop.updates.setChannel`.
+  Until one is chosen it is the running version's: a nightly build is on `nightly`.
+  Nightly sets electron-updater's `channel` to `nightly` and allows pre-releases;
+  stable sets `latest`, and allows the downgrade only when the running version is a
+  nightly.
+- **`TZ_PS_COMPOSER_DESKTOP_GITHUB`** names a stand-in for github.com, served as a
+  GitHub Enterprise host (the API under `/api/v3`). The app's tests point it at the
+  discard port so no test reaches GitHub, and set `GH_TOKEN` so `gh` never hands a
+  test the developer's own token.
 - **`window.desktop` is the frontend's `DesktopBridge`**
-  (`frontend/src/features/updates/desktop-bridge.ts`). Its presence alone hides the web
-  app's update banner. Change the two together.
+  (`frontend/src/features/updates/desktop-bridge.ts`); `updates` is `DesktopUpdates` in
+  `updates.ts`. Its presence alone hides the web app's update banner. Change the two
+  together. The main process answers its IPC only from the backend's origin.
 - **The main process logs `Backend <pid> listening at <url>` to stdout.** The app's tests
   read the backend's pid from it.
 - A native dialog cannot be driven from a test; the app's tests replace `dialog` and

@@ -94,7 +94,7 @@ test("no banner shows when nothing newer exists", async () => {
 test("inside the desktop app the web banner is not shown", async () => {
 	// Arrange
 	serveVersion({});
-	window.desktop = { updates: {} };
+	window.desktop = {};
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects" });

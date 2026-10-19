@@ -141,6 +141,13 @@ jobs:
               exit 1
             fi
           done
+          echo "CHANNEL=$channel" >> "$GITHUB_ENV"
+
+      # A nightly also carries its metadata as latest*.yml, the only names electron-updater's
+      # private GitHub provider reads; the script says why a stable user never sees them.
+      - name: Copy a nightly's update metadata to the latest names
+        if: env.CHANNEL != 'latest'
+        run: bash scripts/latest-metadata.sh release "$CHANNEL"
 
       - name: Record the sizes
         run: |
