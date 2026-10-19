@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -73,6 +72,7 @@ from tz_ps_datawarehouse.adapters.outbound.stored_network import (
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
+from tz_ps_datawarehouse.git_installed import is_git_installed
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ def configure_git(git_path: str | None) -> None:
 
 
 def validate_git_installed() -> None:
-    if shutil.which(_git_launcher) is None:
+    if not is_git_installed(_git_launcher):
         configured = None if _git_launcher == _PATH_GIT else _git_launcher
         raise_logged(logger, GitNotInstalledError(configured))
     logger.debug("git binary found")

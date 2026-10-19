@@ -31,6 +31,12 @@ Feature: What this server can do
     And network history is not available, because "git-not-installed"
     And the network history detail is "git is not on the path. Install git, or set storage.warehouse_kind."
 
+  Scenario: A Mac whose only git is the stub that asks to install the developer tools falls back
+    Given a running API whose config names no warehouse kind, on a Mac whose only git is the stub without the Command Line Tools
+    When the capabilities are read
+    Then the API answers 200
+    And network history is not available, because "git-not-installed"
+
   Scenario: The capabilities are served with an ETag, to be revalidated before reuse
     Given a running API against an empty git-backed warehouse
     When the capabilities are read

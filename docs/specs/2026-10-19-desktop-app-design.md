@@ -32,14 +32,15 @@ measuring it (decision 14).
   client (`docs/specs/2026-09-28-install-and-deploy-design.md:251-266`), and
   `PrivateGitHubProvider` would ship an extractable token in every copy
   (https://www.electron.build/docs/publish). #458 is still deciding where releases live.
-- **Nightly versions sort below the release they follow.** A nightly is tagged
-  `vX.Y.Z-nightly.YYYYMMDD` from the newest release (`backend/ci_scripts/nightly_release.py:69`),
-  so in semver it is *older* than `vX.Y.Z`. A channel-aware updater would never offer it
-  to a stable user correctly, and would offer a nightly user the stable as newer.
-- **Nothing knows its version at runtime.** `tz_ps_composer.__version__ = "0.1.0"` is
-  hard-coded (`backend/src/tz_ps_composer/__init__.py:59`), so is FastAPI's
-  (`backend/libs/tz_ps_http/src/tz_ps_http/app.py:645`), the frontend has no version, and
-  telemetry looks up a distribution the wheel does not have
+- **Nightly versions sort between two releases.** A nightly is tagged
+  `vX.Y.(Z+1)-nightly.YYYYMMDD` from the newest release `vX.Y.Z`
+  (`backend/ci_scripts/nightly_release.py:70-72`), so in semver it is newer than `vX.Y.Z`
+  and older than `vX.Y.(Z+1)`. A channel-aware updater would offer a stable user the
+  nightly as an upgrade, and would offer a nightly user the next stable only once it ships.
+- **Before this epic, nothing knew its version at runtime.** `tz_ps_composer.__version__ = "0.1.0"` was
+  hard-coded (`backend/src/tz_ps_composer/__init__.py:59`), as was FastAPI's
+  (`backend/libs/tz_ps_http/src/tz_ps_http/app.py:645`), the frontend had no version, and
+  telemetry looked up a distribution the wheel does not have
   (`backend/src/tz_ps_composer/telemetry.py:340`, `tz-ps-composer-backend`).
 - **The backend is not yet embeddable.**
   - `--port 0` is refused (`backend/libs/tz_ps_http/src/tz_ps_http/config.py:8-19`,
@@ -211,7 +212,7 @@ audience.
 
 ### 10. How does the web app check for updates, and what does it tell a non-desktop user? — **Decided**
 
-The version has to be stamped once at build time first (today it is hard-coded).
+The version has to be stamped once at build time first (before this epic it was hard-coded).
 
 - **Option A: a backend endpoint**, e.g. `GET /api/version` answering the running version
   and channel and, optionally, the newest one on the feed (checked server-side), shown by a

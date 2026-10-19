@@ -23,8 +23,13 @@ from tz_ps_composer.dependencies import (
     ENV_VAR,
 )
 
+if sys.platform == "win32":
+    import ctypes
+    import msvcrt
+
 ROOT_IN_USE_EXIT_CODE = 4
 _STDIN_CHUNK_BYTES = 1 << 16
+_STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
 
 
@@ -119,7 +124,10 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         open_browser=not args.no_open,
     )
     if args.stop_on_stdin_close:
-        threading.Thread(target=_stop_when_stdin_closes, args=(server,), daemon=True).start()
+        watched = _detach_stdin()
+        threading.Thread(
+            target=_stop_when_stdin_closes, args=(server, watched), daemon=True
+        ).start()
     server.run()
     if not server.started:
         sys.exit(STARTUP_FAILURE)
@@ -132,18 +140,36 @@ class _ReportingServer(uvicorn.Server):
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
-        port = self.servers[0].sockets[0].getsockname()[1]
-        url = build_url(self.config.host, port)
+        # The socket's own address, not the configured host: under port 0 a host that
+        # resolves to two addresses gets a different port on each.
+        address, port = self.servers[0].sockets[0].getsockname()[:2]
+        url = build_url(address, port)
         print(f"Serving Composer at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
             threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
 
 
-def _stop_when_stdin_closes(server: uvicorn.Server) -> None:
+def _detach_stdin() -> int:
+    """Moves standard input to a private, uninheritable descriptor and puts the null
+    device in its place, so every child, git included, inherits that instead. On Windows
+    a child given the pipe hangs at start-up while the watcher's read is pending on it."""
+    watched = os.dup(0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(null, 0)
+    finally:
+        os.close(null)
+    if sys.platform == "win32":
+        # subprocess hands a child GetStdHandle's handle, not descriptor 0's.
+        ctypes.windll.kernel32.SetStdHandle(_STD_INPUT_HANDLE, msvcrt.get_osfhandle(0))
+    return watched
+
+
+def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
     """Works where a signal cannot: Windows has no SIGTERM to send a child. A stop set
     during startup still runs the lifespan's shutdown once startup finishes."""
-    while os.read(sys.stdin.fileno(), _STDIN_CHUNK_BYTES):
+    while os.read(watched, _STDIN_CHUNK_BYTES):
         pass
     server.should_exit = True
 
