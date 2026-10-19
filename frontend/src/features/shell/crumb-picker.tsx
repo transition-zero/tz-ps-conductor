@@ -55,6 +55,7 @@ export function CrumbPicker({
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"
+				aria-label={triggerLabel}
 				className={cn("w-64 p-0", contentClassName)}
 			>
 				<ClosePicker.Provider value={() => setOpen(false)}>

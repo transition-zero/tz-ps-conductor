@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
+# Registry hash: sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Store component model (input fields only)."""
@@ -38,6 +38,10 @@ class Store(ComponentModel):
     curve_fields: ClassVar[frozenset[str]] = frozenset({"capital_cost", "marginal_cost"})
 
     curve_scaled_by: ClassVar[Mapping[str, str]] = {"marginal_cost": "e_nom"}
+
+    capacities: ClassVar[frozenset[str]] = frozenset(
+        {"e_nom", "e_nom_max", "e_nom_min", "e_nom_mod", "e_nom_set"}
+    )
 
     name: str = Field(
         description="Unique name",

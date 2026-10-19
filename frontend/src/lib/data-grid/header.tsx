@@ -7,7 +7,7 @@ export function SubtitledHeader({
 	return (
 		<span className="flex min-w-0 flex-col leading-tight">
 			<span className="truncate">{displayName}</span>
-			<span className="truncate text-[11px] text-muted-foreground/80">
+			<span className="truncate text-[11px] text-muted-foreground">
 				{subtitle}
 			</span>
 		</span>

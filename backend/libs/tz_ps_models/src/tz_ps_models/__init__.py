@@ -1,3 +1,4 @@
+from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
@@ -216,5 +217,7 @@ __all__ = [
     "list_dependents",
     "list_incoming_references",
     "list_referrers",
+    "list_negative_capacities",
     "list_unresolved_references",
+    "NegativeCapacity",
 ]

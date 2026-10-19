@@ -299,6 +299,7 @@ terraform.rc
 
 ## Frontend
 node_modules
+/frontend/a11y-report/
 dist-ssr
 *.local
 .nitro
@@ -308,6 +309,9 @@ dist-ssr
 .vinxi
 __unconfig*
 todos.json
+frontend/playwright-report/
+frontend/test-results/
+frontend/e2e/.cache/
 .vercel
 .env*
 

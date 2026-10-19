@@ -6,6 +6,7 @@ from __future__ import annotations
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Double,
@@ -28,18 +29,9 @@ METADATA = MetaData(
         "uq": "uq_%(table_name)s_%(column_0_N_name)s",
         "fk": "fk_%(table_name)s_%(column_0_N_name)s",
         "pk": "pk_%(table_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
     }
 )
-
-
-def _point_at_own_snapshot(column: str) -> ForeignKeyConstraint:
-    # Checked at commit: a network delete drops a snapshot and its pointer together.
-    return ForeignKeyConstraint(
-        [column, "network_id"],
-        ["snapshot.snapshot_id", "snapshot.network_id"],
-        deferrable=True,
-        initially="DEFERRED",
-    )
 
 
 PROJECT = Table(
@@ -68,10 +60,9 @@ NETWORK = Table(
     Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
     Column("name", Text, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("current_version_number", Integer, nullable=True),
+    Column("current_version_number", Integer, nullable=False),
     # The number the last save took; a save takes the next, so a deleted number stays unused.
     Column("last_version_number", Integer, nullable=False),
-    # Null only inside the transaction that adds the network.
     UniqueConstraint("project_id", "name"),
 )
 
@@ -110,7 +101,14 @@ VERSION = Table(
         ["version.network_id", "version.version_number"],
         ondelete="RESTRICT",
     ),
-    _point_at_own_snapshot("keyframe_snapshot_id"),
+    # Checked at commit: a network delete drops a snapshot and its pointer together.
+    ForeignKeyConstraint(
+        ["keyframe_snapshot_id", "network_id"],
+        ["snapshot.snapshot_id", "snapshot.network_id"],
+        deferrable=True,
+        initially="DEFERRED",
+        use_alter=True,
+    ),
     UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
 )
@@ -128,19 +126,23 @@ def _added_in_a_version() -> tuple[Column[int], ForeignKeyConstraint, Index]:
     )
 
 
+def _build_same_network_row_key(listed: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["row_id", "network_id"],
+        [f"{listed}.row_id", f"{listed}.network_id"],
+        ondelete="CASCADE",
+    )
+
+
 def _removal(name: str, removed: str) -> Table:
     """A removal is a row of its own, because two branches can remove one row."""
     return Table(
         name,
         METADATA,
-        Column(
-            "row_id",
-            BigInteger,
-            ForeignKey(f"{removed}.row_id", ondelete="CASCADE"),
-            primary_key=True,
-        ),
+        Column("row_id", BigInteger, primary_key=True),
         Column("removed_in", Integer, primary_key=True),
         Column("network_id", BigInteger, nullable=False),
+        _build_same_network_row_key(removed),
         ForeignKeyConstraint(
             ["network_id", "removed_in"],
             ["version.network_id", "version.version_number"],
@@ -158,10 +160,25 @@ COMPONENT = Table(
     Column("component_type", Text, nullable=False),
     Column("name", Text, nullable=False),
     *_added_in_a_version(),
+    UniqueConstraint("row_id", "network_id"),
     Index(None, "network_id", "component_type", "name"),
 )
 
 COMPONENT_REMOVAL = _removal("component_removal", "component")
+
+_VALUE_KIND_FILLS_ITS_COLUMNS = (
+    "CASE value_kind"
+    " WHEN 'scalar' THEN num_nonnulls(number_value, text_value, boolean_value) = 1"
+    " AND (integer_value IS NULL OR number_value IS NOT NULL)"
+    ' AND num_nonnulls(curve_x, "values") = 0'
+    " WHEN 'constant' THEN number_value IS NOT NULL"
+    ' AND num_nonnulls(integer_value, text_value, boolean_value, curve_x, "values") = 0'
+    " WHEN 'curve' THEN num_nonnulls(curve_x, \"values\") = 2"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value) = 0"
+    " WHEN 'series' THEN \"values\" IS NOT NULL"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value, curve_x) = 0"
+    " ELSE false END"
+)
 
 VALUE = Table(
     "value",
@@ -183,8 +200,11 @@ VALUE = Table(
     Column("curve_x", ARRAY(Double), nullable=True),
     Column("values", ARRAY(Double), nullable=True),
     *_added_in_a_version(),
+    UniqueConstraint("row_id", "network_id"),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),
+    Index(None, "attribute", "text_value"),
+    CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name="value_kind"),
 )
 
 VALUE_REMOVAL = _removal("value_removal", "value")
@@ -198,11 +218,18 @@ SNAPSHOT = Table(
         BigInteger,
         ForeignKey("network.network_id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     ),
-    # No foreign key: the first version's keyframe is written before its version row.
     Column("version_number", Integer, nullable=False),
     UniqueConstraint("snapshot_id", "network_id"),
+    UniqueConstraint("network_id", "version_number"),
+    # Checked at commit: the first version's keyframe is written before its version row.
+    ForeignKeyConstraint(
+        ["network_id", "version_number"],
+        ["version.network_id", "version.version_number"],
+        ondelete="CASCADE",
+        deferrable=True,
+        initially="DEFERRED",
+    ),
 )
 
 
@@ -210,19 +237,15 @@ def _snapshot_rows(name: str, listed: str) -> Table:
     return Table(
         name,
         METADATA,
-        Column(
-            "snapshot_id",
-            BigInteger,
-            ForeignKey("snapshot.snapshot_id", ondelete="CASCADE"),
-            primary_key=True,
+        Column("snapshot_id", BigInteger, primary_key=True),
+        Column("row_id", BigInteger, primary_key=True, index=True),
+        Column("network_id", BigInteger, nullable=False),
+        ForeignKeyConstraint(
+            ["snapshot_id", "network_id"],
+            ["snapshot.snapshot_id", "snapshot.network_id"],
+            ondelete="CASCADE",
         ),
-        Column(
-            "row_id",
-            BigInteger,
-            ForeignKey(f"{listed}.row_id", ondelete="CASCADE"),
-            primary_key=True,
-            index=True,
-        ),
+        _build_same_network_row_key(listed),
     )
 
 

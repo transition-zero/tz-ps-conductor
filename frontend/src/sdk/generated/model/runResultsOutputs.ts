@@ -53,8 +53,9 @@
  */
 
 /**
- * url_token → output field → component name → series. Keyed by the
- * plural, the spelling that addresses the collection, not by the
- * singular a component body carries.
+ * url_token → output field → component name → value: a number for
+ * a constant, an array for a series. Keyed by the plural, the
+ * spelling that addresses the collection, not by the singular a
+ * component body carries.
  */
-export type RunResultsOutputs = {[key: string]: {[key: string]: {[key: string]: number[]}}};
+export type RunResultsOutputs = {[key: string]: {[key: string]: {[key: string]: number | number[]}}};

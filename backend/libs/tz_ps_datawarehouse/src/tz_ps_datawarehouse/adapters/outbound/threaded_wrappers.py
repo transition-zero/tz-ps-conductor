@@ -218,6 +218,9 @@ class ThreadedDurableRunStore:
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
 
+    async def get_view(self, run_id: str) -> RunView:
+        return await to_thread(self._store.get_view, run_id)
+
     async def exists(self, run_id: str) -> bool:
         return await to_thread(self._store.exists, run_id)
 

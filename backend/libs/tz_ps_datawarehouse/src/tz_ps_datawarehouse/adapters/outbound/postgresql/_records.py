@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Row, Select, and_, any_, exists, func, or_, select
+from sqlalchemy import Row, ScalarSelect, Select, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -20,15 +20,17 @@ from tz_ps_models import (
     VersionInfo,
 )
 
-from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
-    COMPONENT,
-    COMPONENT_REMOVAL,
-    NETWORK,
-    PROJECT,
-    SNAPSHOT,
-    SNAPSHOT_COMPONENT,
-    VERSION,
+from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
+    COMPONENT_COUNT,
+    COMPONENT_COUNTS,
+    NETWORK_CREATED_AT,
+    PROJECT_NAME,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    VERSION_ROW_LINEAGE,
+    build_component_count_query,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK, PROJECT, VERSION
 
 UNIQUE_VIOLATION = "23505"
 FOREIGN_KEY_VIOLATION = "23503"
@@ -85,87 +87,59 @@ async def list_network_records(
 ) -> list[NetworkRecord]:
     statement = build_network_records_query().where(NETWORK.c.project_id == project_id)
     rows = (await connection.execute(statement)).all()
-    return [
-        build_network_record(NetworkKey(project_name, row.name), row, row.component_counts or {})
-        for row in rows
-    ]
+    return [build_network_record(NetworkKey(project_name, row.name), row) for row in rows]
 
 
 def build_network_records_query() -> Select[Any]:
-    """Each network at its current version, by project and then name, in one statement, so
-    a save between two reads cannot pair one version's row with another's counts."""
-    current = and_(
-        VERSION.c.network_id == NETWORK.c.network_id,
-        VERSION.c.version_number == NETWORK.c.current_version_number,
+    """Each network at its current version, by project and then name."""
+    return _select_network_records().where(
+        VERSION.c.version_number == NETWORK.c.current_version_number
     )
+
+
+def build_network_record_query(network_id: int, version_number: int) -> Select[Any]:
+    return _select_network_records().where(
+        VERSION.c.network_id == network_id, VERSION.c.version_number == version_number
+    )
+
+
+def _select_network_records() -> Select[Any]:
+    """One statement, so a save between two reads cannot pair one version's row with
+    another's counts."""
     return (
         select(
-            PROJECT.c.name.label("project"),
+            PROJECT.c.name.label(PROJECT_NAME),
             NETWORK.c.name,
-            NETWORK.c.created_at.label("network_created_at"),
-            _build_current_component_count_query().label("component_counts"),
+            NETWORK.c.created_at.label(NETWORK_CREATED_AT),
+            _build_component_counts_query().label(COMPONENT_COUNTS),
             *VERSION.c,
         )
-        .join(VERSION, current)
+        .join(VERSION, VERSION.c.network_id == NETWORK.c.network_id)
         .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
         .order_by(PROJECT.c.name.collate(BYTE_ORDER), NETWORK.c.name.collate(BYTE_ORDER))
     )
 
 
-def _build_current_component_count_query() -> Any:
-    """The live components of the enclosing statement's ``version`` row: its keyframe's,
-    plus those its ancestors added since, less those they removed since. An ancestor is
-    newer than the keyframe exactly when its number is higher, because a version's number
-    is always above its parent's."""
-    keyframe_number = (
-        select(SNAPSHOT.c.version_number)
-        .where(SNAPSHOT.c.snapshot_id == VERSION.c.keyframe_snapshot_id)
-        .correlate(VERSION)
-        .scalar_subquery()
+def _build_component_counts_query() -> ScalarSelect[Any]:
+    """The counts of the enclosing statement's ``version`` row, as one JSON object."""
+    counted = build_component_count_query(VERSION_ROW_LINEAGE).subquery("counted")
+    aggregated = func.jsonb_object_agg(
+        counted.c.component_type, counted.c[COMPONENT_COUNT], type_=JSONB
     )
-    removed = (
-        exists()
-        .where(
-            COMPONENT_REMOVAL.c.row_id == COMPONENT.c.row_id,
-            COMPONENT_REMOVAL.c.removed_in == any_(VERSION.c.ancestors),
-            COMPONENT_REMOVAL.c.removed_in > keyframe_number,
-        )
-        .correlate(VERSION, COMPONENT)
-    )
-    in_keyframe = COMPONENT.c.row_id.in_(
-        select(SNAPSHOT_COMPONENT.c.row_id)
-        .where(SNAPSHOT_COMPONENT.c.snapshot_id == VERSION.c.keyframe_snapshot_id)
-        .correlate(VERSION)
-    )
-    added_since = and_(
-        COMPONENT.c.added_in == any_(VERSION.c.ancestors), COMPONENT.c.added_in > keyframe_number
-    )
-    counted = (
-        select(COMPONENT.c.component_type, func.count().label("count"))
-        .where(COMPONENT.c.network_id == VERSION.c.network_id)
-        .where(or_(in_keyframe, added_since), ~removed)
-        .where(COMPONENT.c.component_type != "")
-        .group_by(COMPONENT.c.component_type)
-        .correlate(VERSION)
-        .subquery("counted")
-    )
-    aggregated = func.jsonb_object_agg(counted.c.component_type, counted.c["count"], type_=JSONB)
     return select(aggregated).scalar_subquery()
 
 
-def build_network_record(
-    key: NetworkKey, row: Row[Any], component_counts: dict[str, int]
-) -> NetworkRecord:
-    """``row`` is a version row, with its network's creation time as ``network_created_at``."""
+def build_network_record(key: NetworkKey, row: Row[Any]) -> NetworkRecord:
+    """``row`` is a row of a network records query."""
     return NetworkRecord(
         key=key,
         framework_name=row.framework_name,
-        created_at=row.network_created_at,
+        created_at=row._mapping[NETWORK_CREATED_AT],
         metadata=row.metadata,
         version=build_version_info(row),
         timesteps=tuple(row.timesteps),
         description=row.network_description,
-        component_counts=component_counts,
+        component_counts=row._mapping[COMPONENT_COUNTS] or {},
     )
 
 

@@ -139,6 +139,9 @@ class Runner:
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)
 
+    def get_run_view(self, run_id: str) -> RunView:
+        return self.runs.get_view(run_id)
+
     def list_runs(
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:

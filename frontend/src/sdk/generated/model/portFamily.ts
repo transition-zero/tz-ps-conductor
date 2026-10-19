@@ -56,6 +56,8 @@ import type { FieldReference } from './fieldReference.ts';
 export interface PortFamily {
   /** The prefix each member carries, e.g. `bus`. */
   name: string;
+  /** A regular expression a member's whole name matches, e.g. `^bus(?:[2-9]|[1-9]\d+)(?![\s\S])` for Link's `bus2`, `bus3` and on. It reads the same in Python `re` and ECMAScript and is anchored at both ends. A name it does not match is not a member. A name it matches can still be refused on write by the framework's own rules, such as a Calliope dimension the type may not name. */
+  pattern: string;
   /** The declared field the members expand from, e.g. `bus1`. A member follows the base's facts, so `bus2` is described as `bus1` is. */
   base: string;
   /** Whether a client writes the members. False for a solved flow such as `p2`. */

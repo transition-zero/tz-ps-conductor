@@ -109,3 +109,28 @@ def _(lifecycle_context: LifecycleContext) -> None:
         lifecycle_context.response.headers,
         body,
     )
+
+
+@when(
+    parsers.parse(
+        'a run of "{project}"/"{network}" is submitted if it is still at version "{label}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    versions_context: VersionsContext,
+    project: str,
+    network: str,
+    label: str,
+) -> None:
+    response: Response = _client(lifecycle_context).post(
+        f"{network_url(project, network)}/runs",
+        headers={"If-Match": _quote(versions_context.by_label[label])},
+    )
+    lifecycle_context.response = response
+
+
+@then(parsers.parse('the run\'s network names the version remembered as "{label}"'))
+def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
+    body: Any = _body(lifecycle_context)
+    assert body["network"]["version_id"] == versions_context.by_label[label], body

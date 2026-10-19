@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
@@ -22,15 +23,18 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
 )
-from tz_ps_models import JobStatus
-from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_models import OBJECTIVE, JobStatus
+from tz_ps_ports import NetworkHandover, Solver, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
+from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_testing.solved_handover import write_solved_handover
 
+from tests.support import durable_calliope_child
 from tests.support.durable_child import ATTEMPTS, FRAMEWORK, RUN_ID, SENTINEL
 from tz_ps_composer.dependencies import build_object_store, get_warehouse
 
 _CHILD = Path(__file__).parent / "support" / "durable_child.py"
+_CALLIOPE_CHILD = Path(__file__).parent / "support" / "durable_calliope_child.py"
 _TIMEOUT_SECONDS = 60.0
 
 pytestmark = pytest.mark.slow
@@ -53,15 +57,34 @@ class CompletingSolver:
         return write_solved_handover(request.output_handover)
 
 
-@pytest.fixture
-def relaunch(tmp_path: Path) -> Iterator[Callable[[], Runner]]:
-    """Build a second durable runtime over the same state the child left behind."""
+class RecordingCalliopeSolver(CalliopeSolver):
+    """The recovered attempt of a Calliope run: the real solver, noting where it writes."""
 
-    def _relaunch() -> Runner:
+    def __init__(self, dependencies: SolverDependencies, state_dir: Path) -> None:
+        super().__init__(dependencies)
+        self._state_dir = state_dir
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        durable_calliope_child.record_output_handover(self._state_dir, request.output_handover)
+        return super().solve(request)
+
+
+Relaunch = Callable[..., Runner]
+
+
+@pytest.fixture
+def relaunch(tmp_path: Path) -> Iterator[Relaunch]:
+    """Build a second durable runtime over the same state the child left behind, with
+    the solver ``build_solver`` makes from the store, or one that completes at once."""
+
+    def _relaunch(build_solver: Callable[[SolverDependencies], Solver] | None = None) -> Runner:
         storage = StorageConfig(root_path=str(tmp_path))
         store = build_object_store(storage)
-        solvers = SolverRegistry(SolverDependencies(store))
-        solvers.add_solver(CompletingSolver(tmp_path))
+        dependencies = SolverDependencies(store)
+        solvers = SolverRegistry(dependencies)
+        solvers.add_solver(
+            build_solver(dependencies) if build_solver else CompletingSolver(tmp_path)
+        )
         runs = SqliteRunStore(storage.jobs_url)
         config = DurableConfig()
         runner = Runner(
@@ -94,8 +117,8 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
     raise AssertionError("condition not met within timeout")
 
 
-def _kill_child_mid_solve(state_dir: Path) -> str:
-    child = subprocess.Popen([sys.executable, str(_CHILD), str(state_dir)])
+def _kill_child_mid_solve(state_dir: Path, child_script: Path = _CHILD) -> str:
+    child = subprocess.Popen([sys.executable, str(child_script), str(state_dir)])
     try:
         _wait_until((state_dir / SENTINEL).exists)
     finally:
@@ -106,7 +129,7 @@ def _kill_child_mid_solve(state_dir: Path) -> str:
 
 
 def test_a_solve_killed_mid_flight_completes_after_a_restart(
-    tmp_path: Path, relaunch: Callable[[], Runner]
+    tmp_path: Path, relaunch: Relaunch
 ) -> None:
     run_id = _kill_child_mid_solve(tmp_path)
     assert SqliteRunStore(StorageConfig(root_path=str(tmp_path)).jobs_url).exists(run_id)
@@ -117,9 +140,7 @@ def test_a_solve_killed_mid_flight_completes_after_a_restart(
     assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
 
 
-def test_the_recovered_solve_is_a_second_attempt(
-    tmp_path: Path, relaunch: Callable[[], Runner]
-) -> None:
+def test_the_recovered_solve_is_a_second_attempt(tmp_path: Path, relaunch: Relaunch) -> None:
     run_id = _kill_child_mid_solve(tmp_path)
 
     runner = relaunch()
@@ -138,3 +159,27 @@ def test_the_job_survives_the_kill_as_non_terminal(tmp_path: Path) -> None:
 
     assert attempt.status is not JobStatus.SUCCEEDED
     assert attempt.outcome is None
+
+
+def _solve_uninterrupted() -> float:
+    import calliope.model
+
+    model = calliope.model.read_netcdf(durable_calliope_child.FIXTURE)
+    model.build(backend="highs")
+    model.solve()
+    return float(model.results[model.config.build.objective])
+
+
+def test_a_calliope_run_killed_mid_solve_resumes_and_rewrites_the_same_handover(
+    tmp_path: Path, relaunch: Relaunch
+) -> None:
+    run_id = _kill_child_mid_solve(tmp_path, _CALLIOPE_CHILD)
+
+    runner = relaunch(lambda dependencies: RecordingCalliopeSolver(dependencies, tmp_path))
+    _wait_until(lambda: runner.find_outcome(run_id) is not None)
+
+    assert runner.get_status(run_id) is JobStatus.SUCCEEDED, runner.find_outcome(run_id)
+    killed, recovered = (tmp_path / durable_calliope_child.HANDOVERS).read_text().splitlines()
+    assert recovered == killed
+    objective = runner.get_result(run_id).attribute(OBJECTIVE)
+    assert objective == pytest.approx(_solve_uninterrupted(), rel=1e-6)
