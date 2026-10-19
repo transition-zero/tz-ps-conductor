@@ -42,6 +42,7 @@ from tz_ps_composer.durability import (
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_composer.root_lock import RootLock
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 
@@ -65,6 +66,7 @@ _runner: Runner | None = None
 _warehouse: Warehouse | None = None
 _object_store: ObjectStore | None = None
 _import_store: ImportStore | None = None
+_root_lock: RootLock | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -228,6 +230,23 @@ def stop_warehouse() -> None:
         _warehouse = None
 
 
+def start_root_lock() -> None:
+    """Raises StorageRootInUseError while another process holds the configured root."""
+    global _root_lock
+    with _lock:
+        if _root_lock is None:
+            storage = get_config(StorageConfig)
+            _root_lock = RootLock(storage.resolved_root_path, storage.state_path)
+
+
+def stop_root_lock() -> None:
+    global _root_lock
+    with _lock:
+        if _root_lock is not None:
+            _root_lock.stop()
+        _root_lock = None
+
+
 def get_object_store() -> ObjectStore:
     global _object_store
     with _lock:
@@ -270,6 +289,7 @@ def clear_dependencies() -> None:
                 stop_warehouse()
                 stop_telemetry()
             finally:
+                stop_root_lock()
                 _frameworks_discovered = False
                 _sections = None
                 _object_store = None

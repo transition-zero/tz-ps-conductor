@@ -320,6 +320,20 @@ repeated here.
   `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
   `Warehouse.stop`, which a backend fills when it starts something, and runs after
   `stop_runner()`, because the runner holds the warehouse.
+- **One process owns a storage root.** `start_root_lock()` takes an OS lock on
+  `<root>/state/composer.lock` (`flock` on POSIX, `msvcrt.locking` on Windows), so the OS
+  releases it however the process ends; a second process on the root gets
+  `StorageRootInUseError`. `tz-ps-composer serve` takes it before binding its port, and
+  exits with `ROOT_IN_USE_EXIT_CODE` (4); the HTTP lifespan takes it again (a no-op in
+  that process) before the warehouse opens, so `tz-ps-http` and a bare uvicorn hold it
+  too. `seed` and a notebook do not take it. `stop_root_lock()` runs last in the lifespan's
+  shutdown and in `clear_dependencies()`.
+- **A supervising process drives `serve` through its standard streams.** Once the server
+  is listening, `serve` prints `Serving Composer at <url>` and then one JSON line,
+  `{"event": "listening", "url": "<url>"}`, carrying the bound port, which is the only
+  way to learn it under `--port 0`. `--stop-on-stdin-close` shuts down gracefully,
+  lifespan and DBOS included, when standard input reaches end of file; it is the stop
+  that works on Windows, which has no SIGTERM, and it exposes nothing over HTTP.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and

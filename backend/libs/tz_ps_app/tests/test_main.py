@@ -10,14 +10,20 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from tz_ps_app.__main__ import build_parser, build_url, configure_run, main
+from tz_ps_app.__main__ import (
+    ROOT_IN_USE_EXIT_CODE,
+    build_parser,
+    build_url,
+    configure_run,
+    main,
+)
 
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
@@ -148,10 +154,10 @@ def test_a_default_config_file_that_is_not_json_is_refused_without_a_flag(
 @pytest.mark.usefixtures("_unset_config_variable")
 @pytest.mark.parametrize(
     ("document", "flags"),
-    [(None, ["--port", "0"]), ({"http_server": {"port": 0}}, [])],
+    [(None, ["--port", "-1"]), ({"http_server": {"port": -1}}, [])],
     ids=["flag", "config"],
 )
-def test_port_0_is_refused_before_serving(
+def test_a_negative_port_is_refused_before_serving(
     isolated_home: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -299,3 +305,132 @@ def test_serve_allows_the_configured_origins(
         headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
     )
     assert response.headers["access-control-allow-origin"] == origin
+
+
+class _Process(NamedTuple):
+    process: subprocess.Popen[bytes]
+    stdout: Path
+    stderr: Path
+
+    def read_stdout(self) -> str:
+        return self.stdout.read_text(encoding="utf-8", errors="replace")
+
+    def read_stderr(self) -> str:
+        return self.stderr.read_text(encoding="utf-8", errors="replace")
+
+
+@pytest.fixture
+def start_serve(tmp_path: Path) -> Iterator[Callable[..., _Process]]:
+    started: list[_Process] = []
+    environment = {name: value for name, value in os.environ.items() if name != ENV_VAR}
+
+    def start(root: Path, *flags: str) -> _Process:
+        name = f"serve-{len(started)}"
+        stdout, stderr = tmp_path / f"{name}.out", tmp_path / f"{name}.err"
+        # Files, not pipes: startup writes more than a pipe buffers, and a full pipe blocks
+        # the server before it answers.
+        with stdout.open("wb") as out, stderr.open("wb") as err:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", "--root", str(root)]
+                + list(flags),
+                env=environment,
+                stdin=subprocess.PIPE,
+                stdout=out,
+                stderr=err,
+            )
+        started.append(_Process(process, stdout, stderr))
+        return started[-1]
+
+    yield start
+    for each in started:
+        if each.process.poll() is None:
+            each.process.kill()
+            each.process.wait()
+
+
+def _read_listening_url(served: _Process) -> str:
+    deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
+    while time.monotonic() < deadline and served.process.poll() is None:
+        for line in served.read_stdout().splitlines():
+            if line.startswith("{"):
+                report = json.loads(line)
+                if report.get("event") == "listening":
+                    url: str = report["url"]
+                    return url
+        time.sleep(0.1)
+    raise AssertionError(f"no listening line reported:\n{served.read_stderr()}")
+
+
+def _read_status(url: str) -> int:
+    with urllib.request.urlopen(url, timeout=5) as response:
+        status: int = response.status
+        return status
+
+
+def test_serve_on_port_0_reports_a_url_that_answers(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    served = start_serve(tmp_path / "root", "--port", "0")
+
+    # Act
+    url = _read_listening_url(served)
+
+    # Assert
+    assert not url.endswith(":0/")
+    assert _read_status(f"{url}api/projects") == 200
+    assert f"Serving Composer at {url}" in served.read_stdout()
+
+
+def test_closing_stdin_stops_serve_and_dbos_cleanly(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    served = start_serve(tmp_path / "root", "--port", "0", "--stop-on-stdin-close")
+    _read_listening_url(served)
+    assert served.process.stdin is not None
+
+    # Act
+    served.process.stdin.close()
+    returncode = served.process.wait(timeout=_SHUTDOWN_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == 0
+    error = served.read_stderr()
+    assert "DBOS successfully shut down" in error
+    assert "Application shutdown complete." in error
+
+
+def test_a_second_serve_on_the_same_root_is_refused(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    _read_listening_url(start_serve(root, "--port", "0"))
+
+    # Act
+    second = start_serve(root, "--port", "0")
+    returncode = second.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == ROOT_IN_USE_EXIT_CODE
+    error = second.read_stderr()
+    assert str(root.resolve()) in error
+    assert "already running" in error
+
+
+def test_a_killed_serve_leaves_its_root_free(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    first = start_serve(root, "--port", "0")
+    _read_listening_url(first)
+    first.process.kill()
+    first.process.wait()
+
+    # Act
+    url = _read_listening_url(start_serve(root, "--port", "0"))
+
+    # Assert
+    assert _read_status(f"{url}api/projects") == 200
