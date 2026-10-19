@@ -38,6 +38,7 @@ interface Launched {
 }
 
 let scratch: string;
+const running = new Set<ElectronApplication>();
 
 test.beforeAll(() => {
 	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-composer`;
@@ -51,7 +52,10 @@ test.beforeEach(() => {
 	scratch = mkdtempSync(path.join(tmpdir(), "desktop-app-"));
 });
 
-test.afterEach(() => {
+// A test that fails before its own close leaves the app running, and its backend holding
+// the root's log open, which Windows will not delete.
+test.afterEach(async () => {
+	await Promise.all([...running].map((app) => app.close()));
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -85,6 +89,8 @@ async function launch(): Promise<Launched> {
 		args,
 		env: environment(root) as Record<string, string>,
 	});
+	running.add(app);
+	app.on("close", () => running.delete(app));
 	let stdout = "";
 	app.process().stdout?.on("data", (chunk: Buffer) => {
 		stdout += chunk.toString("utf8");

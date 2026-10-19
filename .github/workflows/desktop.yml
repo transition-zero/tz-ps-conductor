@@ -102,7 +102,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
+      # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
+      # secrets reaching a fork's code; this workflow has none.
       - name: Build the installer
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
         run: pnpm package
 
       # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
