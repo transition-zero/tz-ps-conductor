@@ -323,7 +323,7 @@ def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolve
         if reported is None:
             problems.append(f"{location} is missing")
             continue
-        expected = value.values * len(reported) if len(value.values) == 1 else value.values
+        expected = value.values
         mismatched = [
             index
             for index, (read, solved) in enumerate(zip(reported, expected, strict=True))
@@ -355,10 +355,12 @@ def _find_reported(
     if value.token is None:
         held = metadata.get(value.attribute)
         return None if held is None else [float(held)]
-    found: list[float] | None = (
+    found: list[float] | float | None = (
         outputs.get(value.token, {}).get(value.attribute, {}).get(value.component)
     )
-    return found
+    if found is None or isinstance(found, list):
+        return found
+    return [float(found)]
 
 
 @then(
