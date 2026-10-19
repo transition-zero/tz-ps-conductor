@@ -326,6 +326,7 @@ test("restore from the comparison's header restores the version compared from", 
 			description: { changed: false, from: "", to: "" },
 			components: {},
 			series: { added: [], removed: [], changed: [] },
+			constraints: { added: [], removed: [], changed: [] },
 			summary: { added: 0, removed: 0, changed: 0 },
 		}),
 	);

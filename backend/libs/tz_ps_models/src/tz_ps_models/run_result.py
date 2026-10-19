@@ -17,12 +17,35 @@ from tz_ps_models.types import ExtendedFloat
 OBJECTIVE = "objective"
 SOLVE_TIME = "solve_time"
 
+_CONSTRAINT_DUAL_PREFIX = "constraint_dual:"
+_CONSTRAINT_BINDING_PREFIX = "constraint_binding:"
+
+
+def build_constraint_dual_key(name: str) -> str:
+    """The network metadata key a solver writes a custom constraint's dual under. A solve
+    that has no dual for it, as a MILP has none, writes no key."""
+    return f"{_CONSTRAINT_DUAL_PREFIX}{name}"
+
+
+def build_constraint_binding_key(name: str) -> str:
+    """The network metadata key a solver writes whether a custom constraint binds under. A
+    solver writes it for every constraint it applied."""
+    return f"{_CONSTRAINT_BINDING_PREFIX}{name}"
+
 
 class RunAttribute(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
     value: ExtendedFloat
+
+
+class ConstraintResult(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    dual: float | None
+    binding: bool
 
 
 class RunResult(BaseModel):
@@ -39,6 +62,8 @@ class RunResult(BaseModel):
 
     attributes: tuple[RunAttribute, ...] = ()
     result_parameters: Mapping[ComponentKey, tuple[Parameter, ...]] = {}
+    constraints: tuple[ConstraintResult, ...] = ()
+    """In the network's order."""
 
     series: SolvedSeriesFile | None = None
     """Where the solve wrote its per-timestep values, or None for a solver that writes

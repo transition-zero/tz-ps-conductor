@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from copy import deepcopy
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from shutil import rmtree
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
@@ -202,6 +202,24 @@ def _validate_kept_timesteps(kept: Sequence[int], count: int) -> None:
         raise ValueError(f"the kept timestep indexes run outside the {count} timestep(s) held")
 
 
+def parse_partition_pair(relative: str) -> tuple[str, str]:
+    """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
+    that stops being hive-partitioned answers empty strings and so matches nothing."""
+    held = dict(
+        segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
+    )
+    return held.get("component_type", ""), held.get("attribute", "")
+
+
+def parse_partition_pairs(document: dict[str, Any]) -> set[tuple[str, str]]:
+    """The ``(component_type, attribute)`` pairs this document still names. A parent's
+    output partitions are absent from it once its results are dropped."""
+    return {
+        (str(parameter.get("component_type", "")), str(parameter.get("attribute", "")))
+        for parameter in document.get(_PARAMETERS) or []
+    }
+
+
 def holds_a_partition(document: dict[str, Any]) -> bool:
     return any(
         parameter.get(_FORM) == _PARQUET for parameter in document.get(_PARAMETERS, []) or []
@@ -279,9 +297,10 @@ class StoredSeries:
     """One version's long series as parquet: a directory partitioned by component type
     and attribute.
 
-    Each version holds its own partitions. Two writes of the same rows do not give the
-    same bytes, because DuckDB's parquet writer is not deterministic once it writes in
-    parallel, so nothing may assume a partition is shared with the version before it.
+    A constraints change keeps its parent's partitions as they are; every other write
+    makes its own. Two writes of the same rows do not give the same bytes, because DuckDB's
+    parquet writer is not deterministic once it writes in parallel, so nothing may assume
+    a written partition matches the version before it.
     """
 
     location: Path
@@ -365,6 +384,13 @@ class StoredSeries:
 
     def build_relative_name(self, file: Path) -> str:
         return file.relative_to(self.location).as_posix()
+
+    def discard_partitions_except(self, wanted: AbstractSet[tuple[str, str]]) -> None:
+        """Every file whose ``(component_type, attribute)`` pair is not in ``wanted``, so
+        the files that stay are the ones written before, byte for byte."""
+        for file in self.list_files():
+            if parse_partition_pair(self.build_relative_name(file)) not in wanted:
+                file.unlink()
 
     def build_path(self, relative: str) -> Path:
         return self.location / relative

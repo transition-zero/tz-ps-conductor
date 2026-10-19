@@ -51,6 +51,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { Constraint } from './constraint.ts';
 import type { NetworkComponentCounts } from './networkComponentCounts.ts';
 import type { NetworkMetadata } from './networkMetadata.ts';
 import type { NetworkStatus } from './networkStatus.ts';
@@ -74,6 +75,8 @@ export interface Network {
   timesteps?: string[];
   /** What this network is. Read at the version this body reports, like `metadata`, since a change to it saves a new version. */
   description?: string;
+  /** The custom constraints a solve applies, in the order they were written. Read at the version this body reports, like `metadata`, since a change to them saves a new version. */
+  constraints?: Constraint[];
   /** How many components the network holds of each type, keyed by the type's url token. A type it holds none of is absent, as is one the framework does not declare. Read at the version this body reports. */
   component_counts?: NetworkComponentCounts;
 }
