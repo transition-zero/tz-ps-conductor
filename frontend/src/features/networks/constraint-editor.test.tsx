@@ -30,6 +30,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { CHECK_DELAY_MS } from "./constraint-check";
 
 const CONSTRAINTS = "*/projects/:project/networks/:name/constraints";
 
@@ -175,6 +176,76 @@ test("Ctrl+Space opens the completions for the word at the cursor", async () => 
 		"Link.p1",
 		"Load.p_set",
 	]);
+});
+
+test("accepting a quantity from inside a word replaces the whole word", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+	await enter(box, "sum(Link.p_nom) <= 10");
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Act
+	await userEvent.keyboard("{Control>}[Space]{/Control}");
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
+	expect(box).toHaveValue("sum(Link.p_nom) <= 10");
+});
+
+test("accepting a value from inside a quoted value replaces the whole value", async () => {
+	// Arrange
+	serveNetwork();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		getListComponentsMockHandler(
+			componentPage([component("Generator", "sun-1", { carrier: "solar" })]),
+		),
+	);
+	const { box } = await openAddDialog();
+	await enter(box, 'sum(Generator.p[carrier="so\\"lar"]) <= 1');
+	await userEvent.keyboard("{Home}{ArrowRight>27/}");
+
+	// Act
+	await userEvent.keyboard("{Control>}[Space]{/Control}");
+	await waitFor(() => expect(optionTexts()).toEqual(["solar"]));
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator.p[carrier="solar"]) <= 1');
+});
+
+test("typing a name sends one check once typing settles, not one per keystroke", async () => {
+	// Arrange
+	serveNetwork();
+	let checks = 0;
+	server.use(
+		http.post(`${CONSTRAINTS}\\:check`, async ({ request }) => {
+			checks += 1;
+			const { constraints } = (await request.json()) as NetworkConstraints;
+			return HttpResponse.json({
+				constraints: constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			});
+		}),
+	);
+	const { dialog, box } = await openAddDialog();
+	await enter(box, "sum(Link.p_nom) <= 10");
+	await waitFor(() => expect(checks).toBe(1));
+
+	// Act
+	await userEvent.type(within(dialog).getByLabelText("Name"), "Gas cap");
+	await new Promise((resolve) => setTimeout(resolve, CHECK_DELAY_MS + 300));
+
+	// Assert
+	expect(checks).toBe(2);
 });
 
 test("a completed value escapes its backslashes and quotes", async () => {

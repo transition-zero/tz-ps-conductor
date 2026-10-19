@@ -85,6 +85,22 @@ export function offersFor(
 	return [...starting, ...containing];
 }
 
+// How much of `rest`, the text after the cursor, belongs to the word or value the
+// cursor is in: a quoted value runs through its closing quote.
+function restOfToken(rest: string, completion: Completion): number {
+	if (completion.kind !== "value" || completion.quote === undefined) {
+		return /^[\w.]*/.exec(rest)?.[0].length ?? 0;
+	}
+	for (let index = 0; index < rest.length; index += 1) {
+		if (rest[index] === "\\") {
+			index += 1;
+		} else if (rest[index] === completion.quote) {
+			return index + 1;
+		}
+	}
+	return rest.length;
+}
+
 // The text with `offer` accepted at the cursor, and where the cursor goes after it.
 // A value is always written quoted, so one holding a space still reads as one value,
 // with its backslashes and its quote escaped.
@@ -95,16 +111,13 @@ export function accept(
 	offer: string,
 ): { text: string; cursor: number } {
 	let inserted = offer;
-	let end = cursor;
+	const end = cursor + restOfToken(text.slice(cursor), completion);
 	if (completion.kind === "value") {
 		const quote = completion.quote ?? '"';
 		const escaped = offer
 			.replaceAll("\\", "\\\\")
 			.replaceAll(quote, `\\${quote}`);
 		inserted = `${quote}${escaped}${quote}`;
-		if (completion.quote !== undefined && text[cursor] === completion.quote) {
-			end += 1;
-		}
 	}
 	return {
 		text: text.slice(0, completion.from) + inserted + text.slice(end),

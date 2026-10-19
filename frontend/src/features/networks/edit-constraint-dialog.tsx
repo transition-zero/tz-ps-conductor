@@ -242,20 +242,20 @@ function ConstraintForm({
 		editing === undefined
 			? base.constraints.length
 			: base.constraints.findIndex(({ name }) => name === editing.name);
-	const checking = useDebounced(expression);
+	const draft = useMemo(() => ({ name, expression }), [name, expression]);
+	const checking = useDebounced(draft);
 	const sent = useMemo(
-		() =>
-			at < 0
-				? []
-				: draftList(base.constraints, at, { name, expression: checking }),
-		[base.constraints, at, name, checking],
+		() => (at < 0 ? [] : draftList(base.constraints, at, checking)),
+		[base.constraints, at, checking],
 	);
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
-		enabled: at >= 0 && checking.trim() !== "",
+		enabled: at >= 0 && checking.expression.trim() !== "",
 	});
 	const checked =
-		checking === expression && !check.isPlaceholderData && check.isSuccess
+		checking.expression === expression &&
+		!check.isPlaceholderData &&
+		check.isSuccess
 			? check.data.constraints[at]
 			: undefined;
 	const checkError =
