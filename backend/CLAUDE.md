@@ -418,7 +418,10 @@ repeated here.
   and macOS, a Job Object with `JOB_OBJECT_LIMIT_PROCESS_MEMORY` on Windows. **`RLIMIT_DATA` counts address space that
   is reserved and never used:** a solve process on an 8-core Linux machine holds about
   2 GiB of it before the solve starts, with about 380 MiB resident, so the default leaves
-  a solve about 2 GiB.
+  a solve about 2 GiB. **macOS checks `RLIMIT_DATA` against the whole virtual map,**
+  about 420 GiB in a bare Python, and refuses a lower value with `EINVAL`. There the
+  limit is set to the process's virtual size, read with the Mach `task_info`, plus the
+  configured limit. CI has no macOS leg, so test a change to it on a Mac.
 
 ### Errors & HTTP
 

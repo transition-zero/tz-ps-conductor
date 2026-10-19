@@ -330,10 +330,11 @@ Choose the limits so that they fit the machine or the container:
 `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory the API
 uses, must be less than the container's limit.
 
-On Linux and macOS the limit counts address space that the libraries reserve and do not
-use. A solve process on an 8-core Linux machine holds about 2 GiB of it before the
-solve starts, so the default leaves a solve about 2 GiB. On Windows the limit counts the
-memory the process commits.
+On Linux the limit counts address space that the libraries reserve and do not use. A
+solve process on an 8-core Linux machine holds about 2 GiB of it before the solve
+starts, so the default leaves a solve about 2 GiB. On macOS the limit counts the address
+space the solve adds after it starts, so the default leaves a solve 4 GiB. On Windows the
+limit counts the memory the process commits.
 
 ### The solver log
 
@@ -348,8 +349,8 @@ the run page's Log tab shows them as they arrive.
   lines that attempt wrote before are dropped, and a `composer` line says so.
 - **The file.** HiGHS writes to a file in the solve's own directory,
   `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
-  `log_poll_seconds`. The solve process passes the lines to the service through a second
-  file in the same directory, and the directory is deleted when the solve ends. A
+  `log_poll_seconds`. The solve process passes the lines to the service through a
+  `multiprocessing` pipe, and the directory is deleted when the solve ends. A
   service killed part way through a solve leaves the directory there. At start-up,
   before any solve runs, the service deletes every directory in `solve-processes`.
 - **The console.** HiGHS still writes to the server's console too, so the terminal or

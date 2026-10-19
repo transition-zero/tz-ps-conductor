@@ -9,6 +9,9 @@ import sys
 def limit_memory(limit_bytes: int) -> None:
     if sys.platform == "win32":
         _limit_with_a_job_object(limit_bytes)
+    elif sys.platform == "darwin":
+        # Darwin checks RLIMIT_DATA against the whole virtual map, about 420 GiB at start.
+        _limit_with_rlimit(_read_virtual_size() + limit_bytes)
     else:
         _limit_with_rlimit(limit_bytes)
 
@@ -21,6 +24,41 @@ def _limit_with_rlimit(limit_bytes: int) -> None:
     _, hard = resource.getrlimit(resource.RLIMIT_DATA)
     limit = limit_bytes if hard == resource.RLIM_INFINITY else min(limit_bytes, hard)
     resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
+
+
+if sys.platform == "darwin":
+    import ctypes
+
+    # mach/task_info.h
+    _MACH_TASK_BASIC_INFO = 20
+    _KERN_SUCCESS = 0
+
+    class _TimeValue(ctypes.Structure):
+        _fields_ = [("seconds", ctypes.c_int32), ("microseconds", ctypes.c_int32)]
+
+    class _MachTaskBasicInfo(ctypes.Structure):
+        _pack_ = 4
+        _fields_ = [
+            ("virtual_size", ctypes.c_uint64),
+            ("resident_size", ctypes.c_uint64),
+            ("resident_size_max", ctypes.c_uint64),
+            ("user_time", _TimeValue),
+            ("system_time", _TimeValue),
+            ("policy", ctypes.c_int32),
+            ("suspend_count", ctypes.c_int32),
+        ]
+
+    def _read_virtual_size() -> int:
+        system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        task = ctypes.c_uint32.in_dll(system, "mach_task_self_")
+        info = _MachTaskBasicInfo()
+        count = ctypes.c_uint32(ctypes.sizeof(info) // ctypes.sizeof(ctypes.c_uint32))
+        status = system.task_info(
+            task, _MACH_TASK_BASIC_INFO, ctypes.byref(info), ctypes.byref(count)
+        )
+        if status != _KERN_SUCCESS:
+            raise OSError(f"task_info failed with kern_return_t {status}")
+        return int(info.virtual_size)
 
 
 if sys.platform == "win32":
