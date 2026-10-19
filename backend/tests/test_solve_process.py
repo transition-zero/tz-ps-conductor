@@ -286,6 +286,22 @@ def test_the_solve_process_exits_when_its_stdin_closes() -> None:
     assert process.wait(timeout=_TIMEOUT_SECONDS) == PARENT_GONE_EXIT_CODE
 
 
+_RETURN_WHILE_STDIN_IS_OPEN = """
+from tz_ps_composer.solve_process import exit_when_stdin_closes
+exit_when_stdin_closes()
+"""
+
+
+def test_the_solve_process_exits_when_it_returns_while_its_stdin_is_open() -> None:
+    process = subprocess.Popen(
+        [sys.executable, "-c", _RETURN_WHILE_STDIN_IS_OPEN], stdin=subprocess.PIPE
+    )
+    try:
+        assert process.wait(timeout=_TIMEOUT_SECONDS) == 0
+    finally:
+        process.kill()
+
+
 def test_the_solve_process_exits_when_the_process_that_started_it_is_killed(
     tmp_path: Path,
 ) -> None:

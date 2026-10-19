@@ -51,6 +51,14 @@ logger = logging.getLogger(__name__)
 
 
 def main(directory: Path) -> None:
+    import faulthandler  # PROBE: remove before merge
+
+    faulthandler.dump_traceback_later(30)
+    _main(directory)
+    print("PROBE: the solve process main returned", file=sys.stderr, flush=True)
+
+
+def _main(directory: Path) -> None:
     exit_when_stdin_closes()
     # The file handler rotates, and two processes must not rotate one file.
     configure_logging(get_config(LoggingConfig).model_copy(update={"file": None}))
