@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_runner import SolveProcessSettings
-from tz_ps_runner.process_solver import SolveProcessTarget
+from tz_ps_runner.local_process_solver import SolveProcessTarget
 from tz_ps_testing.solve_process_stand_ins import (
     ATTEMPTS,
     HEARTBEATS,
