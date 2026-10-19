@@ -42,7 +42,25 @@ if (mode === "exit-before-listening") {
 	process.exit(1);
 }
 
-const server = createServer((_request, response) => {
+// FAKE_BACKEND_RUNS lists the statuses `GET /api/runs` answers, comma-separated.
+const runs = (process.env.FAKE_BACKEND_RUNS ?? "")
+	.split(",")
+	.filter(Boolean)
+	.map((status, index) => ({ id: `run-${index}`, status }));
+
+const server = createServer((request, response) => {
+	if (request.url?.startsWith("/api/runs")) {
+		response.setHeader("content-type", "application/json");
+		response.end(
+			JSON.stringify({
+				items: runs,
+				total: runs.length,
+				limit: 200,
+				offset: 0,
+			}),
+		);
+		return;
+	}
 	response.end("fake backend");
 });
 

@@ -17,8 +17,9 @@ specs, comments.
 - Biome for lint and format, configured as in `frontend/`.
 - Playwright Test for every test: the `node` project's tests (the supervisor against a
   fake backend, the settings, the preferences, the updater against a fake
-  electron-updater and a stand-in GitHub, the payload script) run in plain Node, and
-  the `app` project's drive Electron through `_electron`.
+  electron-updater and a stand-in GitHub, the payload script) run in plain Node; the
+  `app` project's drive Electron through `_electron`; the `update` project's install
+  one packaged version and update it to the next.
 - The payload: python-build-standalone with the workspace's locked environment
   installed, downloaded at build time and pinned by version and SHA-256 in
   `scripts/payload.ts`. It is not a package dependency. The app carries no git: history
@@ -66,7 +67,13 @@ installer, its blockmap and the update metadata as the workflow artifact
 after `build-wheel` with the version to stamp, and attach those files to the GitHub
 Release they create; a dry run builds them and attaches nothing. A release builds all
 three OSes; a nightly builds Windows and Linux, and macOS on Tuesdays (UTC) or when
-dispatched by hand.
+dispatched by hand. On a push or pull request, the Windows and Linux jobs also build the
+same app again as the next patch's nightly in `release-next/`, and run the `update`
+project: `DESKTOP_UPDATE_FROM` and `DESKTOP_UPDATE_TO` name the two release directories.
+It installs N, serves N and N+1 from `tests/fixtures/fake-github.ts`, lets N update
+itself through the public and the private provider, and writes the bytes each download
+took to the job summary. On Linux it also quits once during a run, through a stand-in
+backend, and checks the update waits for the next quit.
 
 ## Layout
 
@@ -89,6 +96,7 @@ tests/
                           # and fixtures/fake-github.ts
   payload.spec.ts         # the payload script's checksum check
   app.spec.ts             # the app, through _electron
+  update.spec.ts          # a packaged N updating itself to N+1
 ```
 
 ## Conventions

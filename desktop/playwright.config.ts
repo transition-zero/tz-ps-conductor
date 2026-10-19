@@ -34,5 +34,13 @@ export default defineConfig({
 			timeout: 240_000,
 			expect: { timeout: 120_000 },
 		},
+		{
+			// Installs one packaged version and updates it to the next; desktop.yml runs it
+			// on Windows and Linux.
+			name: "update",
+			testMatch: "update.spec.ts",
+			workers: 1,
+			timeout: 1_200_000,
+		},
 	],
 });
