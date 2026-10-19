@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
 from tz_ps_models.constraints import (
     ConstraintProblem,
+    ConstraintVocabulary,
     CustomConstraint,
     QuantityMatchCount,
     list_syntax_problems,
@@ -180,6 +181,8 @@ class Framework(Protocol):
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
             "solve_options": self.solve_options.model_dump(mode="json"),
+            "supports_constraints": self.supports_constraints,
+            "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -213,6 +216,12 @@ class Framework(Protocol):
         """Whether a network of this framework may hold custom constraints. A network
         holding any is refused at save while this is False."""
         return False
+
+    @property
+    def constraint_vocabulary(self) -> ConstraintVocabulary:
+        """The quantities a constraint may name and the filter keys each takes, which a
+        client offers as completions. Empty for a framework that publishes none."""
+        return ConstraintVocabulary()
 
     def check_constraints(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

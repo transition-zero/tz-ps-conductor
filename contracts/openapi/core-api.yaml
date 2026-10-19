@@ -1366,7 +1366,7 @@ components:
 
     Framework:
       type: object
-      required: [name, version, revision, component_type_count]
+      required: [name, version, revision, component_type_count, supports_constraints]
       properties:
         name:
           type: string
@@ -1385,6 +1385,43 @@ components:
           type: integer
           minimum: 0
           description: How many component types the framework defines.
+        supports_constraints:
+          type: boolean
+          description: >-
+            Whether a network of this framework may hold custom constraints. A save of
+            constraints on a framework that takes none is refused with
+            `constraints-not-supported`.
+
+    ConstraintQuantity:
+      type: object
+      required: [name, kind, filter_keys]
+      properties:
+        name:
+          type: string
+          description: What an expression names inside `sum(...)`, e.g. `Link.p_nom`.
+        kind:
+          type: string
+          description: >-
+            The framework's word for how the quantity enters a solve. PyPSA's are
+            `capacity` (a variable for an extendable component, a constant for a fixed
+            one), `dispatch` (a variable at every timestep) and `input` (a constant).
+        filter_keys:
+          type: array
+          items: {type: string}
+          description: The keys the quantity's `[...]` filter takes, e.g. `carrier`.
+
+    ConstraintVocabulary:
+      type: object
+      required: [quantities, filter_keys]
+      properties:
+        quantities:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintQuantity'}
+          description: In the order the framework declares them.
+        filter_keys:
+          type: array
+          items: {type: string}
+          description: Every key any quantity takes, in the order first taken.
 
     FrameworkPage:
       type: object
@@ -4532,6 +4569,45 @@ paths:
               schema: {$ref: '#/components/schemas/SolveOptionPage'}
         '304':
           description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/constraint-vocabulary:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework_constraint_vocabulary
+      summary: Read what a custom constraint of a network on this framework may name.
+      description: |
+        The quantities an expression may name inside `sum(...)`, each with the filter
+        keys it takes, for a client to offer as completions. A save or a
+        `check_network_constraints` refuses anything else. Empty for a framework that
+        publishes none.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework's constraint vocabulary.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConstraintVocabulary'}
+        '304':
+          description: The vocabulary named by If-None-Match is still current.
           headers:
             ETag:
               schema: {type: string}

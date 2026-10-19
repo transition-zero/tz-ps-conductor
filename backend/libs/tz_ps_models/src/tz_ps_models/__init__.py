@@ -11,6 +11,8 @@ from tz_ps_models.config import Config
 from tz_ps_models.constraints import (
     ConstraintCheck,
     ConstraintProblem,
+    ConstraintQuantity,
+    ConstraintVocabulary,
     CustomConstraint,
     ProblemSeverity,
     QuantityMatchCount,
@@ -163,6 +165,8 @@ __all__ = [
     "Config",
     "ConstraintCheck",
     "ConstraintProblem",
+    "ConstraintQuantity",
+    "ConstraintVocabulary",
     "ConstraintsNotSupportedError",
     "CustomConstraint",
     "ProblemSeverity",
