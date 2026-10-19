@@ -17,9 +17,11 @@ from tz_ps_datawarehouse import (
     AsyncProjectWarehouse,
     DurableRunStore,
     NetworkWarehouse,
+    PostgresqlLimits,
     ProjectWarehouse,
     RunRequest,
     StorageConfig,
+    StorageTimeoutError,
     WarehouseKind,
     build_async_run_store,
     build_async_warehouse,
@@ -373,7 +375,7 @@ class TestTheSyncWrapper:
         caller = _build_blocking_caller(event_loop_thread, block_the_loop())
         caller.start()
         assert blocking.wait(timeout=5)
-        engine = build_engine("postgresql+asyncpg://localhost/never-opened")
+        engine = build_engine("postgresql+asyncpg://localhost/never-opened", PostgresqlLimits())
         dispose = postgresql_warehouse_module._dispose_on_the_loop_thread
         disposing = threading.Thread(target=dispose, args=(engine, event_loop_thread), daemon=True)
 
@@ -419,6 +421,29 @@ class TestTheSyncWrapper:
         # Assert
         assert not caller.is_alive()
         assert len(raised) == 1
+
+    def test_a_call_longer_than_the_call_limit_raises_and_is_cancelled(self) -> None:
+        # Arrange
+        is_cancelled = threading.Event()
+
+        class Sleeping:
+            async def exists(self, name: str) -> bool:
+                try:
+                    await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    is_cancelled.set()
+                    raise
+                return True
+
+        with EventLoopThread(call_seconds=0.1) as event_loop_thread:
+            projects = _sync_projects(Sleeping(), event_loop_thread)
+
+            # Act
+            with pytest.raises(StorageTimeoutError):
+                projects.exists("acme")
+
+            # Assert
+            assert is_cancelled.wait(timeout=5)
 
 
 class _AnsweringProjects:

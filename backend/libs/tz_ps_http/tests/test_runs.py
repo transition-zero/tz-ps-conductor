@@ -6,11 +6,18 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_datawarehouse import DurableRunStore, Warehouse
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, Warehouse
+from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
 from tz_ps_models import (
     OBJECTIVE,
     FailureReason,
+    Job,
     NetworkRef,
+    Outcome,
+    Run,
+    RunMeasurements,
+    RunView,
+    VersionId,
 )
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
@@ -201,6 +208,68 @@ def test_submit_and_poll_reaches_succeeded(
     run_id = _settle(solving_runner, _submit(client))
 
     assert client.get(f"/api/runs/{run_id}").json()["status"] == "succeeded"
+
+
+class _CompletingAfterTheFirstRead(SqliteRunStore):
+    """Once armed, records the latest attempt's success just after the next read of a run
+    returns: the window a worker's completion lands in while a poll is answering."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__(url)
+        self.is_armed = False
+
+    def get(self, run_id: str) -> Run:
+        run = super().get(run_id)
+        self._complete(run_id)
+        return run
+
+    def get_latest_job(self, run_id: str) -> Job:
+        attempt = super().get_latest_job(run_id)
+        self._complete(run_id)
+        return attempt
+
+    def get_view(self, run_id: str) -> RunView:
+        view = super().get_view(run_id)
+        self._complete(run_id)
+        return view
+
+    def _complete(self, run_id: str) -> None:
+        if not self.is_armed:
+            return
+        self.is_armed = False
+        super().record_outcome(
+            super().get_latest_job(run_id).job_id,
+            Outcome.build_success(),
+            output_version_id=VersionId("authored"),
+            measurements=RunMeasurements(objective=1.23, solve_seconds=0.5),
+        )
+
+
+def test_a_run_read_as_its_attempt_completes_reads_one_side_of_the_completion(
+    make_client: MakeClient, warehouse: Warehouse, tmp_path: Path
+) -> None:
+    # Arrange
+    store = _CompletingAfterTheFirstRead(StorageConfig(root_path=str(tmp_path)).jobs_url)
+    runner = Runner(
+        run_store=store,
+        networks=warehouse.networks,
+        projects=warehouse.projects,
+        executor=_NoopExecutor(),
+        handover=HandoverSpace(InMemoryObjectStore()),
+    )
+    client = make_client(runner)
+    _store_network(warehouse)
+    run_id = _submit(client)
+    store.is_armed = True
+
+    # Act
+    during = client.get(f"/api/runs/{run_id}").json()
+    after = client.get(f"/api/runs/{run_id}").json()
+
+    # Assert
+    fields = ("status", "output_version_id", "objective", "solve_seconds")
+    assert [during[field] for field in fields] == ["queued", None, None, None]
+    assert [after[field] for field in fields] == ["succeeded", "authored", 1.23, 0.5]
 
 
 def test_results_of_a_succeeded_run(

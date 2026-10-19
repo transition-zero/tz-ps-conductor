@@ -8,6 +8,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { chromium } from "@playwright/test";
 import lighthouse, {
 	desktopConfig,
 	type Flags,
@@ -15,7 +16,7 @@ import lighthouse, {
 	type RunnerResult,
 	snapshot,
 } from "lighthouse";
-import puppeteer, { type Browser, type Page } from "puppeteer";
+import puppeteer, { type Page } from "puppeteer-core";
 import type { NetworkImport } from "../src/sdk/generated/model/networkImport.ts";
 import {
 	collect,
@@ -104,20 +105,6 @@ function routePatterns(): string[][] {
 		.filter((segments) => !segments.includes("$"));
 }
 
-// A tab per URL: the dev server's devtools hold an event stream open for each load,
-// and six of them take every connection Chrome allows one host.
-async function inTab<T>(
-	browser: Browser,
-	use: (page: Page) => Promise<T>,
-): Promise<T> {
-	const page = await browser.newPage();
-	try {
-		return await use(page);
-	} finally {
-		await page.close();
-	}
-}
-
 // A page that polls never goes quiet, so the wait gives up after ten seconds.
 async function open(page: Page, path: string): Promise<void> {
 	await page.goto(new URL(path, base).href, { waitUntil: "load" });
@@ -126,7 +113,7 @@ async function open(page: Page, path: string): Promise<void> {
 		.catch(() => undefined);
 }
 
-async function crawl(browser: Browser): Promise<string[]> {
+async function crawl(page: Page): Promise<string[]> {
 	const patterns = routePatterns();
 	const perShape = new Map<string, number>();
 	const seen = new Set<string>();
@@ -146,12 +133,10 @@ async function crawl(browser: Browser): Promise<string[]> {
 		pages.push(path);
 		console.error(`Crawling ${path}`);
 
-		const hrefs = await inTab(browser, async (page) => {
-			await open(page, path);
-			return page.$$eval("a[href]", (links) =>
-				links.map((link) => (link as HTMLAnchorElement).href),
-			);
-		});
+		await open(page, path);
+		const hrefs = await page.$$eval("a[href]", (links) =>
+			links.map((link) => (link as HTMLAnchorElement).href),
+		);
 		for (const href of hrefs) {
 			const url = new URL(href);
 			if (url.origin !== base.origin) continue;
@@ -163,11 +148,9 @@ async function crawl(browser: Browser): Promise<string[]> {
 
 // next-themes reads the `theme` key; Lighthouse would clear it between pages, hence
 // `disableStorageReset` below.
-async function applyTheme(browser: Browser, theme: Theme): Promise<void> {
-	await inTab(browser, async (page) => {
-		await page.goto(base.href, { waitUntil: "load" });
-		await page.evaluate((value) => localStorage.setItem("theme", value), theme);
-	});
+async function applyTheme(page: Page, theme: Theme): Promise<void> {
+	await page.goto(base.href, { waitUntil: "load" });
+	await page.evaluate((value) => localStorage.setItem("theme", value), theme);
 }
 
 const flags: Flags = {
@@ -236,26 +219,29 @@ for (const file of readdirSync(outDir)) {
 
 await seed();
 
-// Ubuntu's AppArmor refuses Chrome's sandbox on GitHub's runners.
+// Playwright's Chromium, so one browser download serves this audit and the end-to-end
+// suite. Ubuntu's AppArmor refuses Chrome's sandbox on GitHub's runners.
 const browser = await puppeteer.launch({
+	executablePath: chromium.executablePath(),
 	defaultViewport: { width: 1440, height: 900 },
 	args: process.env.CI ? ["--no-sandbox"] : [],
 });
 try {
-	const pages = await crawl(browser);
+	const page = await browser.newPage();
+	const pages = await crawl(page);
 	const missed = START_PATHS.filter((path) => !pages.includes(path));
 	if (missed.length > 0)
 		throw new Error(`The crawl missed ${missed.join(", ")}`);
 	const failures = new Map<string, Failure>();
 	for (const theme of THEMES) {
-		await applyTheme(browser, theme);
+		await applyTheme(page, theme);
 		for (const path of pages) {
 			console.error(`Auditing ${path} (${theme})`);
-			const lhr = await inTab(browser, (page) => audit(page, path, theme));
+			const lhr = await audit(page, path, theme);
 			collect(failures, lhr, path, theme);
 		}
 		console.error(`Auditing ${HOVER_LABEL} (${theme})`);
-		const lhr = await inTab(browser, (page) => auditRailHover(page, theme));
+		const lhr = await auditRailHover(page, theme);
 		collect(failures, lhr, HOVER_LABEL, theme);
 	}
 	const markdown = report([...pages, HOVER_LABEL], failures);

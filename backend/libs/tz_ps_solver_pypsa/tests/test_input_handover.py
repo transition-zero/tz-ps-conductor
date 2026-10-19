@@ -9,8 +9,8 @@ import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_valid
 from tz_ps_models import SERIES_COLUMNS, Framework, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_solver_pypsa._duckdb import open_connection
 from tz_ps_solver_pypsa._input_handover import read_input_handover
+from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 requires_pypsa = pytest.mark.skipif(

@@ -6,8 +6,8 @@ import xarray as xr
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_pypsa.registry import load_registry_document
 from tz_ps_pypsa.statics import STANDARD_TYPE_COMPONENTS
+from tz_ps_reader_support import open_dataset
 
-from tz_ps_reader_pypsa._opening import open_dataset
 from tz_ps_reader_pypsa._projection import ReadNetwork, build_network
 
 _PYPSA_VERSION_ATTRIBUTE = "network_pypsa_version"

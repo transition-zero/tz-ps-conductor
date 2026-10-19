@@ -10,6 +10,7 @@ from tz_ps_models import (
     InvalidNetworkValuesError,
     NetworkFileWarning,
     NetworkModel,
+    list_negative_capacities,
 )
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
@@ -403,6 +404,18 @@ def _build_generic_component(
     return ComponentModel(**metadata)
 
 
+def _log_negative_capacities(model: NetworkModel) -> None:
+    for component in model.components:
+        for negative in list_negative_capacities(component):
+            logger.warning(
+                "%s",
+                negative.message,
+                extra=NetworkFileWarning.build_log_extra(
+                    negative.component_type, negative.name, negative.attribute
+                ),
+            )
+
+
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
     if name is None:
         name = _get_name(pypsa_network, "PyPSA.Network")
@@ -461,4 +474,5 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
 
     import_dynamics(base_model, pypsa_network, network_components)
 
+    _log_negative_capacities(base_model)
     return base_model

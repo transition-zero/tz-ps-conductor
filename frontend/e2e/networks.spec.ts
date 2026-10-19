@@ -106,7 +106,7 @@ test.describe("a new network", () => {
 		await expect(
 			main.getByRole("heading", { name: "Winter week", level: 1 }),
 		).toBeVisible();
-		await expect(main.getByRole("link", { name: "pypsa" })).toHaveAttribute(
+		await expect(main.getByRole("link", { name: "PyPSA" })).toHaveAttribute(
 			"href",
 			"/frameworks/pypsa",
 		);

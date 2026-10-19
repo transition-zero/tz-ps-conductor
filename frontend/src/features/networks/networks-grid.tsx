@@ -1,4 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useMemo } from "react";
+import { frameworkName } from "#/features/frameworks/framework-name";
 import { VersionName } from "#/features/versions/version-name";
 import {
 	DataGrid,
@@ -6,7 +9,9 @@ import {
 	type DataGridColumn,
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
+import type { Framework } from "#/sdk/generated/model/framework";
 import type { Network } from "#/sdk/generated/model/network";
+import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import {
@@ -48,7 +53,9 @@ function ActionsCell({ data }: DataGridCellProps<Network>) {
 	) : null;
 }
 
-const COLUMNS: DataGridColumn<Network>[] = [
+const columnsFor = (
+	frameworks: readonly Framework[] | undefined,
+): DataGridColumn<Network>[] => [
 	{
 		colId: "name",
 		headerName: "Name",
@@ -60,9 +67,14 @@ const COLUMNS: DataGridColumn<Network>[] = [
 	{
 		colId: "framework",
 		headerName: "Framework",
-		field: "framework",
+		valueGetter: ({ data }) =>
+			data ? frameworkName(frameworks, data.framework) : undefined,
 		cellRenderer: ({ data }: DataGridCellProps<Network>) =>
-			data ? <Badge variant="outline">{data.framework}</Badge> : null,
+			data ? (
+				<Badge variant="outline">
+					{frameworkName(frameworks, data.framework)}
+				</Badge>
+			) : null,
 		filter: "set",
 		width: 130,
 	},
@@ -111,9 +123,14 @@ export function NetworksGrid({
 	project: string;
 	networks: Network[];
 }) {
+	const installed = useQuery(getListFrameworksQueryOptions());
+	const columns = useMemo(
+		() => columnsFor(installed.data?.items),
+		[installed.data],
+	);
 	return (
 		<DataGrid
-			columns={COLUMNS}
+			columns={columns}
 			rows={networks}
 			rowId={networkId}
 			empty={

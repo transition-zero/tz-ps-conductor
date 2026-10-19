@@ -50,6 +50,7 @@ from tz_ps_pypsa.registry.vocabulary import (
     FieldType,
     find_default_rank,
     parse_attributes,
+    parse_capacities,
     parse_curve_axes,
     parse_curve_capacities,
     parse_curve_fields,
@@ -401,6 +402,11 @@ def _field_reference_literal(stem: str, attr: Attribute) -> str | None:
     return None if reference is None else _reference_literal(reference)
 
 
+# Ends every port name pattern, the validator's and each PortFamily.pattern, so the two
+# admit the same names. Not $: Python's $ also matches before a final newline, and a
+# client reads PortFamily.pattern as ECMAScript, where this anchor means the same.
+_END_OF_NAME = r"(?![\s\S])"
+
 _PORT_VALIDATOR = '''    _PORT_ATTRIBUTE: ClassVar[re.Pattern[str]] = re.compile({pattern!r})
     _PORT_BASE: ClassVar[dict[str, str]] = {bases!r}
     _PORT_ADAPTER: ClassVar[dict[str, TypeAdapter[Any]]] = {{}}
@@ -596,8 +602,8 @@ def _port_expansion_lines(
     # Longest first only matters if one family name is another plus digits -
     # `bus` beside `bus1` would make `bus12` ambiguous. The pattern is anchored,
     # so ordinary prefixes resolve by backtracking either way.
-    names = "|".join(sorted(bases, key=len, reverse=True))
-    pattern = f"^(?P<family>{names}){expansion['port_pattern']}$"
+    names = "|".join(re.escape(name) for name in sorted(bases, key=len, reverse=True))
+    pattern = f"^(?P<family>{names}){expansion['port_pattern']}{_END_OF_NAME}"
     body = _PORT_VALIDATOR.format(pattern=pattern, bases=bases, stem=stem)
     return body.split("\n")
 
@@ -611,6 +617,7 @@ def _model_module(
     curves: list[str] | None = None,
     scaled_by: dict[str, str] | None = None,
     one_sign: frozenset[str] | None = None,
+    capacities: frozenset[str] | None = None,
 ) -> str:
     """Emit one component type's module."""
     inputs = [a for a in attributes if a.is_input]
@@ -692,6 +699,11 @@ def _model_module(
             f"    curve_one_sign: ClassVar[frozenset[str]] = {_frozenset_literal(sorted(one_sign))}"
         )
         lines.append("")
+    if capacities:
+        lines.append(
+            f"    capacities: ClassVar[frozenset[str]] = {_frozenset_literal(sorted(capacities))}"
+        )
+        lines.append("")
     discriminator = f'    component_type: Literal["{stem}"] = "{stem}"'
     emitted_discriminator = False
     for attr in inputs:
@@ -708,30 +720,13 @@ def _model_module(
     return "\n".join(lines)
 
 
-def _expanded_output_pattern(expansion: dict[str, Any] | None) -> str | None:
-    """The regex for a type's per-instance solved outputs, or None where it has none.
-
-    The write models carry the *input* families; this is the other half of the same
-    declaration, and it is what lets a results projection name `p2` without a fixed
-    list to read it from.
-    """
-    if expansion is None:
-        return None
-    families = sorted(
-        (family["name"] for family in expansion["families"] if not family["input"]),
-        key=len,
-        reverse=True,
-    )
-    if not families:
-        return None
-    return f"^(?:{'|'.join(families)}){expansion['port_pattern']}$"
-
-
-def _port_family_literal(stem: str, family: dict[str, Any]) -> str:
+def _port_family_literal(stem: str, family: dict[str, Any], port_pattern: str) -> str:
+    pattern = f"^{re.escape(family['name'])}{port_pattern}{_END_OF_NAME}"
     arguments = [
         f"name={_literal(family['name'])}",
         f"base={_literal(family['base'])}",
         f"input={family['input']}",
+        f"pattern={pattern!r}",
     ]
     reference = find_port_family_reference(stem, family["name"]) if family["input"] else None
     if reference is not None:
@@ -754,12 +749,12 @@ def _component_type_literal(
         f"    url_token={list_name!r},",
         f"    description={description!r},  # noqa: E501",
     ]
-    pattern = _expanded_output_pattern(expansion)
-    if pattern is not None:
-        lines.append(f"    expanded_output_pattern={pattern!r},")
     if expansion is not None:
         lines.append("    port_families=(")
-        lines += [_port_family_literal(stem, family) for family in expansion["families"]]
+        lines += [
+            _port_family_literal(stem, family, expansion["port_pattern"])
+            for family in expansion["families"]
+        ]
         lines.append("    ),")
     if parameter_types:
         lines.append("    parameter_types=(")
@@ -891,6 +886,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
             sorted(capable),
             parse_curve_capacities(component, capable),
             parse_one_sign_curves(component, capable),
+            parse_capacities(component, attributes),
         )
         descriptions[stem] = component["description"]
         parameter_attributes = [a for a in attributes if a.name not in _IDENTITY_FIELDS]

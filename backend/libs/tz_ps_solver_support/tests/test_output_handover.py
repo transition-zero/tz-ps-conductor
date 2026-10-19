@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import io
 import json
+import math
+from collections.abc import Buffer, Iterator
+from contextlib import contextmanager
 from typing import Any
 
+import pytest
 from pandas import DataFrame
 from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandover
-from tz_ps_solver_pypsa._duckdb import open_connection
-from tz_ps_solver_pypsa._output_handover import write_output_handover
-from tz_ps_solver_pypsa.statics import SolvedFrame, SolvedNetwork
+from tz_ps_ports import NetworkHandover, ObjectNotFoundError, WritableBinaryStream
+from tz_ps_solver_support import SolvedFrame, SolvedNetwork, open_connection, write_output_handover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _DOCUMENT: dict[str, Any] = {
@@ -93,6 +96,24 @@ def test_the_rows_carry_the_series_columns_in_order() -> None:
     ]
 
 
+def test_a_value_that_is_not_a_number_keeps_its_row() -> None:
+    """The warehouse refuses a series with a timestep missing, and leaves a series holding
+    NaN out of the results whole. DuckDB reads a pandas NaN as NULL, so a NaN must not be
+    dropped on the way to parquet."""
+    handover = _handover()
+    frames = (SolvedFrame("Generator", "p", DataFrame({"gen_1": [float("nan"), 400.0]})),)
+
+    write_output_handover(handover, SolvedNetwork(dict(_DOCUMENT), frames), None)
+
+    rows = _rows_in(handover)
+    assert [row[:4] for row in rows] == [
+        ("Generator", "gen_1", "p", 0),
+        ("Generator", "gen_1", "p", 1),
+    ]
+    assert math.isnan(rows[0][4])
+    assert rows[1][4] == 400.0
+
+
 def test_a_component_named_timestep_index_does_not_collide_with_the_position_column() -> None:
     # "timestep_index" is a valid component name and pypsa reserves nothing, so it can
     # be a column of the solved frame. Inserting the position under the same name raises.
@@ -110,3 +131,43 @@ def test_a_component_named_timestep_index_does_not_collide_with_the_position_col
             "FROM read_parquet('handover://series') ORDER BY timestep_index"
         ).fetchall()
     assert found == [("timestep_index", 0, 500.0), ("timestep_index", 1, 400.0)]
+
+
+class _FailingSeriesStream(InMemoryObjectStore):
+    """Commits the topology object, then fails the first write of the series object."""
+
+    def __init__(self, series: ObjectKey) -> None:
+        super().__init__()
+        self._series = series
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        with super().open_for_write(key) as stream:
+            if key == self._series:
+                yield _RaisingStream()
+            else:
+                yield stream
+
+
+class _RaisingStream(io.BytesIO):
+    def write(self, buffer: Buffer, /) -> int:
+        raise OSError("the disk is full")
+
+
+def test_a_failed_write_leaves_no_output_handover() -> None:
+    """The topology object is committed before the series write starts, so without the
+    discard a reader finds a document and no series, and reads the handover as whole."""
+    series = ObjectKey("out/series.parquet")
+    handover = NetworkHandover(
+        _FailingSeriesStream(series), topology=ObjectKey("out/topology.json"), series=series
+    )
+
+    # DuckDB wraps a failure raised inside the filesystem, and neither the wrapper type
+    # nor its wording is a contract, so this asserts on what the write leaves behind.
+    with pytest.raises(Exception):  # noqa: B017, PT011
+        write_output_handover(handover, SolvedNetwork(dict(_DOCUMENT), _frames()), None)
+
+    with pytest.raises(ObjectNotFoundError):
+        handover.open_topology_for_read()
+    with pytest.raises(ObjectNotFoundError):
+        handover.open_series_for_read()

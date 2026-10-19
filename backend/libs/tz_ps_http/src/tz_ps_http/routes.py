@@ -59,6 +59,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     list_incoming_references,
+    list_negative_capacities,
     validate_storable_text,
 )
 from tz_ps_models.values import CurvePoints, is_curve_value
@@ -1285,7 +1286,7 @@ def create_component(
     return schemas.ComponentWrite(
         version_id=info.version_id,
         component=_build_component_body(component, spellings),
-        warnings=_list_reference_warnings(network),
+        warnings=[*_list_reference_warnings(network), *_list_capacity_warnings([component])],
         removed=[],
     )
 
@@ -1373,7 +1374,10 @@ def update_component(
     return schemas.ComponentWrite(
         version_id=version_id,
         component=_build_component_body(updated, spellings),
-        warnings=_list_reference_warnings(network),
+        warnings=[
+            *_list_reference_warnings(network),
+            *_list_capacity_warnings([updated] if updated != held else []),
+        ],
         removed=[],
     )
 
@@ -1455,6 +1459,16 @@ def _list_reference_warnings(network: Network) -> list[schemas.WriteWarning]:
         )
         for unresolved in network.list_unresolved_references()
         if unresolved.strength is ReferenceStrength.ADVISORY
+    ]
+
+
+def _list_capacity_warnings(components: list[ComponentModel]) -> list[schemas.WriteWarning]:
+    return [
+        schemas.WriteWarning(
+            type="negative-capacity", location=negative.location, message=negative.message
+        )
+        for component in components
+        for negative in list_negative_capacities(component)
     ]
 
 
@@ -1552,7 +1566,10 @@ def edit_components(
     return schemas.ComponentBatchWrite(
         version_id=version_id,
         components=edits.components,
-        warnings=_list_reference_warnings(network),
+        warnings=[
+            *_list_reference_warnings(network),
+            *_list_capacity_warnings(edits.list_written_components()),
+        ],
         removed=edits.removed,
     )
 
@@ -1603,6 +1620,17 @@ class _ComponentEdits:
             component = self._update(declared, operation.name, body)
         self.written_by[(component.component_type, component.name)] = index
         self.components.append(_build_component_body(component, self._spellings))
+
+    def list_written_components(self) -> list[ComponentModel]:
+        """As the batch leaves them: one it wrote and then deleted, or left as loaded, is not
+        among them."""
+        held = (self._network.find_component(*key) for key in self.written_by)
+        return [
+            component
+            for component in held
+            if component is not None
+            and component != self._loaded.get((component.component_type, component.name))
+        ]
 
     def validate_no_required_referrers(self) -> None:
         """Against the batch's end state, so a bus deleted with what requires it passes."""
@@ -2051,6 +2079,7 @@ def _build_component_type_description(
                 name=family.name,
                 base=family.base,
                 input=family.input,
+                pattern=family.pattern,
                 references=_build_field_reference(family.references),
             )
             for family in component_type.port_families
@@ -2405,10 +2434,11 @@ def _find_imported_network(
     operation_id="create_run",
     status_code=status.HTTP_202_ACCEPTED,
     response_model=schemas.Run,
-    responses=schemas.build_problem_responses(404, 409, 422, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 503),
     tags=["runs"],
     description=(
-        "Submit a run for the stored network's latest version. `solve_params` chooses "
+        "Submit a run for the stored network's latest version, or, with `If-Match`, for "
+        "the version it names while that is still the latest. `solve_params` chooses "
         "how it is solved, from the framework's solve options; left out, the run is "
         "solved with the framework's defaults."
     ),
@@ -2421,17 +2451,18 @@ def create_run(
     projects: ProjectsDep,
     body: Annotated[schemas.RunCreate | None, RequestBody()] = None,
     idempotency_key: IdempotencyKey = None,
+    if_match: IfMatch = None,
 ) -> schemas.Run:
     network = _get_network(project, name, projects)
+    _refuse_a_stale_if_match(network, if_match)
     submitted = network.solve(
         params=(body or schemas.RunCreate()).solve_params,
         runner=runner,
         idempotency_key=idempotency_key,
     )
     response.headers["Location"] = _build_path("runs", submitted.run_id)
-    return _build_run_resource(
-        runner.get_run(submitted.run_id), runner.get_latest_job(submitted.run_id)
-    )
+    view = runner.get_run_view(submitted.run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
 
 
 @router.get(
@@ -2486,7 +2517,8 @@ def _build_run_filter(project: str | None, network: str | None) -> RunFilter:
     tags=["runs"],
 )
 def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
-    return _build_run_resource(runner.get_run(run_id), runner.get_latest_job(run_id))
+    view = runner.get_run_view(run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
 
 
 @router.get(
