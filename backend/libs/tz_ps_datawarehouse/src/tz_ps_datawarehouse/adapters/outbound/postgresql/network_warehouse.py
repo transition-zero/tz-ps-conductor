@@ -42,6 +42,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
+    COMPONENT_COUNT,
+    COMPONENT_COUNTS,
+    PROJECT_NAME,
     build_network_record,
     build_network_records_query,
     build_version_info,
@@ -199,7 +202,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             found = await _get_version_at(connection, key, network, version_id)
             counts = (await connection.execute(build_component_count_query(found.lineage))).all()
         return build_network_record(
-            key, found.row, {row.component_type: row.count for row in counts}
+            key, found.row, {row.component_type: row._mapping[COMPONENT_COUNT] for row in counts}
         )
 
     async def list_versions(
@@ -247,7 +250,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).all()
         return [
-            build_network_record(NetworkKey(row.project, row.name), row, row.component_counts or {})
+            build_network_record(
+                NetworkKey(row._mapping[PROJECT_NAME], row.name),
+                row,
+                row._mapping[COMPONENT_COUNTS] or {},
+            )
             for row in rows
         ]
 
@@ -257,7 +264,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             statement = statement.where(PROJECT.c.name == get_project_name(project))
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).all()
-        return [NetworkKey(project=row.project, name=row.name) for row in rows]
+        return [NetworkKey(project=row._mapping[PROJECT_NAME], name=row.name) for row in rows]
 
 
 def _as_version_number(version_id: str) -> int | None:
@@ -306,7 +313,7 @@ async def _get_version_at(
 
 def _select_keys() -> Select[Any]:
     return (
-        select(PROJECT.c.name.label("project"), NETWORK.c.name)
+        select(PROJECT.c.name.label(PROJECT_NAME), NETWORK.c.name)
         .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
         .order_by(PROJECT.c.name.collate(BYTE_ORDER), NETWORK.c.name.collate(BYTE_ORDER))
     )

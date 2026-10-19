@@ -23,6 +23,10 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    COMPONENT_COUNT,
+    NETWORK_CREATED_AT,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
     COMPONENT_REMOVAL,
@@ -34,6 +38,8 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     VALUE_REMOVAL,
     VERSION,
 )
+
+KEYFRAME_ANCESTORS = "keyframe_ancestors"
 
 
 class Lineage(NamedTuple):
@@ -73,8 +79,8 @@ async def find_version(
         select(
             VERSION,
             NETWORK.c.current_version_number,
-            NETWORK.c.created_at.label("network_created_at"),
-            keyframe_version.c.ancestors.label("keyframe_ancestors"),
+            NETWORK.c.created_at.label(NETWORK_CREATED_AT),
+            keyframe_version.c.ancestors.label(KEYFRAME_ANCESTORS),
         )
         .join(NETWORK, NETWORK.c.network_id == VERSION.c.network_id)
         .join(keyframe, keyframe.c.snapshot_id == VERSION.c.keyframe_snapshot_id)
@@ -89,7 +95,9 @@ async def find_version(
     )
     row = (await connection.execute(statement)).first()
     return (
-        None if row is None else VersionAt(row, build_keyframe_lineage(row, row.keyframe_ancestors))
+        None
+        if row is None
+        else VersionAt(row, build_keyframe_lineage(row, row._mapping[KEYFRAME_ANCESTORS]))
     )
 
 
@@ -123,7 +131,7 @@ def build_live_rows_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
 def build_component_count_query(lineage: Lineage) -> Select[Any]:
     live = build_live_rows_query(COMPONENTS, lineage).subquery("live_components")
     return (
-        select(live.c.component_type, func.count().label("count"))
+        select(live.c.component_type, func.count().label(COMPONENT_COUNT))
         .where(live.c.component_type != "")
         .group_by(live.c.component_type)
     )
@@ -134,7 +142,11 @@ async def write_live_rows(connection: AsyncConnection, snapshot_id: int, lineage
         live = build_live_rows_query(table, lineage).subquery("live")
         await connection.execute(
             table.snapshot_rows.insert().from_select(
-                ["snapshot_id", "row_id", "network_id"],
+                [
+                    table.snapshot_rows.c.snapshot_id,
+                    table.snapshot_rows.c.row_id,
+                    table.snapshot_rows.c.network_id,
+                ],
                 select(literal(snapshot_id), live.c.row_id, literal(lineage.network_id)),
             )
         )

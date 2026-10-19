@@ -35,6 +35,12 @@ FOREIGN_KEY_VIOLATION = "23503"
 BYTE_ORDER = "C"
 """The collation that sorts names as Python sorts them, whatever the database's locale."""
 
+# The labels of the columns a query adds to its rows.
+PROJECT_NAME = "project_name"
+NETWORK_CREATED_AT = "network_created_at"
+COMPONENT_COUNTS = "component_counts"
+COMPONENT_COUNT = "component_count"
+
 
 def is_violation(error: IntegrityError, code: str) -> bool:
     return getattr(error.orig, "sqlstate", None) == code
@@ -85,7 +91,9 @@ async def list_network_records(
     statement = build_network_records_query().where(NETWORK.c.project_id == project_id)
     rows = (await connection.execute(statement)).all()
     return [
-        build_network_record(NetworkKey(project_name, row.name), row, row.component_counts or {})
+        build_network_record(
+            NetworkKey(project_name, row.name), row, row._mapping[COMPONENT_COUNTS] or {}
+        )
         for row in rows
     ]
 
@@ -99,10 +107,10 @@ def build_network_records_query() -> Select[Any]:
     )
     return (
         select(
-            PROJECT.c.name.label("project"),
+            PROJECT.c.name.label(PROJECT_NAME),
             NETWORK.c.name,
-            NETWORK.c.created_at.label("network_created_at"),
-            _build_current_component_count_query().label("component_counts"),
+            NETWORK.c.created_at.label(NETWORK_CREATED_AT),
+            _build_current_component_count_query().label(COMPONENT_COUNTS),
             *VERSION.c,
         )
         .join(VERSION, current)
@@ -140,7 +148,7 @@ def _build_current_component_count_query() -> Any:
         COMPONENT.c.added_in == any_(VERSION.c.ancestors), COMPONENT.c.added_in > keyframe_number
     )
     counted = (
-        select(COMPONENT.c.component_type, func.count().label("count"))
+        select(COMPONENT.c.component_type, func.count().label(COMPONENT_COUNT))
         .where(COMPONENT.c.network_id == VERSION.c.network_id)
         .where(or_(in_keyframe, added_since), ~removed)
         .where(COMPONENT.c.component_type != "")
@@ -148,18 +156,20 @@ def _build_current_component_count_query() -> Any:
         .correlate(VERSION)
         .subquery("counted")
     )
-    aggregated = func.jsonb_object_agg(counted.c.component_type, counted.c["count"], type_=JSONB)
+    aggregated = func.jsonb_object_agg(
+        counted.c.component_type, counted.c[COMPONENT_COUNT], type_=JSONB
+    )
     return select(aggregated).scalar_subquery()
 
 
 def build_network_record(
     key: NetworkKey, row: Row[Any], component_counts: dict[str, int]
 ) -> NetworkRecord:
-    """``row`` is a version row, with its network's creation time as ``network_created_at``."""
+    """``row`` is a version row, with its network's creation time as ``NETWORK_CREATED_AT``."""
     return NetworkRecord(
         key=key,
         framework_name=row.framework_name,
-        created_at=row.network_created_at,
+        created_at=row._mapping[NETWORK_CREATED_AT],
         metadata=row.metadata,
         version=build_version_info(row),
         timesteps=tuple(row.timesteps),
