@@ -323,6 +323,8 @@ def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolve
         if reported is None:
             problems.append(f"{location} is missing")
             continue
+        if isinstance(reported, float | int):
+            reported = [reported]
         expected = value.values * len(reported) if len(value.values) == 1 else value.values
         mismatched = [
             index
@@ -376,7 +378,8 @@ def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolve
         for carrier in _list_carriers_out(techs[tech_node["tech"]]):
             capacity = outputs[f"flow_cap[carriers={carrier}]"][tech_node["name"]]
             flows = outputs[f"flow_out[carriers={carrier}]"][tech_node["name"]]
-            assert len(flows) == len(results["snapshots"]) == len(capacity)
+            assert len(flows) == len(results["snapshots"])
+            assert isinstance(capacity, float | int) or len(capacity) == len(flows)
             checked += 1
     assert checked > 0
 
