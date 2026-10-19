@@ -3,12 +3,12 @@ after it is written."""
 
 from __future__ import annotations
 
-from sqlalchemy import insert
+from sqlalchemy import insert, literal, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
-    Lineage,
-    write_live_rows,
+    COMPONENTS,
+    VALUES,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import SNAPSHOT
 
@@ -26,6 +26,11 @@ async def create_snapshot(connection: AsyncConnection, network_id: int, version_
 async def write_first_keyframe(
     connection: AsyncConnection, network_id: int, version_number: int, keyframe_id: int
 ) -> None:
-    """The keyframe is still empty, so its lineage read is the rows the first version added."""
-    lineage = Lineage(network_id, keyframe_id, [version_number])
-    await write_live_rows(connection, keyframe_id, lineage)
+    """The first version's live rows are the rows it added."""
+    for table in (COMPONENTS, VALUES):
+        added = select(literal(keyframe_id), table.rows.c.row_id, literal(network_id)).where(
+            table.rows.c.network_id == network_id, table.rows.c.added_in == version_number
+        )
+        listed = table.snapshot_rows.c
+        columns = [listed.snapshot_id, listed.row_id, listed.network_id]
+        await connection.execute(table.snapshot_rows.insert().from_select(columns, added))

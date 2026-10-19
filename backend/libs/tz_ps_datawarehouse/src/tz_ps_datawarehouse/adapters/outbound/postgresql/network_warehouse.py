@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NoReturn
 
 from sqlalchemy import Row, Select, delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
@@ -31,17 +31,18 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAME
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     VALUES,
     VersionAt,
-    build_component_count_query,
     build_live_rows_query,
     find_version,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
     build_network_record,
+    build_network_record_query,
     build_network_records_query,
     build_version_info,
     share_project_row,
@@ -225,11 +226,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> NetworkRecord:
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
-            found = await _get_version_at(connection, key, network, version_id)
-            counts = (await connection.execute(build_component_count_query(found.lineage))).all()
-        return build_network_record(
-            key, found.row, {row.component_type: row.count for row in counts}
-        )
+            row = await _get_record_row(connection, key, network, version_id)
+        return build_network_record(key, row)
 
     async def list_versions(
         self,
@@ -276,7 +274,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).all()
         return [
-            build_network_record(NetworkKey(row.project, row.name), row, row.component_counts or {})
+            build_network_record(NetworkKey(row._mapping[PROJECT_NAME], row.name), row)
             for row in rows
         ]
 
@@ -286,7 +284,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             statement = statement.where(PROJECT.c.name == get_project_name(project))
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).all()
-        return [NetworkKey(project=row.project, name=row.name) for row in rows]
+        return [NetworkKey(project=row._mapping[PROJECT_NAME], name=row.name) for row in rows]
 
 
 def _as_version_number(version_id: str) -> int | None:
@@ -416,19 +414,45 @@ async def _get_version_at(
     network: HeldNetwork,
     version_id: VersionId | None,
 ) -> VersionAt:
-    if version_id is None or version_id == VersionId.LATEST:
-        number: int | None = network.current_version_number
-    else:
-        number = _as_version_number(version_id)
-    found = None if number is None else await find_version(connection, network.network_id, number)
+    number = _resolve_version_number(key, network, version_id)
+    found = await find_version(connection, network.network_id, number)
     if found is None:
-        raise_logged(logger, VersionNotFoundError(key, version_id or VersionId.LATEST))
+        _raise_version_not_found(key, version_id)
     return found
+
+
+async def _get_record_row(
+    connection: AsyncConnection,
+    key: NetworkKey,
+    network: HeldNetwork,
+    version_id: VersionId | None,
+) -> Row[Any]:
+    number = _resolve_version_number(key, network, version_id)
+    statement = build_network_record_query(network.network_id, number)
+    row: Row[Any] | None = (await connection.execute(statement)).first()
+    if row is None:
+        _raise_version_not_found(key, version_id)
+    return row
+
+
+def _resolve_version_number(
+    key: NetworkKey, network: HeldNetwork, version_id: VersionId | None
+) -> int:
+    if version_id is None or version_id == VersionId.LATEST:
+        return network.current_version_number
+    number = _as_version_number(version_id)
+    if number is None:
+        _raise_version_not_found(key, version_id)
+    return number
+
+
+def _raise_version_not_found(key: NetworkKey, version_id: VersionId | None) -> NoReturn:
+    raise_logged(logger, VersionNotFoundError(key, version_id or VersionId.LATEST))
 
 
 def _select_keys() -> Select[Any]:
     return (
-        select(PROJECT.c.name.label("project"), NETWORK.c.name)
+        select(PROJECT.c.name.label(PROJECT_NAME), NETWORK.c.name)
         .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
         .order_by(PROJECT.c.name.collate(BYTE_ORDER), NETWORK.c.name.collate(BYTE_ORDER))
     )
