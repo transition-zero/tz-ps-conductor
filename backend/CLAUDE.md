@@ -1615,7 +1615,10 @@ lost.
   `value` row, each component one `component` row, and a removal is a row of its own,
   because two branches can remove one row. A version's live rows are a snapshot's rows plus
   the rows its segment added, less the rows its segment removed
-  (`postgresql._lineage.build_live_rows_query`). Every snapshot is a keyframe, and every
+  (`postgresql._lineage.build_live_rows_query`). The segment is the version's ancestors
+  numbered above its keyframe's version, and every read, a record's counts included, goes
+  through that one builder: for one version with bound values, or correlated to the
+  `version` row of a records query (`VERSION_ROW_LINEAGE`). Every snapshot is a keyframe, and every
   version, the current one included, is read from its nearest keyframe; there is no current
   snapshot (design section 4.3). The first version is its own keyframe, and nothing changes
   a keyframe once it is written.
