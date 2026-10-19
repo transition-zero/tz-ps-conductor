@@ -23,8 +23,13 @@ def import_constraints(model: NetworkModel, meta: Any) -> None:
     description?}``, and checks it as a save would. A constraint with an error, or whose
     name an earlier one holds in any case, is reported and left out; one with only warnings
     is kept and reported."""
-    composer = meta.get("composer") if isinstance(meta, Mapping) else None
-    if not isinstance(composer, Mapping) or "constraints" not in composer:
+    if not isinstance(meta, Mapping) or "composer" not in meta:
+        return
+    composer = meta["composer"]
+    if not isinstance(composer, Mapping):
+        _warn("`composer` must be an object holding `constraints`.")
+        return
+    if "constraints" not in composer:
         return
     held = composer["constraints"]
     if not isinstance(held, list):

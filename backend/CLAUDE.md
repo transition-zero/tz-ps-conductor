@@ -1936,6 +1936,7 @@ lost.
   checks the list as a save does, through `NetworkModel.check_constraints`. A constraint
   with an error is left out and reported, and one with only warnings is kept and
   reported, each as a `network-file-warning` located `constraints.<name>.expression`. A
+  `composer` that is not an object is one warning at `constraints`. A
   key that is not a list, `null` included, is one warning at `constraints`, and a member
   that is not a constraint object, or that repeats a name in any case, is one warning
   each. A `meta` attribute that is not JSON, or not a JSON object, is one warning at
