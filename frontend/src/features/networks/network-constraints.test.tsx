@@ -1,0 +1,406 @@
+import { HttpResponse, http } from "msw";
+import { expect, test } from "vitest";
+import type { Constraint } from "#/sdk/generated/model/constraint";
+import type { Network } from "#/sdk/generated/model/network";
+import { getGetNetworkMockHandler } from "#/sdk/generated/networks/networks.msw";
+import { network, version } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+const CONSTRAINTS = "*/projects/:project/networks/:name/constraints";
+
+const CHARGE: Constraint = {
+	name: "Battery balance",
+	expression:
+		'sum(Link.p_nom[carrier="battery charger"]) == sum(Link.p_nom[carrier="battery discharger"])',
+	description: "Charger and discharger sized together",
+};
+const CAP: Constraint = {
+	name: "Gas cap",
+	expression: 'sum(Generator.p[carrier="gas"]) <= 4000',
+};
+
+interface Sent {
+	ifMatch: string | null;
+	body: unknown;
+}
+
+function serveConstraints(constraints: Constraint[] | undefined) {
+	const state = {
+		network: network("Iberia 2035", "iberia-base", {
+			version_id: "v-7",
+			constraints,
+		}) as Network,
+		written: [] as Sent[],
+	};
+	server.use(
+		getGetNetworkMockHandler(() => state.network),
+		http.put(CONSTRAINTS, async ({ request }) => {
+			const body = (await request.json()) as { constraints: Constraint[] };
+			state.written.push({ ifMatch: request.headers.get("If-Match"), body });
+			state.network = {
+				...state.network,
+				version_id: "v-8",
+				constraints: body.constraints,
+			};
+			return HttpResponse.json(version(8, "Saved constraints"));
+		}),
+	);
+	return state;
+}
+
+async function openPage() {
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await screen.findByRole("heading", { name: "Constraints" });
+	return within(screen.getByRole("region", { name: "Constraints" }));
+}
+
+async function fillDialog(
+	dialog: HTMLElement,
+	values: { name?: string; description?: string; expression?: string },
+) {
+	for (const [label, value] of [
+		["Name", values.name],
+		["Description", values.description],
+		["Expression", values.expression],
+	] as const) {
+		if (value !== undefined) {
+			const box = within(dialog).getByLabelText(label);
+			await userEvent.clear(box);
+			await userEvent.click(box);
+			await userEvent.paste(value);
+		}
+	}
+}
+
+test("the Constraints section lists each constraint's name, expression and description", async () => {
+	// Arrange
+	serveConstraints([CHARGE, CAP]);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	expect(section.getByText("Battery balance")).toBeInTheDocument();
+	expect(section.getByText(CHARGE.expression)).toHaveClass("font-mono");
+	expect(
+		section.getByText("Charger and discharger sized together"),
+	).toBeVisible();
+	expect(section.getByText("Gas cap")).toBeInTheDocument();
+	expect(section.getByText(CAP.expression)).toBeInTheDocument();
+});
+
+test("a network with no constraints says so and offers Add constraint", async () => {
+	// Arrange
+	serveConstraints(undefined);
+
+	// Act
+	const section = await openPage();
+
+	// Assert
+	expect(section.getByText(/No constraints/)).toBeInTheDocument();
+	expect(section.getByRole("button", { name: "Add constraint" })).toBeEnabled();
+});
+
+test("Add constraint writes the whole list with the version's If-Match", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE]);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: CAP.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Saved constraint Gas cap."),
+	).toBeInTheDocument();
+	expect(state.written).toEqual([
+		{
+			ifMatch: '"v-7"',
+			body: {
+				constraints: [CHARGE, { ...CAP, description: "" }],
+			},
+		},
+	]);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(await section.findByText(CAP.expression)).toBeInTheDocument();
+});
+
+test("Editing a constraint replaces it in place", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE, CAP]);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Edit Battery balance" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Edit constraint" });
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("Battery balance");
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Battery sizes",
+		expression: "sum(Link.p_nom) == 0",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Saved constraint Battery sizes."),
+	).toBeInTheDocument();
+	expect(state.written).toEqual([
+		{
+			ifMatch: '"v-7"',
+			body: {
+				constraints: [
+					{
+						name: "Battery sizes",
+						expression: "sum(Link.p_nom) == 0",
+						description: CHARGE.description,
+					},
+					CAP,
+				],
+			},
+		},
+	]);
+});
+
+test("Deleting a constraint, once confirmed, writes the list without it", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE, CAP]);
+	const section = await openPage();
+
+	// Act
+	await userEvent.click(
+		section.getByRole("button", { name: "Delete Gas cap" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Delete constraint" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Deleted constraint Gas cap."),
+	).toBeInTheDocument();
+	expect(state.written).toEqual([
+		{ ifMatch: '"v-7"', body: { constraints: [CHARGE] } },
+	]);
+	await waitFor(() => expect(section.queryByText("Gas cap")).toBeNull());
+});
+
+test("A refused expression is shown under the expression box and the dialog stays open", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(422, "invalid-constraints", "A constraint is invalid.", {
+				errors: [
+					{
+						location: "body.constraints.1.expression",
+						message: "Unknown quantity Generator.pp.",
+						position: 4,
+					},
+				],
+			}),
+		),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Gas cap",
+		expression: "sum(Generator.pp) <= 1",
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Unknown quantity Generator.pp."),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Expression")).toBeInvalid();
+	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
+});
+
+test("A name already in use in any case is refused under the name box, and nothing is sent", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE]);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "battery BALANCE",
+		expression: CAP.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"A constraint named Battery balance already exists.",
+		),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toBeInvalid();
+	expect(state.written).toEqual([]);
+});
+
+test("Editing a constraint keeps its own name without calling it in use", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE, CAP]);
+	const section = await openPage();
+	await userEvent.click(section.getByRole("button", { name: "Edit Gas cap" }));
+	const dialog = await screen.findByRole("dialog", { name: "Edit constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "gas cap",
+		expression: 'sum(Generator.p[carrier="gas"]) <= 3000',
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Saved constraint gas cap."),
+	).toBeInTheDocument();
+	expect(state.written).toHaveLength(1);
+});
+
+test("A repeated name the API refuses is shown under the name box", async () => {
+	// Arrange
+	serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(422, "validation-failed", "Invalid request.", {
+				errors: [
+					{
+						location: "body.constraints",
+						message: "Constraint names must be distinct: Wind floor.",
+					},
+				],
+			}),
+		),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, {
+		name: "Wind floor",
+		expression: CAP.expression,
+	});
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"Constraint names must be distinct: Wind floor.",
+		),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toBeInvalid();
+	expect(within(dialog).getByLabelText("Expression")).not.toBeInvalid();
+});
+
+test("A framework that takes no constraints is refused at the top of the dialog", async () => {
+	// Arrange
+	serveConstraints(undefined);
+	server.use(
+		http.put(CONSTRAINTS, () =>
+			problemResponse(
+				422,
+				"constraints-not-supported",
+				"PyPSA takes no custom constraints.",
+			),
+		),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+
+	// Act
+	await fillDialog(dialog, { name: "Gas cap", expression: CAP.expression });
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await within(dialog).findByText("PyPSA takes no custom constraints."),
+	).toBeInTheDocument();
+});
+
+test("A stale save offers to reload, and the next save names the version reloaded", async () => {
+	// Arrange
+	const state = serveConstraints([CHARGE]);
+	server.use(
+		http.put(CONSTRAINTS, async ({ request }) => {
+			const ifMatch = request.headers.get("If-Match");
+			state.written.push({ ifMatch, body: await request.json() });
+			if (ifMatch === '"v-7"') {
+				state.network = {
+					...state.network,
+					version_id: "v-9",
+					constraints: [CHARGE, CAP],
+				};
+				return problemResponse(412, "precondition-failed", "stale");
+			}
+			return HttpResponse.json(version(10, "Saved constraints"));
+		}),
+	);
+	const section = await openPage();
+	await userEvent.click(
+		section.getByRole("button", { name: "Add constraint" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
+	await fillDialog(dialog, {
+		name: "Wind floor",
+		expression: 'sum(Generator.p[carrier="wind"]) >= 10',
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+	await within(dialog).findByText("iberia-base changed since you opened it.");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await waitFor(() =>
+		expect(
+			within(dialog).queryByText("iberia-base changed since you opened it."),
+		).toBeNull(),
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Saved constraint Wind floor."),
+	).toBeInTheDocument();
+	expect(state.written.map((sent) => sent.ifMatch)).toEqual(['"v-7"', '"v-9"']);
+	expect(
+		(
+			state.written[1]?.body as { constraints: Constraint[] } | undefined
+		)?.constraints.map((constraint) => constraint.name),
+	).toEqual(["Battery balance", "Gas cap", "Wind floor"]);
+});

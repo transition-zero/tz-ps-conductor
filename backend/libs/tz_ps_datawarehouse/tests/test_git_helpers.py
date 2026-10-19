@@ -106,6 +106,18 @@ class TestResolveCommitIdentity:
         assert name == "Ada Lovelace"
         assert email == "ada@example.com"
 
+    def test_a_key_set_twice_answers_its_last_value(self, repo: Path) -> None:
+        # Arrange
+        subprocess.run(["git", "config", "user.name", "Ada Lovelace"], cwd=repo)
+        subprocess.run(["git", "config", "user.email", "old@example.com"], cwd=repo)
+        subprocess.run(["git", "config", "--add", "user.email", "ada@example.com"], cwd=repo)
+
+        # Act
+        identity = _git._read_commit_identity(repo)
+
+        # Assert
+        assert identity == ("Ada Lovelace", "ada@example.com")
+
     def test_falls_back_to_bot_identity_when_name_is_unset(
         self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

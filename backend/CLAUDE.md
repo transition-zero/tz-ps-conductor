@@ -668,6 +668,13 @@ repeated here.
   `body.solve_params.solver_options.<key>`), in location order. A `null` value is the
   option left unchosen. The run stores the params as sent and every run read answers
   them.
+- **`GET /frameworks/{framework}/constraint-vocabulary` publishes
+  `Framework.constraint_vocabulary`** (`ConstraintVocabulary`: each quantity's `name`,
+  `kind` and `filter_keys`, then every key), for the constraint editor's completions.
+  Its tag is the framework's `revision`, which digests the vocabulary and
+  `supports_constraints`; the framework body carries `supports_constraints`. The default
+  is empty; PyPSA's is `tz_ps_pypsa.constraints.build_constraint_vocabulary()`, read off
+  `build_vocabulary()`, so it never offers what a save refuses.
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path

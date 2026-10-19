@@ -323,19 +323,19 @@ def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolve
         if reported is None:
             problems.append(f"{location} is missing")
             continue
-        if isinstance(reported, float | int):
-            reported = [reported]
-        expected = value.values * len(reported) if len(value.values) == 1 else value.values
+        if len(reported) != len(value.values):
+            problems.append(f"{location} holds {len(reported)} values, not {len(value.values)}")
+            continue
         mismatched = [
             index
-            for index, (read, solved) in enumerate(zip(reported, expected, strict=True))
+            for index, (read, solved) in enumerate(zip(reported, value.values, strict=True))
             if read != pytest.approx(solved, rel=1e-6)
         ]
         if mismatched:
             first = mismatched[0]
             problems.append(
                 f"{location} differs at {len(mismatched)} values, first at index {first}: "
-                f"{reported[first]} against {expected[first]}"
+                f"{reported[first]} against {value.values[first]}"
             )
     reported_held = {
         (token, attribute, component)
@@ -357,10 +357,10 @@ def _find_reported(
     if value.token is None:
         held = metadata.get(value.attribute)
         return None if held is None else [float(held)]
-    found: list[float] | None = (
+    found: float | list[float] | None = (
         outputs.get(value.token, {}).get(value.attribute, {}).get(value.component)
     )
-    return found
+    return [found] if isinstance(found, float | int) else found
 
 
 @then(
@@ -379,7 +379,7 @@ def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolve
             capacity = outputs[f"flow_cap[carriers={carrier}]"][tech_node["name"]]
             flows = outputs[f"flow_out[carriers={carrier}]"][tech_node["name"]]
             assert len(flows) == len(results["snapshots"])
-            assert isinstance(capacity, float | int) or len(capacity) == len(flows)
+            assert isinstance(capacity, float | int), capacity
             checked += 1
     assert checked > 0
 

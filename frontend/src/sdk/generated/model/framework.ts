@@ -67,4 +67,6 @@ export interface Framework {
      * @minimum 0
      */
   component_type_count: number;
+  /** Whether a network of this framework may hold custom constraints. A save of constraints on a framework that takes none is refused with `constraints-not-supported`. */
+  supports_constraints: boolean;
 }
