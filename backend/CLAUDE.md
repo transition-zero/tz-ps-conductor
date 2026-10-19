@@ -1928,6 +1928,20 @@ lost.
   still fail the import. Only what the framework's models
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands, as before.
+- **A PyPSA import reads custom constraints from `n.meta["composer"]["constraints"]`.**
+  PyPSA writes `n.meta` into a `.nc` file as one JSON attribute, which
+  `tz_ps_reader_pypsa` reads onto `ReadNetwork.meta`. The key is a list of
+  `{name, expression, description?}`, nested under `composer` as a PyPSA user writes it;
+  a dotted `"composer.constraints"` key is not read. `tz_ps_pypsa.constraint_import`
+  checks the list as a save does, through `NetworkModel.check_constraints`. A constraint
+  with an error is left out and reported, and one with only warnings is kept and
+  reported, each as a `network-file-warning` located `constraints.<name>.expression`. A
+  `composer` that is not an object is one warning at `constraints`. A
+  key that is not a list, `null` included, is one warning at `constraints`, and a member
+  that is not a constraint object, or that repeats a name in any case, is one warning
+  each. A `meta` attribute that is not JSON, or not a JSON object, is one warning at
+  `meta`, and the import goes on as if it were empty. The import never fails for them. "Custom constraints aren't carried by .nc files" is not a warning: the
+  frontend's import summary shows it when a `.nc` import holds no constraints.
 
 ### Results
 
