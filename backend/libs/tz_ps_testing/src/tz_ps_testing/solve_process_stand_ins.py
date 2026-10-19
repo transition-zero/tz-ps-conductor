@@ -1,7 +1,7 @@
-"""Stand-ins for the solve a solve process runs, so a LocalProcessSolver test needs no
+"""Stand-ins for the preparation a solve process runs, so a LocalProcessSolver test needs no
 framework.
 
-A solve process imports its target by name, so each is a module-level function; a test
+A solve process imports its preparer by name, so each is a module-level function; a test
 binds its leading arguments with ``functools.partial``.
 """
 
@@ -11,91 +11,147 @@ import os
 import pickle
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import (
-    SolvedResponse,
-    SolveErrorResponse,
+    NetworkHandover,
+    SolveError,
+    SolveRequest,
     SolveRequestRecord,
-    SolveResponse,
     SolverLog,
-    TransientSolveErrorResponse,
+    TransientSolveError,
 )
+from tz_ps_runner import PreparedSolve
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
+ROOMY_MEMORY_LIMIT_BYTES = 16 * 1024**3
+"""A solve process limit that no stand-in comes near."""
 _WAIT_SECONDS = 10.0
 _BEAT_SECONDS = 0.02
 
+StandInSolve = Callable[[SolveRequest], NetworkHandover]
 
-def respond_solved(request: SolveRequestRecord, directory: Path, log: SolverLog) -> SolveResponse:
-    return SolvedResponse()
+
+class StandInSolver:
+    framework = "pypsa"
+
+    def __init__(self, solve: StandInSolve) -> None:
+        self._solve = solve
+
+    def is_provisioned(self) -> bool:
+        return True
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        return self._solve(request)
+
+
+def prepare_with(solve: StandInSolve, request: SolveRequestRecord, log: SolverLog) -> PreparedSolve:
+    return PreparedSolve(
+        StandInSolver(solve), SolveRequest.build_from_record(request, InMemoryObjectStore(), log)
+    )
+
+
+def prepare_a_success(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    return prepare_with(_answer_the_output, request, log)
 
 
 def keep_the_request(
     kept: Path, request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> SolveResponse:
+) -> PreparedSolve:
     kept.write_bytes(pickle.dumps((request, directory)))
-    return SolvedResponse()
+    return prepare_with(_answer_the_output, request, log)
 
 
-def respond_with_a_solve_error(
+def prepare_a_refusal(
     reason: FailureReason,
     detail: str,
     request: SolveRequestRecord,
     directory: Path,
     log: SolverLog,
-) -> SolveResponse:
-    return SolveErrorResponse(reason=reason, detail=detail)
+) -> PreparedSolve:
+    return prepare_with(_raise(SolveError(reason, detail)), request, log)
 
 
-def respond_with_a_transient_solve_error(
+def prepare_a_transient_failure(
     detail: str, request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> SolveResponse:
-    return TransientSolveErrorResponse(detail=detail)
+) -> PreparedSolve:
+    return prepare_with(_raise(TransientSolveError(detail)), request, log)
+
+
+def prepare_a_memory_error(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    return prepare_with(_raise(MemoryError()), request, log)
 
 
 def exit_without_a_response(
     exit_code: int, request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> SolveResponse:
+) -> PreparedSolve:
     os._exit(exit_code)
 
 
 def write_lines(
     texts: Sequence[str], request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> SolveResponse:
-    log.write([_build_line(text) for text in texts])
-    return SolvedResponse()
+) -> PreparedSolve:
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        given.log.write([_build_line(text) for text in texts])
+        return given.output_handover
+
+    return prepare_with(_solve, request, log)
 
 
 def write_a_line_then_wait_for(
     release: Path, request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> SolveResponse:
-    log.write([_build_line("Running HiGHS")])
-    deadline = time.monotonic() + _WAIT_SECONDS
-    while not release.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    return (
-        SolvedResponse() if release.exists() else TransientSolveErrorResponse(detail="no release")
-    )
+) -> PreparedSolve:
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        given.log.write([_build_line("Running HiGHS")])
+        deadline = time.monotonic() + _WAIT_SECONDS
+        while not release.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if not release.exists():
+            raise TransientSolveError("no release")
+        return given.output_handover
+
+    return prepare_with(_solve, request, log)
 
 
 def report_the_parent_watch(
     request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> SolveResponse:
-    if any(thread.name == "parent-watch" for thread in threading.enumerate()):
-        return SolvedResponse()
-    return SolveErrorResponse(reason=FailureReason.SOLVER_ERROR, detail="no parent watch")
+) -> PreparedSolve:
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        if not any(thread.name == "parent-watch" for thread in threading.enumerate()):
+            raise SolveError(FailureReason.SOLVER_ERROR, "no parent watch")
+        return given.output_handover
+
+    return prepare_with(_solve, request, log)
 
 
 def beat_into(
     heartbeat: Path, request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> SolveResponse:
-    while True:
-        with heartbeat.open("a") as file:
-            file.write(".")
-        time.sleep(_BEAT_SECONDS)
+) -> PreparedSolve:
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        while True:
+            with heartbeat.open("a") as file:
+                file.write(".")
+            time.sleep(_BEAT_SECONDS)
+
+    return prepare_with(_solve, request, log)
+
+
+def _answer_the_output(request: SolveRequest) -> NetworkHandover:
+    return request.output_handover
+
+
+def _raise(error: BaseException) -> StandInSolve:
+    def _solve(request: SolveRequest) -> NetworkHandover:
+        raise error
+
+    return _solve
 
 
 def _build_line(text: str) -> LogLine:

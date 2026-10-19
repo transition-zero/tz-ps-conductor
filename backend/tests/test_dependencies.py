@@ -33,6 +33,7 @@ from tz_ps_composer.dependencies import (
     build_logging_config,
     build_object_store,
     build_runner,
+    build_solve_process_settings,
     build_solver_dependencies,
     build_solvers,
     build_warehouse,
@@ -794,6 +795,16 @@ class TestTheSolveProcesses:
         solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
 
         assert isinstance(solver, LocalProcessSolver)
+
+    def test_a_solve_process_is_limited_to_the_configured_solve_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        compute = {"solve_memory_limit_bytes": 8 * 1024**3}
+        _use_config(monkeypatch, write_config, tmp_path, {"compute": compute})
+
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        assert settings.memory_limit_bytes == 8 * 1024**3
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

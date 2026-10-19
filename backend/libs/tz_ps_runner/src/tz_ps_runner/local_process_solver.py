@@ -24,7 +24,10 @@ from tz_ps_ports import (
     SolveResponse,
     SolverLog,
     TransientSolveError,
+    TransientSolveErrorResponse,
 )
+
+from tz_ps_runner.memory_limit import limit_memory
 
 logger = logging.getLogger(__name__)
 
@@ -33,18 +36,33 @@ PARENT_GONE_EXIT_CODE = 3
 # Not fork: the API process runs DBOS's threads, and a forked child keeps any lock they held.
 _CONTEXT = multiprocessing.get_context("spawn")
 
-SolveProcessTarget = Callable[[SolveRequestRecord, Path, SolverLog], SolveResponse]
-"""Solves one request in the solve process and answers how it ended. The solve process
-imports it by name, so it must be a module-level function or a ``functools.partial`` of
-one. The directory is the solve's own, and is removed when the solve ends."""
+_BYTES_PER_MIB = 1024**2
+_BYTES_PER_GIB = 1024**3
+
+
+@dataclass(frozen=True)
+class PreparedSolve:
+    solver: Solver
+    request: SolveRequest
+
+
+SolvePreparer = Callable[[SolveRequestRecord, Path, SolverLog], PreparedSolve]
+"""Builds the solver and the request in the solve process, and loads every library the
+solve needs, because a library loaded under the memory limit can fail to reserve its
+memory. The solve process imports it by name, so it must be a module-level function or a
+``functools.partial`` of one. The directory is the solve's own, and is removed when the
+solve ends."""
 
 
 @dataclass(frozen=True)
 class SolveProcessSettings:
-    target: SolveProcessTarget
+    prepare: SolvePreparer
 
     work_directory: Path
     """Holds one directory for each solve that runs now, and nothing else."""
+
+    memory_limit_bytes: int
+    """Applies to the solve process once the solve is prepared."""
 
 
 class LocalProcessSolver(Solver, SolveOptionsBuilder):
@@ -76,7 +94,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         receiver, sender = _CONTEXT.Pipe(duplex=False)
         record = request.build_record(self.framework)
         process = _CONTEXT.Process(
-            target=_serve_one_solve, args=(self._settings.target, record, directory, sender)
+            target=_serve_one_solve, args=(self._settings, record, directory, sender)
         )
         process.start()
         # The child's copy is then the only sender, so the pipe ends when the child does.
@@ -140,14 +158,55 @@ def discard_left_solve_directories(work_directory: Path) -> None:
 
 
 def _serve_one_solve(
-    target: SolveProcessTarget,
+    settings: SolveProcessSettings,
     request: SolveRequestRecord,
     directory: Path,
     sender: multiprocessing.connection.Connection,
 ) -> None:
     _exit_when_the_parent_ends()
     channel = _PipeChannel(sender)
-    channel.send(target(request, directory, channel))
+    channel.send(_answer_one_solve(settings, request, directory, channel))
+
+
+def _answer_one_solve(
+    settings: SolveProcessSettings, request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> SolveResponse:
+    """Do not narrow the guard: an escape sends no response, and the starting process
+    then reports a fault with no cause."""
+    try:
+        prepared = settings.prepare(request, directory, log)
+        return _solve_under_the_limit(prepared, settings.memory_limit_bytes)
+    except TransientSolveError as failure:
+        return TransientSolveErrorResponse(detail=failure.detail)
+    except SolveError as failure:
+        return SolveErrorResponse(reason=failure.reason, detail=failure.detail)
+    except Exception as failure:
+        logger.exception("the solve process failed for solve %r", request.solve_id)
+        return SolveErrorResponse(
+            reason=FailureReason.SOLVER_ERROR, detail=f"{type(failure).__name__}: {failure}"
+        )
+
+
+def _solve_under_the_limit(prepared: PreparedSolve, limit_bytes: int) -> SolveResponse:
+    limit_memory(limit_bytes)
+    try:
+        prepared.solver.solve(prepared.request)
+    except MemoryError:
+        return _build_out_of_memory(limit_bytes)
+    return SolvedResponse()
+
+
+def _build_out_of_memory(limit_bytes: int) -> SolveErrorResponse:
+    return SolveErrorResponse(
+        reason=FailureReason.OUT_OF_MEMORY,
+        detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",
+    )
+
+
+def _describe_bytes(count: int) -> str:
+    if count >= _BYTES_PER_GIB:
+        return f"{count / _BYTES_PER_GIB:.1f} GiB"
+    return f"{count / _BYTES_PER_MIB:.1f} MiB"
 
 
 def _exit_when_the_parent_ends() -> None:

@@ -412,9 +412,10 @@ repeated here.
   because a DuckDB query would then fail on the process's limit before its own limit
   could spill it; the refusal is an `InvalidConfigError`, so the API does not start. The
   limits must fit the machine: `worker_concurrency` times this limit, plus what the API
-  uses, stays below the container's limit. `tz_ps_composer.memory_limit` applies it in
-  the solve process: `RLIMIT_DATA` on Linux and macOS, a Job Object with
-  `JOB_OBJECT_LIMIT_PROCESS_MEMORY` on Windows. **`RLIMIT_DATA` counts address space that
+  uses, stays below the container's limit. The composition root reads it into
+  `SolveProcessSettings.memory_limit_bytes`, so the API reads it once at start-up, and
+  `tz_ps_runner.memory_limit` applies it in the solve process: `RLIMIT_DATA` on Linux
+  and macOS, a Job Object with `JOB_OBJECT_LIMIT_PROCESS_MEMORY` on Windows. **`RLIMIT_DATA` counts address space that
   is reserved and never used:** a solve process on an 8-core Linux machine holds about
   2 GiB of it before the solve starts, with about 380 MiB resident, so the default leaves
   a solve about 2 GiB.
@@ -1802,24 +1803,26 @@ lost.
   process and answers only `is_provisioned` and `build_solve_options`. `solve` makes a
   directory under `<root_path>/solve-processes/`, the solve's spill directory, and starts
   a `multiprocessing` child with the `spawn` method, never `fork`: a forked child keeps any
-  lock that DBOS's threads held. The child calls `SolveProcessSettings.target`, which the
-  composition root sets to `tz_ps_composer.solve_process.solve`, because only the
-  composition root names an object store adapter and `tz_ps_runner` may not import it. A
-  target is a module-level function, or a `functools.partial` of one, because the child
-  imports it by name. The child reads its config as the API did, through
-  `TZ_PS_COMPOSER_CONFIG`, which it inherits. It builds the framework's solver with the
-  directory as its spill directory, imports the framework's solve runtime, applies the
-  limit and solves. The messages are the port's: `SolveRequest.build_record(framework)`
-  gives a `SolveRequestRecord`, `SolveRequest.build_from_record` rebuilds the request in
-  the child, and the target returns a `SolveResponse`: `SolvedResponse`, or the
-  `SolveErrorResponse` or `TransientSolveErrorResponse` that carries the error it raised.
+  lock that DBOS's threads held. The child calls `SolveProcessSettings.prepare`, a
+  `SolvePreparer`, which the composition root sets to `tz_ps_composer.solve_process.prepare`,
+  because only the composition root names an object store adapter and `tz_ps_runner` may
+  not import it. A preparer is a module-level function, or a `functools.partial` of one,
+  because the child imports it by name. The preparer reads its config as the API did,
+  through `TZ_PS_COMPOSER_CONFIG`, which the child inherits. It builds the framework's
+  solver with the directory as its spill directory, imports the framework's solve runtime,
+  and answers a `PreparedSolve`, the solver and the request. `tz_ps_runner` then applies
+  `SolveProcessSettings.memory_limit_bytes` and solves. The messages are the port's:
+  `SolveRequest.build_record(framework)` gives a `SolveRequestRecord`,
+  `SolveRequest.build_from_record` rebuilds the request in the child, and the child
+  answers a `SolveResponse`: `SolvedResponse`, or the `SolveErrorResponse` or
+  `TransientSolveErrorResponse` that carries the error the preparer or the solve raised.
   A solve on another machine would exchange the same messages. The local transport is
   one `multiprocessing` pipe, from the child to the parent: the log lines as the solver
   writes them, which `LocalProcessSolver` passes to `SolveRequest.log` as they arrive, and then
   the response. The pipe ends when the child does.
   - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
     process's stdout and stderr are the API's, so HiGHS stays on the server's console.
-  - **The child exits when the parent ends.** Before it calls the target, `tz_ps_runner`
+  - **The child exits when the parent ends.** Before it calls the preparer, `tz_ps_runner`
     starts a thread in the child that waits on `multiprocessing.parent_process().sentinel`
     and ends the child with `PARENT_GONE_EXIT_CODE`, so a solve left running cannot write
     to the objects that the recovered attempt writes. The thread waits on a handle and
@@ -1833,7 +1836,7 @@ lost.
     `SOLVER_ERROR`, naming the exit code.
   - **Each solver package names its solve module in the `tz_ps_composer.solve_runtimes`
     entry-point group, under its framework's name** (`pypsa = "tz_ps_solver_pypsa.solve"`).
-    The solve process imports it before the limit applies, because a library loaded
+    The preparer imports it before the limit applies, because a library loaded
     under `RLIMIT_DATA` can fail to reserve its memory, and OpenBLAS then ends the
     process. It is a declaration and not a method on the `Solver` port, because only
     this way of limiting memory needs it: a solve host in a container has a cgroup

@@ -320,10 +320,12 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
     # Imported here because solve_process imports this module.
-    from tz_ps_composer.solve_process import solve
+    from tz_ps_composer.solve_process import prepare
 
     return SolveProcessSettings(
-        target=solve, work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY
+        prepare=prepare,
+        work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
+        memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
     )
 
 

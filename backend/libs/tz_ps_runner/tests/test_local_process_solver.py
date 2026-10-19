@@ -14,9 +14,26 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
-from tz_ps_ports import NetworkHandover, SolveError, SolveRequest, TransientSolveError
-from tz_ps_runner import LocalProcessSolver, SolveProcessSettings, discard_left_solve_directories
-from tz_ps_runner.local_process_solver import SolveProcessTarget
+from tz_ps_ports import (
+    NetworkHandover,
+    SolvedResponse,
+    SolveError,
+    SolveErrorResponse,
+    SolveRequest,
+    SolveRequestRecord,
+    SolveResponse,
+    SolverLog,
+    TransientSolveError,
+    TransientSolveErrorResponse,
+)
+from tz_ps_runner import (
+    LocalProcessSolver,
+    PreparedSolve,
+    SolvePreparer,
+    SolveProcessSettings,
+    discard_left_solve_directories,
+    local_process_solver,
+)
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_parent import HEARTBEAT
@@ -24,6 +41,7 @@ from tz_ps_testing.solve_process_parent import HEARTBEAT
 _WAIT_SECONDS = 10.0
 _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
+_LIMIT_BYTES = 4 * 1024**3
 
 
 class _Inner:
@@ -58,9 +76,10 @@ class _KeptLog:
 
 
 def _solver(
-    tmp_path: Path, target: SolveProcessTarget, inner: _Inner | None = None
+    tmp_path: Path, prepare: SolvePreparer, inner: _Inner | None = None
 ) -> LocalProcessSolver:
-    return LocalProcessSolver(inner or _Inner(), SolveProcessSettings(target, tmp_path / "work"))
+    settings = SolveProcessSettings(prepare, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES)
+    return LocalProcessSolver(inner or _Inner(), settings)
 
 
 def _handover(name: str) -> NetworkHandover:
@@ -84,7 +103,7 @@ def _request(log: _KeptLog | None = None) -> SolveRequest:
 def test_a_solved_process_answers_the_output_handover(tmp_path: Path) -> None:
     request = _request()
 
-    handover = _solver(tmp_path, stand_ins.respond_solved).solve(request)
+    handover = _solver(tmp_path, stand_ins.prepare_a_success).solve(request)
 
     assert handover is request.output_handover
 
@@ -103,40 +122,46 @@ def test_the_process_is_given_the_request_and_a_directory_of_its_own(tmp_path: P
     assert directory.parent == tmp_path / "work"
 
 
-@pytest.mark.parametrize(
-    ("reason", "detail"),
-    [
-        (FailureReason.INFEASIBLE, "pypsa solve warning: infeasible"),
-        (FailureReason.OUT_OF_MEMORY, "the solve went over its memory limit of 3.5 GiB"),
-    ],
-)
-def test_a_solve_error_in_the_process_is_raised_with_its_reason(
-    tmp_path: Path, reason: FailureReason, detail: str
-) -> None:
-    target = functools.partial(stand_ins.respond_with_a_solve_error, reason, detail)
+def test_a_solve_error_in_the_process_is_raised_with_its_reason(tmp_path: Path) -> None:
+    prepare = functools.partial(
+        stand_ins.prepare_a_refusal, FailureReason.INFEASIBLE, "pypsa solve warning: infeasible"
+    )
 
     with pytest.raises(SolveError) as raised:
-        _solver(tmp_path, target).solve(_request())
+        _solver(tmp_path, prepare).solve(_request())
 
-    assert (raised.value.reason, raised.value.detail) == (reason, detail)
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.INFEASIBLE,
+        "pypsa solve warning: infeasible",
+    )
 
 
 def test_a_transient_solve_error_in_the_process_is_raised_as_transient(tmp_path: Path) -> None:
-    target = functools.partial(
-        stand_ins.respond_with_a_transient_solve_error, "the object store did not answer"
+    prepare = functools.partial(
+        stand_ins.prepare_a_transient_failure, "the object store did not answer"
     )
 
     with pytest.raises(TransientSolveError, match="the object store did not answer"):
-        _solver(tmp_path, target).solve(_request())
+        _solver(tmp_path, prepare).solve(_request())
+
+
+def test_running_out_of_memory_in_the_process_is_raised_against_its_limit(tmp_path: Path) -> None:
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, stand_ins.prepare_a_memory_error).solve(_request())
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "the solve went over its memory limit of 16.0 GiB",
+    )
 
 
 def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code(
     tmp_path: Path,
 ) -> None:
-    target = functools.partial(stand_ins.exit_without_a_response, 7)
+    prepare = functools.partial(stand_ins.exit_without_a_response, 7)
 
     with pytest.raises(SolveError) as raised:
-        _solver(tmp_path, target).solve(_request())
+        _solver(tmp_path, prepare).solve(_request())
 
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
@@ -149,10 +174,10 @@ def test_the_log_is_passed_on_while_the_process_still_runs(tmp_path: Path) -> No
     release = tmp_path / "release"
     log = _KeptLog()
     threading.Thread(target=_release_on_first_line, args=(log, release), daemon=True).start()
-    target = functools.partial(stand_ins.write_a_line_then_wait_for, release)
+    prepare = functools.partial(stand_ins.write_a_line_then_wait_for, release)
 
     # Act
-    _solver(tmp_path, target).solve(_request(log))
+    _solver(tmp_path, prepare).solve(_request(log))
 
     # Assert
     assert [(line.source, line.text) for line in log.lines] == [(LogSource.SOLVER, "Running HiGHS")]
@@ -180,7 +205,7 @@ def test_the_parent_watch_runs_before_the_solve_starts(tmp_path: Path) -> None:
 
 
 def test_the_solve_directory_is_removed_when_the_solve_ends(tmp_path: Path) -> None:
-    _solver(tmp_path, stand_ins.respond_solved).solve(_request())
+    _solver(tmp_path, stand_ins.prepare_a_success).solve(_request())
 
     assert list((tmp_path / "work").iterdir()) == []
 
@@ -193,15 +218,15 @@ def test_the_solve_directory_is_removed_when_the_solve_fails(tmp_path: Path) -> 
 
 
 def test_provisioning_is_the_inner_solvers(tmp_path: Path) -> None:
-    solver = _solver(tmp_path, stand_ins.respond_solved, _Inner(is_provisioned=False))
+    solver = _solver(tmp_path, stand_ins.prepare_a_success, _Inner(is_provisioned=False))
 
     assert (solver.framework, solver.is_provisioned()) == ("pypsa", False)
 
 
 def test_the_options_are_the_inner_solvers(tmp_path: Path) -> None:
     declared = SolveOptions()
-    narrowing = _solver(tmp_path, stand_ins.respond_solved, _NarrowingInner())
-    plain = _solver(tmp_path, stand_ins.respond_solved, _Inner())
+    narrowing = _solver(tmp_path, stand_ins.prepare_a_success, _NarrowingInner())
+    plain = _solver(tmp_path, stand_ins.prepare_a_success, _Inner())
 
     assert narrowing.build_solve_options(declared) is _NARROWED
     assert plain.build_solve_options(declared) is declared
@@ -255,3 +280,124 @@ def _wait_until(condition: Callable[[], bool]) -> None:
     while not condition():
         assert time.monotonic() < deadline, "the condition never held"
         time.sleep(0.05)
+
+
+class _Steps:
+    """The memory limit is recorded, never applied: applying it would limit the test run."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.events: list[str] = []
+        monkeypatch.setattr(local_process_solver, "limit_memory", self._record_the_limit)
+
+    def answer(
+        self, solve: stand_ins.StandInSolve, limit_bytes: int = _LIMIT_BYTES
+    ) -> SolveResponse:
+        return self.answer_prepared_by(self._prepare_to(solve), limit_bytes)
+
+    def answer_prepared_by(
+        self, prepare: SolvePreparer, limit_bytes: int = _LIMIT_BYTES
+    ) -> SolveResponse:
+        settings = SolveProcessSettings(prepare, Path("unused"), limit_bytes)
+        record = _request().build_record("pypsa")
+        return local_process_solver._answer_one_solve(settings, record, Path("unused"), _KeptLog())
+
+    def _record_the_limit(self, limit_bytes: int) -> None:
+        self.events.append(f"limit {limit_bytes}")
+
+    def _prepare_to(self, solve: stand_ins.StandInSolve) -> SolvePreparer:
+        def _prepare(request: SolveRequestRecord, directory: Path, log: SolverLog) -> PreparedSolve:
+            self.events.append("prepare")
+            return stand_ins.prepare_with(self._record_the_solve(solve), request, log)
+
+        return _prepare
+
+    def _record_the_solve(self, solve: stand_ins.StandInSolve) -> stand_ins.StandInSolve:
+        def _solve(request: SolveRequest) -> NetworkHandover:
+            self.events.append("solve")
+            return solve(request)
+
+        return _solve
+
+
+def _raise(error: BaseException) -> stand_ins.StandInSolve:
+    def _solve(request: SolveRequest) -> NetworkHandover:
+        raise error
+
+    return _solve
+
+
+def _answer_the_output(request: SolveRequest) -> NetworkHandover:
+    return request.output_handover
+
+
+class TestOneSolveInTheProcess:
+    def test_a_solve_that_returns_is_solved(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert _Steps(monkeypatch).answer(_answer_the_output) == SolvedResponse()
+
+    def test_the_limit_applies_after_the_preparation_and_before_the_solve(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        steps = _Steps(monkeypatch)
+
+        steps.answer(_answer_the_output)
+
+        assert steps.events == ["prepare", f"limit {_LIMIT_BYTES}", "solve"]
+
+    def test_running_out_of_memory_is_reported_against_the_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        response = _Steps(monkeypatch).answer(_raise(MemoryError()))
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve went over its memory limit of 4.0 GiB",
+        )
+
+    def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        response = _Steps(monkeypatch).answer(_raise(MemoryError()), limit_bytes=256 * 1024**2)
+
+        assert isinstance(response, SolveErrorResponse)
+        assert response.detail == "the solve went over its memory limit of 256.0 MiB"
+
+    def test_a_refusal_keeps_its_reason_and_detail(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        refusal = SolveError(FailureReason.INFEASIBLE, "pypsa solve warning: infeasible")
+
+        response = _Steps(monkeypatch).answer(_raise(refusal))
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
+        )
+
+    def test_a_transient_failure_stays_transient(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        failure = TransientSolveError("the object store did not answer")
+
+        response = _Steps(monkeypatch).answer(_raise(failure))
+
+        assert response == TransientSolveErrorResponse(detail="the object store did not answer")
+
+    def test_any_other_failure_is_a_solver_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        response = _Steps(monkeypatch).answer(_raise(RuntimeError("boom")))
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: boom"
+        )
+
+    def test_a_preparation_that_fails_is_a_solver_error_and_applies_no_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        steps = _Steps(monkeypatch)
+
+        def _fail(request: SolveRequestRecord, directory: Path, log: SolverLog) -> PreparedSolve:
+            raise RuntimeError("no such framework")
+
+        # Act
+        response = steps.answer_prepared_by(_fail)
+
+        # Assert
+        assert response == SolveErrorResponse(
+            reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: no such framework"
+        )
+        assert steps.events == []
