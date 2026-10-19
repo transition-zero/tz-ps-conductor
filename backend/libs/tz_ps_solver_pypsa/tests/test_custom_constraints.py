@@ -429,6 +429,23 @@ def test_terms_that_cancel_fail_the_run_as_invalid_naming_it() -> None:
 
 
 @requires_pypsa
+def test_terms_that_cancel_up_to_rounding_fail_the_run_as_invalid_naming_it() -> None:
+    # Arrange
+    cancelling = (
+        "rounding",
+        "0.1 * sum(Generator.p_nom) + 0.2 * sum(Generator.p_nom) - 0.3 * sum(Generator.p_nom) >= 5",
+    )
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(_three_node_network(cancelling))
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "rounding" in (raised.value.detail or "")
+
+
+@requires_pypsa
 def test_terms_on_the_same_variables_combine() -> None:
     # Arrange
     doubled_less_one = (

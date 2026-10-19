@@ -37,6 +37,10 @@ _BINDING_TOLERANCE = 1e-6
 """Relative to the right-hand side, and above HiGHS's default primal feasibility
 tolerance of 1e-7, so a constraint the solver holds at its bound reads as binding."""
 
+_CANCELLED_TOLERANCE = 1e-12
+"""Relative to the coefficients that combined, so terms that cancel only up to rounding,
+such as ``0.1 + 0.2 - 0.3``, are dropped rather than compiled as a tiny coefficient."""
+
 _VARIABLE_ATTRIBUTES = {("Link", "p0"): "p", ("Link", "p1"): "p"}
 """PyPSA solves a link's flow as one variable, ``p``, which is ``p0``; ``p1`` is minus the
 efficiency times it."""
@@ -76,6 +80,7 @@ def _compile(network: pypsa.Network, constraint: CustomConstraint) -> CompiledCo
             detail=f"Custom constraint `{constraint.name}` does not resolve on PyPSA.",
         )
     combined: dict[tuple[str, str, tuple[str, ...]], _VariableTerm] = {}
+    scales: dict[tuple[str, str, tuple[str, ...]], float] = {}
     right_hand_side = resolved.constant
     for term in resolved.terms:
         variables, constant = _split_term(network, term)
@@ -85,8 +90,13 @@ def _compile(network: pypsa.Network, constraint: CustomConstraint) -> CompiledCo
             held = combined.get(key)
             coefficient = term.coefficient + (held.term.coefficient if held else 0.0)
             combined[key] = _VariableTerm(replace(term, coefficient=coefficient), variables)
+            scales[key] = scales.get(key, 0.0) + abs(term.coefficient)
         right_hand_side -= term.coefficient * constant
-    terms = [variable for variable in combined.values() if variable.term.coefficient != 0.0]
+    terms = [
+        variable
+        for key, variable in combined.items()
+        if abs(variable.term.coefficient) > _CANCELLED_TOLERANCE * max(1.0, scales[key])
+    ]
     if not terms:
         raise SolveError(
             FailureReason.INVALID,
