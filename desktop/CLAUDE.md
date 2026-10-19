@@ -12,6 +12,8 @@ specs, comments.
 ## Stack
 
 - Electron, TypeScript compiled by `tsc` to `dist/`. pnpm.
+- electron-builder (`electron-builder.yml`) packages a per-user one-click NSIS
+  installer, an arm64 dmg and an AppImage, unsigned; the dmg's app is signed ad hoc.
 - Biome for lint and format, configured as in `frontend/`.
 - Playwright Test for every test: the supervisor's tests run in plain Node against a
   fake backend, and the app's tests drive Electron through `_electron`.
@@ -25,6 +27,7 @@ specs, comments.
 ```
 make install    # pnpm install
 make build      # tsc to dist/
+make package    # the installer for this OS, in release/
 make start      # build, then run the app
 make lint       # biome check
 make typecheck  # tsc --noEmit over src/ and tests/
@@ -36,7 +39,12 @@ make check      # lint + typecheck + test + build
 `make smoke` needs a backend that serves the app: `backend/.venv` synced, and the
 frontend copied into it by the root `make bundle`. It uses
 `backend/.venv/bin/tz-ps-composer` (`Scripts\tz-ps-composer.exe` on Windows) unless
-`TZ_PS_COMPOSER_DESKTOP_BACKEND` names another, and skips when there is none.
+`TZ_PS_COMPOSER_DESKTOP_BACKEND` names another, and skips when there is none (fails, under `CI`). With
+`DESKTOP_APP_EXECUTABLE` set to a packaged app's executable (under `release/*-unpacked/`
+or `release/mac-arm64/`) it tests that app instead of `dist/`.
+
+`.github/workflows/desktop.yml` packages and smoke-tests on Windows, Ubuntu 22.04 and
+macOS arm64, and keeps the installers as workflow artifacts. It never publishes.
 
 ## Layout
 

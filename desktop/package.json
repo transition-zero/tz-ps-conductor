@@ -19,13 +19,15 @@
     "start": "tsc -p tsconfig.build.json && electron .",
     "test": "playwright test",
     "typecheck": "tsc --noEmit",
-    "check": "biome check"
+    "check": "biome check",
+    "package": "tsc -p tsconfig.build.json && electron-builder --publish never"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@playwright/test": "1.64.0",
     "@types/node": "22.20.5",
     "electron": "44.9.0",
+    "electron-builder": "26.15.3",
     "typescript": "7.0.2"
   }
 }

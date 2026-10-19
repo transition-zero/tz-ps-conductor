@@ -1,0 +1,41 @@
+appId: org.transitionzero.composer
+productName: TZ Power System Composer
+artifactName: tz-ps-composer-${version}-${os}-${arch}.${ext}
+
+directories:
+  output: release
+
+files:
+  - dist/**
+  - package.json
+
+# Unsigned on every platform for now. On macOS `-` signs the whole bundle ad hoc: with
+# `identity: null` only Electron's own binary keeps a signature, the bundle fails
+# `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather than
+# unverified. The hardened runtime is for notarization, and under an ad-hoc signature
+# its library validation refuses Electron's frameworks. No zip: the zip is only the
+# updater's format, and an unsigned Mac cannot update in place.
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+  identity: "-"
+  hardenedRuntime: false
+  category: public.app-category.productivity
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+
+# Per user and one click, so an update installs with no elevation prompt.
+nsis:
+  oneClick: true
+  perMachine: false
+
+linux:
+  executableName: tz-ps-composer-desktop
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Science
