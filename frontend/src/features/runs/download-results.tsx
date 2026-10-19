@@ -3,6 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { readProblem } from "#/features/forms/problem";
+import {
+	type VersionRef,
+	versionBodyQueryOptions,
+} from "#/features/versions/version-body";
 import { formatCount } from "#/lib/format-number";
 import type { Run } from "#/sdk/generated/model/run";
 import { getRunResults } from "#/sdk/generated/runs/runs";
@@ -17,13 +21,18 @@ import {
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
 import { saveFile } from "./save-file";
-import { type Solved, solvedNetworkQueryOptions } from "./solved";
 
 // Above this many values (timesteps × components) the download asks first.
 const LARGE_DOWNLOAD = 5_000_000;
 
-export function DownloadResults({ run, solved }: { run: Run; solved: Solved }) {
-	const network = useQuery(solvedNetworkQueryOptions(solved));
+export function DownloadResults({
+	run,
+	solved,
+}: {
+	run: Run;
+	solved: VersionRef;
+}) {
+	const network = useQuery(versionBodyQueryOptions(solved));
 	const [asking, setAsking] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const values =
