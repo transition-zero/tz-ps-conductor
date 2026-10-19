@@ -474,6 +474,35 @@ test("a lifetime of 0 is refused with the reason and nothing can be used", async
 	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
 });
 
+test("a decimal comma is refused rather than read as a thousands separator", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+
+	// Act
+	await enterCost(panel, { rate: "7,5" });
+
+	// Assert
+	expect(panel.getByRole("button", { name: "Use" })).toBeDisabled();
+});
+
+test("commas that group digits in threes are still read", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openAdd();
+	const panel = await openCalculator(sheet);
+
+	// Act
+	await enterCost(panel, { overnight: "2,000" });
+
+	// Assert
+	expect(breakdown(panel)[0]).toBe("Overnight cost2,000 currency/kW");
+	expect(panel.getByRole("button", { name: "Use" })).toBeEnabled();
+});
+
 test("per km multiplies by the length typed in the sheet", async () => {
 	// Arrange
 	arrange();

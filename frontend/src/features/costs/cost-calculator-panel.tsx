@@ -1,5 +1,6 @@
 import { CalculatorIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId, useMemo, useState } from "react";
+import { withoutGrouping } from "#/features/components/grid/values";
 import { spanOf, stepWords } from "#/features/networks/timesteps";
 import { formatNumber } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
@@ -89,15 +90,17 @@ const SCALE_WORDS: Record<Scale, string> = {
 
 // Empty is undefined; text that is not a number is NaN.
 function readNumber(text: string, infinite = false): number | undefined {
-	const trimmed = text.trim().replaceAll(",", "");
+	const trimmed = text.trim();
 	if (trimmed === "") {
 		return undefined;
 	}
 	if (infinite && /^(inf|infinity|∞)$/i.test(trimmed)) {
 		return Number.POSITIVE_INFINITY;
 	}
-	return /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)
-		? Number(trimmed)
+	const digits = withoutGrouping(trimmed);
+	return digits !== undefined &&
+		/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(digits)
+		? Number(digits)
 		: Number.NaN;
 }
 
