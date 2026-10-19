@@ -1985,8 +1985,10 @@ lost.
   `Global.math` as `composer_constraints` (`tz_ps_calliope.rules.CONSTRAINTS_MATH_NAME`,
   which `Global.math` may not hold, so a save naming it there is refused), each
   constraint named `composer_<n>` by its
-  place in the list (Calliope takes one snake_case word). A filter becomes a slice naming
-  only labels a match holds, because Calliope refuses a label its dimension lacks, and a
+  place in the list (Calliope takes one snake_case word). A filter's matches become a
+  boolean lookup `composer_<n>_term_<p>` in `data_definitions`, declared in that maths file
+  and applied as `where(variable, lookup)`, so no label reaches a string Calliope parses,
+  whose parser refuses one that is not a plain word or that names a maths component. A
   flow is weighted by `timestep_weights`. The dual is `backend.shadow_prices.get`, which
   answers NaN for a MILP, and is then left out.
 - **A run keeps a copy of both, so a listing reads no version.**

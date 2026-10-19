@@ -33,20 +33,24 @@ _DEMAND = [100.0, 80.0, 60.0, 100.0]
 def _build_network(
     *constraints: tuple[str, str],
     milp: bool = False,
+    techs: tuple[str, str] = ("ccgt", "peaker"),
+    carrier: str = "power",
+    node: str = "region1",
 ) -> NetworkModel:
-    """ccgt's capacity is cheaper than peaker's, so without a constraint ccgt alone meets
-    the peak demand of 100."""
+    """The first tech's capacity is cheaper than the second's, so without a constraint the
+    first alone meets the peak demand of 100."""
+    cheap, dear = techs
     network = Network("one-node", "calliope")
     network.set_timesteps(_TIMESTEPS)
     settings: dict[str, Any] = {"objective": "min_cost_optimisation"}
     if milp:
         settings["math"] = "milp: null\n"
     network.add_component("Global", "global", **settings)
-    network.add_component("Node", "region1")
-    for name, capacity_cost in (("ccgt", 10.0), ("peaker", 30.0)):
+    network.add_component("Node", node)
+    for name, capacity_cost in ((cheap, 10.0), (dear, 30.0)):
         sizing = (
             {"cap_method": "integer", "flow_cap_per_unit": 10.0}
-            if milp and name == "peaker"
+            if milp and name == dear
             else {"flow_cap_max": 1000.0}
         )
         network.add_component(
@@ -56,21 +60,21 @@ def _build_network(
             lifetime=25.0,
             **sizing,
             **{
-                "carrier_out[carriers=power]": True,
+                f"carrier_out[carriers={carrier}]": True,
                 "cost_flow_cap[costs=monetary]": capacity_cost,
                 "cost_flow_out[costs=monetary]": 0.01,
                 "cost_interest_rate[costs=monetary]": 0.1,
             },
         )
-        network.add_component("TechNode", f"{name}@region1", tech=name, node="region1")
+        network.add_component("TechNode", f"{name}@{node}", tech=name, node=node)
     network.add_component(
-        "Tech", "demand_power", base_tech="demand", **{"carrier_in[carriers=power]": True}
+        "Tech", "demand_power", base_tech="demand", **{f"carrier_in[carriers={carrier}]": True}
     )
     network.add_component(
         "TechNode",
-        "demand_power@region1",
+        f"demand_power@{node}",
         tech="demand_power",
-        node="region1",
+        node=node,
         sink_use_equals=_DEMAND,
     )
     network.constraints = [
@@ -91,14 +95,16 @@ def _metadata(written: NetworkHandover) -> dict[str, Any]:
     return metadata
 
 
-def _flow_cap(written: NetworkHandover, tech: str) -> float:
+def _flow_cap(
+    written: NetworkHandover, tech: str, carrier: str = "power", node: str = "region1"
+) -> float:
     with written.open_topology_for_read() as stream:
         parameters = json.loads(stream.read().decode("utf-8"))["parameters"]
     (values,) = [
         parameter["values"]
         for parameter in parameters
-        if parameter["component_name"] == f"{tech}@region1"
-        and parameter["attribute"] == "flow_cap[carriers=power]"
+        if parameter["component_name"] == f"{tech}@{node}"
+        and parameter["attribute"] == f"flow_cap[carriers={carrier}]"
     ]
     return float(values[0])
 
@@ -243,3 +249,31 @@ def test_a_constraint_written_with_its_quantity_on_the_right_holds(
     # Assert
     assert _flow_cap(written, "ccgt") == pytest.approx(50.0, abs=1e-6)
     assert _metadata(written)[build_constraint_binding_key("ccgt_cap")] is True
+
+
+def test_a_filter_holds_labels_calliope_could_not_parse_in_its_maths(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    carrier, node = "power-ac", "café"
+    model = _build_network(
+        (
+            "storage_cap",
+            'sum(flow_cap[techs="storage", carriers="power-ac", nodes="café"]) <= 50',
+        ),
+        ("storage_energy", 'sum(flow_out[techs="storage"]) >= 0'),
+        techs=("storage", "peaker"),
+        carrier=carrier,
+        node=node,
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "storage", carrier, node) == pytest.approx(50.0, abs=1e-6)
+    assert _flow_cap(written, "peaker", carrier, node) == pytest.approx(50.0, abs=1e-6)
+    metadata = _metadata(written)
+    assert metadata[build_constraint_binding_key("storage_cap")] is True
+    assert metadata[build_constraint_dual_key("storage_cap")] < 0.0
+    assert metadata[build_constraint_binding_key("storage_energy")] is False

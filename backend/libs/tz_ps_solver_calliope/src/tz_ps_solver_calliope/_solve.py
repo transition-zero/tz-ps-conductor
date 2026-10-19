@@ -26,6 +26,7 @@ from tz_ps_solver_support import (
 
 from tz_ps_solver_calliope._custom_constraints import (
     CompiledConstraint,
+    build_constraint_data,
     build_constraint_math,
     build_constraint_metadata,
     compile_constraints,
@@ -56,7 +57,9 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     compiled = compile_constraints(document.model)
     appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     series = _read_series(request.input_handover, document.timesteps, limits)
-    exported = build_model_definition(document.model, series, appended)
+    exported = build_model_definition(
+        document.model, series, appended, build_constraint_data(compiled)
+    )
     solved = _run_calliope(exported, parameters, compiled)
     placed = place_outputs(solved.results, document.model)
     output = build_output_document(

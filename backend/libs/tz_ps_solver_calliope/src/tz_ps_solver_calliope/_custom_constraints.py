@@ -4,7 +4,7 @@ network's own, and what the solve made of each."""
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
@@ -40,9 +40,12 @@ class _CompiledTerm:
     coefficient: float
     variable: str
     weighted: bool
-    slices: tuple[tuple[str, tuple[str, ...]], ...]
-    """Each filtered dimension and the labels its matches hold. Calliope refuses a label its
-    dimension lacks, so only labels a match holds are named."""
+    lookup: str
+    dimensions: tuple[str, ...]
+    matches: tuple[tuple[str, ...], ...]
+    """Each match's labels on ``dimensions``. They reach Calliope as data in the boolean
+    ``lookup``, never in its maths, whose parser refuses a label that is not a plain word
+    or that names a maths component."""
 
 
 @dataclass(frozen=True)
@@ -71,11 +74,12 @@ def _compile(network: NetworkModel, index: int, constraint: CustomConstraint) ->
             FailureReason.INVALID,
             detail=f"Custom constraint `{constraint.name}` does not resolve on Calliope.",
         )
-    terms = [
-        compiled
-        for term in resolved.terms
-        if (compiled := _compile_term(network, term)) is not None
-    ]
+    model_name = f"composer_{index}"
+    terms: list[_CompiledTerm] = []
+    for term in resolved.terms:
+        compiled = _compile_term(network, term, f"{model_name}_term_{len(terms)}")
+        if compiled is not None:
+            terms.append(compiled)
     if not terms:
         raise SolveError(
             FailureReason.INVALID,
@@ -86,69 +90,77 @@ def _compile(network: NetworkModel, index: int, constraint: CustomConstraint) ->
         )
     return CompiledConstraint(
         constraint.name,
-        f"composer_{index}",
+        model_name,
         tuple(terms),
         resolved.sense.value,
         resolved.constant,
     )
 
 
-def _compile_term(network: NetworkModel, term: ResolvedTerm) -> _CompiledTerm | None:
+def _compile_term(network: NetworkModel, term: ResolvedTerm, lookup: str) -> _CompiledTerm | None:
     definition = term.definition
     matches = select_matches(term.quantity, list_variable_entries(network, definition))
     if not matches:
         return None
     filtered = dict.fromkeys(wanted.key for wanted in term.quantity.filters)
-    slices = tuple(
-        (
-            dimension,
-            tuple(sorted({label for entry in matches if (label := entry.find_label(dimension))})),
-        )
-        for dimension in definition.dimensions
-        if dimension in filtered
-    )
+    dimensions = tuple(dimension for dimension in definition.dimensions if dimension in filtered)
+    labels = {
+        tuple(entry.find_label(dimension) or "" for dimension in dimensions) for entry in matches
+    }
     return _CompiledTerm(
         term.coefficient,
         definition.name,
         definition.kind is QuantityKind.DISPATCH,
-        slices,
+        lookup,
+        dimensions,
+        tuple(sorted(labels)),
     )
 
 
 def build_constraint_math(compiled: Sequence[CompiledConstraint]) -> dict[str, Any]:
+    lookups = {
+        term.lookup: {"dtype": "bool", "default": False} for term in _list_filtered(compiled)
+    }
+    constraints = {
+        constraint.model_name: _build_constraint_entry(constraint) for constraint in compiled
+    }
+    return (
+        {"lookups": lookups, "constraints": constraints}
+        if lookups
+        else {"constraints": constraints}
+    )
+
+
+def build_constraint_data(compiled: Sequence[CompiledConstraint]) -> dict[str, Any]:
     return {
-        "constraints": {
-            constraint.model_name: _build_constraint_entry(constraint) for constraint in compiled
+        term.lookup: {
+            "data": True,
+            "dims": list(term.dimensions),
+            "index": [list(labels) for labels in term.matches],
         }
+        for term in _list_filtered(compiled)
     }
 
 
+def _list_filtered(compiled: Sequence[CompiledConstraint]) -> list[_CompiledTerm]:
+    return [term for constraint in compiled for term in constraint.terms if term.dimensions]
+
+
 def _build_constraint_entry(constraint: CompiledConstraint) -> dict[str, Any]:
-    slices: dict[str, list[dict[str, str]]] = {}
-    sums: list[str] = []
-    for position, term in enumerate(constraint.terms):
-        selection = []
-        for dimension, labels in term.slices:
-            slice_name = f"term_{position}_{dimension}"
-            slices[slice_name] = [{"expression": f"[{', '.join(labels)}]"}]
-            selection.append(f"{dimension}=${slice_name}")
-        sums.append(_build_sum(term, selection))
-    entry: dict[str, Any] = {
+    sums = "".join(_build_sum(term) for term in constraint.terms)
+    return {
         "description": f"The custom constraint `{constraint.name}`.",
         "equations": [
             {
-                "expression": f"{''.join(sums).removeprefix(' + ').lstrip()} "
+                "expression": f"{sums.removeprefix(' + ').lstrip()} "
                 f"{constraint.sense} {constraint.right_hand_side!r}"
             }
         ],
     }
-    if slices:
-        entry["slices"] = slices
-    return entry
 
 
-def _build_sum(term: _CompiledTerm, selection: list[str]) -> str:
-    variable = f"{term.variable}[{', '.join(selection)}]" if selection else term.variable
+def _build_sum(term: _CompiledTerm) -> str:
+    variable = f"where({term.variable}, {term.lookup})" if term.dimensions else term.variable
     over = ["nodes", "techs", "carriers"]
     if term.weighted:
         variable = f"{variable} * {_WEIGHTS}"
@@ -179,12 +191,9 @@ def _is_binding(model: calliope.model.Model, constraint: CompiledConstraint) -> 
 
 
 def _calculate_activity(model: calliope.model.Model, term: _CompiledTerm) -> float:
-    solved = model.backend.get_variable(term.variable, as_backend_objs=False)
-    selected = solved.sel(_as_selection(term.slices))
+    selected = model.backend.get_variable(term.variable, as_backend_objs=False)
+    if term.dimensions:
+        selected = selected.where(model.inputs[term.lookup].fillna(False).astype(bool))
     if term.weighted:
         selected = selected * model.inputs[_WEIGHTS]
     return term.coefficient * float(selected.astype(float).sum(skipna=True))
-
-
-def _as_selection(slices: Sequence[tuple[str, Sequence[str]]]) -> Mapping[str, list[str]]:
-    return {dimension: list(labels) for dimension, labels in slices}

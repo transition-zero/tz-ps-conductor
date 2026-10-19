@@ -56,10 +56,11 @@ def build_model_definition(
     model: NetworkModel,
     series: Mapping[SeriesKey, pd.DataFrame],
     appended_math: Mapping[str, Mapping[str, Any]] | None = None,
+    appended_data: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CalliopeModelDefinition:
     """Series come from ``series`` alone, as frames with a column per component and a
     row per timestep; a series the model holds is ignored. ``appended_math`` is applied
-    after the network's own maths."""
+    after the network's own maths, and ``appended_data`` becomes ``data_definitions``."""
     by_type = _group_by_type(model)
     held = _collect_inputs(model, by_type, series)
     settings = _find_global(by_type)
@@ -73,6 +74,8 @@ def build_model_definition(
     }
     if entries:
         definition["data_tables"] = entries
+    if appended_data:
+        definition["data_definitions"] = dict(appended_data)
     return CalliopeModelDefinition(definition, tables, math.math_files)
 
 
