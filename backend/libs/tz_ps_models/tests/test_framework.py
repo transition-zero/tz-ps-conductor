@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from tz_ps_models import ComponentModel, NetworkModel
-from tz_ps_models.component import ComponentType
+from tz_ps_models.component import ComponentType, PortFamily
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_models.framework import (
     ComponentModelFramework,
@@ -520,3 +520,28 @@ def test_an_attribute_the_framework_does_not_declare_can() -> None:
 
 def test_an_unregistered_framework_declares_nothing_to_refuse() -> None:
     assert is_writable_outside_a_solve("Generator", "p_max_pu", "nonesuch")
+
+
+def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
+    flow = _parameter_type("flow", SeriesSupport.REQUIRED, is_output=True)
+    family = PortFamily(
+        name="flow", base="flow", input=False, pattern=r"^flow\[carriers=[a-z]+\](?![\s\S])"
+    )
+    Framework.register(
+        _FrameworkWithTypes(
+            "pypsa", (_generator_with(flow).model_copy(update={"port_families": (family,)}),)
+        )
+    )
+
+    assert not is_writable_outside_a_solve("Generator", "flow[carriers=power]", "pypsa")
+    assert not is_writable_outside_a_solve("Generator", "flow", "pypsa")
+    assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
+
+
+def test_a_framework_reports_no_network_problems_by_default() -> None:
+    framework = Framework.register(_FrameworkWithTypes("pypsa", (_generator_type(),)))
+    network = NetworkModel(name="n", framework_name="pypsa", timesteps=("a", "b"))
+    network.add_or_replace(ComponentModel(name="solar", component_type="Generator"))
+
+    assert framework.list_network_problems(network) == []
+    network.validate_values()

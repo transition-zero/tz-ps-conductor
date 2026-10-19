@@ -17,9 +17,20 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 5
     ignore:
-      # Bumped by hand: the component registry is generated from this exact
-      # version, so a new PyPSA version needs the registry regenerated too.
+      # Bumped by hand: each framework's component registry is generated from its
+      # exact pinned version, so a new version needs the registry regenerated too.
+      # Every update type is named rather than none: GitHub documents that
+      # update-types applies to version updates only, so security fixes still arrive.
+      - dependency-name: "calliope"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
       - dependency-name: "pypsa"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     groups:
       # Group dev tooling into a single PR to cut review noise.
       dev-dependencies:

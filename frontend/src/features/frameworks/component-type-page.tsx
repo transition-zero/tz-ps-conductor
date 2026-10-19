@@ -242,6 +242,16 @@ function familyColumnsFor(tokens: TypeTokens): DataGridColumn<PortFamily>[] {
 			width: 150,
 		},
 		{
+			colId: "pattern",
+			headerName: "Member pattern",
+			field: "pattern",
+			wrapText: true,
+			autoHeight: true,
+			cellClass: cn(WRAPPED, "font-mono"),
+			flex: 1,
+			minWidth: 220,
+		},
+		{
 			colId: "role",
 			headerName: "Role",
 			valueGetter: ({ data }) => (data?.input ? "Input" : "Output"),

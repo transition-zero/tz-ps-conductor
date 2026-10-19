@@ -129,6 +129,15 @@ class SqliteRunStore(DurableRunStore):
         logger.debug("read run %r", run_id)
         return run
 
+    def get_view(self, run_id: str) -> RunView:
+        statement = _build_runs_with_their_latest_job_query().where(RUNS.c.run_id == run_id)
+        with self._engine.connect() as connection:
+            row = connection.execute(statement).one_or_none()
+        if row is None:
+            raise_logged(logger, RunNotFoundError(run_id))
+        logger.debug("read run %r with its latest attempt", run_id)
+        return _build_run_view(row)
+
     def exists(self, run_id: str) -> bool:
         with self._engine.connect() as connection:
             row = connection.execute(

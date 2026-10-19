@@ -50,6 +50,23 @@ Feature: Uploading a network file as an import
       | example_3.nc | nowhere | seville | pypsa     | 404    | project-not-found |
       | big.nc       | acme    | seville | pypsa     | 413    | file-too-large    |
 
+  # Calliope follows a model.yaml's imports and file paths anywhere on disk, and staging
+  # names every upload "<id>.nc", so a YAML upload must never reach a reader.
+  Scenario Outline: A model.yaml upload is refused and says to upload NetCDF
+    Given a running API whose imports take at most 200000 bytes
+    And project "acme" exists for uploads
+    When "<file>" is uploaded to project "acme" as network "seville" on framework "<framework>"
+    Then the API answers 415
+    And the problem is a "unsupported-media-type"
+    And the problem detail says upload a NetCDF file (.nc) instead
+    And the problem detail says it is read from Python only
+    And no file is staged
+
+    Examples:
+      | file       | framework |
+      | model.yaml | calliope  |
+      | Model.YML  | pypsa     |
+
   Scenario: A file of exactly the limit is accepted
     Given a running API whose imports take at most 135000 bytes
     And project "acme" exists for uploads

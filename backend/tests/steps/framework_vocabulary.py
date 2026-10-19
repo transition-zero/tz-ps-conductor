@@ -14,11 +14,11 @@ from tz_ps_models import (
     UnknownFrameworkError,
 )
 from tz_ps_solver_pypsa.statics import (
-    SolvedNetwork,
     SolveMeasurements,
     build_pypsa_network,
     build_solved_network,
 )
+from tz_ps_solver_support import SolvedNetwork
 
 _DISPATCH_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "zone_1"},
