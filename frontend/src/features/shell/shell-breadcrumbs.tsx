@@ -9,7 +9,10 @@ import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
-import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+} from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	Breadcrumb,
@@ -24,7 +27,7 @@ import { SECTIONS, sectionOf } from "./section";
 import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
-	const { project, name, framework, type, attribute, id } = useParams({
+	const { project, name, framework, type, attribute, id, version } = useParams({
 		strict: false,
 	});
 	const pathname = useLocation({ select: (l) => l.pathname });
@@ -121,7 +124,7 @@ export function ShellBreadcrumbs() {
 				)}
 				{project !== undefined && name !== undefined && versions && (
 					<Crumb>
-						{comparing ? (
+						{comparing || version !== undefined ? (
 							<BreadcrumbLink
 								render={
 									<Link
@@ -142,6 +145,19 @@ export function ShellBreadcrumbs() {
 						<CrumbPage>Compare</CrumbPage>
 					</Crumb>
 				)}
+				{project !== undefined &&
+					name !== undefined &&
+					version !== undefined && (
+						<Crumb>
+							<CrumbPage>
+								<VersionNumber
+									project={project}
+									network={name}
+									versionId={version}
+								/>
+							</CrumbPage>
+						</Crumb>
+					)}
 				{project !== undefined && name !== undefined && type !== undefined && (
 					<Crumb>
 						{attribute === undefined ? (
@@ -241,4 +257,21 @@ function NetworkTypeLabel({
 	) : (
 		<TypeLabel framework={data.framework} urlToken={urlToken} />
 	);
+}
+
+function VersionNumber({
+	project,
+	network,
+	versionId,
+}: {
+	project: string;
+	network: string;
+	versionId: string;
+}) {
+	const version = useQuery(
+		getGetNetworkVersionQueryOptions(project, network, versionId),
+	);
+	return version.data === undefined
+		? versionId
+		: `v${version.data.version_number}`;
 }

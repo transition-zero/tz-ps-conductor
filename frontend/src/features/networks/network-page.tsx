@@ -208,7 +208,7 @@ export function NetworkPage({
 							>
 								{frameworkName(frameworks.data?.items, network.framework)}
 							</Badge>
-							<VersionName network={network} link />
+							<VersionName network={network} link="versions" />
 							{latestRuns.isPending ? (
 								<Skeleton className="h-6 w-24 rounded-full" />
 							) : latestRuns.isError ? (
