@@ -635,7 +635,7 @@ repeated here.
   `dependencies.build_capabilities()` from the warehouse the server opened, never from the
   config: a document can name GIT while the server runs on JSON files. `network_history`
   is `NetworkWarehouse.keeps_history`; its `reason` is `git-not-installed` when the
-  composition root fell back (the document names no kind), else `configured`. A reason is
+  composition root fell back (the document names no kind and git is absent), else `configured`. A reason is
   a `CapabilityReason` member, whose value a client matches on. It answers an `ETag`, a
   digest of the body, and `Cache-Control: no-cache`, as a framework read does.
 - **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the

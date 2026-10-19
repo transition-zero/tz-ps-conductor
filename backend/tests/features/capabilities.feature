@@ -18,6 +18,12 @@ Feature: What this server can do
     And network history is not available, because "configured"
     And the network history detail is "This storage keeps only the current version of each network."
 
+  Scenario: A server whose config names no warehouse kind keeps every version where git is installed
+    Given a running API whose config names no warehouse kind, on a machine with git
+    When the capabilities are read
+    Then the API answers 200
+    And network history is available, because "configured"
+
   Scenario: A server that falls back for want of git says how to keep every version
     Given a running API whose config names no warehouse kind, on a machine without git
     When the capabilities are read

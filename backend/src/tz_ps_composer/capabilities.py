@@ -25,17 +25,17 @@ class Capabilities:
     network_history: Capability
 
 
-def build_network_history(*, keeps_history: bool, is_git_fallback: bool) -> Capability:
+def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capability:
     if keeps_history:
         return Capability(
             True,
             CapabilityReason.CONFIGURED,
             "This storage keeps every version of each network.",
         )
-    if is_git_fallback:
+    if reason is CapabilityReason.GIT_NOT_INSTALLED:
         return Capability(
             False,
-            CapabilityReason.GIT_NOT_INSTALLED,
+            reason,
             "git is not on the path. Install git, or set storage.warehouse_kind.",
         )
     return Capability(

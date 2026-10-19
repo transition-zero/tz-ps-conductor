@@ -21,6 +21,16 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
+@given("a running API whose config names no warehouse kind, on a machine with git")
+def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    which = shutil.which
+    monkeypatch.setattr(
+        shutil, "which", lambda name: "/usr/bin/git" if name == "git" else which(name)
+    )
+    clear_dependencies()
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
 @when("the capabilities are read")
 def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext) -> None:
     framework_read_context.first = _send(lifecycle_context, CAPABILITIES_URL)
