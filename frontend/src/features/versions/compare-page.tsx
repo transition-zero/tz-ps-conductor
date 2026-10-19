@@ -51,7 +51,8 @@ import {
 	TypeSection,
 } from "./compare-sections";
 import { RestoreVersionDialog } from "./restore-dialog";
-import { VersionSummary, versionBodyQueryOptions } from "./version-summary";
+import { versionBodyQueryOptions } from "./version-body";
+import { VersionSummary } from "./version-summary";
 
 export interface CompareSearch {
 	from: string;
@@ -326,7 +327,11 @@ function VersionCard({
 	current: boolean;
 }) {
 	const body = useQuery(
-		versionBodyQueryOptions(project, name, version.version_id),
+		versionBodyQueryOptions({
+			project,
+			network: name,
+			version: version.version_id,
+		}),
 	);
 	return (
 		<article
