@@ -218,7 +218,7 @@ class TestConstruction:
     def test_raises_when_git_is_not_installed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(_git.shutil, "which", lambda _name: None)  # type: ignore[attr-defined]
+        monkeypatch.setattr("shutil.which", lambda _name: None)
         with pytest.raises(GitNotInstalledError):
             GitJsonNetworkWarehouse(tmp_path)
 
