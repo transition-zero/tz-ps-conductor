@@ -45,7 +45,7 @@ async function openDialog(installed = [framework("PyPSA")]) {
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
 		getGetProjectMockHandler(project("Sandbox")),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 	);
 	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
 	await userEvent.click(

@@ -29,6 +29,7 @@ from typing import Any, Protocol
 
 from tz_ps_models import (
     CopiedFrom,
+    CustomConstraint,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -111,8 +112,15 @@ class TimestepsChange:
     keep_indices: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class ConstraintsChange:
+    """The content of a version a person authored by replacing the custom constraints."""
+
+    constraints: tuple[CustomConstraint, ...]
+
+
 def validate_update_arguments(
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
     expected_version_id: VersionId | None = None,
@@ -360,7 +368,12 @@ class NetworkWarehouse(Protocol):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -371,7 +384,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of four
+        ``content`` says where the new version's content comes from, in one of five
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``SolveResult`` is a run's version: its handover names two objects in
         an object store, and the version is the parent carrying that handover's outputs
@@ -387,7 +400,10 @@ class NetworkWarehouse(Protocol):
         the parent cut to the timesteps it keeps, every series with it, again with the
         outputs dropped; parquet is filtered and renumbered parquet to parquet, and
         indexes that are empty, not strictly increasing or past the parent's axis raise
-        ValueError before anything is written. None is the parent with
+        ValueError before anything is written. A ``ConstraintsChange`` is the parent's
+        document with its constraints replaced and its outputs dropped; the parent's input
+        partitions are carried as they are, neither read nor written again, and a name
+        held twice raises ValueError before anything is written. None is the parent with
         its outputs dropped. A call giving neither numbers nor ``status`` asks for nothing
         and raises ValueError.
 
@@ -707,7 +723,12 @@ class AsyncNetworkWarehouse(Protocol):
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,

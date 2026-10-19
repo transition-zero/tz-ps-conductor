@@ -1,21 +1,35 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { HistoryNote } from "#/features/capabilities/history-note";
 import type { VersionRef } from "#/features/versions/version-body";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
 import { VersionLink } from "#/features/versions/version-link";
+import type { Capability } from "#/sdk/generated/model/capability";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
-import { formatObjective, formatSolveTime, fullObjective } from "./run-format";
+import { RunConstraints } from "./run-constraints";
+import {
+	formatNetworkAsRead,
+	formatObjective,
+	formatSolveTime,
+	fullObjective,
+} from "./run-format";
+import { REPLACED_NOTE } from "./solved";
 import { TypeRail } from "./solved-components";
 
 function versionOrId(
 	versions: readonly NetworkVersion[] | undefined,
 	id: string,
+	keepsHistory: boolean,
 ): string {
 	const version = findVersion(versions, id);
-	return version === undefined ? id : versionLabel(version);
+	if (version !== undefined) {
+		return versionLabel(version, keepsHistory);
+	}
+	return id;
 }
 
 function ResultCard({
@@ -39,11 +53,16 @@ export function RunResults({
 	run,
 	solved,
 	type,
+	history,
+	replaced,
 }: {
 	run: Run;
 	solved: VersionRef | undefined;
 	type: string | undefined;
+	history: Capability;
+	replaced: boolean;
 }) {
+	const keepsHistory = history.is_available;
 	const versions = useQuery({
 		...getListNetworkVersionsQueryOptions(
 			solved?.project ?? "",
@@ -80,25 +99,54 @@ export function RunResults({
 						<span className="text-muted-foreground">Not stored</span>
 					) : (
 						<>
-							<VersionLink version={solved}>
-								{versionOrId(versions.data?.items, solved.version)}
-							</VersionLink>
+							{replaced ? (
+								<span className="text-muted-foreground">
+									A later edit replaced this version.
+								</span>
+							) : keepsHistory ? (
+								<VersionLink version={solved}>
+									{versionOrId(versions.data?.items, solved.version, true)}
+								</VersionLink>
+							) : (
+								<Link
+									to="/projects/$project/networks/$name"
+									params={{ project: solved.project, name: solved.network }}
+									className="text-link"
+								>
+									{versionOrId(versions.data?.items, solved.version, false)}
+								</Link>
+							)}
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
-									<VersionLink
-										version={{ ...solved, version: run.network.version_id }}
-									>
-										{versionOrId(versions.data?.items, run.network.version_id)}
-									</VersionLink>
+									{keepsHistory ? (
+										<VersionLink
+											version={{ ...solved, version: run.network.version_id }}
+										>
+											{versionOrId(
+												versions.data?.items,
+												run.network.version_id,
+												true,
+											)}
+										</VersionLink>
+									) : (
+										formatNetworkAsRead(run)
+									)}
 								</span>
 							)}
 						</>
 					)}
 				</ResultCard>
 			</div>
-			{solved !== undefined && (
-				<TypeRail run={run} solved={solved} type={type} />
+			{replaced ? (
+				<HistoryNote history={history}>{REPLACED_NOTE}</HistoryNote>
+			) : (
+				solved !== undefined && (
+					<>
+						<RunConstraints solved={solved} />
+						<TypeRail run={run} solved={solved} type={type} />
+					</>
+				)
 			)}
 		</>
 	);

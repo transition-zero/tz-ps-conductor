@@ -7,16 +7,26 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	capabilitiesQueryOptions,
+	loadCapabilities,
+} from "#/features/capabilities/capabilities";
+import { HistoryNote } from "#/features/capabilities/history-note";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { fetchFresh } from "#/lib/fetch-fresh";
 import { plural } from "#/lib/format-number";
 import { shortId } from "#/lib/short-id";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
+	getGetNetworkQueryKey,
 	getGetNetworkSuspenseQueryOptions,
+	getListNetworkVersionsQueryKey,
 	getListNetworkVersionsSuspenseQueryOptions,
+	getNetwork,
+	listNetworkVersions,
 } from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -50,12 +60,15 @@ export async function loadVersionsPage(
 ): Promise<void> {
 	try {
 		await Promise.all([
-			queryClient.ensureQueryData(
-				getGetNetworkSuspenseQueryOptions(project, name),
+			fetchFresh(queryClient, getGetNetworkQueryKey(project, name), () =>
+				getNetwork(project, name),
 			),
-			queryClient.ensureQueryData(
-				getListNetworkVersionsSuspenseQueryOptions(project, name),
+			fetchFresh(
+				queryClient,
+				getListNetworkVersionsQueryKey(project, name),
+				() => listNetworkVersions(project, name),
 			),
+			loadCapabilities(queryClient),
 		]);
 	} catch (error) {
 		throw notFoundFrom(error, { project, network: name });
@@ -75,6 +88,10 @@ export function VersionsPage({
 	const { data: versions } = useSuspenseQuery(
 		getListNetworkVersionsSuspenseQueryOptions(project, name),
 	);
+	const {
+		data: { network_history: networkHistory },
+	} = useSuspenseQuery(capabilitiesQueryOptions());
+	const keepsHistory = networkHistory.is_available;
 	const navigate = useNavigate();
 	const [selected, setSelected] = useState<string[]>([]);
 	const [restoring, setRestoring] = useState<NetworkVersion>();
@@ -122,7 +139,7 @@ export function VersionsPage({
 						</Link>
 						<span aria-hidden>·</span>
 						<span>{plural(versions.items.length, "version")}</span>
-						{current !== undefined && (
+						{current !== undefined && keepsHistory && (
 							<>
 								<span aria-hidden>·</span>
 								<span>current v{current.version.version_number}</span>
@@ -136,10 +153,10 @@ export function VersionsPage({
 					</Button>
 				</PageHeaderActions>
 			</PageHeader>
-			{!versions.keeps_history && (
-				<p className="text-muted-foreground text-sm">
+			{!keepsHistory && (
+				<HistoryNote history={networkHistory}>
 					This storage keeps only the current version.
-				</p>
+				</HistoryNote>
 			)}
 			<div className="flex items-start gap-4">
 				<ul
@@ -153,6 +170,7 @@ export function VersionsPage({
 							name={name}
 							row={row}
 							laneCount={history.laneCount}
+							keepsHistory={keepsHistory}
 							checked={selected.includes(row.version.version_id)}
 							onCheckedChange={(checked) =>
 								toggle(row.version.version_id, checked)
@@ -176,6 +194,7 @@ export function VersionsPage({
 						project={project}
 						name={name}
 						version={shown.version}
+						keepsHistory={keepsHistory}
 						onClose={() => {
 							setShownId(undefined);
 							document
@@ -214,6 +233,7 @@ function VersionRow({
 	name,
 	row,
 	laneCount,
+	keepsHistory,
 	checked,
 	onCheckedChange,
 	onCompareWithCurrent,
@@ -226,6 +246,7 @@ function VersionRow({
 	name: string;
 	row: HistoryRow;
 	laneCount: number;
+	keepsHistory: boolean;
 	checked: boolean;
 	onCheckedChange: (checked: boolean) => void;
 	onCompareWithCurrent: (() => void) | undefined;
@@ -236,7 +257,7 @@ function VersionRow({
 }) {
 	const { version } = row;
 	const runId = version.authoring_run_id;
-	const label = versionLabel(version);
+	const label = versionLabel(version, keepsHistory);
 	return (
 		<li
 			data-version-id={version.version_id}
@@ -255,13 +276,15 @@ function VersionRow({
 			/>
 			<HistoryGutter row={row} laneCount={laneCount} />
 			<div className="flex h-full min-w-0 flex-1 items-center gap-3 border-b pr-4 group-last:border-b-0">
-				<VersionLink
-					version={{ project, network: name, version: version.version_id }}
-					aria-label={`Open ${label}`}
-					className="w-10 shrink-0 font-medium hover:underline"
-				>
-					v{version.version_number}
-				</VersionLink>
+				{keepsHistory && (
+					<VersionLink
+						version={{ project, network: name, version: version.version_id }}
+						aria-label={`Open ${label}`}
+						className="w-10 shrink-0 font-medium hover:underline"
+					>
+						v{version.version_number}
+					</VersionLink>
+				)}
 				<div className="flex min-w-0 flex-1 flex-col">
 					<span className="flex min-w-0 items-center gap-2">
 						<button
@@ -276,7 +299,7 @@ function VersionRow({
 								shown && "font-medium",
 							)}
 						>
-							{version.title}
+							{keepsHistory ? version.title : label}
 						</button>
 						{row.current && <Badge variant="secondary">current</Badge>}
 					</span>
@@ -371,12 +394,14 @@ function VersionPanel({
 	project,
 	name,
 	version,
+	keepsHistory,
 	onClose,
 	children,
 }: {
 	project: string;
 	name: string;
 	version: NetworkVersion;
+	keepsHistory: boolean;
 	onClose: () => void;
 	children: ReactNode;
 }) {
@@ -408,7 +433,7 @@ function VersionPanel({
 					tabIndex={-1}
 					className="min-w-0 font-medium outline-none"
 				>
-					{versionLabel(version)}
+					{versionLabel(version, keepsHistory)}
 				</h2>
 				<Button
 					variant="ghost"

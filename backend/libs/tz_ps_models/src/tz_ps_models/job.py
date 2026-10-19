@@ -22,6 +22,9 @@ class FailureReason(Enum):
     SOLVER_ERROR = "solver_error"
     RETRIES_EXHAUSTED = "retries_exhausted"
     UNKNOWN = "unknown"
+    INVALID = "invalid"
+    """The network cannot be solved as it stands, such as a custom constraint holding no
+    decision variable."""
 
 
 class JobStatus(Enum):

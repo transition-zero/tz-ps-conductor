@@ -106,7 +106,7 @@ function arrangeImport(
 function arrangeLanding() {
 	server.use(
 		getGetNetworkMockHandler(IMPORTED),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetNetworkSeriesIndexMockHandler({
 			version_id: "example_3-v1",
 			series: {},

@@ -1,3 +1,4 @@
+export * from './capabilities/capabilities.ts';
 export * from './components/components.ts';
 export * from './imports/imports.ts';
 export * from './networks/networks.ts';

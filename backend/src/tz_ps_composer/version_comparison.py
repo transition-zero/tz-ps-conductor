@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
+    CustomConstraint,
     HeldSeries,
     NetworkDocument,
     NetworkRecord,
@@ -70,6 +71,19 @@ class SeriesComparison:
 
 
 @dataclass(frozen=True)
+class ChangedConstraint:
+    name: str
+    fields: tuple[FieldChange, ...]
+
+
+@dataclass(frozen=True)
+class ConstraintComparison:
+    added: tuple[CustomConstraint, ...]
+    removed: tuple[CustomConstraint, ...]
+    changed: tuple[ChangedConstraint, ...]
+
+
+@dataclass(frozen=True)
 class VersionComparison:
     from_record: NetworkRecord
     to_record: NetworkRecord
@@ -78,6 +92,9 @@ class VersionComparison:
     declare has no url token and is left out, as the series index leaves it out."""
 
     series: SeriesComparison
+    constraints: ConstraintComparison
+    """Matched by name, so a renamed constraint is one removed and one added, and a
+    change of order alone is no difference."""
 
     @property
     def has_changed_timesteps(self) -> bool:
@@ -109,6 +126,7 @@ def build_version_comparison(before: NetworkDocument, after: NetworkDocument) ->
             _build_series_lengths(before.series, before_spellings),
             _build_series_lengths(after.series, after_spellings),
         ),
+        constraints=_compare_constraints(before.record.constraints, after.record.constraints),
     )
 
 
@@ -233,3 +251,33 @@ def _compare_series(
             if before[item] != after[item]
         ),
     )
+
+
+def _compare_constraints(
+    before: Iterable[CustomConstraint], after: Iterable[CustomConstraint]
+) -> ConstraintComparison:
+    before_by_name = {constraint.name: constraint for constraint in before}
+    after_by_name = {constraint.name: constraint for constraint in after}
+    changed = (
+        ChangedConstraint(
+            name,
+            _compare_fields(
+                _build_constraint_fields(before_by_name[name]),
+                _build_constraint_fields(after_by_name[name]),
+            ),
+        )
+        for name in sorted(before_by_name.keys() & after_by_name.keys())
+    )
+    return ConstraintComparison(
+        added=tuple(
+            after_by_name[name] for name in sorted(after_by_name.keys() - before_by_name.keys())
+        ),
+        removed=tuple(
+            before_by_name[name] for name in sorted(before_by_name.keys() - after_by_name.keys())
+        ),
+        changed=tuple(constraint for constraint in changed if constraint.fields),
+    )
+
+
+def _build_constraint_fields(constraint: CustomConstraint) -> dict[str, Any]:
+    return constraint.model_dump(exclude={"name"})

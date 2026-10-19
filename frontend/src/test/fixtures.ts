@@ -1,8 +1,10 @@
+import type { Capabilities } from "#/sdk/generated/model/capabilities";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentPage } from "#/sdk/generated/model/componentPage";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { ComponentTypeSummaryPage } from "#/sdk/generated/model/componentTypeSummaryPage";
+import type { ConstraintVocabulary } from "#/sdk/generated/model/constraintVocabulary";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import type { Framework } from "#/sdk/generated/model/framework";
@@ -72,6 +74,7 @@ export function framework(
 		version: "1.3.0",
 		revision: `sha256:${name.toLowerCase()}`,
 		component_type_count: 15,
+		supports_constraints: true,
 		...overrides,
 	};
 }
@@ -267,6 +270,33 @@ export function solveOption(
 	};
 }
 
+// PyPSA's constraint vocabulary as the API publishes it.
+export function pypsaConstraintVocabulary(): ConstraintVocabulary {
+	const one = ["name", "carrier", "bus"];
+	const two = [...one, "bus0", "bus1"];
+	return {
+		quantities: [
+			{ name: "Generator.p_nom", kind: "capacity", filter_keys: one },
+			{ name: "Line.s_nom", kind: "capacity", filter_keys: two },
+			{ name: "Link.p_nom", kind: "capacity", filter_keys: two },
+			{ name: "Process.p_nom", kind: "capacity", filter_keys: two },
+			{ name: "StorageUnit.p_nom", kind: "capacity", filter_keys: one },
+			{ name: "Store.e_nom", kind: "capacity", filter_keys: one },
+			{
+				name: "Transformer.s_nom",
+				kind: "capacity",
+				filter_keys: ["name", "bus", "bus0", "bus1"],
+			},
+			{ name: "Generator.p", kind: "dispatch", filter_keys: one },
+			{ name: "Link.p0", kind: "dispatch", filter_keys: two },
+			{ name: "Link.p1", kind: "dispatch", filter_keys: two },
+			{ name: "StorageUnit.p_dispatch", kind: "dispatch", filter_keys: one },
+			{ name: "Load.p_set", kind: "input", filter_keys: one },
+		],
+		filter_keys: two,
+	};
+}
+
 const WITH_HIGHS = [{ option: "solver", values: ["highs"] }];
 
 // PyPSA's options as the API publishes them on a machine with HiGHS alone.
@@ -332,4 +362,30 @@ export function pypsaSolveOptions(
 			}),
 		],
 	};
+}
+
+// The server's three answers, worded as it words them.
+const NETWORK_HISTORY = {
+	kept: {
+		is_available: true,
+		reason: "configured",
+		detail: "This storage keeps every version of each network.",
+	},
+	"one version": {
+		is_available: false,
+		reason: "configured",
+		detail: "This storage keeps only the current version of each network.",
+	},
+	"git missing": {
+		is_available: false,
+		reason: "git-not-installed",
+		detail:
+			"git is not on the path. Install git, or set storage.warehouse_kind.",
+	},
+} as const satisfies Record<string, Capabilities["network_history"]>;
+
+export function capabilities(
+	history: keyof typeof NETWORK_HISTORY = "kept",
+): Capabilities {
+	return { network_history: { ...NETWORK_HISTORY[history] } };
 }

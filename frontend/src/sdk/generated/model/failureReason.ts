@@ -69,4 +69,5 @@ export const FailureReason = {
   solver_error: 'solver_error',
   retries_exhausted: 'retries_exhausted',
   unknown: 'unknown',
+  invalid: 'invalid',
 } as const;

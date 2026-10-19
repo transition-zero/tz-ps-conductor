@@ -125,7 +125,7 @@ export function VersionPage({
 		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading className="grow">
-					<PageHeaderTitle>{versionLabel(version)}</PageHeaderTitle>
+					<PageHeaderTitle>{versionLabel(version, true)}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
 						<Link
 							to="/projects/$project/networks/$name"
