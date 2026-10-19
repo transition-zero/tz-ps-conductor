@@ -30,6 +30,9 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    ConstraintProblem,
+    ConstraintsNotSupportedError,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     InvalidSolveParamsError,
     UnknownComponentTypeError,
@@ -86,6 +89,7 @@ from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
     LocatedError,
+    PositionedError,
     build_problem_schemas,
     build_series_patch_schemas,
 )
@@ -270,6 +274,22 @@ def _build_network_values_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_invalid_constraints_detail(exc: Exception) -> str:
+    return cast(InvalidConstraintsError, exc).summary
+
+
+def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
+    problems = cast(InvalidConstraintsError, exc).problems
+    return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
+
+
+def _build_constraint_error(problem: ConstraintProblem) -> LocatedError:
+    location = _build_location(("body", "constraints", problem.index, "expression"))
+    if problem.position is None:
+        return LocatedError(location=location, message=problem.message)
+    return PositionedError(location=location, message=problem.message, position=problem.position)
+
+
 def _build_refused_solve_params_detail(exc: Exception) -> str:
     count = len(cast(InvalidSolveParamsError, exc).failures)
     return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
@@ -432,6 +452,17 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_invalid_network_values_detail,
         _build_network_values_problems,
         log_detail=str,
+    ),
+    InvalidConstraintsError: Problem(
+        422,
+        "invalid-constraints",
+        "Invalid constraints",
+        _build_invalid_constraints_detail,
+        _build_constraint_problems,
+        log_detail=str,
+    ),
+    ConstraintsNotSupportedError: Problem(
+        422, "constraints-not-supported", "Framework takes no constraints"
     ),
     InvalidSolveParamsError: Problem(
         422,

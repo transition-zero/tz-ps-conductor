@@ -74,7 +74,7 @@ function serveVersions(items: NetworkVersion[] = [V4, V3]) {
 			atVersion(new URL(request.url).searchParams.get("version")),
 		),
 		getListNetworksMockHandler(networkPage([atVersion(null)])),
-		getListNetworkVersionsMockHandler({ items, keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items }),
 		getGetNetworkVersionMockHandler(({ params }) => {
 			const found = items.find(
 				(item) => item.version_id === String(params.versionId),

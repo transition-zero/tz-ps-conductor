@@ -9,6 +9,10 @@ import {
 	useState,
 } from "react";
 import { toast } from "sonner";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
 import { useDraft } from "#/features/components/use-draft";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { useAppForm } from "#/features/forms/app-form";
@@ -166,11 +170,13 @@ function SaveAsNetworkForm({
 	const current = source.data?.version_id ?? "";
 	const initialVersion = versionId ?? current;
 	const versions = useQuery(getListNetworkVersionsQueryOptions(project, name));
+	const capabilities = useQuery(capabilitiesQueryOptions());
+	const isHistoryKept = keepsHistory(capabilities.data);
 	const versionItems = [...(versions.data?.items ?? [])]
 		.reverse()
 		.map((version) => ({
 			value: version.version_id,
-			label: versionLabel(version),
+			label: versionLabel(version, isHistoryKept),
 		}));
 
 	const form = useAppForm({

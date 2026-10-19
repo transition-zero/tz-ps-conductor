@@ -23,6 +23,7 @@ from tz_ps_models import (
     ImportStatus,
     NetworkRef,
     NetworkStatus,
+    ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
     RunLogLine,
@@ -34,8 +35,11 @@ from tz_ps_models import (
     validate_project_name,
     validate_storable_text,
 )
+from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
+
+from tz_ps_composer.capabilities import CapabilityReason
 
 PROBLEM_JSON = "application/problem+json"
 
@@ -49,6 +53,12 @@ class LocatedError(BaseModel):
     of a refused series, e.g. ``Generator.gas.p_max_pu``."""
 
     message: str
+
+
+class PositionedError(LocatedError):
+    position: int
+    """The 0-based offset, in code points, of the character at fault in the text the
+    location names."""
 
 
 class Error(BaseModel):
@@ -175,6 +185,19 @@ def _validate_distinct_timesteps(timesteps: list[str]) -> list[str]:
 Timesteps = Annotated[list[TrimmedText], AfterValidator(_validate_distinct_timesteps)]
 
 
+class Constraint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: TrimmedName
+    expression: Annotated[StorableText, Field(min_length=1)]
+    description: StorableText = ""
+
+
+def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constraint]:
+    validate_distinct_constraint_names(constraint.name for constraint in constraints)
+    return constraints
+
+
 class NetworkCreate(BaseModel):
     name: AddressableName
     # Trimmed for the same reason a name is: Framework.get strips before it looks the
@@ -189,6 +212,8 @@ class NetworkCreate(BaseModel):
 
     description: StorableText = ""
 
+    constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)] = []
+
 
 class NetworkUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -200,6 +225,44 @@ class NetworkTimesteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timesteps: Timesteps
+
+
+class NetworkConstraints(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+
+
+class ConstraintCheckProblem(BaseModel):
+    severity: ProblemSeverity
+    """A save refuses an ``error`` and keeps a constraint whose problems are all
+    ``warning``s."""
+    message: str
+    position: int | None
+    """The 0-based offset, in code points, of the character at fault in the expression."""
+
+
+class QuantityMatchCount(BaseModel):
+    """For a PyPSA capacity, a variable is an extendable component and a constant a fixed
+    one."""
+
+    quantity: str
+    position: int
+    """Where the quantity's ``sum`` starts in the expression."""
+    variables: int
+    constants: int
+
+
+class CheckedConstraint(BaseModel):
+    name: str
+    problems: list[ConstraintCheckProblem]
+    quantities: list[QuantityMatchCount]
+    """Each quantity in the order written; empty while the constraint holds an error."""
+
+
+class ConstraintCheck(BaseModel):
+    constraints: list[CheckedConstraint]
+    """One per constraint sent, in the order sent."""
 
 
 class TimestepsSlice(BaseModel):
@@ -218,6 +281,7 @@ class Network(BaseModel):
     metadata: dict[str, MetadataValue] = {}
     timesteps: list[str] = []
     description: str = ""
+    constraints: list[Constraint] = []
     component_counts: dict[str, int] = {}
 
 
@@ -246,7 +310,6 @@ class NetworkVersion(BaseModel):
 
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
-    keeps_history: bool
 
 
 ComponentsByType = dict[str, list[ComponentBody]]
@@ -258,12 +321,19 @@ class NetworkComponents(BaseModel):
     components: ComponentsByType
 
 
+class ConstraintResult(BaseModel):
+    name: str
+    dual: float | None
+    binding: bool
+
+
 class NetworkResults(BaseModel):
     version_id: str | None = None
     authoring_run_id: str | None = None
     objective: float
     snapshots: list[str]
     outputs: OutputsByType
+    constraints: list[ConstraintResult] = []
 
 
 class _ComponentAttributes(BaseModel):
@@ -461,6 +531,16 @@ class Framework(BaseModel):
 
 class FrameworkPage(BaseModel):
     items: list[Framework]
+
+
+class Capability(BaseModel):
+    is_available: bool
+    reason: CapabilityReason
+    detail: str
+
+
+class Capabilities(BaseModel):
+    network_history: Capability
 
 
 class ComponentTypeSummary(BaseModel):
@@ -700,6 +780,17 @@ class SeriesComparison(BaseModel):
     changed: list[ChangedSeries]
 
 
+class ChangedConstraint(BaseModel):
+    name: str
+    fields: list[FieldChange]
+
+
+class ConstraintComparison(BaseModel):
+    added: list[Constraint]
+    removed: list[Constraint]
+    changed: list[ChangedConstraint]
+
+
 class ComparisonSummary(BaseModel):
     added: int
     removed: int
@@ -713,6 +804,7 @@ class NetworkVersionComparison(BaseModel):
     description: DescriptionComparison
     components: dict[str, ComponentTypeComparison]
     series: SeriesComparison
+    constraints: ConstraintComparison
     summary: ComparisonSummary
     """Components only, across every type."""
 
@@ -744,3 +836,4 @@ class RunResults(BaseModel):
     objective: float
     snapshots: list[str]
     outputs: OutputsByType
+    constraints: list[ConstraintResult] = []
