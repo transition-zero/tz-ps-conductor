@@ -17,7 +17,6 @@ import {
 	type IncomingField,
 	sameKey,
 } from "../draft/draft";
-import { portMemberNumber } from "../port-member";
 import { type TypeNames, typeNameOf } from "../type-label";
 
 export interface DeleteReading {
@@ -113,8 +112,8 @@ function referenceOf(
 		return field.references;
 	}
 	return (
-		description.port_families.find(
-			(family) => portMemberNumber(family.name, attribute) !== undefined,
+		description.port_families.find((family) =>
+			new RegExp(family.pattern).test(attribute),
 		)?.references ?? null
 	);
 }

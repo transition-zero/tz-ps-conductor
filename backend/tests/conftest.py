@@ -34,6 +34,35 @@ class TwiceSolvedNetwork(NamedTuple):
     v4: "VersionInfo"
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        metavar="K/N",
+        help="run only the collected tests at positions K, K+N, K+2N, ... (1-based)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Round-robin rather than in halves, so each shard takes a share of every feature
+    file and the shards stay even as one file grows. Every xdist worker collects the
+    same order, so each computes the same shard."""
+    shard = config.getoption("--shard")
+    if shard is None:
+        return
+    index, count = _parse_shard(shard)
+    kept = [item for position, item in enumerate(items) if position % count == index - 1]
+    dropped = [item for position, item in enumerate(items) if position % count != index - 1]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
+
+
+def _parse_shard(shard: str) -> tuple[int, int]:
+    index, _, count = shard.partition("/")
+    if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
+        raise pytest.UsageError(f"--shard takes K/N with 1 <= K <= N, got {shard!r}")
+    return int(index), int(count)
+
+
 @pytest.fixture(autouse=True)
 def _release_the_ambient_runner() -> Generator[None, None, None]:
     """DBOS is a process-wide singleton and the ambient runner always launches one, so

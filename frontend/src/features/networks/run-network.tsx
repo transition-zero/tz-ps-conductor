@@ -11,6 +11,7 @@ import { useDraft } from "#/features/components/use-draft";
 import { useAppForm } from "#/features/forms/app-form";
 import {
 	type ProblemMapping,
+	problemSlug,
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
@@ -25,10 +26,16 @@ import {
 	solveRefusal,
 } from "#/features/runs/solve-options";
 import { SolveOptionsFields } from "#/features/runs/solve-options-fields";
+import { ifMatch } from "#/features/series/series-write";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
 import type { Network } from "#/sdk/generated/model/network";
 import type { Run } from "#/sdk/generated/model/run";
-import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+	getListNetworkVersionsQueryKey,
+	getListNetworkVersionsQueryOptions,
+} from "#/sdk/generated/networks/networks";
 import {
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworkSolveOptionsQueryOptions,
@@ -74,6 +81,17 @@ export function RunNetworkButton({
 	const idempotencyKey = useRef<string>(undefined);
 	const keyedBody = useRef<string>(undefined);
 	const posted = useRef(false);
+	// The version the run must solve: the one the confirmation names, or the one Save
+	// and run saved. The ref is what a post sends, since a post can follow a pin
+	// before React renders again.
+	const pinnedVersion = useRef<string>(undefined);
+	const [pinned, setPinned] = useState<string>();
+	const pin = (version: string | undefined) => {
+		pinnedVersion.current = version;
+		setPinned(version);
+	};
+	const [changed, setChanged] = useState<"opened" | "saved">();
+	const changedAfterSave = useRef(false);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: draft !== undefined,
@@ -98,7 +116,10 @@ export function RunNetworkButton({
 		mutation: {
 			mutationFn: ({ project, name, data }) =>
 				createRun(project, name, data, {
-					headers: { "Idempotency-Key": idempotencyKey.current ?? "" },
+					headers: {
+						"Idempotency-Key": idempotencyKey.current ?? "",
+						...ifMatch(pinnedVersion.current),
+					},
 				}),
 		},
 	});
@@ -125,11 +146,20 @@ export function RunNetworkButton({
 
 	// Resolves to whether the dialog may close: a refused solve option keeps it open
 	// for the person to fix, unless the refusal cannot be shown there.
-	const start = async ({ keepOpen }: { keepOpen: boolean }) => {
+	const start = async ({
+		keepOpen,
+		version,
+	}: {
+		keepOpen: boolean;
+		version?: string;
+	}) => {
 		if (posted.current) {
 			return true;
 		}
 		posted.current = true;
+		if (version !== undefined) {
+			pin(version);
+		}
 		const solve_params =
 			options === undefined
 				? undefined
@@ -158,6 +188,24 @@ export function RunNetworkButton({
 			void queryClient.invalidateQueries({
 				queryKey: latestRunQueryOptions(project, network.name).queryKey,
 			});
+			if (
+				problem !== undefined &&
+				problemSlug(problem) === "precondition-failed"
+			) {
+				void queryClient.invalidateQueries({
+					queryKey: getGetNetworkQueryKey(project, network.name),
+				});
+				void queryClient.invalidateQueries({
+					queryKey: getListNetworkVersionsQueryKey(project, network.name),
+				});
+				posted.current = false;
+				if (keepOpen) {
+					setChanged("opened");
+					return false;
+				}
+				changedAfterSave.current = true;
+				return true;
+			}
 			const refused =
 				options === undefined ? undefined : solveRefusal(error, options);
 			if (refused === undefined) {
@@ -187,10 +235,29 @@ export function RunNetworkButton({
 	const openWith = (dialog: "confirm" | DraftDialog) => {
 		idempotencyKey.current ??= crypto.randomUUID();
 		posted.current = false;
+		pin(network.version_id ?? undefined);
+		setChanged(undefined);
 		form.reset();
 		reset();
 		setAdvanced(false);
 		setOpen(dialog);
+	};
+
+	const runCurrentVersion = async () => {
+		let current: Network;
+		try {
+			current = await queryClient.fetchQuery({
+				...getGetNetworkQueryOptions(project, network.name),
+				staleTime: 0,
+			});
+		} catch (error) {
+			toastProblem(error, "Could not read the network.");
+			return false;
+		}
+		idempotencyKey.current ??= crypto.randomUUID();
+		pin(current.version_id ?? undefined);
+		setChanged(undefined);
+		return start({ keepOpen: true });
 	};
 
 	const fields = (
@@ -213,7 +280,10 @@ export function RunNetworkButton({
 			: draft.baseVersion === network.version_id
 				? "save"
 				: "rebase";
-	const current = findVersion(versions.data?.items, network.version_id);
+	const current = findVersion(
+		versions.data?.items,
+		pinned ?? network.version_id,
+	);
 	const maps = typeMaps(types.data?.items ?? []);
 
 	return (
@@ -234,7 +304,16 @@ export function RunNetworkButton({
 					draft={draft}
 					types={maps}
 					open={open === "confirm" ? undefined : open}
-					onOpenChange={setOpen}
+					onOpenChange={(next) => {
+						if (next === undefined && changedAfterSave.current) {
+							changedAfterSave.current = false;
+							idempotencyKey.current ??= crypto.randomUUID();
+							setChanged("saved");
+							setOpen("confirm");
+							return;
+						}
+						setOpen(next);
+					}}
 					onRefused={() => {}}
 					onGoTo={(refusal) =>
 						void navigate({
@@ -246,8 +325,8 @@ export function RunNetworkButton({
 							},
 						})
 					}
-					run={async () => {
-						await start({ keepOpen: false });
+					run={async (version) => {
+						await start({ keepOpen: false, version });
 					}}
 					runOptions={{ fields, check: checkChoice }}
 				/>
@@ -269,7 +348,11 @@ export function RunNetworkButton({
 							if (!checkChoice()) {
 								return;
 							}
-							if (await start({ keepOpen: true })) {
+							const started =
+								changed === undefined
+									? await start({ keepOpen: true })
+									: await runCurrentVersion();
+							if (started) {
 								setOpen(undefined);
 							}
 						}}
@@ -282,6 +365,15 @@ export function RunNetworkButton({
 									: `This solves ${versionLabel(current)}, the current version of ${network.name}.`}
 							</AlertDialogDescription>
 						</AlertDialogHeader>
+						{changed !== undefined && (
+							<Alert>
+								<p>
+									{changed === "opened"
+										? `${network.name} changed since this dialog was opened, so nothing was run.`
+										: `${network.name} changed after your save, so nothing was run.`}
+								</p>
+							</Alert>
+						)}
 						{refusal.form !== undefined && (
 							<Alert variant="destructive">
 								<p>{refusal.form}</p>
@@ -293,7 +385,7 @@ export function RunNetworkButton({
 								Cancel
 							</AlertDialogCancel>
 							<Button type="submit" disabled={create.isPending}>
-								Run
+								{changed === undefined ? "Run" : "Run the current version"}
 							</Button>
 						</AlertDialogFooter>
 					</form>

@@ -8,8 +8,8 @@ from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
-from tz_ps_models.errors import MalformedParameterError, UnknownFrameworkError
+from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, PortFamily
+from tz_ps_models.errors import Inconsistency, MalformedParameterError, UnknownFrameworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
 from tz_ps_models.network import (
@@ -18,7 +18,16 @@ from tz_ps_models.network import (
     document_without_results,
     list_output_parameters,
 )
-from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind, ValueType
+from tz_ps_models.parameter import (
+    FieldReference,
+    Parameter,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    SeriesSupport,
+    ValueKind,
+    ValueType,
+)
 from tz_ps_models.types import NetworkStatus
 
 # ---------------------------------------------------------------------------
@@ -1635,3 +1644,100 @@ def test_an_objective_that_is_not_a_number_or_a_sentinel_is_refused(value: Any) 
         network.metadata = {"objective": value}
 
     assert network.metadata == {"objective": 1.0}
+
+
+class _CostFamilyFramework(MockFramework):
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        cost = ParameterType(
+            name="cost",
+            framework_name=self.name,
+            value_type=ValueType.FLOAT,
+            display_name="cost",
+            is_output_field=False,
+            series_support=SeriesSupport.NONE,
+        )
+        family = PortFamily(
+            name="cost", base="cost", input=True, pattern=r"^cost\[costs=[a-z]+\](?![\s\S])"
+        )
+        return (
+            ComponentType(
+                name="Tech",
+                framework_name=self.name,
+                url_token="techs",
+                parameter_types=(cost,),
+                port_families=(family,),
+            ),
+        )
+
+
+def test_a_family_members_kind_is_checked_by_validate() -> None:
+    from tz_ps_models.errors import InvalidNetworkValuesError
+
+    Framework.register(_CostFamilyFramework("cost_fw"))
+    network = NetworkModel(name="n", framework_name="cost_fw", timesteps=("a", "b"))
+    component = ComponentModel(name="pv", component_type="Tech")
+    # A restored network holds what it was saved with; set_parameter alone would refuse.
+    component.set_parameter(
+        Parameter(attribute="cost[costs=monetary]", values=(1.0, 2.0)), check_capability=False
+    )
+    network.add_or_replace(component)
+
+    with pytest.raises(InvalidNetworkValuesError) as raised:
+        network.validate_values()
+
+    (problem,) = raised.value.problems
+    assert problem.location == "Tech.pv.cost[costs=monetary]"
+    assert "as a series, but this framework says it is a constant" in problem.message
+
+
+class _RuleFramework(MockFramework):
+    """Refuses a component named "a" as a whole, and requires a Generator's bus."""
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        bus = ParameterType(
+            name="bus",
+            framework_name=self.name,
+            value_type=ValueType.STRING,
+            display_name="bus",
+            is_output_field=False,
+            references=FieldReference(
+                kind=ReferenceKind.COMPONENT,
+                component_types=("Bus",),
+                strength=ReferenceStrength.REQUIRED,
+            ),
+        )
+        return (
+            ComponentType(name="Bus", framework_name=self.name, url_token="buses"),
+            ComponentType(
+                name="Generator",
+                framework_name=self.name,
+                url_token="generators",
+                parameter_types=(bus,),
+            ),
+        )
+
+    def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
+        return [
+            Inconsistency(component.component_type, component.name, "name", "is refused")
+            for component in model.components
+            if component.name == "a"
+        ]
+
+
+def test_framework_network_problems_join_the_reference_problems_in_one_error() -> None:
+    from tz_ps_models.errors import InvalidNetworkValuesError
+
+    Framework.register(_RuleFramework("rule_fw"))
+    network = NetworkModel(name="n", framework_name="rule_fw")
+    network.add_or_replace(_component("a", "Generator", bus="b"))
+    network.add_or_replace(ComponentModel(name="z", component_type="Bus"))
+
+    with pytest.raises(InvalidNetworkValuesError) as raised:
+        network.validate_values()
+
+    assert [problem.location for problem in raised.value.problems] == [
+        "Generator.a.bus",
+        "Generator.a.name",
+    ]

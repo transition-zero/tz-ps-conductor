@@ -140,6 +140,12 @@ export const getCreateRunUrl = (project: string,
  * The optional body's `solve_params` chooses how the network is solved, from
  * the options list_framework_solve_options publishes for its framework. Left
  * out, or empty, the run is solved with the framework's defaults.
+ *
+ * Send an `If-Match` naming the version to solve, as the confirmation that
+ * led to the run showed it. While that version is still the network's
+ * current version the run solves it, and the run's `network.version_id`
+ * names it; otherwise the answer is 412 and no run is queued. Left out, the
+ * run solves whatever version is current when the request is read.
  * @summary Submit an asynchronous optimisation run.
  */
 export const createRun = async (project: string,

@@ -85,7 +85,11 @@ function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 		return null;
 	}
 	const row = draftRow.body;
-	const value = isSet(row, field.name) ? row[field.name] : field.default;
+	const value = isSet(row, field.name)
+		? row[field.name]
+		: field.is_output
+			? null
+			: field.default;
 	if (value === null || value === undefined) {
 		return null;
 	}
@@ -333,7 +337,7 @@ function fieldCell(
 			);
 		}
 		if (!isSet(data, field.name)) {
-			return field.default === null ? (
+			return field.default === null || field.is_output ? (
 				<span className="text-muted-foreground">—</span>
 			) : (
 				<span className="text-muted-foreground italic">

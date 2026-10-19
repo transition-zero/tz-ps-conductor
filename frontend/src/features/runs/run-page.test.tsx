@@ -30,6 +30,7 @@ import {
 	field,
 	network,
 	networkPage,
+	portFamily,
 	run,
 	version,
 } from "#/test/fixtures";
@@ -586,6 +587,144 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
 	expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("an output a solved component holds no value for shows a dash, not its default, while an unset input shows its default", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const ranks: Record<string, number> = {
+		bus: 1,
+		marginal_cost: 2,
+		p_nom_opt: 3,
+	};
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) => ({
+							...described,
+							default_rank: ranks[described.name] ?? null,
+							...(described.name === "p_nom_opt" ? { default: 0 } : {}),
+						})),
+					},
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p_nom_opt: { "ES1-solar": [6912] } } },
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const held = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_nom_opt"),
+	);
+
+	// Assert
+	expect(held).toHaveTextContent("6,912");
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
+	).toHaveTextContent("—");
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-ccgt", "marginal_cost")),
+	).toHaveTextContent("0");
+});
+
+test("an output a solved component holds no value for sorts with the empty cells, not by its default", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) =>
+							described.name === "p_nom_opt"
+								? { ...described, default: 0, default_rank: 1 }
+								: described,
+						),
+					},
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p_nom_opt: { "ES1-solar": [-5] } } },
+		}),
+	);
+	await renderRun(`${PAGE}?type=generators`);
+	const header = within(
+		await screen.findByTestId(gridTestId.headerCell("p_nom_opt")),
+	);
+
+	// Act
+	await userEvent.click(await header.findByText("P Nom Opt"));
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
+			.getAttribute("row-index"),
+	).toBe("0");
+});
+
+test("the solved grid shows each output family member a row or a series holds, and not the empty base", async () => {
+	// Arrange
+	arrangeNetwork({ counts: { techs: 1 } });
+	arrangeRun(SUCCEEDED);
+	// Calliope's members: the family name, then its dimensions in brackets.
+	const outputFamily = (name: string) =>
+		portFamily(name, name, {
+			input: false,
+			pattern: `^${name}\\[[^\\]]+\\](?![\\s\\S])`,
+		});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([componentTypeSummary("Tech", "techs")]),
+		),
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Tech", "techs", {
+				fields: [
+					field("flow_cap_max", { display_name: "Flow Cap Max" }),
+					field("flow_cap", { display_name: "Flow Cap", is_output: true }),
+					field("flow_out", { display_name: "Flow Out", is_output: true }),
+				],
+				port_families: [outputFamily("flow_cap"), outputFamily("flow_out")],
+			}),
+		),
+		getListComponentsMockHandler(
+			componentPage([component("Tech", "ccgt", { flow_cap_max: 50 })], {
+				versionId: "v-10",
+			}),
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: {
+				techs: {
+					"flow_cap[carriers=power]": { ccgt: [10] },
+					"flow_out[carriers=power]": { ccgt: [1, 2, 3] },
+				},
+			},
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=techs`);
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ccgt", "flow_cap[carriers=power]"),
+	);
+
+	// Assert
+	expect(cell).toHaveTextContent("10");
+	expect(
+		await within(
+			screen.getByTestId(gridTestId.cell("ccgt", "flow_out[carriers=power]")),
+		).findByText("series · 3"),
+	).toBeInTheDocument();
+	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
 });
 
 test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {

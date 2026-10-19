@@ -870,10 +870,12 @@ components:
           Each value is a number. Two keys naming the same number are
           refused, and the order the keys are written in does not matter.
         * **Port families.** A type with `port_families` also takes, for
-          each family whose `input` is true, members named the family's
-          `name` followed by a port number of 2 or more with no leading
-          zero, the whole name matching `^<name>(?:[2-9]|[1-9]\d+)(?![\s\S])`: `bus2`,
-          `efficiency3`. A member takes what the family's `base` field takes.
+          each family whose `input` is true, members: names the family's
+          `pattern` matches in full. PyPSA's members are the family's `name`
+          followed by a port number of 2 or more, such as `bus2` and
+          `efficiency3`; Calliope's are the family's `name` followed by its
+          dimensions in brackets, such as `cost_flow_cap[costs=monetary]`.
+          A member takes what the family's `base` field takes.
         * **`unmapped`** is read-only. An import fills it and a request body
           that names it is refused with 422.
       properties:
@@ -997,6 +999,11 @@ components:
             `unresolved-advisory-reference`, located as
             `<component_type>.<name>.<attribute>`, whichever component holds
             it.
+            A component the write created or changed that sets a capacity or a
+            bound on one below zero (`p_nom`, `s_nom`, `e_nom` and their `_min`,
+            `_max`, `_set` and `_mod`, and a carrier's `max_growth`) is listed
+            as `negative-capacity`, located at the attribute. The value is saved
+            as sent.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -1085,7 +1092,9 @@ components:
           items: {$ref: '#/components/schemas/WriteWarning'}
           description: >-
             The network's advisory references that name nothing, as a single
-            component write lists them.
+            component write lists them, and each capacity or bound on one below
+            zero of a component the batch created or changed and kept, as
+            `negative-capacity`.
         removed:
           type: array
           items: {$ref: '#/components/schemas/RemovedComponent'}
@@ -1209,9 +1218,9 @@ components:
         port_families:
           type: array
           description: >-
-            The families of fields the type grows one numbered member of per
-            port beyond the base, e.g. `bus2` on a Link. Empty for a type with
-            fixed ports.
+            The families of fields the type grows members of beyond those it
+            declares, e.g. `bus2` on a PyPSA Link or `cost_flow_cap[costs=monetary]`
+            on a Calliope Tech. Empty for a type with no such fields.
           items: {$ref: '#/components/schemas/PortFamily'}
         referenced_by:
           type: array
@@ -1341,11 +1350,20 @@ components:
 
     PortFamily:
       type: object
-      required: [name, base, input, references]
+      required: [name, base, input, pattern, references]
       properties:
         name:
           type: string
           description: The prefix each member carries, e.g. `bus`.
+        pattern:
+          type: string
+          description: >-
+            A regular expression a member's whole name matches, e.g.
+            `^bus(?:[2-9]|[1-9]\d+)(?![\s\S])` for Link's `bus2`, `bus3` and on.
+            It reads the same in Python `re` and ECMAScript and is anchored at
+            both ends. A name it does not match is not a member. A name it
+            matches can still be refused on write by the framework's own rules,
+            such as a Calliope dimension the type may not name.
         base:
           type: string
           description: >-
@@ -4153,8 +4171,15 @@ paths:
         The optional body's `solve_params` chooses how the network is solved, from
         the options list_framework_solve_options publishes for its framework. Left
         out, or empty, the run is solved with the framework's defaults.
+
+        Send an `If-Match` naming the version to solve, as the confirmation that
+        led to the run showed it. While that version is still the network's
+        current version the run solves it, and the run's `network.version_id`
+        names it; otherwise the answer is 412 and no run is queued. Left out, the
+        run solves whatever version is current when the request is read.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: false
         content:
@@ -4179,10 +4204,19 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`), so no run was queued. Read the
+            network again and submit for its current version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
             The network is not runnable (e.g. no components), the
-            Idempotency-Key was blank, or a solve param is not one the framework
+            Idempotency-Key was blank, the `If-Match` is not one strong
+            entity-tag, or a solve param is not one the framework
             offers (`invalid-solve-params`, with one `errors` entry per refused
             param, located as `body.solve_params.<name>`).
           content:
