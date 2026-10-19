@@ -1,0 +1,207 @@
+import path from "node:path";
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	shell,
+	type WebContents,
+	type WebPreferences,
+} from "electron";
+import { readSettings } from "./settings.ts";
+import {
+	BackendSupervisor,
+	type ReadyBackend,
+	RootInUseError,
+} from "./supervisor.ts";
+
+const PRODUCT_NAME = "TZ Power System Composer";
+const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+const STABLE_AFTER_MS = 60_000;
+// A cold storage root takes about 17 s to report listening.
+const READY_TIMEOUT_MS = 180_000;
+const STOP_TIMEOUT_MS = 15_000;
+const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+const webPreferences: WebPreferences = {
+	preload: path.join(import.meta.dirname, "preload.cjs"),
+	contextIsolation: true,
+	nodeIntegration: false,
+	sandbox: true,
+};
+
+if (app.requestSingleInstanceLock()) {
+	run();
+} else {
+	app.quit();
+}
+
+function run(): void {
+	const settings = readSettings(process.env);
+	let window: BrowserWindow | undefined;
+	let backendOrigin: string | undefined;
+	let offeringLog = false;
+	let stopped = false;
+	let stopping = false;
+
+	const supervisor = new BackendSupervisor(settings.backend, {
+		backoffMs: BACKOFF_MS,
+		stableAfterMs: STABLE_AFTER_MS,
+		readyTimeoutMs: READY_TIMEOUT_MS,
+		stopTimeoutMs: STOP_TIMEOUT_MS,
+		output: (stream, text) => process[stream].write(text),
+		listener: {
+			ready: (backend) => showBackend(backend),
+			crashed: (exit, restartInMs) => {
+				console.error(
+					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
+				);
+				backendOrigin = undefined;
+				void window?.loadURL(statusPage("Composer stopped. Restarting…"));
+				void offerLog();
+			},
+			failed: (error) => void failed(error),
+		},
+	});
+
+	function showBackend({ url, pid }: ReadyBackend): void {
+		console.log(`Backend ${pid} listening at ${url}`);
+		backendOrigin = new URL(url).origin;
+		void window?.loadURL(url);
+	}
+
+	async function offerLog(): Promise<void> {
+		if (offeringLog || window === undefined) {
+			return;
+		}
+		offeringLog = true;
+		const { response } = await dialog.showMessageBox(window, {
+			type: "warning",
+			message: "Composer stopped unexpectedly",
+			detail: "It is restarting. The log may say why it stopped.",
+			buttons: ["Open the log folder", "Close"],
+			defaultId: 1,
+			cancelId: 1,
+		});
+		offeringLog = false;
+		if (response === 0) {
+			await shell.openPath(settings.logDirectory);
+		}
+	}
+
+	async function failed(error: Error): Promise<void> {
+		console.error(error.message);
+		const rootInUse = error instanceof RootInUseError;
+		const options = {
+			type: "error" as const,
+			message: rootInUse
+				? "Composer is already running"
+				: "Composer could not start",
+			detail: rootInUse
+				? `${error.message}.\n\nClose the other Composer, then open this one again.`
+				: error.message,
+			buttons: rootInUse ? ["Quit"] : ["Open the log folder", "Quit"],
+			defaultId: 0,
+		};
+		const { response } =
+			window === undefined
+				? await dialog.showMessageBox(options)
+				: await dialog.showMessageBox(window, options);
+		if (!rootInUse && response === 0) {
+			await shell.openPath(settings.logDirectory);
+		}
+		app.quit();
+	}
+
+	function isBackend(url: string): boolean {
+		try {
+			return (
+				backendOrigin !== undefined && new URL(url).origin === backendOrigin
+			);
+		} catch {
+			return false;
+		}
+	}
+
+	function openExternally(url: string): void {
+		try {
+			if (EXTERNAL_PROTOCOLS.has(new URL(url).protocol)) {
+				void shell.openExternal(url);
+			}
+		} catch {}
+	}
+
+	function keepToBackend(contents: WebContents): void {
+		contents.on("will-navigate", (event, url) => {
+			if (!isBackend(url)) {
+				event.preventDefault();
+				openExternally(url);
+			}
+		});
+		contents.setWindowOpenHandler(({ url }) => {
+			if (isBackend(url)) {
+				return {
+					action: "allow",
+					overrideBrowserWindowOptions: { webPreferences },
+				};
+			}
+			openExternally(url);
+			return { action: "deny" };
+		});
+	}
+
+	function createWindow(): BrowserWindow {
+		const created = new BrowserWindow({
+			title: PRODUCT_NAME,
+			width: 1440,
+			height: 900,
+			minWidth: 960,
+			minHeight: 600,
+			webPreferences,
+		});
+		void created.loadURL(statusPage("Starting Composer…"));
+		created.on("closed", () => {
+			window = undefined;
+		});
+		return created;
+	}
+
+	app.on("web-contents-created", (_event, contents) => keepToBackend(contents));
+
+	app.on("second-instance", () => {
+		if (window === undefined) {
+			return;
+		}
+		if (window.isMinimized()) {
+			window.restore();
+		}
+		window.show();
+		window.focus();
+	});
+
+	app.on("window-all-closed", () => app.quit());
+
+	app.on("before-quit", (event) => {
+		if (stopped) {
+			return;
+		}
+		event.preventDefault();
+		if (stopping) {
+			return;
+		}
+		stopping = true;
+		void supervisor.stop().finally(() => {
+			stopped = true;
+			app.quit();
+		});
+	});
+
+	void app.whenReady().then(() => {
+		window = createWindow();
+		supervisor.start();
+	});
+}
+
+function statusPage(message: string): string {
+	const html = `<!doctype html><html><head><meta charset="utf-8"><title>${PRODUCT_NAME}</title><style>:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{display:grid;place-items:center;height:100vh;margin:0}</style></head><body><p role="status">${message}</p></body></html>`;
+	return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}

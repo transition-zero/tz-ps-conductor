@@ -1,0 +1,221 @@
+import { type ChildProcessByStdio, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import type { Readable, Writable } from "node:stream";
+
+const ROOT_IN_USE_EXIT_CODE = 4;
+const STDERR_TAIL_CHARACTERS = 8_192;
+const ERROR_PREFIX = /^\S+: error: /;
+
+export interface BackendCommand {
+	readonly command: string;
+	readonly args: readonly string[];
+	readonly env?: NodeJS.ProcessEnv;
+}
+
+export interface BackendExit {
+	readonly code: number | null;
+	readonly signal: NodeJS.Signals | null;
+}
+
+export interface ReadyBackend {
+	readonly url: string;
+	readonly pid: number;
+}
+
+export interface SupervisorListener {
+	ready(backend: ReadyBackend): void;
+	crashed(exit: BackendExit, restartInMs: number): void;
+	failed(error: Error): void;
+}
+
+export interface SupervisorOptions {
+	/** One delay per restart in a row; once they are spent, the supervisor gives up. */
+	readonly backoffMs: readonly number[];
+	/** A backend that stayed up this long after listening starts the backoff afresh. */
+	readonly stableAfterMs: number;
+	readonly readyTimeoutMs: number;
+	readonly stopTimeoutMs: number;
+	readonly listener: SupervisorListener;
+	readonly output?: (stream: "stdout" | "stderr", text: string) => void;
+}
+
+export class RootInUseError extends Error {}
+
+export class BackendStartError extends Error {}
+
+export class BackendCrashedError extends Error {}
+
+type Backend = ChildProcessByStdio<Writable, Readable, Readable>;
+
+/** Runs `tz-ps-composer serve --port 0 --stop-on-stdin-close`, or anything that keeps
+ * its contract: one stdout line `{"event": "listening", "url": …}` once it serves, a
+ * clean exit when standard input closes, and exit code 4 when the storage root is held. */
+export class BackendSupervisor {
+	readonly #command: BackendCommand;
+	readonly #options: SupervisorOptions;
+	#backend: Backend | undefined;
+	#exited: Promise<void> | undefined;
+	#restart: NodeJS.Timeout | undefined;
+	#crashesInARow = 0;
+	#stopping = false;
+
+	constructor(command: BackendCommand, options: SupervisorOptions) {
+		this.#command = command;
+		this.#options = options;
+	}
+
+	start(): void {
+		this.#stopping = false;
+		this.#crashesInARow = 0;
+		this.#launch();
+	}
+
+	async stop(): Promise<void> {
+		this.#stopping = true;
+		clearTimeout(this.#restart);
+		const backend = this.#backend;
+		const exited = this.#exited;
+		if (backend === undefined || exited === undefined) {
+			return;
+		}
+		backend.stdin.end();
+		let timer: NodeJS.Timeout | undefined;
+		const timedOut = new Promise<"timed out">((resolve) => {
+			timer = setTimeout(resolve, this.#options.stopTimeoutMs, "timed out");
+		});
+		const outcome = await Promise.race([exited, timedOut]);
+		clearTimeout(timer);
+		if (outcome === "timed out") {
+			backend.kill("SIGKILL");
+			await exited;
+		}
+	}
+
+	#launch(): void {
+		const { command, args, env } = this.#command;
+		const { listener, output } = this.#options;
+		const backend = spawn(command, args, {
+			env,
+			stdio: ["pipe", "pipe", "pipe"],
+			windowsHide: true,
+		});
+		this.#backend = backend;
+		let readyAt: number | undefined;
+		let stderr = "";
+		let failedToSpawn = false;
+
+		// Closing stdin of a backend that has already exited raises EPIPE here, and an
+		// unhandled stream error would take the whole app down.
+		backend.stdin.on("error", () => {});
+
+		const readyTimer = setTimeout(() => {
+			backend.kill("SIGKILL");
+		}, this.#options.readyTimeoutMs);
+
+		createInterface({ input: backend.stdout }).on("line", (line) => {
+			output?.("stdout", `${line}\n`);
+			if (readyAt !== undefined || !line.startsWith("{")) {
+				return;
+			}
+			const url = readListeningUrl(line);
+			if (url !== undefined) {
+				readyAt = Date.now();
+				clearTimeout(readyTimer);
+				listener.ready({ url, pid: backend.pid ?? 0 });
+			}
+		});
+		backend.stderr.setEncoding("utf8");
+		backend.stderr.on("data", (text: string) => {
+			output?.("stderr", text);
+			stderr = (stderr + text).slice(-STDERR_TAIL_CHARACTERS);
+		});
+
+		backend.on("error", (error) => {
+			if (backend.pid !== undefined || failedToSpawn) {
+				return;
+			}
+			failedToSpawn = true;
+			clearTimeout(readyTimer);
+			this.#backend = undefined;
+			listener.failed(
+				new BackendStartError(
+					`Could not start the backend ${command}: ${error.message}`,
+				),
+			);
+		});
+
+		this.#exited = new Promise((resolve) => {
+			backend.on("close", (code, signal) => {
+				clearTimeout(readyTimer);
+				if (this.#backend === backend) {
+					this.#backend = undefined;
+				}
+				resolve();
+				if (!this.#stopping && !failedToSpawn) {
+					this.#handleExit({ code, signal }, readyAt, stderr);
+				}
+			});
+		});
+	}
+
+	#handleExit(
+		exit: BackendExit,
+		readyAt: number | undefined,
+		stderr: string,
+	): void {
+		const { listener, backoffMs, stableAfterMs } = this.#options;
+		if (readyAt === undefined && exit.code === ROOT_IN_USE_EXIT_CODE) {
+			listener.failed(new RootInUseError(lastErrorLine(stderr)));
+			return;
+		}
+		if (readyAt !== undefined && Date.now() - readyAt >= stableAfterMs) {
+			this.#crashesInARow = 0;
+		}
+		const delay = backoffMs[this.#crashesInARow];
+		this.#crashesInARow += 1;
+		if (delay === undefined) {
+			const times = this.#crashesInARow === 1 ? "time" : "times";
+			listener.failed(
+				new BackendCrashedError(
+					`The backend stopped ${this.#crashesInARow} ${times} in a row; the last exit was ${describeExit(exit)}`,
+				),
+			);
+			return;
+		}
+		listener.crashed(exit, delay);
+		this.#restart = setTimeout(() => {
+			if (!this.#stopping) {
+				this.#launch();
+			}
+		}, delay);
+	}
+}
+
+function readListeningUrl(line: string): string | undefined {
+	let event: unknown;
+	try {
+		event = JSON.parse(line);
+	} catch {
+		return undefined;
+	}
+	if (
+		typeof event === "object" &&
+		event !== null &&
+		"event" in event &&
+		event.event === "listening" &&
+		"url" in event &&
+		typeof event.url === "string"
+	) {
+		return event.url;
+	}
+	return undefined;
+}
+
+function lastErrorLine(stderr: string): string {
+	const lines = stderr.split(/\r?\n/).filter((line) => line.trim() !== "");
+	return (lines.at(-1) ?? "").replace(ERROR_PREFIX, "");
+}
+
+function describeExit(exit: BackendExit): string {
+	return exit.signal === null ? `code ${exit.code}` : `signal ${exit.signal}`;
+}

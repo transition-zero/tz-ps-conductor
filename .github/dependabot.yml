@@ -57,3 +57,17 @@ updates:
       production-minor-patch:
         dependency-type: "production"
         update-types: ["minor", "patch"]
+
+  # Desktop npm dependencies, all of them build tooling.
+  - package-ecosystem: "npm"
+    directory: "/desktop"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      # Held at the major of the Node floor in package.json's engines, as in /frontend.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
