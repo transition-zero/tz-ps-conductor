@@ -125,22 +125,21 @@ class SolvedAnswer:
 
 
 @dataclass(frozen=True)
-class RefusedAnswer:
+class SolveErrorAnswer:
     reason: FailureReason
     detail: str | None = None
-    kind: Literal["refused"] = "refused"
+    kind: Literal["solve_error"] = "solve_error"
 
 
 @dataclass(frozen=True)
-class TransientAnswer:
+class TransientSolveErrorAnswer:
     detail: str
-    kind: Literal["transient"] = "transient"
+    kind: Literal["transient_solve_error"] = "transient_solve_error"
 
 
-SolveAnswer = SolvedAnswer | RefusedAnswer | TransientAnswer
-"""What a solve that ran elsewhere answers, as JSON can carry it: ``SolvedAnswer`` when
-``Solver.solve`` returned, ``RefusedAnswer`` for a ``SolveError`` and ``TransientAnswer``
-for a ``TransientSolveError``. ``kind`` tells them apart."""
+SolveAnswer = SolvedAnswer | SolveErrorAnswer | TransientSolveErrorAnswer
+"""What a solve that ran elsewhere answers, as JSON can carry it: that ``Solver.solve``
+returned, or which of the port's two errors it raised. ``kind`` tells them apart."""
 
 
 class Solver(Protocol):

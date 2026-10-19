@@ -14,8 +14,8 @@ import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
-    RefusedAnswer,
     SolveError,
+    SolveErrorAnswer,
     SolveRequest,
     TransientSolveError,
 )
@@ -147,9 +147,9 @@ def test_a_refused_process_raises_the_reason_it_wrote(
 ) -> None:
     body = f"""
     from tz_ps_models import FailureReason
-    from tz_ps_ports import RefusedAnswer
+    from tz_ps_ports import SolveErrorAnswer
     from tz_ps_runner.process_files import write_answer
-    answer = RefusedAnswer(reason=FailureReason({reason.value!r}), detail={detail!r})
+    answer = SolveErrorAnswer(reason=FailureReason({reason.value!r}), detail={detail!r})
     write_answer(directory, answer)
     """
 
@@ -161,9 +161,9 @@ def test_a_refused_process_raises_the_reason_it_wrote(
 
 def test_a_transient_failure_in_the_process_is_raised_as_transient(tmp_path: Path) -> None:
     body = """
-    from tz_ps_ports import TransientAnswer
+    from tz_ps_ports import TransientSolveErrorAnswer
     from tz_ps_runner.process_files import write_answer
-    write_answer(directory, TransientAnswer(detail="the object store did not answer"))
+    write_answer(directory, TransientSolveErrorAnswer(detail="the object store did not answer"))
     """
 
     with pytest.raises(TransientSolveError, match="the object store did not answer"):
@@ -279,7 +279,7 @@ def test_discarding_from_a_directory_that_does_not_exist_does_nothing(tmp_path: 
 
 
 def test_an_answer_reads_back_as_written(tmp_path: Path) -> None:
-    answer = RefusedAnswer(reason=FailureReason.INFEASIBLE, detail="no feasible dispatch")
+    answer = SolveErrorAnswer(reason=FailureReason.INFEASIBLE, detail="no feasible dispatch")
 
     write_answer(tmp_path, answer)
 

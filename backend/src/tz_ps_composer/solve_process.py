@@ -19,16 +19,16 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import FailureReason, NamedModel
 from tz_ps_ports import (
-    RefusedAnswer,
     SolveAnswer,
     SolvedAnswer,
     SolveError,
+    SolveErrorAnswer,
     Solver,
     SolverDependencies,
     SolveRequest,
     SolveRequestRecord,
-    TransientAnswer,
     TransientSolveError,
+    TransientSolveErrorAnswer,
 )
 from tz_ps_runner import SolverRegistry
 from tz_ps_runner.process_files import FileSolverLog, read_request, write_answer
@@ -101,12 +101,12 @@ def solve(request: SolveRequestRecord, directory: Path) -> SolveAnswer:
     try:
         return _solve_under_the_limit(_prepare(request, directory), limit_bytes)
     except TransientSolveError as failure:
-        return TransientAnswer(detail=failure.detail)
+        return TransientSolveErrorAnswer(detail=failure.detail)
     except SolveError as failure:
-        return RefusedAnswer(reason=failure.reason, detail=failure.detail)
+        return SolveErrorAnswer(reason=failure.reason, detail=failure.detail)
     except Exception as failure:
         logger.exception("the solve process failed for solve %r", request.solve_id)
-        return RefusedAnswer(
+        return SolveErrorAnswer(
             reason=FailureReason.SOLVER_ERROR, detail=f"{type(failure).__name__}: {failure}"
         )
 
@@ -155,8 +155,8 @@ def _solve_under_the_limit(prepared: _PreparedSolve, limit_bytes: int) -> SolveA
     return SolvedAnswer()
 
 
-def _build_out_of_memory(limit_bytes: int) -> RefusedAnswer:
-    return RefusedAnswer(
+def _build_out_of_memory(limit_bytes: int) -> SolveErrorAnswer:
+    return SolveErrorAnswer(
         reason=FailureReason.OUT_OF_MEMORY,
         detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",
     )

@@ -18,9 +18,9 @@ from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
-    RefusedAnswer,
     SolveAnswer,
     SolvedAnswer,
+    SolveErrorAnswer,
     SolveLimits,
     SolveOptionsBuilder,
     Solver,
@@ -29,7 +29,7 @@ from tz_ps_ports.solver import (
     SolveRequestRecord,
     SolverFactory,
     SolverLog,
-    TransientAnswer,
+    TransientSolveErrorAnswer,
 )
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
@@ -49,8 +49,8 @@ __all__ = [
     "SolveRequestRecord",
     "SolveAnswer",
     "SolvedAnswer",
-    "RefusedAnswer",
-    "TransientAnswer",
+    "SolveErrorAnswer",
+    "TransientSolveErrorAnswer",
     "SolverLog",
     "DEFAULT_LOG_POLL_SECONDS",
     "SolveLimits",

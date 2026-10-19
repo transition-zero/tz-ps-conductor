@@ -13,15 +13,15 @@ import pytest
 from tz_ps_models import FailureReason, ObjectKey
 from tz_ps_ports import (
     NetworkHandoverRecord,
-    RefusedAnswer,
     SolveAnswer,
     SolvedAnswer,
     SolveError,
+    SolveErrorAnswer,
     SolverDependencies,
     SolveRequest,
     SolveRequestRecord,
-    TransientAnswer,
     TransientSolveError,
+    TransientSolveErrorAnswer,
 )
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
 
@@ -157,7 +157,7 @@ class TestSolve:
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
 
-        assert result == RefusedAnswer(
+        assert result == SolveErrorAnswer(
             reason=FailureReason.OUT_OF_MEMORY,
             detail="the solve went over its memory limit of 4.0 GiB",
         )
@@ -170,7 +170,7 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
 
-        assert isinstance(result, RefusedAnswer)
+        assert isinstance(result, SolveErrorAnswer)
         assert result.detail == "the solve went over its memory limit of 256.0 MiB"
 
     def test_the_limit_is_the_configured_solve_limit(
@@ -191,7 +191,7 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(refusal))
 
-        assert result == RefusedAnswer(
+        assert result == SolveErrorAnswer(
             reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
         )
 
@@ -202,14 +202,14 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(failure))
 
-        assert result == TransientAnswer(detail="the object store did not answer")
+        assert result == TransientSolveErrorAnswer(detail="the object store did not answer")
 
     def test_any_other_failure_is_a_solver_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(RuntimeError("boom")))
 
-        assert result == RefusedAnswer(
+        assert result == SolveErrorAnswer(
             reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: boom"
         )
 

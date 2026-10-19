@@ -10,10 +10,10 @@ from pathlib import Path
 from tz_ps_models import FailureReason, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
-    RefusedAnswer,
     SolveAnswer,
     SolvedAnswer,
     SolveError,
+    SolveErrorAnswer,
     SolveOptionsBuilder,
     Solver,
     SolveRequest,
@@ -87,7 +87,7 @@ def _take_answer(
 ) -> NetworkHandover:
     if isinstance(answer, SolvedAnswer):
         return request.output_handover
-    if isinstance(answer, RefusedAnswer):
+    if isinstance(answer, SolveErrorAnswer):
         raise SolveError(answer.reason, answer.detail)
     if answer is not None:
         raise TransientSolveError(answer.detail)
