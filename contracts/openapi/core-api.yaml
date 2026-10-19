@@ -1006,12 +1006,15 @@ components:
           type: integer
           description: |
             The components matched that are decision variables of the solve: for a
-            PyPSA capacity, the extendable ones; for a dispatch quantity, every one.
+            PyPSA capacity, the extendable ones; for a dispatch quantity, every one; for
+            a Calliope variable, each TechNode or transmission Tech holding an index it
+            matches.
         constants:
           type: integer
           description: |
             The components matched that are fixed numbers: for a PyPSA capacity, the
-            fixed ones; for an input such as `Load.p_set`, every one.
+            fixed ones; for an input such as `Load.p_set`, every one. Always 0 on
+            Calliope.
 
     TimestepsSlice:
       type: object
@@ -1405,6 +1408,8 @@ components:
             The framework's word for how the quantity enters a solve. PyPSA's are
             `capacity` (a variable for an extendable component, a constant for a fixed
             one), `dispatch` (a variable at every timestep) and `input` (a constant).
+            Calliope's are `investment` (one variable per index) and `dispatch` (one
+            variable per index and timestep).
         filter_keys:
           type: array
           items: {type: string}

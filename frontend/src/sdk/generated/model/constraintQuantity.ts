@@ -55,7 +55,7 @@
 export interface ConstraintQuantity {
   /** What an expression names inside `sum(...)`, e.g. `Link.p_nom`. */
   name: string;
-  /** The framework's word for how the quantity enters a solve. PyPSA's are `capacity` (a variable for an extendable component, a constant for a fixed one), `dispatch` (a variable at every timestep) and `input` (a constant). */
+  /** The framework's word for how the quantity enters a solve. PyPSA's are `capacity` (a variable for an extendable component, a constant for a fixed one), `dispatch` (a variable at every timestep) and `input` (a constant). Calliope's are `investment` (one variable per index) and `dispatch` (one variable per index and timestep). */
   kind: string;
   /** The keys the quantity's `[...]` filter takes, e.g. `carrier`. */
   filter_keys: string[];
