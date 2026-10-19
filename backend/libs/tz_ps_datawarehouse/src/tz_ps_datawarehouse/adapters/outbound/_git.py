@@ -286,7 +286,11 @@ def _run_git(
 
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(
-        ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_environment
+        _build_git_command(args),
+        cwd=cwd,
+        input=input_bytes,
+        capture_output=True,
+        env=full_environment,
     )
     if result.returncode != 0 and not on_error_raise:
         logger.debug("git %s exited %d", args[0], result.returncode)
@@ -302,8 +306,30 @@ def write_git_output(args: list[str], *, cwd: Path, destination: Path) -> None:
     logger.debug("running git %s into %s (cwd=%s)", " ".join(args), destination, cwd)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("wb") as sink:
-        result = subprocess.run(["git", *args], cwd=cwd, stdout=sink, stderr=subprocess.PIPE)
+        result = subprocess.run(
+            _build_git_command(args), cwd=cwd, stdout=sink, stderr=subprocess.PIPE
+        )
     _raise_when_git_failed(args, result.returncode, result.stderr)
+
+
+def _build_git_command(args: list[str]) -> list[str]:
+    return [_find_exec_path_git() or "git", *args]
+
+
+@lru_cache(maxsize=1)
+def _find_exec_path_git() -> str | None:
+    """The git binary in ``git --exec-path``, which the ``git`` on PATH may only launch:
+    Git for Windows' ``bin`` and ``cmd`` ``git.exe`` start it as a second process, and
+    macOS's ``/usr/bin/git`` goes through ``xcrun``. Called directly, Git for Windows'
+    binary sets the ``MSYSTEM``, ``PATH`` and ``HOME`` its launcher would."""
+    try:
+        result = subprocess.run(["git", "--exec-path"], capture_output=True)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    binary = Path(result.stdout.decode("utf-8").strip()) / ("git.exe" if os.name == "nt" else "git")
+    return str(binary) if binary.is_file() else None
 
 
 def _raise_when_git_failed(args: list[str], returncode: int, stderr: bytes) -> None:
