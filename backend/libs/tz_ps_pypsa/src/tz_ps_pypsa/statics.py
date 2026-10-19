@@ -14,6 +14,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
+from tz_ps_pypsa.constraint_import import import_constraints
 from tz_ps_pypsa.invalid_values import (
     find_invalid_fields,
     find_missing_fields,
@@ -474,5 +475,6 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
 
     import_dynamics(base_model, pypsa_network, network_components)
 
+    import_constraints(base_model, getattr(pypsa_network, "meta", None))
     _log_negative_capacities(base_model)
     return base_model

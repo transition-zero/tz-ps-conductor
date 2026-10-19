@@ -646,3 +646,56 @@ test("an import that left invalid values out counts them and leads to its warnin
 		within(summary).getByRole("list", { name: "3 warnings" }),
 	).toHaveFocus();
 });
+
+test("an import of a .nc file with no constraints says that a .nc file carries none", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, SUCCEEDED);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+	expect(summary).toHaveTextContent(
+		"Custom constraints aren't carried by .nc files.",
+	);
+});
+
+test("an import that brought constraints in does not say that a .nc file carries none", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, {
+		...SUCCEEDED,
+		network: {
+			...IMPORTED,
+			constraints: [
+				{
+					name: "cap",
+					expression: "sum(Generator.p_nom) <= 200",
+					description: "",
+				},
+			],
+		},
+	});
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	const summary = await screen.findByRole("status", {
+		name: "Imported example_3.nc",
+	});
+	await waitFor(() => expect(summary).toHaveTextContent("Bus3"));
+	expect(summary).not.toHaveTextContent("aren't carried");
+});
