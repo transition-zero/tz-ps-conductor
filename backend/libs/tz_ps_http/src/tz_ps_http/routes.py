@@ -2701,7 +2701,8 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
 )
 def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     runner.cancel(run_id)
-    return _read_run_resource(runner, run_id)
+    view = runner.get_run_view(run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
 
 
 @router.get(
