@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import pandas as pd
 import xarray as xr
+from tz_ps_models import NetworkFileWarning
 from tz_ps_pypsa.registry import UNSET, build_standard_type_table, parse_default
 
+logger = logging.getLogger(__name__)
+
 _SNAPSHOTS = "snapshots"
+_META = "meta"
 _SNAPSHOT_LABELS = ("snapshot", "period", "timestep")
 # How pypsa spells the two extra containers in a NetCDF file: `<list_name>_t_<attr>`
 # for a per-timestep frame, `<list_name>_pw_<attr>` for a piecewise curve.
@@ -36,6 +42,7 @@ class ReadNetwork:
     name: str
     components: list[ComponentGroup]
     snapshots: pd.Index | None
+    meta: dict[str, Any]
 
 
 def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
@@ -55,7 +62,27 @@ def build_network(dataset: xr.Dataset, registry: dict[str, Any]) -> ReadNetwork:
         name=str(dataset.attrs.get("network_name", "")),
         components=groups,
         snapshots=snapshots,
+        meta=_read_meta(dataset),
     )
+
+
+def _read_meta(dataset: xr.Dataset) -> dict[str, Any]:
+    held = dataset.attrs.get(_META)
+    if held is None:
+        return {}
+    try:
+        meta = json.loads(held)
+    except (TypeError, ValueError):
+        _warn_of_meta("The file's `meta` is not valid JSON, so it is read as empty.")
+        return {}
+    if not isinstance(meta, dict):
+        _warn_of_meta("The file's `meta` is not a JSON object, so it is read as empty.")
+        return {}
+    return meta
+
+
+def _warn_of_meta(message: str) -> None:
+    logger.warning("%s", message, extra=NetworkFileWarning.build_log_extra(_META))
 
 
 def _read_snapshots(dataset: xr.Dataset) -> pd.Index | None:
