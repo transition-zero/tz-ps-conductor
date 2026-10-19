@@ -37,7 +37,7 @@ export function UpdateBanner() {
 
 	const command = upgradeCommand(newer);
 	return (
-		<Alert role="status" className="shrink-0">
+		<Alert role="status" aria-label="Update available" className="shrink-0">
 			<ArrowCircleUpIcon />
 			<AlertTitle>Composer {newer.version} is available</AlertTitle>
 			<AlertDescription>

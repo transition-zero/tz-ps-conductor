@@ -34,7 +34,9 @@ test("a banner names the newer version, links its notes and gives the upgrade co
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	const banner = await screen.findByRole("status");
+	const banner = await screen.findByRole("status", {
+		name: "Update available",
+	});
 	expect(banner).toHaveTextContent("Composer 1.2.5 is available");
 	expect(
 		screen.getByRole("link", { name: "Read the release notes" }),
@@ -63,7 +65,9 @@ test("a nightly is installed from its tag and the wheel spelling of its version"
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	const banner = await screen.findByRole("status");
+	const banner = await screen.findByRole("status", {
+		name: "Update available",
+	});
 	expect(banner).toHaveTextContent("Composer 1.2.5.dev20261012 is available");
 	expect(banner).toHaveTextContent(
 		"gh release download v1.2.5-nightly.20261012",
@@ -82,7 +86,9 @@ test("no banner shows when nothing newer exists", async () => {
 
 	// Assert
 	await screen.findByRole("heading", { name: "Projects" });
-	expect(screen.queryByRole("status")).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("status", { name: "Update available" }),
+	).not.toBeInTheDocument();
 });
 
 test("inside the desktop app the web banner is not shown", async () => {
@@ -95,13 +101,17 @@ test("inside the desktop app the web banner is not shown", async () => {
 
 	// Assert
 	await screen.findByRole("heading", { name: "Projects" });
-	expect(screen.queryByRole("status")).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("status", { name: "Update available" }),
+	).not.toBeInTheDocument();
 });
 
 async function dismissTheBanner() {
 	const shown = await renderWithRouter({ initialLocation: "/projects" });
 	await userEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
-	expect(screen.queryByRole("status")).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("status", { name: "Update available" }),
+	).not.toBeInTheDocument();
 	shown.unmount();
 }
 
@@ -115,7 +125,9 @@ test("a dismissed banner stays hidden on the next visit", async () => {
 
 	// Assert
 	await screen.findByRole("heading", { name: "Projects" });
-	expect(screen.queryByRole("status")).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("status", { name: "Update available" }),
+	).not.toBeInTheDocument();
 });
 
 test("a dismissed banner returns for a later version", async () => {
@@ -130,7 +142,7 @@ test("a dismissed banner returns for a later version", async () => {
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
-		"Composer 1.2.6 is available",
-	);
+	expect(
+		await screen.findByRole("status", { name: "Update available" }),
+	).toHaveTextContent("Composer 1.2.6 is available");
 });
