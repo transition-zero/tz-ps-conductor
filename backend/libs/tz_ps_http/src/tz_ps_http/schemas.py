@@ -598,8 +598,8 @@ class NetworkImport(BaseModel):
     warnings: list[WriteWarning]
 
 
-SeriesByComponent = dict[str, list[float]]
-"""Component name to its series, one value per snapshot."""
+SeriesByComponent = dict[str, float | list[float]]
+"""Component name to its output: one number for a constant, or one value per snapshot."""
 
 SeriesByField = dict[str, SeriesByComponent]
 """Output field name to the components reporting it."""

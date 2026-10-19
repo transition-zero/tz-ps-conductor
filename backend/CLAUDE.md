@@ -833,10 +833,11 @@ repeated here.
   token> <component> <attribute>` or `delete series …`, and a description left out or
   blank is the request note. **They stay out of the body:** the route never parses it,
   and a patch's top-level keys are url tokens, so a `title` member would read as one.
-- **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `OutputSeries` values and nests them into the
-  wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
-  count. Only fields both `is_output_field` and series-capable are reported. A
+- **Every output series is aligned to `snapshots`, and a constant output is one
+  number.** `results.py` projects a `RunResult`'s result parameters into `OutputSeries`
+  values and nests them into the wire mapping once, at the boundary. A `CONSTANT`
+  parameter, such as `p_nom_opt`, goes on the wire as its number, never repeated to the
+  snapshot count, so a client tells a constant from a series by its JSON type. Only fields both `is_output_field` and series-capable are reported. A
   non-finite value is left out, checked with `math.isfinite` as well as by its sentinel
   string, because the sentinel is another package's guarantee. Component types are read
   through the framework the `RunResult` names, so a deployment no longer registering it
@@ -2396,7 +2397,7 @@ belongs to a different step of that path. The qualifier says which step.
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
 | A change's parquet, validated against the document it is written onto | `ValidatedSeriesReader` | `tz_ps_datawarehouse` |
-| One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
+| One output on the HTTP wire: one number per snapshot, or one number for a constant | `OutputSeries` | `tz_ps_http` |
 | Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
 | One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
