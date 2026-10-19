@@ -16,7 +16,7 @@ import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
 from tz_ps_ports import NetworkHandover, SolveError, SolveRequest, TransientSolveError
 from tz_ps_runner import LocalProcessSolver, SolveProcessSettings, discard_left_solve_directories
-from tz_ps_runner.process_solver import SolveProcessTarget
+from tz_ps_runner.local_process_solver import SolveProcessTarget
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_parent import HEARTBEAT
