@@ -321,7 +321,11 @@ test("the rate and lifetime are noted as not saved", async () => {
 	const panel = await openCalculator(sheet);
 
 	// Assert
-	expect(panel.getByText("Rate and lifetime aren't saved.")).toBeVisible();
+	expect(
+		panel.getByText(
+			"Rate and lifetime aren't saved with the network, and the component's Lifetime is left as it is.",
+		),
+	).toBeVisible();
 });
 
 test("a network with no time axis warns that the horizon is one snapshot", async () => {

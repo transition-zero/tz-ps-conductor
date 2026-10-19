@@ -553,7 +553,10 @@ function Calculator({
 				{horizonOn && note !== undefined && (
 					<p className="text-muted-foreground">{note}</p>
 				)}
-				<p className="text-muted-foreground">Rate and lifetime aren't saved.</p>
+				<p className="text-muted-foreground">
+					Rate and lifetime aren't saved with the network, and the component's
+					Lifetime is left as it is.
+				</p>
 			</div>
 			{plan !== undefined && plan.skipped.length > 0 && (
 				<div className="flex flex-col gap-1 border-t pt-2 text-xs">
