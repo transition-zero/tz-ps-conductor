@@ -1,5 +1,5 @@
 """HiGHS writes from C to file descriptor 1, so no data may travel on stdout: the solve
-process passes its request, result and log through files in the solve's directory.
+process passes its request, answer and log through files in the solve's directory.
 """
 
 from __future__ import annotations
@@ -9,89 +9,42 @@ import os
 import threading
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
-from tz_ps_models import FailureReason, LogLine
-from tz_ps_ports import NetworkHandoverRecord, SolverLog
+from pydantic import Field, TypeAdapter, ValidationError
+from tz_ps_models import LogLine
+from tz_ps_ports import SolveAnswer, SolveRequestRecord, SolverLog
 
 REQUEST_FILE = "request.json"
-RESULT_FILE = "result.json"
+ANSWER_FILE = "answer.json"
 LOG_FILE = "log.jsonl"
 _PARTIAL_SUFFIX = ".part"
 _ENCODING = "utf-8"
-_BYTES_PER_MIB = 1024**2
-_BYTES_PER_GIB = 1024**3
 
 logger = logging.getLogger(__name__)
 
-
-class ProcessRequest(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    framework: str
-    solve_id: str
-    params: dict[str, object]
-    input_handover: NetworkHandoverRecord
-    output_handover: NetworkHandoverRecord
+_REQUEST = TypeAdapter(SolveRequestRecord)
+_ANSWER = TypeAdapter[SolveAnswer](Annotated[SolveAnswer, Field(discriminator="kind")])
 
 
-class Solved(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    kind: Literal["solved"] = "solved"
+def write_request(directory: Path, request: SolveRequestRecord) -> None:
+    (directory / REQUEST_FILE).write_bytes(_REQUEST.dump_json(request))
 
 
-class Refused(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    kind: Literal["refused"] = "refused"
-    reason: FailureReason
-    detail: str | None = None
+def read_request(directory: Path) -> SolveRequestRecord:
+    return _REQUEST.validate_json((directory / REQUEST_FILE).read_bytes())
 
 
-class Transient(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    kind: Literal["transient"] = "transient"
-    detail: str
-
-
-def build_out_of_memory(limit_bytes: int) -> Refused:
-    return Refused(
-        reason=FailureReason.OUT_OF_MEMORY,
-        detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",
-    )
+def write_answer(directory: Path, answer: SolveAnswer) -> None:
+    """Replaces the file whole, so a reader never sees half an answer."""
+    partial = directory / f"{ANSWER_FILE}{_PARTIAL_SUFFIX}"
+    partial.write_bytes(_ANSWER.dump_json(answer))
+    os.replace(partial, directory / ANSWER_FILE)
 
 
-def _describe_bytes(count: int) -> str:
-    if count >= _BYTES_PER_GIB:
-        return f"{count / _BYTES_PER_GIB:.1f} GiB"
-    return f"{count / _BYTES_PER_MIB:.1f} MiB"
-
-
-ProcessResult = Annotated[Solved | Refused | Transient, Field(discriminator="kind")]
-_RESULT = TypeAdapter[ProcessResult](ProcessResult)
-
-
-def write_request(directory: Path, request: ProcessRequest) -> None:
-    (directory / REQUEST_FILE).write_text(request.model_dump_json(), encoding=_ENCODING)
-
-
-def read_request(directory: Path) -> ProcessRequest:
-    return ProcessRequest.model_validate_json((directory / REQUEST_FILE).read_text(_ENCODING))
-
-
-def write_result(directory: Path, result: ProcessResult) -> None:
-    """Replaces the file whole, so a reader never sees half a result."""
-    partial = directory / f"{RESULT_FILE}{_PARTIAL_SUFFIX}"
-    partial.write_bytes(_RESULT.dump_json(result))
-    os.replace(partial, directory / RESULT_FILE)
-
-
-def find_result(directory: Path) -> ProcessResult | None:
+def find_answer(directory: Path) -> SolveAnswer | None:
     try:
-        return _RESULT.validate_json((directory / RESULT_FILE).read_bytes())
+        return _ANSWER.validate_json((directory / ANSWER_FILE).read_bytes())
     except FileNotFoundError:
         return None
 

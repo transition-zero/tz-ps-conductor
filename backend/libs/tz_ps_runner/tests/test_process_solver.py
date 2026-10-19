@@ -14,6 +14,7 @@ import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
+    RefusedAnswer,
     SolveError,
     SolveRequest,
     TransientSolveError,
@@ -23,17 +24,14 @@ from tz_ps_runner.process_files import (
     LOG_FILE,
     FileSolverLog,
     LogFileReader,
-    Refused,
-    build_out_of_memory,
-    find_result,
+    find_answer,
     read_request,
-    write_result,
+    write_answer,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _POLL_SECONDS = 0.01
 _WAIT_SECONDS = 10
-_LIMIT_BYTES = 3 * 1024**3 + 512 * 1024**2
 
 
 class _Inner:
@@ -98,8 +96,9 @@ def _request(log: _KeptLog | None = None) -> SolveRequest:
 
 
 _WRITE_SOLVED = """
-from tz_ps_runner.process_files import Solved, write_result
-write_result(directory, Solved())
+from tz_ps_ports import SolvedAnswer
+from tz_ps_runner.process_files import write_answer
+write_answer(directory, SolvedAnswer())
 """
 
 
@@ -117,9 +116,10 @@ def test_the_process_reads_the_request_it_was_given(tmp_path: Path) -> None:
     seen.mkdir()
     body = f"""
     import shutil
-    from tz_ps_runner.process_files import REQUEST_FILE, Solved, write_result
+    from tz_ps_ports import SolvedAnswer
+    from tz_ps_runner.process_files import REQUEST_FILE, write_answer
     shutil.copy(directory / REQUEST_FILE, Path({str(seen)!r}) / REQUEST_FILE)
-    write_result(directory, Solved())
+    write_answer(directory, SolvedAnswer())
     """
     request = _request()
 
@@ -147,8 +147,10 @@ def test_a_refused_process_raises_the_reason_it_wrote(
 ) -> None:
     body = f"""
     from tz_ps_models import FailureReason
-    from tz_ps_runner.process_files import Refused, write_result
-    write_result(directory, Refused(reason=FailureReason({reason.value!r}), detail={detail!r}))
+    from tz_ps_ports import RefusedAnswer
+    from tz_ps_runner.process_files import write_answer
+    answer = RefusedAnswer(reason=FailureReason({reason.value!r}), detail={detail!r})
+    write_answer(directory, answer)
     """
 
     with pytest.raises(SolveError) as raised:
@@ -159,15 +161,16 @@ def test_a_refused_process_raises_the_reason_it_wrote(
 
 def test_a_transient_failure_in_the_process_is_raised_as_transient(tmp_path: Path) -> None:
     body = """
-    from tz_ps_runner.process_files import Transient, write_result
-    write_result(directory, Transient(detail="the object store did not answer"))
+    from tz_ps_ports import TransientAnswer
+    from tz_ps_runner.process_files import write_answer
+    write_answer(directory, TransientAnswer(detail="the object store did not answer"))
     """
 
     with pytest.raises(TransientSolveError, match="the object store did not answer"):
         _solver(tmp_path, body).solve(_request())
 
 
-def test_a_process_that_writes_no_result_is_a_solver_error_naming_its_exit_code(
+def test_a_process_that_writes_no_answer_is_a_solver_error_naming_its_exit_code(
     tmp_path: Path,
 ) -> None:
     with pytest.raises(SolveError) as raised:
@@ -175,7 +178,7 @@ def test_a_process_that_writes_no_result_is_a_solver_error_naming_its_exit_code(
 
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
-        "the solve process exited with code 7 and wrote no result",
+        "the solve process exited with code 7 and wrote no answer",
     )
 
 
@@ -186,7 +189,8 @@ def test_the_log_is_passed_on_while_the_process_still_runs(tmp_path: Path) -> No
     import time
     from datetime import UTC, datetime
     from tz_ps_models import LogLine, LogSource
-    from tz_ps_runner.process_files import FileSolverLog, Solved, write_result
+    from tz_ps_ports import SolvedAnswer
+    from tz_ps_runner.process_files import FileSolverLog, write_answer
     FileSolverLog(directory).write(
         [LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="Running HiGHS")]
     )
@@ -194,7 +198,7 @@ def test_the_log_is_passed_on_while_the_process_still_runs(tmp_path: Path) -> No
     while not Path({str(release)!r}).exists() and time.monotonic() < deadline:
         time.sleep(0.01)
     if Path({str(release)!r}).exists():
-        write_result(directory, Solved())
+        write_answer(directory, SolvedAnswer())
     """
     log = _KeptLog()
     threading.Thread(target=_release_on_first_line, args=(log, release), daemon=True).start()
@@ -215,12 +219,13 @@ def test_the_last_lines_are_passed_on_after_the_process_ends(tmp_path: Path) -> 
     body = """
     from datetime import UTC, datetime
     from tz_ps_models import LogLine, LogSource
-    from tz_ps_runner.process_files import FileSolverLog, Solved, write_result
+    from tz_ps_ports import SolvedAnswer
+    from tz_ps_runner.process_files import FileSolverLog, write_answer
     at = datetime.now(UTC)
     FileSolverLog(directory).write(
         [LogLine(at=at, source=LogSource.SOLVER, text=text) for text in ("one", "two")]
     )
-    write_result(directory, Solved())
+    write_answer(directory, SolvedAnswer())
     """
     log = _KeptLog()
 
@@ -273,19 +278,12 @@ def test_discarding_from_a_directory_that_does_not_exist_does_nothing(tmp_path: 
     assert not (tmp_path / "absent").exists()
 
 
-def test_a_result_reads_back_as_written(tmp_path: Path) -> None:
-    write_result(tmp_path, build_out_of_memory(_LIMIT_BYTES))
+def test_an_answer_reads_back_as_written(tmp_path: Path) -> None:
+    answer = RefusedAnswer(reason=FailureReason.INFEASIBLE, detail="no feasible dispatch")
 
-    assert find_result(tmp_path) == Refused(
-        reason=FailureReason.OUT_OF_MEMORY,
-        detail="the solve went over its memory limit of 3.5 GiB",
-    )
+    write_answer(tmp_path, answer)
 
-
-def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(tmp_path: Path) -> None:
-    assert build_out_of_memory(256 * 1024**2).detail == (
-        "the solve went over its memory limit of 256.0 MiB"
-    )
+    assert find_answer(tmp_path) == answer
 
 
 def test_a_line_the_writer_has_not_finished_waits_for_the_next_read(tmp_path: Path) -> None:

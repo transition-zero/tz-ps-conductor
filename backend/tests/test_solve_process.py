@@ -13,18 +13,15 @@ import pytest
 from tz_ps_models import FailureReason, ObjectKey
 from tz_ps_ports import (
     NetworkHandoverRecord,
+    RefusedAnswer,
+    SolveAnswer,
+    SolvedAnswer,
     SolveError,
     SolverDependencies,
     SolveRequest,
+    SolveRequestRecord,
+    TransientAnswer,
     TransientSolveError,
-)
-from tz_ps_runner.process_files import (
-    ProcessRequest,
-    ProcessResult,
-    Refused,
-    Solved,
-    Transient,
-    build_out_of_memory,
 )
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
 
@@ -83,8 +80,8 @@ def _record(name: str) -> NetworkHandoverRecord:
     )
 
 
-def _request() -> ProcessRequest:
-    return ProcessRequest(
+def _request() -> SolveRequestRecord:
+    return SolveRequestRecord(
         framework="pypsa",
         solve_id="run-1",
         params={"time_limit": 60},
@@ -95,7 +92,7 @@ def _request() -> ProcessRequest:
 
 def _solve_with(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, solve: Callable[[SolveRequest], object]
-) -> tuple[ProcessResult, _Registry, list[str]]:
+) -> tuple[SolveAnswer, _Registry, list[str]]:
     """The memory limit is recorded, never applied: applying it would limit the test run."""
     events: list[str] = []
     registry = _Registry(_ScriptedSolver(solve, events))
@@ -122,7 +119,7 @@ class TestSolve:
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, lambda request: request.output_handover)
 
-        assert result == Solved()
+        assert result == SolvedAnswer()
 
     def test_the_runtime_loads_before_the_limit_and_the_limit_before_the_solve(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -160,7 +157,21 @@ class TestSolve:
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
 
-        assert result == build_out_of_memory(DEFAULT_SOLVE_MEMORY_LIMIT_BYTES)
+        assert result == RefusedAnswer(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve went over its memory limit of 4.0 GiB",
+        )
+
+    def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        compute = {"memory_limit_bytes": 128 * 1024**2, "solve_memory_limit_bytes": 256 * 1024**2}
+        monkeypatch.setenv(ENV_VAR, json.dumps({"compute": compute}))
+
+        result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
+
+        assert isinstance(result, RefusedAnswer)
+        assert result.detail == "the solve went over its memory limit of 256.0 MiB"
 
     def test_the_limit_is_the_configured_solve_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -180,7 +191,7 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(refusal))
 
-        assert result == Refused(
+        assert result == RefusedAnswer(
             reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
         )
 
@@ -191,14 +202,16 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(failure))
 
-        assert result == Transient(detail="the object store did not answer")
+        assert result == TransientAnswer(detail="the object store did not answer")
 
     def test_any_other_failure_is_a_solver_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(RuntimeError("boom")))
 
-        assert result == Refused(reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: boom")
+        assert result == RefusedAnswer(
+            reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: boom"
+        )
 
 
 class _Stop(Exception):
@@ -211,7 +224,7 @@ def test_the_stdin_watch_starts_before_the_request_is_read(
     # Arrange
     events: list[str] = []
 
-    def read_request(directory: Path) -> ProcessRequest:
+    def read_request(directory: Path) -> SolveRequestRecord:
         events.append("read")
         raise _Stop
 
@@ -235,7 +248,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
     applied: list[LoggingConfig] = []
 
-    def read_request(directory: Path) -> ProcessRequest:
+    def read_request(directory: Path) -> SolveRequestRecord:
         # What Framework.get calls in a process whose discovery is switched on.
         dependencies._discover_on_first_lookup()
         raise _Stop

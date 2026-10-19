@@ -10,6 +10,9 @@ from pathlib import Path
 from tz_ps_models import FailureReason, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
+    RefusedAnswer,
+    SolveAnswer,
+    SolvedAnswer,
     SolveError,
     SolveOptionsBuilder,
     Solver,
@@ -17,15 +20,7 @@ from tz_ps_ports import (
     TransientSolveError,
 )
 
-from tz_ps_runner.process_files import (
-    LogFileReader,
-    ProcessRequest,
-    ProcessResult,
-    Refused,
-    Solved,
-    find_result,
-    write_request,
-)
+from tz_ps_runner.process_files import LogFileReader, find_answer, write_request
 
 logger = logging.getLogger(__name__)
 
@@ -61,21 +56,12 @@ class ProcessSolver(Solver, SolveOptionsBuilder):
         directory = self._settings.work_directory / uuid.uuid4().hex
         directory.mkdir(parents=True)
         try:
-            write_request(directory, self._build_process_request(request))
+            write_request(directory, request.build_record(self.framework))
             exit_code = self._run_process(directory, request)
-            result = find_result(directory)
+            answer = find_answer(directory)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        return _answer(result, exit_code, request)
-
-    def _build_process_request(self, request: SolveRequest) -> ProcessRequest:
-        return ProcessRequest(
-            framework=self.framework,
-            solve_id=request.solve_id,
-            params=dict(request.params),
-            input_handover=request.input_handover.as_record(),
-            output_handover=request.output_handover.as_record(),
-        )
+        return _take_answer(answer, exit_code, request)
 
     def _run_process(self, directory: Path, request: SolveRequest) -> int:
         log = LogFileReader(directory, request.log)
@@ -96,16 +82,18 @@ class ProcessSolver(Solver, SolveOptionsBuilder):
                 log.pass_on_new_lines()
 
 
-def _answer(result: ProcessResult | None, exit_code: int, request: SolveRequest) -> NetworkHandover:
-    if isinstance(result, Solved):
+def _take_answer(
+    answer: SolveAnswer | None, exit_code: int, request: SolveRequest
+) -> NetworkHandover:
+    if isinstance(answer, SolvedAnswer):
         return request.output_handover
-    if isinstance(result, Refused):
-        raise SolveError(result.reason, result.detail)
-    if result is not None:
-        raise TransientSolveError(result.detail)
+    if isinstance(answer, RefusedAnswer):
+        raise SolveError(answer.reason, answer.detail)
+    if answer is not None:
+        raise TransientSolveError(answer.detail)
     raise SolveError(
         FailureReason.SOLVER_ERROR,
-        f"the solve process exited with code {exit_code} and wrote no result",
+        f"the solve process exited with code {exit_code} and wrote no answer",
     )
 
 

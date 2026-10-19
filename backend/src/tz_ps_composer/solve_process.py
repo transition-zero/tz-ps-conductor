@@ -19,25 +19,19 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import FailureReason, NamedModel
 from tz_ps_ports import (
-    NetworkHandover,
+    RefusedAnswer,
+    SolveAnswer,
+    SolvedAnswer,
     SolveError,
     Solver,
     SolverDependencies,
     SolveRequest,
+    SolveRequestRecord,
+    TransientAnswer,
     TransientSolveError,
 )
 from tz_ps_runner import SolverRegistry
-from tz_ps_runner.process_files import (
-    FileSolverLog,
-    ProcessRequest,
-    ProcessResult,
-    Refused,
-    Solved,
-    Transient,
-    build_out_of_memory,
-    read_request,
-    write_result,
-)
+from tz_ps_runner.process_files import FileSolverLog, read_request, write_answer
 
 from tz_ps_composer.compute_config import ComputeConfig
 from tz_ps_composer.dependencies import build_object_store, discover_frameworks, get_config
@@ -49,6 +43,8 @@ SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_composer.solve_runtimes"
 """Each solver names, under its framework's name in any case, the module whose import loads
 every library its solve needs, so this process can import it before the memory limit."""
 _READ_SIZE = 1024
+_BYTES_PER_MIB = 1024**2
+_BYTES_PER_GIB = 1024**3
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +56,7 @@ def main(directory: Path) -> None:
     # Discovered here, so the lazy discovery never configures logging again.
     discover_frameworks()
     request = read_request(directory)
-    write_result(directory, solve(request, directory))
+    write_answer(directory, solve(request, directory))
 
 
 def exit_when_stdin_closes() -> None:
@@ -98,19 +94,19 @@ else:
             pass
 
 
-def solve(request: ProcessRequest, directory: Path) -> ProcessResult:
-    """Do not narrow the guard: an escape writes no result, and the starting process
+def solve(request: SolveRequestRecord, directory: Path) -> SolveAnswer:
+    """Do not narrow the guard: an escape writes no answer, and the starting process
     then reports a fault with no cause."""
     limit_bytes = get_config(ComputeConfig).solve_memory_limit_bytes
     try:
         return _solve_under_the_limit(_prepare(request, directory), limit_bytes)
     except TransientSolveError as failure:
-        return Transient(detail=failure.detail)
+        return TransientAnswer(detail=failure.detail)
     except SolveError as failure:
-        return Refused(reason=failure.reason, detail=failure.detail)
+        return RefusedAnswer(reason=failure.reason, detail=failure.detail)
     except Exception as failure:
         logger.exception("the solve process failed for solve %r", request.solve_id)
-        return Refused(
+        return RefusedAnswer(
             reason=FailureReason.SOLVER_ERROR, detail=f"{type(failure).__name__}: {failure}"
         )
 
@@ -121,17 +117,12 @@ class _PreparedSolve:
     request: SolveRequest
 
 
-def _prepare(request: ProcessRequest, directory: Path) -> _PreparedSolve:
+def _prepare(request: SolveRequestRecord, directory: Path) -> _PreparedSolve:
     dependencies = _build_solver_dependencies(directory)
-    store = dependencies.object_store
     solver = SolverRegistry(dependencies).get_solver(request.framework)
     _load_solve_runtime(request.framework)
-    solve_request = SolveRequest(
-        solve_id=request.solve_id,
-        params=request.params,
-        input_handover=NetworkHandover.build_from_record(request.input_handover, store),
-        output_handover=NetworkHandover.build_from_record(request.output_handover, store),
-        log=FileSolverLog(directory),
+    solve_request = SolveRequest.build_from_record(
+        request, dependencies.object_store, FileSolverLog(directory)
     )
     return _PreparedSolve(solver, solve_request)
 
@@ -155,13 +146,26 @@ def _build_solver_dependencies(directory: Path) -> SolverDependencies:
     )
 
 
-def _solve_under_the_limit(prepared: _PreparedSolve, limit_bytes: int) -> ProcessResult:
+def _solve_under_the_limit(prepared: _PreparedSolve, limit_bytes: int) -> SolveAnswer:
     limit_memory(limit_bytes)
     try:
         prepared.solver.solve(prepared.request)
     except MemoryError:
-        return build_out_of_memory(limit_bytes)
-    return Solved()
+        return _build_out_of_memory(limit_bytes)
+    return SolvedAnswer()
+
+
+def _build_out_of_memory(limit_bytes: int) -> RefusedAnswer:
+    return RefusedAnswer(
+        reason=FailureReason.OUT_OF_MEMORY,
+        detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",
+    )
+
+
+def _describe_bytes(count: int) -> str:
+    if count >= _BYTES_PER_GIB:
+        return f"{count / _BYTES_PER_GIB:.1f} GiB"
+    return f"{count / _BYTES_PER_MIB:.1f} MiB"
 
 
 if __name__ == "__main__":
