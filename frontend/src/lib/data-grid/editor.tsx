@@ -13,6 +13,10 @@ export interface DataGridEditorProps<TRow> {
 	cell: { width: number; height: number };
 }
 
+// The grid ends a popup edit on a mousedown outside it unless an ancestor of the target
+// has this class, so a portal an editor opens, such as a popover, must carry it.
+export const editorPortalClass = "ag-custom-component-popup";
+
 export function PopupEditor<TRow>({
 	data,
 	stopEditing,

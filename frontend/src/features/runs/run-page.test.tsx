@@ -126,7 +126,7 @@ const RESULTS: RunResults = {
 };
 
 // A version's outputs come from its results, never its component bodies: one value
-// per snapshot, and a static output such as p_nom_opt as a list of one.
+// per snapshot, and a constant such as p_nom_opt as one number.
 const VERSION_RESULTS: NetworkResults = {
 	version_id: "v-10",
 	authoring_run_id: ID,
@@ -134,7 +134,7 @@ const VERSION_RESULTS: NetworkResults = {
 	snapshots: ["t1", "t2", "t3"],
 	outputs: {
 		generators: {
-			p_nom_opt: { "ES1-solar": [6912], "ES1-ccgt": [3600] },
+			p_nom_opt: { "ES1-solar": 6912, "ES1-ccgt": 3600 },
 			p: { "ES1-solar": [1, 2, 3], "ES1-ccgt": [4, 5, 6] },
 		},
 	},
