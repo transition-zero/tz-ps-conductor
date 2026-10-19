@@ -52,30 +52,17 @@ Feature: A network's custom constraints
       | a strict inequality      | [{"name": "cap", "expression": "sum(Generator.p_nom) > 5"}]                                                       | invalid-constraints |
       | a name repeated in case  | [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}, {"name": "CAP", "expression": "sum(Load.p_set) >= 1"}] | validation-failed   |
 
-  Scenario: A PyPSA network takes constraints
+  Scenario Outline: A <framework> network takes constraints
     Given a running API against an empty warehouse
     When project "acme" is created
-    And network "baseline" is created in "acme" on the "pypsa" framework
-    And the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}]
+    And network "baseline" is created in "acme" on the "<framework>" framework
+    And the constraints of the network are replaced with [{"name": "cap", "expression": "sum(<quantity>) <= 5"}]
     Then the API answers 200
 
-  Scenario: A Calliope network refuses constraints at create, at a replace and at a check
-    Given a running API against an empty warehouse
-    When project "acme" is created
-    And network "baseline" is created in "acme" on the "calliope" framework with the constraints [{"name": "cap", "expression": "sum(flow_cap) <= 5"}]
-    Then the API answers 422
-    And the problem is a "constraints-not-supported"
-    And the problem detail says "Calliope"
-    When network "baseline" is created in "acme" on the "calliope" framework
-    Then the API answers 201
-    When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(flow_cap) <= 5"}]
-    Then the API answers 422
-    And the problem is a "constraints-not-supported"
-    When the constraints [{"name": "cap", "expression": "sum(flow_cap) <= 5"}] are checked against the network
-    Then the API answers 422
-    And the problem is a "constraints-not-supported"
-    When network "baseline" of "acme" is fetched
-    Then the network reports the constraints []
+    Examples:
+      | framework | quantity        |
+      | pypsa     | Generator.p_nom |
+      | calliope  | flow_cap        |
 
   Scenario: A replace of the constraints is titled as one
     Given a running API against an empty git-backed warehouse

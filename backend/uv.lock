@@ -2901,6 +2901,7 @@ dependencies = [
     { name = "pandas" },
     { name = "pydantic" },
     { name = "pyyaml" },
+    { name = "tz-ps-constraints" },
     { name = "tz-ps-models" },
 ]
 
@@ -2909,6 +2910,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
 

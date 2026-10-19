@@ -546,7 +546,7 @@ def _count_ref_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     real = subprocess.run
 
     def _counting(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[:2] in (["git", "rev-parse"], ["git", "for-each-ref"]):
+        if args[1:2] in (["rev-parse"], ["for-each-ref"]):
             read.append(args[1])
         return real(args, *rest, **kwargs)
 
@@ -597,7 +597,7 @@ def _record_config_reads(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     real = subprocess.run
 
     def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[:2] == ["git", "config"]:
+        if args[1:2] == ["config"]:
             reads.append(args)
         return real(args, *rest, **kwargs)
 
@@ -639,7 +639,7 @@ def _record_ref_patterns(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     real = subprocess.run
 
     def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[:2] == ["git", "for-each-ref"]:
+        if args[1:2] == ["for-each-ref"]:
             patterns.extend(arg for arg in args[2:] if not arg.startswith("--"))
         return real(args, *rest, **kwargs)
 

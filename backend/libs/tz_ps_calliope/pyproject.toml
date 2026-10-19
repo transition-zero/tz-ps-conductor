@@ -10,6 +10,7 @@ dependencies = [
     "pandas>=3.0.5",
     "pydantic>=2.7",
     "pyyaml>=6",
+    "tz-ps-constraints",
     "tz-ps-models",
 ]
 
@@ -25,6 +26,7 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_calliope"]
 
 [tool.uv.sources]
+tz-ps-constraints = { workspace = true }
 tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]

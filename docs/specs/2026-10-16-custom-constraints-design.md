@@ -107,7 +107,7 @@ Line references are on `main`.
 
 **Decided:** C, by @jdunkerley in the design session (2026-10-16).
 
-Calliope declares `supports_constraints` from #922 on, when its check and solve land. Until then a Calliope network refuses constraints with `constraints-not-supported`, so a save cannot accept a constraint that a solve would ignore.
+Calliope declares `supports_constraints` from #922, the rung that lands its check and solve. On the rungs below it a Calliope network refuses constraints with `constraints-not-supported`, so a save cannot accept a constraint that a solve would ignore.
 
 ### 5. Vocabulary — **Decided**
 

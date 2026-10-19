@@ -59,12 +59,15 @@ export interface QuantityMatchCount {
   position: number;
   /**
      * The components matched that are decision variables of the solve: for a
-     * PyPSA capacity, the extendable ones; for a dispatch quantity, every one.
+     * PyPSA capacity, the extendable ones; for a dispatch quantity, every one; for
+     * a Calliope variable, each TechNode or transmission Tech holding an index it
+     * matches.
      */
   variables: number;
   /**
      * The components matched that are fixed numbers: for a PyPSA capacity, the
-     * fixed ones; for an input such as `Load.p_set`, every one.
+     * fixed ones; for an input such as `Load.p_set`, every one. Always 0 on
+     * Calliope.
      */
   constants: number;
 }
