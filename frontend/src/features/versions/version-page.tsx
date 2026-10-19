@@ -4,10 +4,6 @@ import { useState } from "react";
 import { NetworkStatus } from "#/features/networks/network-status";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { formatMoment } from "#/features/runs/run-format";
-import {
-	prefetchRunResults,
-	VersionTypeRail,
-} from "#/features/runs/solved-components";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { shortId } from "#/lib/short-id";
 import {
@@ -28,22 +24,11 @@ import {
 } from "#/ui/components/page-header";
 import { compareLink } from "./compare-sections";
 import { RestoreVersionDialog } from "./restore-dialog";
+import { versionBodySuspenseQueryOptions } from "./version-body";
 import { findVersion, versionLabel } from "./version-label";
+import { VersionLink } from "./version-link";
 import { VersionSummary } from "./version-summary";
-
-// A version never changes, so its body is read once, as versionBodyQueryOptions reads it.
-function versionBodySuspenseQueryOptions(
-	project: string,
-	name: string,
-	version: string,
-) {
-	return getGetNetworkSuspenseQueryOptions(
-		project,
-		name,
-		{ version },
-		{ query: { staleTime: Number.POSITIVE_INFINITY } },
-	);
-}
+import { prefetchVersionGrid, VersionTypeRail } from "./version-type-rail";
 
 export interface VersionPageSearch {
 	type?: string;
@@ -68,7 +53,11 @@ export async function loadVersionPage(
 				getGetNetworkVersionSuspenseQueryOptions(project, name, versionId),
 			),
 			queryClient.ensureQueryData(
-				versionBodySuspenseQueryOptions(project, name, versionId),
+				versionBodySuspenseQueryOptions({
+					project,
+					network: name,
+					version: versionId,
+				}),
 			),
 			queryClient.ensureQueryData(
 				getGetNetworkSuspenseQueryOptions(project, name),
@@ -81,7 +70,7 @@ export async function loadVersionPage(
 		throw notFoundFrom(error, { project, network: name, version: versionId });
 	}
 	// A read that fails here is left for the grid, which reports it.
-	await prefetchRunResults(
+	await prefetchVersionGrid(
 		queryClient,
 		{ project, network: name, version: versionId },
 		type,
@@ -103,7 +92,11 @@ export function VersionPage({
 		getGetNetworkVersionSuspenseQueryOptions(project, name, versionId),
 	);
 	const { data: body } = useSuspenseQuery(
-		versionBodySuspenseQueryOptions(project, name, versionId),
+		versionBodySuspenseQueryOptions({
+			project,
+			network: name,
+			version: versionId,
+		}),
 	);
 	const { data: network } = useSuspenseQuery(
 		getGetNetworkSuspenseQueryOptions(project, name),
@@ -161,13 +154,15 @@ export function VersionPage({
 						{parent !== undefined && (
 							<>
 								<span aria-hidden>·</span>
-								<Link
-									to="/projects/$project/networks/$name/versions/$version"
-									params={{ project, name, version: parent.version_id }}
-									className="text-link"
+								<VersionLink
+									version={{
+										project,
+										network: name,
+										version: parent.version_id,
+									}}
 								>
 									from v{parent.version_number}
-								</Link>
+								</VersionLink>
 							</>
 						)}
 					</PageHeaderSubtitle>

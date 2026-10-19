@@ -70,7 +70,7 @@ const COLUMNS: DataGridColumn<Network>[] = [
 		colId: "version",
 		headerName: "Version",
 		cellRenderer: ({ data }: DataGridCellProps<Network>) =>
-			data ? <VersionName network={data} link /> : null,
+			data ? <VersionName network={data} link="versions" /> : null,
 		sortable: false,
 		flex: 1,
 	},

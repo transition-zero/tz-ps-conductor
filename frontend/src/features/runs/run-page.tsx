@@ -10,6 +10,7 @@ import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog"
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
+import { prefetchVersionGrid } from "#/features/versions/version-type-rail";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
 import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
@@ -35,7 +36,6 @@ import { RunResults } from "./run-results";
 import { RUN_POLL_MS } from "./run-status";
 import { formatSolveParam } from "./solve-options";
 import { solvedFrom } from "./solved";
-import { prefetchRunResults } from "./solved-components";
 
 type RunTab = "log" | "results";
 
@@ -79,7 +79,7 @@ export async function loadRunPage(
 	const solved = solvedFrom(run);
 	if (solved !== undefined && search.tab !== "log") {
 		// A read that fails here is left for the results pane, which reports it.
-		await prefetchRunResults(queryClient, solved, search.type).catch(
+		await prefetchVersionGrid(queryClient, solved, search.type).catch(
 			() => undefined,
 		);
 	}
@@ -127,7 +127,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>
-								<VersionName network={run.network} linkToVersion />
+								<VersionName network={run.network} link="version" />
 							</>
 						)}
 						<span aria-hidden>·</span>

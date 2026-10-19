@@ -34,8 +34,10 @@ import { compareLink } from "./compare-sections";
 import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
 import { RestoreVersionDialog } from "./restore-dialog";
+import { versionBodyQueryOptions } from "./version-body";
 import { versionLabel } from "./version-label";
-import { VersionSummary, versionBodyQueryOptions } from "./version-summary";
+import { VersionLink } from "./version-link";
+import { VersionSummary } from "./version-summary";
 
 const PANEL_ID = "version-summary";
 
@@ -253,14 +255,13 @@ function VersionRow({
 			/>
 			<HistoryGutter row={row} laneCount={laneCount} />
 			<div className="flex h-full min-w-0 flex-1 items-center gap-3 border-b pr-4 group-last:border-b-0">
-				<Link
-					to="/projects/$project/networks/$name/versions/$version"
-					params={{ project, name, version: version.version_id }}
+				<VersionLink
+					version={{ project, network: name, version: version.version_id }}
 					aria-label={`Open ${label}`}
 					className="w-10 shrink-0 font-medium hover:underline"
 				>
 					v{version.version_number}
-				</Link>
+				</VersionLink>
 				<div className="flex min-w-0 flex-1 flex-col">
 					<span className="flex min-w-0 items-center gap-2">
 						<button
@@ -380,7 +381,11 @@ function VersionPanel({
 	children: ReactNode;
 }) {
 	const body = useQuery(
-		versionBodyQueryOptions(project, name, version.version_id),
+		versionBodyQueryOptions({
+			project,
+			network: name,
+			version: version.version_id,
+		}),
 	);
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {

@@ -348,8 +348,10 @@ finding.
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 | A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
-| A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
-| One version's component types as a rail, each opening its grid read-only at that version; the run page's solved grid is one | `VersionTypeRail` | `features/runs/solved-components` |
+| A version's summary (time axis in words, component counts in the framework's order, a run's outcome) | `VersionSummary` | `features/versions/version-summary` |
+| A version named by project, network and version id, and the only queries for its body, read once | `VersionRef`, `versionBodyQueryOptions`, `versionBodySuspenseQueryOptions` | `features/versions/version-body` |
+| A link to a version's page | `VersionLink` | `features/versions/version-link` |
+| One version's component types as a rail, each opening its grid read-only at that version, and the prefetch of that grid; the run page's solved grid is one | `VersionTypeRail`, `prefetchVersionGrid` | `features/versions/version-type-rail` |
 
 ## Grids
 
