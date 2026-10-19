@@ -1,37 +1,29 @@
-"""ProcessSolver against stand-in solve processes: each test's process is a short script
-that writes what a real solve process would, so no framework is needed."""
+"""ProcessSolver against stand-in solves from ``tz_ps_testing.solve_process_stand_ins``, so
+no framework is needed."""
 
 from __future__ import annotations
 
+import functools
+import pickle
+import subprocess
 import sys
-import textwrap
 import threading
-from collections.abc import Sequence
-from datetime import UTC, datetime
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
-from tz_ps_ports import (
-    NetworkHandover,
-    SolveError,
-    SolveErrorResponse,
-    SolveRequest,
-    TransientSolveError,
-)
+from tz_ps_ports import NetworkHandover, SolveError, SolveRequest, TransientSolveError
 from tz_ps_runner import ProcessSolver, SolveProcessSettings, discard_left_solve_directories
-from tz_ps_runner.process_files import (
-    LOG_FILE,
-    FileSolverLog,
-    LogFileReader,
-    find_response,
-    read_request,
-    write_response,
-)
+from tz_ps_runner.process_solver import SolveProcessTarget
+from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solve_process_parent import HEARTBEAT
 
-_POLL_SECONDS = 0.01
-_WAIT_SECONDS = 10
+_WAIT_SECONDS = 10.0
+_TIMEOUT_SECONDS = 60.0
+_QUIET_SECONDS = 1.0
 
 
 class _Inner:
@@ -65,16 +57,10 @@ class _KeptLog:
         self.received.set()
 
 
-def _command(body: str) -> tuple[str, ...]:
-    """A solve process whose work is ``body``, run with ``directory`` bound to its
-    directory."""
-    script = "import sys\nfrom pathlib import Path\ndirectory = Path(sys.argv[1])\n"
-    return (sys.executable, "-c", script + textwrap.dedent(body))
-
-
-def _solver(tmp_path: Path, body: str, inner: _Inner | None = None) -> ProcessSolver:
-    settings = SolveProcessSettings(_command(body), tmp_path / "work", _POLL_SECONDS)
-    return ProcessSolver(inner or _Inner(), settings)
+def _solver(
+    tmp_path: Path, target: SolveProcessTarget, inner: _Inner | None = None
+) -> ProcessSolver:
+    return ProcessSolver(inner or _Inner(), SolveProcessSettings(target, tmp_path / "work"))
 
 
 def _handover(name: str) -> NetworkHandover:
@@ -95,44 +81,26 @@ def _request(log: _KeptLog | None = None) -> SolveRequest:
     )
 
 
-_WRITE_SOLVED = """
-from tz_ps_ports import SolvedResponse
-from tz_ps_runner.process_files import write_response
-write_response(directory, SolvedResponse())
-"""
-
-
 def test_a_solved_process_answers_the_output_handover(tmp_path: Path) -> None:
     request = _request()
 
-    handover = _solver(tmp_path, _WRITE_SOLVED).solve(request)
+    handover = _solver(tmp_path, stand_ins.respond_solved).solve(request)
 
     assert handover is request.output_handover
 
 
-def test_the_process_reads_the_request_it_was_given(tmp_path: Path) -> None:
+def test_the_process_is_given_the_request_and_a_directory_of_its_own(tmp_path: Path) -> None:
     # Arrange
-    seen = tmp_path / "seen"
-    seen.mkdir()
-    body = f"""
-    import shutil
-    from tz_ps_ports import SolvedResponse
-    from tz_ps_runner.process_files import REQUEST_FILE, write_response
-    shutil.copy(directory / REQUEST_FILE, Path({str(seen)!r}) / REQUEST_FILE)
-    write_response(directory, SolvedResponse())
-    """
+    kept = tmp_path / "kept.pickle"
     request = _request()
 
     # Act
-    _solver(tmp_path, body).solve(request)
+    _solver(tmp_path, functools.partial(stand_ins.keep_the_request, kept)).solve(request)
 
     # Assert
-    copy = read_request(seen)
-    assert (copy.framework, copy.solve_id, copy.params) == ("pypsa", "run-1", {"time_limit": 60})
-    assert (copy.input_handover, copy.output_handover) == (
-        request.input_handover.as_record(),
-        request.output_handover.as_record(),
-    )
+    given, directory = pickle.loads(kept.read_bytes())
+    assert given == request.build_record("pypsa")
+    assert directory.parent == tmp_path / "work"
 
 
 @pytest.mark.parametrize(
@@ -142,69 +110,49 @@ def test_the_process_reads_the_request_it_was_given(tmp_path: Path) -> None:
         (FailureReason.OUT_OF_MEMORY, "the solve went over its memory limit of 3.5 GiB"),
     ],
 )
-def test_a_refused_process_raises_the_reason_it_wrote(
+def test_a_solve_error_in_the_process_is_raised_with_its_reason(
     tmp_path: Path, reason: FailureReason, detail: str
 ) -> None:
-    body = f"""
-    from tz_ps_models import FailureReason
-    from tz_ps_ports import SolveErrorResponse
-    from tz_ps_runner.process_files import write_response
-    response = SolveErrorResponse(reason=FailureReason({reason.value!r}), detail={detail!r})
-    write_response(directory, response)
-    """
+    target = functools.partial(stand_ins.respond_with_a_solve_error, reason, detail)
 
     with pytest.raises(SolveError) as raised:
-        _solver(tmp_path, body).solve(_request())
+        _solver(tmp_path, target).solve(_request())
 
     assert (raised.value.reason, raised.value.detail) == (reason, detail)
 
 
-def test_a_transient_failure_in_the_process_is_raised_as_transient(tmp_path: Path) -> None:
-    body = """
-    from tz_ps_ports import TransientSolveErrorResponse
-    from tz_ps_runner.process_files import write_response
-    write_response(directory, TransientSolveErrorResponse(detail="the object store did not answer"))
-    """
+def test_a_transient_solve_error_in_the_process_is_raised_as_transient(tmp_path: Path) -> None:
+    target = functools.partial(
+        stand_ins.respond_with_a_transient_solve_error, "the object store did not answer"
+    )
 
     with pytest.raises(TransientSolveError, match="the object store did not answer"):
-        _solver(tmp_path, body).solve(_request())
+        _solver(tmp_path, target).solve(_request())
 
 
-def test_a_process_that_writes_no_response_is_a_solver_error_naming_its_exit_code(
+def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code(
     tmp_path: Path,
 ) -> None:
+    target = functools.partial(stand_ins.exit_without_a_response, 7)
+
     with pytest.raises(SolveError) as raised:
-        _solver(tmp_path, "sys.exit(7)").solve(_request())
+        _solver(tmp_path, target).solve(_request())
 
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
-        "the solve process exited with code 7 and wrote no response",
+        "the solve process exited with code 7 and sent no response",
     )
 
 
 def test_the_log_is_passed_on_while_the_process_still_runs(tmp_path: Path) -> None:
     # Arrange: the process ends only once the line it wrote has reached the log.
     release = tmp_path / "release"
-    body = f"""
-    import time
-    from datetime import UTC, datetime
-    from tz_ps_models import LogLine, LogSource
-    from tz_ps_ports import SolvedResponse
-    from tz_ps_runner.process_files import FileSolverLog, write_response
-    FileSolverLog(directory).write(
-        [LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="Running HiGHS")]
-    )
-    deadline = time.monotonic() + {_WAIT_SECONDS}
-    while not Path({str(release)!r}).exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    if Path({str(release)!r}).exists():
-        write_response(directory, SolvedResponse())
-    """
     log = _KeptLog()
     threading.Thread(target=_release_on_first_line, args=(log, release), daemon=True).start()
+    target = functools.partial(stand_ins.write_a_line_then_wait_for, release)
 
     # Act
-    _solver(tmp_path, body).solve(_request(log))
+    _solver(tmp_path, target).solve(_request(log))
 
     # Assert
     assert [(line.source, line.text) for line in log.lines] == [(LogSource.SOLVER, "Running HiGHS")]
@@ -215,48 +163,45 @@ def _release_on_first_line(log: _KeptLog, release: Path) -> None:
         release.touch()
 
 
-def test_the_last_lines_are_passed_on_after_the_process_ends(tmp_path: Path) -> None:
-    body = """
-    from datetime import UTC, datetime
-    from tz_ps_models import LogLine, LogSource
-    from tz_ps_ports import SolvedResponse
-    from tz_ps_runner.process_files import FileSolverLog, write_response
-    at = datetime.now(UTC)
-    FileSolverLog(directory).write(
-        [LogLine(at=at, source=LogSource.SOLVER, text=text) for text in ("one", "two")]
-    )
-    write_response(directory, SolvedResponse())
-    """
+def test_every_line_written_before_the_response_is_passed_on(tmp_path: Path) -> None:
     log = _KeptLog()
 
-    _solver(tmp_path, body).solve(_request(log))
+    _solver(tmp_path, functools.partial(stand_ins.write_lines, ("one", "two"))).solve(_request(log))
 
     assert [line.text for line in log.lines] == ["one", "two"]
 
 
+def test_the_parent_watch_runs_before_the_solve_starts(tmp_path: Path) -> None:
+    request = _request()
+
+    handover = _solver(tmp_path, stand_ins.report_the_parent_watch).solve(request)
+
+    assert handover is request.output_handover
+
+
 def test_the_solve_directory_is_removed_when_the_solve_ends(tmp_path: Path) -> None:
-    _solver(tmp_path, _WRITE_SOLVED).solve(_request())
+    _solver(tmp_path, stand_ins.respond_solved).solve(_request())
 
     assert list((tmp_path / "work").iterdir()) == []
 
 
 def test_the_solve_directory_is_removed_when_the_solve_fails(tmp_path: Path) -> None:
     with pytest.raises(SolveError):
-        _solver(tmp_path, "sys.exit(1)").solve(_request())
+        _solver(tmp_path, functools.partial(stand_ins.exit_without_a_response, 1)).solve(_request())
 
     assert list((tmp_path / "work").iterdir()) == []
 
 
 def test_provisioning_is_the_inner_solvers(tmp_path: Path) -> None:
-    solver = _solver(tmp_path, _WRITE_SOLVED, _Inner(is_provisioned=False))
+    solver = _solver(tmp_path, stand_ins.respond_solved, _Inner(is_provisioned=False))
 
     assert (solver.framework, solver.is_provisioned()) == ("pypsa", False)
 
 
 def test_the_options_are_the_inner_solvers(tmp_path: Path) -> None:
     declared = SolveOptions()
-    narrowing = _solver(tmp_path, _WRITE_SOLVED, _NarrowingInner())
-    plain = _solver(tmp_path, _WRITE_SOLVED, _Inner())
+    narrowing = _solver(tmp_path, stand_ins.respond_solved, _NarrowingInner())
+    plain = _solver(tmp_path, stand_ins.respond_solved, _Inner())
 
     assert narrowing.build_solve_options(declared) is _NARROWED
     assert plain.build_solve_options(declared) is declared
@@ -265,7 +210,7 @@ def test_the_options_are_the_inner_solvers(tmp_path: Path) -> None:
 def test_left_solve_directories_are_discarded(tmp_path: Path) -> None:
     left = tmp_path / "work" / "0123abcd"
     left.mkdir(parents=True)
-    (left / "request.json").write_text("{}")
+    (left / "spilled.tmp").write_text("left by a solve")
 
     discard_left_solve_directories(tmp_path / "work")
 
@@ -278,38 +223,35 @@ def test_discarding_from_a_directory_that_does_not_exist_does_nothing(tmp_path: 
     assert not (tmp_path / "absent").exists()
 
 
-def test_a_response_reads_back_as_written(tmp_path: Path) -> None:
-    response = SolveErrorResponse(reason=FailureReason.INFEASIBLE, detail="no feasible dispatch")
-
-    write_response(tmp_path, response)
-
-    assert find_response(tmp_path) == response
-
-
-def test_a_line_the_writer_has_not_finished_waits_for_the_next_read(tmp_path: Path) -> None:
+def test_the_solve_process_exits_when_the_process_that_started_it_is_killed(
+    tmp_path: Path,
+) -> None:
     # Arrange
-    log = _KeptLog()
-    reader = LogFileReader(tmp_path, log)
-    line = LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="Presolving model")
-    whole = line.model_dump_json() + "\n"
-    (tmp_path / LOG_FILE).write_text(whole[:10])
+    heartbeat = tmp_path / HEARTBEAT
+    parent = subprocess.Popen(
+        [sys.executable, "-m", "tz_ps_testing.solve_process_parent", str(tmp_path)]
+    )
+    try:
+        _wait_until(heartbeat.exists)
 
-    # Act
-    reader.pass_on_new_lines()
-    with (tmp_path / LOG_FILE).open("a") as file:
-        file.write(whole[10:])
-    reader.pass_on_new_lines()
+        # Act
+        parent.kill()
+        parent.wait(timeout=_TIMEOUT_SECONDS)
 
-    # Assert
-    assert log.lines == [line]
+        # Assert
+        _wait_until(lambda: _stops_growing(heartbeat))
+    finally:
+        parent.kill()
 
 
-def test_a_line_that_is_not_a_log_line_is_skipped(tmp_path: Path) -> None:
-    log = _KeptLog()
-    line = LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="Iteration 1")
-    (tmp_path / LOG_FILE).write_text("not json\n")
-    FileSolverLog(tmp_path).write([line])
+def _stops_growing(path: Path) -> bool:
+    before = path.stat().st_size
+    time.sleep(_QUIET_SECONDS)
+    return path.stat().st_size == before
 
-    LogFileReader(tmp_path, log).pass_on_new_lines()
 
-    assert log.lines == [line]
+def _wait_until(condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while not condition():
+        assert time.monotonic() < deadline, "the condition never held"
+        time.sleep(0.05)

@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import shutil
-import sys
 import threading
 from pathlib import Path
 from typing import TypeVar, cast
@@ -61,7 +60,6 @@ LOG_FILENAME = "tz-ps-composer.log"
 # Delete once no deployment still ships a config predating the `storage` rename.
 REPLACED_KEY = "warehouse"
 REPLACEMENT_KEY = "storage"
-SOLVE_PROCESS_MODULE = "tz_ps_composer.solve_process"
 
 ConfigType = TypeVar("ConfigType", bound=Config)
 
@@ -320,10 +318,11 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
 
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
+    # Imported here because solve_process imports this module.
+    from tz_ps_composer.solve_process import solve
+
     return SolveProcessSettings(
-        command=(sys.executable, "-m", SOLVE_PROCESS_MODULE),
-        work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
-        poll_seconds=get_config(DurableConfig).log_poll_seconds,
+        target=solve, work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY
     )
 
 

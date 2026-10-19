@@ -1734,31 +1734,35 @@ lost.
   ends.** `build_solvers` gives `SolverRegistry` an adapter, so each solver it discovers
   is wrapped in a `ProcessSolver` (`tz_ps_runner`). The solver inside stays in the API
   process and answers only `is_provisioned` and `build_solve_options`. `solve` makes a
-  directory under `<root_path>/solve-processes/`, writes the request there, and starts
-  `python -m tz_ps_composer.solve_process <directory>`, which must sit in
-  `tz_ps_composer` because only the composition root names an object store adapter.
-  The process reads its config as the API did, through `TZ_PS_COMPOSER_CONFIG`, which it
-  inherits. It builds the framework's solver with the directory as its spill directory,
-  imports the framework's solve runtime, applies the limit, solves, and writes a response
-  file. The messages are the port's: `SolveRequest.build_record(framework)` gives a
-  `SolveRequestRecord`, `SolveRequest.build_from_record` rebuilds the request on the
-  other side, and the process responds with a `SolveResponse`: `SolvedResponse`, or the
-  `SolveErrorResponse` or `TransientSolveErrorResponse` that carries the error it raised. A solve
-  on another machine would exchange the same messages. `tz_ps_runner.process_files` is the local
-  transport alone: the request, the response, and the log, one `LogLine` per line, which
-  `ProcessSolver` passes to `SolveRequest.log` every `log_poll_seconds`.
+  directory under `<root_path>/solve-processes/`, the solve's spill directory, and starts
+  a `multiprocessing` child with the `spawn` method, never `fork`: a forked child keeps any
+  lock that DBOS's threads held. The child calls `SolveProcessSettings.target`, which the
+  composition root sets to `tz_ps_composer.solve_process.solve`, because only the
+  composition root names an object store adapter and `tz_ps_runner` may not import it. A
+  target is a module-level function, or a `functools.partial` of one, because the child
+  imports it by name. The child reads its config as the API did, through
+  `TZ_PS_COMPOSER_CONFIG`, which it inherits. It builds the framework's solver with the
+  directory as its spill directory, imports the framework's solve runtime, applies the
+  limit and solves. The messages are the port's: `SolveRequest.build_record(framework)`
+  gives a `SolveRequestRecord`, `SolveRequest.build_from_record` rebuilds the request in
+  the child, and the target returns a `SolveResponse`: `SolvedResponse`, or the
+  `SolveErrorResponse` or `TransientSolveErrorResponse` that carries the error it raised.
+  A solve on another machine would exchange the same messages. The local transport is
+  one `multiprocessing` pipe, from the child to the parent: the log lines as the solver
+  writes them, which `ProcessSolver` passes to `SolveRequest.log` as they arrive, and then
+  the response. The pipe ends when the child does.
   - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
     process's stdout and stderr are the API's, so HiGHS stays on the server's console.
-  - **The process exits when its stdin closes.** `ProcessSolver` holds a pipe to it and
-    never writes, so the pipe closes when the API process dies, and a solve left running
-    cannot write to the objects that the recovered attempt writes. The watch reads the
-    raw descriptor, not `sys.stdin`, because a thread blocked in a buffered read stops
-    the interpreter's normal exit. **On Windows the watch polls with `PeekNamedPipe` and
-    never reads:** a read waiting on a synchronous pipe blocks every other call on it, and
-    the C runtime of a library that loads asks stdin for its type, so the first DLL that
-    a solve loads after the watch starts waits for ever.
+  - **The child exits when the parent ends.** Before it calls the target, `tz_ps_runner`
+    starts a thread in the child that waits on `multiprocessing.parent_process().sentinel`
+    and ends the child with `PARENT_GONE_EXIT_CODE`, so a solve left running cannot write
+    to the objects that the recovered attempt writes. The thread waits on a handle and
+    reads nothing, so on Windows it does not block a DLL that loads later.
+  - **With `spawn`, the child imports the parent's `__main__` module.** An entry point
+    that starts a solve must guard its start-up with `if __name__ == "__main__":`, as
+    `tz-ps-composer serve` and `uvicorn` do.
   - **A `MemoryError` is `FailureReason.OUT_OF_MEMORY`,** with the limit in the detail,
-    and is not retried. A process that ends with no result, such as a
+    and is not retried. A process that ends with no response, such as a
     native library that stops the process when an allocation fails, is
     `SOLVER_ERROR`, naming the exit code.
   - **Each solver package names its solve module in the `tz_ps_composer.solve_runtimes`

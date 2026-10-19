@@ -5,12 +5,11 @@ import importlib.util
 import json
 import subprocess
 import sys
-import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
-from tz_ps_models import FailureReason, ObjectKey
+from tz_ps_models import FailureReason, LogLine, ObjectKey
 from tz_ps_ports import (
     NetworkHandoverRecord,
     SolvedResponse,
@@ -20,12 +19,12 @@ from tz_ps_ports import (
     SolveRequest,
     SolveRequestRecord,
     SolveResponse,
+    SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
 )
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
 
-from tests.support.solve_process_parent import HEARTBEAT
 from tz_ps_composer import dependencies, solve_process
 from tz_ps_composer.compute_config import (
     DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
@@ -33,11 +32,9 @@ from tz_ps_composer.compute_config import (
 )
 from tz_ps_composer.dependencies import ENV_VAR
 from tz_ps_composer.logging_config import LoggingConfig
-from tz_ps_composer.solve_process import PARENT_GONE_EXIT_CODE, SOLVE_RUNTIME_ENTRY_POINT_GROUP
+from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
-_PARENT = Path(__file__).parent / "support" / "solve_process_parent.py"
 _TIMEOUT_SECONDS = 60.0
-_QUIET_SECONDS = 1.0
 _SMALL_LIMIT_BYTES = 256 * 1024**2
 _requires_calliope = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
@@ -103,7 +100,9 @@ def _solve_with(
     monkeypatch.setattr(
         solve_process, "limit_memory", lambda limit: events.append(f"limit {limit}")
     )
-    return solve_process.solve(_request(), tmp_path), registry, events
+    monkeypatch.setattr(solve_process, "configure_logging", lambda config: None)
+    monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
+    return solve_process.solve(_request(), tmp_path, _DiscardedLog()), registry, events
 
 
 def _raise(error: BaseException) -> Callable[[SolveRequest], object]:
@@ -218,26 +217,9 @@ class _Stop(Exception):
     pass
 
 
-def test_the_stdin_watch_starts_before_the_request_is_read(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # Arrange
-    events: list[str] = []
-
-    def read_request(directory: Path) -> SolveRequestRecord:
-        events.append("read")
-        raise _Stop
-
-    monkeypatch.setattr(solve_process, "exit_when_stdin_closes", lambda: events.append("watch"))
-    monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
-    monkeypatch.setattr(solve_process, "read_request", read_request)
-
-    # Act
-    with pytest.raises(_Stop):
-        solve_process.main(tmp_path)
-
-    # Assert
-    assert events == ["watch", "read"]
+class _DiscardedLog:
+    def write(self, lines: Sequence[LogLine]) -> None:
+        pass
 
 
 def test_a_registry_read_in_the_solve_process_opens_no_log_file(
@@ -248,19 +230,17 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
     applied: list[LoggingConfig] = []
 
-    def read_request(directory: Path) -> SolveRequestRecord:
+    def prepare(request: SolveRequestRecord, directory: Path, log: SolverLog) -> object:
         # What Framework.get calls in a process whose discovery is switched on.
         dependencies._discover_on_first_lookup()
         raise _Stop
 
-    monkeypatch.setattr(solve_process, "exit_when_stdin_closes", lambda: None)
     monkeypatch.setattr(solve_process, "configure_logging", applied.append)
     monkeypatch.setattr(dependencies, "configure_logging", applied.append)
-    monkeypatch.setattr(solve_process, "read_request", read_request)
+    monkeypatch.setattr(solve_process, "_prepare", prepare)
 
     # Act
-    with pytest.raises(_Stop):
-        solve_process.main(tmp_path)
+    solve_process.solve(_request(), tmp_path, _DiscardedLog())
 
     # Assert
     assert [config.file for config in applied] == [None]
@@ -327,76 +307,3 @@ def test_an_allocation_over_the_limit_raises_memory_error() -> None:
     )
 
     assert completed.returncode == 0
-
-
-_WAIT_FOR_STDIN_TO_CLOSE = """
-import time
-from tz_ps_composer.solve_process import exit_when_stdin_closes
-exit_when_stdin_closes()
-time.sleep(60)
-"""
-
-
-def test_the_solve_process_exits_when_its_stdin_closes() -> None:
-    process = subprocess.Popen(
-        [sys.executable, "-c", _WAIT_FOR_STDIN_TO_CLOSE], stdin=subprocess.PIPE
-    )
-    assert process.stdin is not None
-
-    process.stdin.close()
-
-    assert process.wait(timeout=_TIMEOUT_SECONDS) == PARENT_GONE_EXIT_CODE
-
-
-_LOAD_A_COMPILED_LIBRARY_WHILE_STDIN_IS_OPEN = """
-from tz_ps_composer.solve_process import exit_when_stdin_closes
-exit_when_stdin_closes()
-import numpy
-"""
-
-
-def test_the_solve_process_loads_a_compiled_library_and_exits_while_its_stdin_is_open() -> None:
-    # On Windows the C runtime of a loading library asks stdin for its type, which a read
-    # waiting on the pipe blocks.
-    process = subprocess.Popen(
-        [sys.executable, "-c", _LOAD_A_COMPILED_LIBRARY_WHILE_STDIN_IS_OPEN],
-        stdin=subprocess.PIPE,
-    )
-    try:
-        assert process.wait(timeout=_TIMEOUT_SECONDS) == 0
-    finally:
-        process.kill()
-
-
-def test_the_solve_process_exits_when_the_process_that_started_it_is_killed(
-    tmp_path: Path,
-) -> None:
-    # Arrange
-    heartbeat = tmp_path / HEARTBEAT
-    parent = subprocess.Popen([sys.executable, str(_PARENT), str(tmp_path)])
-    try:
-        _wait_until(heartbeat.exists)
-
-        # Act
-        parent.kill()
-        parent.wait(timeout=_TIMEOUT_SECONDS)
-
-        # Assert
-        _wait_until(lambda: _stops_growing(heartbeat))
-    finally:
-        parent.kill()
-
-
-def _stops_growing(path: Path) -> bool:
-    before = path.stat().st_size
-    time.sleep(_QUIET_SECONDS)
-    return path.stat().st_size == before
-
-
-def _wait_until(condition: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        if condition():
-            return
-        time.sleep(0.05)
-    raise AssertionError("the condition did not hold in time")
