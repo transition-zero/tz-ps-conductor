@@ -30,7 +30,11 @@ MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
 
 DISTRIBUTION = "tz-ps-composer"
 DESCRIPTION = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
-_DEV_ONLY = frozenset({"tz-ps-testing"})
+# tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
+# is decided; tests/test_release_manifest.py reads this set.
+_NOT_RELEASED = frozenset(
+    {"tz-ps-testing", "tz-ps-calliope", "tz-ps-reader-calliope", "tz-ps-solver-calliope"}
+)
 
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
@@ -128,7 +132,7 @@ def _entry_points(shipped: list[Member]) -> dict[str, dict[str, str]]:
 
 def build_manifest(backend: Path) -> dict[str, Any]:
     members = read_members(backend)
-    shipped = [member for name, member in members.items() if name not in _DEV_ONLY]
+    shipped = [member for name, member in members.items() if name not in _NOT_RELEASED]
     wheel = [path for m in shipped for path in m.paths(m.build["targets"]["wheel"]["packages"])]
     artifacts = [path for m in shipped for path in m.paths(m.build.get("artifacts", []))]
     root = _load(backend / "pyproject.toml")

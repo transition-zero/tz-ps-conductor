@@ -572,9 +572,10 @@ class NetworkModel(NamedModel):
         )
 
     def validate_values(self) -> None:
-        """Check every held parameter against what its framework declares, and every
-        required reference against the components held, and raise one error naming
-        every problem.
+        """Check every held parameter against what its framework declares, every
+        required reference against the components held, and the network against the
+        framework's own rules (``Framework.list_network_problems``), and raise one error
+        naming every problem.
 
         Of a parameter: that its kind matches the framework's, that a constant holds
         one value and a series one per timestep, and that a curve can be solved. A
@@ -596,10 +597,16 @@ class NetworkModel(NamedModel):
             for unresolved in self.list_unresolved_references()
             if unresolved.strength is ReferenceStrength.REQUIRED
         )
+        problems.extend(self._list_framework_problems())
         if problems:
             raise InvalidNetworkValuesError(
                 sorted(problems, key=lambda each: (each.component_type, each.name, each.attribute))
             )
+
+    def _list_framework_problems(self) -> list[Inconsistency]:
+        if not Framework.is_registered(self.framework_name):
+            return []
+        return self.framework.list_network_problems(self)
 
     def _list_parameter_problems(
         self, key: ComponentKey, component: ComponentModel, parameter: Parameter

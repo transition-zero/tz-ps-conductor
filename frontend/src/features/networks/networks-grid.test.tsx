@@ -1,7 +1,9 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { tree } from "#/test/explorer";
+import { network, networkPage } from "#/test/fixtures";
 import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
@@ -116,4 +118,30 @@ test("confirming again while a delete is in flight sends no second request", asy
 	expect(
 		screen.queryByText("iberia-base was already deleted."),
 	).not.toBeInTheDocument();
+});
+
+test("the framework column shows the framework's name, whatever the case of the stored value", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	server.use(
+		getListNetworksMockHandler(
+			networkPage([
+				network("Iberia 2035", "iberia-base", { framework: "pypsa" }),
+				network("Iberia 2035", "iberia-odd", { framework: "unlisted" }),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("iberia-base", "framework")),
+		).toHaveTextContent(/^PyPSA$/),
+	);
+	expect(
+		screen.getByTestId(gridTestId.cell("iberia-odd", "framework")),
+	).toHaveTextContent(/^unlisted$/);
 });

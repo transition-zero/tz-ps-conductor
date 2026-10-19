@@ -66,5 +66,10 @@ export interface NetworkResults {
   authoring_run_id?: string | null;
   objective: number;
   snapshots: string[];
+  /**
+     * url_token → output field → component name → value, as a run's
+     * results are: a number for a constant, an array aligned to
+     * `snapshots` for a series.
+     */
   outputs: NetworkResultsOutputs;
 }

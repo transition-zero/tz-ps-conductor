@@ -25,6 +25,7 @@ def upgrade() -> None:
     for listing, listed in (("snapshot_component", "component"), ("snapshot_value", "value")):
         _create_snapshot_rows(listing, listed)
     _add_the_snapshot_columns()
+    _update_the_current_version_to_not_null()
 
 
 def _create_snapshot() -> None:
@@ -43,8 +44,18 @@ def _create_snapshot() -> None:
         sa.UniqueConstraint(
             "snapshot_id", "network_id", name=op.f("uq_snapshot_snapshot_id_network_id")
         ),
+        sa.UniqueConstraint(
+            "network_id", "version_number", name=op.f("uq_snapshot_network_id_version_number")
+        ),
+        sa.ForeignKeyConstraint(
+            ["network_id", "version_number"],
+            ["version.network_id", "version.version_number"],
+            name=op.f("fk_snapshot_network_id_version_number"),
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
     )
-    op.create_index(op.f("ix_snapshot_network_id"), "snapshot", ["network_id"])
 
 
 def _added_in(table: str) -> tuple[sa.Column[int], sa.ForeignKeyConstraint]:
@@ -68,6 +79,7 @@ def _create_component() -> None:
         sa.Column("name", sa.Text(), nullable=False),
         *_added_in("component"),
         sa.PrimaryKeyConstraint("row_id", name=op.f("pk_component")),
+        sa.UniqueConstraint("row_id", "network_id", name=op.f("uq_component_row_id_network_id")),
     )
     op.create_index(
         op.f("ix_component_network_id_added_in"), "component", ["network_id", "added_in"]
@@ -77,6 +89,21 @@ def _create_component() -> None:
         "component",
         ["network_id", "component_type", "name"],
     )
+
+
+_VALUE_KIND_FILLS_ITS_COLUMNS = (
+    "CASE value_kind"
+    " WHEN 'scalar' THEN num_nonnulls(number_value, text_value, boolean_value) = 1"
+    " AND (integer_value IS NULL OR number_value IS NOT NULL)"
+    ' AND num_nonnulls(curve_x, "values") = 0'
+    " WHEN 'constant' THEN number_value IS NOT NULL"
+    ' AND num_nonnulls(integer_value, text_value, boolean_value, curve_x, "values") = 0'
+    " WHEN 'curve' THEN num_nonnulls(curve_x, \"values\") = 2"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value) = 0"
+    " WHEN 'series' THEN \"values\" IS NOT NULL"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value, curve_x) = 0"
+    " ELSE false END"
+)
 
 
 def _create_value() -> None:
@@ -98,13 +125,25 @@ def _create_value() -> None:
         sa.Column("values", postgresql.ARRAY(sa.Double()), nullable=True),
         *_added_in("value"),
         sa.PrimaryKeyConstraint("row_id", name=op.f("pk_value")),
+        sa.UniqueConstraint("row_id", "network_id", name=op.f("uq_value_row_id_network_id")),
+        sa.CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name=op.f("ck_value_value_kind")),
     )
     op.create_index(op.f("ix_value_attribute_number_value"), "value", ["attribute", "number_value"])
+    op.create_index(op.f("ix_value_attribute_text_value"), "value", ["attribute", "text_value"])
     op.create_index(op.f("ix_value_network_id_added_in"), "value", ["network_id", "added_in"])
     op.create_index(
         op.f("ix_value_network_id_component_type_component_name_attribute"),
         "value",
         ["network_id", "component_type", "component_name", "attribute"],
+    )
+
+
+def _build_same_network_row_key(table: str, listed: str) -> sa.ForeignKeyConstraint:
+    return sa.ForeignKeyConstraint(
+        ["row_id", "network_id"],
+        [f"{listed}.row_id", f"{listed}.network_id"],
+        name=op.f(f"fk_{table}_row_id_network_id"),
+        ondelete="CASCADE",
     )
 
 
@@ -120,9 +159,7 @@ def _create_removal(table: str, removed: str) -> None:
             name=op.f(f"fk_{table}_network_id_removed_in"),
             ondelete="CASCADE",
         ),
-        sa.ForeignKeyConstraint(
-            ["row_id"], [f"{removed}.row_id"], name=op.f(f"fk_{table}_row_id"), ondelete="CASCADE"
-        ),
+        _build_same_network_row_key(table, removed),
         sa.PrimaryKeyConstraint("row_id", "removed_in", name=op.f(f"pk_{table}")),
     )
     op.create_index(op.f(f"ix_{table}_network_id_removed_in"), table, ["network_id", "removed_in"])
@@ -133,13 +170,12 @@ def _create_snapshot_rows(table: str, listed: str) -> None:
         table,
         sa.Column("snapshot_id", sa.BigInteger(), nullable=False),
         sa.Column("row_id", sa.BigInteger(), nullable=False),
+        sa.Column("network_id", sa.BigInteger(), nullable=False),
+        _build_same_network_row_key(table, listed),
         sa.ForeignKeyConstraint(
-            ["row_id"], [f"{listed}.row_id"], name=op.f(f"fk_{table}_row_id"), ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(
-            ["snapshot_id"],
-            ["snapshot.snapshot_id"],
-            name=op.f(f"fk_{table}_snapshot_id"),
+            ["snapshot_id", "network_id"],
+            ["snapshot.snapshot_id", "snapshot.network_id"],
+            name=op.f(f"fk_{table}_snapshot_id_network_id"),
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("snapshot_id", "row_id", name=op.f(f"pk_{table}")),
@@ -162,7 +198,12 @@ def _add_the_snapshot_columns() -> None:
     )
 
 
+def _update_the_current_version_to_not_null() -> None:
+    op.alter_column("network", "current_version_number", existing_type=sa.Integer(), nullable=False)
+
+
 def downgrade() -> None:
+    op.alter_column("network", "current_version_number", existing_type=sa.Integer(), nullable=True)
     op.drop_constraint(
         op.f("fk_version_keyframe_snapshot_id_network_id"), "version", type_="foreignkey"
     )

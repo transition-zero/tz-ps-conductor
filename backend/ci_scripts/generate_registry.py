@@ -36,7 +36,7 @@ OUTPUT = (
 )
 SOLVER_PYPROJECT = BACKEND_DIR / "libs" / "tz_ps_solver_pypsa" / "pyproject.toml"
 RAW_BASE = "https://raw.githubusercontent.com/PyPSA/PyPSA"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -240,6 +240,42 @@ def curves_for(component: str, pairings: list[dict[str, str]]) -> list[dict[str,
     return declared or None
 
 
+# The attribute each component sizes itself by. It lives in PyPSA's Python
+# (`pypsa.descriptors.nominal_attrs`), not in its CSVs, so it is stated here and
+# tests/test_generate_registry.py checks it against the installed version.
+NOMINAL_ATTRS = {
+    "Generator": "p_nom",
+    "Line": "s_nom",
+    "Transformer": "s_nom",
+    "Link": "p_nom",
+    "Process": "p_nom",
+    "Store": "e_nom",
+    "StorageUnit": "p_nom",
+}
+_NOMINAL_SUFFIXES = ("", "_min", "_max", "_set", "_mod")
+OTHER_CAPACITIES = {"Carrier": ("max_growth",)}
+
+
+def capacities_for(component: str, attributes: list[dict[str, str]]) -> list[str] | None:
+    """The attributes that state a capacity or a bound on one, or None when it has none.
+
+    Each must be a float input row: a bump that renames one fails here rather than
+    leaving a declaration that names nothing.
+    """
+    nominal = NOMINAL_ATTRS.get(component)
+    declared = [nominal + suffix for suffix in _NOMINAL_SUFFIXES] if nominal else []
+    declared.extend(OTHER_CAPACITIES.get(component, ()))
+    if not declared:
+        return None
+    inputs = {
+        row["attribute"]: row["type"] for row in attributes if row["status"].strip() != "Output"
+    }
+    for attribute in declared:
+        if inputs.get(attribute) != "float":
+            raise RegistryError(f"{component}.{attribute} is not a float input in the registry")
+    return declared
+
+
 def build_registry(version: str) -> dict[str, Any]:
     """Fetch component definitions at the tag for `version` and assemble the registry."""
     tag = f"v{version}"
@@ -261,6 +297,9 @@ def build_registry(version: str) -> dict[str, Any]:
         curves = curves_for(row["component"], pairings)
         if curves is not None:
             entry["curves"] = curves
+        capacities = capacities_for(row["component"], attributes)
+        if capacities is not None:
+            entry["capacities"] = capacities
         components[row["component"]] = entry
     registry: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
