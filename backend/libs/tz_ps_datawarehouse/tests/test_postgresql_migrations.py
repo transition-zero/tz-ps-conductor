@@ -13,6 +13,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import AsyncEngine
+from tz_ps_datawarehouse import PostgresqlLimits
 from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
     MIGRATION_LOCK_KEY,
     build_engine,
@@ -29,7 +30,7 @@ CREATE_ALL_CALL = re.compile(r"\.create_all\(")
 
 def _run_on_the_database(url: str, work: Any) -> Any:
     async def run() -> Any:
-        engine = build_engine(url)
+        engine = build_engine(url, PostgresqlLimits())
         try:
             return await work(engine)
         finally:
@@ -56,7 +57,7 @@ def test_migrate_takes_a_fresh_database_from_no_tables_to_every_spine_table(
     before = _list_tables(postgresql_url)
 
     # Act
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Assert
     assert before == set()
@@ -76,7 +77,7 @@ async def _read_the_difference(engine: AsyncEngine) -> list[Any]:
 def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(postgresql_url: str) -> None:
     """A column added to _postgresql_schema.py without a revision fails here."""
     # Arrange
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Act
     difference = _run_on_the_database(postgresql_url, _read_the_difference)
@@ -93,10 +94,10 @@ async def _count_version_rows(engine: AsyncEngine) -> int:
 
 def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
     # Arrange
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Act
-    migrate_to_head(postgresql_url)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Assert
     assert _list_tables(postgresql_url) == SPINE_TABLES | {ALEMBIC_VERSION}
@@ -104,13 +105,15 @@ def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
 
 
 async def _migrate_while_the_lock_is_held(url: str) -> bool:
-    holder = build_engine(url)
+    holder = build_engine(url, PostgresqlLimits())
     try:
         async with holder.begin() as connection:
             await connection.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
             )
-            migration = asyncio.create_task(asyncio.to_thread(migrate_to_head, url))
+            migration = asyncio.create_task(
+                asyncio.to_thread(migrate_to_head, url, PostgresqlLimits())
+            )
             await asyncio.sleep(_BLOCKED_SECONDS)
             has_waited = not migration.done()
         await migration

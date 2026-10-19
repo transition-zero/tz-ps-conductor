@@ -535,6 +535,37 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 - One Alembic environment serves the warehouse and the run store, because both live in this database once part 7 of section 14 moves the run store. Only migrations create and change the schema.
 - The run store moves to the same PostgreSQL database, in part 7 of section 14. For the git and JSON warehouses it stays on SQLite, and `build_run_store` chooses by the warehouse kind.
 
+### 11.1 The engine's settings
+
+`build_engine` sets these values. Each value except `pool_pre_ping` is a key of the `storage.postgresql_limits` group in the config document, and the table gives its default. `StorageConfig` refuses the group unless `warehouse_kind` is `POSTGRESQL`.
+
+```json
+{
+  "storage": {
+    "warehouse_kind": "POSTGRESQL",
+    "warehouse_url": "postgresql+asyncpg://db.internal/composer",
+    "postgresql_limits": {"pool_size": 20, "command_timeout_seconds": 120}
+  }
+}
+```
+
+| Key | Default | Reason |
+|---|---|---|
+| (`pool_pre_ping`, not configurable) | on | The pool tests a connection before it gives it to a call. A restart or a failover closes each pooled connection, and the test replaces it at its next checkout, so an idle stale connection fails no request. A call already running when the server restarts still fails. The cost is one round trip for each checkout. |
+| `pool_size` | 10 | The connections that stay open while idle. Several processes fit under the default `max_connections` of 100. |
+| `max_overflow` | 40 | The pool holds 50 connections in a burst: one for each of the 40 AnyIO worker threads, and 10 for the runner's workers. |
+| `connect_timeout_seconds` (asyncpg `timeout`) | 10 seconds | A server that does not answer in this time is down or cut off. The asyncpg default is 60 seconds. The migration at start obeys it too. |
+| `command_timeout_seconds` (asyncpg `command_timeout`) | 60 seconds | Longer than one statement of a call. It ends a statement that waits on a lock or on a lost server. The test before use obeys it too. |
+| `call_timeout_seconds` (one call of the sync form) | 300 seconds | `EventLoopThread` cancels a call that runs longer. It ends a call that waits on something the driver's limits do not cover. |
+
+When a call of the sync form passes a limit, it raises `StorageTimeoutError`, a subclass of `TimeoutError`. The cause holds the timeout that the driver or the wait raised.
+
+This part leaves three items to a later part:
+
+- The async form raises the builtin `TimeoutError`, because only `EventLoopThread` changes the type. No caller uses the async form yet.
+- A wait for a pooled connection that passes SQLAlchemy's `pool_timeout` of 30 seconds raises `sqlalchemy.exc.TimeoutError`. The pool of 50 makes this wait rare.
+- `tz_ps_http` maps no status to `StorageTimeoutError`, so a route answers 500. A 503 with a `Retry-After` header is the likely mapping.
+
 ## 12. Tests
 
 **Contract.** The suites run against PostgreSQL through the `_both_warehouses` fixture, with `keeps_every_version=True`, through the sync wrappers of the async ports. CI runs an embedded PostgreSQL package on every runner, Linux and Windows alike; part 2 of section 14 chooses the package. One async smoke test for each backend calls the async form directly. The suites include `test_warehouse_series_change.py` and `test_warehouse_timesteps_change.py`, so a slice is refused, cut and renumbered as the other adapters do it.
@@ -576,6 +607,7 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 
 1. Async forms of the warehouse ports and the run store port, with the sync forms as wrappers, and async wrappers over the git, JSON and SQLite adapters.
 2. The spine, config, migrations, the driver, the embedded PostgreSQL for tests, and `ProjectWarehouse` on PostgreSQL through the contract suite.
+   - Then the engine's settings of section 11.1 (#847): test a pooled connection before use, so a connection a restart left stale costs no request; limit the time to connect, the time of one command and the time of one call; and size the pool for the 40 AnyIO worker threads.
 3. `NetworkWarehouse` with lineage reads, the first keyframe and a person's save; no series.
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
 5. Keyframes, `delete_version` and the performance tests.

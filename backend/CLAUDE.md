@@ -363,6 +363,12 @@ repeated here.
   password file, as the telemetry endpoint keeps its credentials out of the document.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
+- **`storage.postgresql_limits`:** the pool size and the time limits of a `POSTGRESQL`
+  warehouse's engine, as one `PostgresqlLimits` group; every other kind refuses it. A key
+  left out keeps its default. The factory passes the group to `build_engine`, which takes
+  it as a required argument, so no PostgreSQL adapter can build an engine that ignores it.
+  Section 11.1 of `docs/specs/2026-10-07-postgresql-warehouse-design.md` gives each
+  default and its reason.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
@@ -1283,6 +1289,12 @@ repeated here.
     It also cancels each call that still waits, so its caller gets `CancelledError`, and a
     later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
     process while a non-daemon caller thread, such as an AnyIO worker, still waits.
+  - **The PostgreSQL engine tests each pooled connection before use,** so a connection
+    a restart left stale is replaced at its next checkout. A call already running when the
+    server restarts still fails. The driver limits each connect and each statement, and the sync form
+    limits each call with `EventLoopThread(call_seconds=...)`; `storage.postgresql_limits`
+    sets each limit and the pool size. A sync call that passes a limit raises
+    `StorageTimeoutError`; the async form still raises the builtin `TimeoutError`.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
