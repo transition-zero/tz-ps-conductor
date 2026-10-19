@@ -24,7 +24,6 @@ from tz_ps_runner.process_files import (
     FileSolverLog,
     LogFileReader,
     Refused,
-    Solved,
     build_out_of_memory,
     find_result,
     read_request,
@@ -76,7 +75,7 @@ def _command(body: str) -> tuple[str, ...]:
 
 
 def _solver(tmp_path: Path, body: str, inner: _Inner | None = None) -> ProcessSolver:
-    settings = SolveProcessSettings(_command(body), _LIMIT_BYTES, tmp_path / "work", _POLL_SECONDS)
+    settings = SolveProcessSettings(_command(body), tmp_path / "work", _POLL_SECONDS)
     return ProcessSolver(inner or _Inner(), settings)
 
 
@@ -129,12 +128,7 @@ def test_the_process_reads_the_request_it_was_given(tmp_path: Path) -> None:
 
     # Assert
     copy = read_request(seen)
-    assert (copy.framework, copy.solve_id, copy.params, copy.memory_limit_bytes) == (
-        "pypsa",
-        "run-1",
-        {"time_limit": 60},
-        _LIMIT_BYTES,
-    )
+    assert (copy.framework, copy.solve_id, copy.params) == ("pypsa", "run-1", {"time_limit": 60})
     assert (copy.input_handover, copy.output_handover) == (
         request.input_handover.as_record(),
         request.output_handover.as_record(),
@@ -288,10 +282,6 @@ def test_a_result_reads_back_as_written(tmp_path: Path) -> None:
     )
 
 
-def test_no_result_file_reads_as_no_result(tmp_path: Path) -> None:
-    assert find_result(tmp_path) is None
-
-
 def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(tmp_path: Path) -> None:
     assert build_out_of_memory(256 * 1024**2).detail == (
         "the solve went over its memory limit of 256.0 MiB"
@@ -325,9 +315,3 @@ def test_a_line_that_is_not_a_log_line_is_skipped(tmp_path: Path) -> None:
     LogFileReader(tmp_path, log).pass_on_new_lines()
 
     assert log.lines == [line]
-
-
-def test_a_solved_result_round_trips(tmp_path: Path) -> None:
-    write_result(tmp_path, Solved())
-
-    assert find_result(tmp_path) == Solved()

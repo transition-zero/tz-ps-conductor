@@ -14,7 +14,7 @@ from tz_ps_ports import (
     SolveRuntimeLoader,
 )
 
-_SOLVE_MODULES = ("duckdb", "calliope.model", "tz_ps_solver_calliope._solve")
+_SOLVE_MODULE = "tz_ps_solver_calliope._solve"
 
 
 def _is_calliope_importable() -> bool:
@@ -31,8 +31,7 @@ class CalliopeSolver(Solver, SolveRuntimeLoader):
         return _is_calliope_importable()
 
     def load_solve_runtime(self) -> None:
-        for module in _SOLVE_MODULES:
-            importlib.import_module(module)
+        importlib.import_module(_SOLVE_MODULE)
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         # Imported here so that discovering the entry point and asking whether the solver

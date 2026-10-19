@@ -36,8 +36,6 @@ class ComputeConfig(Config):
     operating system stops the process."""
 
     solve_memory_limit_bytes: int = DEFAULT_SOLVE_MEMORY_LIMIT_BYTES
-    """What one solve's process may use. Each solve runs in a process of its own, so one
-    that goes over this fails alone."""
 
     @model_validator(mode="after")
     def _refuse_a_solve_limit_at_or_below_the_query_limit(self) -> ComputeConfig:

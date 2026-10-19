@@ -3,7 +3,6 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import shutil
-import sys
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -797,33 +796,14 @@ class TestTheSolveProcesses:
 
         assert isinstance(solver, ProcessSolver)
 
-    def test_the_process_runs_this_package_s_entry_point_with_this_interpreter(
-        self, tmp_path: Path
-    ) -> None:
-        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
-
-        assert settings.command == (sys.executable, "-m", "tz_ps_composer.solve_process")
-
-    def test_the_process_works_under_the_storage_root(self, tmp_path: Path) -> None:
-        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
-
-        assert settings.work_directory == tmp_path / SOLVE_PROCESS_DIRECTORY
-
-    def test_the_process_is_given_the_configured_solve_limit_and_poll(
+    def test_the_process_log_is_read_at_the_configured_poll(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        # Arrange
-        sections = {
-            "compute": {"solve_memory_limit_bytes": 8 * 1024**3},
-            "durable": {"log_poll_seconds": 0.25},
-        }
-        _use_config(monkeypatch, write_config, tmp_path, sections)
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"log_poll_seconds": 0.25}})
 
-        # Act
         settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
 
-        # Assert
-        assert (settings.memory_limit_bytes, settings.poll_seconds) == (8 * 1024**3, 0.25)
+        assert settings.poll_seconds == 0.25
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

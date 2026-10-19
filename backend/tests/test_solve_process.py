@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -25,14 +26,18 @@ from tz_ps_runner.process_files import (
 )
 
 from tests.support.solve_process_parent import HEARTBEAT
-from tz_ps_composer import solve_process
-from tz_ps_composer.compute_config import DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
+from tz_ps_composer import dependencies, solve_process
+from tz_ps_composer.compute_config import (
+    DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
+    DEFAULT_SOLVE_MEMORY_LIMIT_BYTES,
+)
+from tz_ps_composer.dependencies import ENV_VAR
+from tz_ps_composer.logging_config import LoggingConfig
 from tz_ps_composer.solve_process import PARENT_GONE_EXIT_CODE
 
 _PARENT = Path(__file__).parent / "support" / "solve_process_parent.py"
 _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
-_LIMIT_BYTES = 4 * 1024**3
 _SMALL_LIMIT_BYTES = 256 * 1024**2
 
 
@@ -82,7 +87,6 @@ def _request() -> ProcessRequest:
         params={"time_limit": 60},
         input_handover=_record("input"),
         output_handover=_record("output"),
-        memory_limit_bytes=_LIMIT_BYTES,
     )
 
 
@@ -119,7 +123,7 @@ class TestSolve:
     ) -> None:
         _, _, events = _solve_with(monkeypatch, tmp_path, lambda request: None)
 
-        assert events == ["load", f"limit {_LIMIT_BYTES}", "solve"]
+        assert events == ["load", f"limit {DEFAULT_SOLVE_MEMORY_LIMIT_BYTES}", "solve"]
 
     def test_the_solver_is_given_the_request_and_its_handovers(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -150,7 +154,18 @@ class TestSolve:
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
 
-        assert result == build_out_of_memory(_LIMIT_BYTES)
+        assert result == build_out_of_memory(DEFAULT_SOLVE_MEMORY_LIMIT_BYTES)
+
+    def test_the_limit_is_the_configured_solve_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setenv(
+            ENV_VAR, json.dumps({"compute": {"solve_memory_limit_bytes": 8 * 1024**3}})
+        )
+
+        _, _, events = _solve_with(monkeypatch, tmp_path, lambda request: None)
+
+        assert f"limit {8 * 1024**3}" in events
 
     def test_a_refusal_keeps_its_reason_and_detail(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -195,6 +210,7 @@ def test_the_stdin_watch_starts_before_the_request_is_read(
         raise _Stop
 
     monkeypatch.setattr(solve_process, "exit_when_stdin_closes", lambda: events.append("watch"))
+    monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
     monkeypatch.setattr(solve_process, "read_request", read_request)
 
     # Act
@@ -203,6 +219,32 @@ def test_the_stdin_watch_starts_before_the_request_is_read(
 
     # Assert
     assert events == ["watch", "read"]
+
+
+def test_a_registry_read_in_the_solve_process_opens_no_log_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    log_file = {"path": str(tmp_path / "composer.log")}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
+    applied: list[LoggingConfig] = []
+
+    def read_request(directory: Path) -> ProcessRequest:
+        # What Framework.get calls in a process whose discovery is switched on.
+        dependencies._discover_on_first_lookup()
+        raise _Stop
+
+    monkeypatch.setattr(solve_process, "exit_when_stdin_closes", lambda: None)
+    monkeypatch.setattr(solve_process, "configure_logging", applied.append)
+    monkeypatch.setattr(dependencies, "configure_logging", applied.append)
+    monkeypatch.setattr(solve_process, "read_request", read_request)
+
+    # Act
+    with pytest.raises(_Stop):
+        solve_process.main(tmp_path)
+
+    # Assert
+    assert [config.file for config in applied] == [None]
 
 
 _ALLOCATE_OVER_THE_LIMIT = f"""

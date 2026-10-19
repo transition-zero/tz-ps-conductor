@@ -4,16 +4,10 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
-import time
-from collections.abc import Mapping
-from datetime import UTC, datetime
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
 
-from tz_ps_models import FailureReason, LogLine, LogSource, SolveOptions
+from tz_ps_models import SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
-    SolveError,
     SolveOptionsBuilder,
     Solver,
     SolverDependencies,
@@ -21,24 +15,11 @@ from tz_ps_ports import (
     SolveRuntimeLoader,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.solve_options import HIGHS, METHOD, PYPSA_SOLVE_OPTIONS, SOLVER
+from tz_ps_pypsa.solve_options import METHOD, PYPSA_SOLVE_OPTIONS, SOLVER
 
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, describe_optimize_call
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
-if TYPE_CHECKING:
-    import linopy
-    import pypsa
-
-_OPTIMAL_STATUS = "ok"
-_SOLVE_MODULES = (
-    "duckdb",
-    "pypsa",
-    "tz_ps_solver_support",
-    "tz_ps_solver_pypsa._input_handover",
-    "tz_ps_solver_pypsa._solve_log",
-    "tz_ps_solver_pypsa.statics",
-)
+_SOLVE_MODULE = "tz_ps_solver_pypsa._solve"
 
 
 def _is_pypsa_importable() -> bool:
@@ -74,27 +55,6 @@ def _read_accepted_highs_methods() -> tuple[str, ...]:
     )
 
 
-def _as_failure_reason(condition: str) -> FailureReason:
-    # Covers "infeasible_or_unbounded": HiGHS presolve cannot always split the two.
-    if condition.startswith("infeasible"):
-        return FailureReason.INFEASIBLE
-    if condition == "time_limit":
-        return FailureReason.TIMED_OUT
-    return FailureReason.SOLVER_ERROR
-
-
-def _clear_highs_log_file(linopy_model: linopy.Model | None, solver_name: object) -> None:
-    """HiGHS holds ``log_fn`` open for the life of its instance, which linopy keeps. An
-    empty ``log_file`` closes it, so the file can be deleted on Windows. pypsa has no
-    model when ``optimize`` raised before building one, and another solver's model has
-    no ``setOptionValue``."""
-    if solver_name != HIGHS or linopy_model is None:
-        return
-    highs = linopy_model.solver_model
-    if highs is not None:
-        highs.setOptionValue("log_file", "")
-
-
 class PyPSASolver(Solver, SolveOptionsBuilder, SolveRuntimeLoader):
     framework = FRAMEWORK_NAME
 
@@ -120,62 +80,10 @@ class PyPSASolver(Solver, SolveOptionsBuilder, SolveRuntimeLoader):
         return _is_pypsa_importable()
 
     def load_solve_runtime(self) -> None:
-        for module in _SOLVE_MODULES:
-            importlib.import_module(module)
+        importlib.import_module(_SOLVE_MODULE)
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        from tz_ps_solver_support import write_output_handover
+        from tz_ps_solver_pypsa._solve import solve_handover
 
-        from tz_ps_solver_pypsa._input_handover import read_input_handover
-        from tz_ps_solver_pypsa._solve_log import collect_solve_output
-        from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
-
-        read = read_input_handover(request.input_handover, self._limits)
-        arguments = build_optimize_arguments(request.params)
-        request.log.write(
-            [
-                LogLine(
-                    at=datetime.now(UTC),
-                    source=LogSource.COMPOSER,
-                    text=describe_optimize_call(arguments),
-                )
-            ]
-        )
-        scratch = self._limits.spill_directory if self._limits is not None else None
-        with collect_solve_output(request.log, scratch, self._log_poll_seconds) as log_file:
-            seconds = self._optimize(read.network, log_file, arguments)
-        outcome = SolveMeasurements(self._get_objective(read.network), seconds)
-        write_output_handover(
-            request.output_handover,
-            build_solved_network(read.model, read.network, outcome),
-            self._limits,
-        )
+        solve_handover(request, self._limits, self._log_poll_seconds)
         return request.output_handover
-
-    def _get_objective(self, pypsa_network: pypsa.Network) -> float:
-        """pypsa types the objective optional, so an absent one is a fault."""
-        objective = pypsa_network.objective
-        if objective is None:
-            raise SolveError(
-                FailureReason.SOLVER_ERROR, detail="pypsa solved but reported no objective"
-            )
-        return float(objective)
-
-    def _optimize(
-        self, pypsa_network: pypsa.Network, log_file: Path, arguments: Mapping[str, Any]
-    ) -> float:
-        """Returns the wall-clock seconds the solve took, which nothing else reports.
-
-        ``log_to_console`` stays at its default: the server's console keeps the solver's
-        output as well as ``log_fn``.
-        """
-        started = time.monotonic()
-        try:
-            status, condition = pypsa_network.optimize(**arguments, log_fn=str(log_file))
-        finally:
-            _clear_highs_log_file(pypsa_network.model, arguments.get("solver_name", HIGHS))
-        if status != _OPTIMAL_STATUS:
-            raise SolveError(
-                _as_failure_reason(condition), detail=f"pypsa solve {status}: {condition}"
-            )
-        return time.monotonic() - started

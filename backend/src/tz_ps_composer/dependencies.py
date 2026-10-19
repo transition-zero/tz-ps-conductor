@@ -322,7 +322,6 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
     return SolveProcessSettings(
         command=(sys.executable, "-m", SOLVE_PROCESS_MODULE),
-        memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
         poll_seconds=get_config(DurableConfig).log_poll_seconds,
     )

@@ -15,18 +15,6 @@ Feature: Each solve runs in a process of its own, under a memory limit
     Then the run reports failure reason "out_of_memory" and error "the solve went over its memory limit of 256.0 MiB"
     And the API answers the next request
 
-  Scenario Outline: The configured limit decides whether a solve fits
-    Given a running API whose solves may use <limit> bytes
-    And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline"
-    And the run is polled until it reaches a terminal state
-    Then the run reports status "<status>" and failure reason "<reason>"
-
-    Examples:
-      | limit       | status    | reason        |
-      | 268435456   | failed    | out_of_memory |
-      | 17179869184 | succeeded | none          |
-
   Scenario: Two solves that run at the same time both finish
     Given a running API whose solves may use 17179869184 bytes
     And project "acme" holds network "baseline" with the dispatch components

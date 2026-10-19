@@ -18,7 +18,6 @@ from tz_ps_runner import ProcessSolver, SolveProcessSettings
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 HEARTBEAT = "heartbeat"
-_LIMIT_BYTES = 4 * 1024**3
 _POLL_SECONDS = 0.05
 
 _BEATING_PROCESS = """
@@ -57,7 +56,7 @@ def _handover(store: InMemoryObjectStore, name: str) -> NetworkHandover:
 def main(state_dir: Path) -> None:
     script = _BEATING_PROCESS.format(heartbeat=str(state_dir / HEARTBEAT))
     settings = SolveProcessSettings(
-        (sys.executable, "-c", script), _LIMIT_BYTES, state_dir / "work", _POLL_SECONDS
+        (sys.executable, "-c", script), state_dir / "work", _POLL_SECONDS
     )
     store = InMemoryObjectStore()
     ProcessSolver(_Unused(), settings).solve(

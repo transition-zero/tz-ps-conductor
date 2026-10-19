@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import calliope.model
 import pandas as pd
 import yaml
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
@@ -29,7 +30,6 @@ from tz_ps_solver_calliope.placement import place_outputs
 from tz_ps_solver_calliope.termination import map_termination_condition
 
 if TYPE_CHECKING:
-    import calliope.model
     import xarray as xr
 
 
@@ -91,8 +91,6 @@ def _run_calliope(exported: CalliopeModelDefinition, parameters: RunParameters) 
 
 
 def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:
-    import calliope.model
-
     # Calliope takes a definition path's parent only when it names an existing file, so
     # the directory the maths files are in is passed, not a model.yaml inside it.
     with tempfile.TemporaryDirectory() as directory:
@@ -103,6 +101,8 @@ def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:
                 data_table_dfs=exported.data_tables,
                 definition_path=directory,
             )
+        except MemoryError:
+            raise
         except Exception as error:
             raise _as_solve_error(error) from error
     return model
@@ -112,6 +112,8 @@ def _build_and_solve(model: calliope.model.Model, parameters: RunParameters) -> 
     try:
         model.build(backend=parameters.backend)
         model.solve(**parameters.solve)
+    except MemoryError:
+        raise
     except Exception as error:
         raise _as_solve_error(error) from error
 

@@ -40,7 +40,7 @@ from tz_ps_runner.process_files import (
 )
 
 from tz_ps_composer.compute_config import ComputeConfig
-from tz_ps_composer.dependencies import build_object_store, get_config
+from tz_ps_composer.dependencies import build_object_store, discover_frameworks, get_config
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 from tz_ps_composer.memory_limit import limit_memory
 
@@ -54,6 +54,8 @@ def main(directory: Path) -> None:
     exit_when_stdin_closes()
     # The file handler rotates, and two processes must not rotate one file.
     configure_logging(get_config(LoggingConfig).model_copy(update={"file": None}))
+    # Discovered here, so the lazy discovery never configures logging again.
+    discover_frameworks()
     request = read_request(directory)
     write_result(directory, solve(request, directory))
 
@@ -73,8 +75,9 @@ def _exit_at_end_of_stdin() -> None:
 def solve(request: ProcessRequest, directory: Path) -> ProcessResult:
     """Do not narrow the guard: an escape writes no result, and the starting process
     then reports a fault with no cause."""
+    limit_bytes = get_config(ComputeConfig).solve_memory_limit_bytes
     try:
-        return _solve_under_the_limit(_prepare(request, directory), request.memory_limit_bytes)
+        return _solve_under_the_limit(_prepare(request, directory), limit_bytes)
     except TransientSolveError as failure:
         return Transient(detail=failure.detail)
     except SolveError as failure:

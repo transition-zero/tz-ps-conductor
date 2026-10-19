@@ -37,7 +37,6 @@ class SolveProcessSettings:
     The process must exit when its stdin closes, which is how it learns that this
     process is gone."""
 
-    memory_limit_bytes: int
     work_directory: Path
     """Holds one directory for each solve that runs now, and nothing else."""
 
@@ -45,9 +44,6 @@ class SolveProcessSettings:
 
 
 class ProcessSolver(Solver, SolveOptionsBuilder):
-    """Runs each solve of ``solver`` in a new process, so a solve that crashes or runs
-    out of memory fails alone."""
-
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
         self.framework = solver.framework
         self._solver = solver
@@ -79,7 +75,6 @@ class ProcessSolver(Solver, SolveOptionsBuilder):
             params=dict(request.params),
             input_handover=request.input_handover.as_record(),
             output_handover=request.output_handover.as_record(),
-            memory_limit_bytes=self._settings.memory_limit_bytes,
         )
 
     def _run_process(self, directory: Path, request: SolveRequest) -> int:

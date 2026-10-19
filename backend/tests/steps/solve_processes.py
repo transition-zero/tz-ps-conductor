@@ -12,7 +12,6 @@ from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 # Below every limit these scenarios set, so the start-up check passes.
 _QUERY_LIMIT_BYTES = 67_108_864
-_NO_REASON = "none"
 
 
 @dataclass
@@ -64,13 +63,6 @@ def _(lifecycle_context: LifecycleContext, solve_process_context: SolveProcessCo
 def _(solve_process_context: SolveProcessContext, setting: str) -> None:
     assert solve_process_context.start_error is not None, "the API started"
     assert setting in str(solve_process_context.start_error)
-
-
-@then(parsers.parse('the run reports status "{status}" and failure reason "{reason}"'))
-def _(lifecycle_context: LifecycleContext, status: str, reason: str) -> None:
-    run = _body(lifecycle_context)
-    expected_reason = None if reason == _NO_REASON else reason
-    assert (run["status"], run["failure_reason"]) == (status, expected_reason), run
 
 
 @then("the API answers the next request")

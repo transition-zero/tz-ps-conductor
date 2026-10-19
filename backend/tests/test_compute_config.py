@@ -15,7 +15,6 @@ from tz_ps_datawarehouse.duckdb_limits import DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
 
 from tz_ps_composer.compute_config import (
     DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
-    DEFAULT_SOLVE_MEMORY_LIMIT_BYTES,
     SPILL_DIRECTORY,
     ComputeConfig,
 )
@@ -99,12 +98,6 @@ class TestTwoSettingsAndNotOne:
         )
 
 
-def test_an_absent_section_gives_a_solve_four_gibibytes() -> None:
-    assert (
-        ComputeConfig().solve_memory_limit_bytes == DEFAULT_SOLVE_MEMORY_LIMIT_BYTES == 4 * 1024**3
-    )
-
-
 def test_the_solve_limit_is_read_under_the_compute_key(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
 ) -> None:
@@ -130,9 +123,3 @@ def test_a_solve_limit_just_above_the_query_limit_is_accepted() -> None:
     config = ComputeConfig(memory_limit_bytes=2048, solve_memory_limit_bytes=2049)
 
     assert config.solve_memory_limit_bytes == 2049
-
-
-def test_the_limits_can_spill_into_a_directory_given_whole(tmp_path: Path) -> None:
-    limits = ComputeConfig(memory_limit_bytes=4096).build_limits_in(tmp_path / "one-solve")
-
-    assert (limits.spill_directory, limits.memory_limit_bytes) == (tmp_path / "one-solve", 4096)

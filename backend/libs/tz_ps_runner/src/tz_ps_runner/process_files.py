@@ -1,7 +1,5 @@
-"""The files a solve process and the process that started it pass between them, all in
-one directory that belongs to the one solve.
-
-Not stdout: HiGHS writes from C to file descriptor 1.
+"""HiGHS writes from C to file descriptor 1, so no data may travel on stdout: the solve
+process passes its request, result and log through files in the solve's directory.
 """
 
 from __future__ import annotations
@@ -36,7 +34,6 @@ class ProcessRequest(BaseModel):
     params: dict[str, object]
     input_handover: NetworkHandoverRecord
     output_handover: NetworkHandoverRecord
-    memory_limit_bytes: int
 
 
 class Solved(BaseModel):

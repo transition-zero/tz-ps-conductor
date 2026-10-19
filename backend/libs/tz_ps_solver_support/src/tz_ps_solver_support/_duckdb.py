@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+import duckdb
 from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 from tz_ps_ports import NetworkHandover, SolveLimits
-
-if TYPE_CHECKING:
-    import duckdb
 
 
 def open_connection(
@@ -16,8 +12,6 @@ def open_connection(
 ) -> duckdb.DuckDBPyConnection:
     """One connection bound to one handover, so a statement names ``handover://series``
     rather than a key."""
-    import duckdb
-
     connection = duckdb.connect()
     try:
         _set_limits(connection, limits)
