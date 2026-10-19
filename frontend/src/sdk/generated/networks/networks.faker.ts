@@ -162,7 +162,7 @@ export const getRestoreNetworkVersionResponseMock = (overrideResponse: Partial<E
 export const getGetNetworkResultsResponseMock = (overrideResponse: Partial<Extract<NetworkResults, object>> = {}): NetworkResults => ({version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), objective: faker.number.float({fractionDigits: 2}), snapshots: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), outputs: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: {
-        [faker.string.alphanumeric(5)]: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2})))
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),])
       }
       }
       }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), binding: faker.datatype.boolean()})), undefined]), ...overrideResponse})

@@ -36,6 +36,9 @@ from tz_ps_datawarehouse.adapters.outbound._postgresql_records import (
     share_project_row,
 )
 from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import NETWORK, PROJECT, VERSION
+from tz_ps_datawarehouse.adapters.outbound._postgresql_snapshots import (
+    create_snapshot,
+)
 from tz_ps_datawarehouse.errors import (
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
@@ -245,9 +248,12 @@ async def _create_network(
 async def _create_first_version(
     connection: AsyncConnection, network_id: int, network: NetworkModel, save: _Save
 ) -> Row[Any]:
+    """The first version is its own keyframe."""
+    keyframe_id = await create_snapshot(connection, network_id, FIRST_VERSION)
     statement = (
         insert(VERSION)
         .values(network_id=network_id, version_number=FIRST_VERSION, ancestors=[FIRST_VERSION])
+        .values(keyframe_snapshot_id=keyframe_id, changes_since_keyframe=0)
         .values(title=save.title, description=save.description, status=network.status.value)
         .values(framework_name=network.framework_name, network_description=network.description)
         .values(metadata=network.metadata, timesteps=list(network.timesteps))

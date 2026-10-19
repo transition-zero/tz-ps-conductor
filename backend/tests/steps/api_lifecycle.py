@@ -543,6 +543,24 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str, framework
     )
 
 
+@when(
+    parsers.parse(
+        'network "{network}" is created in "{project}" on the "{framework}" framework'
+        ' with timesteps "{labels}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, network: str, project: str, framework: str, labels: str
+) -> None:
+    lifecycle_context.response = create_network(
+        _client(lifecycle_context),
+        project,
+        network,
+        framework,
+        [label.strip() for label in labels.split(",")],
+    )
+
+
 @when(parsers.parse('the dispatch components are added to "{project}"/"{network}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     lifecycle_context.component_responses = add_dispatch_components(
@@ -867,7 +885,7 @@ def _(lifecycle_context: LifecycleContext, name: str, port: int, value: float) -
 
 @then(parsers.parse('generator "{name}" reports a p_nom_opt of {value:f}'))
 def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
-    assert _body(lifecycle_context)["outputs"]["generators"]["p_nom_opt"][name] == [value]
+    assert _body(lifecycle_context)["outputs"]["generators"]["p_nom_opt"][name] == value
 
 
 @then(parsers.parse('the listing names "{name}" with component_type "{segment}"'))
@@ -897,7 +915,7 @@ def _(lifecycle_context: LifecycleContext, name: str, first: float, second: floa
     assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second]
 
 
-@then("every output series has one value per snapshot")
+@then("every output is one number or one value per snapshot")
 def _(lifecycle_context: LifecycleContext) -> None:
     body = _body(lifecycle_context)
     series = [
@@ -905,6 +923,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
         for by_field in body["outputs"].values()
         for by_component in by_field.values()
         for values in by_component.values()
+        if isinstance(values, list)
     ]
     assert series, "nothing was reported, so an alignment check proves nothing"
     assert {len(values) for values in series} == {len(body["snapshots"])}

@@ -87,10 +87,11 @@ export function seriesQueryOptions(address: SeriesAddress, output = false) {
 				const results = await client.fetchQuery(
 					resultsQueryOptions(project, network, version),
 				);
+				const values = results.outputs[type]?.[attribute]?.[component];
 				return {
 					version_id: results.version_id ?? version ?? "",
 					timesteps: results.snapshots,
-					values: results.outputs[type]?.[attribute]?.[component] ?? [],
+					values: Array.isArray(values) ? values : [],
 				};
 			},
 		});
@@ -190,7 +191,11 @@ export function attributeSeriesQueryOptions(
 				return {
 					version_id: results.version_id ?? version ?? "",
 					timesteps: results.snapshots,
-					series: results.outputs[type]?.[attribute] ?? {},
+					series: Object.fromEntries(
+						Object.entries(results.outputs[type]?.[attribute] ?? {}).filter(
+							(entry): entry is [string, number[]] => Array.isArray(entry[1]),
+						),
+					),
 				};
 			},
 		});

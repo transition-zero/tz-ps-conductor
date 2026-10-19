@@ -55,10 +55,12 @@ import type { ConstraintResult } from './constraintResult.ts';
 import type { RunResultsOutputs } from './runResultsOutputs.ts';
 
 /**
- * Results of a completed run: the objective value plus output
- * series addressable as
- * `outputs.{url_token}.{field}.{component_name}`. Every
- * series is aligned to the `snapshots` array. A run whose objective
+ * Results of a completed run: the objective value plus the outputs,
+ * addressable as `outputs.{url_token}.{field}.{component_name}`. An
+ * output is a number when it is one constant over the whole horizon,
+ * such as a solved capacity (`p_nom_opt`), and an array when it is a
+ * series; every series is aligned to the `snapshots` array, whatever
+ * its length. A run whose objective
  * is not finite answers 409 `objective-unreportable` here, while the
  * run itself reports the objective as its `ExtendedFloat` sentinel.
  */
@@ -69,9 +71,10 @@ export interface RunResults {
   /** Snapshot labels the output series are indexed by. */
   snapshots: string[];
   /**
-     * url_token → output field → component name → series. Keyed by the
-     * plural, the spelling that addresses the collection, not by the
-     * singular a component body carries.
+     * url_token → output field → component name → value: a number for
+     * a constant, an array for a series. Keyed by the plural, the
+     * spelling that addresses the collection, not by the singular a
+     * component body carries.
      */
   outputs: RunResultsOutputs;
   /** What the solve made of each of the network's custom constraints, in the network's order; empty where it holds none. */

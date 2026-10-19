@@ -363,6 +363,12 @@ repeated here.
   password file, as the telemetry endpoint keeps its credentials out of the document.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
+- **`storage.postgresql_limits`:** the pool size and the time limits of a `POSTGRESQL`
+  warehouse's engine, as one `PostgresqlLimits` group; every other kind refuses it. A key
+  left out keeps its default. The factory passes the group to `build_engine`, which takes
+  it as a required argument, so no PostgreSQL adapter can build an engine that ignores it.
+  Section 11.1 of `docs/specs/2026-10-07-postgresql-warehouse-design.md` gives each
+  default and its reason.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
@@ -870,10 +876,11 @@ repeated here.
   token> <component> <attribute>` or `delete series …`, and a description left out or
   blank is the request note. **They stay out of the body:** the route never parses it,
   and a patch's top-level keys are url tokens, so a `title` member would read as one.
-- **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `OutputSeries` values and nests them into the
-  wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
-  count. Only fields both `is_output_field` and series-capable are reported. A
+- **Every output series is aligned to `snapshots`, and a constant output is one
+  number.** `results.py` projects a `RunResult`'s result parameters into `OutputSeries`
+  values and nests them into the wire mapping once, at the boundary. A `CONSTANT`
+  parameter, such as `p_nom_opt`, goes on the wire as its number, never repeated to the
+  snapshot count, so a client tells a constant from a series by its JSON type. Only fields both `is_output_field` and series-capable are reported. A
   non-finite value is left out, checked with `math.isfinite` as well as by its sentinel
   string, because the sentinel is another package's guarantee. Component types are read
   through the framework the `RunResult` names, so a deployment no longer registering it
@@ -1334,6 +1341,12 @@ repeated here.
     It also cancels each call that still waits, so its caller gets `CancelledError`, and a
     later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
     process while a non-daemon caller thread, such as an AnyIO worker, still waits.
+  - **The PostgreSQL engine tests each pooled connection before use,** so a connection
+    a restart left stale is replaced at its next checkout. A call already running when the
+    server restarts still fails. The driver limits each connect and each statement, and the sync form
+    limits each call with `EventLoopThread(call_seconds=...)`; `storage.postgresql_limits`
+    sets each limit and the pool size. A sync call that passes a limit raises
+    `StorageTimeoutError`; the async form still raises the builtin `TimeoutError`.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
@@ -2446,7 +2459,7 @@ belongs to a different step of that path. The qualifier says which step.
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
 | A change's parquet, validated against the document it is written onto | `ValidatedSeriesReader` | `tz_ps_datawarehouse` |
-| One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
+| One output on the HTTP wire: one number per snapshot, or one number for a constant | `OutputSeries` | `tz_ps_http` |
 | Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
 | One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |

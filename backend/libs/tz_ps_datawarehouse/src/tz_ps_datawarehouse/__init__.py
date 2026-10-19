@@ -26,6 +26,7 @@ from tz_ps_datawarehouse.errors import (
     ReservedProjectError,
     RunNotFoundError,
     SeriesChangeRefusedError,
+    StorageTimeoutError,
     StorageUnwritableError,
     UnknownJobError,
     UnknownResultError,
@@ -42,6 +43,7 @@ from tz_ps_datawarehouse.factories import (
 )
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
+from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
     AsyncRunStore,
@@ -75,6 +77,7 @@ __all__ = [
     "StorageConfig",
     "WarehouseKind",
     "DuckdbLimits",
+    "PostgresqlLimits",
     "LogCap",
     # contracts
     "AsyncDurableRunStore",
@@ -107,6 +110,7 @@ __all__ = [
     "ProjectHasNetworksError",
     "RefusedSeries",
     "SeriesChangeRefusedError",
+    "StorageTimeoutError",
     "StorageUnwritableError",
     "UnknownJobError",
     "NetworkNotFoundError",

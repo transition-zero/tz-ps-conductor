@@ -51,29 +51,6 @@ async function output(page: Page, row: string, column: string) {
 	return numberIn(await found.innerText());
 }
 
-async function seriesMean(page: Page, component: string, attribute: string) {
-	const found = await revealCell(page, component, attribute);
-	await found
-		.getByRole("button", {
-			name: `Open the ${attribute} series of ${component}`,
-		})
-		.click();
-	const sheet = page.getByRole("dialog", {
-		name: `${component} · ${attribute}`,
-	});
-	const stat = (term: string) =>
-		sheet
-			.locator("dt")
-			.filter({ hasText: new RegExp(`^${term}$`) })
-			.locator("xpath=following-sibling::dd[1]");
-	const min = numberIn(await stat("Min").innerText());
-	const max = numberIn(await stat("Max").innerText());
-	const mean = numberIn(await stat("Mean").innerText());
-	await page.keyboard.press("Escape");
-	await expect(sheet).toBeHidden();
-	return { min, max, mean };
-}
-
 const ONE_HOUR = { start: "2026-01-01T00:00", end: "2026-01-01T00:00" };
 
 async function buildQuickstart1(
@@ -364,28 +341,6 @@ test("Quickstart 3, investment and storage: a year of hourly solar built and sol
 
 	// Assert
 	expectWithin(await objective(page), 5.1746e7, 5.1746e7 * OBJECTIVE);
-	await solved(page, "Generator");
-	const solar = await seriesMean(page, "solar", "p_nom_opt");
-	expect(solar.min).toBe(solar.max);
-	expectWithin(solar.mean, 656.63, 656.63 * CAPACITY);
-	await solved(page, "StorageUnit");
-	const battery = await seriesMean(page, "battery", "p_nom_opt");
-	expect(battery.min).toBe(battery.max);
-	expectWithin(battery.mean, 345.05, 345.05 * CAPACITY);
-});
-
-test.fixme("#863: Quickstart 3's results grid shows each solved capacity as a number @slow", async ({
-	page,
-}, testInfo) => {
-	test.setTimeout(900_000);
-	// Arrange
-	const network = "Seville";
-	await buildQuickstart3(page, testInfo, network);
-
-	// Act
-	await runToResults(page, network, 600_000);
-
-	// Assert
 	await solved(page, "Generator");
 	expectWithin(
 		await output(page, "solar", "p_nom_opt"),

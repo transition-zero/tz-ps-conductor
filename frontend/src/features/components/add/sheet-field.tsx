@@ -25,6 +25,11 @@ import {
 	PopoverTrigger,
 } from "#/ui/components/popover";
 import { BoolToggle } from "../bool-toggle";
+import {
+	type FieldHelper,
+	FieldHelperButton,
+	type FieldHelperContext,
+} from "../field-helper";
 import { asBool } from "../grid/grid-fields";
 import { defaultPlaceholder } from "../grid/values";
 import {
@@ -197,6 +202,8 @@ export function SheetField({
 	text,
 	error,
 	warning,
+	helpers,
+	helperContext,
 	onText,
 	onWarning,
 	onListedError,
@@ -207,6 +214,8 @@ export function SheetField({
 	text: string;
 	error: string | undefined;
 	warning: string | undefined;
+	helpers: readonly FieldHelper[];
+	helperContext: FieldHelperContext;
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
@@ -259,9 +268,21 @@ export function SheetField({
 							className="h-full"
 							onChange={(event) => onText(event.target.value)}
 						/>
-						{field.unit !== null && (
+						{(field.unit !== null || helpers.length > 0) && (
 							<InputGroupAddon align="inline-end">
-								<InputGroupText>{field.unit}</InputGroupText>
+								{field.unit !== null && (
+									<InputGroupText>{field.unit}</InputGroupText>
+								)}
+								{helpers.map((helper) => (
+									<FieldHelperButton
+										key={helper.label}
+										helper={helper}
+										context={helperContext}
+										field={field}
+										current={text}
+										onUse={(value) => onText(String(value))}
+									/>
+								))}
 							</InputGroupAddon>
 						)}
 					</InputGroup>
