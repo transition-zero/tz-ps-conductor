@@ -14,8 +14,8 @@ export default defineConfig({
 	},
 	projects: [
 		{
-			name: "supervisor",
-			testMatch: "supervisor.spec.ts",
+			name: "node",
+			testMatch: ["supervisor.spec.ts", "settings.spec.ts", "payload.spec.ts"],
 			fullyParallel: true,
 			timeout: 30_000,
 		},

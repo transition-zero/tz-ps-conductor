@@ -1,8 +1,8 @@
 # Desktop
 
-An Electron shell for Composer. The main process starts `tz-ps-composer serve` as a
-child process, waits for it to report listening, and shows the web app from the URL it
-reports. The UI is the bundled frontend the backend serves; nothing here renders UI of
+An Electron shell for Composer. The main process starts `tz-ps-composer serve`, from the
+Python the app carries, as a child process, waits for it to report listening, and shows
+the web app from the URL it reports. The UI is the bundled frontend the backend serves; nothing here renders UI of
 its own beyond a status line while the backend starts. The design is
 `docs/specs/2026-10-19-desktop-app-design.md`.
 
@@ -15,8 +15,12 @@ specs, comments.
 - electron-builder (`electron-builder.yml`) packages a per-user one-click NSIS
   installer, an arm64 dmg and an AppImage, unsigned; the dmg's app is signed ad hoc.
 - Biome for lint and format, configured as in `frontend/`.
-- Playwright Test for every test: the supervisor's tests run in plain Node against a
-  fake backend, and the app's tests drive Electron through `_electron`.
+- Playwright Test for every test: the `node` project's tests (the supervisor against a
+  fake backend, the settings, the payload script) run in plain Node, and the `app`
+  project's drive Electron through `_electron`.
+- The payload: python-build-standalone with the workspace's locked environment
+  installed, and dugite-native's git, both downloaded at build time and pinned by
+  version and SHA-256 in `scripts/payload.ts`. Neither is a package dependency.
 - No runtime dependencies. `electron` and the tooling are devDependencies, pinned
   exactly. Add a package only on the terms `frontend/CLAUDE.md` sets.
 
@@ -27,24 +31,34 @@ specs, comments.
 ```
 make install    # pnpm install
 make build      # tsc to dist/
-make package    # the installer for this OS, in release/
+make payload    # the embedded Python and git for this OS, in payload/
+make package    # payload, then the installer for this OS, in release/
 make start      # build, then run the app
 make lint       # biome check
 make typecheck  # tsc --noEmit over src/ and tests/
-make test       # the supervisor's tests
+make test       # the node project's tests
 make smoke      # the app's tests, against a real backend
 make check      # lint + typecheck + test + build
 ```
 
-`make smoke` needs a backend that serves the app: `backend/.venv` synced, and the
-frontend copied into it by the root `make bundle`. It uses
-`backend/.venv/bin/tz-ps-composer` (`Scripts\tz-ps-composer.exe` on Windows) unless
-`TZ_PS_COMPOSER_DESKTOP_BACKEND` names another, and skips when there is none (fails, under `CI`). With
-`DESKTOP_APP_EXECUTABLE` set to a packaged app's executable (under `release/*-unpacked/`
-or `release/mac-arm64/`) it tests that app instead of `dist/`.
+`make payload` needs `uv`, and the frontend copied into `tz_ps_app` by the root
+`make bundle`. It stages the release wheel (stamped with `VERSION`, `0.0.0+dev` by
+default) as `make -C backend release` does, builds the three Calliope members' wheels
+beside it, installs `uv export --frozen` of `tz-ps-app` and the root project's
+`calliope` extra into the standalone Python with `--require-hashes`, then the wheels
+with `--no-deps`, and compiles every module to unchecked-hash bytecode. The work and
+the downloads stay in `payload-build/`, with `sizes.json`.
 
-`.github/workflows/desktop.yml` packages and smoke-tests on Windows, Ubuntu 22.04 and
-macOS arm64, and keeps the installers as workflow artifacts. It never publishes.
+`make smoke` without `DESKTOP_APP_EXECUTABLE` runs `dist/` against
+`backend/.venv/bin/tz-ps-composer` (`Scripts\tz-ps-composer.exe` on Windows) unless
+`TZ_PS_COMPOSER_DESKTOP_BACKEND` names another, and skips when there is none (fails,
+under `CI`); its Calliope test needs that venv synced with the calliope extra. With
+`DESKTOP_APP_EXECUTABLE` set to a packaged app's executable (under `release/*-unpacked/`
+or `release/mac-arm64/`) it tests that app and the backend it carries.
+
+`.github/workflows/desktop.yml` builds the payload, packages and smoke-tests on Windows,
+Ubuntu 22.04 and macOS arm64, writes the sizes to the job summary, and keeps the
+installers as workflow artifacts. It never publishes.
 
 ## Layout
 
@@ -52,24 +66,40 @@ macOS arm64, and keeps the installers as workflow artifacts. It never publishes.
 src/
   main.ts         # the main process: window, single-instance lock, quit, dialogs
   supervisor.ts   # starts, restarts and stops the backend; no Electron imports
-  settings.ts     # what the app reads from its environment
+  settings.ts     # what the app reads from its environment and its install
   preload.cts     # the contextBridge; CommonJS, as a sandboxed preload must be
+scripts/
+  payload.ts      # builds payload/: the pins, the downloads, the install
 tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
+  settings.spec.ts        # the backend command readSettings builds
+  payload.spec.ts         # the payload script's checksum check
   app.spec.ts             # the app, through _electron
 ```
 
 ## Conventions
 
-- **The backend contract is the supervisor's.** `serve --no-open --port 0
-  --stop-on-stdin-close`; ready is the stdout line `{"event": "listening", "url": …}`;
+- **The backend contract is the supervisor's.** `serve --no-open --stop-on-stdin-close`
+  on port 0; ready is the stdout line `{"event": "listening", "url": …}`;
   stop is closing stdin, then a kill after a timeout; exit code 4 is a storage root
   another process holds, which is reported and never restarted. Keep `supervisor.ts`
   free of Electron so its tests run in Node.
-- **Settings come from the environment** for now: `TZ_PS_COMPOSER_DESKTOP_BACKEND` (the
-  `tz-ps-composer` to run; PATH otherwise) and `TZ_PS_COMPOSER_DESKTOP_ROOT` (passed as
-  `--root`; otherwise `serve`'s default, `~/tz-ps-composer`, shared with a `serve` run by
-  hand).
+- **The packaged app runs the backend it carries:** `payload/python` (in
+  `extraResources`) as `python -I -B -m tz_ps_app serve`, never a launcher script, so
+  stdin close and a kill reach the real process. `-B` because a signed bundle must not
+  be written to; the payload's bytecode is compiled at build time.
+- **Settings come from the environment** for now: `TZ_PS_COMPOSER_DESKTOP_BACKEND` (a
+  `tz-ps-composer` to run in place of the bundled one; PATH when there is neither) and
+  `TZ_PS_COMPOSER_DESKTOP_ROOT` (the storage root; otherwise `serve`'s default,
+  `~/tz-ps-composer`, shared with a `serve` run by hand).
+- **The port, the root and the bundled git travel in `TZ_PS_COMPOSER_CONFIG`.** The
+  backend refuses `--port` and `--root` beside that document, so `readSettings` builds
+  it from the one `serve` would read (the variable, else `~/tz-ps-composer/config.json`)
+  with the app's keys laid over it. `storage.git_path` names the bundled git only for a
+  GIT warehouse with no git of its own, with the environment dugite sets
+  (`GIT_EXEC_PATH`, and the templates or `PREFIX`): this git does not find its helpers
+  from where it lies. A document that cannot be read goes back to the flags, so the
+  backend reports it.
 - **The window is locked down:** `contextIsolation`, no `nodeIntegration`, `sandbox`.
   Navigation and new windows stay on the backend's origin; any other http, https or
   mailto link goes to the system browser. Every `webContents` gets the same guard, in

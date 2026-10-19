@@ -10,9 +10,13 @@
 		"includes": [
 			"**/src/**/*",
 			"**/tests/**/*",
+			"**/scripts/**/*",
 			"**/playwright.config.ts",
 			"!**/playwright-report",
-			"!**/test-results"
+			"!**/test-results",
+			"!**/payload",
+			"!**/payload-build",
+			"!**/release"
 		]
 	},
 	"formatter": {

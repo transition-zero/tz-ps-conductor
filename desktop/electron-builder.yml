@@ -9,6 +9,11 @@ files:
   - dist/**
   - package.json
 
+# The standalone Python and git `make payload` builds, beside the asar rather than in it.
+extraResources:
+  - from: payload
+    to: payload
+
 # Unsigned on every platform for now. On macOS `-` signs the whole bundle ad hoc: with
 # `identity: null` only Electron's own binary keeps a signature, the bundle fails
 # `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather than
@@ -21,6 +26,8 @@ mac:
       arch: [arm64]
   identity: "-"
   hardenedRuntime: false
+  # The payload's newest binaries (numpy, scipy, netCDF4, pyproj wheels) are built for 14.
+  minimumSystemVersion: "14.0"
   category: public.app-category.productivity
 
 win:

@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import path from "node:path";
 import {
 	app,
@@ -36,7 +37,10 @@ if (app.requestSingleInstanceLock()) {
 }
 
 function run(): void {
-	const settings = readSettings(process.env);
+	const settings = readSettings(process.env, {
+		resourcesPath: process.resourcesPath,
+		home: homedir(),
+	});
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let offeringLog = false;
