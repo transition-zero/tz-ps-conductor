@@ -79,11 +79,12 @@ stored are taken into git on that start.
 follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
 `vX.Y.(Z+1)-nightly.YYYYMMDD` and its wheel's version is `X.Y.(Z+1).devYYYYMMDD`. The two
 spell one version, and both sort after `X.Y.Z` and before `X.Y.(Z+1)`. The newest 7 are
-kept. A nightly is never the repository's latest release, and installs from its tag:
+kept. A nightly is never the repository's latest release, and installs from its tag. For
+example, for the nightly of 19 October 2026 after release `v1.2.3`:
 
 ```bash
-gh release download vX.Y.(Z+1)-nightly.YYYYMMDD --repo transition-zero/tz-ps-composer --pattern '*.whl'
-uv tool install ./tz_ps_composer-X.Y.(Z+1).devYYYYMMDD-py3-none-any.whl
+gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-composer --pattern '*.whl'
+uv tool install ./tz_ps_composer-1.2.4.dev20261019-py3-none-any.whl
 ```
 
 A running server says which build it is at `GET /api/version`: `{"version", "channel"}`,
