@@ -331,7 +331,9 @@ repeated here.
 - **A supervising process drives `serve` through its standard streams.** Once the server
   is listening, `serve` prints `Serving Composer at <url>` and then one JSON line,
   `{"event": "listening", "url": "<url>"}`, carrying the bound port, which is the only
-  way to learn it under `--port 0`. `--stop-on-stdin-close` shuts down gracefully,
+  way to learn it under `--port 0`. The url names the address the first socket bound,
+  a wildcard as its loopback, never a host name: a name resolving to two addresses gets
+  a different port on each under `--port 0`. `--stop-on-stdin-close` shuts down gracefully,
   lifespan and DBOS included, when standard input reaches end of file; it is the stop
   that works on Windows, which has no SIGTERM, and it exposes nothing over HTTP.
   Its watcher reads a private copy of standard input and puts the null device in its

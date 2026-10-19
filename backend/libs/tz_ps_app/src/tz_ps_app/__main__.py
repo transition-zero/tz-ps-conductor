@@ -140,8 +140,10 @@ class _ReportingServer(uvicorn.Server):
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
-        port = self.servers[0].sockets[0].getsockname()[1]
-        url = build_url(self.config.host, port)
+        # The socket's own address, not the configured host: under port 0 a host that
+        # resolves to two addresses gets a different port on each.
+        address, port = self.servers[0].sockets[0].getsockname()[:2]
+        url = build_url(address, port)
         print(f"Serving Composer at {url}", flush=True)
         print(json.dumps({"event": "listening", "url": url}), flush=True)
         if self._open_browser:
