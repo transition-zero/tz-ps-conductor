@@ -20,8 +20,8 @@ RESULT_FILE = "result.json"
 LOG_FILE = "log.jsonl"
 _PARTIAL_SUFFIX = ".part"
 _ENCODING = "utf-8"
-_MEBIBYTE = 1024**2
-_GIBIBYTE = 1024**3
+_BYTES_PER_MIB = 1024**2
+_BYTES_PER_GIB = 1024**3
 
 logger = logging.getLogger(__name__)
 
@@ -65,9 +65,9 @@ def build_out_of_memory(limit_bytes: int) -> Refused:
 
 
 def _describe_bytes(count: int) -> str:
-    if count >= _GIBIBYTE:
-        return f"{count / _GIBIBYTE:.1f} GiB"
-    return f"{count / _MEBIBYTE:.1f} MiB"
+    if count >= _BYTES_PER_GIB:
+        return f"{count / _BYTES_PER_GIB:.1f} GiB"
+    return f"{count / _BYTES_PER_MIB:.1f} MiB"
 
 
 ProcessResult = Annotated[Solved | Refused | Transient, Field(discriminator="kind")]
