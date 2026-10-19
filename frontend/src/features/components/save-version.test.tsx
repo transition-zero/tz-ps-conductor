@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
@@ -13,6 +14,7 @@ import {
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
+	capabilities,
 	component,
 	componentPage,
 	componentTypeDescription,
@@ -107,7 +109,6 @@ function arrange(answer: () => Response | ComponentBatchWrite) {
 				version(9, "Edit", { version_id: "v-9" }),
 				version(8, "Update series", { version_id: "v-8" }),
 			],
-			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
@@ -731,4 +732,27 @@ test("a save the server warns about says how many, and what", async () => {
 	expect(
 		screen.getByText("Generator.ES1-ccgt.carrier: names no Carrier"),
 	).toBeInTheDocument();
+});
+
+test("on storage that keeps one version, the saved toast names the current version", async () => {
+	// Arrange
+	arrange(() => written());
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("one version")),
+		getListNetworkVersionsMockHandler({
+			items: [version(1, "", { version_id: "v-9" })],
+		}),
+	);
+	storeDraft([updateCcgt(3450)]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Saved the current version."),
+	).toBeInTheDocument();
+	expect(screen.queryByText(/Saved v/)).toBeNull();
 });

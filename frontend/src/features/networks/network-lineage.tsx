@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { shortId } from "#/lib/short-id";
 import type { CopiedFrom } from "#/sdk/generated/model/copiedFrom";
@@ -30,12 +34,15 @@ function CopiedFromLine({ source }: { source: CopiedFrom }) {
 			source.version_id,
 		),
 	);
+	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	if (version.isPending) {
 		return null;
 	}
-	const label = version.isSuccess
-		? `v${version.data.version_number}`
-		: shortId(source.version_id);
+	const label = !version.isSuccess
+		? shortId(source.version_id)
+		: isHistoryKept
+			? `v${version.data.version_number}`
+			: "Current version";
 
 	return (
 		<span className="text-muted-foreground text-sm">

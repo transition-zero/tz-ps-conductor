@@ -66,6 +66,7 @@ tags:
   - name: registry
   - name: runs
   - name: imports
+  - name: capabilities
 
 components:
 
@@ -406,16 +407,51 @@ components:
 
     NetworkVersionPage:
       type: object
-      required: [items, keeps_history]
+      required: [items]
+      description: >-
+        A file-backed warehouse lists one version with no parent;
+        `GET /capabilities` says whether this server keeps history.
       properties:
         items:
           type: array
           items: {$ref: '#/components/schemas/NetworkVersion'}
-        keeps_history:
-          type: boolean
+
+    Capabilities:
+      type: object
+      required: [network_history]
+      description: >-
+        What a user can do on this server. Each capability is named for what
+        the user can do, not for the storage or service behind it, so a new
+        backend changes the answer and not the shape.
+      properties:
+        network_history:
+          $ref: '#/components/schemas/Capability'
           description: >-
-            Whether the storage keeps a version a write replaces. False on a
-            file-backed warehouse, which lists one version with no parent.
+            Whether the server keeps every version of a network. When it does
+            not, a write replaces the one version it keeps, so an earlier
+            version, and a run's results on it, cannot be read once a later
+            write lands.
+
+    Capability:
+      type: object
+      required: [is_available, reason, detail]
+      properties:
+        is_available: {type: boolean}
+        reason:
+          type: string
+          enum: [configured, git-not-installed]
+          description: >-
+            Why the capability is or is not available, as a fixed slug to match
+            on. `configured`: the server's configuration chose it.
+            `git-not-installed`: the configuration named no storage kind and git
+            is not on the path, so the server keeps one version of each network.
+        detail:
+          type: string
+          description: >-
+            A sentence a client may show a user, especially as the remedy when
+            the capability is not available. It may be reworded, so do not
+            match on it. A page is expected to write its own context around
+            it, such as what the missing capability means for what it shows.
 
     NetworkVersionComparison:
       type: object
@@ -3927,6 +3963,36 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+
+  /capabilities:
+    get:
+      tags: [capabilities]
+      operationId: get_capabilities
+      summary: Read what a user can do on this server.
+      description: |
+        A restart onto other storage changes the answer, so revalidate with
+        `If-None-Match` rather than reuse it.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: This server's capabilities.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: Changes whenever the body does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Capabilities'}
+        '304':
+          description: The capabilities named by If-None-Match are still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
 
   /frameworks:
     get:

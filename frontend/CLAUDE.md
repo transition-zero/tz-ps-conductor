@@ -99,7 +99,7 @@ build users run. What counts as failing, the report and the tracking issue's pla
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
-                   format-number.ts, short-id.ts, invalidate-all.ts
+                   format-number.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
                    networks, explorer, download, run-log, series, indexed-db
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
@@ -183,6 +183,10 @@ hooks.
   uses `useQuery(getXQueryOptions(...))`.
 - Never write a hook around a generated builder. A plain function that returns
   query options is fine.
+- **A loader that combines the capabilities with what they describe reads both fresh**,
+  with `fetchFresh` from `src/lib/fetch-fresh.ts`, which reads past the cache and any
+  read of the same key in flight, since another tab or a server restart can change them while the
+  cache still holds the old answer. The run and Versions page loaders do this.
 - **A run's log is Orval's infinite query** (`get_run_log`'s `useInfinite` override,
   paged by `after`), built by `runLogQueryOptions(id)` and followed by
   `useFollowRunLog(query)`, which takes the query's result rather than wrapping the

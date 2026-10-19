@@ -1,4 +1,8 @@
 import { setupServer } from "msw/node";
+import {
+	getCapabilitiesMock,
+	getGetCapabilitiesMockHandler,
+} from "#/sdk/generated/capabilities/capabilities.msw";
 import { getComponentsMock } from "#/sdk/generated/components/components.msw";
 import { getNetworksMock } from "#/sdk/generated/networks/networks.msw";
 import {
@@ -16,6 +20,7 @@ import {
 	getRunsMock,
 } from "#/sdk/generated/runs/runs.msw";
 import {
+	capabilities,
 	framework,
 	frameworkPage,
 	project,
@@ -25,6 +30,8 @@ import {
 } from "./fixtures";
 
 export const server = setupServer(
+	// The generated answer is random; the API starts on a git warehouse.
+	getGetCapabilitiesMockHandler(capabilities()),
 	// The generated listing answers a random `total`, and the explorer reads pages
 	// until it reaches it; this default is the warehouse the API starts with.
 	getListProjectsMockHandler(projectPage([project("_unassigned")])),
@@ -44,6 +51,7 @@ export const server = setupServer(
 		complete: true,
 		attempt: null,
 	}),
+	...getCapabilitiesMock(),
 	...getProjectsMock(),
 	...getNetworksMock(),
 	...getComponentsMock(),

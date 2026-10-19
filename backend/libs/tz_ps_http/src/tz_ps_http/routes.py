@@ -86,8 +86,10 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
+from tz_ps_composer.capabilities import Capabilities
 from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.version_comparison import (
@@ -134,6 +136,10 @@ def get_import_staging_space_dependency() -> ImportStagingSpace:
 
 def get_import_executor_dependency() -> ImportExecutor:
     return get_import_executor()
+
+
+def build_capabilities_dependency() -> Capabilities:
+    return build_capabilities()
 
 
 def read_max_import_bytes() -> int:
@@ -961,7 +967,6 @@ def list_network_versions(
     )
     return schemas.NetworkVersionPage(
         items=[_build_version_resource(version) for version in history],
-        keeps_history=projects.warehouse.networks.keeps_history,
     )
 
 
@@ -1899,6 +1904,27 @@ def get_framework(
 ) -> schemas.Framework | Response:
     body = _build_framework_resource(_get_installed_framework(framework))
     return _respond_unless_unchanged(body, _build_etag(body.revision), if_none_match, response)
+
+
+@router.get(
+    "/capabilities",
+    operation_id="get_capabilities",
+    response_model=schemas.Capabilities,
+    responses=_NOT_MODIFIED,
+    tags=["capabilities"],
+    description=(
+        "What a user can do on this server. A capability is named for what the user can do, "
+        "and `reason` is a fixed slug to match on."
+    ),
+)
+def get_capabilities(
+    response: Response,
+    capabilities: Annotated[Capabilities, Depends(build_capabilities_dependency)],
+    if_none_match: IfNoneMatch = None,
+) -> schemas.Capabilities | Response:
+    body = schemas.Capabilities.model_validate(capabilities, from_attributes=True)
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
 def _get_installed_framework(name: str) -> Framework:

@@ -152,7 +152,7 @@ function serve(
 		getGetNetworkMockHandler(
 			network("Iberia 2035", "iberia-base", { version_id: V4.version_id }),
 		),
-		getListNetworkVersionsMockHandler({ items: versions, keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: versions }),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Generator", "generators"),

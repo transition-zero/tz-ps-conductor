@@ -103,7 +103,6 @@ function arrange({
 		getListNetworksMockHandler(networkPage([iberia])),
 		getListNetworkVersionsMockHandler({
 			items: [version(9, "Edit", { version_id: "v-9" })],
-			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
