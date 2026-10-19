@@ -169,6 +169,15 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         logger.debug("read run %r", run_id)
         return build_run(row)
 
+    async def get_view(self, run_id: str) -> RunView:
+        async with self._engine.connect() as connection:
+            statement = _STATEMENTS.build_run_view_query(run_id)
+            row = (await connection.execute(statement)).one_or_none()
+        if row is None:
+            raise_logged(logger, RunNotFoundError(run_id))
+        logger.debug("read run %r with its latest attempt", run_id)
+        return build_run_view(row)
+
     async def exists(self, run_id: str) -> bool:
         async with self._engine.connect() as connection:
             found = await connection.execute(_STATEMENTS.build_run_id_query(run_id))

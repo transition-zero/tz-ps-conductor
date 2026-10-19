@@ -92,6 +92,10 @@ class RunStatements:
         jobs = self._jobs
         return select(jobs).where(jobs.c.status.in_(_LIVE_STATUSES)).order_by(jobs.c.sequence)
 
+    def build_run_view_query(self, run_id: str) -> Select[Any]:
+        query = self.build_runs_with_their_latest_job_query(None)
+        return query.where(self._runs.c.run_id == run_id)
+
     def build_runs_with_their_latest_job_query(self, filter: RunFilter | None) -> Select[Any]:
         """Only the job columns ``build_attempt`` reads are selected, and the job's times
         under labels of their own: ``created_at``, ``finished_at`` and ``sequence`` are

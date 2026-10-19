@@ -409,9 +409,11 @@ test("the title holds the new name, disabled, while the rename is in flight", as
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Iberia 2040"),
 	);
-	expect(
-		await screen.findByRole("button", { name: "Edit name: Iberia 2040" }),
-	).toBeEnabled();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Edit name: Iberia 2040" }),
+		).toBeEnabled(),
+	);
 });
 
 test("<No Project> has no name or description editor", async () => {

@@ -12,6 +12,7 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	portFamily,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -256,9 +257,7 @@ test("the Bus page lists the fields that name it, each linking to their type", a
 test("each section of the type page is named by its heading", async () => {
 	// Arrange
 	const link = componentTypeDescription("Link", "links", {
-		port_families: [
-			{ name: "bus", base: "bus1", input: true, references: BUS_REFERENCE },
-		],
+		port_families: [portFamily("bus", "bus1", { references: BUS_REFERENCE })],
 		referenced_by: [
 			{ component_type: "Generator", field: "bus", port_family: false },
 		],
@@ -280,8 +279,8 @@ test("a type's port families show their base and what they name", async () => {
 	// Arrange
 	const link = componentTypeDescription("Link", "links", {
 		port_families: [
-			{ name: "bus", base: "bus1", input: true, references: BUS_REFERENCE },
-			{ name: "p", base: "p1", input: false, references: null },
+			portFamily("bus", "bus1", { references: BUS_REFERENCE }),
+			portFamily("p", "p1", { input: false }),
 		],
 	});
 
@@ -299,6 +298,35 @@ test("a type's port families show their base and what they name", async () => {
 	);
 	const p = within(families).getByTestId(gridTestId.rowNode("p"));
 	expect(within(p).getByText("Output")).toBeInTheDocument();
+});
+
+test("shows each family with its pattern", async () => {
+	// Arrange
+	const pattern = "^cost_flow_cap\\[[^\\[\\]]+\\](?![\\s\\S])";
+	const tech = componentTypeDescription("Tech", "techs", {
+		port_families: [
+			portFamily("cost_flow_cap", "cost_flow_cap", { pattern }),
+			portFamily("flow_out", "flow_out", {
+				input: false,
+				pattern: "^flow_out\\[[^\\[\\]]+\\](?![\\s\\S])",
+			}),
+		],
+	});
+
+	// Act
+	await renderType("techs", tech);
+
+	// Assert
+	const families = screen.getByRole("region", { name: "Port families" });
+	const costFlowCap = within(families).getByTestId(
+		gridTestId.rowNode("cost_flow_cap"),
+	);
+	expect(within(costFlowCap).getByText(pattern)).toBeInTheDocument();
+	expect(
+		within(
+			within(families).getByTestId(gridTestId.rowNode("flow_out")),
+		).getByText("^flow_out\\[[^\\[\\]]+\\](?![\\s\\S])"),
+	).toBeInTheDocument();
 });
 
 test("the type page links back to its framework", async () => {

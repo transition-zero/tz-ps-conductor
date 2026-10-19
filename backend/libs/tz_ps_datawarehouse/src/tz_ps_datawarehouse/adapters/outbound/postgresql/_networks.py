@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, NoReturn
 
-from sqlalchemy import Select, select
+from sqlalchemy import Row, Select, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import NetworkKey, VersionId
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import VersionAt, find_version
-from tz_ps_datawarehouse.adapters.outbound.postgresql._records import share_project_row
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    build_network_record_query,
+    share_project_row,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import HeldNetwork
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK
 from tz_ps_datawarehouse.errors import NetworkNotFoundError, VersionNotFoundError
@@ -40,14 +43,40 @@ async def get_version_at(
     network: HeldNetwork,
     version_id: VersionId | None,
 ) -> VersionAt:
-    if version_id is None or version_id == VersionId.LATEST:
-        number: int | None = network.current_version_number
-    else:
-        number = as_version_number(version_id)
-    found = None if number is None else await find_version(connection, network.network_id, number)
+    number = _resolve_version_number(key, network, version_id)
+    found = await find_version(connection, network.network_id, number)
     if found is None:
-        raise_logged(logger, VersionNotFoundError(key, version_id or VersionId.LATEST))
+        _raise_version_not_found(key, version_id)
     return found
+
+
+async def get_record_row(
+    connection: AsyncConnection,
+    key: NetworkKey,
+    network: HeldNetwork,
+    version_id: VersionId | None,
+) -> Row[Any]:
+    number = _resolve_version_number(key, network, version_id)
+    statement = build_network_record_query(network.network_id, number)
+    row: Row[Any] | None = (await connection.execute(statement)).first()
+    if row is None:
+        _raise_version_not_found(key, version_id)
+    return row
+
+
+def _resolve_version_number(
+    key: NetworkKey, network: HeldNetwork, version_id: VersionId | None
+) -> int:
+    if version_id is None or version_id == VersionId.LATEST:
+        return network.current_version_number
+    number = as_version_number(version_id)
+    if number is None:
+        _raise_version_not_found(key, version_id)
+    return number
+
+
+def _raise_version_not_found(key: NetworkKey, version_id: VersionId | None) -> NoReturn:
+    raise_logged(logger, VersionNotFoundError(key, version_id or VersionId.LATEST))
 
 
 async def lock_network(connection: AsyncConnection, key: NetworkKey) -> HeldNetwork:

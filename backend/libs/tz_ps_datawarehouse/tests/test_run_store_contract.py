@@ -355,6 +355,24 @@ def test_a_listed_run_carries_its_most_recent_attempt(run_store: RunStore) -> No
     assert [view.latest_attempt.job_id for view in run_store.list()] == [retried]
 
 
+def test_a_viewed_run_carries_its_own_most_recent_attempt(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest(network=BASELINE))
+    retried = run_store.create_job(submission.run_id)
+    run_store.submit(RunRequest(network=EXPANSION))
+
+    # Act
+    view = run_store.get_view(submission.run_id)
+
+    # Assert
+    assert (view.run.run_id, view.latest_attempt.job_id) == (submission.run_id, retried)
+
+
+def test_viewing_an_unknown_run_raises(run_store: RunStore) -> None:
+    with pytest.raises(RunNotFoundError):
+        run_store.get_view("nope")
+
+
 def test_mark_running_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.mark_running("nope")

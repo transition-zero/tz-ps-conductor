@@ -83,10 +83,10 @@ def test_a_result_on_an_unregistered_framework_reports_no_outputs(
     assert build_outputs(result) == {}
 
 
-def test_a_whole_horizon_output_is_repeated_across_the_snapshots(widget_framework: None) -> None:
+def test_a_whole_horizon_output_is_reported_as_one_number(widget_framework: None) -> None:
     result = _widget_ran(_constant("capacity_opt", 7.0))
 
-    assert build_outputs(result) == {"widgets": {"capacity_opt": {"w1": [7.0, 7.0]}}}
+    assert build_outputs(result) == {"widgets": {"capacity_opt": {"w1": 7.0}}}
 
 
 def test_non_finite_outputs_are_logged_once_per_read_with_a_count(

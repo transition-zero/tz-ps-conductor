@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import KEYFRAME_NUMBER
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import find_version
 from tz_ps_datawarehouse.adapters.outbound.postgresql._search import build_version_search_query
 from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
@@ -301,7 +302,9 @@ async def _count_rows_past_the_keyframe(url: str, version_number: int) -> int:
             network_id = (await connection.execute(text(_NETWORK_ID), names)).scalar_one()
             found = await find_version(connection, network_id, version_number)
             assert found is not None
-            segment = {"network": network_id, "segment": found.lineage.segment}
+            keyframe_number = found.row._mapping[KEYFRAME_NUMBER]
+            numbers = [number for number in found.row.ancestors if number > keyframe_number]
+            segment = {"network": network_id, "segment": numbers}
             changed = await connection.execute(text(_ROWS_CHANGED_ON_THE_SEGMENT), segment)
             return int(changed.scalar_one())
     finally:

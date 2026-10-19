@@ -671,6 +671,8 @@ def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
 
     class _Refusing:
         name = "pypsa"
+        # logging_config reads every entry point's package from its value.
+        value = "tz_ps_pypsa:load_network_file"
 
         def load(self) -> object:
             raise ModuleNotFoundError("No module named 'pypsa'", name="pypsa")
@@ -678,8 +680,8 @@ def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
     real = importlib.metadata.entry_points
 
     def only_the_loader_group(*, group: str) -> object:
-        # Scoped to the one group: other callers, logging_config among them, read their
-        # own groups during this test and need the real entries.
+        # Scoped to the one group: other callers read their own groups during this test
+        # and need the real entries.
         if group == FILE_LOADER_ENTRY_POINT_GROUP:
             return [_Refusing()]
         return real(group=group)

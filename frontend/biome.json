@@ -14,9 +14,13 @@
 			"**/vite.config.ts",
 			"**/orval.config.ts",
 			"**/scripts/**/*",
+			"**/e2e/**/*",
+			"**/playwright.config.ts",
 			"!**/src/routeTree.gen.ts",
 			"!**/src/sdk/generated",
-			"!**/src/ui/styles.css"
+			"!**/src/ui/styles.css",
+			"!**/playwright-report",
+			"!**/test-results"
 		]
 	},
 	"formatter": {

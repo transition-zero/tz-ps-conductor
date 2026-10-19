@@ -71,10 +71,12 @@ import type { ComponentBodyUnmapped } from './componentBodyUnmapped.ts';
  *   Each value is a number. Two keys naming the same number are
  *   refused, and the order the keys are written in does not matter.
  * * **Port families.** A type with `port_families` also takes, for
- *   each family whose `input` is true, members named the family's
- *   `name` followed by a port number of 2 or more with no leading
- *   zero, the whole name matching `^<name>(?:[2-9]|[1-9]\d+)(?![\s\S])`: `bus2`,
- *   `efficiency3`. A member takes what the family's `base` field takes.
+ *   each family whose `input` is true, members: names the family's
+ *   `pattern` matches in full. PyPSA's members are the family's `name`
+ *   followed by a port number of 2 or more, such as `bus2` and
+ *   `efficiency3`; Calliope's are the family's `name` followed by its
+ *   dimensions in brackets, such as `cost_flow_cap[costs=monetary]`.
+ *   A member takes what the family's `base` field takes.
  * * **`unmapped`** is read-only. An import fills it and a request body
  *   that names it is refused with 422.
  */

@@ -7,6 +7,7 @@ mistyped `p_nomm` is caught by the validator rather than by pydantic.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -270,22 +271,31 @@ def test_a_multi_port_model_keeps_pydantic_s_own_constructor(
     assert component.__pydantic_custom_init__ is False
 
 
-class TestTheExpandedOutputPattern:
+def _find_type(name: str) -> ComponentType:
+    return next(component_type for component_type in component_types if component_type.name == name)
+
+
+def test_every_port_family_declares_the_numbered_suffix_pattern() -> None:
+    link_type = _find_type("Link")
+    patterns = {family.name: family.pattern for family in link_type.port_families}
+
+    assert patterns["bus"] == r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])"
+    assert re.fullmatch(patterns["bus"], "bus2") is not None
+    assert re.fullmatch(patterns["bus"], "bus10") is not None
+    for component_type in component_types:
+        for family in component_type.port_families:
+            assert family.pattern == rf"^{family.name}(?:[2-9]|[1-9]\d+)(?![\s\S])"
+
+
+class TestTheOutputPortFamily:
     """The other half of the port declaration: the write models carry the input
-    families, and this names the outputs a solve reports per instance."""
+    families, and the output family names the flows a solve reports per instance."""
 
     def _link_type(self) -> ComponentType:
-        return next(
-            component_type for component_type in component_types if component_type.name == "Link"
-        )
+        return _find_type("Link")
 
-    def test_a_single_port_type_declares_none(self) -> None:
-        generator = next(
-            component_type
-            for component_type in component_types
-            if component_type.name == "Generator"
-        )
-        assert generator.expanded_output_pattern is None
+    def test_a_single_port_type_declares_no_family(self) -> None:
+        assert _find_type("Generator").port_families == ()
 
     def test_a_solved_port_flow_is_an_output_of_the_type(self) -> None:
         # p2 is grown per instance and p1 is a declared ParameterType, so the two
@@ -301,3 +311,19 @@ class TestTheExpandedOutputPattern:
 
         assert link_type.is_output_attribute("bus2") is False
         assert link_type.is_output_attribute("efficiency2") is False
+
+
+@pytest.mark.parametrize("model", [Link, Process], ids=["Link", "Process"])
+def test_the_port_validator_agrees_with_every_input_port_familys_pattern(model: Any) -> None:
+    # The validator and PortFamily.pattern are two declarations of one rule, so a name
+    # one admits and the other refuses would be stored but never found by its family.
+    validator: re.Pattern[str] = model._PORT_ATTRIBUTE
+    for family in _find_type(model.__name__).port_families:
+        if not family.input:
+            continue
+        for suffix in ("2", "10", "2\n", "1", "02", "2x", ""):
+            name = f"{family.name}{suffix}"
+            admitted = validator.match(name)
+
+            assert (admitted is not None) is (re.match(family.pattern, name) is not None), name
+            assert admitted is None or admitted.group("family") == family.name, name

@@ -54,6 +54,7 @@ from tz_ps_composer.errors import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnsupportedImportFileError,
 )
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.network import Network
@@ -95,6 +96,7 @@ __all__ = [
     "ComposerError",
     "DuplicateComponentError",
     "FileTooLargeError",
+    "UnsupportedImportFileError",
     "Inconsistency",
     "InvalidComponentAttributesError",
     "InvalidConfigError",

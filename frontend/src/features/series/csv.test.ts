@@ -9,6 +9,8 @@ import {
 	readValue,
 	readValueColumn,
 	readWideCsv,
+	writeSeriesCsv,
+	writeWideCsv,
 } from "./csv";
 
 function labelsOf(text: string) {
@@ -629,3 +631,106 @@ test.each([
 		expect(read).toEqual({ labels, header: undefined });
 	},
 );
+
+const FORMULA_LABELS = [
+	"=HYPERLINK(1)",
+	"+1",
+	"-1",
+	"@SUM(A1)",
+	"'=quoted",
+	"Jan",
+];
+
+test("a label a spreadsheet would run as a formula is written as text, a negative value as it is", () => {
+	// Act
+	const text = writeSeriesCsv("timestep header", FORMULA_LABELS.slice(0, 4), [
+		-5,
+		2,
+		"-Infinity",
+		"NaN",
+	]);
+
+	// Assert
+	expect(text.split("\r\n")).toEqual([
+		"timestep,timestep header",
+		"'=HYPERLINK(1),-5",
+		"'+1,2",
+		"'-1,-Infinity",
+		"'@SUM(A1),NaN",
+	]);
+});
+
+test("a header a spreadsheet would run as a formula is written as text", () => {
+	// Act
+	const text = writeSeriesCsv("=cmd [MW]", ["a"]);
+
+	// Assert
+	expect(text.split("\r\n")[0]).toBe("timestep,'=cmd [MW]");
+});
+
+test("labels and values written to a series file read back as they were", () => {
+	// Arrange
+	const values = FORMULA_LABELS.map((_, index) => index - 3);
+	const table = parseCsv(writeSeriesCsv("=cmd [MW]", FORMULA_LABELS, values));
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+
+	// Act
+	const read = readSeriesCsv(table, { labels: 0, values: 1 });
+
+	// Assert
+	expect(read).toMatchObject({
+		columns: 2,
+		header: { text: "=cmd [MW]", name: "=cmd", unit: "MW" },
+	});
+	expect("pairs" in read && read.pairs).toEqual(
+		FORMULA_LABELS.map((label, index) => ({
+			label,
+			row: index + 2,
+			value: values[index],
+		})),
+	);
+});
+
+test("a labels file written by the template reads back its labels", () => {
+	// Arrange
+	const table = parseCsv(writeSeriesCsv("p_max_pu", FORMULA_LABELS));
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+
+	// Act
+	const read = readLabels(table, 0);
+
+	// Assert
+	expect(read).toEqual({ labels: FORMULA_LABELS, header: "timestep" });
+});
+
+test("a leading apostrophe that guards nothing is part of the label", () => {
+	// Act
+	const read = labelsOf("timestep\n'Jan\n'2030");
+
+	// Assert
+	expect(read).toEqual({ labels: ["'Jan", "'2030"], header: "timestep" });
+});
+
+test("component names and labels written to a wide file read back as they were", () => {
+	// Arrange
+	const names = ["=HYPERLINK(1)", "-wind", "solar"];
+	const text = writeWideCsv(names, FORMULA_LABELS, [
+		FORMULA_LABELS.map((_, index) => index),
+		FORMULA_LABELS.map((_, index) => -index),
+		FORMULA_LABELS.map(() => 1),
+	]);
+
+	// Act
+	const read = readWideCsv(text);
+
+	// Assert
+	if ("problem" in read) {
+		throw new Error(read.problem);
+	}
+	expect(read.columns.map(({ header }) => header.name)).toEqual(names);
+	expect(read.timesteps.map(({ label }) => label)).toEqual(FORMULA_LABELS);
+});
