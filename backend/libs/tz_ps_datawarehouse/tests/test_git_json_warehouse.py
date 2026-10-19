@@ -597,7 +597,7 @@ def _record_config_reads(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     real = subprocess.run
 
     def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[:2] == ["git", "config"]:
+        if args[1:2] == ["config"]:
             reads.append(args)
         return real(args, *rest, **kwargs)
 
