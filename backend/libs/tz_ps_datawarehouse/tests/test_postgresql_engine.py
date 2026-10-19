@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -34,13 +35,18 @@ than stopping it."""
 
 def _restart(server: PostgresServer) -> None:
     """``pg_ctl restart`` keeps the server's socket and port, so its URL stays the same."""
-    subprocess.run(
-        [str(POSTGRES_BIN_PATH / "pg_ctl"), "-D", str(server.pgdata), "-w", "-m", "fast"]
-        + ["-l", str(server.log), "restart"],
-        check=True,
-        capture_output=True,
-        user=server.system_user,
-    )
+    # A file, not a pipe: on Windows the new postmaster inherits pg_ctl's output handles, so
+    # reading a pipe to its end waits until the server stops.
+    with tempfile.TemporaryFile() as output:
+        restarted = subprocess.run(
+            [str(POSTGRES_BIN_PATH / "pg_ctl"), "-D", str(server.pgdata), "-w", "-m", "fast"]
+            + ["-l", str(server.log), "restart"],
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            user=server.system_user,
+        )
+        output.seek(0)
+        assert restarted.returncode == 0, output.read().decode(errors="replace")
     # The server's handle stops only the process it knows of when the test ends.
     server.ensure_postgres_running()
 
