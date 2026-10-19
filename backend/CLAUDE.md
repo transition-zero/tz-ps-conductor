@@ -656,6 +656,13 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
+- **`GET /capabilities` answers what a user can do on this server,** built by
+  `dependencies.build_capabilities()` from the warehouse the server opened, never from the
+  config: a document can name GIT while the server runs on JSON files. `network_history`
+  is `NetworkWarehouse.keeps_history`; its `reason` is `git-not-installed` when the
+  composition root fell back (the document names no kind and git is absent), else `configured`. A reason is
+  a `CapabilityReason` member, whose value a client matches on. It answers an `ETag`, a
+  digest of the body, and `Cache-Control: no-cache`, as a framework read does.
 - **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
   framework's solver on this machine can honour them** (`Runner.build_solve_options`), in
   declared order, as `SolveOptionPage`. Its tag digests the framework's `revision` with
@@ -667,6 +674,13 @@ repeated here.
   `body.solve_params.solver_options.<key>`), in location order. A `null` value is the
   option left unchosen. The run stores the params as sent and every run read answers
   them.
+- **`GET /frameworks/{framework}/constraint-vocabulary` publishes
+  `Framework.constraint_vocabulary`** (`ConstraintVocabulary`: each quantity's `name`,
+  `kind` and `filter_keys`, then every key), for the constraint editor's completions.
+  Its tag is the framework's `revision`, which digests the vocabulary and
+  `supports_constraints`; the framework body carries `supports_constraints`. The default
+  is empty; PyPSA's is `tz_ps_pypsa.constraints.build_constraint_vocabulary()`, read off
+  `build_vocabulary()`, so it never offers what a save refuses.
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
@@ -761,6 +775,49 @@ repeated here.
   `version-conflict` rather than a cut at the wrong positions.
   A network holding no series goes the same way. `Network.slice_timesteps` is the
   in-memory twin, and makes a Python float per number.
+- **`PUT …/networks/{name}/constraints` replaces a network's custom constraints,** as
+  `PUT …/timesteps` replaces its axis: one version titled `replace constraints`, taking
+  `If-Match`, answering `NetworkVersion`, the list already held writing nothing whatever
+  `If-Match` says, and a stale `If-Match` 412 before the list is checked.
+  **No series is read or written:** `Project.update_constraints` checks a model built from
+  the stored document by `parse_network_without_series` (components and static values,
+  no per-timestep series) and writes a `ConstraintsChange` guarded on the version it read,
+  so a concurrent change is 409 `version-conflict`.
+  `NetworkModel.constraints` is a tuple of `CustomConstraint {name, expression,
+  description}` in the modeller's order; a name held twice, compared ignoring case as
+  network names are, is refused by the model and, first, by `schemas.NetworkConstraints`
+  at `body.constraints`. `POST …/networks` takes the same optional `constraints` list and
+  checks it as the replace does before anything is created. `NetworkRecord` reads them
+  off the stored document, so the network body and compare (by name) build no model.
+  **The check is `NetworkModel.validate_constraints`,** which `Network.validate` runs at
+  every save and solve and `Project.update_constraints` runs before it writes: a
+  framework whose `supports_constraints` is False refuses any (422
+  `constraints-not-supported`), and otherwise `Framework.check_constraints` answers every
+  problem as a `ConstraintProblem {index, name, message, position}`, raised as
+  `InvalidConstraintsError` (422 `invalid-constraints`, each entry located
+  `body.constraints.<n>.expression` with its `position`). The default `check_constraints`
+  parses each expression with `tz_ps_constraints`; a framework adds its own name and
+  filter checks on top. A framework that is not registered gets the parse alone.
+  **A save refuses only a problem of `ProblemSeverity.ERROR`;** a `WARNING`, such as a
+  filter that matches no component, is kept, since filters are evaluated at solve.
+- **`POST …/networks/{name}/constraints:check` checks a list against the current version
+  and writes nothing.** It takes the PUT's body and answers `ConstraintCheck`, one
+  `CheckedConstraint {name, problems, quantities}` per constraint sent: every problem with
+  its `severity` and `position`, and for each quantity, in the order written, how many
+  components it matches as `variables` and `constants`
+  (`Framework.count_constraint_matches`, empty while the constraint holds an error).
+  `Project.check_constraints` calls `NetworkModel.check_constraints` on the same
+  series-less model, read off `get_document`, so the editor's check as the user types reads
+  no partition; it shares the save's check, so a framework's `check_constraints` and
+  `count_constraint_matches` must read no series. PyPSA's vocabulary is
+  `tz_ps_pypsa.constraints`: `build_vocabulary` takes each type's `p_nom`, `s_nom` or
+  `e_nom` that the registry declares with its `_extendable` switch, then the listed dispatch quantities and `Load.p_set`; filter keys are `name`,
+  `carrier` where the type declares it, and `bus`, which reads `bus0` on a type with no
+  `bus`; such a two-ended type (Line, Link, Transformer, Process) also takes `bus0` and
+  `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
+  PyPSA static-frame row, so a solve resolves it as the check does. Both pass the rows
+  through `iterate_active_components` first, so an inactive component is neither counted
+  nor matched by a filter.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other
@@ -844,10 +901,11 @@ repeated here.
   token> <component> <attribute>` or `delete series …`, and a description left out or
   blank is the request note. **They stay out of the body:** the route never parses it,
   and a patch's top-level keys are url tokens, so a `title` member would read as one.
-- **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `OutputSeries` values and nests them into the
-  wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
-  count. Only fields both `is_output_field` and series-capable are reported. A
+- **Every output series is aligned to `snapshots`, and a constant output is one
+  number.** `results.py` projects a `RunResult`'s result parameters into `OutputSeries`
+  values and nests them into the wire mapping once, at the boundary. A `CONSTANT`
+  parameter, such as `p_nom_opt`, goes on the wire as its number, never repeated to the
+  snapshot count, so a client tells a constant from a series by its JSON type. Only fields both `is_output_field` and series-capable are reported. A
   non-finite value is left out, checked with `math.isfinite` as well as by its sentinel
   string, because the sentinel is another package's guarantee. Component types are read
   through the framework the `RunResult` names, so a deployment no longer registering it
@@ -1250,9 +1308,9 @@ repeated here.
   reachable from current. It is a required field of the stored document
   (`stored_network.py`); a document missing it is `CorruptRecordError`.
 - **`update` takes the new version's content in whichever form the caller has it** —
-  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | None` — and the
-  `NetworkWarehouse.update` docstring is the contract. Each form carries its own facts,
-  so the signature cannot express a wrong combination: a `SolveResult` holds the run's
+  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange |
+  None` — and the `NetworkWarehouse.update` docstring is the contract. Each form
+  carries its own facts, so the signature cannot express a wrong combination: a `SolveResult` holds the run's
   `RunAttempt` and its handover, or no handover for a solve that produced no results, and
   a `SeriesChange` holds one parquet object of input series and the series to remove. A
   `SeriesChange` version is the parent carrying the change with the parent's outputs
@@ -1262,7 +1320,15 @@ repeated here.
   parquet `length` tags are cut by `build_document_with_kept_timesteps`, and the parent's
   parquet is filtered and renumbered in the copy (`SeriesToCopy.kept_timesteps`), so no
   stored number becomes a Python object. A series stays in the form it had, so a sliced
-  parquet series can be shorter than the inline limit. The traps:
+  parquet series can be shorter than the inline limit. A `ConstraintsChange` holds the
+  new list: the parent's document with `constraints` replaced
+  (`build_document_with_constraints`) and its results dropped, over the parent's own
+  partitions, which no form but this one leaves unread and unwritten. The JSON adapter
+  keeps the record's series directory and removes the partitions the document no longer
+  names; git carries each partition blob by its sha
+  (`_git.write_network_tree_over_partitions`); the mirror keeps its own files only
+  while its publish marker names the parent, and otherwise publishes the whole commit.
+  The traps:
   - `status` wins over the content's own status; left None it comes from the content. A
     call carrying neither numbers nor status raises `ValueError` in
     `validate_update_arguments`, which keeps the return `VersionInfo` rather than
@@ -1350,8 +1416,8 @@ repeated here.
   `authoring_import_id`. Git writes it as an `Authoring-Import` trailer
   on that commit alone.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
-  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
-  listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
+  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which
+  `GET /capabilities` reports as `network_history`. It accepts a `SolveResult`, `parent_version_id`,
   `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
   them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, an `authoring_import_id` is kept until the next write so a
@@ -1939,6 +2005,17 @@ lost.
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as
   `RunAttribute` values. The runner never reads either off the solve.
+- **A custom constraint's result is network metadata too.** A solver writes
+  `build_constraint_binding_key(name)` (a bool) for each constraint it applied, and
+  `build_constraint_dual_key(name)` (a number) when the solve has a dual, which a MILP does
+  not. `build_run_result` reads them back in the network's order as
+  `RunResult.constraints`, which both results routes answer as `constraints: [{name, dual,
+  binding}]`. The PyPSA solver compiles each constraint in
+  `tz_ps_solver_pypsa._custom_constraints` through `extra_functionality`, named
+  `Composer-<name>`, leaving inactive components out and counting a quantity that matches
+  nothing as 0. A constraint left with no decision variable fails the run before the solve
+  with `FailureReason.INVALID`, naming it, and the version that run authored reads
+  `invalid`.
 - **A run keeps a copy of both, so a listing reads no version.**
   `LocalSolveWorker.record_outcome` reads them off the authored version's record
   (`get_record`, never the model) and passes them to `record_outcome` as
@@ -2460,7 +2537,7 @@ belongs to a different step of that path. The qualifier says which step.
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
 | A change's parquet, validated against the document it is written onto | `ValidatedSeriesReader` | `tz_ps_datawarehouse` |
-| One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
+| One output on the HTTP wire: one number per snapshot, or one number for a constant | `OutputSeries` | `tz_ps_http` |
 | Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
 | One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |

@@ -1,6 +1,7 @@
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { Network } from "#/sdk/generated/model/network";
@@ -22,6 +23,7 @@ import {
 } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
 import {
+	capabilities,
 	component,
 	componentPage,
 	componentTypeDescription,
@@ -126,7 +128,7 @@ const RESULTS: RunResults = {
 };
 
 // A version's outputs come from its results, never its component bodies: one value
-// per snapshot, and a static output such as p_nom_opt as a list of one.
+// per snapshot, and a constant such as p_nom_opt as one number.
 const VERSION_RESULTS: NetworkResults = {
 	version_id: "v-10",
 	authoring_run_id: ID,
@@ -134,7 +136,7 @@ const VERSION_RESULTS: NetworkResults = {
 	snapshots: ["t1", "t2", "t3"],
 	outputs: {
 		generators: {
-			p_nom_opt: { "ES1-solar": [6912], "ES1-ccgt": [3600] },
+			p_nom_opt: { "ES1-solar": 6912, "ES1-ccgt": 3600 },
 			p: { "ES1-solar": [1, 2, 3], "ES1-ccgt": [4, 5, 6] },
 		},
 	},
@@ -187,7 +189,6 @@ function arrangeNetwork({
 					}),
 					version(9, "Edit 3 generators", { version_id: "v-9" }),
 				],
-				keeps_history: true,
 			};
 		}),
 		getListFrameworkComponentTypesMockHandler(
@@ -256,7 +257,7 @@ function tab(name: "Log" | "Results") {
 	return screen.getByRole("tab", { name });
 }
 
-test("a queued run names itself, its status, the network and version it solves, and when it was submitted", async () => {
+test("a queued run names itself, its status, the network and version it solves, linking to that version's page, and when it was submitted", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -272,8 +273,12 @@ test("a queued run names itself, its status, the network and version it solves, 
 	expect(
 		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
 	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
-	expect(await screen.findByText("Edit 3 generators")).toBeInTheDocument();
-	expect(screen.getByText("v9")).toBeInTheDocument();
+	expect(
+		await header().findByRole("link", { name: "v9 Edit 3 generators" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
+	);
 	expect(screen.getByText("submitted 7 Oct 2026 14:02:11")).toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
 });
@@ -510,7 +515,7 @@ test("choosing a tab records it in the URL", async () => {
 	expect(router.state.location.search).toEqual({ tab: "log" });
 });
 
-test("the Results tab shows the objective, the solve time, and the output version it links to", async () => {
+test("the Results tab shows the objective, the solve time, and the output and solved versions, each linking to its version's page", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
@@ -532,10 +537,18 @@ test("the Results tab shows the objective, the solve time, and the output versio
 		await within(output).findByRole("link", {
 			name: "v10 Results of run 3f2a91c4",
 		}),
-	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-10",
+	);
+	const solvedFrom = within(output).getByText(/^Solved from/);
+	expect(solvedFrom).toHaveTextContent("Solved from v9 Edit 3 generators");
 	expect(
-		within(output).getByText("Solved from v9 Edit 3 generators"),
-	).toBeInTheDocument();
+		within(solvedFrom).getByRole("link", { name: "v9 Edit 3 generators" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
+	);
 });
 
 test("the solved grid reads the output version, shows p_nom_opt beside p_nom as an output, and offers no editing", async () => {
@@ -825,6 +838,63 @@ test("the type rail lists the solved types with their counts, opens on the first
 	expect(
 		generatorReads.map((read) => read.searchParams.get("version")),
 	).toEqual(["v-10"]);
+});
+
+describe("Constraints", () => {
+	function arrangeConstraints(constraints: NetworkResults["constraints"]) {
+		arrangeNetwork();
+		arrangeRun(SUCCEEDED);
+		server.use(
+			getGetNetworkResultsMockHandler({ ...VERSION_RESULTS, constraints }),
+		);
+	}
+
+	test("a run with constraints lists each one's dual and whether it was binding", async () => {
+		// Arrange
+		arrangeConstraints([
+			{ name: "Link cap", dual: -12.5, binding: true },
+			{ name: "Spare", dual: 0, binding: false },
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const binding = within(table).getByRole("row", { name: /Link cap/ });
+		const slack = within(table).getByRole("row", { name: /Spare/ });
+		expect(within(binding).getByText("Link cap")).toBeInTheDocument();
+		expect(within(binding).getByText("-12.5")).toBeInTheDocument();
+		expect(within(binding).getByText("Binding")).toBeInTheDocument();
+		expect(within(slack).getByText("Spare")).toBeInTheDocument();
+		expect(within(slack).getByText("0")).toBeInTheDocument();
+		expect(within(slack).queryByText("Binding")).toBeNull();
+	});
+
+	test("a constraint with no dual, as in a mixed-integer solve, shows a dash", async () => {
+		// Arrange
+		arrangeConstraints([{ name: "Link cap", dual: null, binding: true }]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Link cap/ });
+		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
+	});
+
+	test("a run with no constraints shows no table", async () => {
+		// Arrange
+		arrangeConstraints([]);
+
+		// Act
+		await renderRun();
+		await screen.findByRole("navigation", { name: "Solved components" });
+
+		// Assert
+		expect(screen.queryByRole("table", { name: "Constraints" })).toBeNull();
+	});
 });
 
 describe("Solved series", () => {
@@ -1242,4 +1312,306 @@ test("a run that has not succeeded offers no save as new network", async () => {
 	expect(
 		screen.queryByRole("button", { name: "Save as new network…" }),
 	).toBeNull();
+});
+
+describe("Storage that keeps one version", () => {
+	const downloads = captureDownloads();
+	const REPLACED =
+		"This storage keeps only the current version of each network, and a later edit replaced this run's results.";
+	const REMEDY =
+		"git is not on the path. Install git, or set storage.warehouse_kind.";
+
+	// The one version this storage keeps is listed as v1 with no title, under the
+	// current id; a version id it no longer holds answers 404.
+	function arrangeOneVersion(
+		history: "one version" | "git missing",
+		{ current = "v-11" } = {},
+	) {
+		arrangeNetwork();
+		const outputReads: string[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(capabilities(history)),
+			http.get("*/projects/:project/networks/:name", ({ request }) => {
+				const asked = new URL(request.url).searchParams.get("version");
+				if (asked !== null) {
+					outputReads.push(asked);
+				}
+				if (asked !== null && asked !== current) {
+					return problemResponse(
+						404,
+						"version-not-found",
+						`network has no version ${asked}`,
+					);
+				}
+				return HttpResponse.json(
+					network("Iberia 2035", "iberia-base", {
+						version_id: asked ?? current,
+						timesteps: ["t1", "t2", "t3"],
+						component_counts: { generators: 2, buses: 1 },
+					}),
+				);
+			}),
+			getListNetworkVersionsMockHandler({
+				items: [version(1, "", { version_id: current })],
+			}),
+		);
+		arrangeRun(SUCCEEDED);
+		return outputReads;
+	}
+
+	test("after a later edit, the Results tab says the edit replaced the results, and reads no results", async () => {
+		// Arrange
+		const outputReads = arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(screen.queryByText(REMEDY)).toBeNull();
+		expect(screen.queryByText("Could not read the solved network.")).toBeNull();
+		expect(outputReads).toEqual([]);
+	});
+
+	test("when the server chose this storage for want of git, the note says what to do", async () => {
+		// Arrange
+		arrangeOneVersion("git missing");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await screen.findByText(`${REPLACED} ${REMEDY}`)).toBeVisible();
+	});
+
+	test("after a later edit, the run offers neither save as new network nor the download", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		await screen.findByText(REPLACED);
+		expect(
+			screen.queryByRole("button", { name: "Save as new network…" }),
+		).toBeNull();
+		expect(
+			screen.queryByRole("button", { name: "Download results (JSON)" }),
+		).toBeNull();
+	});
+
+	test("after a later edit, the output version card says the edit replaced it, and shows no id", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		const output = screen.getByRole("region", { name: "Output version" });
+		expect(
+			await within(output).findByText("A later edit replaced this version."),
+		).toBeVisible();
+		expect(output).not.toHaveTextContent("v-10");
+		expect(
+			within(output).getByText(
+				"Solved from the network as it was at 7 Oct 2026 14:02:12",
+			),
+		).toBeVisible();
+	});
+
+	test("the run header names the network as it was when the run started", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			header().getByText("the network as it was at 7 Oct 2026 14:02:12"),
+		).toBeVisible();
+		expect(header().queryByText("v-9")).toBeNull();
+	});
+
+	test("a queued run whose input version a later edit replaced names the network as it was when submitted", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+		arrangeRun(QUEUED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			header().getByText("the network as it was at 7 Oct 2026 14:02:11"),
+		).toBeVisible();
+		expect(header().queryByText("v-9")).toBeNull();
+	});
+
+	test("a navigation after an edit elsewhere reads the current version afresh, and stops offering the replaced results", async () => {
+		// Arrange
+		let current = "v-10";
+		arrangeOneVersion("one version", { current: "v-10" });
+		server.use(
+			http.get("*/projects/:project/networks/:name", ({ request }) => {
+				const asked = new URL(request.url).searchParams.get("version");
+				return HttpResponse.json(
+					network("Iberia 2035", "iberia-base", {
+						version_id: asked ?? current,
+						timesteps: ["t1", "t2", "t3"],
+						component_counts: { generators: 2, buses: 1 },
+					}),
+				);
+			}),
+		);
+		const { router } = await renderRun();
+		expect(
+			await screen.findByRole("button", { name: "Download results (JSON)" }),
+		).toBeVisible();
+		current = "v-11";
+
+		// Act
+		await act(() =>
+			router.navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project: "Iberia 2035", name: "iberia-base" },
+			}),
+		);
+		await act(() => router.navigate({ to: "/runs/$id", params: { id: ID } }));
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(
+			screen.queryByRole("button", { name: "Download results (JSON)" }),
+		).toBeNull();
+	});
+
+	test("each navigation to the run page reads the capabilities again, so a restart onto this storage shows", async () => {
+		// Arrange
+		arrangeOneVersion("one version");
+		const answers = [capabilities("kept"), capabilities("one version")];
+		const reads: number[] = [];
+		server.use(
+			getGetCapabilitiesMockHandler(() => {
+				reads.push(reads.length);
+				return answers[Math.min(reads.length - 1, 1)] ?? capabilities();
+			}),
+		);
+		const { router } = await renderRun();
+		expect(screen.queryByText(REPLACED)).toBeNull();
+
+		// Act
+		await act(() =>
+			router.navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project: "Iberia 2035", name: "iberia-base" },
+			}),
+		);
+		await act(() => router.navigate({ to: "/runs/$id", params: { id: ID } }));
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(reads).toHaveLength(2);
+	});
+
+	test("while the run's version is current, the run offers its results and names it the current version", async () => {
+		// Arrange
+		arrangeOneVersion("one version", { current: "v-10" });
+
+		// Act
+		await renderRun();
+
+		// Assert
+		const output = screen.getByRole("region", { name: "Output version" });
+		expect(
+			await within(output).findByRole("link", { name: "Current version" }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Save as new network…" }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		).toBeVisible();
+		expect(screen.queryByText(REPLACED)).toBeNull();
+	});
+
+	test("the solved series sheet names the run's version the current version", async () => {
+		// Arrange
+		arrangeOneVersion("one version", { current: "v-10" });
+		await renderRun(`${PAGE}?type=generators`);
+
+		// Act
+		await userEvent.click(
+			await within(
+				await screen.findByTestId(gridTestId.cell("ES1-solar", "p")),
+			).findByRole("button", { name: "Open the p series of ES1-solar" }),
+		);
+
+		// Assert
+		const sheet = within(await screen.findByRole("dialog"));
+		expect(await sheet.findByText(/^Output of run/)).toHaveTextContent(
+			"Output of run 3f2a91c4, current version",
+		);
+	});
+
+	test("a version that answers 404 after the page read the current one shows the note", async () => {
+		// Arrange
+		arrangeOneVersion("one version", { current: "v-10" });
+		server.use(
+			http.get("*/projects/:project/networks/:name", ({ request }) =>
+				new URL(request.url).searchParams.get("version") === null
+					? HttpResponse.json(
+							network("Iberia 2035", "iberia-base", { version_id: "v-10" }),
+						)
+					: problemResponse(404, "version-not-found", "no version v-10"),
+			),
+		);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(await screen.findByText(REPLACED)).toBeVisible();
+		expect(screen.queryByText("Could not read the solved network.")).toBeNull();
+	});
+
+	test("results that expire after the page read the current version toast the note, and the run stops offering them", async () => {
+		// Arrange
+		let current = "v-10";
+		arrangeOneVersion("one version", { current: "v-10" });
+		server.use(
+			http.get("*/projects/:project/networks/:name", ({ request }) => {
+				const asked = new URL(request.url).searchParams.get("version");
+				return HttpResponse.json(
+					network("Iberia 2035", "iberia-base", {
+						version_id: asked ?? current,
+						timesteps: ["t1"],
+						component_counts: { generators: 2, buses: 1 },
+					}),
+				);
+			}),
+		);
+		arrangeResults(() => {
+			current = "v-11";
+			return problemResponse(409, "results-expired", "results are gone");
+		});
+		await renderRun();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Download results (JSON)" }),
+		);
+
+		// Assert
+		expect(await screen.findAllByText(REPLACED)).not.toHaveLength(0);
+		expect(screen.queryByText("results are gone")).toBeNull();
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("button", { name: "Download results (JSON)" }),
+			).toBeNull(),
+		);
+		expect(downloads).toEqual([]);
+	});
 });

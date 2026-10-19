@@ -70,4 +70,5 @@ export const FailureReason = {
   retries_exhausted: 'retries_exhausted',
   out_of_memory: 'out_of_memory',
   unknown: 'unknown',
+  invalid: 'invalid',
 } as const;

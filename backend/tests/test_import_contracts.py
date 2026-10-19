@@ -433,7 +433,10 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
     models = Path(__file__).parents[1] / "libs" / "tz_ps_models"
     with (models / "pyproject.toml").open("rb") as handle:
         dependencies = tomllib.load(handle)["project"]["dependencies"]
-    assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == ["pydantic"]
+    assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
+        "pydantic",
+        "tz-ps-constraints",
+    ]
     for module in (models / "src").rglob("*.py"):
         for node in ast.walk(ast.parse(module.read_text())):
             if isinstance(node, ast.Import):

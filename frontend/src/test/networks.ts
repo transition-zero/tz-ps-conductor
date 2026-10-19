@@ -25,7 +25,7 @@ export function serveIberiaWithBase() {
 		getListNetworksMockHandler(() =>
 			networkPage(state.deleted ? [other] : [base, other]),
 		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		http.get("*/projects/:project/networks/:name", () => {
 			if (!state.deleted) {
 				return Response.json(base);

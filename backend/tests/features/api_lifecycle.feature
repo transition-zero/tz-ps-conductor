@@ -26,7 +26,7 @@ Feature: Driving a solve over the HTTP API
     And the objective is 1500.0
     And the snapshots are "now"
     And generator "gas" reports a p of 30.0
-    And every output series has one value per snapshot
+    And every output is one number or one value per snapshot
 
   # p_nom_opt is one number for the whole horizon, not a value per snapshot.
   Scenario: A capacity expansion run reports the capacity the solver chose
@@ -41,6 +41,23 @@ Feature: Driving a solve over the HTTP API
     When the run's results are read
     Then the API answers 200
     And the objective is 1800.0
+    And generator "gas" reports a p_nom_opt of 30.0
+
+  Scenario: A capacity solved over two snapshots is one number beside the series
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework with timesteps "now, later"
+    And the expansion components are added to "acme"/"baseline"
+    Then every component was created
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And generator "gas" reports a p_nom_opt of 30.0
+    And generator "gas" reports a p of 30.0 then 30.0
+    When the results of network "baseline" of "acme" are fetched
+    Then the API answers 200
     And generator "gas" reports a p_nom_opt of 30.0
 
   # A third port is grown per network instance, so no parameter type names p2 and the
@@ -69,7 +86,7 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the snapshots are "now", "later"
     And generator "gas" reports a p of 30.0 then 20.0
-    And every output series has one value per snapshot
+    And every output is one number or one value per snapshot
 
   # A Location header is a URL, so a name holding a space must arrive encoded. Built by
   # f-string it arrives raw, and a client following it reads a 404 for a network that

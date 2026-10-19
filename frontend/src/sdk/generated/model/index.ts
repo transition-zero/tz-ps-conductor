@@ -52,8 +52,13 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './capabilities.ts';
+export * from './capability.ts';
+export * from './capabilityReason.ts';
 export * from './changedComponent.ts';
+export * from './changedConstraint.ts';
 export * from './changedSeries.ts';
+export * from './checkedConstraint.ts';
 export * from './comparedComponent.ts';
 export * from './comparedComponentBody.ts';
 export * from './comparedSeries.ts';
@@ -75,6 +80,13 @@ export * from './componentTypeSummary.ts';
 export * from './componentTypeSummaryPage.ts';
 export * from './componentUpdate.ts';
 export * from './componentWrite.ts';
+export * from './constraint.ts';
+export * from './constraintCheck.ts';
+export * from './constraintCheckProblem.ts';
+export * from './constraintComparison.ts';
+export * from './constraintQuantity.ts';
+export * from './constraintResult.ts';
+export * from './constraintVocabulary.ts';
 export * from './copiedFrom.ts';
 export * from './curveSupport.ts';
 export * from './deleteComponentParams.ts';
@@ -117,6 +129,7 @@ export * from './networkComponentCounts.ts';
 export * from './networkComponents.ts';
 export * from './networkComponentsComponents.ts';
 export * from './networkComponentsComponentsItem.ts';
+export * from './networkConstraints.ts';
 export * from './networkCopy.ts';
 export * from './networkCreate.ts';
 export * from './networkImport.ts';
@@ -140,10 +153,12 @@ export * from './networkVersionStatus.ts';
 export * from './pageLimitParameter.ts';
 export * from './pageOffsetParameter.ts';
 export * from './portFamily.ts';
+export * from './problemSeverity.ts';
 export * from './project.ts';
 export * from './projectCreate.ts';
 export * from './projectPage.ts';
 export * from './projectUpdate.ts';
+export * from './quantityMatchCount.ts';
 export * from './referenceKind.ts';
 export * from './referenceStrength.ts';
 export * from './removedComponent.ts';

@@ -355,13 +355,13 @@ class TestTheStatusTrailer:
 def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Path) -> None:
     # A parent's output partitions are gone from the merged document, so extracting them
     # costs a full disk copy for a dataset the write then leaves out again.
-    from tz_ps_datawarehouse.adapters.outbound._git import _parse_partition_pair
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import parse_partition_pair
 
-    assert _parse_partition_pair("component_type=Generator/attribute=p/part-0.parquet") == (
+    assert parse_partition_pair("component_type=Generator/attribute=p/part-0.parquet") == (
         "Generator",
         "p",
     )
-    assert _parse_partition_pair("part-0.parquet") == ("", "")
+    assert parse_partition_pair("part-0.parquet") == ("", "")
 
 
 class TestCachedDocumentsStayWithinTheirByteBudget:
