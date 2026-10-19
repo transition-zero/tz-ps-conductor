@@ -328,7 +328,8 @@ def _find_exec_path_git() -> str | None:
         return None
     if result.returncode != 0:
         return None
-    binary = Path(result.stdout.decode("utf-8").strip()) / ("git.exe" if os.name == "nt" else "git")
+    exec_path = Path(result.stdout.decode("utf-8").strip()).absolute()
+    binary = exec_path / ("git.exe" if os.name == "nt" else "git")
     return str(binary) if binary.is_file() else None
 
 

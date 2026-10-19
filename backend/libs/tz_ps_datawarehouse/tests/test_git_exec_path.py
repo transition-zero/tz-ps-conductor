@@ -86,6 +86,32 @@ def test_the_warehouse_runs_the_git_in_the_exec_path_and_asks_the_path_once(
     assert any(line.startswith("init") for line in _read_lines(stand_in_gits.exec_path_log))
 
 
+def test_the_warehouse_runs_the_git_in_a_relative_exec_path_from_its_own_directory(
+    tmp_path: Path, stand_in_gits: StandInGits, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.chdir(tmp_path)
+    _write_logging_git(
+        tmp_path / "on-path" / "git",
+        stand_in_gits.on_path_log,
+        stand_in_gits.real_git,
+        Path(stand_in_gits.exec_path.name),
+    )
+    _write_logging_git(
+        stand_in_gits.exec_path / "git",
+        stand_in_gits.exec_path_log,
+        stand_in_gits.real_git,
+        stand_in_gits.exec_path,
+    )
+
+    # Act
+    network = _save_and_read_a_network(tmp_path / "warehouse")
+
+    # Assert
+    assert network.name == "baseline"
+    assert any(line.startswith("init") for line in _read_lines(stand_in_gits.exec_path_log))
+
+
 def test_the_warehouse_runs_the_git_on_path_when_the_exec_path_holds_none(
     tmp_path: Path, stand_in_gits: StandInGits
 ) -> None:
