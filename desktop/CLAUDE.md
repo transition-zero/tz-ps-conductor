@@ -58,8 +58,13 @@ under `CI`); its Calliope test needs that venv synced with the calliope extra. W
 or `release/mac-arm64/`) it tests that app and the backend it carries.
 
 `.github/workflows/desktop.yml` builds the payload, packages and smoke-tests on Windows,
-Ubuntu 22.04 and macOS arm64, writes the sizes to the job summary, and keeps the
-installers as workflow artifacts. It never publishes.
+Ubuntu 22.04 and macOS arm64, writes the sizes to the job summary, and keeps each OS's
+installer, its blockmap and the update metadata as the workflow artifact
+`desktop-app-<OS>`. It never publishes. `release.yml` and `nightly-release.yml` call it
+after `build-wheel` with the version to stamp, and attach those files to the GitHub
+Release they create; a dry run builds them and attaches nothing. A release builds all
+three OSes; a nightly builds Windows and Linux, and macOS on Tuesdays (UTC) or when
+dispatched by hand.
 
 ## Layout
 
@@ -111,6 +116,21 @@ tests/
   Navigation and new windows stay on the backend's origin; any other http, https or
   mailto link goes to the system browser. Every `webContents` gets the same guard, in
   `web-contents-created`.
+- **The version is stamped at packaging, never committed.** `package.json` stays
+  `0.0.0`; the release workflows pass the tag's semver (`X.Y.Z`, or
+  `X.Y.Z-nightly.YYYYMMDD`) as `-c.extraMetadata.version`, and the payload's wheel gets
+  its PEP 440 twin (`X.Y.Z.devYYYYMMDD` for a nightly).
+- **The update metadata is named for the version's channel.** `publish.channel` is
+  `${channel}`, the version's pre-release id or `latest`, because for the GitHub
+  provider electron-builder takes no channel from the version and ignores
+  `generateUpdatesFilesForAllChannels` (`computeChannelNames` and
+  `getResolvedPublishConfig` in app-builder-lib 26.15.3). A release carries
+  `latest.yml`, `latest-linux.yml` and `latest-mac.yml`, a nightly the `nightly*.yml`
+  three, each beside its installer and `.blockmap` (the AppImage's blockmap is inside
+  it). electron-updater 6.8.9's `GitHubProvider` asks a nightly release for
+  `nightly*.yml` and falls back to `latest*.yml`; its `PrivateGitHubProvider` asks every
+  release for `latest*.yml` only. `desktop.yml` fails a build whose metadata is not for
+  its version's channel.
 - **`window.desktop` is the frontend's `DesktopBridge`**
   (`frontend/src/features/updates/desktop-bridge.ts`). Its presence alone hides the web
   app's update banner. Change the two together.

@@ -1,7 +1,9 @@
 name: Desktop
 
 # electron-builder cannot cross-build, so each installer is built and smoke-tested on
-# its own OS. The installers are kept as workflow artifacts; nothing here publishes.
+# its own OS. The installers, their blockmaps and electron-updater's metadata are kept as
+# workflow artifacts; nothing here publishes. release.yml and nightly-release.yml call
+# this workflow and attach those artifacts to the release they create.
 # A macOS runner minute costs ten times a Linux one, so the filter stays on desktop/
 # alone. Path-filtered, so this job must not be marked required.
 on:
@@ -17,6 +19,20 @@ on:
       - "desktop/**"
       - "!desktop/**/*.md"
       - ".github/workflows/desktop.yml"
+  workflow_call:
+    inputs:
+      version:
+        description: The app's semver, X.Y.Z or X.Y.Z-nightly.YYYYMMDD; electron-updater reads its channel from the pre-release id
+        type: string
+        required: true
+      wheel_version:
+        description: The PEP 440 version stamped into the wheel the app carries
+        type: string
+        required: true
+      macos:
+        description: Build the macOS app as well as the Windows and Linux ones
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -38,18 +54,20 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # A push or pull_request run has no inputs, so it builds every OS. The per-OS values
+      # are in `env`, not a matrix `include`: an include naming an OS the list leaves out
+      # adds that OS back as a job of its own.
+      # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
+      # macos-14 is Apple silicon, and the dmg is arm64 only.
       matrix:
-        include:
-          - os: windows-latest
-            app: release/win-unpacked/TZ Power System Composer.exe
-          # 22.04 rather than latest, for the oldest glibc an AppImage built here needs.
-          - os: ubuntu-22.04
-            app: release/linux-unpacked/tz-ps-composer-desktop
-            # Electron needs a display, and the runner has none.
-            display: xvfb-run -a
-          # macos-14 is Apple silicon; the dmg is arm64 only.
-          - os: macos-14
-            app: release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer
+        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-14"]' || '["windows-latest", "ubuntu-22.04"]') }}
+    env:
+      APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/TZ Power System Composer.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer' }}
+      # Electron needs a display, and the Linux runner has none.
+      DISPLAY_WRAPPER: ${{ matrix.os == 'ubuntu-22.04' && 'xvfb-run -a' || '' }}
+      # Empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
+      APP_VERSION: ${{ inputs.version }}
+      WHEEL_VERSION: ${{ inputs.wheel_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -90,7 +108,7 @@ jobs:
       # The standalone Python with Composer and Calliope installed from the lock. Of the
       # runner's own tools the app uses only git, which every runner image has.
       - name: Build the payload
-        run: node scripts/payload.ts
+        run: node scripts/payload.ts ${WHEEL_VERSION:+--version "$WHEEL_VERSION"}
 
       # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
       # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
@@ -98,11 +116,33 @@ jobs:
       - name: Build the installer
         env:
           CSC_FOR_PULL_REQUEST: "true"
-        run: pnpm package
+        run: pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"}
+
+      # electron-builder names the metadata for the publish channel, `${channel}`, which
+      # is the version's pre-release id (nightly) or latest. A nightly's files must be
+      # nightly*.yml, which electron-updater asks a nightly release for first.
+      - name: Check the update metadata is for this version's channel
+        run: |
+          version=${APP_VERSION:-$(node -p 'require("./package.json").version')}
+          channel=latest
+          if [[ $version == *-* ]]; then
+            channel=${version#*-}
+            channel=${channel%%.*}
+          fi
+          shopt -s nullglob
+          files=(release/"$channel"*.yml)
+          if (( ${#files[@]} == 0 )); then
+            echo "::error::electron-builder wrote no $channel*.yml for $version."
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            if ! grep -qx "version: $version" "$file"; then
+              echo "::error::$file is not the update metadata for $version."
+              exit 1
+            fi
+          done
 
       - name: Record the sizes
-        env:
-          APP: ${{ matrix.app }}
         run: |
           unpacked=${APP%%-unpacked/*}-unpacked
           [[ $RUNNER_OS == macOS ]] && unpacked=release/mac-arm64
@@ -123,17 +163,23 @@ jobs:
 
       - name: Smoke-test the built app
         env:
-          DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ matrix.app }}
-        run: ${{ matrix.display }} pnpm exec playwright test --project app
+          DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
+        run: $DISPLAY_WRAPPER pnpm exec playwright test --project app
 
-      - name: Upload the installer
+      # The AppImage carries its blockmap inside it, so it has no .blockmap of its own.
+      # Named, not *.yml, which would take builder-debug.yml too.
+      - name: Upload the installer, its blockmap and the update metadata
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-${{ runner.os }}
+          name: desktop-app-${{ runner.os }}
           path: |
             desktop/release/*.exe
+            desktop/release/*.exe.blockmap
             desktop/release/*.dmg
+            desktop/release/*.dmg.blockmap
             desktop/release/*.AppImage
+            desktop/release/latest*.yml
+            desktop/release/nightly*.yml
           if-no-files-found: error
           retention-days: 14
 

@@ -5,6 +5,16 @@ artifactName: tz-ps-composer-${version}-${os}-${arch}.${ext}
 directories:
   output: release
 
+# Read only to name and fill the update metadata (`--publish never` uploads nothing):
+# the release workflows attach it to the release. electron-builder takes no channel
+# from the version for the GitHub provider, so `${channel}` (the pre-release id, else
+# latest) names it: nightly.yml, nightly-linux.yml and nightly-mac.yml for a nightly.
+publish:
+  provider: github
+  owner: transition-zero
+  repo: tz-ps-composer
+  channel: ${channel}
+
 files:
   - dist/**
   - package.json
