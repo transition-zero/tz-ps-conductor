@@ -177,10 +177,12 @@ erDiagram
     SNAPSHOT_COMPONENT {
         bigint snapshot_id PK, FK
         bigint row_id PK, FK
+        bigint network_id FK
     }
     SNAPSHOT_VALUE {
         bigint snapshot_id PK, FK
         bigint row_id PK, FK
+        bigint network_id FK
     }
 ```
 
@@ -249,16 +251,18 @@ CREATE TABLE component (
   component_type  text NOT NULL,
   name            text NOT NULL,
   added_in        int NOT NULL,
+  UNIQUE (row_id, network_id),
   FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE
 );
 CREATE INDEX ON component (network_id, added_in);
 CREATE INDEX ON component (network_id, component_type, name);
 
 CREATE TABLE component_removal (
-  row_id      bigint NOT NULL REFERENCES component ON DELETE CASCADE,
+  row_id      bigint NOT NULL,
   network_id  bigint NOT NULL,
   removed_in  int NOT NULL,
   PRIMARY KEY (row_id, removed_in),
+  FOREIGN KEY (row_id, network_id) REFERENCES component (row_id, network_id) ON DELETE CASCADE,
   FOREIGN KEY (network_id, removed_in) REFERENCES version ON DELETE CASCADE
 );
 
@@ -278,6 +282,7 @@ CREATE TABLE value (
   curve_x         float8[],
   values          float8[],
   added_in        int NOT NULL,
+  UNIQUE (row_id, network_id),
   FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE,
   CONSTRAINT ck_value_value_kind CHECK (CASE value_kind
     WHEN 'scalar' THEN num_nonnulls(number_value, text_value, boolean_value) = 1
@@ -297,17 +302,18 @@ CREATE INDEX ON value (attribute, number_value);   -- "p_nom above 500", any net
 CREATE INDEX ON value (attribute, text_value);     -- "carrier = 'gas'", any network, any version
 
 CREATE TABLE value_removal (
-  row_id      bigint NOT NULL REFERENCES value ON DELETE CASCADE,
+  row_id      bigint NOT NULL,
   network_id  bigint NOT NULL,
   removed_in  int NOT NULL,
   PRIMARY KEY (row_id, removed_in),
+  FOREIGN KEY (row_id, network_id) REFERENCES value (row_id, network_id) ON DELETE CASCADE,
   FOREIGN KEY (network_id, removed_in) REFERENCES version ON DELETE CASCADE
 );
 ```
 
 A value row holds one attribute, so a change to `p_nom` writes one row and not the component's whole body. Every series is a value row, short or long. The 512-value limit, `max_inline_series_length`, exists for JSON files, and this backend does not apply it. An output row is the same shape with `is_output` true, so the indexes serve a search on an output scalar such as `p_nom_opt` the same way they serve an input.
 
-A removal row carries `network_id` only so that its foreign key can name the version that removed the row; the version's key is the network and the number together.
+A removal row carries `network_id` so that its foreign keys can name the version that removed the row and a row of the same network; the version's key is the network and the number together. A keyframe row carries it for the same reason, so that a keyframe lists only rows of its own network. The two keys cost about 0.2 s on a bulk save of 200,000 values, and about 1 s on each keyframe of 200,000 rows.
 
 ### 4.3 Snapshots
 
@@ -326,15 +332,23 @@ ALTER TABLE version ADD FOREIGN KEY (keyframe_snapshot_id, network_id)
   REFERENCES snapshot (snapshot_id, network_id) DEFERRABLE INITIALLY DEFERRED;
 
 CREATE TABLE snapshot_component (
-  snapshot_id  bigint NOT NULL REFERENCES snapshot ON DELETE CASCADE,
-  row_id       bigint NOT NULL REFERENCES component ON DELETE CASCADE,
-  PRIMARY KEY (snapshot_id, row_id)
+  snapshot_id  bigint NOT NULL,
+  row_id       bigint NOT NULL,
+  network_id   bigint NOT NULL,
+  PRIMARY KEY (snapshot_id, row_id),
+  FOREIGN KEY (snapshot_id, network_id) REFERENCES snapshot (snapshot_id, network_id)
+    ON DELETE CASCADE,
+  FOREIGN KEY (row_id, network_id) REFERENCES component (row_id, network_id) ON DELETE CASCADE
 );
 
 CREATE TABLE snapshot_value (
-  snapshot_id  bigint NOT NULL REFERENCES snapshot ON DELETE CASCADE,
-  row_id       bigint NOT NULL REFERENCES value ON DELETE CASCADE,
-  PRIMARY KEY (snapshot_id, row_id)
+  snapshot_id  bigint NOT NULL,
+  row_id       bigint NOT NULL,
+  network_id   bigint NOT NULL,
+  PRIMARY KEY (snapshot_id, row_id),
+  FOREIGN KEY (snapshot_id, network_id) REFERENCES snapshot (snapshot_id, network_id)
+    ON DELETE CASCADE,
+  FOREIGN KEY (row_id, network_id) REFERENCES value (row_id, network_id) ON DELETE CASCADE
 );
 ```
 

@@ -122,19 +122,23 @@ def _added_in_a_version() -> tuple[Column[int], ForeignKeyConstraint, Index]:
     )
 
 
+def _build_same_network_row_key(listed: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["row_id", "network_id"],
+        [f"{listed}.row_id", f"{listed}.network_id"],
+        ondelete="CASCADE",
+    )
+
+
 def _removal(name: str, removed: str) -> Table:
     """A removal is a row of its own, because two branches can remove one row."""
     return Table(
         name,
         METADATA,
-        Column(
-            "row_id",
-            BigInteger,
-            ForeignKey(f"{removed}.row_id", ondelete="CASCADE"),
-            primary_key=True,
-        ),
+        Column("row_id", BigInteger, primary_key=True),
         Column("removed_in", Integer, primary_key=True),
         Column("network_id", BigInteger, nullable=False),
+        _build_same_network_row_key(removed),
         ForeignKeyConstraint(
             ["network_id", "removed_in"],
             ["version.network_id", "version.version_number"],
@@ -152,6 +156,7 @@ COMPONENT = Table(
     Column("component_type", Text, nullable=False),
     Column("name", Text, nullable=False),
     *_added_in_a_version(),
+    UniqueConstraint("row_id", "network_id"),
     Index(None, "network_id", "component_type", "name"),
 )
 
@@ -191,6 +196,7 @@ VALUE = Table(
     Column("curve_x", ARRAY(Double), nullable=True),
     Column("values", ARRAY(Double), nullable=True),
     *_added_in_a_version(),
+    UniqueConstraint("row_id", "network_id"),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),
     Index(None, "attribute", "text_value"),
@@ -227,19 +233,15 @@ def _snapshot_rows(name: str, listed: str) -> Table:
     return Table(
         name,
         METADATA,
-        Column(
-            "snapshot_id",
-            BigInteger,
-            ForeignKey("snapshot.snapshot_id", ondelete="CASCADE"),
-            primary_key=True,
+        Column("snapshot_id", BigInteger, primary_key=True),
+        Column("row_id", BigInteger, primary_key=True, index=True),
+        Column("network_id", BigInteger, nullable=False),
+        ForeignKeyConstraint(
+            ["snapshot_id", "network_id"],
+            ["snapshot.snapshot_id", "snapshot.network_id"],
+            ondelete="CASCADE",
         ),
-        Column(
-            "row_id",
-            BigInteger,
-            ForeignKey(f"{listed}.row_id", ondelete="CASCADE"),
-            primary_key=True,
-            index=True,
-        ),
+        _build_same_network_row_key(listed),
     )
 
 

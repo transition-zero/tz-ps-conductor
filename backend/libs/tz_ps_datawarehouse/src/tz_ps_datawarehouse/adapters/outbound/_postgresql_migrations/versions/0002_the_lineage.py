@@ -79,6 +79,7 @@ def _create_component() -> None:
         sa.Column("name", sa.Text(), nullable=False),
         *_added_in("component"),
         sa.PrimaryKeyConstraint("row_id", name=op.f("pk_component")),
+        sa.UniqueConstraint("row_id", "network_id", name=op.f("uq_component_row_id_network_id")),
     )
     op.create_index(
         op.f("ix_component_network_id_added_in"), "component", ["network_id", "added_in"]
@@ -124,6 +125,7 @@ def _create_value() -> None:
         sa.Column("values", postgresql.ARRAY(sa.Double()), nullable=True),
         *_added_in("value"),
         sa.PrimaryKeyConstraint("row_id", name=op.f("pk_value")),
+        sa.UniqueConstraint("row_id", "network_id", name=op.f("uq_value_row_id_network_id")),
         sa.CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name=op.f("ck_value_value_kind")),
     )
     op.create_index(op.f("ix_value_attribute_number_value"), "value", ["attribute", "number_value"])
@@ -133,6 +135,15 @@ def _create_value() -> None:
         op.f("ix_value_network_id_component_type_component_name_attribute"),
         "value",
         ["network_id", "component_type", "component_name", "attribute"],
+    )
+
+
+def _build_same_network_row_key(table: str, listed: str) -> sa.ForeignKeyConstraint:
+    return sa.ForeignKeyConstraint(
+        ["row_id", "network_id"],
+        [f"{listed}.row_id", f"{listed}.network_id"],
+        name=op.f(f"fk_{table}_row_id_network_id"),
+        ondelete="CASCADE",
     )
 
 
@@ -148,9 +159,7 @@ def _create_removal(table: str, removed: str) -> None:
             name=op.f(f"fk_{table}_network_id_removed_in"),
             ondelete="CASCADE",
         ),
-        sa.ForeignKeyConstraint(
-            ["row_id"], [f"{removed}.row_id"], name=op.f(f"fk_{table}_row_id"), ondelete="CASCADE"
-        ),
+        _build_same_network_row_key(table, removed),
         sa.PrimaryKeyConstraint("row_id", "removed_in", name=op.f(f"pk_{table}")),
     )
     op.create_index(op.f(f"ix_{table}_network_id_removed_in"), table, ["network_id", "removed_in"])
@@ -161,13 +170,12 @@ def _create_snapshot_rows(table: str, listed: str) -> None:
         table,
         sa.Column("snapshot_id", sa.BigInteger(), nullable=False),
         sa.Column("row_id", sa.BigInteger(), nullable=False),
+        sa.Column("network_id", sa.BigInteger(), nullable=False),
+        _build_same_network_row_key(table, listed),
         sa.ForeignKeyConstraint(
-            ["row_id"], [f"{listed}.row_id"], name=op.f(f"fk_{table}_row_id"), ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(
-            ["snapshot_id"],
-            ["snapshot.snapshot_id"],
-            name=op.f(f"fk_{table}_snapshot_id"),
+            ["snapshot_id", "network_id"],
+            ["snapshot.snapshot_id", "snapshot.network_id"],
+            name=op.f(f"fk_{table}_snapshot_id_network_id"),
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("snapshot_id", "row_id", name=op.f(f"pk_{table}")),

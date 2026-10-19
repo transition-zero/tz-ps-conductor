@@ -342,24 +342,25 @@ _REFUSED_VALUES: dict[str, dict[str, Any]] = {
 }
 
 
+_P_NOM_OF_GAS = {
+    "component_type": "Generator",
+    "component_name": "gas",
+    "attribute": "p_nom",
+    "is_unmapped": False,
+    "is_output": False,
+    "added_in": 1,
+}
+
+
 async def _insert_value(engine: AsyncEngine, network_id: int, columns: dict[str, Any]) -> None:
-    statement = insert(VALUE).values(
-        network_id=network_id,
-        component_type="Generator",
-        component_name="gas",
-        attribute="p_nom",
-        is_unmapped=False,
-        is_output=False,
-        added_in=1,
-        **columns,
-    )
+    statement = insert(VALUE).values(network_id=network_id, **_P_NOM_OF_GAS, **columns)
     async with engine.begin() as connection:
         await connection.execute(statement)
 
 
-async def _count_value_rows(engine: AsyncEngine) -> int:
+async def _count_rows(engine: AsyncEngine, table: str) -> int:
     async with engine.connect() as connection:
-        count = (await connection.execute(text("SELECT count(*) FROM value"))).scalar_one()
+        count = (await connection.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
     return int(count)
 
 
@@ -377,7 +378,7 @@ def test_a_value_row_fills_the_columns_of_its_kind(
     )
 
     # Assert
-    assert _run_on_the_database(postgresql_url, _count_value_rows) == 1
+    assert _run_on_the_database(postgresql_url, lambda engine: _count_rows(engine, "value")) == 1
 
 
 @pytest.mark.parametrize("columns", _REFUSED_VALUES.values(), ids=list(_REFUSED_VALUES))
@@ -427,3 +428,138 @@ def test_revision_0002_creates_the_value_kind_check_of_the_schema(postgresql_url
 
     # Assert
     assert created == declared
+
+
+class _Lineage(NamedTuple):
+    listed: str
+    removal: str
+    listing: str
+
+
+_LINEAGES = [
+    _Lineage("component", "component_removal", "snapshot_component"),
+    _Lineage("value", "value_removal", "snapshot_value"),
+]
+_LISTED_ROWS: dict[str, dict[str, Any]] = {
+    "component": {"component_type": "Generator", "name": "gas", "added_in": 1},
+    "value": _P_NOM_OF_GAS | {"value_kind": "scalar", "number_value": 500.0},
+}
+
+
+async def _create_listed_row(engine: AsyncEngine, listed: str, network_id: int) -> int:
+    table = METADATA.tables[listed]
+    columns = _LISTED_ROWS[listed] | {"network_id": network_id}
+    statement = insert(table).values(columns).returning(table.c.row_id)
+    async with engine.begin() as connection:
+        row_id = (await connection.execute(statement)).scalar_one()
+    return int(row_id)
+
+
+async def _insert_row(engine: AsyncEngine, table: str, columns: dict[str, Any]) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(insert(METADATA.tables[table]).values(columns))
+
+
+class _TwoNetworks(NamedTuple):
+    north: _Keyframe
+    south: _Keyframe
+    south_row_id: int
+
+
+def _add_two_networks(url: str, listed: str) -> _TwoNetworks:
+    migrate_to_head(url, PostgresqlLimits())
+    north = _run_on_the_database(url, lambda engine: _add_network(engine, "north"))
+    south = _run_on_the_database(url, lambda engine: _add_network(engine, "south"))
+    row_id = _run_on_the_database(
+        url, lambda engine: _create_listed_row(engine, listed, south.network_id)
+    )
+    return _TwoNetworks(north, south, row_id)
+
+
+@pytest.mark.parametrize("lineage", _LINEAGES, ids=[lineage.listed for lineage in _LINEAGES])
+def test_a_removal_and_a_keyframe_row_may_name_a_row_of_their_own_network(
+    postgresql_url: str, lineage: _Lineage
+) -> None:
+    # Arrange
+    networks = _add_two_networks(postgresql_url, lineage.listed)
+    south = networks.south
+    row = {"row_id": networks.south_row_id, "network_id": south.network_id}
+
+    # Act
+    _run_on_the_database(
+        postgresql_url,
+        lambda engine: _insert_row(engine, lineage.removal, row | {"removed_in": 1}),
+    )
+    _run_on_the_database(
+        postgresql_url,
+        lambda engine: _insert_row(
+            engine, lineage.listing, row | {"snapshot_id": south.snapshot_id}
+        ),
+    )
+
+    # Assert
+    removals = _run_on_the_database(
+        postgresql_url, lambda engine: _count_rows(engine, lineage.removal)
+    )
+    listings = _run_on_the_database(
+        postgresql_url, lambda engine: _count_rows(engine, lineage.listing)
+    )
+    assert (removals, listings) == (1, 1)
+
+
+@pytest.mark.parametrize("lineage", _LINEAGES, ids=[lineage.listed for lineage in _LINEAGES])
+def test_a_removal_may_not_name_a_row_of_another_network(
+    postgresql_url: str, lineage: _Lineage
+) -> None:
+    # Arrange
+    networks = _add_two_networks(postgresql_url, lineage.listed)
+    removal = {
+        "row_id": networks.south_row_id,
+        "removed_in": 1,
+        "network_id": networks.north.network_id,
+    }
+
+    # Act / Assert
+    with pytest.raises(IntegrityError, match=f"fk_{lineage.removal}_row_id_network_id"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _insert_row(engine, lineage.removal, removal)
+        )
+
+
+@pytest.mark.parametrize("lineage", _LINEAGES, ids=[lineage.listed for lineage in _LINEAGES])
+def test_a_keyframe_may_not_list_a_row_of_another_network(
+    postgresql_url: str, lineage: _Lineage
+) -> None:
+    # Arrange
+    networks = _add_two_networks(postgresql_url, lineage.listed)
+    north = networks.north
+    listing = {
+        "snapshot_id": north.snapshot_id,
+        "row_id": networks.south_row_id,
+        "network_id": north.network_id,
+    }
+
+    # Act / Assert
+    with pytest.raises(IntegrityError, match=f"fk_{lineage.listing}_row_id_network_id"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _insert_row(engine, lineage.listing, listing)
+        )
+
+
+@pytest.mark.parametrize("lineage", _LINEAGES, ids=[lineage.listed for lineage in _LINEAGES])
+def test_a_keyframe_row_may_not_name_another_network_than_its_keyframe(
+    postgresql_url: str, lineage: _Lineage
+) -> None:
+    # Arrange
+    networks = _add_two_networks(postgresql_url, lineage.listed)
+    listing = {
+        "snapshot_id": networks.north.snapshot_id,
+        "row_id": networks.south_row_id,
+        "network_id": networks.south.network_id,
+    }
+
+    # Act / Assert
+    with pytest.raises(IntegrityError, match=f"fk_{lineage.listing}_snapshot_id_network_id"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _insert_row(engine, lineage.listing, listing)
+        )
