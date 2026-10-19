@@ -235,6 +235,21 @@ class TestWarehouseKindFallback:
         info = [line for line in _read_log(tmp_path).splitlines() if " INFO " in line]
         assert any(kind.value in line for line in info)
 
+    def test_a_git_path_keeps_git_when_git_is_not_on_the_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        storage = {"root_path": str(tmp_path), "git_path": "/opt/composer/git/bin/git"}
+        _use_inline(monkeypatch, {"storage": storage})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.GIT]
+
     def test_an_explicit_git_without_git_still_raises(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

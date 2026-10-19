@@ -388,7 +388,11 @@ def _build_warehouse_storage_config() -> StorageConfig:
 
 
 def _is_git_fallback(storage: StorageConfig) -> bool:
-    return "warehouse_kind" not in storage.model_fields_set and shutil.which("git") is None
+    return (
+        "warehouse_kind" not in storage.model_fields_set
+        and storage.git_path is None
+        and shutil.which("git") is None
+    )
 
 
 def build_capabilities() -> Capabilities:

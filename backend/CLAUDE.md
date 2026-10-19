@@ -377,6 +377,12 @@ repeated here.
   password file, as the telemetry endpoint keeps its credentials out of the document.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
+- **`storage.git_path`:** the git a `GIT` warehouse runs, such as the desktop app's
+  bundled one, in place of the one on the path; every other kind refuses it. Set, it turns
+  off the fall-back to `NON_VERSIONED`, and a path that is not a runnable git is
+  `GitNotInstalledError` naming it. The factory hands it to the git adapter through
+  `_git.configure_git`, which is process-wide like the cached exec-path binary: the last
+  `GIT` warehouse built decides which git every git adapter in the process runs.
 - **`storage.postgresql_limits`:** the pool size and the time limits of a `POSTGRESQL`
   warehouse's engine, as one `PostgresqlLimits` group; every other kind refuses it. A key
   left out keeps its default. The factory passes the group to `build_engine`, which takes
