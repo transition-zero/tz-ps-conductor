@@ -1519,6 +1519,10 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`).
+- **Start git through `_git._build_git_command`, never as `["git", ...]`.** It runs the
+  binary `git --exec-path` names, found once per process, and falls back to the `git` on
+  PATH when that directory holds none. On Windows the `git` on PATH is Git for Windows'
+  launcher, which starts that binary as a second process on every call.
 - **Do not materialise a version with `git checkout`.** `HEAD` is unborn, every ref
   sits under `refs/tz-ps-warehouse/` with one `current` per network, and each commit
   holds one network's files at the top of its tree, so two checkouts would overwrite
