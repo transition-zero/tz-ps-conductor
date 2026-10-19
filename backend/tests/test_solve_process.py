@@ -13,15 +13,15 @@ import pytest
 from tz_ps_models import FailureReason, ObjectKey
 from tz_ps_ports import (
     NetworkHandoverRecord,
-    SolveAnswer,
-    SolvedAnswer,
+    SolvedResponse,
     SolveError,
-    SolveErrorAnswer,
+    SolveErrorResponse,
     SolverDependencies,
     SolveRequest,
     SolveRequestRecord,
+    SolveResponse,
     TransientSolveError,
-    TransientSolveErrorAnswer,
+    TransientSolveErrorResponse,
 )
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
 
@@ -92,7 +92,7 @@ def _request() -> SolveRequestRecord:
 
 def _solve_with(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, solve: Callable[[SolveRequest], object]
-) -> tuple[SolveAnswer, _Registry, list[str]]:
+) -> tuple[SolveResponse, _Registry, list[str]]:
     """The memory limit is recorded, never applied: applying it would limit the test run."""
     events: list[str] = []
     registry = _Registry(_ScriptedSolver(solve, events))
@@ -119,7 +119,7 @@ class TestSolve:
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, lambda request: request.output_handover)
 
-        assert result == SolvedAnswer()
+        assert result == SolvedResponse()
 
     def test_the_runtime_loads_before_the_limit_and_the_limit_before_the_solve(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -157,7 +157,7 @@ class TestSolve:
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
 
-        assert result == SolveErrorAnswer(
+        assert result == SolveErrorResponse(
             reason=FailureReason.OUT_OF_MEMORY,
             detail="the solve went over its memory limit of 4.0 GiB",
         )
@@ -170,7 +170,7 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
 
-        assert isinstance(result, SolveErrorAnswer)
+        assert isinstance(result, SolveErrorResponse)
         assert result.detail == "the solve went over its memory limit of 256.0 MiB"
 
     def test_the_limit_is_the_configured_solve_limit(
@@ -191,7 +191,7 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(refusal))
 
-        assert result == SolveErrorAnswer(
+        assert result == SolveErrorResponse(
             reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
         )
 
@@ -202,14 +202,14 @@ class TestSolve:
 
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(failure))
 
-        assert result == TransientSolveErrorAnswer(detail="the object store did not answer")
+        assert result == TransientSolveErrorResponse(detail="the object store did not answer")
 
     def test_any_other_failure_is_a_solver_error(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(RuntimeError("boom")))
 
-        assert result == SolveErrorAnswer(
+        assert result == SolveErrorResponse(
             reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: boom"
         )
 

@@ -120,25 +120,25 @@ class SolveRequestRecord:
 
 
 @dataclass(frozen=True)
-class SolvedAnswer:
+class SolvedResponse:
     kind: Literal["solved"] = "solved"
 
 
 @dataclass(frozen=True)
-class SolveErrorAnswer:
+class SolveErrorResponse:
     reason: FailureReason
     detail: str | None = None
     kind: Literal["solve_error"] = "solve_error"
 
 
 @dataclass(frozen=True)
-class TransientSolveErrorAnswer:
+class TransientSolveErrorResponse:
     detail: str
     kind: Literal["transient_solve_error"] = "transient_solve_error"
 
 
-SolveAnswer = SolvedAnswer | SolveErrorAnswer | TransientSolveErrorAnswer
-"""What a solve that ran elsewhere answers, as JSON can carry it: that ``Solver.solve``
+SolveResponse = SolvedResponse | SolveErrorResponse | TransientSolveErrorResponse
+"""How a solve that ran elsewhere responds, as JSON can carry it: that ``Solver.solve``
 returned, or which of the port's two errors it raised. ``kind`` tells them apart."""
 
 

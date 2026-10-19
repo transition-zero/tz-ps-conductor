@@ -1,5 +1,5 @@
 """HiGHS writes from C to file descriptor 1, so no data may travel on stdout: the solve
-process passes its request, answer and log through files in the solve's directory.
+process passes its request, response and log through files in the solve's directory.
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ from typing import Annotated
 
 from pydantic import Field, TypeAdapter, ValidationError
 from tz_ps_models import LogLine
-from tz_ps_ports import SolveAnswer, SolveRequestRecord, SolverLog
+from tz_ps_ports import SolveRequestRecord, SolveResponse, SolverLog
 
 REQUEST_FILE = "request.json"
-ANSWER_FILE = "answer.json"
+RESPONSE_FILE = "response.json"
 LOG_FILE = "log.jsonl"
 _PARTIAL_SUFFIX = ".part"
 _ENCODING = "utf-8"
@@ -24,7 +24,7 @@ _ENCODING = "utf-8"
 logger = logging.getLogger(__name__)
 
 _REQUEST = TypeAdapter(SolveRequestRecord)
-_ANSWER = TypeAdapter[SolveAnswer](Annotated[SolveAnswer, Field(discriminator="kind")])
+_RESPONSE = TypeAdapter[SolveResponse](Annotated[SolveResponse, Field(discriminator="kind")])
 
 
 def write_request(directory: Path, request: SolveRequestRecord) -> None:
@@ -35,16 +35,16 @@ def read_request(directory: Path) -> SolveRequestRecord:
     return _REQUEST.validate_json((directory / REQUEST_FILE).read_bytes())
 
 
-def write_answer(directory: Path, answer: SolveAnswer) -> None:
-    """Replaces the file whole, so a reader never sees half an answer."""
-    partial = directory / f"{ANSWER_FILE}{_PARTIAL_SUFFIX}"
-    partial.write_bytes(_ANSWER.dump_json(answer))
-    os.replace(partial, directory / ANSWER_FILE)
+def write_response(directory: Path, response: SolveResponse) -> None:
+    """Replaces the file whole, so a reader never sees half a response."""
+    partial = directory / f"{RESPONSE_FILE}{_PARTIAL_SUFFIX}"
+    partial.write_bytes(_RESPONSE.dump_json(response))
+    os.replace(partial, directory / RESPONSE_FILE)
 
 
-def find_answer(directory: Path) -> SolveAnswer | None:
+def find_response(directory: Path) -> SolveResponse | None:
     try:
-        return _ANSWER.validate_json((directory / ANSWER_FILE).read_bytes())
+        return _RESPONSE.validate_json((directory / RESPONSE_FILE).read_bytes())
     except FileNotFoundError:
         return None
 

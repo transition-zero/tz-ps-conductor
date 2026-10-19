@@ -10,17 +10,17 @@ from pathlib import Path
 from tz_ps_models import FailureReason, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
-    SolveAnswer,
-    SolvedAnswer,
+    SolvedResponse,
     SolveError,
-    SolveErrorAnswer,
+    SolveErrorResponse,
     SolveOptionsBuilder,
     Solver,
     SolveRequest,
+    SolveResponse,
     TransientSolveError,
 )
 
-from tz_ps_runner.process_files import LogFileReader, find_answer, write_request
+from tz_ps_runner.process_files import LogFileReader, find_response, write_request
 
 logger = logging.getLogger(__name__)
 
@@ -58,10 +58,10 @@ class ProcessSolver(Solver, SolveOptionsBuilder):
         try:
             write_request(directory, request.build_record(self.framework))
             exit_code = self._run_process(directory, request)
-            answer = find_answer(directory)
+            response = find_response(directory)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
-        return _take_answer(answer, exit_code, request)
+        return _take_response(response, exit_code, request)
 
     def _run_process(self, directory: Path, request: SolveRequest) -> int:
         log = LogFileReader(directory, request.log)
@@ -82,18 +82,18 @@ class ProcessSolver(Solver, SolveOptionsBuilder):
                 log.pass_on_new_lines()
 
 
-def _take_answer(
-    answer: SolveAnswer | None, exit_code: int, request: SolveRequest
+def _take_response(
+    response: SolveResponse | None, exit_code: int, request: SolveRequest
 ) -> NetworkHandover:
-    if isinstance(answer, SolvedAnswer):
+    if isinstance(response, SolvedResponse):
         return request.output_handover
-    if isinstance(answer, SolveErrorAnswer):
-        raise SolveError(answer.reason, answer.detail)
-    if answer is not None:
-        raise TransientSolveError(answer.detail)
+    if isinstance(response, SolveErrorResponse):
+        raise SolveError(response.reason, response.detail)
+    if response is not None:
+        raise TransientSolveError(response.detail)
     raise SolveError(
         FailureReason.SOLVER_ERROR,
-        f"the solve process exited with code {exit_code} and wrote no answer",
+        f"the solve process exited with code {exit_code} and wrote no response",
     )
 
 

@@ -15,7 +15,7 @@ from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOpti
 from tz_ps_ports import (
     NetworkHandover,
     SolveError,
-    SolveErrorAnswer,
+    SolveErrorResponse,
     SolveRequest,
     TransientSolveError,
 )
@@ -24,9 +24,9 @@ from tz_ps_runner.process_files import (
     LOG_FILE,
     FileSolverLog,
     LogFileReader,
-    find_answer,
+    find_response,
     read_request,
-    write_answer,
+    write_response,
 )
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -96,18 +96,18 @@ def _request(log: _KeptLog | None = None) -> SolveRequest:
 
 
 _WRITE_SOLVED = """
-from tz_ps_ports import SolvedAnswer
-from tz_ps_runner.process_files import write_answer
-write_answer(directory, SolvedAnswer())
+from tz_ps_ports import SolvedResponse
+from tz_ps_runner.process_files import write_response
+write_response(directory, SolvedResponse())
 """
 
 
 def test_a_solved_process_answers_the_output_handover(tmp_path: Path) -> None:
     request = _request()
 
-    answer = _solver(tmp_path, _WRITE_SOLVED).solve(request)
+    handover = _solver(tmp_path, _WRITE_SOLVED).solve(request)
 
-    assert answer is request.output_handover
+    assert handover is request.output_handover
 
 
 def test_the_process_reads_the_request_it_was_given(tmp_path: Path) -> None:
@@ -116,10 +116,10 @@ def test_the_process_reads_the_request_it_was_given(tmp_path: Path) -> None:
     seen.mkdir()
     body = f"""
     import shutil
-    from tz_ps_ports import SolvedAnswer
-    from tz_ps_runner.process_files import REQUEST_FILE, write_answer
+    from tz_ps_ports import SolvedResponse
+    from tz_ps_runner.process_files import REQUEST_FILE, write_response
     shutil.copy(directory / REQUEST_FILE, Path({str(seen)!r}) / REQUEST_FILE)
-    write_answer(directory, SolvedAnswer())
+    write_response(directory, SolvedResponse())
     """
     request = _request()
 
@@ -147,10 +147,10 @@ def test_a_refused_process_raises_the_reason_it_wrote(
 ) -> None:
     body = f"""
     from tz_ps_models import FailureReason
-    from tz_ps_ports import SolveErrorAnswer
-    from tz_ps_runner.process_files import write_answer
-    answer = SolveErrorAnswer(reason=FailureReason({reason.value!r}), detail={detail!r})
-    write_answer(directory, answer)
+    from tz_ps_ports import SolveErrorResponse
+    from tz_ps_runner.process_files import write_response
+    response = SolveErrorResponse(reason=FailureReason({reason.value!r}), detail={detail!r})
+    write_response(directory, response)
     """
 
     with pytest.raises(SolveError) as raised:
@@ -161,16 +161,16 @@ def test_a_refused_process_raises_the_reason_it_wrote(
 
 def test_a_transient_failure_in_the_process_is_raised_as_transient(tmp_path: Path) -> None:
     body = """
-    from tz_ps_ports import TransientSolveErrorAnswer
-    from tz_ps_runner.process_files import write_answer
-    write_answer(directory, TransientSolveErrorAnswer(detail="the object store did not answer"))
+    from tz_ps_ports import TransientSolveErrorResponse
+    from tz_ps_runner.process_files import write_response
+    write_response(directory, TransientSolveErrorResponse(detail="the object store did not answer"))
     """
 
     with pytest.raises(TransientSolveError, match="the object store did not answer"):
         _solver(tmp_path, body).solve(_request())
 
 
-def test_a_process_that_writes_no_answer_is_a_solver_error_naming_its_exit_code(
+def test_a_process_that_writes_no_response_is_a_solver_error_naming_its_exit_code(
     tmp_path: Path,
 ) -> None:
     with pytest.raises(SolveError) as raised:
@@ -178,7 +178,7 @@ def test_a_process_that_writes_no_answer_is_a_solver_error_naming_its_exit_code(
 
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
-        "the solve process exited with code 7 and wrote no answer",
+        "the solve process exited with code 7 and wrote no response",
     )
 
 
@@ -189,8 +189,8 @@ def test_the_log_is_passed_on_while_the_process_still_runs(tmp_path: Path) -> No
     import time
     from datetime import UTC, datetime
     from tz_ps_models import LogLine, LogSource
-    from tz_ps_ports import SolvedAnswer
-    from tz_ps_runner.process_files import FileSolverLog, write_answer
+    from tz_ps_ports import SolvedResponse
+    from tz_ps_runner.process_files import FileSolverLog, write_response
     FileSolverLog(directory).write(
         [LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="Running HiGHS")]
     )
@@ -198,7 +198,7 @@ def test_the_log_is_passed_on_while_the_process_still_runs(tmp_path: Path) -> No
     while not Path({str(release)!r}).exists() and time.monotonic() < deadline:
         time.sleep(0.01)
     if Path({str(release)!r}).exists():
-        write_answer(directory, SolvedAnswer())
+        write_response(directory, SolvedResponse())
     """
     log = _KeptLog()
     threading.Thread(target=_release_on_first_line, args=(log, release), daemon=True).start()
@@ -219,13 +219,13 @@ def test_the_last_lines_are_passed_on_after_the_process_ends(tmp_path: Path) -> 
     body = """
     from datetime import UTC, datetime
     from tz_ps_models import LogLine, LogSource
-    from tz_ps_ports import SolvedAnswer
-    from tz_ps_runner.process_files import FileSolverLog, write_answer
+    from tz_ps_ports import SolvedResponse
+    from tz_ps_runner.process_files import FileSolverLog, write_response
     at = datetime.now(UTC)
     FileSolverLog(directory).write(
         [LogLine(at=at, source=LogSource.SOLVER, text=text) for text in ("one", "two")]
     )
-    write_answer(directory, SolvedAnswer())
+    write_response(directory, SolvedResponse())
     """
     log = _KeptLog()
 
@@ -278,12 +278,12 @@ def test_discarding_from_a_directory_that_does_not_exist_does_nothing(tmp_path: 
     assert not (tmp_path / "absent").exists()
 
 
-def test_an_answer_reads_back_as_written(tmp_path: Path) -> None:
-    answer = SolveErrorAnswer(reason=FailureReason.INFEASIBLE, detail="no feasible dispatch")
+def test_a_response_reads_back_as_written(tmp_path: Path) -> None:
+    response = SolveErrorResponse(reason=FailureReason.INFEASIBLE, detail="no feasible dispatch")
 
-    write_answer(tmp_path, answer)
+    write_response(tmp_path, response)
 
-    assert find_answer(tmp_path) == answer
+    assert find_response(tmp_path) == response
 
 
 def test_a_line_the_writer_has_not_finished_waits_for_the_next_read(tmp_path: Path) -> None:

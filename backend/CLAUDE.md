@@ -1739,13 +1739,13 @@ lost.
   `tz_ps_composer` because only the composition root names an object store adapter.
   The process reads its config as the API did, through `TZ_PS_COMPOSER_CONFIG`, which it
   inherits. It builds the framework's solver with the directory as its spill directory,
-  imports the framework's solve runtime, applies the limit, solves, and writes an answer
+  imports the framework's solve runtime, applies the limit, solves, and writes a response
   file. The messages are the port's: `SolveRequest.build_record(framework)` gives a
   `SolveRequestRecord`, `SolveRequest.build_from_record` rebuilds the request on the
-  other side, and the process answers a `SolveAnswer`: `SolvedAnswer`, or the
-  `SolveErrorAnswer` or `TransientSolveErrorAnswer` that carries the error it raised. A solve
+  other side, and the process responds with a `SolveResponse`: `SolvedResponse`, or the
+  `SolveErrorResponse` or `TransientSolveErrorResponse` that carries the error it raised. A solve
   on another machine would exchange the same messages. `tz_ps_runner.process_files` is the local
-  transport alone: the request, the answer, and the log, one `LogLine` per line, which
+  transport alone: the request, the response, and the log, one `LogLine` per line, which
   `ProcessSolver` passes to `SolveRequest.log` every `log_poll_seconds`.
   - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
     process's stdout and stderr are the API's, so HiGHS stays on the server's console.
