@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import socket
+import sys
 import threading
 from collections.abc import Generator
 from dataclasses import dataclass, field
@@ -83,9 +84,19 @@ class FakeGh:
     runs: Path
 
     def install(self, script: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        executable = self.directory / "gh"
-        executable.write_text(f"#!/bin/sh\necho run >> '{self.runs}'\n{script}\n", encoding="utf-8")
-        executable.chmod(0o755)
+        count = f"with open({str(self.runs)!r}, 'a') as runs:\n    runs.write('run\\n')\n"
+        body = f"import sys\n{count}{script}\n"
+        (self.directory / "gh_stub.py").write_text(body, encoding="utf-8")
+        python = sys.executable
+        if os.name == "nt":
+            launcher = self.directory / "gh.cmd"
+            launcher.write_text(f'@"{python}" "%~dp0gh_stub.py" %*\r\n', encoding="utf-8")
+        else:
+            launcher = self.directory / "gh"
+            launcher.write_text(
+                f'#!/bin/sh\nexec "{python}" "$(dirname "$0")/gh_stub.py" "$@"\n', encoding="utf-8"
+            )
+            launcher.chmod(0o755)
         monkeypatch.setenv("PATH", f"{self.directory}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setattr(update_check, "GH_EXECUTABLE", "gh")
 
@@ -105,11 +116,12 @@ def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch, tags: str) -> None:
     listing = fake_gh.directory / "releases.json"
     listing.write_text(json.dumps(_releases(tags)), encoding="utf-8")
     fake_gh.install(
-        'case "$1 $2" in\n'
-        "  'api repos/transition-zero/tz-ps-composer/releases'*)"
-        f" cat '{listing}';;\n"
-        "  *) echo unexpected arguments >&2; exit 2;;\n"
-        "esac",
+        "expected = 'repos/transition-zero/tz-ps-composer/releases'\n"
+        "if sys.argv[1:2] == ['api'] and sys.argv[2].startswith(expected):\n"
+        f"    sys.stdout.write(open({str(listing)!r}).read())\n"
+        "else:\n"
+        "    sys.stderr.write('unexpected arguments\\n')\n"
+        "    sys.exit(2)",
         monkeypatch,
     )
 
@@ -117,8 +129,9 @@ def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch, tags: str) -> None:
 @given("the GitHub CLI is not logged in")
 def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch) -> None:
     fake_gh.install(
-        'echo \'{"message": "Requires authentication"}\'; '
-        "echo 'gh: Requires authentication (HTTP 401)' >&2; exit 4",
+        'print(\'{"message": "Requires authentication"}\')\n'
+        "sys.stderr.write('gh: Requires authentication (HTTP 401)\\n')\n"
+        "sys.exit(4)",
         monkeypatch,
     )
 

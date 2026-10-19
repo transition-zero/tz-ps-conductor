@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import signal
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from collections.abc import Callable, Iterator
@@ -380,6 +382,23 @@ def test_serve_on_port_0_reports_a_url_that_answers(
     assert not url.endswith(":0/")
     assert _read_status(f"{url}api/projects") == 200
     assert f"Serving Composer at {url}" in served.read_stdout()
+
+
+def test_serve_on_a_host_name_reports_the_address_it_bound(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    _write_default_config(json.dumps({"http_server": {"host": "localhost"}}))
+    served = start_serve(tmp_path / "root", "--port", "0")
+
+    # Act
+    url = _read_listening_url(served)
+
+    # Assert
+    host = urllib.parse.urlsplit(url).hostname
+    assert host is not None
+    assert ipaddress.ip_address(host).is_loopback
+    assert _read_status(f"{url}api/projects") == 200
 
 
 def test_closing_stdin_stops_serve_and_dbos_cleanly(
