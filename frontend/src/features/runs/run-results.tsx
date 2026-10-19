@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import type { VersionRef } from "#/features/versions/version-body";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
+import { VersionLink } from "#/features/versions/version-link";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Card, CardContent, CardHeader } from "#/ui/components/card";
 import { formatObjective, formatSolveTime, fullObjective } from "./run-format";
-import type { Solved } from "./solved";
 import { TypeRail } from "./solved-components";
 
 function versionOrId(
@@ -41,7 +41,7 @@ export function RunResults({
 	type,
 }: {
 	run: Run;
-	solved: Solved | undefined;
+	solved: VersionRef | undefined;
 	type: string | undefined;
 }) {
 	const versions = useQuery({
@@ -80,17 +80,17 @@ export function RunResults({
 						<span className="text-muted-foreground">Not stored</span>
 					) : (
 						<>
-							<Link
-								to="/projects/$project/networks/$name"
-								params={{ project: solved.project, name: solved.network }}
-								className="text-link"
-							>
+							<VersionLink version={solved}>
 								{versionOrId(versions.data?.items, solved.version)}
-							</Link>
+							</VersionLink>
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
-									{versionOrId(versions.data?.items, run.network.version_id)}
+									<VersionLink
+										version={{ ...solved, version: run.network.version_id }}
+									>
+										{versionOrId(versions.data?.items, run.network.version_id)}
+									</VersionLink>
 								</span>
 							)}
 						</>

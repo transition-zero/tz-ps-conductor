@@ -374,7 +374,7 @@ test.describe("Edit time axis", () => {
 			.getByRole("list", { name: "Versions" })
 			.getByRole("listitem")
 			.filter({ hasText: "update series" })
-			.getByRole("button", { name: "Compare with current" })
+			.getByRole("button", { name: "Compare" })
 			.click();
 		const summary = page.getByRole("list", { name: "Summary" });
 		await expect(summary).toContainText("Time axis");
@@ -452,7 +452,7 @@ test.describe("version history", () => {
 			.filter({ hasText: "create network" });
 
 		// Act
-		await v1.getByRole("button", { name: "Compare with current" }).click();
+		await v1.getByRole("button", { name: "Compare" }).click();
 
 		// Assert
 		const main = page.getByRole("main");
@@ -576,7 +576,7 @@ test.describe("Save as new network", () => {
 			.getByRole("list", { name: "Versions" })
 			.getByRole("listitem")
 			.filter({ hasText: "Seed the Iberian network" })
-			.getByRole("button", { name: "Save as new network…" })
+			.getByRole("button", { name: "Save as…" })
 			.click();
 		const dialog = page.getByRole("dialog", { name: "Save as new network" });
 		await expect(
