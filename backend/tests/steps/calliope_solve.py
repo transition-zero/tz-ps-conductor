@@ -360,7 +360,7 @@ def _find_reported(
     found: float | list[float] | None = (
         outputs.get(value.token, {}).get(value.attribute, {}).get(value.component)
     )
-    return [found] if isinstance(found, float) else found
+    return [found] if isinstance(found, float | int) else found
 
 
 @then(
@@ -378,8 +378,8 @@ def _(lifecycle_context: LifecycleContext, calliope_solve_context: CalliopeSolve
         for carrier in _list_carriers_out(techs[tech_node["tech"]]):
             capacity = outputs[f"flow_cap[carriers={carrier}]"][tech_node["name"]]
             flows = outputs[f"flow_out[carriers={carrier}]"][tech_node["name"]]
-            assert isinstance(capacity, float), capacity
             assert len(flows) == len(results["snapshots"])
+            assert isinstance(capacity, float | int), capacity
             checked += 1
     assert checked > 0
 
