@@ -95,6 +95,7 @@ from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
+from tz_ps_composer.update_check import find_newer_release
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -2049,10 +2050,23 @@ def get_capabilities(
     operation_id="get_version",
     response_model=schemas.AppVersion,
     tags=["capabilities"],
-    description="The version of this server and the release channel it was built for.",
+    description=(
+        "The version of this server, the release channel it was built for, and the newest "
+        "release on that channel when it is newer than this one."
+    ),
 )
 def get_version() -> schemas.AppVersion:
-    return schemas.AppVersion.model_validate(get_release(), from_attributes=True)
+    release = get_release()
+    newer = find_newer_release(release)
+    return schemas.AppVersion(
+        version=release.version,
+        channel=release.channel,
+        newer_release=(
+            None
+            if newer is None
+            else schemas.NewerRelease(version=newer.version, tag=newer.tag, url=newer.url)
+        ),
+    )
 
 
 def _get_installed_framework(name: str) -> Framework:

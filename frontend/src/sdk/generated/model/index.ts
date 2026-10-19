@@ -152,6 +152,7 @@ export * from './networkVersionComparison.ts';
 export * from './networkVersionComparisonComponents.ts';
 export * from './networkVersionPage.ts';
 export * from './networkVersionStatus.ts';
+export * from './newerRelease.ts';
 export * from './pageLimitParameter.ts';
 export * from './pageOffsetParameter.ts';
 export * from './portFamily.ts';

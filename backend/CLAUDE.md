@@ -334,6 +334,14 @@ repeated here.
   way to learn it under `--port 0`. `--stop-on-stdin-close` shuts down gracefully,
   lifespan and DBOS included, when standard input reaches end of file; it is the stop
   that works on Windows, which has no SIGTERM, and it exposes nothing over HTTP.
+- **`GET /version` answers the newest release on the running channel, from
+  `tz_ps_composer.update_check`.** It runs `gh api` when `gh` is on the path and exits 0,
+  otherwise one unauthenticated `urllib` request, each with a 3 s timeout, and caches the
+  parsed list for an hour (five minutes after a failure) behind a lock, so a cold cache
+  costs one lookup. Any failure answers no newer release and logs one warning until a
+  lookup succeeds; it never becomes a 5xx. A test never reaches GitHub: the autouse
+  `no_release_lookup_reaches_github` points `GH_EXECUTABLE` and `RELEASES_URL` at nothing,
+  and a scenario fakes `gh` on the path or serves the REST answer locally.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and

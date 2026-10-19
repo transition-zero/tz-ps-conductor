@@ -1,5 +1,6 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import { Explorer } from "#/features/explorer/explorer";
+import { UpdateBanner } from "#/features/updates/update-banner";
 import { AppMark } from "#/ui/components/app-mark";
 import { AppShell } from "#/ui/components/app-shell";
 import { ThemeToggle } from "#/ui/components/theme-toggle";
@@ -17,6 +18,7 @@ export function ShellLayout() {
 			rail={<Explorer />}
 			breadcrumbs={<ShellBreadcrumbs />}
 			actions={<ThemeToggle />}
+			banner={<UpdateBanner />}
 		>
 			<Outlet />
 		</AppShell>

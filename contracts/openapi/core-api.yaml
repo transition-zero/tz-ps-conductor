@@ -469,10 +469,11 @@ components:
 
     AppVersion:
       type: object
-      required: [version, channel]
+      required: [version, channel, newer_release]
       description: >-
         The version of the running server, read from the metadata of the
-        installed wheel.
+        installed wheel, and the newest release on its channel when that is
+        newer.
       properties:
         version:
           type: string
@@ -487,6 +488,34 @@ components:
             `stable`: a release. `nightly`: a nightly pre-release. `dev`: any
             other build, such as a source checkout, which is never offered an
             update.
+        newer_release:
+          oneOf:
+            - $ref: '#/components/schemas/NewerRelease'
+            - type: 'null'
+          description: >-
+            The newest release newer than the running version on its channel: a
+            `stable` install is offered releases, a `nightly` install nightlies
+            and releases. Null when there is none, when the build is on the
+            `dev` channel, and when the lookup found nothing or failed, which it
+            logs once. It is looked up through the GitHub CLI when that is
+            installed and logged in, otherwise through the GitHub REST API, and
+            kept for up to an hour.
+
+    NewerRelease:
+      type: object
+      required: [version, tag, url]
+      properties:
+        version:
+          type: string
+          description: >-
+            The version in the spelling `version` of the running server uses:
+            `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a nightly.
+        tag:
+          type: string
+          description: The release's git tag, `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD`.
+        url:
+          type: string
+          description: The release's page, which holds its notes.
 
     Capability:
       type: object

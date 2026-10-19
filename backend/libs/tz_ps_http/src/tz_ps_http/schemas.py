@@ -556,9 +556,16 @@ class Capabilities(BaseModel):
     network_history: Capability
 
 
+class NewerRelease(BaseModel):
+    version: str
+    tag: str
+    url: str
+
+
 class AppVersion(BaseModel):
     version: str
     channel: ReleaseChannel
+    newer_release: NewerRelease | None
 
 
 class ComponentTypeSummary(BaseModel):

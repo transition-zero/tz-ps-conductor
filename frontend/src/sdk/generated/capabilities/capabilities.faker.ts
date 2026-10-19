@@ -57,11 +57,14 @@ import {
 
 import type {
   AppVersion,
-  Capabilities
+  Capabilities,
+  NewerRelease
 } from '../model';
 
 
 export const getGetCapabilitiesResponseMock = (overrideResponse: Partial<Extract<Capabilities, object>> = {}): Capabilities => ({network_history: {is_available: faker.datatype.boolean(), reason: faker.helpers.arrayElement(['configured','git-not-installed'] as const), detail: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse})
 
-export const getGetVersionResponseMock = (overrideResponse: Partial<Extract<AppVersion, object>> = {}): AppVersion => ({version: faker.string.alpha({length: {min: 10, max: 20}}), channel: faker.helpers.arrayElement(['stable','nightly','dev'] as const), ...overrideResponse})
+export const getGetVersionResponseNewerReleaseMock = (overrideResponse: Partial<NewerRelease> = {}): NewerRelease => ({...{version: faker.string.alpha({length: {min: 10, max: 20}}), tag: faker.string.alpha({length: {min: 10, max: 20}}), url: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
+
+export const getGetVersionResponseMock = (overrideResponse: Partial<Extract<AppVersion, object>> = {}): AppVersion => ({version: faker.string.alpha({length: {min: 10, max: 20}}), channel: faker.helpers.arrayElement(['stable','nightly','dev'] as const), newer_release: faker.helpers.arrayElement([{...getGetVersionResponseNewerReleaseMock()},null,]), ...overrideResponse})
 

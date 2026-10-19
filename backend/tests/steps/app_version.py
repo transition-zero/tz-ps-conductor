@@ -49,7 +49,8 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @then(parsers.parse('the version is "{version}" on the "{channel}" channel'))
 def _(lifecycle_context: LifecycleContext, version: str, channel: str) -> None:
-    assert _body(lifecycle_context) == {"version": version, "channel": channel}
+    body = _body(lifecycle_context)
+    assert (body["version"], body["channel"]) == (version, channel)
 
 
 @then(parsers.parse('the description\'s version is "{version}"'))
