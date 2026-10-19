@@ -301,6 +301,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
         self._reconcile_a_missing_mirror()
 
+    @property
+    def reads(self) -> _git.CachedReads:
+        return self._reads
+
     def _reconcile_a_missing_mirror(self) -> None:
         """The other direction of ``_git.ensure_repo``'s scan, which asks only whether
         the mirror has an edit to import: this asks whether the mirror holds what git

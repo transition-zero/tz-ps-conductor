@@ -325,8 +325,8 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
     Never mixes one real value with a fake one - if either is unset, both
     fall back together.
     """
-    name = _find_config_value(root, "user.name")
-    email = _find_config_value(root, "user.email")
+    held = _read_config_values(root, r"^user\.(name|email)$")
+    name, email = held.get("user.name"), held.get("user.email")
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
         return CommitIdentity(name, email)
@@ -346,6 +346,21 @@ def _find_config_value(root: Path, key: str) -> str | None:
     result = _run_git(["config", "--get", key], cwd=root, on_error_raise=False)
     value = result.decode("utf-8").strip()
     return value or None
+
+
+def _read_config_values(root: Path, pattern: str) -> dict[str, str]:
+    """Each key matching ``pattern`` with its last value, which is the one ``git config
+    --get`` answers, in one call. Git names a key in lower case, and leaves out the
+    newline when the key holds no value."""
+    output = _run_git(
+        ["config", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    values: dict[str, str] = {}
+    for entry in output.split("\0"):
+        if entry:
+            key, _, value = entry.partition("\n")
+            values[key] = value.strip()
+    return values
 
 
 def write_object(root: Path, data: bytes) -> str:
@@ -833,7 +848,8 @@ class _DocumentCache:
 
 
 class CachedReads:
-    """One warehouse's reads of what an object id names, which no write can change.
+    """One warehouse's reads of what an object id names, which no write can change. Its
+    network and project adapters share one when they share a root.
 
     Never add a read that resolves a ref here: another process can move the ref, and
     the cache would go on answering the object it named before. The commit identity is
