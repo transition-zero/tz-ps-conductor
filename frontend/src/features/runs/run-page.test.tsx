@@ -32,6 +32,7 @@ import {
 	field,
 	network,
 	networkPage,
+	portFamily,
 	run,
 	version,
 } from "#/test/fixtures";
@@ -127,7 +128,7 @@ const RESULTS: RunResults = {
 };
 
 // A version's outputs come from its results, never its component bodies: one value
-// per snapshot, and a static output such as p_nom_opt as a list of one.
+// per snapshot, and a constant such as p_nom_opt as one number.
 const VERSION_RESULTS: NetworkResults = {
 	version_id: "v-10",
 	authoring_run_id: ID,
@@ -135,7 +136,7 @@ const VERSION_RESULTS: NetworkResults = {
 	snapshots: ["t1", "t2", "t3"],
 	outputs: {
 		generators: {
-			p_nom_opt: { "ES1-solar": [6912], "ES1-ccgt": [3600] },
+			p_nom_opt: { "ES1-solar": 6912, "ES1-ccgt": 3600 },
 			p: { "ES1-solar": [1, 2, 3], "ES1-ccgt": [4, 5, 6] },
 		},
 	},
@@ -256,7 +257,7 @@ function tab(name: "Log" | "Results") {
 	return screen.getByRole("tab", { name });
 }
 
-test("a queued run names itself, its status, the network and version it solves, and when it was submitted", async () => {
+test("a queued run names itself, its status, the network and version it solves, linking to that version's page, and when it was submitted", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(QUEUED);
@@ -272,8 +273,12 @@ test("a queued run names itself, its status, the network and version it solves, 
 	expect(
 		screen.getByRole("link", { name: "Iberia 2035 / iberia-base" }),
 	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
-	expect(await screen.findByText("Edit 3 generators")).toBeInTheDocument();
-	expect(screen.getByText("v9")).toBeInTheDocument();
+	expect(
+		await header().findByRole("link", { name: "v9 Edit 3 generators" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
+	);
 	expect(screen.getByText("submitted 7 Oct 2026 14:02:11")).toBeInTheDocument();
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
 });
@@ -510,7 +515,7 @@ test("choosing a tab records it in the URL", async () => {
 	expect(router.state.location.search).toEqual({ tab: "log" });
 });
 
-test("the Results tab shows the objective, the solve time, and the output version it links to", async () => {
+test("the Results tab shows the objective, the solve time, and the output and solved versions, each linking to its version's page", async () => {
 	// Arrange
 	arrangeNetwork();
 	arrangeRun(SUCCEEDED);
@@ -532,10 +537,18 @@ test("the Results tab shows the objective, the solve time, and the output versio
 		await within(output).findByRole("link", {
 			name: "v10 Results of run 3f2a91c4",
 		}),
-	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-10",
+	);
+	const solvedFrom = within(output).getByText(/^Solved from/);
+	expect(solvedFrom).toHaveTextContent("Solved from v9 Edit 3 generators");
 	expect(
-		within(output).getByText("Solved from v9 Edit 3 generators"),
-	).toBeInTheDocument();
+		within(solvedFrom).getByRole("link", { name: "v9 Edit 3 generators" }),
+	).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base/versions/v-9",
+	);
 });
 
 test("the solved grid reads the output version, shows p_nom_opt beside p_nom as an output, and offers no editing", async () => {
@@ -587,6 +600,144 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
 	expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("an output a solved component holds no value for shows a dash, not its default, while an unset input shows its default", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	const ranks: Record<string, number> = {
+		bus: 1,
+		marginal_cost: 2,
+		p_nom_opt: 3,
+	};
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) => ({
+							...described,
+							default_rank: ranks[described.name] ?? null,
+							...(described.name === "p_nom_opt" ? { default: 0 } : {}),
+						})),
+					},
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p_nom_opt: { "ES1-solar": [6912] } } },
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=generators`);
+	const held = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_nom_opt"),
+	);
+
+	// Assert
+	expect(held).toHaveTextContent("6,912");
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_nom_opt")),
+	).toHaveTextContent("—");
+	expect(
+		screen.getByTestId(gridTestId.cell("ES1-ccgt", "marginal_cost")),
+	).toHaveTextContent("0");
+});
+
+test("an output a solved component holds no value for sorts with the empty cells, not by its default", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(SUCCEEDED);
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) =>
+			params.type === "buses"
+				? BUS
+				: {
+						...GENERATOR,
+						fields: GENERATOR.fields.map((described) =>
+							described.name === "p_nom_opt"
+								? { ...described, default: 0, default_rank: 1 }
+								: described,
+						),
+					},
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: { generators: { p_nom_opt: { "ES1-solar": [-5] } } },
+		}),
+	);
+	await renderRun(`${PAGE}?type=generators`);
+	const header = within(
+		await screen.findByTestId(gridTestId.headerCell("p_nom_opt")),
+	);
+
+	// Act
+	await userEvent.click(await header.findByText("P Nom Opt"));
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.rowNode("ES1-ccgt"))
+			.getAttribute("row-index"),
+	).toBe("0");
+});
+
+test("the solved grid shows each output family member a row or a series holds, and not the empty base", async () => {
+	// Arrange
+	arrangeNetwork({ counts: { techs: 1 } });
+	arrangeRun(SUCCEEDED);
+	// Calliope's members: the family name, then its dimensions in brackets.
+	const outputFamily = (name: string) =>
+		portFamily(name, name, {
+			input: false,
+			pattern: `^${name}\\[[^\\]]+\\](?![\\s\\S])`,
+		});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([componentTypeSummary("Tech", "techs")]),
+		),
+		getGetFrameworkComponentTypeMockHandler(
+			componentTypeDescription("Tech", "techs", {
+				fields: [
+					field("flow_cap_max", { display_name: "Flow Cap Max" }),
+					field("flow_cap", { display_name: "Flow Cap", is_output: true }),
+					field("flow_out", { display_name: "Flow Out", is_output: true }),
+				],
+				port_families: [outputFamily("flow_cap"), outputFamily("flow_out")],
+			}),
+		),
+		getListComponentsMockHandler(
+			componentPage([component("Tech", "ccgt", { flow_cap_max: 50 })], {
+				versionId: "v-10",
+			}),
+		),
+		getGetNetworkResultsMockHandler({
+			...VERSION_RESULTS,
+			outputs: {
+				techs: {
+					"flow_cap[carriers=power]": { ccgt: [10] },
+					"flow_out[carriers=power]": { ccgt: [1, 2, 3] },
+				},
+			},
+		}),
+	);
+
+	// Act
+	await renderRun(`${PAGE}?type=techs`);
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ccgt", "flow_cap[carriers=power]"),
+	);
+
+	// Assert
+	expect(cell).toHaveTextContent("10");
+	expect(
+		await within(
+			screen.getByTestId(gridTestId.cell("ccgt", "flow_out[carriers=power]")),
+		).findByText("series · 3"),
+	).toBeInTheDocument();
+	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
 });
 
 test("the solved grid shows the ranked outputs in rank order, after the ranked inputs", async () => {

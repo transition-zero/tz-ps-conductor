@@ -179,7 +179,12 @@ def test_no_package_in_the_not_released_set_is_shipped() -> None:
     shipped = {Path(package).name for package in packages}
 
     # Assert
-    assert {"tz-ps-testing", "tz-ps-calliope"} == gen._NOT_RELEASED
+    assert {
+        "tz-ps-testing",
+        "tz-ps-calliope",
+        "tz-ps-reader-calliope",
+        "tz-ps-solver-calliope",
+    } == gen._NOT_RELEASED
     assert shipped & _not_released_directories() == set()
     assert "tz_ps_calliope" in {
         path.parent.name for path in _BACKEND.glob("libs/*/pyproject.toml")

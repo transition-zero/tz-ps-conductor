@@ -14,7 +14,12 @@ import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import {
+	type VersionRef,
+	versionBodyQueryOptions,
+} from "#/features/versions/version-body";
 import { VersionName } from "#/features/versions/version-name";
+import { prefetchVersionGrid } from "#/features/versions/version-type-rail";
 import { fetchFresh } from "#/lib/fetch-fresh";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
@@ -47,15 +52,12 @@ import { formatSolveParam } from "./solve-options";
 import {
 	currentNetworkQueryOptions,
 	isReplacedProblem,
-	type Solved,
 	solvedFrom,
-	solvedNetworkQueryOptions,
 } from "./solved";
-import { prefetchRunResults } from "./solved-components";
 
 type RunTab = "log" | "results";
 
-const NO_NETWORK: Solved = { project: "", network: "", version: "" };
+const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
 
 // With no tab, the page opens on the tab the run's status suggests.
 export interface RunPageSearch {
@@ -105,7 +107,7 @@ export async function loadRunPage(
 	}
 	if (solved !== undefined && search.tab !== "log") {
 		// A read that fails here is left for the results pane, which reports it.
-		await prefetchRunResults(queryClient, solved, search.type).catch(
+		await prefetchVersionGrid(queryClient, solved, search.type).catch(
 			() => undefined,
 		);
 	}
@@ -113,7 +115,7 @@ export async function loadRunPage(
 
 async function isReplacedOnLoad(
 	queryClient: QueryClient,
-	solved: Solved,
+	solved: VersionRef,
 ): Promise<boolean> {
 	try {
 		const current = await fetchFresh(
@@ -154,7 +156,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	const movedOn =
 		current.data !== undefined && current.data.version_id !== solved?.version;
 	const output = useQuery({
-		...solvedNetworkQueryOptions(solved ?? NO_NETWORK),
+		...versionBodyQueryOptions(solved ?? NO_NETWORK),
 		enabled: watched && !movedOn,
 	});
 	const replaced = watched && (movedOn || isReplacedProblem(output.error));
@@ -186,7 +188,7 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>
 								{history.is_available ? (
-									<VersionName network={run.network} />
+									<VersionName network={run.network} link="version" />
 								) : (
 									<span>{formatNetworkAsRead(run)}</span>
 								)}

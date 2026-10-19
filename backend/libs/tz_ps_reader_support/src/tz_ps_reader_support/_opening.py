@@ -11,21 +11,21 @@ from tz_ps_ports import LoadFailureReason, NetworkLoadError
 _REMOTE_SCHEMES = frozenset({"http", "https", "ftp", "ftps", "s3", "gs", "gcs", "az", "abfs"})
 
 
-def open_dataset(path: Path | str) -> xr.Dataset:
+def open_dataset(path: Path | str, *, group: str | None = None) -> xr.Dataset:
     validate_path_is_openable(path)
     try:
-        return _open_xarray_dataset(Path(path))
+        return _open_xarray_dataset(Path(path), group)
     except Exception as error:
         reason, detail = as_load_failure(error)
         raise NetworkLoadError(reason, detail) from error
 
 
-def _open_xarray_dataset(path: Path) -> xr.Dataset:
-    return xr.open_dataset(path)
+def _open_xarray_dataset(path: Path, group: str | None = None) -> xr.Dataset:
+    return xr.open_dataset(path, group=group)
 
 
 def validate_path_is_openable(path: Path | str) -> None:
-    if is_remote(path):
+    if _is_remote(path):
         raise NetworkLoadError(
             LoadFailureReason.NOT_A_FILE,
             "a remote URL is not supported; download the file first",
@@ -35,7 +35,7 @@ def validate_path_is_openable(path: Path | str) -> None:
         raise NetworkLoadError(LoadFailureReason.NOT_A_FILE, f"{resolved} is not a file")
 
 
-def is_remote(path: Path | str) -> bool:
+def _is_remote(path: Path | str) -> bool:
     text = str(path)
     if urlparse(text).scheme.lower() in _REMOTE_SCHEMES:
         return True
@@ -53,8 +53,9 @@ def as_load_failure(error: Exception) -> tuple[LoadFailureReason, str | None]:
         # The NetCDF layer raises its own negative errno codes for bad bytes; a
         # truncated file gives -101. The operating system raises positive ones for a
         # read it could not serve, and calling one of those a corrupt file tells a
-        # caller to discard a file that is fine.
-        if error.errno is not None and error.errno > 0:
+        # caller to discard a file that is fine. xarray's "group not found" puts text
+        # where the code goes.
+        if isinstance(error.errno, int) and error.errno > 0:
             name = errno.errorcode.get(error.errno, str(error.errno))
             return LoadFailureReason.LOAD_FAILED, name
         return LoadFailureReason.UNREADABLE_CONTENT, None

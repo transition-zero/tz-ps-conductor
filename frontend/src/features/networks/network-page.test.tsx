@@ -1051,3 +1051,23 @@ test("deleting a network drops every cached read under it, and only its own", as
 		"/projects/Iberia 2035/networks/iberia-base-2050/versions/v1",
 	]);
 });
+
+test("the network page's header shows the framework's name and links by the stored value", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { framework: "pypsa" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/pypsa",
+	);
+});

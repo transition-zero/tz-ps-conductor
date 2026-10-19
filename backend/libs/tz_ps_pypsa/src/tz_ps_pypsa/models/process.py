@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
 # Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:c129a674ed3c66291f0ec3ec3d308a4b5303e4af66d562a7519f2b0dc289ef37
+# Registry hash: sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Process component model (input fields only)."""
@@ -50,7 +50,9 @@ class Process(ComponentModel):
 
     curve_one_sign: ClassVar[frozenset[str]] = frozenset({"rate0", "rate1"})
 
-    nominal_capacities: ClassVar[frozenset[str]] = frozenset({"p_nom", "p_nom_max", "p_nom_min"})
+    capacities: ClassVar[frozenset[str]] = frozenset(
+        {"p_nom", "p_nom_max", "p_nom_min", "p_nom_mod", "p_nom_set"}
+    )
 
     name: str = Field(
         description="Unique name",

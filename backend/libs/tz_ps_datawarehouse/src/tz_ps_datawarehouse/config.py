@@ -17,6 +17,7 @@ from tz_ps_datawarehouse.duckdb_limits import (
     DUCKDB_TEMP_DIRECTORY,
     DuckdbLimits,
 )
+from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
 
 DEFAULT_MAX_INLINE_SERIES_LENGTH = 512
 """Above a multi-year annual series, which is tens of values, and below a year of
@@ -47,6 +48,8 @@ class StorageConfig(Config):
 
     It must carry no password: the driver reads ``PGPASSWORD`` or a password file."""
 
+    postgresql_limits: PostgresqlLimits = PostgresqlLimits()
+
     root_path: str = DEFAULT_ROOT_PATH
 
     max_inline_series_length: int = DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -69,6 +72,13 @@ class StorageConfig(Config):
                 _validate_postgresql_url(url)
             case _, str():
                 raise ValueError("warehouse_url is read only when warehouse_kind is POSTGRESQL")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_postgresql_limits(self) -> Self:
+        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
+        if not is_postgresql and "postgresql_limits" in self.model_fields_set:
+            raise ValueError("postgresql_limits is read only when warehouse_kind is POSTGRESQL")
         return self
 
     @property

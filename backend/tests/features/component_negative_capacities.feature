@@ -1,7 +1,8 @@
 # Bound to steps in component_references.py, component_updates.py, component_batches.py and
 # network_file_uploads.py, and run by tests/test_features.py.
 #
-# A nominal capacity below zero is saved, as PyPSA allows, and reported as a warning.
+# A capacity, or a bound on one, below zero is saved, as PyPSA allows, and reported as a
+# warning.
 
 Feature: Negative capacities on write and import
 
@@ -19,7 +20,17 @@ Feature: Negative capacities on write and import
       | Generator | generators | p_nom     |
       | Generator | generators | p_nom_min |
       | Generator | generators | p_nom_max |
+      | Generator | generators | p_nom_set |
       | Store     | stores     | e_nom     |
+      | Store     | stores     | e_nom_mod |
+
+  Scenario: A Carrier setting max_growth below zero is saved, with a warning naming the value
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    When {"component_type": "Carrier", "name": "wind", "max_growth": -900.0} is sent to "carriers" of "acme"/"baseline"
+    Then the API answers 201
+    And the write warns "negative-capacity" at "Carrier.wind.max_growth"
+    And the write's warning names "-900.0 is below zero"
 
   Scenario: A patch setting a capacity below zero is saved, with a warning
     Given a running API against an empty warehouse

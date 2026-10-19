@@ -28,8 +28,6 @@ if TYPE_CHECKING:
     import linopy
     import pypsa
 
-    from tz_ps_solver_pypsa.statics import SolvedNetwork
-
 _OPTIMAL_STATUS = "ok"
 
 
@@ -112,6 +110,8 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
         return _is_pypsa_importable()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
+        from tz_ps_solver_support import write_output_handover
+
         from tz_ps_solver_pypsa._input_handover import read_input_handover
         from tz_ps_solver_pypsa._solve_log import collect_solve_output
         from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
@@ -131,22 +131,11 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
         with collect_solve_output(request.log, scratch, self._log_poll_seconds) as log_file:
             seconds = self._optimize(read.network, log_file, arguments)
         outcome = SolveMeasurements(self._get_objective(read.network), seconds)
-        return self._write_output_handover(
-            request, build_solved_network(read.model, read.network, outcome)
+        write_output_handover(
+            request.output_handover,
+            build_solved_network(read.model, read.network, outcome),
+            self._limits,
         )
-
-    def _write_output_handover(
-        self, request: SolveRequest, solved: SolvedNetwork
-    ) -> NetworkHandover:
-        from tz_ps_solver_pypsa._output_handover import write_output_handover
-
-        try:
-            write_output_handover(request.output_handover, solved, self._limits)
-        except Exception:
-            # A write through a handover commits when its stream closes, so a half
-            # written object outlives the failure unless this takes it back out.
-            request.output_handover.discard()
-            raise
         return request.output_handover
 
     def _get_objective(self, pypsa_network: pypsa.Network) -> float:

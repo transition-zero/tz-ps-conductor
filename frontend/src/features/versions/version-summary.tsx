@@ -8,24 +8,9 @@ import { spanOf, stepWords } from "#/features/networks/timesteps";
 import { RunPill } from "#/features/runs/run-status";
 import { formatCount, plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
-import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "#/sdk/generated/runs/runs";
 import { Skeleton } from "#/ui/components/skeleton";
-
-export function versionBodyQueryOptions(
-	project: string,
-	name: string,
-	version: string,
-) {
-	// A version never changes, so its body is read once.
-	return getGetNetworkQueryOptions(
-		project,
-		name,
-		{ version },
-		{ query: { staleTime: Number.POSITIVE_INFINITY } },
-	);
-}
 
 function axisWords(labels: readonly string[]): string {
 	const [first] = labels;

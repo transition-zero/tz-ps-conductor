@@ -52,4 +52,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
-export type NetworkResultsOutputs = {[key: string]: {[key: string]: {[key: string]: number[]}}};
+/**
+ * url_token → output field → component name → value, as a run's
+ * results are: a number for a constant, an array aligned to
+ * `snapshots` for a series.
+ */
+export type NetworkResultsOutputs = {[key: string]: {[key: string]: {[key: string]: number | number[]}}};

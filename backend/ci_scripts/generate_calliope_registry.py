@@ -39,9 +39,9 @@ OUTPUT = (
     / "registry"
     / "calliope.gen.json"
 )
-# The skew check reads the `dev` group's pin until the Calliope solver package exists to
-# pin the runtime; then it reads that package's dependency, as generate_registry.py does.
-RUNTIME_PYPROJECT = PYPROJECT
+# The skew check compares the artefact with the Calliope the solver runs, as
+# generate_registry.py does for PyPSA.
+RUNTIME_PYPROJECT = BACKEND_DIR / "libs" / "tz_ps_solver_calliope" / "pyproject.toml"
 RAW_BASE = "https://raw.githubusercontent.com/calliope-project/calliope"
 SCHEMA_VERSION = 1
 
@@ -111,11 +111,9 @@ def pinned_calliope_version(pyproject: Path) -> str:
 def pinned_runtime_version(pyproject: Path) -> str:
     """The exact Calliope version the runtime is pinned to. A lower bound is refused:
     the artefact comes from one exact version, so a range gives nothing to compare."""
-    found = _find_pin(_read_pyproject(pyproject).get("dependency-groups", {}).get("dev", []))
+    found = _find_pin(_read_pyproject(pyproject).get("project", {}).get("dependencies", []))
     if found is None:
-        raise RegistryError(
-            f"no `calliope==X.Y.Z` pin found in the `dev` dependency-group of {pyproject}"
-        )
+        raise RegistryError(f"no `calliope==X.Y.Z` pin found in the dependencies of {pyproject}")
     return found
 
 

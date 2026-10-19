@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { HistoryNote } from "#/features/capabilities/history-note";
+import type { VersionRef } from "#/features/versions/version-body";
 import { findVersion, versionLabel } from "#/features/versions/version-label";
+import { VersionLink } from "#/features/versions/version-link";
 import type { Capability } from "#/sdk/generated/model/capability";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
@@ -14,7 +16,7 @@ import {
 	formatSolveTime,
 	fullObjective,
 } from "./run-format";
-import { REPLACED_NOTE, type Solved } from "./solved";
+import { REPLACED_NOTE } from "./solved";
 import { TypeRail } from "./solved-components";
 
 function versionOrId(
@@ -54,7 +56,7 @@ export function RunResults({
 	replaced,
 }: {
 	run: Run;
-	solved: Solved | undefined;
+	solved: VersionRef | undefined;
 	type: string | undefined;
 	history: Capability;
 	replaced: boolean;
@@ -100,29 +102,35 @@ export function RunResults({
 								<span className="text-muted-foreground">
 									A later edit replaced this version.
 								</span>
+							) : keepsHistory ? (
+								<VersionLink version={solved}>
+									{versionOrId(versions.data?.items, solved.version, true)}
+								</VersionLink>
 							) : (
 								<Link
 									to="/projects/$project/networks/$name"
 									params={{ project: solved.project, name: solved.network }}
 									className="text-link"
 								>
-									{versionOrId(
-										versions.data?.items,
-										solved.version,
-										keepsHistory,
-									)}
+									{versionOrId(versions.data?.items, solved.version, false)}
 								</Link>
 							)}
 							{run.network?.version_id != null && (
 								<span className="text-muted-foreground">
 									Solved from{" "}
-									{keepsHistory
-										? versionOrId(
+									{keepsHistory ? (
+										<VersionLink
+											version={{ ...solved, version: run.network.version_id }}
+										>
+											{versionOrId(
 												versions.data?.items,
 												run.network.version_id,
-												keepsHistory,
-											)
-										: formatNetworkAsRead(run)}
+												true,
+											)}
+										</VersionLink>
+									) : (
+										formatNetworkAsRead(run)
+									)}
 								</span>
 							)}
 						</>

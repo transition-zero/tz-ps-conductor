@@ -76,9 +76,9 @@ pnpm a11y-audit       # accessibility audit; needs Chrome, so prefer make a11y-a
 
 `make a11y-audit` audits the app already running at `A11Y_BASE_URL` (default
 `http://localhost:3000`, so start `make dev` first). It installs Playwright's Chromium,
-which Puppeteer drives, so the audit and the end-to-end suite share one browser download, imports
-`backend/tests/fixtures/example_3.nc` as network `example3` in project `demo` through
-the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
+which `puppeteer-core` drives, so the audit and the end-to-end suite share one browser
+download, imports `backend/tests/fixtures/example_3.nc` as network `example3` in project
+`demo` through the API unless it is there, crawls the links from `/projects` and `/frameworks` (25
 pages per route and 80 in all at most), and runs Lighthouse's accessibility category on
 each page in the light and dark themes, plus the network page with a rail row hovered,
 since the rail's row actions are transparent until then. The reports, `report.md`,
@@ -200,11 +200,13 @@ hooks.
   The explorer and the pages read the same queries, so one invalidation refreshes
   both.
 - A loader throws `notFoundFrom(error, names)` from
-  `src/features/shell/shell-not-found.tsx`, with `names` one of `{ project, network? }`,
-  `{ framework, componentType? }` or `{ run }`: a 404 whose slug is the not-found slug
-  of one of those records becomes `notFound()` carrying that record, and the route's
-  `notFoundComponent` renders it. Any other error, a 404 for a record the page does
-  not name included, passes through unchanged to the `errorComponent`.
+  `src/features/shell/shell-not-found.tsx`, with `names` one of
+  `{ project, network?, version? }`, `{ framework, componentType? }` or `{ run }`: a 404
+  whose slug is the not-found slug of one of those records becomes `notFound()` carrying
+  that record, and the route's `notFoundComponent` renders it. A missing version leads
+  back to its network's Versions page rather than to Projects. Any other error, a 404
+  for a record the page does not name included, passes through unchanged to the
+  `errorComponent`.
 - Every page route under `_shell` sets `pendingComponent`, `errorComponent` and
   `notFoundComponent` from `src/features/shell`. TanStack Router renders a route's
   error or not-found component in place of that route's own component, so set on
@@ -223,6 +225,11 @@ hooks.
   `<TimeAxisFields form={form} fields="timeAxis" />`. Either takes `form` as a typed
   prop; never cast `form`. Its `fieldComponents` and `formComponents` stay empty until
   a second form needs the same field component.
+- A panel that only computes a value for its caller is not a form.
+- **A pop-out tool for a field is a `FieldHelper`, passed in by the page.** The grid and
+  the sheet never import the feature behind it. `helpersFor` picks the helpers a field
+  offers, and `FieldHelperButton` renders one beside the input as a popover holding its
+  `Panel`, which hands a value back through `onUse`.
 - A form's refusal goes through `mapProblem` in
   `src/features/forms/problem.ts`: to the field its `location` names (with the `body.`
   or `query.` prefix stripped, since an import's name and framework travel in the
@@ -351,7 +358,12 @@ finding.
 | The series draft's bar, saved as one `PATCH …/series` of each edited series in full | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | A text editor over a grid cell, committing on Enter or a click elsewhere | `TextEditor` | `features/components/grid/editors` |
 | A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
-| A version's summary (time axis in words, component counts in the framework's order, a run's outcome), and the query for a network's body at one version, read once | `VersionSummary`, `versionBodyQueryOptions` | `features/versions/version-summary` |
+| A pop-out tool beside a field's input: the helper type, the helpers a field offers, and its button and popover | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
+| A `capital_cost` from an overnight cost, rate, lifetime and FOM: the annuity, the cost and its factors, the inputs remembered per type, the panel that hands back the value, the field helper that offers it, and the toolbar action that writes one value for each selected row (per km reads each row's length) | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
+| A version's summary (time axis in words, component counts in the framework's order, a run's outcome) | `VersionSummary` | `features/versions/version-summary` |
+| A version named by project, network and version id, and the only queries for its body, read once | `VersionRef`, `versionBodyQueryOptions`, `versionBodySuspenseQueryOptions` | `features/versions/version-body` |
+| A link to a version's page | `VersionLink` | `features/versions/version-link` |
+| One version's component types as a rail, each opening its grid read-only at that version, and the prefetch of that grid; the run page's solved grid is one | `VersionTypeRail`, `prefetchVersionGrid` | `features/versions/version-type-rail` |
 
 ## Grids
 
@@ -379,6 +391,12 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
   does. Do not hand the grid API to features through the column context. If a second
   grid wants the same control, move it into the wrapper as a column option.
+- **A popover an editor opens carries `editorPortalClass`** from `src/lib/data-grid`.
+  It renders in a portal outside the editor, and the grid ends the edit on a mousedown
+  outside the editor unless the target sits inside that class, so the cell editor
+  passes it to `FieldHelperButton` as `popupClassName`. `TextEditor`'s `addon` puts a
+  field's helper buttons beside the input, and commits a helper's value in place of the
+  text typed.
 - Community has no clipboard or range selection. `onPaste(text, cell, rows)` hands over
   the text pasted while a cell has focus and no editor is open, read from the paste event
   (not the async clipboard API, so a test drives it with `userEvent.paste`), with the ids

@@ -175,16 +175,31 @@ test("the current version is marked current and offers no compare with current",
 	const current = rowOf(items, "v-4");
 	expect(current).toHaveAttribute("aria-current", "true");
 	expect(within(current).getByText("current")).toBeVisible();
-	expect(
-		within(current).queryByRole("button", { name: "Compare with current" }),
-	).toBeNull();
+	expect(within(current).queryByRole("button", { name: "Compare" })).toBeNull();
 	for (const id of ["v-3", "v-3-run", "v-2", "v-1"]) {
 		const row = rowOf(items, id);
 		expect(row).not.toHaveAttribute("aria-current");
-		expect(
-			within(row).getByRole("button", { name: "Compare with current" }),
-		).toBeVisible();
+		expect(within(row).getByRole("button", { name: "Compare" })).toBeVisible();
 	}
+});
+
+test("a version row's actions carry short names on one line", async () => {
+	// Arrange
+	serveHistory();
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const row = rowOf(await rows(), "v-3");
+	const compare = within(row).getByRole("button", { name: "Compare" });
+	expect(compare).toHaveAttribute("title", "Compare with current");
+	const save = within(row).getByRole("button", { name: "Save as…" });
+	const restore = within(row).getByRole("button", { name: "Restore…" });
+	expect(save.parentElement).toBe(compare.parentElement);
+	expect(restore.parentElement).toBe(compare.parentElement);
+	expect(compare.parentElement).toHaveClass("flex-nowrap");
+	expect(compare.parentElement).not.toHaveClass("flex-wrap");
 });
 
 test("a run's version links to its run and names the version it ran from", async () => {
@@ -204,7 +219,30 @@ test("a run's version links to its run and names the version it ran from", async
 	expect(
 		within(rowOf(items, "v-4")).getByRole("link", { name: "run 3f2a91c4" }),
 	).toHaveAttribute("href", `/runs/${RUN_CURRENT}`);
-	expect(within(rowOf(items, "v-3")).queryByRole("link")).toBeNull();
+	expect(
+		within(rowOf(items, "v-3")).queryByRole("link", { name: /^run / }),
+	).toBeNull();
+});
+
+test("each version links to its own page", async () => {
+	// Arrange
+	serveHistory();
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const items = await rows();
+	expect(
+		within(rowOf(items, "v-3-run")).getByRole("link", {
+			name: `Open v3 results of run ${RUN_OVERTAKEN.slice(0, 8)}`,
+		}),
+	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-3-run`);
+	expect(
+		within(rowOf(items, "v-4")).getByRole("link", {
+			name: `Open v4 results of run ${RUN_CURRENT.slice(0, 8)}`,
+		}),
+	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-4`);
 });
 
 test("compare with current opens the comparison from that version to the current one", async () => {
@@ -216,7 +254,7 @@ test("compare with current opens the comparison from that version to the current
 	// Act
 	await userEvent.click(
 		within(rowOf(items, "v-2")).getByRole("button", {
-			name: "Compare with current",
+			name: "Compare",
 		}),
 	);
 
@@ -446,7 +484,7 @@ test("save as new network on a row opens the dialog on that version and copies i
 	// Act
 	await userEvent.click(
 		within(rowOf(items, "v-3")).getByRole("button", {
-			name: "Save as new network…",
+			name: "Save as…",
 		}),
 	);
 
@@ -478,7 +516,7 @@ test("a storage that keeps only the current version offers save as new network o
 	expect(items).toHaveLength(1);
 	expect(
 		within(items[0] as HTMLElement).getByRole("button", {
-			name: "Save as new network…",
+			name: "Save as…",
 		}),
 	).toBeVisible();
 });
@@ -792,16 +830,12 @@ test("with a summary open, the rows drop their actions and the panel offers the 
 
 	// Assert
 	for (const row of await rows()) {
-		expect(
-			within(row).queryByRole("button", { name: "Compare with current" }),
-		).toBeNull();
+		expect(within(row).queryByRole("button", { name: "Compare" })).toBeNull();
 	}
 	expect(within(panel).getByRole("button", { name: "Restore…" })).toBeVisible();
 
 	// Act
-	await userEvent.click(
-		within(panel).getByRole("button", { name: "Compare with current" }),
-	);
+	await userEvent.click(within(panel).getByRole("button", { name: "Compare" }));
 
 	// Assert
 	await waitFor(() =>

@@ -1,15 +1,18 @@
 from functools import cache
 from typing import Any
 
-from tz_ps_models import ComponentModel, ComponentType, NetworkModel
+from tz_ps_models import ComponentModel, ComponentType, NetworkModel, SolveOptions
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.framework import Framework
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.component_classes import CalliopeComponent, build_component_class
 from tz_ps_calliope.component_types import build_component_types
+from tz_ps_calliope.import_network import import_read_model
+from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
 from tz_ps_calliope.rules import list_network_problems
+from tz_ps_calliope.solve_options import CALLIOPE_SOLVE_OPTIONS
 
 
 class CalliopeFramework(Framework):
@@ -24,6 +27,10 @@ class CalliopeFramework(Framework):
     @property
     def component_types(self) -> tuple[ComponentType, ...]:
         return _build_component_types()
+
+    @property
+    def solve_options(self) -> SolveOptions:
+        return CALLIOPE_SOLVE_OPTIONS
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")
@@ -41,7 +48,9 @@ class CalliopeFramework(Framework):
         return list_network_problems(model)
 
     def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
-        raise NotImplementedError("`import_network` is not implemented for Calliope")
+        if not isinstance(network, ReadModel):
+            raise TypeError(f"a Calliope network is imported from a ReadModel, not {network!r}")
+        return import_read_model(network, self.build_component, name=name)
 
 
 # Cached: the registry is fixed for the process, and building a class compiles its schema.
@@ -58,4 +67,4 @@ def _build_component_class(type_name: str) -> type[CalliopeComponent]:
 
 Framework.register(CalliopeFramework())
 
-__all__ = ["FRAMEWORK_NAME", "CalliopeComponent", "CalliopeFramework"]
+__all__ = ["FRAMEWORK_NAME", "CalliopeComponent", "CalliopeFramework", "ReadModel"]

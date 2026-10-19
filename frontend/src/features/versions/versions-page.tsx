@@ -44,8 +44,10 @@ import { compareLink } from "./compare-sections";
 import { buildHistory, type HistoryRow } from "./history";
 import { HistoryGutter } from "./history-gutter";
 import { RestoreVersionDialog } from "./restore-dialog";
+import { versionBodyQueryOptions } from "./version-body";
 import { versionLabel } from "./version-label";
-import { VersionSummary, versionBodyQueryOptions } from "./version-summary";
+import { VersionLink } from "./version-link";
+import { VersionSummary } from "./version-summary";
 
 const PANEL_ID = "version-summary";
 
@@ -275,9 +277,13 @@ function VersionRow({
 			<HistoryGutter row={row} laneCount={laneCount} />
 			<div className="flex h-full min-w-0 flex-1 items-center gap-3 border-b pr-4 group-last:border-b-0">
 				{keepsHistory && (
-					<span className="w-10 shrink-0 font-medium">
+					<VersionLink
+						version={{ project, network: name, version: version.version_id }}
+						aria-label={`Open ${label}`}
+						className="w-10 shrink-0 font-medium hover:underline"
+					>
 						v{version.version_number}
-					</span>
+					</VersionLink>
 				)}
 				<div className="flex min-w-0 flex-1 flex-col">
 					<span className="flex min-w-0 items-center gap-2">
@@ -332,7 +338,7 @@ function VersionRow({
 						versionId={version.version_id}
 						onCompareWithCurrent={onCompareWithCurrent}
 						onRestore={onRestore}
-						className="w-96 justify-end"
+						className="w-72 justify-end"
 					/>
 				)}
 			</div>
@@ -356,10 +362,15 @@ function VersionActions({
 	className?: string;
 }) {
 	return (
-		<span className={cn("flex shrink-0 flex-wrap gap-2", className)}>
+		<span className={cn("flex shrink-0 flex-nowrap gap-2", className)}>
 			{onCompareWithCurrent !== undefined && (
-				<Button variant="outline" size="sm" onClick={onCompareWithCurrent}>
-					Compare with current
+				<Button
+					variant="outline"
+					size="sm"
+					title="Compare with current"
+					onClick={onCompareWithCurrent}
+				>
+					Compare
 				</Button>
 			)}
 			<SaveAsNetworkButton
@@ -368,7 +379,7 @@ function VersionActions({
 				versionId={versionId}
 				size="sm"
 			>
-				Save as new network…
+				Save as…
 			</SaveAsNetworkButton>
 			{onRestore !== undefined && (
 				<Button variant="outline" size="sm" onClick={onRestore}>
@@ -395,7 +406,11 @@ function VersionPanel({
 	children: ReactNode;
 }) {
 	const body = useQuery(
-		versionBodyQueryOptions(project, name, version.version_id),
+		versionBodyQueryOptions({
+			project,
+			network: name,
+			version: version.version_id,
+		}),
 	);
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {

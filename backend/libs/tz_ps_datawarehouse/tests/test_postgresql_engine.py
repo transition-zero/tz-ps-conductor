@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import socket
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from typing import Any
+
+import pytest
+from embedded_postgres._commands import POSTGRES_BIN_PATH
+from embedded_postgres.postgres_server import PostgresServer
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+from tz_ps_datawarehouse import (
+    PostgresqlLimits,
+    StorageConfig,
+    StorageTimeoutError,
+    Warehouse,
+    WarehouseKind,
+    build_warehouse,
+)
+from tz_ps_models import ProjectModel
+
+_SHORT_SECONDS = 0.5
+_LOCK_HELD_SECONDS = 10.0
+"""Longer than a short limit, and short enough that a missing limit fails the test rather
+than stopping it."""
+
+
+def _restart(server: PostgresServer) -> None:
+    """``pg_ctl restart`` keeps the server's socket and port, so its URL stays the same."""
+    subprocess.run(
+        [str(POSTGRES_BIN_PATH / "pg_ctl"), "-D", str(server.pgdata), "-w", "-m", "fast"]
+        + ["-l", str(server.log), "restart"],
+        check=True,
+        capture_output=True,
+        user=server.system_user,
+    )
+    # The server's handle stops only the process it knows of when the test ends.
+    server.ensure_postgres_running()
+
+
+@contextmanager
+def _start_warehouse(url: str, **limits: Any) -> Iterator[Warehouse]:
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=url,
+        postgresql_limits=PostgresqlLimits(**limits),
+    )
+    with ExitStack() as running:
+        warehouse = build_warehouse(storage)
+        running.callback(warehouse.stop)
+        yield warehouse
+
+
+def test_a_call_after_the_server_restarts_succeeds(
+    restartable_postgresql_server: PostgresServer, restartable_postgresql_url: str
+) -> None:
+    # Arrange
+    with _start_warehouse(restartable_postgresql_url) as warehouse:
+        warehouse.projects.create(ProjectModel(name="acme"))
+        _restart(restartable_postgresql_server)
+
+        # Act
+        record = warehouse.projects.get("acme")
+
+    # Assert
+    assert record.project.name == "acme"
+
+
+@contextmanager
+def _hold_a_lock_on(url: str, table: str) -> Iterator[None]:
+    is_held, release = threading.Event(), threading.Event()
+    holder = threading.Thread(
+        target=lambda: asyncio.run(_lock_the_table(url, table, is_held, release)), daemon=True
+    )
+    holder.start()
+    assert is_held.wait(timeout=10)
+    try:
+        yield
+    finally:
+        release.set()
+        holder.join(timeout=10)
+
+
+async def _lock_the_table(
+    url: str, table: str, is_held: threading.Event, release: threading.Event
+) -> None:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
+            is_held.set()
+            await asyncio.to_thread(release.wait, _LOCK_HELD_SECONDS)
+    finally:
+        await engine.dispose()
+
+
+def test_a_statement_that_waits_on_a_lock_fails_after_the_configured_command_timeout(
+    postgresql_url: str,
+) -> None:
+    # Arrange
+    with (
+        _start_warehouse(postgresql_url, command_timeout_seconds=_SHORT_SECONDS) as warehouse,
+        _hold_a_lock_on(postgresql_url, "project"),
+    ):
+        started = time.monotonic()
+
+        # Act
+        with pytest.raises(StorageTimeoutError):
+            warehouse.projects.exists("acme")
+        waited = time.monotonic() - started
+
+    # Assert
+    assert waited < _LOCK_HELD_SECONDS
+
+
+def test_a_call_longer_than_the_configured_call_timeout_fails(postgresql_url: str) -> None:
+    # Arrange
+    limits = {"command_timeout_seconds": 2 * _LOCK_HELD_SECONDS, "call_timeout_seconds": 0.5}
+    with (
+        _start_warehouse(postgresql_url, **limits) as warehouse,
+        _hold_a_lock_on(postgresql_url, "project"),
+    ):
+        started = time.monotonic()
+
+        # Act
+        with pytest.raises(StorageTimeoutError):
+            warehouse.projects.exists("acme")
+        waited = time.monotonic() - started
+
+    # Assert
+    assert waited < _LOCK_HELD_SECONDS
+
+
+_CALL_SECONDS = 3.0
+"""How long the call holding the only connection waits before it is cancelled."""
+
+
+@pytest.mark.parametrize(
+    ("pool_size", "max_overflow", "is_full"), [(1, 0, True), (1, 1, False), (2, 0, False)]
+)
+def test_a_call_waits_for_a_pooled_connection_only_once_the_configured_pool_is_full(
+    postgresql_url: str, pool_size: int, max_overflow: int, is_full: bool
+) -> None:
+    # Arrange
+    limits = {"pool_size": pool_size, "max_overflow": max_overflow}
+    with (
+        _start_warehouse(postgresql_url, **limits, call_timeout_seconds=_CALL_SECONDS) as warehouse,
+        _hold_a_lock_on(postgresql_url, "network"),
+    ):
+        holder = threading.Thread(target=_list_networks_until_cancelled, args=(warehouse,))
+        holder.start()
+        time.sleep(_SHORT_SECONDS)
+        started = time.monotonic()
+
+        # Act
+        warehouse.projects.exists("acme")
+        waited = time.monotonic() - started
+
+        holder.join(timeout=10)
+
+    # Assert
+    assert (waited > _CALL_SECONDS / 2) is is_full
+
+
+def _list_networks_until_cancelled(warehouse: Warehouse) -> None:
+    """Waits on the network table's lock, holding one pooled connection, until the call
+    timeout cancels it."""
+    with contextlib.suppress(StorageTimeoutError):
+        warehouse.networks.list()
+
+
+@contextmanager
+def _start_a_server_that_never_answers() -> Iterator[str]:
+    """The operating system completes each connect, and nothing ever reads or replies."""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = listener.getsockname()[1]
+        yield f"postgresql+asyncpg://composer@127.0.0.1:{port}/composer"
+
+
+def test_a_start_against_a_server_that_never_answers_fails_after_the_connect_timeout() -> None:
+    # Arrange
+    with _start_a_server_that_never_answers() as url:
+        storage = StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_url=url,
+            postgresql_limits=PostgresqlLimits(connect_timeout_seconds=_SHORT_SECONDS),
+        )
+        started = time.monotonic()
+
+        # Act
+        with pytest.raises(TimeoutError):
+            build_warehouse(storage)
+        waited = time.monotonic() - started
+
+    # Assert
+    assert waited < _LOCK_HELD_SECONDS
