@@ -335,15 +335,19 @@ def test_the_solve_process_exits_when_its_stdin_closes() -> None:
     assert process.wait(timeout=_TIMEOUT_SECONDS) == PARENT_GONE_EXIT_CODE
 
 
-_RETURN_WHILE_STDIN_IS_OPEN = """
+_LOAD_A_COMPILED_LIBRARY_WHILE_STDIN_IS_OPEN = """
 from tz_ps_composer.solve_process import exit_when_stdin_closes
 exit_when_stdin_closes()
+import numpy
 """
 
 
-def test_the_solve_process_exits_when_it_returns_while_its_stdin_is_open() -> None:
+def test_the_solve_process_loads_a_compiled_library_and_exits_while_its_stdin_is_open() -> None:
+    # On Windows the C runtime of a loading library asks stdin for its type, which a read
+    # waiting on the pipe blocks.
     process = subprocess.Popen(
-        [sys.executable, "-c", _RETURN_WHILE_STDIN_IS_OPEN], stdin=subprocess.PIPE
+        [sys.executable, "-c", _LOAD_A_COMPILED_LIBRARY_WHILE_STDIN_IS_OPEN],
+        stdin=subprocess.PIPE,
     )
     try:
         assert process.wait(timeout=_TIMEOUT_SECONDS) == 0

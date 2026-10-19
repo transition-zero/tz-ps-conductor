@@ -1749,7 +1749,10 @@ lost.
     never writes, so the pipe closes when the API process dies, and a solve left running
     cannot write to the objects that the recovered attempt writes. The watch reads the
     raw descriptor, not `sys.stdin`, because a thread blocked in a buffered read stops
-    the interpreter's normal exit.
+    the interpreter's normal exit. **On Windows the watch polls with `PeekNamedPipe` and
+    never reads:** a read waiting on a synchronous pipe blocks every other call on it, and
+    the C runtime of a library that loads asks stdin for its type, so the first DLL that
+    a solve loads after the watch starts waits for ever.
   - **A `MemoryError` is `FailureReason.OUT_OF_MEMORY`,** with the limit in the detail,
     and is not retried. A process that ends with no result, such as a
     native library that stops the process when an allocation fails, is

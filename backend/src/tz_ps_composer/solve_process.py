@@ -54,14 +54,6 @@ logger = logging.getLogger(__name__)
 
 
 def main(directory: Path) -> None:
-    import faulthandler  # PROBE: remove before merge
-
-    faulthandler.dump_traceback_later(30)
-    _main(directory)
-    print("PROBE: the solve process main returned", file=sys.stderr, flush=True)
-
-
-def _main(directory: Path) -> None:
     exit_when_stdin_closes()
     # The file handler rotates, and two processes must not rotate one file.
     configure_logging(get_config(LoggingConfig).model_copy(update={"file": None}))
@@ -76,11 +68,34 @@ def exit_when_stdin_closes() -> None:
 
 
 def _exit_at_end_of_stdin() -> None:
-    # The raw descriptor, not sys.stdin: a thread blocked in a buffered read holds its
-    # lock, and the interpreter aborts when it cannot take that lock at a normal exit.
-    while os.read(sys.stdin.fileno(), _READ_SIZE):
-        pass
+    _wait_for_stdin_to_close()
     os._exit(PARENT_GONE_EXIT_CODE)
+
+
+if sys.platform == "win32":
+    import ctypes
+    import msvcrt
+    import time
+    from ctypes import wintypes
+
+    _PIPE_POLL_SECONDS = 0.2
+
+    def _wait_for_stdin_to_close() -> None:
+        # Polled, never read: a read waiting on the pipe blocks every other call on it, and
+        # the C runtime of each library that loads asks stdin for its type.
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.PeekNamedPipe.argtypes = [wintypes.HANDLE, *[ctypes.c_void_p] * 5]
+        handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        while kernel32.PeekNamedPipe(handle, None, 0, None, None, None):
+            time.sleep(_PIPE_POLL_SECONDS)
+
+else:
+
+    def _wait_for_stdin_to_close() -> None:
+        # The raw descriptor, not sys.stdin: a thread blocked in a buffered read holds its
+        # lock, and the interpreter aborts when it cannot take that lock at a normal exit.
+        while os.read(sys.stdin.fileno(), _READ_SIZE):
+            pass
 
 
 def solve(request: ProcessRequest, directory: Path) -> ProcessResult:
