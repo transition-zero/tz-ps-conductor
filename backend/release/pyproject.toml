@@ -49,7 +49,7 @@ pypsa = "tz_ps_reader_pypsa.loader:load_pypsa_network"
 pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
 [project.entry-points."tz_ps_composer.solve_runtimes"]
-pypsa = "tz_ps_solver_pypsa._solve"
+pypsa = "tz_ps_solver_pypsa.solve"
 
 [tool.hatch.build]
 artifacts = [

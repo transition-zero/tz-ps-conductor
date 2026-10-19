@@ -29,7 +29,7 @@ class CalliopeSolver(Solver):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         # Imported here so that discovering the entry point and asking whether the solver
         # is provisioned import neither Calliope nor DuckDB.
-        from tz_ps_solver_calliope._solve import solve_handover
+        from tz_ps_solver_calliope.solve import solve_handover
 
         solve_handover(request, self._limits)
         return request.output_handover

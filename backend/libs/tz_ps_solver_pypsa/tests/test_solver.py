@@ -41,7 +41,7 @@ from tz_ps_ports import (
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
 from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments
-from tz_ps_solver_pypsa._solve import _as_failure_reason
+from tz_ps_solver_pypsa.solve import _as_failure_reason
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
 from tz_ps_solver_support import open_connection
@@ -610,7 +610,7 @@ def test_the_highs_log_file_is_closed_when_the_solve_raises(
 ) -> None:
     # Arrange
     from pypsa.optimization.optimize import OptimizationAccessor
-    from tz_ps_solver_pypsa import _solve as solve_module
+    from tz_ps_solver_pypsa import solve as solve_module
 
     cleared: list[object] = []
     monkeypatch.setattr(

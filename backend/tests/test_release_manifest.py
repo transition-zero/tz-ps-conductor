@@ -110,7 +110,7 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
         "tz_ps_composer.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
         "tz_ps_composer.file_loaders": {"pypsa": "tz_ps_reader_pypsa.loader:load_pypsa_network"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
-        "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa._solve"},
+        "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
     }
 
 

@@ -1832,7 +1832,7 @@ lost.
     native library that stops the process when an allocation fails, is
     `SOLVER_ERROR`, naming the exit code.
   - **Each solver package names its solve module in the `tz_ps_composer.solve_runtimes`
-    entry-point group, under its framework's name** (`pypsa = "tz_ps_solver_pypsa._solve"`).
+    entry-point group, under its framework's name** (`pypsa = "tz_ps_solver_pypsa.solve"`).
     The solve process imports it before the limit applies, because a library loaded
     under `RLIMIT_DATA` can fail to reserve its memory, and OpenBLAS then ends the
     process. It is a declaration and not a method on the `Solver` port, because only
