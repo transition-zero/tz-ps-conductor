@@ -30,6 +30,14 @@ _Avoid_: Engine, optimiser
 The list of each component type of a framework, with the attributes, units and defaults of each.
 _Avoid_: Schema, catalogue
 
+**Framework description**:
+Everything that Composer publishes about one framework: its version, its component registry, its solve options and its standard types.
+_Avoid_: Framework metadata, manifest
+
+**Framework revision**:
+An identifier of one framework description. It changes whenever anything in the framework description changes, not only when the framework's version changes.
+_Avoid_: Framework version, registry hash
+
 ### Components and values
 
 **Component type**:
@@ -54,7 +62,7 @@ _Avoid_: Result field, variable
 
 **Constant**:
 One number that an attribute holds for every snapshot.
-_Avoid_: Scalar, static value
+_Avoid_: Static value
 
 **Series**:
 An ordered list of numbers that an attribute holds, one number for each snapshot of the time axis.
@@ -151,8 +159,12 @@ The record of one request to solve one version of a network, with its solve para
 _Avoid_: Job, simulation, scenario
 
 **Solve parameters**:
-The options that a run gives to the solver.
+The values that a run gives for the solve options of its framework.
 _Avoid_: Params, settings, config
+
+**Solve option**:
+An option that a framework declares and a run may set, with its type and its default. The values that one run chooses are its solve parameters.
+_Avoid_: Solver setting, solve parameter
 
 **Job**:
 One execution of a run. A retry of a run is a new job.
