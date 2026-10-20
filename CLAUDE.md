@@ -88,6 +88,9 @@ required check pending forever.
   It reaches Google Cloud only once the four `GCP_*` repository variables and
   `PREVIEW_ACCESS_DOMAIN` are set, and a preview is always private, behind IAP. The
   workflow's header holds the one-off setup.
+- **`backend.yml`'s `bdd-postgresql` job runs the acceptance scenarios again, on
+  PostgreSQL,** on Linux and the latest Python only, with the draft guard.
+  `backend/CLAUDE.md` says how a scenario chooses its warehouse.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
   backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would

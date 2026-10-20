@@ -21,6 +21,7 @@ from tz_ps_http.routes import get_import_executor_dependency
 
 from tests.steps.api_client import (
     build_client,
+    build_config,
     create_network,
     create_project,
     get,
@@ -273,9 +274,11 @@ def _(
     lifecycle_context: LifecycleContext,
     held_imports: HeldImports,
     monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, str],
     limit: int,
 ) -> None:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"http_server": {"max_import_bytes": limit}}))
+    config = build_config(default_storage, {"http_server": {"max_import_bytes": limit}})
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     _start_holding_imports(lifecycle_context, held_imports)
 

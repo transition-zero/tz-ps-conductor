@@ -37,6 +37,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make lint-imports` | import-linter alone, for a quick loop. `make lint` already runs it. |
 | `make test` | `uv run pytest -n auto` (xdist, one worker per core). |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
+| `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -153,6 +154,17 @@ repeated here.
   covered by scenarios only. HTTP and library scenarios are separate suites with no
   shared driver: an HTTP scenario names the status code, media type and problem slug it
   expects, which a shared driver would hide.
+
+  **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
+  or `unversioned`, resolved by the `storage_by_backend` fixture. `versioned` is git, and
+  PostgreSQL under `--versioned-warehouse=postgresql`, which also makes PostgreSQL the
+  default. A step that writes its own config lays it over `default_storage` with
+  `api_client.build_config`, or its scenario leaves the run's warehouse. The
+  `bdd-postgresql` CI job runs the suite that way. A scenario that fails there until a
+  later part of the PostgreSQL warehouse is built is a line of
+  `tests/postgresql_expected_failures.txt`, under its reason. Each is a strict expected
+  failure, so a scenario that starts to pass fails the job until its line goes, and a
+  line no test carries fails a run of the whole file.
 - **A guarantee a backend does not keep is asserted, not skipped.** The warehouse
   contract suite reads `keeps_every_version` off the backend fixture and asserts the
   fixed values a `NON_VERSIONED` backend answers; a guarantee nobody asserts quietly
@@ -1520,7 +1532,7 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
   `NetworkAlreadyExistsError` / `ProjectAlreadyExistsError` (the JSON adapter's answer);
   only a ref moved from a real sha is `VersionConflictError`; a ref that did not move is
   rethrown. `api_problem_documents.feature` runs the duplicate slugs against a
-  git-backed warehouse too.
+  versioned warehouse too, which is git outside the `bdd-postgresql` job.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`).
@@ -1703,7 +1715,7 @@ lost.
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
   Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
-  empty database for each test (`postgresql_url`). The contract suites reach it as the
+  empty database for each test (`postgresql_url`), both from `tz_ps_testing`. The contract suites reach it as the
   `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
   `_Warehouses.stores_series`, `saves_versions` or `deletes_versions` is False skips,
   through `needs_series`, `needs_saves` or `needs_version_deletes`, the tests that need it;

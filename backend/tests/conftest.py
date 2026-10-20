@@ -11,9 +11,15 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 import pytest
 import tz_ps_models.framework as framework_registry
+from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
+from tests.support.expected_failures import (
+    mark_expected_failures,
+    read_expected_failures,
+    validate_every_name_collected,
+)
 from tz_ps_composer import logging_config
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -34,15 +40,49 @@ class TwiceSolvedNetwork(NamedTuple):
     v4: "VersionInfo"
 
 
+VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
+POSTGRESQL = "postgresql"
+POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
+SCENARIOS_MODULE = "test_features.py"
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--shard",
         metavar="K/N",
         help="run only the collected tests at positions K, K+N, K+2N, ... (1-based)",
     )
+    parser.addoption(
+        VERSIONED_WAREHOUSE_OPTION,
+        choices=("git", POSTGRESQL),
+        default="git",
+        help="the warehouse a test gets by default and when it asks for a versioned one",
+    )
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if _is_on_postgresql(config):
+        _mark_postgresql_expected_failures(config, items)
+    _keep_the_shard(config, items)
+
+
+def _is_on_postgresql(config: pytest.Config) -> bool:
+    return bool(config.getoption(VERSIONED_WAREHOUSE_OPTION) == POSTGRESQL)
+
+
+def _mark_postgresql_expected_failures(config: pytest.Config, items: list[pytest.Item]) -> None:
+    reasons = read_expected_failures(POSTGRESQL_EXPECTED_FAILURES)
+    if _collects_every_scenario(config):
+        validate_every_name_collected(items, reasons)
+    mark_expected_failures(items, reasons)
+
+
+def _collects_every_scenario(config: pytest.Config) -> bool:
+    is_narrowed = bool(config.option.keyword or config.option.markexpr)
+    return not is_narrowed and any(Path(arg).name == SCENARIOS_MODULE for arg in config.args)
+
+
+def _keep_the_shard(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Round-robin rather than in halves, so each shard takes a share of every feature
     file and the shards stay even as one file grows. Every xdist worker collects the
     same order, so each computes the same shard."""
@@ -81,11 +121,41 @@ def write_config() -> Callable[[Path, dict[str, object]], Path]:
     return _write
 
 
+@pytest.fixture
+def versioned_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+    if _is_on_postgresql(request.config):
+        url: str = request.getfixturevalue("postgresql_url")
+        return {"warehouse_kind": WarehouseKind.POSTGRESQL.value, "warehouse_url": url}
+    return {"warehouse_kind": WarehouseKind.GIT.value}
+
+
+@pytest.fixture
+def default_storage(request: pytest.FixtureRequest) -> dict[str, str]:
+    """Empty on git, so a test reads the config of a deployment that names no storage."""
+    if _is_on_postgresql(request.config):
+        storage: dict[str, str] = request.getfixturevalue("versioned_storage")
+        return storage
+    return {}
+
+
+@pytest.fixture
+def storage_by_backend(versioned_storage: dict[str, str]) -> dict[str, dict[str, str]]:
+    """The storage section each word of a scenario names."""
+    return {
+        "versioned": versioned_storage,
+        "unversioned": {"warehouse_kind": WarehouseKind.NON_VERSIONED.value},
+    }
+
+
 @pytest.fixture(autouse=True)
-def isolated_dependencies(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The env var must be cleared, not just left to a test's own value: a developer
+def isolated_dependencies(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str]
+) -> None:
+    """The env var must be replaced, not just left to a test's own value: a developer
     running the suite locally may have it set for a real deployment."""
     monkeypatch.delenv(ENV_VAR, raising=False)
+    if default_storage:
+        monkeypatch.setenv(ENV_VAR, json.dumps({"storage": default_storage}))
     clear_dependencies()
 
 

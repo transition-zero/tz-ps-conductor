@@ -6,7 +6,7 @@ import re
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +21,7 @@ from pydantic import HttpUrl
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.app import build_app
 
+from tests.steps.api_client import build_config
 from tests.support.otlp_receiver import OtlpReceiver
 from tests.support.telemetry_endpoints import ENDPOINT_WITH_CREDENTIALS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
@@ -86,11 +87,16 @@ class TelemetryContext:
     child_result: dict[str, Any] | None = None
     last_span_is_recording: bool | None = None
     reference_body: object = None
+    default_storage: dict[str, str] = field(default_factory=dict)
 
 
 @pytest.fixture
-def telemetry_context(tmp_path: Path) -> Generator[TelemetryContext, None, None]:
-    context = TelemetryContext(stack=ExitStack(), storage_root=tmp_path / "storage")
+def telemetry_context(
+    tmp_path: Path, default_storage: dict[str, str]
+) -> Generator[TelemetryContext, None, None]:
+    context = TelemetryContext(
+        stack=ExitStack(), storage_root=tmp_path / "storage", default_storage=default_storage
+    )
     yield context
     context.stack.close()
     if context.receiver is not None:
@@ -131,10 +137,12 @@ def _record_all_three(context: TelemetryContext) -> None:
 
 
 def _build_env_config(context: TelemetryContext) -> dict[str, object]:
-    sections: dict[str, object] = {"storage": {"root_path": str(context.storage_root)}}
+    sections: dict[str, Mapping[str, object]] = {
+        "storage": {"root_path": str(context.storage_root)}
+    }
     if context.pending_config:
         sections["telemetry"] = context.pending_config
-    return sections
+    return build_config(context.default_storage, sections)
 
 
 def _attempt_start_in_process(context: TelemetryContext, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -246,7 +254,10 @@ def _(telemetry_context: TelemetryContext, endpoint: str) -> None:
 @given("telemetry is enabled with an OTLP endpoint on localhost where nothing listens")
 def _(telemetry_context: TelemetryContext, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     reference_root = tmp_path / "reference-storage"
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(reference_root)}}))
+    config = build_config(
+        telemetry_context.default_storage, {"storage": {"root_path": str(reference_root)}}
+    )
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     with TestClient(build_app()) as client:
         telemetry_context.reference_body = client.get("/api/frameworks").json()

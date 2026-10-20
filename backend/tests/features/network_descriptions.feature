@@ -1,7 +1,7 @@
 # Bound to tests/steps/network_descriptions.py and run by tests/test_features.py.
 #
 # A network's description is a field of the network, so it is versioned: a change saves
-# a new version. A file-backed warehouse keeps one version, so there a change moves the
+# a new version. An unversioned warehouse keeps one version, so there a change moves the
 # version id and the listing still holds one.
 
 Feature: A network's description
@@ -20,8 +20,8 @@ Feature: A network's description
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A network created without a description reports an empty one
     Given a running API against an empty warehouse
@@ -47,11 +47,11 @@ Feature: A network's description
 
     Examples:
       | backend     | versions |
-      | git-backed  | 2        |
-      | file-backed | 1        |
+      | versioned   | 2        |
+      | unversioned | 1        |
 
   Scenario: A description change is titled as one
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     When project "acme" is created
     And network "baseline" is created in "acme" on the "pypsa" framework
     And network "baseline" of "acme" is described as "2030 pathways"
@@ -75,8 +75,8 @@ Feature: A network's description
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A description change with a stale If-Match is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -93,8 +93,8 @@ Feature: A network's description
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A network's description travels with a project rename on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -108,8 +108,8 @@ Feature: A network's description
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A description change naming anything but a description is refused
     Given a running API against an empty warehouse
