@@ -319,10 +319,10 @@ DBOS runs the solve again when the service starts.
 
 Each solve process may use `compute.solve_memory_limit_bytes` more memory than it holds
 when the solve starts. Left out, the limit is four times `compute.memory_limit_bytes`, the
-memory a solve's queries may use before they spill to disk, so 4 GiB by default. A solve
-that goes over it, or whose query runs out of memory, fails with reason `out_of_memory`
-and is not retried. A limit that you set must be above `compute.memory_limit_bytes`, or
-the service does not start:
+memory a solve's queries may use before they spill to disk, so 4 GiB by default. When an
+allocation fails in Python (a `MemoryError`) or in a query (DuckDB's out-of-memory error),
+the solve fails with reason `out_of_memory` and is not retried. A limit that you set must
+be above `compute.memory_limit_bytes`, or the service does not start:
 
 ```json
 {"compute": {"memory_limit_bytes": 1073741824, "solve_memory_limit_bytes": 4294967296}}
@@ -334,9 +334,13 @@ uses, must be less than the container's limit.
 
 The limit counts what the solve adds after it starts, on every platform. Linux counts
 the data address space, macOS the whole address space and Windows the committed memory,
-so what one solve can reach in resident memory depends on the platform. A solve process
-that the operating system kills, for example when the machine runs out of memory, fails
-with reason `solver_error`, and its error says so.
+so what one solve can reach in resident memory depends on the platform.
+
+Not every failure to get memory is `out_of_memory`. A solve process that ends with no
+response fails with reason `solver_error`. This occurs when a native library stops the
+process at a failed allocation, and its error names the exit code. It also occurs when
+the operating system kills the process because the machine runs out of memory, and then
+its error names the SIGKILL.
 
 ### The solver log
 
