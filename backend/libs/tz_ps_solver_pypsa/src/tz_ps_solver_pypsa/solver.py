@@ -76,7 +76,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
         return _is_pypsa_importable()
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
-        from tz_ps_solver_pypsa._solve import solve_handover
+        from tz_ps_solver_pypsa.solve import solve_handover
 
         solve_handover(request, self._limits, self._log_poll_seconds)
         return request.output_handover

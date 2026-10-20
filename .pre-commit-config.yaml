@@ -133,3 +133,13 @@ repos:
         language: system
         files: ^frontend/(.*\.(ts|tsx|js|jsx|json|css|html)|biome\.json)$
         pass_filenames: false
+
+  # --- Desktop (Electron) -------------------------------------------------
+  - repo: local
+    hooks:
+      - id: desktop-biome
+        name: desktop biome (lint + format)
+        entry: bash -c 'cd desktop && exec pnpm exec biome check --write'
+        language: system
+        files: ^desktop/(.*\.(ts|cts|mts|js|cjs|mjs|json)|biome\.json)$
+        pass_filenames: false

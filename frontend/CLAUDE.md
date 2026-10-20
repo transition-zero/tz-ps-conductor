@@ -360,6 +360,7 @@ finding.
 | A bool field's checkbox: the effective value, an unset one muted with "default", and a reset to unset | `BoolToggle` | `features/components/bool-toggle` |
 | A pop-out tool beside a field's input: the helper type, the helpers a field offers, and its button and popover | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost, rate, lifetime and FOM: the annuity, the cost and its factors, the inputs remembered per type, the panel that hands back the value, the field helper that offers it, and the toolbar action that writes one value for each selected row (per km reads each row's length) | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
+| A newer release on the user's channel, as a dismissable banner with the upgrade command; hidden when `window.desktop` exists | `UpdateBanner`, `isInDesktopApp`, `DesktopBridge` | `features/updates/update-banner`, `desktop-bridge` |
 | A version's summary (time axis in words, component counts in the framework's order, a run's outcome) | `VersionSummary` | `features/versions/version-summary` |
 | A version named by project, network and version id, and the only queries for its body, read once | `VersionRef`, `versionBodyQueryOptions`, `versionBodySuspenseQueryOptions` | `features/versions/version-body` |
 | A link to a version's page | `VersionLink` | `features/versions/version-link` |

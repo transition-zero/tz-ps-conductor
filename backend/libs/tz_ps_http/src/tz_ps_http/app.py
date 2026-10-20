@@ -64,10 +64,13 @@ from tz_ps_composer import (
     get_import_store,
     get_runner,
     get_warehouse,
+    start_root_lock,
+    stop_root_lock,
     stop_runner,
     stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
@@ -612,6 +615,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
     try:
+        # Before anything opens the root, so a second process on it touches nothing.
+        start_root_lock()
         # A versioned backend opens its storage here, so an unusable root stops
         # startup before the runner recovers jobs against it.
         get_warehouse()
@@ -638,14 +643,17 @@ async def _stop_dependencies() -> None:
         try:
             await asyncio.to_thread(stop_warehouse)
         finally:
-            await asyncio.to_thread(stop_telemetry)
+            try:
+                await asyncio.to_thread(stop_telemetry)
+            finally:
+                stop_root_lock()
 
 
 async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_warehouse, stop_telemetry):
+    for stop in (stop_runner, stop_warehouse, stop_telemetry, stop_root_lock):
         try:
             await asyncio.to_thread(stop)
         except Exception:
@@ -657,7 +665,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
-        version="0.1.0",
+        version=get_release().version,
         lifespan=_build_dependencies,
         openapi_url=f"{API_PREFIX}/openapi.json",
         docs_url=f"{API_PREFIX}/docs",

@@ -108,6 +108,21 @@ def test_the_solve_limit_is_read_under_the_compute_key(
     assert get_config(ComputeConfig).solve_memory_limit_bytes == 8 * 1024**3
 
 
+def test_a_solve_limit_left_out_is_four_times_the_query_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    # A query limit above the old fixed 4 GiB default, which that default refused.
+    _use_config(
+        monkeypatch, write_config, tmp_path, {"compute": {"memory_limit_bytes": 8 * 1024**3}}
+    )
+
+    assert get_config(ComputeConfig).solve_memory_limit_bytes == 32 * 1024**3
+
+
+def test_the_solve_limit_is_4_gib_by_default() -> None:
+    assert ComputeConfig().solve_memory_limit_bytes == 4 * 1024**3
+
+
 @pytest.mark.parametrize("solve_limit", [1024, 2048])
 def test_a_solve_limit_at_or_below_the_query_limit_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig, solve_limit: int

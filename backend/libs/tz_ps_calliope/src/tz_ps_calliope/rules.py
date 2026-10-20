@@ -29,6 +29,9 @@ _LEVELS: Final = {TECH: TECH, TECH_NODE: TECH, NODE: NODE, GLOBAL: GLOBAL}
 _MOST_SPECIFIC_FIRST: Final = (TECH, NODE, GLOBAL)
 # Calliope's AttrStr, the names its maths files take.
 _MATH_NAME: Final = re.compile(r"[^_^\d]\w*")
+CONSTRAINTS_MATH_NAME: Final = "composer_constraints"
+"""The maths name a solve applies the network's custom constraints under, after every file
+of `Global.math`, which therefore may not hold it."""
 
 _Components = Mapping[str, Sequence[ComponentModel]]
 # (type, name, attribute, dimension names) of one held family member. A tuple, so holders
@@ -216,6 +219,11 @@ def _check_entries(content: Mapping[Any, Any]) -> list[str]:
     for name, entry in content.items():
         if not isinstance(name, str) or not _MATH_NAME.fullmatch(name):
             reasons.append(f"names {name!r}, which is not a maths name (one word in snake_case)")
+        elif name == CONSTRAINTS_MATH_NAME:
+            reasons.append(
+                f'names "{name}", but Composer applies the network\'s custom constraints under '
+                "that name; rename it"
+            )
         elif entry is None and name not in built_in:
             reasons.append(
                 f'sets "{name}" to null, which applies a built-in maths file, but none is '

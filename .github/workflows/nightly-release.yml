@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Build and smoke-test only, keep the wheel as a workflow artifact, publish and prune nothing
+        description: Build and smoke-test only, keep the wheel and the desktop installers as workflow artifacts, publish and prune nothing; builds macOS whatever the day
         type: boolean
         default: false
 
@@ -30,7 +30,9 @@ defaults:
 #
 #   gh secret set SLACK_NIGHTLY_WEBHOOK_URL --repo transition-zero/tz-ps-composer
 #
-# A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
+# A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes. It builds
+# the macOS desktop app on Tuesdays only (nightly_release.py says why), and a dispatched
+# run builds it whatever the day; a nightly without it still publishes Windows and Linux.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -41,6 +43,8 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       previous: ${{ steps.plan.outputs.previous }}
       prune: ${{ steps.plan.outputs.prune }}
+      app_version: ${{ steps.plan.outputs.app_version }}
+      macos: ${{ steps.plan.outputs.macos }}
     steps:
       - name: Refuse a nightly from a branch other than main
         if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
@@ -59,6 +63,7 @@ jobs:
           python3 backend/ci_scripts/nightly_release.py \
             --base "$base" --head "$GITHUB_SHA" --date "$(date -u +%Y%m%d)" \
             ${{ inputs.dry_run && '--dry-run' || '' }} \
+            ${{ github.event_name == 'workflow_dispatch' && '--every-target' || '' }} \
             < "$RUNNER_TEMP/tags" > "$RUNNER_TEMP/plan"
           cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
           {
@@ -74,11 +79,20 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.version }}
 
-  publish:
+  desktop:
     needs: [plan, build]
+    if: ${{ needs.plan.outputs.skip != 'true' }}
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ${{ needs.plan.outputs.app_version }}
+      wheel_version: ${{ needs.plan.outputs.version }}
+      macos: ${{ needs.plan.outputs.macos == 'true' }}
+
+  publish:
+    needs: [plan, build, desktop]
     if: ${{ !inputs.dry_run && needs.plan.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -87,17 +101,23 @@ jobs:
           name: tz-ps-composer-${{ needs.plan.outputs.version }}
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-app-*
+          merge-multiple: true
+          path: desktop
+
       # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
       # once every asset is attached. It deletes the draft on a failed upload; --draft
       # would leave it behind, and a retry could not create the same tag.
-      - name: Tag the commit and publish the wheel and sdist as a pre-release
+      - name: Tag the commit and publish the wheel, the sdist and the desktop app as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
           PREVIOUS: ${{ needs.plan.outputs.previous }}
         run: |
-          gh release create "$TAG" dist/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
+          gh release create "$TAG" dist/* desktop/* --prerelease --target "$GITHUB_SHA" --title "$TAG" \
             --generate-notes ${PREVIOUS:+--notes-start-tag "$PREVIOUS"}
 
   announce:

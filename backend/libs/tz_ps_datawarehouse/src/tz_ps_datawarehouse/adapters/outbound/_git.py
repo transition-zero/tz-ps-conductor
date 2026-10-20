@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -73,6 +72,7 @@ from tz_ps_datawarehouse.adapters.outbound.stored_network import (
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
+from tz_ps_datawarehouse.git_installed import is_git_installed
 
 logger = logging.getLogger(__name__)
 
@@ -115,10 +115,27 @@ _RECONCILED_TITLE = "Imported an update made outside git"
 newest edit wins, committed as a new version rather than left stale or discarded."""
 
 
+_PATH_GIT = "git"
+_git_launcher = _PATH_GIT
+
+
+def configure_git(git_path: str | None) -> None:
+    """Process-wide, as the binary the exec path names is: the last GIT warehouse built
+    decides which git every adapter in the process runs."""
+    global _git_launcher
+    launcher = os.path.expanduser(git_path) if git_path else _PATH_GIT
+    if os.path.dirname(launcher):
+        # Git runs with the repository as its working directory, so a relative path is
+        # pinned to the process's here.
+        launcher = os.path.abspath(launcher)
+    _git_launcher = launcher
+    _find_exec_path_git.cache_clear()
+
+
 def validate_git_installed() -> None:
-    """Raise GitNotInstalledError if the `git` binary isn't on PATH."""
-    if shutil.which("git") is None:
-        raise_logged(logger, GitNotInstalledError())
+    if not is_git_installed(_git_launcher):
+        configured = None if _git_launcher == _PATH_GIT else _git_launcher
+        raise_logged(logger, GitNotInstalledError(configured))
     logger.debug("git binary found")
 
 
@@ -288,7 +305,11 @@ def _run_git(
 
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(
-        ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_environment
+        _build_git_command(args),
+        cwd=cwd,
+        input=input_bytes,
+        capture_output=True,
+        env=full_environment,
     )
     if result.returncode != 0 and not on_error_raise:
         logger.debug("git %s exited %d", args[0], result.returncode)
@@ -304,8 +325,31 @@ def write_git_output(args: list[str], *, cwd: Path, destination: Path) -> None:
     logger.debug("running git %s into %s (cwd=%s)", " ".join(args), destination, cwd)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("wb") as sink:
-        result = subprocess.run(["git", *args], cwd=cwd, stdout=sink, stderr=subprocess.PIPE)
+        result = subprocess.run(
+            _build_git_command(args), cwd=cwd, stdout=sink, stderr=subprocess.PIPE
+        )
     _raise_when_git_failed(args, result.returncode, result.stderr)
+
+
+def _build_git_command(args: list[str]) -> list[str]:
+    return [_find_exec_path_git() or _git_launcher, *args]
+
+
+@lru_cache(maxsize=1)
+def _find_exec_path_git() -> str | None:
+    """The git binary in ``git --exec-path``, which the ``git`` on PATH may only launch:
+    Git for Windows' ``bin`` and ``cmd`` ``git.exe`` start it as a second process, and
+    macOS's ``/usr/bin/git`` goes through ``xcrun``. Called directly, Git for Windows'
+    binary sets the ``MSYSTEM``, ``PATH`` and ``HOME`` its launcher would."""
+    try:
+        result = subprocess.run([_git_launcher, "--exec-path"], capture_output=True)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    exec_path = Path(result.stdout.decode("utf-8").strip()).absolute()
+    binary = exec_path / ("git.exe" if os.name == "nt" else "git")
+    return str(binary) if binary.is_file() else None
 
 
 def _raise_when_git_failed(args: list[str], returncode: int, stderr: bytes) -> None:
@@ -327,8 +371,8 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
     Never mixes one real value with a fake one - if either is unset, both
     fall back together.
     """
-    name = _find_config_value(root, "user.name")
-    email = _find_config_value(root, "user.email")
+    held = _read_config_values(root, r"^user\.(name|email)$")
+    name, email = held.get("user.name"), held.get("user.email")
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
         return CommitIdentity(name, email)
@@ -348,6 +392,21 @@ def _find_config_value(root: Path, key: str) -> str | None:
     result = _run_git(["config", "--get", key], cwd=root, on_error_raise=False)
     value = result.decode("utf-8").strip()
     return value or None
+
+
+def _read_config_values(root: Path, pattern: str) -> dict[str, str]:
+    """Each key matching ``pattern`` with its last value, which is the one ``git config
+    --get`` answers, in one call. Git names a key in lower case, and leaves out the
+    newline when the key holds no value."""
+    output = _run_git(
+        ["config", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    values: dict[str, str] = {}
+    for entry in output.split("\0"):
+        if entry:
+            key, _, value = entry.partition("\n")
+            values[key] = value.strip()
+    return values
 
 
 def write_object(root: Path, data: bytes) -> str:
@@ -854,7 +913,8 @@ class _DocumentCache:
 
 
 class CachedReads:
-    """One warehouse's reads of what an object id names, which no write can change.
+    """One warehouse's reads of what an object id names, which no write can change. Its
+    network and project adapters share one when they share a root.
 
     Never add a read that resolves a ref here: another process can move the ref, and
     the cache would go on answering the object it named before. The commit identity is

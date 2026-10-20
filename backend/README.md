@@ -37,7 +37,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
-Individual environment variables do not override it; the Docker image ships its own
+Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
 (the repository's `deploy/config.json`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
@@ -47,6 +47,12 @@ and ignores the rest; a key no package claims is ignored.
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+### Checking for a newer release
+
+`GET /api/version` looks up newer releases on GitHub in the background. Switch it off, so
+that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
+`TZ_PS_COMPOSER_CHECK_RELEASES=false`; the variable wins when both are set.
 
 ### Where a time series is stored
 
@@ -317,10 +323,14 @@ ends. A solve that crashes or uses too much memory therefore fails alone: the AP
 the other solves keep running. If the service stops, each solve process stops too, and
 DBOS runs the solve again when the service starts.
 
-Each solve process may use `compute.solve_memory_limit_bytes` of memory, 4 GiB by
-default. A solve that goes over it fails with reason `out_of_memory` and is not retried.
-The limit must be above `compute.memory_limit_bytes`, the memory a solve's queries may
-use before they spill to disk, or the service does not start:
+Each solve process may use `compute.solve_memory_limit_bytes` more memory than it holds
+when the solve starts. Left out, the limit is four times `compute.memory_limit_bytes`, the
+memory a solve's queries may use before they spill to disk, so 4 GiB by default. A solve
+fails with reason `out_of_memory`, and is not retried, when an allocation fails in Python
+(a `MemoryError`) or in a query (DuckDB's out-of-memory error). It fails the same way when
+any other error occurs while the solve is within 64 MiB of its limit, because a library
+that cannot get memory often reports its own error. A limit that you set must be above
+`compute.memory_limit_bytes`, or the service does not start:
 
 ```json
 {"compute": {"memory_limit_bytes": 1073741824, "solve_memory_limit_bytes": 4294967296}}
@@ -330,10 +340,15 @@ Choose the limits so that they fit the machine or the container:
 `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory the API
 uses, must be less than the container's limit.
 
-On Linux and macOS the limit counts address space that the libraries reserve and do not
-use. A solve process on an 8-core Linux machine holds about 2 GiB of it before the
-solve starts, so the default leaves a solve about 2 GiB. On Windows the limit counts the
-memory the process commits.
+The limit counts what the solve adds after it starts, on every platform. Linux counts
+the data address space, macOS the whole address space and Windows the committed memory,
+so what one solve can reach in resident memory depends on the platform.
+
+A solve process that ends with no response cannot report `out_of_memory`, so it fails
+with reason `solver_error`. This occurs when a native library stops the
+process at a failed allocation, and its error names the exit code. It also occurs when
+the operating system kills the process because the machine runs out of memory, and then
+its error names the SIGKILL.
 
 ### The solver log
 
@@ -348,8 +363,8 @@ the run page's Log tab shows them as they arrive.
   lines that attempt wrote before are dropped, and a `composer` line says so.
 - **The file.** HiGHS writes to a file in the solve's own directory,
   `<storage.root_path>/solve-processes/<directory>/solver-logs/`, which is read every
-  `log_poll_seconds`. The solve process passes the lines to the service through a second
-  file in the same directory, and the directory is deleted when the solve ends. A
+  `log_poll_seconds`. The solve process passes the lines to the service through a
+  `multiprocessing` pipe, and the directory is deleted when the solve ends. A
   service killed part way through a solve leaves the directory there. At start-up,
   before any solve runs, the service deletes every directory in `solve-processes`.
 - **The console.** HiGHS still writes to the server's console too, so the terminal or

@@ -5,69 +5,61 @@ import importlib.util
 import json
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from tz_ps_models import FailureReason, LogLine, ObjectKey
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_models import LogLine, ObjectKey
 from tz_ps_ports import (
+    NetworkHandover,
     NetworkHandoverRecord,
-    SolvedResponse,
-    SolveError,
-    SolveErrorResponse,
+    ObjectStore,
     SolverDependencies,
     SolveRequest,
     SolveRequestRecord,
-    SolveResponse,
     SolverLog,
-    TransientSolveError,
-    TransientSolveErrorResponse,
 )
+from tz_ps_runner import PreparedSolve
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies, solve_process
-from tz_ps_composer.compute_config import (
-    DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
-    DEFAULT_SOLVE_MEMORY_LIMIT_BYTES,
-)
+from tz_ps_composer.compute_config import DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
 from tz_ps_composer.dependencies import ENV_VAR
 from tz_ps_composer.logging_config import LoggingConfig
 from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
-_SMALL_LIMIT_BYTES = 256 * 1024**2
 _requires_calliope = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
 )
 
 
-class _ScriptedSolver:
+class _UnsolvedSolver:
     framework = "pypsa"
-
-    def __init__(self, solve: Callable[[SolveRequest], object], events: list[str]) -> None:
-        self._solve = solve
-        self._events = events
-        self.requests: list[SolveRequest] = []
 
     def is_provisioned(self) -> bool:
         return True
 
-    def solve(self, request: SolveRequest) -> object:
-        self.requests.append(request)
-        self._events.append("solve")
-        return self._solve(request)
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        raise AssertionError("the solve process solves once the solve is prepared")
 
 
 class _Registry:
-    def __init__(self, solver: _ScriptedSolver) -> None:
-        self.solver = solver
+    def __init__(self) -> None:
+        self.solver = _UnsolvedSolver()
         self.dependencies: list[SolverDependencies] = []
+        self.discovered: list[str] = []
 
     def __call__(self, dependencies: SolverDependencies) -> _Registry:
         self.dependencies.append(dependencies)
         return self
 
-    def get_solver(self, framework: str) -> _ScriptedSolver:
+    def discover_framework(self, framework: str) -> None:
+        self.discovered.append(framework)
+
+    def get_solver(self, framework: str) -> _UnsolvedSolver:
         return self.solver
 
 
@@ -87,52 +79,72 @@ def _request() -> SolveRequestRecord:
     )
 
 
-def _solve_with(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, solve: Callable[[SolveRequest], object]
-) -> tuple[SolveResponse, _Registry, list[str]]:
-    """The memory limit is recorded, never applied: applying it would limit the test run."""
-    events: list[str] = []
-    registry = _Registry(_ScriptedSolver(solve, events))
+def _storage(tmp_path: Path) -> StorageConfig:
+    return StorageConfig(root_path=str(tmp_path / "bound-root"))
+
+
+def _build_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[PreparedSolve, _Registry, list[str]]:
+    loaded: list[str] = []
+    registry = _Registry()
     monkeypatch.setattr(solve_process, "SolverRegistry", registry)
-    monkeypatch.setattr(
-        solve_process, "_load_solve_runtime", lambda framework: events.append(f"load {framework}")
-    )
-    monkeypatch.setattr(
-        solve_process, "limit_memory", lambda limit: events.append(f"limit {limit}")
-    )
-    monkeypatch.setattr(solve_process, "configure_logging", lambda config: None)
+    monkeypatch.setattr(solve_process, "_load_solve_runtime", loaded.append)
+    monkeypatch.setattr(solve_process, "configure_forwarded_logging", lambda config: None)
     monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
-    return solve_process.solve(_request(), tmp_path, _DiscardedLog()), registry, events
+    prepared = solve_process.build_prepared_solve(
+        _storage(tmp_path), _request(), tmp_path, _DiscardedLog()
+    )
+    return prepared, registry, loaded
 
 
-def _raise(error: BaseException) -> Callable[[SolveRequest], object]:
-    def _solve(request: SolveRequest) -> object:
-        raise error
-
-    return _solve
-
-
-class TestSolve:
-    def test_a_solve_that_returns_is_solved(
+class TestBuildPreparedSolve:
+    def test_the_solver_is_the_one_for_the_requests_framework(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        result, _, _ = _solve_with(monkeypatch, tmp_path, lambda request: request.output_handover)
+        prepared, registry, _ = _build_with(monkeypatch, tmp_path)
 
-        assert result == SolvedResponse()
+        assert prepared.solver is registry.solver
 
-    def test_the_runtime_loads_before_the_limit_and_the_limit_before_the_solve(
+    def test_only_the_requests_framework_is_discovered(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _, _, events = _solve_with(monkeypatch, tmp_path, lambda request: None)
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
 
-        assert events == ["load pypsa", f"limit {DEFAULT_SOLVE_MEMORY_LIMIT_BYTES}", "solve"]
+        assert registry.discovered == ["pypsa"]
 
-    def test_the_solver_is_given_the_request_and_its_handovers(
+    def test_the_store_is_built_from_the_bound_storage_not_the_config(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _, registry, _ = _solve_with(monkeypatch, tmp_path, lambda request: None)
+        # Arrange
+        monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path / "other")}}))
+        built_from: list[StorageConfig] = []
 
-        (given,) = registry.solver.requests
+        def build_object_store(storage: StorageConfig) -> ObjectStore:
+            built_from.append(storage)
+            return InMemoryObjectStore()
+
+        monkeypatch.setattr(solve_process, "build_object_store", build_object_store)
+
+        # Act
+        _build_with(monkeypatch, tmp_path)
+
+        # Assert
+        assert built_from == [_storage(tmp_path)]
+
+    def test_the_solve_runtime_is_loaded(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _, _, loaded = _build_with(monkeypatch, tmp_path)
+
+        assert loaded == ["pypsa"]
+
+    def test_the_request_keeps_its_parameters_and_its_handovers(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        prepared, _, _ = _build_with(monkeypatch, tmp_path)
+
+        given = prepared.request
         assert (given.solve_id, dict(given.params)) == ("run-1", {"time_limit": 60})
         assert (given.input_handover.as_record(), given.output_handover.as_record()) == (
             _record("input"),
@@ -142,74 +154,13 @@ class TestSolve:
     def test_the_solve_spills_into_its_own_directory_under_the_query_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _, registry, _ = _solve_with(monkeypatch, tmp_path, lambda request: None)
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
 
         (dependencies,) = registry.dependencies
         assert dependencies.limits is not None
         assert (dependencies.limits.spill_directory, dependencies.limits.memory_limit_bytes) == (
             tmp_path,
             DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
-        )
-
-    def test_running_out_of_memory_is_reported_against_the_limit(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
-
-        assert result == SolveErrorResponse(
-            reason=FailureReason.OUT_OF_MEMORY,
-            detail="the solve went over its memory limit of 4.0 GiB",
-        )
-
-    def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        compute = {"memory_limit_bytes": 128 * 1024**2, "solve_memory_limit_bytes": 256 * 1024**2}
-        monkeypatch.setenv(ENV_VAR, json.dumps({"compute": compute}))
-
-        result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(MemoryError()))
-
-        assert isinstance(result, SolveErrorResponse)
-        assert result.detail == "the solve went over its memory limit of 256.0 MiB"
-
-    def test_the_limit_is_the_configured_solve_limit(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        monkeypatch.setenv(
-            ENV_VAR, json.dumps({"compute": {"solve_memory_limit_bytes": 8 * 1024**3}})
-        )
-
-        _, _, events = _solve_with(monkeypatch, tmp_path, lambda request: None)
-
-        assert f"limit {8 * 1024**3}" in events
-
-    def test_a_refusal_keeps_its_reason_and_detail(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        refusal = SolveError(FailureReason.INFEASIBLE, "pypsa solve warning: infeasible")
-
-        result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(refusal))
-
-        assert result == SolveErrorResponse(
-            reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
-        )
-
-    def test_a_transient_failure_stays_transient(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        failure = TransientSolveError("the object store did not answer")
-
-        result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(failure))
-
-        assert result == TransientSolveErrorResponse(detail="the object store did not answer")
-
-    def test_any_other_failure_is_a_solver_error(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        result, _, _ = _solve_with(monkeypatch, tmp_path, _raise(RuntimeError("boom")))
-
-        assert result == SolveErrorResponse(
-            reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: boom"
         )
 
 
@@ -230,20 +181,24 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
     applied: list[LoggingConfig] = []
 
-    def prepare(request: SolveRequestRecord, directory: Path, log: SolverLog) -> object:
+    def build_from_the_registry(
+        storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
+    ) -> PreparedSolve:
         # What Framework.get calls in a process whose discovery is switched on.
         dependencies._discover_on_first_lookup()
         raise _Stop
 
-    monkeypatch.setattr(solve_process, "configure_logging", applied.append)
     monkeypatch.setattr(dependencies, "configure_logging", applied.append)
-    monkeypatch.setattr(solve_process, "_prepare", prepare)
+    monkeypatch.setattr(solve_process, "_build_from_the_registry", build_from_the_registry)
 
     # Act
-    solve_process.solve(_request(), tmp_path, _DiscardedLog())
+    with pytest.raises(_Stop):
+        solve_process.build_prepared_solve(
+            _storage(tmp_path), _request(), tmp_path, _DiscardedLog()
+        )
 
     # Assert
-    assert [config.file for config in applied] == [None]
+    assert (applied, (tmp_path / "composer.log").exists()) == ([], False)
 
 
 def _list_entry_point_names(group: str) -> list[str]:
@@ -287,23 +242,3 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
     )
 
     assert completed.stdout.strip() == "False True"
-
-
-_ALLOCATE_OVER_THE_LIMIT = f"""
-from tz_ps_composer.memory_limit import limit_memory
-limit_memory({_SMALL_LIMIT_BYTES})
-try:
-    held = bytearray({4 * _SMALL_LIMIT_BYTES})
-except MemoryError:
-    raise SystemExit(0)
-raise SystemExit(1)
-"""
-
-
-def test_an_allocation_over_the_limit_raises_memory_error() -> None:
-    # In a process of its own, because the limit cannot be lifted once it applies.
-    completed = subprocess.run(
-        [sys.executable, "-c", _ALLOCATE_OVER_THE_LIMIT], timeout=TIMEOUT_SECONDS, check=False
-    )
-
-    assert completed.returncode == 0

@@ -14,7 +14,7 @@ import tz_ps_models.framework as framework_registry
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
-from tz_ps_composer import logging_config
+from tz_ps_composer import logging_config, update_check
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 if TYPE_CHECKING:
@@ -87,6 +87,18 @@ def isolated_dependencies(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) 
     running the suite locally may have it set for a real deployment."""
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
+
+
+@pytest.fixture(autouse=True)
+def no_release_lookup_reaches_github(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[None, None, None]:
+    """A scenario that serves a release list points these at its own fakes."""
+    monkeypatch.setattr(update_check, "GH_EXECUTABLE", "tz-ps-composer-test-no-such-gh")
+    monkeypatch.setattr(update_check, "RELEASES_URL", "http://127.0.0.1:9/releases")
+    update_check.forget_cached_releases()
+    yield
+    update_check.forget_cached_releases()
 
 
 @pytest.fixture(autouse=True)

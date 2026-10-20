@@ -918,6 +918,13 @@ def _(lifecycle_context: LifecycleContext, name: str, first: float, second: floa
     assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second]
 
 
+@then(parsers.parse('generator "{name}" reports a p of {first:f}, {second:f} then {third:f}'))
+def _(
+    lifecycle_context: LifecycleContext, name: str, first: float, second: float, third: float
+) -> None:
+    assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second, third]
+
+
 @then("every output is one number or one value per snapshot")
 def _(lifecycle_context: LifecycleContext) -> None:
     body = _body(lifecycle_context)

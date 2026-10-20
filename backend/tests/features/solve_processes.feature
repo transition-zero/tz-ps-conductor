@@ -1,18 +1,18 @@
 # Bound to tests/steps/solve_processes.py and run by tests/test_features.py.
 #
-# Each solve runs in a process of its own, under compute.solve_memory_limit_bytes. A
-# solve process needs more than 256 MiB to start, so a limit of 256 MiB fails any solve,
-# and a limit of 16 GiB fails none of these. The dispatch network is the one
-# api_lifecycle.feature solves.
+# Each solve runs in a process of its own, under compute.solve_memory_limit_bytes, which
+# counts what the solve adds after it starts. On Linux a thread's stack takes 8 MiB, so a
+# solve cannot start one within 4 MiB, and a limit of 16 GiB fails none of these. The
+# dispatch network is the one api_lifecycle.feature solves.
 
 Feature: Each solve runs in a process of its own, under a memory limit
 
   Scenario: A solve that goes over its memory limit fails alone, and the API keeps answering
-    Given a running API whose solves may use 268435456 bytes
+    Given a running API whose solves may use 4194304 bytes and whose queries may use 1048576 bytes
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
-    Then the run reports failure reason "out_of_memory" and error "the solve went over its memory limit of 256.0 MiB"
+    Then the run reports failure reason "out_of_memory" and error "the solve went over its memory limit of 4.0 MiB"
     And the API answers the next request
 
   Scenario: Two solves that run at the same time both finish

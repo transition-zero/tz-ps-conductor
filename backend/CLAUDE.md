@@ -320,6 +320,39 @@ repeated here.
   `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
   `Warehouse.stop`, which a backend fills when it starts something, and runs after
   `stop_runner()`, because the runner holds the warehouse.
+- **One process owns a storage root.** `start_root_lock()` takes an OS lock on
+  `<root>/state/composer.lock` (`flock` on POSIX, `msvcrt.locking` on Windows), so the OS
+  releases it however the process ends; a second process on the root gets
+  `StorageRootInUseError`. `tz-ps-composer serve` takes it before binding its port, and
+  exits with `ROOT_IN_USE_EXIT_CODE` (4), or with uvicorn's startup-failure code (3) when the
+  root cannot be created or opened; the HTTP lifespan takes it again (a no-op in
+  that process) before the warehouse opens, so `tz-ps-http` and a bare uvicorn hold it
+  too. `seed` and a notebook do not take it. `stop_root_lock()` runs last in the lifespan's
+  shutdown and in `clear_dependencies()`.
+- **A supervising process drives `serve` through its standard streams.** Once the server
+  is listening, `serve` prints `Serving Composer at <url>` and then one JSON line,
+  `{"event": "listening", "url": "<url>"}`, carrying the bound port, which is the only
+  way to learn it under `--port 0`. The url names the address the first socket bound,
+  a wildcard as its loopback, never a host name: a name resolving to two addresses gets
+  a different port on each under `--port 0`. `--stop-on-stdin-close` shuts down gracefully,
+  lifespan and DBOS included, when standard input reaches end of file; it is the stop
+  that works on Windows, which has no SIGTERM, and it exposes nothing over HTTP.
+  Its watcher reads a private copy of standard input and puts the null device in its
+  place, because on Windows a child, such as git, that inherits a pipe with a read
+  pending on it hangs at start-up.
+- **`GET /version` answers the newest release on the running channel, from
+  `tz_ps_composer.update_check`, and never waits for it.** A cold or stale cache starts
+  one background lookup (a daemon thread; only one is in flight) and the request answers
+  what the cache already holds, so the first read has no `newer_release`. The lookup runs
+  `gh api` when `gh` is on the path and exits 0, otherwise one unauthenticated `urllib`
+  request, each with a 3 s timeout, and the parsed list is cached for an hour (five
+  minutes after a failure). Any failure answers no newer release and logs one warning
+  until a lookup succeeds; it never becomes a 5xx. The `updates` section
+  (`UpdatesConfig`) has `check_releases`, true by default; false means no lookup ever
+  runs. `TZ_PS_COMPOSER_CHECK_RELEASES`, when set, replaces the key. A test never reaches
+  GitHub: the autouse `no_release_lookup_reaches_github` points `GH_EXECUTABLE` and
+  `RELEASES_URL` at nothing, a scenario fakes `gh` on the path or serves the REST answer
+  locally, and `update_check.wait_for_lookup` lets it wait for the background lookup.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -343,7 +376,8 @@ repeated here.
   rejects the retired `warehouse` key by name for that reason.
 - **Where it comes from:** `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a
   file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults,
-  and is read once per process. Individual environment variables never override it; a
+  and is read once per process. Individual environment variables do not override it, with
+  one exception, `TZ_PS_COMPOSER_CHECK_RELEASES` over `updates.check_releases`; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
   warehouse; setting it yourself turns that off. `tz-ps-composer serve` and `seed` set
@@ -363,6 +397,13 @@ repeated here.
   password file, as the telemetry endpoint keeps its credentials out of the document.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
+- **`storage.git_path`:** the git a `GIT` warehouse runs in place of the one on the
+  path; every other kind refuses it. `configure_git` expands a `~` and pins a path with a
+  directory part to the process's working directory, since git runs in the repository. Set, it turns off the fall-back to
+  `NON_VERSIONED`, and a path that is not a runnable git (`is_git_installed`) is
+  `GitNotInstalledError` naming it. The factory hands it to the git adapter through
+  `_git.configure_git`, which is process-wide like the cached exec-path binary: the last
+  `GIT` warehouse built decides which git every git adapter in the process runs.
 - **`storage.postgresql_limits`:** the pool size and the time limits of a `POSTGRESQL`
   warehouse's engine, as one `PostgresqlLimits` group; every other kind refuses it. A key
   left out keeps its default. The factory passes the group to `build_engine`, which takes
@@ -407,17 +448,24 @@ repeated here.
   format. **The composition root always gives a solver a `SolveLimits`**; `None` on the
   port is for `Runner`'s default registry and a solver that submits its work to a
   service.
-- **`compute.solve_memory_limit_bytes` (default 4 GiB) is the hard limit on one solve's
-  process.** `ComputeConfig` refuses a value at or below `compute.memory_limit_bytes`,
+- **`compute.solve_memory_limit_bytes` is the hard limit on how much one solve's process
+  may grow.** Left out, `ComputeConfig` sets it to `SOLVE_LIMIT_PER_QUERY_LIMIT` (4) times
+  `compute.memory_limit_bytes`, 4 GiB by default; a fixed default would refuse a document
+  that raised only the query limit. `ComputeConfig` refuses a value at or below `compute.memory_limit_bytes`,
   because a DuckDB query would then fail on the process's limit before its own limit
   could spill it; the refusal is an `InvalidConfigError`, so the API does not start. The
   limits must fit the machine: `worker_concurrency` times this limit, plus what the API
-  uses, stays below the container's limit. `tz_ps_composer.memory_limit` applies it in
-  the solve process: `RLIMIT_DATA` on Linux and macOS, a Job Object with
-  `JOB_OBJECT_LIMIT_PROCESS_MEMORY` on Windows. **`RLIMIT_DATA` counts address space that
-  is reserved and never used:** a solve process on an 8-core Linux machine holds about
-  2 GiB of it before the solve starts, with about 380 MiB resident, so the default leaves
-  a solve about 2 GiB.
+  uses, stays below the container's limit. The composition root reads it into
+  `SolveProcessSettings.memory_limit_bytes`, so the API reads it once at start-up, and
+  `tz_ps_runner.memory_limit` applies it in the solve process: `RLIMIT_DATA` on Linux
+  and macOS, a Job Object with `JOB_OBJECT_LIMIT_PROCESS_MEMORY` on Windows. **The limit
+  is set to what the process holds when it applies, plus the configured limit,** because
+  each platform counts something a process already holds a lot of: Linux `VmData` (about
+  2 GiB of reserved, never used address space in a solve process on an 8-core machine),
+  macOS the whole virtual map (about 420 GiB in a bare Python, and it refuses a lower
+  `RLIMIT_DATA` with `EINVAL`), and Windows the commit charge (`PrivateUsage`). The
+  macOS size is read with the Mach `task_info`; CI has no macOS leg, so test a change to
+  it on a Mac.
 
 ### Errors & HTTP
 
@@ -660,7 +708,8 @@ repeated here.
   `dependencies.build_capabilities()` from the warehouse the server opened, never from the
   config: a document can name GIT while the server runs on JSON files. `network_history`
   is `NetworkWarehouse.keeps_history`; its `reason` is `git-not-installed` when the
-  composition root fell back (the document names no kind and git is absent), else `configured`. A reason is
+  composition root fell back (the document names no kind and `is_git_installed()` is
+  False), else `configured`. A reason is
   a `CapabilityReason` member, whose value a client matches on. It answers an `ETag`, a
   digest of the body, and `Cache-Control: no-cache`, as a framework read does.
 - **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
@@ -680,7 +729,11 @@ repeated here.
   Its tag is the framework's `revision`, which digests the vocabulary and
   `supports_constraints`; the framework body carries `supports_constraints`. The default
   is empty; PyPSA's is `tz_ps_pypsa.constraints.build_constraint_vocabulary()`, read off
-  `build_vocabulary()`, so it never offers what a save refuses.
+  `build_vocabulary()`, so it never offers what a save refuses. Calliope's is
+  `tz_ps_calliope.constraints.build_constraint_vocabulary()`: `flow_cap`, `storage_cap`
+  (kind `investment`), `flow_out` and `flow_in` (kind `dispatch`), each with the
+  registry's dimensions other than `timesteps` as its filter keys (`nodes`, `techs`,
+  `carriers`; `storage_cap` takes no `carriers`).
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
@@ -817,7 +870,13 @@ repeated here.
   `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
   PyPSA static-frame row, so a solve resolves it as the check does. Both pass the rows
   through `iterate_active_components` first, so an inactive component is neither counted
-  nor matched by a filter.
+  nor matched by a filter. Calliope's `list_variable_entries` gives each index of a
+  variable from how Composer places techs (a TechNode, or a transmission Tech at both
+  ends of its link, with the carriers its `carrier_in`/`carrier_out` flags name), and its
+  counts are the components holding an index a quantity matches, with no constants.
+  **The counts come from Composer's placement, not from Calliope's maths,** so a
+  `Global.math` that changes a variable's `where` is not reflected in them: a check can
+  count an index the solve never builds, or miss one it does.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other
@@ -1437,8 +1496,13 @@ repeated here.
   solve needs a version that is not the latest. The library never infers it from the
   machine: without git, construction fails with `GitNotInstalledError`, which names both
   ways out. The composition root alone falls back, passing `NON_VERSIONED` with a
-  warning when the document names no kind and git is not on the path. It sits beside
-  `kind` rather than extending it: a git warehouse is still a local root, and the
+  warning when the document names no kind, no `git_path`, and
+  `tz_ps_datawarehouse.is_git_installed()` is False. That predicate is the one the git
+  adapter's construction check uses, so the fall-back and `GitNotInstalledError` cannot
+  disagree. It trusts any git on the path, except macOS's `/usr/bin/git`: that is a stub
+  until the Command Line Tools are installed, and running it asks the user to install
+  them, so it asks `xcode-select -p` instead. **Never run `/usr/bin/git` to find out.**
+  It sits beside `kind` rather than extending it: a git warehouse is still a local root, and the
   `jobs_url` property still puts the runs and jobs database under it.
 
 ### Storage: the JSON adapters
@@ -1530,6 +1594,10 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`).
+- **Start git through `_git._build_git_command`, never as `["git", ...]`.** It runs the
+  binary `git --exec-path` names, found once per process, and falls back to the `git` on
+  PATH when that directory holds none. On Windows the `git` on PATH is Git for Windows'
+  launcher, which starts that binary as a second process on every call.
 - **Do not materialise a version with `git checkout`.** `HEAD` is unborn, every ref
   sits under `refs/tz-ps-warehouse/` with one `current` per network, and each commit
   holds one network's files at the top of its tree, so two checkouts would overwrite
@@ -1802,24 +1870,39 @@ lost.
   process and answers only `is_provisioned` and `build_solve_options`. `solve` makes a
   directory under `<root_path>/solve-processes/`, the solve's spill directory, and starts
   a `multiprocessing` child with the `spawn` method, never `fork`: a forked child keeps any
-  lock that DBOS's threads held. The child calls `SolveProcessSettings.target`, which the
-  composition root sets to `tz_ps_composer.solve_process.solve`, because only the
-  composition root names an object store adapter and `tz_ps_runner` may not import it. A
-  target is a module-level function, or a `functools.partial` of one, because the child
-  imports it by name. The child reads its config as the API did, through
-  `TZ_PS_COMPOSER_CONFIG`, which it inherits. It builds the framework's solver with the
-  directory as its spill directory, imports the framework's solve runtime, applies the
-  limit and solves. The messages are the port's: `SolveRequest.build_record(framework)`
-  gives a `SolveRequestRecord`, `SolveRequest.build_from_record` rebuilds the request in
-  the child, and the target returns a `SolveResponse`: `SolvedResponse`, or the
-  `SolveErrorResponse` or `TransientSolveErrorResponse` that carries the error it raised.
+  lock that DBOS's threads held. The child calls `SolveProcessSettings.build_prepared_solve`,
+  a `PreparedSolveFactory`, which the composition root sets to
+  `tz_ps_composer.solve_process.build_prepared_solve`, because only the composition root
+  names an object store adapter and `tz_ps_runner` may not import it. The factory is a
+  module-level function, or a `functools.partial` of one, because the child imports it by
+  name. The composition root binds the API's `StorageConfig` to it with
+  `functools.partial`, so the child builds its object store from the same storage as the
+  API, and reads the rest of its config as the API did, through `TZ_PS_COMPOSER_CONFIG`,
+  which the child inherits. It creates only the request's framework's solver
+  (`SolverRegistry.discover_framework`), with the directory as its spill directory,
+  imports the framework's solve runtime, and answers a `PreparedSolve`, the solver and
+  the request. `tz_ps_runner` then applies
+  `SolveProcessSettings.memory_limit_bytes` and solves. The messages are the port's:
+  `SolveRequest.build_record(framework)` gives a `SolveRequestRecord`,
+  `SolveRequest.build_from_record` rebuilds the request in the child, and the child
+  answers a `SolveResponse`: `SolvedResponse`, or the `SolveErrorResponse` or
+  `TransientSolveErrorResponse` that carries the error the factory or the solve raised.
   A solve on another machine would exchange the same messages. The local transport is
   one `multiprocessing` pipe, from the child to the parent: the log lines as the solver
-  writes them, which `LocalProcessSolver` passes to `SolveRequest.log` as they arrive, and then
-  the response. The pipe ends when the child does.
+  writes them, which `LocalProcessSolver` passes to `SolveRequest.log` as they arrive, the
+  child's log records, and then the response. The parent stops reading at the response,
+  not at the pipe's end, because a non-daemon thread that a library leaves running keeps
+  the child, and its end of the pipe, open. It then waits `_EXIT_GRACE_SECONDS` for the
+  child to exit and kills it.
+  - **The child's log records go to the parent.** `tz_ps_runner` puts a handler on the
+    child's root logger that sends each record through the pipe as plain fields, the
+    message with its traceback as text, and the parent hands it to the logger it names.
+    `configure_forwarded_logging` gives each package logger in the child no handler of its
+    own, so the parent's console and log file write every record once, and no second
+    process rotates the log file.
   - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
     process's stdout and stderr are the API's, so HiGHS stays on the server's console.
-  - **The child exits when the parent ends.** Before it calls the target, `tz_ps_runner`
+  - **The child exits when the parent ends.** Before it calls the factory, `tz_ps_runner`
     starts a thread in the child that waits on `multiprocessing.parent_process().sentinel`
     and ends the child with `PARENT_GONE_EXIT_CODE`, so a solve left running cannot write
     to the objects that the recovered attempt writes. The thread waits on a handle and
@@ -1828,12 +1911,21 @@ lost.
     that starts a solve must guard its start-up with `if __name__ == "__main__":`, as
     `tz-ps-composer serve` and `uvicorn` do.
   - **A `MemoryError` is `FailureReason.OUT_OF_MEMORY`,** with the limit in the detail,
-    and is not retried. A process that ends with no response, such as a
-    native library that stops the process when an allocation fails, is
-    `SOLVER_ERROR`, naming the exit code.
+    and is not retried. So is DuckDB's `OutOfMemoryException`, which is not a
+    `MemoryError`: `tz_ps_solver_support` turns it into a `SolveError` at its two DuckDB
+    entry points, `read_wide_frames` and `write_output_handover`. **Any other error raised
+    while the process is within `_NEAR_THE_LIMIT_BYTES` (64 MiB) of its limit is
+    `OUT_OF_MEMORY` too** (`memory_limit.is_near_the_memory_limit`), because a library that
+    cannot get memory raises its own error: Python's `can't start new thread`, DuckDB's
+    `OutOfMemoryException` in `connect`. A `TransientSolveError`, and a `SolveError` whose
+    reason is not `SOLVER_ERROR`, keep their own. A process that ends with no response,
+    such as a native library that stops the process when an allocation fails (DuckDB
+    aborts in `connect` under a 1 MiB allowance), is `SOLVER_ERROR`, naming the exit code. A child that SIGKILL ended, as the
+    operating system's out-of-memory killer does, stays `SOLVER_ERROR`, since another
+    process can send SIGKILL too, but its detail names that cause.
   - **Each solver package names its solve module in the `tz_ps_composer.solve_runtimes`
-    entry-point group, under its framework's name** (`pypsa = "tz_ps_solver_pypsa._solve"`).
-    The solve process imports it before the limit applies, because a library loaded
+    entry-point group, under its framework's name** (`pypsa = "tz_ps_solver_pypsa.solve"`).
+    The factory imports it before the limit applies, because a library loaded
     under `RLIMIT_DATA` can fail to reserve its memory, and OpenBLAS then ends the
     process. It is a declaration and not a method on the `Solver` port, because only
     this way of limiting memory needs it: a solve host in a container has a cgroup
@@ -2009,6 +2101,20 @@ lost.
   still fail the import. Only what the framework's models
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands, as before.
+- **A PyPSA import reads custom constraints from `n.meta["composer"]["constraints"]`.**
+  PyPSA writes `n.meta` into a `.nc` file as one JSON attribute, which
+  `tz_ps_reader_pypsa` reads onto `ReadNetwork.meta`. The key is a list of
+  `{name, expression, description?}`, nested under `composer` as a PyPSA user writes it;
+  a dotted `"composer.constraints"` key is not read. `tz_ps_pypsa.constraint_import`
+  checks the list as a save does, through `NetworkModel.check_constraints`. A constraint
+  with an error is left out and reported, and one with only warnings is kept and
+  reported, each as a `network-file-warning` located `constraints.<name>.expression`. A
+  `composer` that is not an object is one warning at `constraints`. A
+  key that is not a list, `null` included, is one warning at `constraints`, and a member
+  that is not a constraint object, or that repeats a name in any case, is one warning
+  each. A `meta` attribute that is not JSON, or not a JSON object, is one warning at
+  `meta`, and the import goes on as if it were empty. The import never fails for them. "Custom constraints aren't carried by .nc files" is not a warning: the
+  frontend's import summary shows it when a `.nc` import holds no constraints.
 
 ### Results
 
@@ -2037,7 +2143,17 @@ lost.
   `Composer-<name>`, leaving inactive components out and counting a quantity that matches
   nothing as 0. A constraint left with no decision variable fails the run before the solve
   with `FailureReason.INVALID`, naming it, and the version that run authored reads
-  `invalid`.
+  `invalid`. The Calliope solver compiles them in
+  `tz_ps_solver_calliope._custom_constraints` to one maths file applied after
+  `Global.math` as `composer_constraints` (`tz_ps_calliope.rules.CONSTRAINTS_MATH_NAME`,
+  which `Global.math` may not hold, so a save naming it there is refused), each
+  constraint named `composer_<n>` by its
+  place in the list (Calliope takes one snake_case word). A filter's matches become a
+  boolean lookup `composer_<n>_term_<p>` in `data_definitions`, declared in that maths file
+  and applied as `where(variable, lookup)`, so no label reaches a string Calliope parses,
+  whose parser refuses one that is not a plain word or that names a maths component. A
+  flow is weighted by `timestep_weights`. The dual is `backend.shadow_prices.get`, which
+  answers NaN for a MILP, and is then left out.
 - **A run keeps a copy of both, so a listing reads no version.**
   `LocalSolveWorker.record_outcome` reads them off the authored version's record
   (`get_record`, never the model) and passes them to `record_outcome` as

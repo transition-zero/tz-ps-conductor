@@ -67,7 +67,7 @@ Line references are on `main`.
   - Nominal variables exist only for extendable, active assets (`pypsa/optimization/variables.py:353-360`), so a fixed capacity has to become a constant.
   - Weighted time sums follow `global_constraints.py:580, 631`.
 - **GlobalConstraint cannot express these.** Its PyPSA 1.3 types (`primary_energy`, `operational_limit`, `tech_capacity_expansion_limit`, the transmission limits; `pypsa/optimization/global_constraints.py`) cover carrier caps and budgets. They do not cover ratios between assets, A ≥ k × B, minimum shares, or named sums.
-- **Calliope already has declarative maths.** It is held as the Composer-owned setting `Global.math` (`calliope.gen.json:1232-1238`), checked by `rules.py:175`, and written at solve (`tz_ps_solver_calliope/_solve.py:97-99`). This epic compiles to Calliope maths and merges it in.
+- **Calliope already has declarative maths.** It is held as the Composer-owned setting `Global.math` (`calliope.gen.json:1232-1238`), checked by `rules.py:175`, and written at solve (`tz_ps_solver_calliope/solve.py:97-99`). This epic compiles to Calliope maths and merges it in.
 - **The `Framework` protocol** (`tz_ps_models/framework.py:37-280`) has `list_network_problems` (:195) for whole-network checks at save. It gains the constraint check.
 - **Duals.** `assign_duals` writes only `GlobalConstraint-<name>` duals into `GlobalConstraint.mu` (`optimize.py:1168-1233`). Custom constraints need their own read, by name, from the solved model. A MILP has no duals.
 - **Results** today carry `objective`, `snapshots` and `outputs` (`core-api.yaml:1694-1728`). They gain a `constraints` section.
@@ -107,7 +107,7 @@ Line references are on `main`.
 
 **Decided:** C, by @jdunkerley in the design session (2026-10-16).
 
-Calliope declares `supports_constraints` from #922 on, when its check and solve land. Until then a Calliope network refuses constraints with `constraints-not-supported`, so a save cannot accept a constraint that a solve would ignore.
+Calliope declares `supports_constraints` from #922, the rung that lands its check and solve. On the rungs below it a Calliope network refuses constraints with `constraints-not-supported`, so a save cannot accept a constraint that a solve would ignore.
 
 ### 5. Vocabulary — **Decided**
 

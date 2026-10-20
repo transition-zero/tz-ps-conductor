@@ -34,6 +34,7 @@ from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._paths import (
     build_network_record_path,
     build_project_record_path,
+    encode_project_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -217,7 +218,7 @@ class TestConstruction:
     def test_raises_when_git_is_not_installed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(_git.shutil, "which", lambda _name: None)  # type: ignore[attr-defined]
+        monkeypatch.setattr("shutil.which", lambda _name: None)
         with pytest.raises(GitNotInstalledError):
             GitJsonNetworkWarehouse(tmp_path)
 
@@ -545,7 +546,7 @@ def _count_ref_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     real = subprocess.run
 
     def _counting(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[:2] in (["git", "rev-parse"], ["git", "for-each-ref"]):
+        if args[1:2] in (["rev-parse"], ["for-each-ref"]):
             read.append(args[1])
         return real(args, *rest, **kwargs)
 
@@ -591,12 +592,54 @@ class TestASaveReadsItsRefsOncePerStep:
         assert len(read) == 2
 
 
+def _record_config_reads(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    reads: list[list[str]] = []
+    real = subprocess.run
+
+    def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
+        if args[1:2] == ["config"]:
+            reads.append(args)
+        return real(args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", _recording)
+    return reads
+
+
+class TestAWarehouseReadsItsCommitIdentityOnce:
+    def test_across_both_adapters_and_every_write(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        projects = GitJsonProjectWarehouse(tmp_path, warehouse)
+        _run_git(tmp_path, "config", "user.name", "Ada Lovelace")
+        _run_git(tmp_path, "config", "user.email", "ada@example.com")
+        reads = _record_config_reads(monkeypatch)
+
+        # Act
+        projects.create(_project())
+        first = warehouse.add(_network(), "v1")
+        second = warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id)
+        projects.update(_project(description="2035 pathways"))
+
+        # Assert
+        assert len(reads) == 1
+        project_tip = _git.find_ref_sha(
+            tmp_path,
+            GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment("acme")),
+        )
+        assert project_tip is not None
+        assert {
+            _run_git(tmp_path, "log", "-1", "--format=%an <%ae>|%cn <%ce>", sha).strip()
+            for sha in (str(first.version_id), str(second.version_id), project_tip)
+        } == {"Ada Lovelace <ada@example.com>|Ada Lovelace <ada@example.com>"}
+
+
 def _record_ref_patterns(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     patterns: list[str] = []
     real = subprocess.run
 
     def _recording(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[:2] == ["git", "for-each-ref"]:
+        if args[1:2] == ["for-each-ref"]:
             patterns.extend(arg for arg in args[2:] if not arg.startswith("--"))
         return real(args, *rest, **kwargs)
 

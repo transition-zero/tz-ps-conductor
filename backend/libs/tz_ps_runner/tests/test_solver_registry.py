@@ -205,3 +205,31 @@ def test_a_solver_added_by_hand_is_not_wrapped(monkeypatch: pytest.MonkeyPatch) 
     registry.add_solver(solver)
 
     assert registry.get_solver("pypsa") is solver
+
+
+def test_discovering_one_framework_creates_no_other_frameworks_solver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    created: list[str] = []
+
+    def _recording(framework: str) -> Callable[[], Callable[[SolverDependencies], _Stub]]:
+        def _build(_dependencies: SolverDependencies) -> _Stub:
+            created.append(framework)
+            return _Stub(framework)
+
+        return lambda: _build
+
+    _fake_entry_points(
+        monkeypatch,
+        _EntryPoint("calliope", _recording("calliope")),
+        _EntryPoint("pypsa", _recording("pypsa")),
+    )
+    registry = _registry()
+
+    # Act
+    registry.discover_framework("PyPSA")
+    solver = registry.get_solver("pypsa")
+
+    # Assert
+    assert (solver.framework, created) == ("pypsa", ["pypsa"])

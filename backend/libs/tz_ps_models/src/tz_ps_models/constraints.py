@@ -61,7 +61,7 @@ class ConstraintQuantity(BaseModel):
     kind: str
     """The framework's own word for how the quantity enters a solve. PyPSA's are
     ``capacity`` (a variable when extendable, else a constant), ``dispatch`` and
-    ``input``."""
+    ``input``; Calliope's are ``investment`` and ``dispatch``."""
 
     filter_keys: tuple[str, ...]
 

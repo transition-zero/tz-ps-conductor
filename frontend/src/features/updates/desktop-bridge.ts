@@ -1,0 +1,49 @@
+export type DesktopUpdateChannel = "stable" | "nightly";
+
+export type DesktopUpdateStatus =
+	| "idle"
+	| "checking"
+	| "available"
+	| "downloading"
+	| "ready"
+	| "error"
+	| "unavailable";
+
+/** The desktop app's `UpdateState` (`desktop/src/updates.ts`). */
+export interface DesktopUpdateState {
+	readonly status: DesktopUpdateStatus;
+	readonly channel: DesktopUpdateChannel;
+	readonly currentVersion: string;
+	readonly version?: string;
+	readonly percent?: number;
+	/** macOS only: the page of the release that carries the dmg. */
+	readonly downloadUrl?: string;
+	readonly releasesUrl: string;
+}
+
+/** The desktop app's `DesktopUpdates` (`desktop/src/updates.ts`), which its preload
+ * exposes. */
+export interface DesktopUpdates {
+	getState(): Promise<DesktopUpdateState>;
+	onStateChange(listener: (state: DesktopUpdateState) => void): () => void;
+	check(): Promise<void>;
+	setChannel(channel: DesktopUpdateChannel): Promise<void>;
+	/** Does nothing while a run is in progress, and says so in a dialog. */
+	restartToInstall(): Promise<void>;
+	openDownload(): Promise<void>;
+}
+
+export interface DesktopBridge {
+	/** Absent from a desktop build older than its updater. */
+	readonly updates?: DesktopUpdates;
+}
+
+declare global {
+	interface Window {
+		desktop?: DesktopBridge;
+	}
+}
+
+export function isInDesktopApp(): boolean {
+	return window.desktop !== undefined;
+}

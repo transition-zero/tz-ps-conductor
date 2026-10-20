@@ -7,11 +7,14 @@ from pytest_bdd import scenarios
 from tests.steps.api_contract_conformance import *  # noqa: F401, F403
 from tests.steps.api_lifecycle import *  # noqa: F401, F403
 from tests.steps.api_problem_documents import *  # noqa: F401, F403
+from tests.steps.app_version import *  # noqa: F401, F403
 from tests.steps.calliope_components import *  # noqa: F401, F403
+from tests.steps.calliope_constraints import *  # noqa: F401, F403
 from tests.steps.calliope_file_import import *  # noqa: F401, F403
 from tests.steps.calliope_solve import *  # noqa: F401, F403
 from tests.steps.calliope_validation import *  # noqa: F401, F403
 from tests.steps.capabilities import *  # noqa: F401, F403
+from tests.steps.commitment_cost_series import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
 from tests.steps.component_handle import *  # noqa: F401, F403
@@ -57,6 +60,7 @@ from tests.steps.solve_processes import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
+from tests.steps.update_check import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")

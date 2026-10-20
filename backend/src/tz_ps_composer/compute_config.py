@@ -7,7 +7,7 @@ solver are two processes with two memory limits (#208 Part 2).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from pydantic import ConfigDict, model_validator
 from tz_ps_models import Config
@@ -17,8 +17,8 @@ DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES = 1_073_741_824
 """1 GiB. Do not import the warehouse's constant of the same value: the two settings are
 separate so that a deployment can move one and not the other."""
 
-DEFAULT_SOLVE_MEMORY_LIMIT_BYTES = 4_294_967_296
-"""4 GiB."""
+SOLVE_LIMIT_PER_QUERY_LIMIT = 4
+"""A solve limit left out is this many times the query limit: 4 GiB with the default."""
 
 SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"
@@ -35,7 +35,18 @@ class ComputeConfig(Config):
     Left unset, DuckDB takes about 80% of the machine, so a large query grows until the
     operating system stops the process."""
 
-    solve_memory_limit_bytes: int = DEFAULT_SOLVE_MEMORY_LIMIT_BYTES
+    solve_memory_limit_bytes: int = SOLVE_LIMIT_PER_QUERY_LIMIT * DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalise_a_left_out_solve_limit(cls, data: Any) -> Any:
+        # A fixed default would refuse a document that raised only the query limit.
+        if not isinstance(data, dict) or "solve_memory_limit_bytes" in data:
+            return data
+        query_limit = data.get("memory_limit_bytes", DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES)
+        if not isinstance(query_limit, int):
+            return data
+        return {**data, "solve_memory_limit_bytes": SOLVE_LIMIT_PER_QUERY_LIMIT * query_limit}
 
     @model_validator(mode="after")
     def _refuse_a_solve_limit_at_or_below_the_query_limit(self) -> ComputeConfig:
