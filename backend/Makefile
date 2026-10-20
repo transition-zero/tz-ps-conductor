@@ -8,11 +8,11 @@ install:
 	uv sync --all-packages --all-extras
 	uv run pre-commit install --config $(PRE_COMMIT_CONFIG)
 
-# frontend-biome is skipped: it shells out to `pnpm exec biome`, and this target
-# has to work on a setup that installed the backend alone. The root `make lint`
-# runs it through the frontend's own target.
+# frontend-biome and desktop-biome are skipped: they shell out to `pnpm exec biome`,
+# and this target has to work on a setup that installed the backend alone. The root
+# `make lint` runs each through its subproject's own target.
 lint:
-	SKIP=frontend-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+	SKIP=frontend-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
 
 # Check the package-boundary contracts on their own (also run inside `make lint`
 # via the backend-import-linter pre-commit hook). Config: [tool.importlinter].
