@@ -15,6 +15,9 @@ import { OWNER, REPO } from "../../src/updates.ts";
 export interface FakeRelease {
 	readonly tag: string;
 	readonly prerelease?: boolean;
+	readonly draft?: boolean;
+	/** Served as the release's page in place of its own. */
+	readonly htmlUrl?: string;
 	/** Asset name to the file that holds it. */
 	readonly assets?: Readonly<Record<string, string>>;
 }
@@ -86,9 +89,10 @@ export async function startFakeGitHub(
 			id: releases.length - releases.indexOf(release),
 			tag_name: release.tag,
 			name: release.tag,
-			draft: false,
+			draft: release.draft ?? false,
 			prerelease: release.prerelease ?? false,
-			html_url: `${url}${repoPath}/releases/tag/${release.tag}`,
+			html_url:
+				release.htmlUrl ?? `${url}${repoPath}/releases/tag/${release.tag}`,
 			assets: assets
 				.filter((asset) => asset.release === release)
 				.map((asset) => assetJson(asset)),

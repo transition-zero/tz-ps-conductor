@@ -48,7 +48,7 @@ make check      # lint + typecheck + test + build
 `make payload` needs `uv`, and the frontend copied into `tz_ps_app` by the root
 `make bundle`. It stages the release wheel (stamped with `VERSION`, `0.0.0+dev` by
 default) as `make -C backend release` does, builds the three Calliope members' wheels
-beside it, installs `uv export --frozen` of `tz-ps-app` and the root project's
+beside it, installs `uv export --locked` of `tz-ps-app` and the root project's
 `calliope` extra into the standalone Python with `--require-hashes`, then the wheels
 with `--no-deps`, and compiles the standard library and site-packages to unchecked-hash bytecode. The work and
 the downloads stay in `payload-build/`, with `sizes.json`.
@@ -96,8 +96,8 @@ tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
   settings.spec.ts        # the backend command readSettings builds
   preferences.spec.ts     # the preferences file
-  updates.spec.ts         # the update controller, against a fake electron-updater
-                          # and fixtures/fake-github.ts
+  updates.spec.ts         # the update controller, against a fake electron-updater,
+                          # the real one, and fixtures/fake-github.ts
   payload.spec.ts         # the payload script's checksum check
   app.spec.ts             # the app, through _electron
   update.spec.ts          # a packaged N updating itself to N+1
@@ -108,8 +108,9 @@ tests/
 - **The backend contract is the supervisor's.** `serve --no-open --stop-on-stdin-close`
   on the port the supervisor asks for; ready is the stdout line
   `{"event": "listening", "url": …}`; stop is closing stdin, then a kill after a timeout;
-  exit code 4 is a storage root another process holds, which is reported and never
-  restarted. Keep `supervisor.ts` free of Electron so its tests run in Node.
+  exit code 2 is a refused configuration, reported with the backend's stderr reason, and
+  exit code 4 is a storage root another process holds; neither is restarted. Keep
+  `supervisor.ts` free of Electron so its tests run in Node.
 - **The origin is kept across launches.** Browser storage is per origin, so the
   supervisor asks for the port the backend last listened on (`userData/backend.json`,
   app state, not user preferences), and `0` when there is none or the file is unreadable.
@@ -129,10 +130,12 @@ tests/
   `serve` would read (the variable, else `~/tz-ps-composer/config.json`) with the app's
   keys, `http_server.port` and `storage.root_path`, laid over it; every other key, a
   user's `storage.git_path` among them, passes through. A document that cannot be read
-  goes back to the `--port` and `--root` flags, so the backend reports it.
+  is left for the backend to report: one the variable names gets neither flag, and a
+  default file goes back to the `--port` and `--root` flags.
 - **On macOS the backend gets the login shell's PATH.** An app opened from Finder
   inherits launchd's `/usr/bin:/bin:/usr/sbin:/sbin`, where Homebrew's git is invisible,
-  so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 15 s
+  so `readSettings` runs `$SHELL -ilc`, which writes PATH to a temporary file rather
+  than a pipe that a background job in the profile could hold open, with a 15 s
   timeout; a shell that fails gets the inherited PATH plus `/opt/homebrew/bin` and
   `/usr/local/bin`, which is not cached. A shell takes seconds to start, so the PATH it
   gives is kept in `userData/login-path.json` as `{"version", "path"}` (app state, like
@@ -180,8 +183,11 @@ tests/
   electron-updater as `token`, which picks its private GitHub provider; with no token,
   the public one, which works once the repository is public. A check GitHub refuses
   without a token is `unavailable`, logged once, and the Help menu and its dialog link
-  to the releases page. The token is never stored or logged. Checks run at start and
-  every 4 hours, only in a packaged app or with `TZ_PS_COMPOSER_DESKTOP_GITHUB` set.
+  to the releases page. With a token, only a 404 means no release on the channel (up to
+  date); the private provider gives every other failure, a refused connection or a 401,
+  the same code, so `#fail` reads the status from its message and reports those as
+  `error`. The token is never stored or logged. Checks run at start and every 4 hours,
+  only in a packaged app or with `TZ_PS_COMPOSER_DESKTOP_GITHUB` set.
 - **macOS does not install in place** (unsigned, and electron-updater's `MacUpdater`
   needs a signed app and a zip). The app reads the releases itself, with the same
   token, finds the newest one on its channel that carries an arm64 dmg (most nightlies
@@ -196,7 +202,8 @@ tests/
   Until one is chosen it is the running version's: a nightly build is on `nightly`.
   Nightly sets electron-updater's `channel` to `nightly` and allows pre-releases;
   stable sets `latest`, and allows the downgrade only when the running version is a
-  nightly.
+  nightly. A switch cancels a download in progress and waits for it to stop, and a
+  pre-release that finishes downloading on stable is never offered to install.
 - **`TZ_PS_COMPOSER_DESKTOP_GITHUB`** names a stand-in for github.com, served as a
   GitHub Enterprise host (the API under `/api/v3`). The app's tests point it at
   `tests/fixtures/fake-github.ts`, or at the discard port so no test reaches GitHub,

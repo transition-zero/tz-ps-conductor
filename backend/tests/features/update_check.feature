@@ -94,6 +94,17 @@ Feature: The app says when a newer version exists on its channel
     And there is no newer release
     And the update check has logged 1 lines
 
+  Scenario: A GitHub that answers something other than HTTP is logged once, not on every retry
+    Given the tz-ps-composer distribution is installed at version "1.2.3"
+    And GitHub answers bytes that are not HTTP
+    And the update check is logged at WARNING
+    And a running API against an empty warehouse
+    When the version is read once the lookup has finished
+    And a day passes
+    And the version is read once the lookup has finished
+    Then there is no newer release
+    And the update check has logged 1 lines
+
   Scenario: A lookup that keeps failing is logged once, not on every retry
     Given the tz-ps-composer distribution is installed at version "1.2.3"
     And GitHub cannot be reached

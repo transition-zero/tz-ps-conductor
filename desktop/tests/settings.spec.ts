@@ -116,6 +116,29 @@ test("runs the backend the environment names in place of the bundled one", () =>
 	});
 });
 
+test("leaves a config document it cannot read for the backend to report", () => {
+	// Arrange
+	const missing = path.join(scratch, "missing.json");
+
+	// Act
+	const backend = readSettings(
+		{ [CONFIG_VARIABLE]: missing, [ROOT_VARIABLE]: "/data/composer" },
+		{ resourcesPath, home, platform },
+	).backend(0);
+
+	// Assert
+	expect(backend.args).toEqual([
+		"-I",
+		"-B",
+		"-m",
+		"tz_ps_app",
+		"serve",
+		"--no-open",
+		"--stop-on-stdin-close",
+	]);
+	expect(backend.env?.[CONFIG_VARIABLE]).toBe(missing);
+});
+
 test.describe("on macOS", () => {
 	test.skip(windows, "The fake login shell is a POSIX shell script");
 
@@ -132,6 +155,24 @@ test.describe("on macOS", () => {
 		).backend(0);
 
 		// Assert
+		expect(backend.env?.PATH).toBe("/login/bin:/usr/bin:/bin");
+	});
+
+	test("does not wait for a job the login shell leaves running", () => {
+		// Arrange
+		const shell = fakeShell(
+			'PATH=/login/bin:/usr/bin:/bin; export PATH; sleep 20 & exec /bin/sh -c "$2"',
+		);
+		const started = Date.now();
+
+		// Act
+		const backend = readSettings(
+			{ SHELL: shell, PATH: LAUNCHD_PATH },
+			{ resourcesPath, home, platform: "darwin" },
+		).backend(0);
+
+		// Assert
+		expect(Date.now() - started).toBeLessThan(5_000);
 		expect(backend.env?.PATH).toBe("/login/bin:/usr/bin:/bin");
 	});
 
