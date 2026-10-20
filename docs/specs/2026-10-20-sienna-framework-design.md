@@ -268,7 +268,7 @@ Rejected: curtailing fixed renewables implicitly.
 `schemas-v0.2.0.tar.gz`, vendored into the repository with its SHA-256, at the tag
 `power-openapi-models` names. It resolves the six `openapi-*.json` index files to their
 per-type schema files, into `registry/sienna.gen.json`: full descriptions for the
-thirteen, and the reference attributes and group of every other type.
+thirteen, and the reference attributes and groups of every other type.
 
 **Changed after the spike:** the epic said the generator reads "the SiennaSchemas bundled
 OpenAPI JSON". No single bundled file holds the `x-unit` annotations: the bundles in
@@ -513,7 +513,12 @@ branch or service type. The framework declares its preflight checks through a ne
 Outputs have their own names and fixed natural units: `active_power_dispatch`, `flow`,
 `unserved_power`, `excess_power`, `charge_power` and `discharge_power` in MW;
 `energy_stored` in MWh. Inputs keep their `*_units` attributes and a solve never changes
-them. Writing a version writes inputs only.
+them. Writing a version writes inputs only. `active_power_dispatch` is on ThermalStandard,
+RenewableDispatch and HydroDispatch; `flow` on Line and TransformerCircuit, the
+transformer's name to be proven with a transformer fixture in the rung that reads flow
+back; `unserved_power` and `excess_power` on ACBus, read back on the reference bus only;
+`charge_power`, `discharge_power` and `energy_stored` on EnergyReservoirStorage; and none
+on RenewableNonDispatch.
 
 Rejected: writing the dispatch into the `active_power` input.
 

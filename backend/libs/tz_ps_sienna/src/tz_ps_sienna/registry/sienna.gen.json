@@ -1260,12 +1260,7 @@
           "targets": "any"
         }
       },
-      "outputs": {
-        "active_power_dispatch": {
-          "unit": "MW",
-          "description": "Active power the unit produces in each snapshot."
-        }
-      }
+      "outputs": {}
     },
     "ThermalStandard": {
       "groups": [
@@ -5415,5 +5410,5 @@
       "type": "object"
     }
   },
-  "content_hash": "sha256:07ea0947ab58be4f15581f5694e51b27dcb8238e7764d4106dbcdb0df4484487"
+  "content_hash": "sha256:1e768f30566efb724a1915dbd672782490a91ad6e5034dd8948710dfca31960f"
 }

@@ -187,7 +187,12 @@ class _Comparison:
     def _compare_unknown(self, old: dict[str, Any], new: dict[str, Any], path: str) -> None:
         for keyword in sorted((set(old) | set(new)) - _ANNOTATIONS - _UNITS - _COMPARED):
             if old.get(keyword) != new.get(keyword):
-                self._flag("UNKNOWN", path, f"{keyword} changed, which this check cannot judge")
+                self._flag(
+                    "UNKNOWN",
+                    path,
+                    f"keyword {keyword} changed, and this check does not know it; teach the "
+                    f"check {keyword} in check_sienna_registry_narrowing.py",
+                )
 
 
 def _types(node: Mapping[str, Any]) -> set[str] | None:

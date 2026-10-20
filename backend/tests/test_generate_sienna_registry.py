@@ -117,7 +117,6 @@ def test_the_artefact_describes_thirteen_types_in_full_and_every_other_types_ref
     assert outputs == {
         ("ThermalStandard", "active_power_dispatch"): "MW",
         ("RenewableDispatch", "active_power_dispatch"): "MW",
-        ("RenewableNonDispatch", "active_power_dispatch"): "MW",
         ("HydroDispatch", "active_power_dispatch"): "MW",
         ("Line", "flow"): "MW",
         ("TransformerCircuit", "flow"): "MW",
@@ -127,6 +126,7 @@ def test_the_artefact_describes_thirteen_types_in_full_and_every_other_types_ref
         ("EnergyReservoirStorage", "discharge_power"): "MW",
         ("EnergyReservoirStorage", "energy_stored"): "MWh",
     }
+    assert modelled["RenewableNonDispatch"]["outputs"] == {}
     for name, entry in modelled.items():
         assert not set(entry["outputs"]) & set(entry["schema"]["properties"]), name
 

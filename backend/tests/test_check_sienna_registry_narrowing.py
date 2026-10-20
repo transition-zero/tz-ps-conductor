@@ -140,6 +140,7 @@ def test_a_changed_keyword_the_check_does_not_know_is_refused(tmp_path: Path) ->
 
     assert exit_code == 1
     assert "multipleOf" in blocking[0]
+    assert "teach the check" in blocking[0]
 
 
 def test_an_unreachable_baseline_fails_only_when_one_is_required(

@@ -86,7 +86,6 @@ OUTPUTS: dict[str, dict[str, tuple[str, str]]] = {
     "HydroDispatch": _DISPATCH,
     "Line": _FLOW,
     "RenewableDispatch": _DISPATCH,
-    "RenewableNonDispatch": _DISPATCH,
     "ThermalStandard": _DISPATCH,
     "TransformerCircuit": _FLOW,
 }
@@ -104,6 +103,8 @@ REFERENCES_BY_ATTRIBUTE: dict[str, tuple[str, ...] | str] = {
     "arc": ("Arc",),
     "area": ("Area",),
     "attribute_id": ANY,
+    # FACTSControlDevice's schema describes its `bus` as a bus number; it is treated as an
+    # id, as every other `bus` is.
     "bus": ("ACBus",),
     "circuit": _TRANSFORMER_CIRCUIT,
     "component_id": ANY,
