@@ -112,7 +112,7 @@ definition.
 
 **Decided:** in, desktop only. The desktop payload is built from the workspace lock with the three Calliope packages; the wheel keeps them out. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
-### 4. Is git bundled? — **Decided**
+### 4. Is git bundled? — **Decided (changed)**
 
 - **Option A: bundle dugite-native** (GitHub Desktop's portable git, GPL-2.0), about
   30–45 MB per OS (https://github.com/desktop/dugite-native/releases/latest), and point the
@@ -126,7 +126,17 @@ definition.
 **Recommendation:** A. Version history is a headline feature, and A also removes the macOS
 prompt.
 
-**Decided:** bundle dugite-native, with its GPL notices, and point the warehouse at it. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
+**Decided:** use the system git if it is installed, and bundle none. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6277383201). This changes the earlier decision, to bundle dugite-native with its GPL notices (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430): dugite-native measured 155 MB per install, not 30–45 MB, because it carries Git Credential Manager and git-lfs, and bundling it leaves the GPL source offer open.
+
+- With a git that runs, the warehouse keeps history (GIT). Without one it falls back to
+  NON_VERSIONED, and `/api/capabilities` reports `network_history` unavailable with reason
+  `git-not-installed`, which the UI shows.
+- macOS: the backend trusts `/usr/bin/git` only when the Command Line Tools are
+  installed, so the stub's install prompt never appears (#969). An app opened from Finder
+  inherits launchd's PATH, so the desktop app reads the login shell's PATH at start-up and
+  gives it to the backend, and Homebrew's git is found.
+- Windows needs Git for Windows; Linux almost always has git.
+- `storage.git_path` stays an optional setting for a user who wants to name a git.
 
 ### 5. Who signs each platform, and who holds the certificates? — **Decided**
 
@@ -304,7 +314,7 @@ Candidates: polars' runtime (161 MB), the geopandas and plotting stack PyPSA pul
 - `backend/libs/tz_ps_app`, `backend/libs/tz_ps_http`: `--port 0`, the bound URL reported
   once listening, a stop endpoint (or stdin close) for a supervising process.
 - `backend/libs/tz_ps_datawarehouse` / composition root: a single-writer lock on the
-  storage root, and an explicit git path for a bundled git.
+  storage root, and an optional explicit git path.
 - `backend/ci_scripts/nightly_release.py`: nightly versions as `X.Y.(Z+1)-nightly.D` (if
   decision 7A).
 - `contracts/openapi/core-api.yaml`: `/version`.

@@ -1,36 +1,59 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
 	_electron,
+	type APIRequestContext,
 	type ElectronApplication,
 	expect,
 	type Page,
 	test,
 } from "@playwright/test";
-import { BACKEND_VARIABLE, ROOT_VARIABLE } from "../src/settings.ts";
+import {
+	BACKEND_VARIABLE,
+	CONFIG_VARIABLE,
+	ROOT_VARIABLE,
+} from "../src/settings.ts";
 
 const require = createRequire(import.meta.url);
 // The CommonJS module object, so `launchReadingStdout` can replace `spawn` on it.
 const childProcess: typeof import("node:child_process") =
 	require("node:child_process");
 const desktop = path.join(import.meta.dirname, "..");
-const backend =
-	process.env[BACKEND_VARIABLE] ||
-	path.join(
-		desktop,
-		"..",
-		"backend",
-		".venv",
-		...(process.platform === "win32"
-			? ["Scripts", "tz-ps-composer.exe"]
-			: ["bin", "tz-ps-composer"]),
-	);
 // The built app's executable, once packaged; otherwise Electron runs this directory.
 const packaged = process.env.DESKTOP_APP_EXECUTABLE || undefined;
+// A packaged app runs the backend it carries unless the environment names another.
+const backend =
+	process.env[BACKEND_VARIABLE] ||
+	(packaged === undefined
+		? path.join(
+				desktop,
+				"..",
+				"backend",
+				".venv",
+				...(process.platform === "win32"
+					? ["Scripts", "tz-ps-composer.exe"]
+					: ["bin", "tz-ps-composer"]),
+			)
+		: undefined);
 const LISTENING = /Backend (\d+) listening at (\S+)/g;
+const CALLIOPE_EXAMPLE = path.join(
+	desktop,
+	"..",
+	"backend",
+	"tests",
+	"fixtures",
+	"calliope",
+	"national_scale.nc",
+);
 
 interface Launched {
 	app: ElectronApplication;
@@ -44,6 +67,9 @@ let scratch: string;
 const running = new Set<ElectronApplication>();
 
 test.beforeAll(() => {
+	if (backend === undefined) {
+		return;
+	}
 	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-composer`;
 	if (process.env.CI && !existsSync(backend)) {
 		throw new Error(missing);
@@ -73,24 +99,30 @@ function commandLine(userData: string) {
 		: { executablePath: packaged, args: appArgs };
 }
 
-function environment(root: string): NodeJS.ProcessEnv {
+function environment(
+	root: string,
+	extra: NodeJS.ProcessEnv = {},
+): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
-		[BACKEND_VARIABLE]: backend,
 		[ROOT_VARIABLE]: root,
+		...extra,
 	};
-	delete env.TZ_PS_COMPOSER_CONFIG;
+	if (backend !== undefined) {
+		env[BACKEND_VARIABLE] = backend;
+	}
+	delete env[CONFIG_VARIABLE];
 	return env;
 }
 
-async function launch(): Promise<Launched> {
+async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	const userData = path.join(scratch, "user-data");
 	const { executablePath, args } = commandLine(userData);
 	const { app, stdout } = await launchReadingStdout({
 		executablePath,
 		args,
-		env: environment(root) as Record<string, string>,
+		env: environment(root, extra) as Record<string, string>,
 	});
 	running.add(app);
 	app.on("close", () => running.delete(app));
@@ -355,5 +387,201 @@ test("sends other origins to the system browser, not the window", async () => {
 		.toEqual(["https://example.com/opened", "https://example.com/navigated"]);
 	expect(app.windows()).toHaveLength(1);
 	expect(page.url()).toBe(shown);
+	await app.close();
+});
+
+function withoutOnPath(names: readonly string[]): NodeJS.ProcessEnv {
+	const key =
+		Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ??
+		"PATH";
+	const kept = (process.env[key] ?? "")
+		.split(path.delimiter)
+		.filter(
+			(directory) =>
+				!names.some((name) =>
+					["", ".exe"].some((suffix) =>
+						existsSync(path.join(directory, `${name}${suffix}`)),
+					),
+				),
+		);
+	return { [key]: kept.join(path.delimiter) };
+}
+
+function apiUrl(page: Page, route: string): string {
+	return new URL(`/api${route}`, page.url()).toString();
+}
+
+async function json(
+	request: Promise<Awaited<ReturnType<APIRequestContext["get"]>>>,
+	status: number,
+) {
+	const response = await request;
+	const body = await response.text();
+	expect(response.status(), body).toBe(status);
+	return JSON.parse(body);
+}
+
+async function pollUntil(
+	page: Page,
+	route: string,
+	terminal: readonly string[],
+): Promise<{ status: string }> {
+	let latest = { status: "" };
+	await expect
+		.poll(
+			async () => {
+				// A poll can meet a keep-alive connection the server is just closing.
+				latest = await json(
+					page.request.get(apiUrl(page, route), { maxRetries: 2 }),
+					200,
+				);
+				return terminal.includes(latest.status);
+			},
+			{ timeout: 180_000, intervals: [1_000] },
+		)
+		.toBe(true);
+	return latest;
+}
+
+async function timeToListening(
+	extra: NodeJS.ProcessEnv,
+): Promise<{ launched: Launched; seconds: number }> {
+	const started = Date.now();
+	const launched = await launch(extra);
+	await expect.poll(() => launched.backendPids().length).toBe(1);
+	return { launched, seconds: (Date.now() - started) / 1_000 };
+}
+
+async function createNetwork(page: Page) {
+	await json(
+		page.request.post(apiUrl(page, "/projects"), { data: { name: "smoke" } }),
+		201,
+	);
+	await json(
+		page.request.post(apiUrl(page, "/projects/smoke/networks"), {
+			data: { name: "grid", framework: "pypsa" },
+		}),
+		201,
+	);
+}
+
+/** A PATH with no git and no Python. On macOS the app takes the login shell's PATH, so
+ * the login shell is a stand-in that has this one. */
+function withoutGitOrPython(): NodeJS.ProcessEnv {
+	const bare = withoutOnPath(["git", "python", "python3"]);
+	if (process.platform !== "darwin") {
+		return bare;
+	}
+	const shell = path.join(scratch, "login-shell");
+	writeFileSync(
+		shell,
+		`#!/bin/sh\nPATH='${Object.values(bare)[0]}'\nexport PATH\nexec /bin/sh -c "$2"\n`,
+		{ mode: 0o755 },
+	);
+	return { ...bare, SHELL: shell };
+}
+
+test("keeps version history with the system git", async () => {
+	// Arrange
+	const cold = await timeToListening({});
+	const { app, page } = cold.launched;
+	await expectProjectsPage(page);
+	await createNetwork(page);
+
+	// Act
+	await json(
+		page.request.patch(apiUrl(page, "/projects/smoke/networks/grid"), {
+			data: { description: "Saved again" },
+		}),
+		200,
+	);
+
+	// Assert
+	const capabilities = await json(
+		page.request.get(apiUrl(page, "/capabilities")),
+		200,
+	);
+	expect(capabilities.network_history.is_available).toBe(true);
+	const versions = await json(
+		page.request.get(apiUrl(page, "/projects/smoke/networks/grid/versions")),
+		200,
+	);
+	expect(versions.items).toHaveLength(2);
+	await app.close();
+	const warm = await timeToListening({});
+	await warm.launched.app.close();
+	console.log(
+		`Backend listening after ${cold.seconds.toFixed(1)} s on a new root, ${warm.seconds.toFixed(1)} s on that root again`,
+	);
+});
+
+test("starts with no Python or git on the path, and reports history unavailable", async () => {
+	test.skip(
+		backend !== undefined,
+		"Needs a packaged app running the backend it carries",
+	);
+	// Arrange
+	const { app, page } = await launch(withoutGitOrPython());
+	await expectProjectsPage(page);
+
+	// Act
+	await createNetwork(page);
+	const capabilities = await json(
+		page.request.get(apiUrl(page, "/capabilities")),
+		200,
+	);
+
+	// Assert
+	expect(capabilities.network_history).toMatchObject({
+		is_available: false,
+		reason: "git-not-installed",
+	});
+	await app.close();
+});
+
+test("solves a Calliope network", async () => {
+	// Arrange
+	const { app, page } = await launch();
+	await expectProjectsPage(page);
+	await json(
+		page.request.post(apiUrl(page, "/projects"), { data: { name: "smoke" } }),
+		201,
+	);
+	const imported = await json(
+		page.request.post(
+			apiUrl(
+				page,
+				"/projects/smoke/networks:import?name=national&framework=calliope",
+			),
+			{
+				multipart: {
+					file: {
+						name: path.basename(CALLIOPE_EXAMPLE),
+						mimeType: "application/x-netcdf",
+						buffer: readFileSync(CALLIOPE_EXAMPLE),
+					},
+				},
+			},
+		),
+		202,
+	);
+	expect(
+		await pollUntil(page, `/imports/${imported.id}`, ["succeeded", "failed"]),
+	).toMatchObject({ status: "succeeded" });
+
+	// Act
+	const run = await json(
+		page.request.post(apiUrl(page, "/projects/smoke/networks/national/runs")),
+		202,
+	);
+
+	// Assert
+	expect(
+		await pollUntil(page, `/runs/${run.id}`, [
+			"succeeded",
+			"failed",
+			"cancelled",
+		]),
+	).toMatchObject({ status: "succeeded" });
 	await app.close();
 });

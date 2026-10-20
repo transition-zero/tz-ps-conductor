@@ -35,7 +35,7 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -58,21 +58,6 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-
-      - name: Resolve supported Python versions
-        id: resolve
-        working-directory: backend
-        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
-
-      - name: Set up Python ${{ steps.resolve.outputs.latest }}
-        working-directory: backend
-        run: uv python install ${{ steps.resolve.outputs.latest }}
-
-      # The app runs the tz-ps-composer it is given until it embeds its own Python.
-      # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
-      - name: Sync what serve needs
-        working-directory: backend
-        run: uv sync --locked --package tz-ps-app
 
       - name: Install pnpm
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -106,8 +91,13 @@ jobs:
         run: pnpm exec tsc --noEmit
 
       # Runs on every OS so the Windows stop path is exercised on Windows.
-      - name: Run the supervisor tests
-        run: pnpm exec playwright test --project supervisor
+      - name: Run the Node tests
+        run: pnpm exec playwright test --project node
+
+      # The standalone Python with Composer and Calliope installed from the lock. Of the
+      # runner's own tools the app uses only git, which every runner image has.
+      - name: Build the payload
+        run: node scripts/payload.ts
 
       # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
       # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
@@ -116,6 +106,21 @@ jobs:
         env:
           CSC_FOR_PULL_REQUEST: "true"
         run: pnpm package
+
+      - name: Record the sizes
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          unpacked=${APP%%-unpacked/*}-unpacked
+          [[ $RUNNER_OS == macOS ]] && unpacked=release/mac-arm64
+          {
+            echo "### ${RUNNER_OS} sizes"
+            echo '```'
+            ls -l release/*.exe release/*.dmg release/*.AppImage 2>/dev/null || true
+            echo "installed (KiB): $(du -sk "$unpacked" | cut -f1)"
+            cat payload-build/sizes.json
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
       # damaged.

@@ -17,6 +17,9 @@ export interface BackendCommand {
 	readonly env?: NodeJS.ProcessEnv;
 }
 
+/** The backend command that asks for this port, 0 for any. */
+export type BackendLaunch = (port: number) => BackendCommand;
+
 export interface BackendExit {
 	readonly code: number | null;
 	readonly signal: NodeJS.Signals | null;
@@ -61,13 +64,13 @@ export class BackendCrashedError extends Error {}
 type Backend = ChildProcessByStdio<Writable, Readable, Readable>;
 
 /** Runs `tz-ps-composer serve --stop-on-stdin-close`, or anything that keeps its
- * contract: `--port <n>` (0 for any) appended to the command's arguments; one stdout line
+ * contract: listening on the port its launch asked for; one stdout line
  * `{"event": "listening", "url": …}` once it serves; a clean exit when standard input
  * closes; exit code 2 when its configuration or flags are refused, which the same
  * start would repeat; exit code 4 when the storage root is held; and, when the port is taken, exit
  * code 3 after uvicorn's bind error on stderr, which retries once on any port. */
 export class BackendSupervisor {
-	readonly #command: BackendCommand;
+	readonly #commandFor: BackendLaunch;
 	readonly #options: SupervisorOptions;
 	#backend: Backend | undefined;
 	#exited: Promise<void> | undefined;
@@ -76,8 +79,8 @@ export class BackendSupervisor {
 	#stopping = false;
 	#port = 0;
 
-	constructor(command: BackendCommand, options: SupervisorOptions) {
-		this.#command = command;
+	constructor(commandFor: BackendLaunch, options: SupervisorOptions) {
+		this.#commandFor = commandFor;
 		this.#options = options;
 	}
 
@@ -110,10 +113,10 @@ export class BackendSupervisor {
 	}
 
 	#launch(): void {
-		const { command, args, env } = this.#command;
 		const { listener, output, ports } = this.#options;
 		const port = this.#port;
-		const backend = spawn(command, [...args, "--port", String(port)], {
+		const { command, args, env } = this.#commandFor(port);
+		const backend = spawn(command, args, {
 			env,
 			stdio: ["pipe", "pipe", "pipe"],
 			windowsHide: true,
