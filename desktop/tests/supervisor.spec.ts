@@ -1,7 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { portFile } from "../src/port-memory.ts";
 import {
 	type BackendExit,
 	BackendSupervisor,
@@ -35,15 +37,15 @@ test.afterEach(() => {
 function supervise(mode: string, options: Partial<SupervisorOptions> = {}) {
 	const recorded: Recorded = { ready: [], crashed: [], failed: [] };
 	const supervisor = new BackendSupervisor(
-		{
+		(port) => ({
 			command: process.execPath,
-			args: [fakeBackend, "serve"],
+			args: [fakeBackend, "serve", "--port", String(port)],
 			env: {
 				...process.env,
 				FAKE_BACKEND_MODE: mode,
 				FAKE_BACKEND_STATE: state,
 			},
-		},
+		}),
 		{
 			backoffMs: [50],
 			stableAfterMs: 60_000,
@@ -151,7 +153,8 @@ test("restarts a crashed backend after the backoff and reports the crash", async
 	expect(recorded.crashed).toEqual([
 		{ exit: { code: 3, signal: null }, restartInMs: 50 },
 	]);
-	expect(recorded.ready[1]?.url).not.toBe(recorded.ready[0]?.url);
+	expect(recorded.ready[1]?.pid).not.toBe(recorded.ready[0]?.pid);
+	expect(recorded.ready[1]?.url).toBe(recorded.ready[0]?.url);
 	expect(recorded.failed).toEqual([]);
 	await supervisor.stop();
 });
@@ -211,7 +214,7 @@ test("fails when the backend cannot be started at all", async () => {
 	// Arrange
 	const recorded: Error[] = [];
 	const supervisor = new BackendSupervisor(
-		{ command: path.join(state, "no-such-backend"), args: [] },
+		() => ({ command: path.join(state, "no-such-backend"), args: [] }),
 		{
 			backoffMs: [20],
 			stableAfterMs: 60_000,
@@ -264,4 +267,109 @@ test("kills a backend that does not report listening in time", async () => {
 	// Assert
 	expect(recorded.failed[0]?.message).toMatch(/stopped 1 time\b/);
 	await expect.poll(() => startedPids().some(isAlive)).toBe(false);
+});
+
+function portOf(backend: ReadyBackend | undefined) {
+	return Number(new URL(backend?.url ?? "").port);
+}
+
+function startedWithPorts() {
+	return events()
+		.filter((line) => line.startsWith("start"))
+		.map((line) => line.match(/--port (\d+)/)?.[1]);
+}
+
+function holdPort(): Promise<Server> {
+	const server = createServer();
+	return new Promise((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve(server)),
+	);
+}
+
+test("asks the next launch's backend for the port the last one listened on", async () => {
+	// Arrange
+	const ports = portFile(path.join(state, "backend.json"));
+	const first = supervise("serve", { ports });
+	first.supervisor.start();
+	await expect.poll(() => first.recorded.ready.length).toBe(1);
+	await first.supervisor.stop();
+	const second = supervise("serve", { ports });
+
+	// Act
+	second.supervisor.start();
+	await expect.poll(() => second.recorded.ready.length).toBe(1);
+
+	// Assert
+	const port = portOf(first.recorded.ready[0]);
+	expect(second.recorded.ready[0]?.url).toBe(first.recorded.ready[0]?.url);
+	expect(startedWithPorts()).toEqual(["0", String(port)]);
+	await second.supervisor.stop();
+});
+
+test("falls back to any port when the remembered one is taken, and remembers the new one", async () => {
+	// Arrange
+	const held = await holdPort();
+	const heldPort = (held.address() as { port: number }).port;
+	const file = path.join(state, "backend.json");
+	writeFileSync(file, JSON.stringify({ port: heldPort }));
+	const { supervisor, recorded } = supervise("serve", {
+		ports: portFile(file),
+	});
+
+	// Act
+	supervisor.start();
+	await expect.poll(() => recorded.ready.length).toBe(1);
+
+	// Assert
+	const port = portOf(recorded.ready[0]);
+	expect(port).not.toBe(heldPort);
+	expect(startedWithPorts()).toEqual([String(heldPort), "0"]);
+	expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ port });
+	expect(recorded.crashed).toEqual([]);
+	expect(recorded.failed).toEqual([]);
+	await supervisor.stop();
+	held.close();
+});
+
+test("ignores a corrupt port file", async () => {
+	// Arrange
+	const file = path.join(state, "backend.json");
+	writeFileSync(file, "{ not json");
+	const { supervisor, recorded } = supervise("serve", {
+		ports: portFile(file),
+	});
+
+	// Act
+	supervisor.start();
+	await expect.poll(() => recorded.ready.length).toBe(1);
+
+	// Assert
+	expect(startedWithPorts()).toEqual(["0"]);
+	expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+		port: portOf(recorded.ready[0]),
+	});
+	await supervisor.stop();
+});
+
+test("treats any other exit before listening on a remembered port as a crash", async () => {
+	// Arrange
+	const held = await holdPort();
+	const heldPort = (held.address() as { port: number }).port;
+	held.close();
+	const file = path.join(state, "backend.json");
+	writeFileSync(file, JSON.stringify({ port: heldPort }));
+	const { supervisor, recorded } = supervise("exit-before-listening", {
+		backoffMs: [20],
+		ports: portFile(file),
+	});
+
+	// Act
+	supervisor.start();
+	await expect.poll(() => recorded.failed.length).toBe(1);
+
+	// Assert
+	expect(recorded.crashed).toEqual([
+		{ exit: { code: 1, signal: null }, restartInMs: 20 },
+	]);
+	expect(startedWithPorts()).toEqual([String(heldPort), String(heldPort)]);
 });

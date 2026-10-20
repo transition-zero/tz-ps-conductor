@@ -7,6 +7,8 @@ import path from "node:path";
 
 const mode = process.env.FAKE_BACKEND_MODE ?? "serve";
 const state = process.env.FAKE_BACKEND_STATE;
+const portFlag = process.argv.indexOf("--port");
+const port = portFlag === -1 ? 0 : Number(process.argv[portFlag + 1]);
 
 function record(line) {
 	if (state !== undefined) {
@@ -46,12 +48,19 @@ const server = createServer((_request, response) => {
 	response.end("fake backend");
 });
 
-server.listen(0, "127.0.0.1", () => {
+// The line uvicorn logs, and its exit code, when the port cannot be bound.
+server.on("error", (error) => {
+	process.stderr.write(
+		`ERROR:    [Errno ${error.errno}] error while attempting to bind on address ('127.0.0.1', ${port}): address already in use\n`,
+	);
+	process.exit(3);
+});
+
+server.listen(port, "127.0.0.1", () => {
 	if (mode === "never-listen") {
 		return;
 	}
-	const { port } = server.address();
-	const url = `http://127.0.0.1:${port}/`;
+	const url = `http://127.0.0.1:${server.address().port}/`;
 	process.stdout.write(`Serving Composer at ${url}\n`);
 	process.stdout.write(
 		`${JSON.stringify({ event: "starting", url: "http://127.0.0.1:1/" })}\n`,

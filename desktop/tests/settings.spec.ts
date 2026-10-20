@@ -54,7 +54,9 @@ test("starts the bundled Python, keeping what the default config sets", () => {
 	});
 
 	// Act
-	const { backend } = readSettings({}, { resourcesPath, home, platform });
+	const backend = readSettings({}, { resourcesPath, home, platform }).backend(
+		0,
+	);
 
 	// Assert
 	expect(backend.command).toBe(path.join(resourcesPath, ...python));
@@ -79,10 +81,10 @@ test("passes the git the user's config names through untouched", () => {
 	writeDefaultConfig({ storage: { git_path: "/opt/git/bin/git" } });
 
 	// Act
-	const { backend } = readSettings(
+	const backend = readSettings(
 		{ [ROOT_VARIABLE]: "/data/composer" },
 		{ resourcesPath, home, platform },
-	);
+	).backend(0);
 
 	// Assert
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
@@ -93,10 +95,10 @@ test("passes the git the user's config names through untouched", () => {
 
 test("runs the backend the environment names in place of the bundled one", () => {
 	// Act
-	const { backend } = readSettings(
+	const backend = readSettings(
 		{ [BACKEND_VARIABLE]: "/elsewhere/tz-ps-composer" },
 		{ resourcesPath, home, platform },
-	);
+	).backend(0);
 
 	// Assert
 	expect(backend.command).toBe("/elsewhere/tz-ps-composer");
@@ -116,10 +118,10 @@ test.describe("on macOS", () => {
 		);
 
 		// Act
-		const { backend } = readSettings(
+		const backend = readSettings(
 			{ SHELL: shell, PATH: LAUNCHD_PATH },
 			{ resourcesPath, home, platform: "darwin" },
-		);
+		).backend(0);
 
 		// Assert
 		expect(backend.env?.PATH).toBe("/login/bin:/usr/bin:/bin");
@@ -130,10 +132,10 @@ test.describe("on macOS", () => {
 		const shell = fakeShell("exit 1");
 
 		// Act
-		const { backend } = readSettings(
+		const backend = readSettings(
 			{ SHELL: shell, PATH: LAUNCHD_PATH },
 			{ resourcesPath, home, platform: "darwin" },
-		);
+		).backend(0);
 
 		// Assert
 		expect(backend.env?.PATH).toBe(

@@ -68,6 +68,7 @@ src/
   main.ts         # the main process: window, single-instance lock, quit, dialogs
   supervisor.ts   # starts, restarts and stops the backend; no Electron imports
   settings.ts     # what the app reads from its environment and its install
+  port-memory.ts  # the port the backend last listened on, in userData/backend.json
   preload.cts     # the contextBridge; CommonJS, as a sandboxed preload must be
 scripts/
   payload.ts      # builds payload/: the pins, the downloads, the install
@@ -81,10 +82,16 @@ tests/
 ## Conventions
 
 - **The backend contract is the supervisor's.** `serve --no-open --stop-on-stdin-close`
-  on port 0; ready is the stdout line `{"event": "listening", "url": …}`;
-  stop is closing stdin, then a kill after a timeout; exit code 4 is a storage root
-  another process holds, which is reported and never restarted. Keep `supervisor.ts`
-  free of Electron so its tests run in Node.
+  on the port the supervisor asks for; ready is the stdout line
+  `{"event": "listening", "url": …}`; stop is closing stdin, then a kill after a timeout;
+  exit code 4 is a storage root another process holds, which is reported and never
+  restarted. Keep `supervisor.ts` free of Electron so its tests run in Node.
+- **The origin is kept across launches.** Browser storage is per origin, so the
+  supervisor asks for the port the backend last listened on (`userData/backend.json`,
+  app state, not user preferences), and `0` when there is none or the file is unreadable.
+  A remembered port that is taken (exit 3 after asyncio's "error while attempting to
+  bind on address" on stderr) is retried once on port `0`. The supervisor never places
+  the port itself: `readSettings` returns a `BackendLaunch`, the command for a given port.
 - **The packaged app runs the backend it carries:** `payload/python` (in
   `extraResources`) as `python -I -B -m tz_ps_app serve`, never a launcher script, so
   stdin close and a kill reach the real process. `-B` because a signed bundle must not
@@ -94,11 +101,11 @@ tests/
   `TZ_PS_COMPOSER_DESKTOP_ROOT` (the storage root; otherwise `serve`'s default,
   `~/tz-ps-composer`, shared with a `serve` run by hand).
 - **The port and the root travel in `TZ_PS_COMPOSER_CONFIG`.** The backend refuses
-  `--port` and `--root` beside that document, so `readSettings` builds it from the one
+  `--port` and `--root` beside that document, so the launch builds it from the one
   `serve` would read (the variable, else `~/tz-ps-composer/config.json`) with the app's
-  keys laid over it; every other key, a user's `storage.git_path` among them, passes
-  through. A document that cannot be read goes back to the flags, so the backend
-  reports it.
+  keys, `http_server.port` and `storage.root_path`, laid over it; every other key, a
+  user's `storage.git_path` among them, passes through. A document that cannot be read
+  goes back to the `--port` and `--root` flags, so the backend reports it.
 - **On macOS the backend gets the login shell's PATH.** An app opened from Finder
   inherits launchd's `/usr/bin:/bin:/usr/sbin:/sbin`, where Homebrew's git is invisible,
   so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 5 s

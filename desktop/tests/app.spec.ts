@@ -188,6 +188,26 @@ test("shows the projects page from the backend it starts, and stops that backend
 	expect(isAlive(pid ?? 0)).toBe(false);
 });
 
+test("serves the next launch from the same origin, so the page keeps its storage", async () => {
+	// Arrange
+	const first = await launch();
+	await expectProjectsPage(first.page);
+	const origin = new URL(first.page.url()).origin;
+	await first.page.evaluate(() => localStorage.setItem("kept", "yes"));
+	await first.app.close();
+
+	// Act
+	const second = await launch();
+	await expectProjectsPage(second.page);
+
+	// Assert
+	expect(new URL(second.page.url()).origin).toBe(origin);
+	expect(await second.page.evaluate(() => localStorage.getItem("kept"))).toBe(
+		"yes",
+	);
+	await second.app.close();
+});
+
 test("gives the page the desktop bridge and no Node", async () => {
 	// Arrange
 	const { app, page } = await launch();
