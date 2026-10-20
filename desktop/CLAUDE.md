@@ -89,7 +89,7 @@ tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
   settings.spec.ts        # the backend command readSettings builds
   preferences.spec.ts     # the preferences file
-  updates.spec.ts         # the update controller, against a fake electron-updater
+  updates.spec.ts         # the update controller, against a fake electron-updater and the real one
   payload.spec.ts         # the payload script's checksum check
   app.spec.ts             # the app, through _electron
 ```
@@ -170,8 +170,11 @@ tests/
   check runs `gh auth token` and hands the token to electron-updater as `token`, which
   picks its private GitHub provider; with no token, the public one, which works once
   the repository is public. A check GitHub refuses without a token is `unavailable`,
-  logged once, and the Help menu and its dialog link to the releases page. The token is
-  never stored or logged. Checks run at start and every 4 hours, only in a packaged app
+  logged once, and the Help menu and its dialog link to the releases page. With a token,
+  only a 404 means no release on the channel (up to date); the private provider gives
+  every other failure, a refused connection or a 401, the same code, so `#fail` reads
+  the status from its message and reports those as `error`. The token is never stored
+  or logged. Checks run at start and every 4 hours, only in a packaged app
   or with `TZ_PS_COMPOSER_DESKTOP_GITHUB` set.
 - **An update installs on quit only with no run in progress.** `before-quit` asks the
   backend (`GET /api/runs`, every page, for a `queued` or `running` run) before it stops
@@ -183,7 +186,8 @@ tests/
   Until one is chosen it is the running version's: a nightly build is on `nightly`.
   Nightly sets electron-updater's `channel` to `nightly` and allows pre-releases;
   stable sets `latest`, and allows the downgrade only when the running version is a
-  nightly.
+  nightly. A switch cancels a download in progress and waits for it to stop, and a
+  pre-release that finishes downloading on stable is never offered to install.
 - **`TZ_PS_COMPOSER_DESKTOP_GITHUB`** names a stand-in for github.com, served as a
   GitHub Enterprise host (the API under `/api/v3`). The app's tests point it at the
   discard port so no test reaches GitHub, and set `GH_TOKEN` so `gh` never hands a
