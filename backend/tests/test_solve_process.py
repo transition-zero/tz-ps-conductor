@@ -9,10 +9,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import LogLine, ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
     NetworkHandoverRecord,
+    ObjectStore,
     SolverDependencies,
     SolveRequest,
     SolveRequestRecord,
@@ -20,6 +22,7 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import PreparedSolve
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tz_ps_composer import dependencies, solve_process
 from tz_ps_composer.compute_config import DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
@@ -47,10 +50,14 @@ class _Registry:
     def __init__(self) -> None:
         self.solver = _UnsolvedSolver()
         self.dependencies: list[SolverDependencies] = []
+        self.discovered: list[str] = []
 
     def __call__(self, dependencies: SolverDependencies) -> _Registry:
         self.dependencies.append(dependencies)
         return self
+
+    def discover_framework(self, framework: str) -> None:
+        self.discovered.append(framework)
 
     def get_solver(self, framework: str) -> _UnsolvedSolver:
         return self.solver
@@ -72,6 +79,10 @@ def _request() -> SolveRequestRecord:
     )
 
 
+def _storage(tmp_path: Path) -> StorageConfig:
+    return StorageConfig(root_path=str(tmp_path / "bound-root"))
+
+
 def _build_with(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[PreparedSolve, _Registry, list[str]]:
@@ -79,13 +90,12 @@ def _build_with(
     registry = _Registry()
     monkeypatch.setattr(solve_process, "SolverRegistry", registry)
     monkeypatch.setattr(solve_process, "_load_solve_runtime", loaded.append)
-    monkeypatch.setattr(solve_process, "configure_logging", lambda config: None)
+    monkeypatch.setattr(solve_process, "configure_forwarded_logging", lambda config: None)
     monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
-    return (
-        solve_process.build_prepared_solve(_request(), tmp_path, _DiscardedLog()),
-        registry,
-        loaded,
+    prepared = solve_process.build_prepared_solve(
+        _storage(tmp_path), _request(), tmp_path, _DiscardedLog()
     )
+    return prepared, registry, loaded
 
 
 class TestBuildPreparedSolve:
@@ -95,6 +105,32 @@ class TestBuildPreparedSolve:
         prepared, registry, _ = _build_with(monkeypatch, tmp_path)
 
         assert prepared.solver is registry.solver
+
+    def test_only_the_requests_framework_is_discovered(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
+
+        assert registry.discovered == ["pypsa"]
+
+    def test_the_store_is_built_from_the_bound_storage_not_the_config(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path / "other")}}))
+        built_from: list[StorageConfig] = []
+
+        def build_object_store(storage: StorageConfig) -> ObjectStore:
+            built_from.append(storage)
+            return InMemoryObjectStore()
+
+        monkeypatch.setattr(solve_process, "build_object_store", build_object_store)
+
+        # Act
+        _build_with(monkeypatch, tmp_path)
+
+        # Assert
+        assert built_from == [_storage(tmp_path)]
 
     def test_the_solve_runtime_is_loaded(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -146,22 +182,23 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     applied: list[LoggingConfig] = []
 
     def build_from_the_registry(
-        request: SolveRequestRecord, directory: Path, log: SolverLog
+        storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
     ) -> PreparedSolve:
         # What Framework.get calls in a process whose discovery is switched on.
         dependencies._discover_on_first_lookup()
         raise _Stop
 
-    monkeypatch.setattr(solve_process, "configure_logging", applied.append)
     monkeypatch.setattr(dependencies, "configure_logging", applied.append)
     monkeypatch.setattr(solve_process, "_build_from_the_registry", build_from_the_registry)
 
     # Act
     with pytest.raises(_Stop):
-        solve_process.build_prepared_solve(_request(), tmp_path, _DiscardedLog())
+        solve_process.build_prepared_solve(
+            _storage(tmp_path), _request(), tmp_path, _DiscardedLog()
+        )
 
     # Assert
-    assert [config.file for config in applied] == [None]
+    assert (applied, (tmp_path / "composer.log").exists()) == ([], False)
 
 
 def _list_entry_point_names(group: str) -> list[str]:

@@ -16,11 +16,31 @@ except MemoryError:
 raise SystemExit(1)
 """
 
+# Held before the limit applies, and more than the limit, so an allocation under the limit
+# succeeds only when the limit counts from what the process already holds.
+_ALLOCATE_UNDER_THE_LIMIT_WHILE_HOLDING_MORE = f"""
+from tz_ps_runner.memory_limit import limit_memory
+held_before = bytes({2 * _SMALL_LIMIT_BYTES})
+limit_memory({_SMALL_LIMIT_BYTES})
+try:
+    held = bytearray({_SMALL_LIMIT_BYTES // 2})
+except MemoryError:
+    raise SystemExit(1)
+raise SystemExit(0)
+"""
+
+
+def _run_in_a_process_of_its_own(source: str) -> int:
+    # The limit cannot be lifted once it applies.
+    completed = subprocess.run(
+        [sys.executable, "-c", source], timeout=_TIMEOUT_SECONDS, check=False
+    )
+    return completed.returncode
+
 
 def test_an_allocation_over_the_limit_raises_memory_error() -> None:
-    # In a process of its own, because the limit cannot be lifted once it applies.
-    completed = subprocess.run(
-        [sys.executable, "-c", _ALLOCATE_OVER_THE_LIMIT], timeout=_TIMEOUT_SECONDS, check=False
-    )
+    assert _run_in_a_process_of_its_own(_ALLOCATE_OVER_THE_LIMIT) == 0
 
-    assert completed.returncode == 0
+
+def test_the_limit_counts_from_what_the_process_holds_when_it_applies() -> None:
+    assert _run_in_a_process_of_its_own(_ALLOCATE_UNDER_THE_LIMIT_WHILE_HOLDING_MORE) == 0

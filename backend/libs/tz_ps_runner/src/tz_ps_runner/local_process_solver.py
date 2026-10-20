@@ -33,6 +33,12 @@ logger = logging.getLogger(__name__)
 
 PARENT_GONE_EXIT_CODE = 3
 
+# How multiprocessing reports a child that signal 9, SIGKILL, ended.
+_KILLED_EXIT_CODE = -9
+
+# How long a child that has sent its response may take to exit before it is killed.
+_EXIT_GRACE_SECONDS = 5.0
+
 # Not fork: the API process runs DBOS's threads, and a forked child keeps any lock they held.
 _CONTEXT = multiprocessing.get_context("spawn")
 
@@ -92,19 +98,26 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         self, directory: Path, request: SolveRequest
     ) -> tuple[int | None, SolveResponse | None]:
         receiver, sender = _CONTEXT.Pipe(duplex=False)
+        with receiver:
+            # Closed once started, so the child's copy is the only sender and the pipe
+            # ends when the child does.
+            with sender:
+                process = self._start_process(directory, request, sender)
+            try:
+                response = _receive_the_response(receiver, request.log)
+            finally:
+                _stop(process)
+        return process.exitcode, response
+
+    def _start_process(
+        self, directory: Path, request: SolveRequest, sender: multiprocessing.connection.Connection
+    ) -> multiprocessing.process.BaseProcess:
         record = request.build_record(self.framework)
         process = _CONTEXT.Process(
             target=_serve_one_solve, args=(self._settings, record, directory, sender)
         )
         process.start()
-        # The child's copy is then the only sender, so the pipe ends when the child does.
-        sender.close()
-        try:
-            response = _receive_until_the_pipe_ends(receiver, request.log)
-        finally:
-            _stop(process)
-            receiver.close()
-        return process.exitcode, response
+        return process
 
 
 @dataclass(frozen=True)
@@ -112,25 +125,39 @@ class _LogLines:
     lines: tuple[LogLine, ...]
 
 
-def _receive_until_the_pipe_ends(
+@dataclass(frozen=True)
+class _LogRecordFields:
+    fields: dict[str, object]
+
+    def write(self) -> None:
+        record = logging.makeLogRecord(self.fields)
+        logging.getLogger(record.name).handle(record)
+
+
+def _receive_the_response(
     receiver: multiprocessing.connection.Connection, log: SolverLog
 ) -> SolveResponse | None:
-    response: SolveResponse | None = None
+    """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
+    and its end of the pipe, open after it has answered."""
     while True:
         try:
             message = receiver.recv()
         except (EOFError, OSError):
-            return response
+            return None
         if isinstance(message, _LogLines):
             log.write(message.lines)
+        elif isinstance(message, _LogRecordFields):
+            message.write()
         else:
-            response = message
+            response: SolveResponse = message
+            return response
 
 
 def _stop(process: multiprocessing.process.BaseProcess) -> None:
+    process.join(_EXIT_GRACE_SECONDS)
     if process.is_alive():
         process.kill()
-    process.join()
+        process.join()
 
 
 def _take_response(
@@ -142,10 +169,16 @@ def _take_response(
         raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
-    raise SolveError(
-        FailureReason.SOLVER_ERROR,
-        f"the solve process exited with code {exit_code} and sent no response",
-    )
+    raise SolveError(FailureReason.SOLVER_ERROR, _build_no_response_detail(exit_code))
+
+
+def _build_no_response_detail(exit_code: int | None) -> str:
+    if exit_code == _KILLED_EXIT_CODE:
+        return (
+            "the solve process was killed with SIGKILL and sent no response; the operating "
+            "system sends SIGKILL when the machine runs out of memory"
+        )
+    return f"the solve process exited with code {exit_code} and sent no response"
 
 
 def discard_left_solve_directories(work_directory: Path) -> None:
@@ -165,6 +198,7 @@ def _serve_one_solve(
 ) -> None:
     _exit_when_the_parent_ends()
     channel = _PipeChannel(sender)
+    logging.getLogger().addHandler(_RecordSender(channel))
     channel.send(_answer_one_solve(settings, request, directory, channel))
 
 
@@ -238,6 +272,50 @@ class _PipeChannel(SolverLog):
                 "could not pass %d log lines to the process that started this one", len(lines)
             )
 
-    def send(self, message: _LogLines | SolveResponse) -> None:
+    def send(self, message: _LogLines | _LogRecordFields | SolveResponse) -> None:
         with self._lock:
             self._sender.send(message)
+
+
+class _RecordSender(logging.Handler):
+    """Sends each record to the process that started this one, whose handlers write it to
+    the console and the log file."""
+
+    def __init__(self, channel: _PipeChannel) -> None:
+        super().__init__()
+        self._channel = channel
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self._channel.send(_LogRecordFields(_build_record_fields(record)))
+        except Exception:
+            self.handleError(record)
+
+
+_SENT_RECORD_FIELDS = (
+    "name",
+    "levelno",
+    "levelname",
+    "pathname",
+    "filename",
+    "module",
+    "lineno",
+    "funcName",
+    "created",
+    "msecs",
+    "relativeCreated",
+    "thread",
+    "threadName",
+    "process",
+    "processName",
+)
+
+_MESSAGE_AND_TRACEBACK = logging.Formatter()
+
+
+def _build_record_fields(record: logging.LogRecord) -> dict[str, object]:
+    """Plain values only: an ``extra`` or the arguments may not pickle, so the message
+    goes as text with its traceback in it."""
+    fields = {name: getattr(record, name) for name in _SENT_RECORD_FIELDS}
+    fields["msg"] = _MESSAGE_AND_TRACEBACK.format(record)
+    return fields

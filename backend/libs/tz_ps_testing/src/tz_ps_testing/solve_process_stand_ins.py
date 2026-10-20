@@ -7,8 +7,10 @@ function; a test binds its leading arguments with ``functools.partial``.
 
 from __future__ import annotations
 
+import logging
 import os
 import pickle
+import signal
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -31,6 +33,8 @@ ROOMY_MEMORY_LIMIT_BYTES = 16 * 1024**3
 """A solve process limit that no stand-in comes near."""
 _WAIT_SECONDS = 10.0
 _BEAT_SECONDS = 0.02
+
+logger = logging.getLogger(__name__)
 
 StandInSolve = Callable[[SolveRequest], NetworkHandover]
 
@@ -87,6 +91,42 @@ def build_a_memory_error(
     request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     return build_prepared_solve_with(_raise(MemoryError()), request, log)
+
+
+def raise_while_building(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    raise RuntimeError("no solver here")
+
+
+def kill_this_process(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    # POSIX only: Windows has no SIGKILL.
+    os.kill(os.getpid(), signal.SIGKILL)
+    raise AssertionError("the process was killed")
+
+
+def log_a_warning(
+    text: str, request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        logger.warning(text)
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
+def leave_a_thread_running(
+    seconds: float, request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    """The thread is not a daemon, so Python waits for it before the process exits."""
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        threading.Thread(target=time.sleep, args=(seconds,), daemon=False).start()
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
 
 
 def exit_without_a_response(

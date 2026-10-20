@@ -6,6 +6,7 @@ deployment ships its own config.
 
 from __future__ import annotations
 
+import functools
 import importlib.metadata
 import json
 import logging
@@ -323,7 +324,7 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
     from tz_ps_composer.solve_process import build_prepared_solve
 
     return SolveProcessSettings(
-        build_prepared_solve=build_prepared_solve,
+        build_prepared_solve=functools.partial(build_prepared_solve, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
         memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
     )

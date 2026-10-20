@@ -4,6 +4,10 @@
 from __future__ import annotations
 
 import functools
+import logging
+import multiprocessing
+import multiprocessing.connection
+import os
 import pickle
 import subprocess
 import sys
@@ -169,6 +173,95 @@ def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code
         FailureReason.SOLVER_ERROR,
         "the solve process exited with code 7 and sent no response",
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
+def test_a_process_killed_with_sigkill_is_a_solver_error_that_names_running_out_of_memory(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, stand_ins.kill_this_process).solve(_request())
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        "the solve process was killed with SIGKILL and sent no response; the operating "
+        "system sends SIGKILL when the machine runs out of memory",
+    )
+
+
+def test_a_thread_left_running_does_not_hold_the_solve_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setattr(local_process_solver, "_EXIT_GRACE_SECONDS", _QUIET_SECONDS)
+    build_prepared_solve = functools.partial(stand_ins.leave_a_thread_running, _TIMEOUT_SECONDS)
+    request = _request()
+    started = time.monotonic()
+
+    # Act
+    handover = _solver(tmp_path, build_prepared_solve).solve(request)
+
+    # Assert
+    assert handover is request.output_handover
+    assert time.monotonic() - started < _TIMEOUT_SECONDS / 2
+
+
+def test_a_record_the_solve_logs_is_handled_in_the_process_that_started_it(
+    caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    build_prepared_solve = functools.partial(stand_ins.log_a_warning, "the model is large")
+
+    _solver(tmp_path, build_prepared_solve).solve(_request())
+
+    (record,) = [found for found in caplog.records if found.name == stand_ins.logger.name]
+    assert (record.levelno, record.getMessage()) == (logging.WARNING, "the model is large")
+    assert record.process != os.getpid()
+
+
+def test_a_failed_build_is_logged_with_its_traceback_in_the_process_that_started_it(
+    caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    with pytest.raises(SolveError):
+        _solver(tmp_path, stand_ins.raise_while_building).solve(_request())
+
+    (record,) = [found for found in caplog.records if found.name == local_process_solver.__name__]
+    assert "Traceback" in record.getMessage()
+    assert "RuntimeError: no solver here" in record.getMessage()
+
+
+class _UnstartableProcess:
+    def start(self) -> None:
+        raise OSError("no process can start")
+
+
+class _UnstartableContext:
+    def __init__(self) -> None:
+        self.ends: list[multiprocessing.connection.Connection] = []
+
+    def Pipe(
+        self, duplex: bool
+    ) -> tuple[multiprocessing.connection.Connection, multiprocessing.connection.Connection]:  # noqa: N802
+        ends = multiprocessing.get_context("spawn").Pipe(duplex=duplex)
+        self.ends.extend(ends)
+        return ends
+
+    def Process(self, target: object, args: object) -> _UnstartableProcess:  # noqa: N802
+        return _UnstartableProcess()
+
+
+def test_a_process_that_cannot_start_leaves_no_end_of_the_pipe_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    context = _UnstartableContext()
+    monkeypatch.setattr(local_process_solver, "_CONTEXT", context)
+
+    # Act
+    with pytest.raises(OSError, match="no process can start"):
+        _solver(tmp_path, stand_ins.build_a_success).solve(_request())
+
+    # Assert
+    assert [end.closed for end in context.ends] == [True, True]
 
 
 def test_the_log_is_passed_on_while_the_process_still_runs(tmp_path: Path) -> None:

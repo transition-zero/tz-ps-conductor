@@ -15,7 +15,7 @@ from tz_ps_runner import PreparedSolve, SolverRegistry
 
 from tz_ps_composer.compute_config import ComputeConfig
 from tz_ps_composer.dependencies import build_object_store, discover_frameworks, get_config
-from tz_ps_composer.logging_config import LoggingConfig, configure_logging
+from tz_ps_composer.logging_config import LoggingConfig, configure_forwarded_logging
 
 SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_composer.solve_runtimes"
 """Each solver names, under its framework's name in any case, the module whose import loads
@@ -23,20 +23,23 @@ every library its solve needs, so this process can import it before the memory l
 
 
 def build_prepared_solve(
-    request: SolveRequestRecord, directory: Path, log: SolverLog
+    storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
-    # The file handler rotates, and two processes must not rotate one file.
-    configure_logging(get_config(LoggingConfig).model_copy(update={"file": None}))
+    """The composition root binds ``storage``, the API's own, so the solve reaches the
+    handovers through the store the API wrote them with."""
+    configure_forwarded_logging(get_config(LoggingConfig))
     # Discovered here, so the lazy discovery never configures logging again.
     discover_frameworks()
-    return _build_from_the_registry(request, directory, log)
+    return _build_from_the_registry(storage, request, directory, log)
 
 
 def _build_from_the_registry(
-    request: SolveRequestRecord, directory: Path, log: SolverLog
+    storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
-    dependencies = _build_solver_dependencies(directory)
-    solver = SolverRegistry(dependencies).get_solver(request.framework)
+    dependencies = _build_solver_dependencies(storage, directory)
+    registry = SolverRegistry(dependencies)
+    registry.discover_framework(request.framework)
+    solver = registry.get_solver(request.framework)
     _load_solve_runtime(request.framework)
     solve_request = SolveRequest.build_from_record(request, dependencies.object_store, log)
     return PreparedSolve(solver, solve_request)
@@ -51,11 +54,11 @@ def _load_solve_runtime(framework: str) -> None:
             entry_point.load()
 
 
-def _build_solver_dependencies(directory: Path) -> SolverDependencies:
+def _build_solver_dependencies(storage: StorageConfig, directory: Path) -> SolverDependencies:
     """The solve's own directory is its spill directory, so a solver that clears its
     scratch space when it is created clears no other solve's."""
     return SolverDependencies(
-        build_object_store(get_config(StorageConfig)),
+        build_object_store(storage),
         get_config(ComputeConfig).build_limits_in(directory),
         get_config(DurableConfig).log_poll_seconds,
     )

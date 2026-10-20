@@ -1,19 +1,27 @@
-"""A hard limit on the memory this process may use, after which an allocation fails and
-Python raises ``MemoryError``."""
+"""A hard limit on how much more memory this process may take, after which an allocation
+fails and Python raises ``MemoryError``.
+
+The limit counts from what the process holds when it applies, because each platform counts
+something a process already holds a lot of: Linux its data mappings, macOS its whole
+virtual map and Windows its committed memory."""
 
 from __future__ import annotations
 
 import sys
+from pathlib import Path
+
+_PROCESS_STATUS = Path("/proc/self/status")
+_BYTES_PER_KIB = 1024
 
 
 def limit_memory(limit_bytes: int) -> None:
     if sys.platform == "win32":
-        _limit_with_a_job_object(limit_bytes)
+        _limit_with_a_job_object(_read_committed_size() + limit_bytes)
     elif sys.platform == "darwin":
         # Darwin checks RLIMIT_DATA against the whole virtual map, about 420 GiB at start.
         _limit_with_rlimit(_read_virtual_size() + limit_bytes)
     else:
-        _limit_with_rlimit(limit_bytes)
+        _limit_with_rlimit(_read_data_size() + limit_bytes)
 
 
 def _limit_with_rlimit(limit_bytes: int) -> None:
@@ -24,6 +32,14 @@ def _limit_with_rlimit(limit_bytes: int) -> None:
     _, hard = resource.getrlimit(resource.RLIMIT_DATA)
     limit = limit_bytes if hard == resource.RLIM_INFINITY else min(limit_bytes, hard)
     resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
+
+
+def _read_data_size() -> int:
+    """``VmData`` is what Linux counts against ``RLIMIT_DATA``, in KiB."""
+    for line in _PROCESS_STATUS.read_text().splitlines():
+        if line.startswith("VmData:"):
+            return int(line.split()[1]) * _BYTES_PER_KIB
+    raise OSError(f"{_PROCESS_STATUS} holds no VmData line")
 
 
 if sys.platform == "darwin":
@@ -92,6 +108,21 @@ if sys.platform == "win32":
             ("SchedulingClass", wintypes.DWORD),
         ]
 
+    class _ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
     class _ExtendedLimits(ctypes.Structure):
         _fields_ = [
             ("BasicLimitInformation", _BasicLimits),
@@ -101,6 +132,23 @@ if sys.platform == "win32":
             ("PeakProcessMemoryUsed", ctypes.c_size_t),
             ("PeakJobMemoryUsed", ctypes.c_size_t),
         ]
+
+    def _read_committed_size() -> int:
+        """``PrivateUsage`` is the commit charge, which a Job Object's process limit counts."""
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.K32GetProcessMemoryInfo.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+        ]
+        counters = _ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        if not kernel32.K32GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return int(counters.PrivateUsage)
 
     def _limit_with_a_job_object(limit_bytes: int) -> None:
         """The handle is never closed: the job, and its limit, then last as long as this

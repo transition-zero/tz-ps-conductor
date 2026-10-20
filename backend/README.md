@@ -317,10 +317,12 @@ ends. A solve that crashes or uses too much memory therefore fails alone: the AP
 the other solves keep running. If the service stops, each solve process stops too, and
 DBOS runs the solve again when the service starts.
 
-Each solve process may use `compute.solve_memory_limit_bytes` of memory, 4 GiB by
-default. A solve that goes over it fails with reason `out_of_memory` and is not retried.
-The limit must be above `compute.memory_limit_bytes`, the memory a solve's queries may
-use before they spill to disk, or the service does not start:
+Each solve process may use `compute.solve_memory_limit_bytes` more memory than it holds
+when the solve starts. Left out, the limit is four times `compute.memory_limit_bytes`, the
+memory a solve's queries may use before they spill to disk, so 4 GiB by default. A solve
+that goes over it, or whose query runs out of memory, fails with reason `out_of_memory`
+and is not retried. A limit that you set must be above `compute.memory_limit_bytes`, or
+the service does not start:
 
 ```json
 {"compute": {"memory_limit_bytes": 1073741824, "solve_memory_limit_bytes": 4294967296}}
@@ -330,11 +332,11 @@ Choose the limits so that they fit the machine or the container:
 `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory the API
 uses, must be less than the container's limit.
 
-On Linux the limit counts address space that the libraries reserve and do not use. A
-solve process on an 8-core Linux machine holds about 2 GiB of it before the solve
-starts, so the default leaves a solve about 2 GiB. On macOS the limit counts the address
-space the solve adds after it starts, so the default leaves a solve 4 GiB. On Windows the
-limit counts the memory the process commits.
+The limit counts what the solve adds after it starts, on every platform. Linux counts
+the data address space, macOS the whole address space and Windows the committed memory,
+so what one solve can reach in resident memory depends on the platform. A solve process
+that the operating system kills, for example when the machine runs out of memory, fails
+with reason `solver_error`, and its error says so.
 
 ### The solver log
 
