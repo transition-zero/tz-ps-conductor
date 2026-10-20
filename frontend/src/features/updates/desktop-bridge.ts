@@ -16,6 +16,8 @@ export interface DesktopUpdateState {
 	readonly currentVersion: string;
 	readonly version?: string;
 	readonly percent?: number;
+	/** macOS only: the page of the release that carries the dmg. */
+	readonly downloadUrl?: string;
 	readonly releasesUrl: string;
 }
 
@@ -28,6 +30,7 @@ export interface DesktopUpdates {
 	setChannel(channel: DesktopUpdateChannel): Promise<void>;
 	/** Does nothing while a run is in progress, and says so in a dialog. */
 	restartToInstall(): Promise<void>;
+	openDownload(): Promise<void>;
 }
 
 export interface DesktopBridge {

@@ -18,6 +18,7 @@ const updates: DesktopUpdates = {
 	check: () => ipcRenderer.invoke("updates:check"),
 	setChannel: (channel) => ipcRenderer.invoke("updates:set-channel", channel),
 	restartToInstall: () => ipcRenderer.invoke("updates:restart-to-install"),
+	openDownload: () => ipcRenderer.invoke("updates:open-download"),
 };
 
 // The shape is frontend/src/features/updates/desktop-bridge.ts's DesktopBridge, whose
