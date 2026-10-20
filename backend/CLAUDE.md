@@ -324,7 +324,8 @@ repeated here.
   `<root>/state/composer.lock` (`flock` on POSIX, `msvcrt.locking` on Windows), so the OS
   releases it however the process ends; a second process on the root gets
   `StorageRootInUseError`. `tz-ps-composer serve` takes it before binding its port, and
-  exits with `ROOT_IN_USE_EXIT_CODE` (4); the HTTP lifespan takes it again (a no-op in
+  exits with `ROOT_IN_USE_EXIT_CODE` (4), or with uvicorn's startup-failure code (3) when the
+  root cannot be created or opened; the HTTP lifespan takes it again (a no-op in
   that process) before the warehouse opens, so `tz-ps-http` and a bare uvicorn hold it
   too. `seed` and a notebook do not take it. `stop_root_lock()` runs last in the lifespan's
   shutdown and in `clear_dependencies()`.
