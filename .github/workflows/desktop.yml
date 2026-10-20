@@ -58,9 +58,9 @@ jobs:
       # are in `env`, not a matrix `include`: an include naming an OS the list leaves out
       # adds that OS back as a job of its own.
       # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
-      # macos-14 is Apple silicon, and the dmg is arm64 only.
+      # macos-15 is Apple silicon, and the dmg is arm64 only.
       matrix:
-        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-14"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-15"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
       APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/TZ Power System Composer.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer' }}
       # Electron needs a display, and the Linux runner has none.
