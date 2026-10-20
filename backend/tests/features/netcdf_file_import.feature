@@ -79,3 +79,9 @@ Feature: Importing a network from a NetCDF file
     Then the generator keeps its p_nom of 400
     And the returned Network's model equals the separately-produced one's model
     And the generator holds the marginal_cost curve
+
+  Scenario: A start-up and shut-down cost series in the file imports aligned to the snapshots
+    Given a NetCDF file whose generator carries start_up_cost and shut_down_cost series over 3 snapshots
+    When the file is passed to the file-import entrypoint
+    Then the generator carries the start_up_cost series [1.0, 2.0, 3.0] over the file's timesteps
+    And the generator carries the shut_down_cost series [4.0, 5.0, 6.0] over the file's timesteps

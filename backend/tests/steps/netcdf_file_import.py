@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.metadata
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -331,3 +332,43 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert curve.value_kind is ValueKind.CURVE
     assert curve.x_values == (0.0, 0.5, 1.0)
     assert curve.values == (0.0, 30.0, 75.0)
+
+
+@given(
+    "a NetCDF file whose generator carries start_up_cost and shut_down_cost series over 3 snapshots"
+)
+def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
+    network = pypsa.Network(name="cost-net")
+    network.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", "b0")
+    network.add(
+        "Generator",
+        "g0",
+        bus="b0",
+        p_nom=400,
+        start_up_cost=[1.0, 2.0, 3.0],
+        shut_down_cost=[4.0, 5.0, 6.0],
+    )
+    assert "g0" in network.generators_t.start_up_cost.columns
+    netcdf_import_context.path = _write(network, tmp_path / "costs.nc")
+
+
+@then(
+    parsers.re(
+        r"the generator carries the (?P<attribute>\w+) series (?P<values>\[.*\]) "
+        r"over the file.s timesteps$"
+    )
+)
+def _(netcdf_import_context: NetcdfImportContext, attribute: str, values: str) -> None:
+    network = netcdf_import_context.network
+    assert network is not None
+    generator = network.find_component("Generator", "g0")
+    assert generator is not None
+    series = next(p for p in generator.parameters if p.attribute == attribute)
+    assert series.value_kind is ValueKind.SERIES
+    assert series.values == tuple(json.loads(values))
+    assert network.model.timesteps == (
+        "2024-01-01T00:00:00",
+        "2024-01-01T01:00:00",
+        "2024-01-01T02:00:00",
+    )

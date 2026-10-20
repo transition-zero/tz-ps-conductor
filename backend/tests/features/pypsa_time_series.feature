@@ -83,6 +83,12 @@ Feature: Per-timestep time series in the framework models
       | Generator       | p_nom         | may not be set per timestep |
       | Bus             | v_mag_pu_set  | may be set per timestep    |
       | Bus             | v_nom         | may not be set per timestep |
+      | Generator       | start_up_cost | may be set per timestep    |
+      | Generator       | shut_down_cost | may be set per timestep   |
+      | Link            | start_up_cost | may be set per timestep    |
+      | Link            | shut_down_cost | may be set per timestep   |
+      | Process         | start_up_cost | may be set per timestep    |
+      | Process         | shut_down_cost | may be set per timestep   |
       | Transformer     | phase_shift   | may be set per timestep    |
       | TransformerType | phase_shift   | may not be set per timestep |
 

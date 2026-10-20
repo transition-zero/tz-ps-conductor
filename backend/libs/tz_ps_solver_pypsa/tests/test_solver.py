@@ -1068,3 +1068,87 @@ def test_a_framework_option_defaults_to_what_pypsa_defaults_it_to(name: str) -> 
 
     # Assert
     assert declared == pypsa_default
+
+
+def _model_with_cost_series() -> NetworkModel:
+    model = NetworkModel.model_validate(
+        {
+            "name": "costs",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("t0", "t1", "t2"),
+            "components": [
+                {"component_type": "Bus", "name": "zone_1"},
+                {"component_type": "Bus", "name": "zone_2"},
+                {"component_type": "Link", "name": "tie", "bus0": "zone_1", "bus1": "zone_2"},
+                {"component_type": "Process", "name": "plant", "bus0": "zone_1", "bus1": "zone_2"},
+            ],
+        }
+    )
+    for component_type, name in (("Link", "tie"), ("Process", "plant")):
+        component = model.find_component(ComponentKey(name=name, component_type=component_type))
+        assert component is not None
+        component.start_up_cost = (1.0, 2.0, 3.0)
+        component.shut_down_cost = (4.0, 5.0, 6.0)
+    return model
+
+
+@requires_pypsa
+@pytest.mark.parametrize(("component_type", "name"), [("Link", "tie"), ("Process", "plant")])
+def test_start_up_and_shut_down_cost_series_reach_the_runtime_network(
+    component_type: str, name: str
+) -> None:
+    # Arrange
+    model = _model_with_cost_series()
+
+    # Act
+    dynamic = build_pypsa_network(model).components[component_type].dynamic
+
+    # Assert
+    assert list(dynamic["start_up_cost"][name]) == pytest.approx([1.0, 2.0, 3.0])
+    assert list(dynamic["shut_down_cost"][name]) == pytest.approx([4.0, 5.0, 6.0])
+
+
+def _committable_network() -> NetworkModel:
+    model = NetworkModel.model_validate(
+        {
+            "name": "committable",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("t0", "t1", "t2"),
+            "components": [
+                {"component_type": "Bus", "name": "zone_1"},
+                {
+                    "component_type": "Generator",
+                    "name": "gen_1",
+                    "bus": "zone_1",
+                    "p_nom": 100,
+                    "p_min_pu": 0.1,
+                    "marginal_cost": 10,
+                    "committable": True,
+                },
+                {"component_type": "Load", "name": "load_1", "bus": "zone_1"},
+            ],
+        }
+    )
+    load = model.find_component(ComponentKey(name="load_1", component_type="Load"))
+    assert load is not None
+    load.p_set = (0.0, 30.0, 0.0)
+    return model
+
+
+@requires_pypsa
+def test_a_solve_with_linearized_unit_commitment_on_succeeds_and_the_option_reaches_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Arrange
+    request = replace(
+        _request_for(_committable_network()),
+        params={"linearized_unit_commitment": True},
+        log=_KeptLog(),
+    )
+
+    # Act
+    written = _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert [call["linearized_unit_commitment"] for call in optimize_calls] == [True]
+    assert _topology_of(written)["metadata"][OBJECTIVE] == pytest.approx(300.0)

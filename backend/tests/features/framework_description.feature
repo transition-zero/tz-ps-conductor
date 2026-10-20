@@ -7,14 +7,14 @@ Feature: Describing the installed frameworks over HTTP
     Given a running API against an empty warehouse
     When the frameworks are listed
     Then the API answers 200
-    And the listing holds framework "PyPSA" at version "1.3.0"
+    And the listing holds framework "PyPSA" at version "1.4.0"
     And every listed framework carries a sha256 revision and a count of its component types
 
   Scenario Outline: A framework is read under any casing, and named in its declared spelling
     Given a running API against an empty warehouse
     When framework "<segment>" is read
     Then the API answers 200
-    And the framework body names "PyPSA" at version "1.3.0"
+    And the framework body names "PyPSA" at version "1.4.0"
 
     Examples:
       | segment |
@@ -53,7 +53,7 @@ Feature: Describing the installed frameworks over HTTP
     Given a running API against an empty warehouse
     When framework "pypsa" is read with the ETag '"sha256:stale"'
     Then the API answers 200
-    And the framework body names "PyPSA" at version "1.3.0"
+    And the framework body names "PyPSA" at version "1.4.0"
 
   Scenario: The listing revalidated with the ETag it was served answers 304
     Given a running API against an empty warehouse
