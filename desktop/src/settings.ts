@@ -17,7 +17,7 @@ export interface DesktopSettings {
  * started by hand shares. */
 export function readSettings(env: NodeJS.ProcessEnv): DesktopSettings {
 	const root = env[ROOT_VARIABLE] || undefined;
-	const args = ["serve", "--no-open", "--port", "0", "--stop-on-stdin-close"];
+	const args = ["serve", "--no-open", "--stop-on-stdin-close"];
 	if (root !== undefined) {
 		args.push("--root", root);
 	}

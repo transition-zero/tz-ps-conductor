@@ -7,6 +7,7 @@ import {
 	type WebContents,
 	type WebPreferences,
 } from "electron";
+import { portFile } from "./port-memory.ts";
 import { readSettings } from "./settings.ts";
 import {
 	BackendSupervisor,
@@ -20,6 +21,7 @@ const STABLE_AFTER_MS = 60_000;
 // A cold storage root takes about 17 s to report listening.
 const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
+const PORT_FILE = "backend.json";
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
 const webPreferences: WebPreferences = {
@@ -48,6 +50,7 @@ function run(): void {
 		stableAfterMs: STABLE_AFTER_MS,
 		readyTimeoutMs: READY_TIMEOUT_MS,
 		stopTimeoutMs: STOP_TIMEOUT_MS,
+		ports: portFile(path.join(app.getPath("userData"), PORT_FILE)),
 		output: (stream, text) => process[stream].write(text),
 		listener: {
 			ready: (backend) => showBackend(backend),

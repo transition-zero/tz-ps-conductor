@@ -3,8 +3,12 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
 const ROOT_IN_USE_EXIT_CODE = 4;
+// uvicorn's STARTUP_FAILURE.
+const STARTUP_FAILURE_EXIT_CODE = 3;
 const STDERR_TAIL_CHARACTERS = 8_192;
 const ERROR_PREFIX = /^\S+: error: /;
+// asyncio's wording for a failed bind, which uvicorn logs before it exits.
+const PORT_TAKEN = /error while attempting to bind on address/;
 
 export interface BackendCommand {
 	readonly command: string;
@@ -28,6 +32,13 @@ export interface SupervisorListener {
 	failed(error: Error): void;
 }
 
+/** Where the port the backend last listened on is kept, so a restart or the next launch
+ * serves the same origin, and the web app keeps its browser storage. */
+export interface PortMemory {
+	recall(): number | undefined;
+	remember(port: number): void;
+}
+
 export interface SupervisorOptions {
 	/** One delay per restart in a row; once they are spent, the supervisor gives up. */
 	readonly backoffMs: readonly number[];
@@ -36,6 +47,7 @@ export interface SupervisorOptions {
 	readonly readyTimeoutMs: number;
 	readonly stopTimeoutMs: number;
 	readonly listener: SupervisorListener;
+	readonly ports?: PortMemory;
 	readonly output?: (stream: "stdout" | "stderr", text: string) => void;
 }
 
@@ -47,9 +59,11 @@ export class BackendCrashedError extends Error {}
 
 type Backend = ChildProcessByStdio<Writable, Readable, Readable>;
 
-/** Runs `tz-ps-composer serve --port 0 --stop-on-stdin-close`, or anything that keeps
- * its contract: one stdout line `{"event": "listening", "url": …}` once it serves, a
- * clean exit when standard input closes, and exit code 4 when the storage root is held. */
+/** Runs `tz-ps-composer serve --stop-on-stdin-close`, or anything that keeps its
+ * contract: `--port <n>` (0 for any) appended to the command's arguments; one stdout line
+ * `{"event": "listening", "url": …}` once it serves; a clean exit when standard input
+ * closes; exit code 4 when the storage root is held; and, when the port is taken, exit
+ * code 3 after uvicorn's bind error on stderr, which retries once on any port. */
 export class BackendSupervisor {
 	readonly #command: BackendCommand;
 	readonly #options: SupervisorOptions;
@@ -58,6 +72,7 @@ export class BackendSupervisor {
 	#restart: NodeJS.Timeout | undefined;
 	#crashesInARow = 0;
 	#stopping = false;
+	#port = 0;
 
 	constructor(command: BackendCommand, options: SupervisorOptions) {
 		this.#command = command;
@@ -67,6 +82,7 @@ export class BackendSupervisor {
 	start(): void {
 		this.#stopping = false;
 		this.#crashesInARow = 0;
+		this.#port = this.#options.ports?.recall() ?? 0;
 		this.#launch();
 	}
 
@@ -93,8 +109,9 @@ export class BackendSupervisor {
 
 	#launch(): void {
 		const { command, args, env } = this.#command;
-		const { listener, output } = this.#options;
-		const backend = spawn(command, args, {
+		const { listener, output, ports } = this.#options;
+		const port = this.#port;
+		const backend = spawn(command, [...args, "--port", String(port)], {
 			env,
 			stdio: ["pipe", "pipe", "pipe"],
 			windowsHide: true,
@@ -121,6 +138,10 @@ export class BackendSupervisor {
 			if (url !== undefined) {
 				readyAt = Date.now();
 				clearTimeout(readyTimer);
+				this.#port = Number(new URL(url).port);
+				if (this.#port !== port) {
+					ports?.remember(this.#port);
+				}
 				listener.ready({ url, pid: backend.pid ?? 0 });
 			}
 		});
@@ -152,7 +173,7 @@ export class BackendSupervisor {
 				}
 				resolve();
 				if (!this.#stopping && !failedToSpawn) {
-					this.#handleExit({ code, signal }, readyAt, stderr);
+					this.#handleExit({ code, signal }, readyAt, stderr, port);
 				}
 			});
 		});
@@ -162,8 +183,19 @@ export class BackendSupervisor {
 		exit: BackendExit,
 		readyAt: number | undefined,
 		stderr: string,
+		port: number,
 	): void {
 		const { listener, backoffMs, stableAfterMs } = this.#options;
+		if (
+			readyAt === undefined &&
+			port !== 0 &&
+			exit.code === STARTUP_FAILURE_EXIT_CODE &&
+			PORT_TAKEN.test(stderr)
+		) {
+			this.#port = 0;
+			this.#launch();
+			return;
+		}
 		if (readyAt === undefined && exit.code === ROOT_IN_USE_EXIT_CODE) {
 			listener.failed(new RootInUseError(lastErrorLine(stderr)));
 			return;
