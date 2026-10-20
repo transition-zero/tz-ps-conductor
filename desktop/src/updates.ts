@@ -349,7 +349,9 @@ export class UpdateController {
 			if (newest === undefined || compare(order, newest.order) > 0) {
 				newest = {
 					version: tag.replace(/^v/, ""),
-					url: release.html_url,
+					url: release.html_url.startsWith(`${this.#releasesUrl}/`)
+						? release.html_url
+						: this.#releasesUrl,
 					order,
 				};
 			}

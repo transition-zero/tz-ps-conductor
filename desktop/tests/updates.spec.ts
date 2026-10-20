@@ -340,6 +340,76 @@ test("on macOS switching to nightly offers the newest nightly", async () => {
 	});
 });
 
+test("on macOS skips a draft release", async () => {
+	// Arrange
+	github = await startFakeGitHub({
+		releases: [
+			{
+				tag: "v1.4.0",
+				draft: true,
+				assets: asset("tz-ps-composer-1.4.0-mac-arm64.dmg"),
+			},
+			{ tag: "v1.3.0", assets: asset("tz-ps-composer-1.3.0-mac-arm64.dmg") },
+		],
+		token: TOKEN,
+	});
+	const { updates } = controller({
+		platform: "darwin",
+		github: github.url,
+		currentVersion: "1.3.0",
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(updates.state.status).toBe("idle");
+});
+
+test("on macOS a nightly running on stable is offered the older stable release", async () => {
+	// Arrange
+	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	const { updates } = controller({
+		platform: "darwin",
+		github: github.url,
+		currentVersion: "1.3.1-nightly.20261020",
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(updates.state).toMatchObject({
+		status: "available",
+		version: "1.3.0",
+	});
+});
+
+test("on macOS a release page outside the releases page opens the releases page", async () => {
+	// Arrange
+	github = await startFakeGitHub({
+		releases: [
+			{
+				tag: "v1.4.0",
+				htmlUrl: "file:///Applications/Calculator.app",
+				assets: asset("tz-ps-composer-1.4.0-mac-arm64.dmg"),
+			},
+		],
+		token: TOKEN,
+	});
+	const { updates, opened } = controller({
+		platform: "darwin",
+		github: github.url,
+	});
+	await updates.check();
+
+	// Act
+	await updates.openDownload();
+
+	// Assert
+	expect(opened).toEqual([`${github.url}/${OWNER}/${REPO}/releases`]);
+});
+
 test("on macOS with no token says updates are unavailable on a private repository", async () => {
 	// Arrange
 	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
