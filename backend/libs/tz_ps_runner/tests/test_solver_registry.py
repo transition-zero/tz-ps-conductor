@@ -6,7 +6,7 @@ import importlib.metadata
 from collections.abc import Callable
 
 import pytest
-from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
+from tz_ps_ports import NetworkHandover, Solver, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry, UnknownSolverError
 from tz_ps_runner.registry import ENTRY_POINT_GROUP
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -176,3 +176,60 @@ def test_a_plugin_is_created_with_the_dependencies_the_registry_holds(
     # equality check and still hand each solver a different object store.
     assert len(seen) == 1
     assert seen[0] is dependencies
+
+
+class _Wrapper(_Stub):
+    def __init__(self, wrapped: Solver) -> None:
+        super().__init__(wrapped.framework)
+        self.wrapped = wrapped
+
+
+def test_discovery_wraps_each_solver_it_creates(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    _fake_entry_points(monkeypatch, _EntryPoint("pypsa", _loads_to_solver("pypsa")))
+    registry = SolverRegistry(SolverDependencies(InMemoryObjectStore()), _Wrapper)
+
+    # Act
+    solver = registry.get_solver("pypsa")
+
+    # Assert
+    assert isinstance(solver, _Wrapper)
+    assert solver.wrapped.framework == "pypsa"
+
+
+def test_a_solver_added_by_hand_is_not_wrapped(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_entry_points(monkeypatch)
+    registry = SolverRegistry(SolverDependencies(InMemoryObjectStore()), _Wrapper)
+    solver = _Stub("pypsa")
+
+    registry.add_solver(solver)
+
+    assert registry.get_solver("pypsa") is solver
+
+
+def test_discovering_one_framework_creates_no_other_frameworks_solver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    created: list[str] = []
+
+    def _recording(framework: str) -> Callable[[], Callable[[SolverDependencies], _Stub]]:
+        def _build(_dependencies: SolverDependencies) -> _Stub:
+            created.append(framework)
+            return _Stub(framework)
+
+        return lambda: _build
+
+    _fake_entry_points(
+        monkeypatch,
+        _EntryPoint("calliope", _recording("calliope")),
+        _EntryPoint("pypsa", _recording("pypsa")),
+    )
+    registry = _registry()
+
+    # Act
+    registry.discover_framework("PyPSA")
+    solver = registry.get_solver("pypsa")
+
+    # Assert
+    assert (solver.framework, created) == ("pypsa", ["pypsa"])

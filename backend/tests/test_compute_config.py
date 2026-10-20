@@ -1,4 +1,4 @@
-"""How much memory a solve running in this process may use.
+"""How much memory a solve may use.
 
 This is not the warehouse's setting. A solve that runs on another machine is a second
 process with a second limit, so raising one must not raise the other.
@@ -96,3 +96,45 @@ class TestTwoSettingsAndNotOne:
         assert (
             get_config(StorageConfig).duckdb_memory_limit_bytes == DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
         )
+
+
+def test_the_solve_limit_is_read_under_the_compute_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    _use_config(
+        monkeypatch, write_config, tmp_path, {"compute": {"solve_memory_limit_bytes": 8 * 1024**3}}
+    )
+
+    assert get_config(ComputeConfig).solve_memory_limit_bytes == 8 * 1024**3
+
+
+def test_a_solve_limit_left_out_is_four_times_the_query_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    # A query limit above the old fixed 4 GiB default, which that default refused.
+    _use_config(
+        monkeypatch, write_config, tmp_path, {"compute": {"memory_limit_bytes": 8 * 1024**3}}
+    )
+
+    assert get_config(ComputeConfig).solve_memory_limit_bytes == 32 * 1024**3
+
+
+def test_the_solve_limit_is_4_gib_by_default() -> None:
+    assert ComputeConfig().solve_memory_limit_bytes == 4 * 1024**3
+
+
+@pytest.mark.parametrize("solve_limit", [1024, 2048])
+def test_a_solve_limit_at_or_below_the_query_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig, solve_limit: int
+) -> None:
+    compute = {"memory_limit_bytes": 2048, "solve_memory_limit_bytes": solve_limit}
+    _use_config(monkeypatch, write_config, tmp_path, {"compute": compute})
+
+    with pytest.raises(InvalidConfigError, match="solve_memory_limit_bytes"):
+        get_config(ComputeConfig)
+
+
+def test_a_solve_limit_just_above_the_query_limit_is_accepted() -> None:
+    config = ComputeConfig(memory_limit_bytes=2048, solve_memory_limit_bytes=2049)
+
+    assert config.solve_memory_limit_bytes == 2049

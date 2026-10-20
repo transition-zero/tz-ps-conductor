@@ -6,6 +6,7 @@ deployment ships its own config.
 
 from __future__ import annotations
 
+import functools
 import importlib.metadata
 import json
 import logging
@@ -29,10 +30,16 @@ from tz_ps_ports import (
     ObjectStore,
     SolverDependencies,
 )
-from tz_ps_runner import Runner, SolverRegistry
+from tz_ps_runner import (
+    LocalProcessSolver,
+    Runner,
+    SolveProcessSettings,
+    SolverRegistry,
+    discard_left_solve_directories,
+)
 
 from tz_ps_composer.capabilities import Capabilities, CapabilityReason, build_network_history
-from tz_ps_composer.compute_config import ComputeConfig
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
     start_durable_runner,
@@ -319,9 +326,27 @@ def build_object_store(storage: StorageConfig) -> ObjectStore:
 
 
 def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRegistry:
-    solvers = SolverRegistry(build_solver_dependencies(storage, object_store))
+    """Each solver solves in a process of its own; the one created here answers only
+    whether it is provisioned and which options it offers."""
+    settings = build_solve_process_settings(storage)
+    discard_left_solve_directories(settings.work_directory)
+    solvers = SolverRegistry(
+        build_solver_dependencies(storage, object_store),
+        lambda solver: LocalProcessSolver(solver, settings),
+    )
     solvers.discover()
     return solvers
+
+
+def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
+    # Imported here because solve_process imports this module.
+    from tz_ps_composer.solve_process import build_prepared_solve
+
+    return SolveProcessSettings(
+        build_prepared_solve=functools.partial(build_prepared_solve, storage),
+        work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
+        memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
+    )
 
 
 def build_solver_dependencies(
