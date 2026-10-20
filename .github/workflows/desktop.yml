@@ -47,8 +47,8 @@ jobs:
             app: release/linux-unpacked/tz-ps-composer-desktop
             # Electron needs a display, and the runner has none.
             display: xvfb-run -a
-          # macos-14 is Apple silicon; the dmg is arm64 only.
-          - os: macos-14
+          # macos-15 is Apple silicon; the dmg is arm64 only.
+          - os: macos-15
             app: release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
