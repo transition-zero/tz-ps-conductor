@@ -83,6 +83,8 @@ src/
 scripts/
   payload.ts            # builds payload/: the pins, the downloads, the install
   latest-metadata.sh    # gives a nightly's update metadata the latest*.yml names too
+build/
+  icon.png              # the app icon, a copy of frontend/public/icon-512.png; electron-builder's buildResources
 tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
   settings.spec.ts        # the backend command readSettings builds
@@ -135,6 +137,12 @@ tests/
   would be the app's first runtime dependency. A test that needs a PATH without git on
   macOS must therefore set `SHELL` to a stand-in that has that PATH, as `app.spec.ts`
   does; the app's tests use a scratch `userData`, so the cache never leaks between runs.
+- **The product name is `productName` in `package.json`,** read by Electron as `app.name`
+  and by electron-builder; `electron-builder.yml` repeats it for the installers. It sets
+  the `userData` folder (so `~/Library/Application Support/TZ Power System Composer`),
+  in `make start` as in a packaged app. An unpackaged run sets the Dock and window icon
+  from `build/icon.png` in `main.ts`; its macOS menu-bar title stays "Electron", because
+  macOS reads that from the bundle's `Info.plist`, which only a packaged app has set.
 - **The window is locked down:** `contextIsolation`, no `nodeIntegration`, `sandbox`.
   Navigation and new windows stay on the backend's origin; any other http, https or
   mailto link goes to the system browser. Every `webContents` gets the same guard, in
