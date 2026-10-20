@@ -33,6 +33,10 @@ on:
         description: Build the macOS app as well as the Windows and Linux ones
         type: boolean
         default: true
+    secrets:
+      RUNNER_STATUS_TOKEN:
+        description: A token with Administration read on this repository, to see whether the self-hosted Mac is online
+        required: false
 
 permissions:
   contents: read
@@ -45,11 +49,44 @@ defaults:
     shell: bash
 
 jobs:
+  # A queued job waits up to a day for a runner, and timeout-minutes counts only once it
+  # starts, so a release whose Mac is offline would hang rather than fail. A push or PR
+  # run is left to wait. GITHUB_TOKEN cannot read runners, hence the secret.
+  mac-runner:
+    if: github.event_name != 'push' && github.event_name != 'pull_request' && inputs.macos
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wait up to a minute for the self-hosted Mac to be online
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+        run: |
+          if [[ -z $GH_TOKEN ]]; then
+            echo "::error::RUNNER_STATUS_TOKEN is not set, so the self-hosted Mac cannot be checked."
+            exit 1
+          fi
+          for attempt in {1..7}; do
+            online=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runners" --jq '
+              .runners[] | select(.status == "online")
+              | select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == []) | .name')
+            if [[ -n $online ]]; then
+              echo "Online: $online"
+              exit 0
+            fi
+            (( attempt < 7 )) && sleep 10
+          done
+          echo "::error::No self-hosted runner labelled self-hosted, macOS, ARM64 came online within a minute."
+          exit 1
+
   package:
+    needs: mac-runner
+    # !cancelled() so a skipped mac-runner, as on every push or PR run, does not skip this.
     if: >-
-      github.event_name != 'pull_request'
+      !cancelled() && needs.mac-runner.result != 'failure'
+      && (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     # A Windows leg runs two update tests of about 19 min each after a 20 min build.
     timeout-minutes: 90
