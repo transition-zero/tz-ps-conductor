@@ -1,0 +1,6 @@
+# electron-winstaller builds Squirrel installers; the NSIS target does not use it.
+allowBuilds:
+  electron-winstaller: false
+
+# A day, in minutes. pnpm 12 reads this here and not from .npmrc.
+minimumReleaseAge: 1440

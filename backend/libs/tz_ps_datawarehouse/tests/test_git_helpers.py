@@ -29,10 +29,7 @@ class TestAssertGitInstalled:
         _git.validate_git_installed()
 
     def test_raises_when_git_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "tz_ps_datawarehouse.adapters.outbound.git_document_store._git.shutil.which",
-            lambda _name: None,
-        )
+        monkeypatch.setattr("shutil.which", lambda _name: None)
         with pytest.raises(GitNotInstalledError):
             _git.validate_git_installed()
 

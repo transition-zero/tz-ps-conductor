@@ -25,6 +25,7 @@ from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectMod
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
 
+from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
 from tz_ps_composer.compute_config import SPILL_DIRECTORY
 from tz_ps_composer.dependencies import (
@@ -207,7 +208,7 @@ class TestWarehouseKindFallback:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
-        monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/git")
+        monkeypatch.setattr(shutil, "which", lambda _: "/usr/local/bin/git")
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         build_warehouse()
@@ -217,7 +218,7 @@ class TestWarehouseKindFallback:
 
     @pytest.mark.parametrize(
         ("git", "kind"),
-        [("/usr/bin/git", WarehouseKind.GIT), (None, WarehouseKind.NON_VERSIONED)],
+        [("/usr/local/bin/git", WarehouseKind.GIT), (None, WarehouseKind.NON_VERSIONED)],
     )
     def test_announces_the_kind_in_use(
         self,
@@ -235,12 +236,85 @@ class TestWarehouseKindFallback:
         info = [line for line in _read_log(tmp_path).splitlines() if " INFO " in line]
         assert any(kind.value in line for line in info)
 
+    def test_a_git_path_keeps_git_when_git_is_not_on_the_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        storage = {"root_path": str(tmp_path), "git_path": "/opt/composer/git/bin/git"}
+        _use_inline(monkeypatch, {"storage": storage})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.GIT]
+
     def test_an_explicit_git_without_git_still_raises(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path), "warehouse_kind": "GIT"}})
         monkeypatch.setattr(shutil, "which", lambda _: None)
 
+        with pytest.raises(GitNotInstalledError):
+            build_warehouse()
+
+    def test_falls_back_on_a_mac_whose_git_is_the_stub_without_command_line_tools(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        log = pretend_to_be_a_mac(
+            monkeypatch, tmp_path, git=MAC_STUB_GIT, has_command_line_tools=False
+        )
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.NON_VERSIONED]
+        assert log.read_text(encoding="utf-8").split() == ["-p"]
+
+    def test_keeps_git_on_a_mac_with_the_command_line_tools(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        pretend_to_be_a_mac(monkeypatch, tmp_path, git=MAC_STUB_GIT, has_command_line_tools=True)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.GIT]
+
+    def test_keeps_a_homebrew_git_on_a_mac_without_command_line_tools(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        pretend_to_be_a_mac(
+            monkeypatch, tmp_path, git="/opt/homebrew/bin/git", has_command_line_tools=False
+        )
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.GIT]
+
+    def test_an_explicit_git_on_a_mac_with_only_the_stub_raises(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path), "warehouse_kind": "GIT"}})
+        pretend_to_be_a_mac(monkeypatch, tmp_path, git=MAC_STUB_GIT, has_command_line_tools=False)
+
+        # Act / Assert
         with pytest.raises(GitNotInstalledError):
             build_warehouse()
 

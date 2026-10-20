@@ -1466,3 +1466,206 @@ def test_a_deploy_that_finds_its_pr_closed_marks_the_command_confused_and_says_w
     )
     assert "content=rocket" not in closed_runs
     assert _compact(_step_named(job, "Mark the command done")["if"]) == _OPEN
+
+
+_DESKTOP = "./.github/workflows/desktop.yml"
+_ELECTRON_BUILDER = Path(__file__).parents[2] / "desktop" / "electron-builder.yml"
+_DESKTOP_FILES = [
+    "desktop/release/*.exe",
+    "desktop/release/*.exe.blockmap",
+    "desktop/release/*.dmg",
+    "desktop/release/*.dmg.blockmap",
+    "desktop/release/*.AppImage",
+    "desktop/release/latest*.yml",
+    "desktop/release/nightly*.yml",
+]
+_EVERY_OS = ["windows-latest", "ubuntu-22.04", "macos-15"]
+_CHANNEL_CHECK = "Check the update metadata is for this version's channel"
+
+
+def _desktop_caller(jobs: dict[str, Any]) -> str:
+    named = [name for name, job in jobs.items() if job.get("uses") == _DESKTOP]
+    assert len(named) == 1, f"expected one job calling desktop.yml, found {named}"
+    return named[0]
+
+
+def _package_job() -> dict[str, Any]:
+    job: dict[str, Any] = _load("desktop.yml")["jobs"]["package"]
+    return job
+
+
+def _desktop_upload() -> dict[str, Any]:
+    uploads = [
+        step for step in _steps_using(_package_job(), "actions/upload-artifact") if "if" not in step
+    ]
+    assert len(uploads) == 1, uploads
+    return uploads[0]
+
+
+def _run_in(script: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        cwd=cwd,
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_desktop_build_can_be_called_with_the_versions_it_stamps() -> None:
+    inputs = _triggers(_load("desktop.yml"))["workflow_call"]["inputs"]
+
+    assert {name: (spec["type"], spec.get("required", False)) for name, spec in inputs.items()} == {
+        "version": ("string", True),
+        "wheel_version": ("string", True),
+        "macos": ("boolean", False),
+    }
+    assert inputs["macos"]["default"] is True
+
+
+def test_the_desktop_app_and_its_payload_carry_the_versions_the_caller_names() -> None:
+    job = _package_job()
+
+    assert _compact(job["env"]["APP_VERSION"]) == "${{inputs.version}}"
+    assert _compact(job["env"]["WHEEL_VERSION"]) == "${{inputs.wheel_version}}"
+    assert '${WHEEL_VERSION:+--version "$WHEEL_VERSION"}' in _run_line(job, "scripts/payload.ts")
+    assert '${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"}' in _run_line(
+        job, "pnpm package"
+    )
+
+
+def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
+    matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
+
+    assert matrix == _compact(
+        "${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request'"
+        ' || inputs.macos) && \'["windows-latest", "ubuntu-22.04", "macos-15"]\''
+        ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
+    )
+
+
+def test_the_desktop_build_keeps_its_installers_blockmaps_and_update_metadata() -> None:
+    upload = _desktop_upload()
+
+    assert upload["with"]["path"].split() == _DESKTOP_FILES
+    assert upload["with"]["if-no-files-found"] == "error"
+
+
+def test_the_desktop_build_keeps_its_files_only_once_the_app_passed_its_smoke_test() -> None:
+    job = _package_job()
+    smoke = _step_index(job, "--project app")
+
+    assert job["steps"].index(_desktop_upload()) > smoke
+    assert _index_named(job, _CHANNEL_CHECK) < smoke
+
+
+def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:
+    config = yaml.safe_load(_ELECTRON_BUILDER.read_text(encoding="utf-8"))
+
+    assert config["publish"] == {
+        "provider": "github",
+        "owner": "transition-zero",
+        "repo": "tz-ps-composer",
+        "channel": "${channel}",
+    }
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    ("version", "files", "passes"),
+    [
+        ("0.1.0", {"latest.yml": "0.1.0", "latest-mac.yml": "0.1.0"}, True),
+        ("0.1.1-nightly.20261020", {"nightly-linux.yml": "0.1.1-nightly.20261020"}, True),
+        ("0.1.1-nightly.20261020", {"latest-linux.yml": "0.1.1-nightly.20261020"}, False),
+        ("0.1.0", {"nightly.yml": "0.1.0"}, False),
+        ("0.1.0", {"latest.yml": "0.0.0"}, False),
+        ("0.1.0", {}, False),
+    ],
+)
+def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
+    tmp_path: Path, version: str, files: dict[str, str], passes: bool
+) -> None:
+    release = tmp_path / "release"
+    release.mkdir()
+    (release / "builder-debug.yml").write_text(f"version: {version}\n", encoding="utf-8")
+    for name, written in files.items():
+        (release / name).write_text(f"version: {written}\nfiles: []\n", encoding="utf-8")
+
+    completed = _run_in(
+        _step_named(_package_job(), _CHANNEL_CHECK)["run"], tmp_path, {"APP_VERSION": version}
+    )
+
+    assert (completed.returncode == 0) == passes, completed.stdout + completed.stderr
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_the_desktop_app_is_built_only_once_the_wheel_built(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
+    builders = {name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL}
+
+    assert builders <= _ancestors(jobs, _desktop_caller(jobs))
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_nothing_is_released_unless_every_desktop_build_passed(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
+
+    for name in _publishing_jobs(jobs):
+        assert _desktop_caller(jobs) in _ancestors(jobs, name)
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_a_dry_run_still_builds_the_desktop_app(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
+
+    assert "dry_run" not in _compact(jobs[_desktop_caller(jobs)].get("if", ""))
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_the_release_carries_every_desktop_file_beside_the_wheel(workflow: str) -> None:
+    jobs = _load(workflow)["jobs"]
+    publish = _job_running(jobs, "gh release create")
+    downloads = [
+        step["with"]
+        for step in _steps_using(jobs[publish], "actions/download-artifact")
+        if "pattern" in step["with"]
+    ]
+    create = _run_line(jobs[publish], "gh release create")
+
+    assert downloads == [{"pattern": "desktop-app-*", "merge-multiple": True, "path": "desktop"}]
+    assert fnmatch.fnmatch(_desktop_upload()["with"]["name"], "desktop-app-*")
+    assert "dist/* desktop/*" in create
+
+
+def test_a_release_builds_the_desktop_app_on_every_platform() -> None:
+    jobs = _load("release.yml")["jobs"]
+    version = _job_running(jobs, "next_version.py")
+    call = jobs[_desktop_caller(jobs)]
+
+    assert {key: _compact(value) for key, value in call["with"].items()} == {
+        "version": f"${{{{needs.{version}.outputs.version}}}}",
+        "wheel_version": f"${{{{needs.{version}.outputs.version}}}}",
+    }
+
+
+def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    plan = _job_running(jobs, "ci_scripts/nightly_release.py")
+    call = jobs[_desktop_caller(jobs)]
+
+    assert {key: _compact(value) for key, value in call["with"].items()} == {
+        "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
+        "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
+        "macos": f"${{{{needs.{plan}.outputs.macos=='true'}}}}",
+    }
+    assert f"needs.{plan}.outputs.skip!='true'" in _compact(call["if"])
+    for output in ["app_version", "macos"]:
+        assert _compact(jobs[plan]["outputs"][output]) == f"${{{{steps.plan.outputs.{output}}}}}"
+
+
+def test_a_dispatched_nightly_builds_the_desktop_app_on_every_platform() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    runs = _runs(jobs[_job_running(jobs, "ci_scripts/nightly_release.py")])
+
+    assert "${{ github.event_name == 'workflow_dispatch' && '--every-target' || '' }}" in runs

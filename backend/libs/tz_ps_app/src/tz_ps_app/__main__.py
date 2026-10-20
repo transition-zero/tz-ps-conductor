@@ -3,9 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import sys
 import threading
-import time
 import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,14 +16,20 @@ from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
 from tz_ps_app.seed import SAMPLE_PROJECT, seed
-from tz_ps_composer import InvalidConfigError, get_config
+from tz_ps_composer import InvalidConfigError, StorageRootInUseError, get_config, start_root_lock
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
 )
 
-_STARTUP_POLL_SECONDS = 0.1
+if sys.platform == "win32":
+    import ctypes
+    import msvcrt
+
+ROOT_IN_USE_EXIT_CODE = 4
+_STDIN_CHUNK_BYTES = 1 << 16
+_STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
 
 
@@ -34,6 +40,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         args.run(parser, args)
     except InvalidConfigError as exc:
         parser.exit(2, f"{parser.prog}: error: {exc}\n")
+    except StorageRootInUseError as exc:
+        parser.exit(ROOT_IN_USE_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument("--root", type=Path, help="the storage root for this run")
     serve_parser.add_argument("--port", type=int, help="the port for this run")
     serve_parser.add_argument("--no-open", action="store_true", help="do not open a browser")
+    serve_parser.add_argument(
+        "--stop-on-stdin-close",
+        action="store_true",
+        help="shut down cleanly when standard input closes, for a supervising process",
+    )
     serve_parser.set_defaults(run=serve)
 
     seed_parser = commands.add_parser("seed", help="create a sample project to explore")
@@ -98,21 +111,70 @@ def _read_default_document(parser: argparse.ArgumentParser) -> dict[str, object]
 
 def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     configure_run(parser, root=args.root, port=args.port)
+    # Taken here as well as in the app's lifespan, so a refusal is one line, not a
+    # startup traceback, and comes before the port is bound.
+    try:
+        start_root_lock()
+    except OSError as exc:
+        parser.exit(STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n")
     http_server = get_config(HttpServerConfig)
-    url = build_url(http_server.host, http_server.port)
-    server = uvicorn.Server(
+    server = _ReportingServer(
         uvicorn.Config(
             build_app(allowed_origins=http_server.allowed_origins),
             host=http_server.host,
             port=http_server.port,
-        )
+        ),
+        open_browser=not args.no_open,
     )
-    print(f"Serving Composer at {url}", flush=True)
-    if not args.no_open:
-        threading.Thread(target=_open_when_started, args=(server, url), daemon=True).start()
+    if args.stop_on_stdin_close:
+        watched = _detach_stdin()
+        threading.Thread(
+            target=_stop_when_stdin_closes, args=(server, watched), daemon=True
+        ).start()
     server.run()
     if not server.started:
         sys.exit(STARTUP_FAILURE)
+
+
+class _ReportingServer(uvicorn.Server):
+    def __init__(self, config: uvicorn.Config, *, open_browser: bool) -> None:
+        super().__init__(config)
+        self._open_browser = open_browser
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets)
+        # The socket's own address, not the configured host: under port 0 a host that
+        # resolves to two addresses gets a different port on each.
+        address, port = self.servers[0].sockets[0].getsockname()[:2]
+        url = build_url(address, port)
+        print(f"Serving Composer at {url}", flush=True)
+        print(json.dumps({"event": "listening", "url": url}), flush=True)
+        if self._open_browser:
+            threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+
+
+def _detach_stdin() -> int:
+    """Moves standard input to a private, uninheritable descriptor and puts the null
+    device in its place, so every child, git included, inherits that instead. On Windows
+    a child given the pipe hangs at start-up while the watcher's read is pending on it."""
+    watched = os.dup(0)
+    null = os.open(os.devnull, os.O_RDONLY)
+    try:
+        os.dup2(null, 0)
+    finally:
+        os.close(null)
+    if sys.platform == "win32":
+        # subprocess hands a child GetStdHandle's handle, not descriptor 0's.
+        ctypes.windll.kernel32.SetStdHandle(_STD_INPUT_HANDLE, msvcrt.get_osfhandle(0))
+    return watched
+
+
+def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
+    """Works where a signal cannot: Windows has no SIGTERM to send a child. A stop set
+    during startup still runs the lifespan's shutdown once startup finishes."""
+    while os.read(watched, _STDIN_CHUNK_BYTES):
+        pass
+    server.should_exit = True
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -130,14 +192,6 @@ def build_url(host: str, port: int) -> str:
     if ":" in reachable:
         reachable = f"[{reachable}]"
     return f"http://{reachable}:{port}/"
-
-
-def _open_when_started(server: uvicorn.Server, url: str) -> None:
-    while not server.started:
-        if server.should_exit:
-            return
-        time.sleep(_STARTUP_POLL_SECONDS)
-    webbrowser.open(url)
 
 
 if __name__ == "__main__":

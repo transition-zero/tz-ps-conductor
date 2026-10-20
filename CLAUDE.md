@@ -1,6 +1,7 @@
 # TZ Power System Composer
 
-Monorepo containing the frontend and backend for the TZ Power System Composer.
+Monorepo containing the frontend, backend and desktop app for the TZ Power System
+Composer.
 
 ## Layout
 
@@ -8,6 +9,7 @@ Monorepo containing the frontend and backend for the TZ Power System Composer.
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md.
+  desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md.
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
                  # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
@@ -19,8 +21,8 @@ tz-ps-composer/
   .gitignore     # single shared ignore file for the whole repo
 ```
 
-A subproject with its own stack gets its own `CLAUDE.md` and `Makefile`; both
-`backend/` and `frontend/` have them. This file covers only what spans both.
+A subproject with its own stack gets its own `CLAUDE.md` and `Makefile`; `backend/`,
+`frontend/` and `desktop/` have them. This file covers only what spans them.
 
 The root `Makefile` holds only targets that span both sides — `install`, `dev`,
 `lint`, `test`, `check` — and delegates to the subprojects rather than
@@ -63,7 +65,9 @@ required check pending forever.
   pins the same for the drift job's `release-manifest-check` step.
 - **`release.yml` runs only on dispatch, `nightly-release.yml` on dispatch and a
   schedule, `build-wheel.yml` only when a workflow calls it, and `deploy-pages.yml` on
-  dispatch or when `release.yml` calls it**, so none carries the draft guard. A real
+  dispatch or when `release.yml` calls it**, so none carries the draft guard. Both
+  release workflows also call `desktop.yml`, whose draft guard passes there, since the
+  event is the dispatch or the schedule. A real
   release or nightly refuses to start off `main`; a dry run may start from any branch.
   `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
   is unset. A published nightly's release notes go to Slack when the secret
@@ -93,7 +97,7 @@ required check pending forever.
   `backend/CLAUDE.md` says how a scenario chooses its warehouse.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
-  backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
+  backend ruff/mypy, frontend and desktop Biome) and needs both toolchains. Adding a filter would
   leave a subproject unlinted on a PR that misses it.
 
 Every workflow action must be pinned to a full commit SHA (with a `# vX` comment)
@@ -106,12 +110,13 @@ bumps the SHAs and their comments.
 There is **one** pre-commit config, at the repo root (`.pre-commit-config.yaml`) —
 git allows a single pre-commit hook per repo and always runs it from the repo
 root, so the config must live there, not in a subproject. Language-specific hooks
-are scoped per subproject (`files: ^backend/…`, `^frontend/…`) and `cd` into it, so
+are scoped per subproject (`files: ^backend/…`, `^frontend/…`, `^desktop/…`) and `cd` into it, so
 `uv run` or `pnpm` resolves the right project. A hook that takes the filenames pre-commit passes gets
 them repo-relative, so it stays at the root and uses `uv run --project backend`
 instead of `cd`. `make -C backend lint` points pre-commit at this root config via
-`--config`, and skips the frontend's Biome hook so that target needs no Node
-toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
+`--config`, and skips the frontend's and the desktop's Biome hooks so that target
+needs no Node toolchain; the root `make lint` runs Biome through `make -C frontend
+lint` and `make -C desktop lint`.
 
 **The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
 there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,

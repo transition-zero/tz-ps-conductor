@@ -36,6 +36,11 @@ test_a_bus_deleted_with_cascade_takes_what_requires_it_in_one_version_and_keeps_
 test_a_bus_is_deleted_together_with_what_requires_it
 test_a_bus_that_components_require_is_not_deleted_and_every_referrer_is_listed
 test_a_calliope_component_body_with_a_bracketed_attribute_conforms_to_the_contract
+test_a_calliope_filter_that_matches_nothing_is_a_warning_on_a_check_case[a tech the network lacks-sum(flow_cap[techs=\\"gas\\"]) <= 5-13-`flow_cap` covers no tech `gas`.]
+test_a_calliope_filter_that_matches_nothing_is_a_warning_on_a_check_case[a tech the variable does not cover-sum(flow_out[techs=\\"demand_power\\"]) <= 5-13-`flow_out` covers no tech `demand_power`.]
+test_a_calliope_filter_that_matches_nothing_is_a_warning_on_a_check_case[a variable the network lacks-sum(storage_cap) <= 5-0-The network holds nothing `storage_cap` covers.]
+test_a_calliope_filter_that_matches_nothing_is_a_warning_on_a_check_case[filters that never coincide-sum(flow_cap[techs=\\"ccgt\\", nodes=\\"region2\\"]) <= 5-0-`flow_cap` covers nothing that matches all of these filters.]
+test_a_calliope_run_reports_whether_each_custom_constraint_binds_with_its_dual
 test_a_capacity_expansion_run_reports_the_capacity_the_solver_chose
 test_a_capacity_of_zero_is_saved_with_no_warning
 test_a_capacity_solved_over_two_snapshots_is_one_number_beside_the_series
@@ -55,6 +60,7 @@ test_a_change_left_untitled_keeps_the_servers_title_and_request_note_query[title
 test_a_change_saves_the_title_and_description_it_is_given
 test_a_change_with_a_stale_ifmatch_is_refused_on_a_backend_warehouse[versioned]
 test_a_changed_description_is_compared
+test_a_check_counts_the_components_each_calliope_quantity_matches
 test_a_check_leaves_an_inactive_component_out_as_the_solve_does_case[by its carrier-sum(Generator.p_nom[carrier=\\"wind\\"]) <= 5-1-0]
 test_a_check_leaves_an_inactive_component_out_as_the_solve_does_case[with no filter-sum(Generator.p_nom) <= 5-1-1]
 test_a_check_reports_each_quantitys_matches_split_into_variables_and_constants
@@ -74,6 +80,7 @@ test_a_component_the_network_does_not_hold_is_not_found_by_a_method[put as [30.0
 test_a_component_the_network_does_not_hold_is_not_found_by_a_method[read]
 test_a_component_whose_name_holds_a_colon_and_a_slash_is_read_by_its_name
 test_a_component_whose_name_holds_a_slash_is_deleted_by_its_path
+test_a_constant_startup_cost_on_a_generator_still_saves_and_solves
 test_a_constraint_that_does_not_parse_is_refused_at_its_position_case[a missing right side-sum(Generator.p_nom) <=-23-but found the end]
 test_a_constraint_that_does_not_parse_is_refused_at_its_position_case[a strict inequality-sum(Generator.p_nom) > 5-21-Use `>=`]
 test_a_copy_at_a_named_version_holds_what_the_source_held_then
@@ -125,6 +132,7 @@ test_a_filter_that_matches_nothing_is_a_warning_on_a_check_case[a type the netwo
 test_a_filter_that_matches_nothing_is_a_warning_on_a_check_case[filters that never coincide-sum(Generator.p_nom[carrier=\\"gas\\", name=\\"wind\\"]) <= 5-0-No Generator matches all of these filters.]
 test_a_generator_naming_a_missing_carrier_is_saved_with_a_warning
 test_a_generator_whose_references_all_resolve_is_saved_with_no_warnings
+test_a_generator_with_startup_and_shutdown_cost_series_solves_to_the_objective_worked_out_by_hand
 test_a_global_constraints_bus_naming_no_bus_is_saved_with_a_warning
 test_a_global_not_named_global_is_refused[Global "global"]
 test_a_highs_option_that_writes_a_file_is_refused_for_a_calliope_run_naming_it
@@ -260,6 +268,8 @@ test_a_run_whose_version_was_deleted_answers_that_its_results_expired
 test_a_runs_version_differs_from_the_version_it_solved_only_by_results_which_are_left_out
 test_a_runs_version_on_a_side_branch_is_restored_on_top_of_the_current_one
 test_a_save_keeps_a_constraint_filtered_by_a_links_bus1
+test_a_save_refuses_a_constraint_calliope_cannot_resolve_at_its_position_case[a PyPSA quantity-sum(flow_cap) + sum(Generator.p_nom) <= 5-20-Calliope has no quantity `Generator.p_nom`]
+test_a_save_refuses_a_constraint_calliope_cannot_resolve_at_its_position_case[a key the variable lacks-sum(storage_cap[carriers=\\"power\\"]) <= 5-16-`storage_cap` cannot be filtered by `carriers`]
 test_a_save_refuses_a_constraint_pypsa_cannot_resolve_at_its_position_case[a carrier the type lacks-sum(Transformer.s_nom[carrier=\\"x\\"]) <= 5-22-cannot be filtered by `carrier`]
 test_a_save_refuses_a_constraint_pypsa_cannot_resolve_at_its_position_case[a generator filtered by bus0-sum(Generator.p_nom[bus0=\\"zone_1\\"]) <= 5-20-cannot be filtered by `bus0`]
 test_a_save_refuses_a_constraint_pypsa_cannot_resolve_at_its_position_case[a link filtered by bus2-sum(Link.p_nom[bus2=\\"zone_1\\"]) <= 5-15-Use `name`, `carrier`, `bus`, `bus0` or `bus1`]
@@ -267,6 +277,7 @@ test_a_save_refuses_a_constraint_pypsa_cannot_resolve_at_its_position_case[a nam
 test_a_save_refuses_a_constraint_pypsa_cannot_resolve_at_its_position_case[an attribute not offered-sum(Link.p) <= 5-4-`Link.p` is not a quantity]
 test_a_save_refuses_a_constraint_pypsa_cannot_resolve_at_its_position_case[an unknown component type-sum(Generator.p_nom) + sum(Foo.p_nom) <= 5-27-PyPSA has no component type `Foo`]
 test_a_save_refuses_a_constraint_pypsa_cannot_resolve_at_its_position_case[an unknown filter key-sum(Generator.p_nom[country=\\"x\\"]) <= 5-20-cannot be filtered by `country`]
+test_a_save_refuses_a_global_math_holding_the_maths_name_composer_keeps_for_the_constraints
 test_a_save_whose_only_problem_is_a_filter_that_matches_nothing_succeeds
 test_a_second_component_write_with_the_same_ifmatch_is_refused_on_a_backend_warehouse[versioned]
 test_a_second_series_change_with_the_same_ifmatch_is_refused_on_a_backend_warehouse[versioned]
@@ -304,6 +315,7 @@ test_a_solved_value_that_is_not_a_finite_number_is_left_out_of_the_outputs
 test_a_solved_version_named_explicitly_reports_its_results
 test_a_stale_ifmatch_is_answered_before_an_operations_refusal
 test_a_stale_ifmatch_is_answered_before_the_referrers_that_would_block_the_delete
+test_a_startup_cost_series_whose_length_is_not_the_timestep_count_is_refused
 test_a_successful_run_reports_its_times_its_objective_and_its_solve_time
 test_a_technode_naming_a_missing_tech_is_refused_over_http
 test_a_technode_that_breaks_the_naming_or_transmission_rule_is_refused[ac@region1-ac-TechNode.ac@region1.tech]
@@ -391,6 +403,7 @@ test_renaming_a_tech_that_has_technodes_is_refused_unless_its_technodes_are_rena
 test_renaming_a_tech_that_has_technodes_is_refused_unless_its_technodes_are_renamed_with_it[with "ccgt@region1" renamed to "gas@region1" in one components:batch-200, and the new version holds "gas@region1" with tech "gas"]
 test_restoring_the_current_version_writes_nothing_on_a_backend_warehouse[versioned-4]
 test_restoring_the_current_version_writes_nothing_whatever_a_stale_ifmatch_says_on_a_backend_warehouse[versioned-5]
+test_startup_and_shutdown_cost_series_on_a_generator_save_and_read_back_as_written
 test_the_axis_a_network_already_holds_writes_nothing_held_on_a_backend_warehouse[versioned-with a series held-a p_set of 30.0 then 20.0 is uploaded for load "demand"]
 test_the_axis_a_network_already_holds_writes_nothing_held_on_a_backend_warehouse[versioned-with no series-the network's current version is remembered]
 test_the_cascade_takes_a_component_that_requires_a_component_the_cascade_takes
@@ -438,12 +451,12 @@ test_with_no_filter_every_run_is_listed_a_page_at_a_time
 test_without_a_cursor_the_log_answers_its_last_lines
 
 ## the PostgreSQL warehouse stores no series yet (#605)
-test_a_calliope_network_refuses_constraints_at_create_at_a_replace_and_at_a_check
 test_a_check_on_a_framework_that_takes_no_constraints_is_refused
 test_a_check_on_a_network_that_does_not_exist_is_refused
+test_a_framework_network_takes_constraints[calliope-flow_cap]
+test_a_framework_network_takes_constraints[pypsa-Generator.p_nom]
 test_a_framework_that_does_not_take_constraints_refuses_them
 test_a_network_on_an_unsupported_framework_holds_a_series_on_any_attribute
-test_a_pypsa_network_takes_constraints
 test_a_saved_network_on_an_unregistered_framework_loads_from_its_project
 test_a_series_the_framework_refuses_is_left_out_and_reported
 test_replacing_the_axis_of_a_network_that_does_not_exist_is_refused

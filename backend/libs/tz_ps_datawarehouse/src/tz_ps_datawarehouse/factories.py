@@ -57,10 +57,12 @@ def build_async_run_store(
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
     from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+        _git,
         git_json_network_warehouse,
         git_json_project_warehouse,
     )
 
+    _git.configure_git(storage.git_path)
     root = storage.resolved_root_path
     networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
         root, storage.max_inline_series_length, storage.duckdb_limits

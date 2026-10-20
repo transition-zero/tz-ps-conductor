@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib
 import json
+import subprocess
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -10,7 +12,8 @@ from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
 
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.errors import InvalidConfigError
+from tz_ps_composer.errors import InvalidConfigError, StorageRootInUseError
+from tz_ps_composer.root_lock import RootLock
 
 
 @pytest.fixture(autouse=True)
@@ -92,3 +95,46 @@ def test_a_failed_telemetry_stop_does_not_hide_a_startup_error(
 
     with pytest.raises(OSError), TestClient(build_app()):
         pass
+
+
+def test_a_storage_root_held_by_another_process_stops_the_app_starting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    _store_state_under(monkeypatch, tmp_path / "data")
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from tz_ps_composer import start_root_lock; "
+            "start_root_lock(); print('held', flush=True); sys.stdin.read()",
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert holder.stdout is not None
+        assert holder.stdout.readline().strip() == "held"
+
+        # Act
+        with pytest.raises(StorageRootInUseError), TestClient(build_app()):
+            pass
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+def test_shutdown_releases_the_storage_root_lock(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    _store_state_under(monkeypatch, tmp_path / "data")
+    with TestClient(build_app()):
+        pass
+
+    # Act
+    second = RootLock(tmp_path / "data", tmp_path / "data" / "state")
+
+    # Assert
+    second.stop()

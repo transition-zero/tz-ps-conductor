@@ -30,6 +30,8 @@ from tz_ps_composer.dependencies import (
     get_runner,
     get_series_staging_space,
     get_warehouse,
+    start_root_lock,
+    stop_root_lock,
     stop_runner,
     stop_warehouse,
 )
@@ -46,6 +48,7 @@ from tz_ps_composer.errors import (
     ProjectMismatchError,
     RefusedTimestep,
     SeriesNotFoundError,
+    StorageRootInUseError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
     UnsupportedImportFileError,
@@ -54,9 +57,10 @@ from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_imports import NetworkImports
 from tz_ps_composer.project import Project, ProjectFactory
+from tz_ps_composer.release import get_release
 from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace
 
-__version__ = "0.1.0"
+__version__ = get_release().version
 
 # clear_dependencies is absent on purpose: it drops the process-wide runner.
 __all__ = [
@@ -76,6 +80,8 @@ __all__ = [
     "get_series_staging_space",
     "get_warehouse",
     "get_config",
+    "start_root_lock",
+    "stop_root_lock",
     "stop_runner",
     "stop_warehouse",
     "ComponentKey",
@@ -96,6 +102,7 @@ __all__ = [
     "ComponentHasReferrersError",
     "ComponentNotFoundError",
     "SeriesNotFoundError",
+    "StorageRootInUseError",
     "TimestepsHaveSeriesError",
     "TimestepsSliceRefusedError",
     "RefusedTimestep",

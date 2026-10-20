@@ -337,6 +337,39 @@ repeated here.
   `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
   `Warehouse.stop`, which a backend fills when it starts something, and runs after
   `stop_runner()`, because the runner holds the warehouse.
+- **One process owns a storage root.** `start_root_lock()` takes an OS lock on
+  `<root>/state/composer.lock` (`flock` on POSIX, `msvcrt.locking` on Windows), so the OS
+  releases it however the process ends; a second process on the root gets
+  `StorageRootInUseError`. `tz-ps-composer serve` takes it before binding its port, and
+  exits with `ROOT_IN_USE_EXIT_CODE` (4), or with uvicorn's startup-failure code (3) when the
+  root cannot be created or opened; the HTTP lifespan takes it again (a no-op in
+  that process) before the warehouse opens, so `tz-ps-http` and a bare uvicorn hold it
+  too. `seed` and a notebook do not take it. `stop_root_lock()` runs last in the lifespan's
+  shutdown and in `clear_dependencies()`.
+- **A supervising process drives `serve` through its standard streams.** Once the server
+  is listening, `serve` prints `Serving Composer at <url>` and then one JSON line,
+  `{"event": "listening", "url": "<url>"}`, carrying the bound port, which is the only
+  way to learn it under `--port 0`. The url names the address the first socket bound,
+  a wildcard as its loopback, never a host name: a name resolving to two addresses gets
+  a different port on each under `--port 0`. `--stop-on-stdin-close` shuts down gracefully,
+  lifespan and DBOS included, when standard input reaches end of file; it is the stop
+  that works on Windows, which has no SIGTERM, and it exposes nothing over HTTP.
+  Its watcher reads a private copy of standard input and puts the null device in its
+  place, because on Windows a child, such as git, that inherits a pipe with a read
+  pending on it hangs at start-up.
+- **`GET /version` answers the newest release on the running channel, from
+  `tz_ps_composer.update_check`, and never waits for it.** A cold or stale cache starts
+  one background lookup (a daemon thread; only one is in flight) and the request answers
+  what the cache already holds, so the first read has no `newer_release`. The lookup runs
+  `gh api` when `gh` is on the path and exits 0, otherwise one unauthenticated `urllib`
+  request, each with a 3 s timeout, and the parsed list is cached for an hour (five
+  minutes after a failure). Any failure answers no newer release and logs one warning
+  until a lookup succeeds; it never becomes a 5xx. The `updates` section
+  (`UpdatesConfig`) has `check_releases`, true by default; false means no lookup ever
+  runs. `TZ_PS_COMPOSER_CHECK_RELEASES`, when set, replaces the key. A test never reaches
+  GitHub: the autouse `no_release_lookup_reaches_github` points `GH_EXECUTABLE` and
+  `RELEASES_URL` at nothing, a scenario fakes `gh` on the path or serves the REST answer
+  locally, and `update_check.wait_for_lookup` lets it wait for the background lookup.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -360,7 +393,8 @@ repeated here.
   rejects the retired `warehouse` key by name for that reason.
 - **Where it comes from:** `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a
   file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults,
-  and is read once per process. Individual environment variables never override it; a
+  and is read once per process. Individual environment variables do not override it, with
+  one exception, `TZ_PS_COMPOSER_CHECK_RELEASES` over `updates.check_releases`; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
   warehouse; setting it yourself turns that off. `tz-ps-composer serve` and `seed` set
@@ -380,6 +414,13 @@ repeated here.
   password file, as the telemetry endpoint keeps its credentials out of the document.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
+- **`storage.git_path`:** the git a `GIT` warehouse runs in place of the one on the
+  path; every other kind refuses it. `configure_git` expands a `~` and pins a path with a
+  directory part to the process's working directory, since git runs in the repository. Set, it turns off the fall-back to
+  `NON_VERSIONED`, and a path that is not a runnable git (`is_git_installed`) is
+  `GitNotInstalledError` naming it. The factory hands it to the git adapter through
+  `_git.configure_git`, which is process-wide like the cached exec-path binary: the last
+  `GIT` warehouse built decides which git every git adapter in the process runs.
 - **`storage.postgresql_limits`:** the pool size and the time limits of a `POSTGRESQL`
   warehouse's engine, as one `PostgresqlLimits` group; every other kind refuses it. A key
   left out keeps its default. The factory passes the group to `build_engine`, which takes
@@ -666,7 +707,8 @@ repeated here.
   `dependencies.build_capabilities()` from the warehouse the server opened, never from the
   config: a document can name GIT while the server runs on JSON files. `network_history`
   is `NetworkWarehouse.keeps_history`; its `reason` is `git-not-installed` when the
-  composition root fell back (the document names no kind and git is absent), else `configured`. A reason is
+  composition root fell back (the document names no kind and `is_git_installed()` is
+  False), else `configured`. A reason is
   a `CapabilityReason` member, whose value a client matches on. It answers an `ETag`, a
   digest of the body, and `Cache-Control: no-cache`, as a framework read does.
 - **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
@@ -686,7 +728,11 @@ repeated here.
   Its tag is the framework's `revision`, which digests the vocabulary and
   `supports_constraints`; the framework body carries `supports_constraints`. The default
   is empty; PyPSA's is `tz_ps_pypsa.constraints.build_constraint_vocabulary()`, read off
-  `build_vocabulary()`, so it never offers what a save refuses.
+  `build_vocabulary()`, so it never offers what a save refuses. Calliope's is
+  `tz_ps_calliope.constraints.build_constraint_vocabulary()`: `flow_cap`, `storage_cap`
+  (kind `investment`), `flow_out` and `flow_in` (kind `dispatch`), each with the
+  registry's dimensions other than `timesteps` as its filter keys (`nodes`, `techs`,
+  `carriers`; `storage_cap` takes no `carriers`).
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
@@ -823,7 +869,13 @@ repeated here.
   `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
   PyPSA static-frame row, so a solve resolves it as the check does. Both pass the rows
   through `iterate_active_components` first, so an inactive component is neither counted
-  nor matched by a filter.
+  nor matched by a filter. Calliope's `list_variable_entries` gives each index of a
+  variable from how Composer places techs (a TechNode, or a transmission Tech at both
+  ends of its link, with the carriers its `carrier_in`/`carrier_out` flags name), and its
+  counts are the components holding an index a quantity matches, with no constants.
+  **The counts come from Composer's placement, not from Calliope's maths,** so a
+  `Global.math` that changes a variable's `where` is not reflected in them: a check can
+  count an index the solve never builds, or miss one it does.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other
@@ -1443,8 +1495,13 @@ repeated here.
   solve needs a version that is not the latest. The library never infers it from the
   machine: without git, construction fails with `GitNotInstalledError`, which names both
   ways out. The composition root alone falls back, passing `NON_VERSIONED` with a
-  warning when the document names no kind and git is not on the path. It sits beside
-  `kind` rather than extending it: a git warehouse is still a local root, and the
+  warning when the document names no kind, no `git_path`, and
+  `tz_ps_datawarehouse.is_git_installed()` is False. That predicate is the one the git
+  adapter's construction check uses, so the fall-back and `GitNotInstalledError` cannot
+  disagree. It trusts any git on the path, except macOS's `/usr/bin/git`: that is a stub
+  until the Command Line Tools are installed, and running it asks the user to install
+  them, so it asks `xcode-select -p` instead. **Never run `/usr/bin/git` to find out.**
+  It sits beside `kind` rather than extending it: a git warehouse is still a local root, and the
   `jobs_url` property still puts the runs and jobs database under it.
 
 ### Storage: the JSON adapters
@@ -2013,7 +2070,17 @@ lost.
   `Composer-<name>`, leaving inactive components out and counting a quantity that matches
   nothing as 0. A constraint left with no decision variable fails the run before the solve
   with `FailureReason.INVALID`, naming it, and the version that run authored reads
-  `invalid`.
+  `invalid`. The Calliope solver compiles them in
+  `tz_ps_solver_calliope._custom_constraints` to one maths file applied after
+  `Global.math` as `composer_constraints` (`tz_ps_calliope.rules.CONSTRAINTS_MATH_NAME`,
+  which `Global.math` may not hold, so a save naming it there is refused), each
+  constraint named `composer_<n>` by its
+  place in the list (Calliope takes one snake_case word). A filter's matches become a
+  boolean lookup `composer_<n>_term_<p>` in `data_definitions`, declared in that maths file
+  and applied as `where(variable, lookup)`, so no label reaches a string Calliope parses,
+  whose parser refuses one that is not a plain word or that names a maths component. A
+  flow is weighted by `timestep_weights`. The dual is `backend.shadow_prices.get`, which
+  answers NaN for a MILP, and is then left out.
 - **A run keeps a copy of both, so a listing reads no version.**
   `LocalSolveWorker.record_outcome` reads them off the authored version's record
   (`get_record`, never the model) and passes them to `record_outcome` as

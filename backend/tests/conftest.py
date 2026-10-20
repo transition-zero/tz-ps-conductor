@@ -16,11 +16,11 @@ from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel,
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
 from tests.support.expected_failures import (
+    build_stale_names_check,
     mark_expected_failures,
     read_expected_failures,
-    validate_every_name_collected,
 )
-from tz_ps_composer import logging_config
+from tz_ps_composer import logging_config, update_check
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 if TYPE_CHECKING:
@@ -60,9 +60,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+def pytest_collection_modifyitems(
+    session: pytest.Session, config: pytest.Config, items: list[pytest.Item]
+) -> None:
     if _is_on_postgresql(config):
-        _mark_postgresql_expected_failures(config, items)
+        _mark_postgresql_expected_failures(session, items)
     _keep_the_shard(config, items)
 
 
@@ -70,11 +72,11 @@ def _is_on_postgresql(config: pytest.Config) -> bool:
     return bool(config.getoption(VERSIONED_WAREHOUSE_OPTION) == POSTGRESQL)
 
 
-def _mark_postgresql_expected_failures(config: pytest.Config, items: list[pytest.Item]) -> None:
+def _mark_postgresql_expected_failures(session: pytest.Session, items: list[pytest.Item]) -> None:
     reasons = read_expected_failures(POSTGRESQL_EXPECTED_FAILURES)
-    if _collects_every_scenario(config):
-        validate_every_name_collected(items, reasons)
     mark_expected_failures(items, reasons)
+    if _collects_every_scenario(session.config):
+        items.append(build_stale_names_check(session, items, reasons))
 
 
 def _collects_every_scenario(config: pytest.Config) -> bool:
@@ -157,6 +159,18 @@ def isolated_dependencies(
     if default_storage:
         monkeypatch.setenv(ENV_VAR, json.dumps({"storage": default_storage}))
     clear_dependencies()
+
+
+@pytest.fixture(autouse=True)
+def no_release_lookup_reaches_github(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[None, None, None]:
+    """A scenario that serves a release list points these at its own fakes."""
+    monkeypatch.setattr(update_check, "GH_EXECUTABLE", "tz-ps-composer-test-no-such-gh")
+    monkeypatch.setattr(update_check, "RELEASES_URL", "http://127.0.0.1:9/releases")
+    update_check.forget_cached_releases()
+    yield
+    update_check.forget_cached_releases()
 
 
 @pytest.fixture(autouse=True)

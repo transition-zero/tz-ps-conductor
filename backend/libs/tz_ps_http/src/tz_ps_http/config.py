@@ -14,6 +14,7 @@ class HttpServerConfig(Config):
     key: ClassVar[str] = "http_server"
 
     host: str = DEFAULT_HOST
-    port: int = Field(default=DEFAULT_PORT, ge=1)
+    port: int = Field(default=DEFAULT_PORT, ge=0)
+    """0 asks the OS for a free port."""
     allowed_origins: list[str] = Field(default_factory=list)
     max_import_bytes: int = Field(default=DEFAULT_MAX_IMPORT_BYTES, ge=1)

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 _REASON = "## "
 _COMMENT = "#"
+STALE_NAMES_CHECK = "test_every_expected_failure_names_a_collected_test"
 
 
 def read_expected_failures(path: Path) -> dict[str, str]:
@@ -40,8 +42,22 @@ def mark_expected_failures(items: Iterable[pytest.Item], reasons: Mapping[str, s
             item.add_marker(pytest.mark.xfail(reason=reasons[item.name], strict=True))
 
 
-def validate_every_name_collected(items: Iterable[pytest.Item], reasons: Mapping[str, str]) -> None:
-    """Call only when the run collected every scenario: a renamed one leaves a stale line."""
+def build_stale_names_check(
+    session: pytest.Session, items: Iterable[pytest.Item], reasons: Mapping[str, str]
+) -> pytest.Item:
+    """A test of its own, not a raise: under xdist a collection error shows only as a
+    crashed worker. Build it only when the run collects every scenario."""
     stale = sorted(set(reasons) - {item.name for item in items})
-    if stale:
-        raise pytest.UsageError(f"expected failures that no test carries: {stale}")
+    return _StaleNamesCheck.from_parent(session, name=STALE_NAMES_CHECK, stale=stale)
+
+
+class _StaleNamesCheck(pytest.Item):
+    def __init__(self, *, stale: list[str], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.stale = stale
+
+    def runtest(self) -> None:
+        assert not self.stale, f"expected failures that no test carries: {self.stale}"
+
+    def reportinfo(self) -> tuple[Path, None, str]:
+        return self.path, None, self.name
