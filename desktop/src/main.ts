@@ -72,11 +72,12 @@ function run(): void {
 		path.join(app.getPath("userData"), "preferences.json"),
 		app.getVersion(),
 	);
+	const updater = createUpdater();
 	const updates = new UpdateController({
 		platform: process.platform,
 		currentVersion: app.getVersion(),
 		channel: preferences.updateChannel,
-		updater: createUpdater(),
+		updater,
 		github,
 		readToken: () => readGhToken(settings.backend(0).env ?? process.env),
 		runInProgress: async () =>
@@ -211,9 +212,11 @@ function run(): void {
 						? "Composer cannot check for updates"
 						: "The update check failed",
 				detail:
-					status === "unavailable"
-						? "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page."
-						: "New versions are on the releases page.",
+					status !== "unavailable"
+						? "New versions are on the releases page."
+						: updater === undefined
+							? "This build cannot update itself. New versions are on the releases page."
+							: "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page.",
 				buttons: ["Open the releases page", "Close"],
 				defaultId: 0,
 				cancelId: 1,
@@ -226,6 +229,13 @@ function run(): void {
 				type: "info",
 				message: "Composer is up to date",
 				detail: `${app.getVersion()} is the newest ${updates.state.channel} version.`,
+				buttons: ["Close"],
+			});
+		} else if (status === "available" || status === "downloading") {
+			await showMessage({
+				type: "info",
+				message: `Composer ${version} is downloading`,
+				detail: "It installs when you quit Composer once the download is done.",
 				buttons: ["Close"],
 			});
 		}
