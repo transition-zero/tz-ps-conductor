@@ -340,6 +340,19 @@ repeated here.
   Its watcher reads a private copy of standard input and puts the null device in its
   place, because on Windows a child, such as git, that inherits a pipe with a read
   pending on it hangs at start-up.
+- **`GET /version` answers the newest release on the running channel, from
+  `tz_ps_composer.update_check`, and never waits for it.** A cold or stale cache starts
+  one background lookup (a daemon thread; only one is in flight) and the request answers
+  what the cache already holds, so the first read has no `newer_release`. The lookup runs
+  `gh api` when `gh` is on the path and exits 0, otherwise one unauthenticated `urllib`
+  request, each with a 3 s timeout, and the parsed list is cached for an hour (five
+  minutes after a failure). Any failure answers no newer release and logs one warning
+  until a lookup succeeds; it never becomes a 5xx. The `updates` section
+  (`UpdatesConfig`) has `check_releases`, true by default; false means no lookup ever
+  runs. `TZ_PS_COMPOSER_CHECK_RELEASES`, when set, replaces the key. A test never reaches
+  GitHub: the autouse `no_release_lookup_reaches_github` points `GH_EXECUTABLE` and
+  `RELEASES_URL` at nothing, a scenario fakes `gh` on the path or serves the REST answer
+  locally, and `update_check.wait_for_lookup` lets it wait for the background lookup.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -363,7 +376,8 @@ repeated here.
   rejects the retired `warehouse` key by name for that reason.
 - **Where it comes from:** `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a
   file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults,
-  and is read once per process. Individual environment variables never override it; a
+  and is read once per process. Individual environment variables do not override it, with
+  one exception, `TZ_PS_COMPOSER_CHECK_RELEASES` over `updates.check_releases`; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
   warehouse; setting it yourself turns that off. `tz-ps-composer serve` and `seed` set

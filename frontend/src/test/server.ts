@@ -2,6 +2,7 @@ import { setupServer } from "msw/node";
 import {
 	getCapabilitiesMock,
 	getGetCapabilitiesMockHandler,
+	getGetVersionMockHandler,
 } from "#/sdk/generated/capabilities/capabilities.msw";
 import { getComponentsMock } from "#/sdk/generated/components/components.msw";
 import type { NetworkConstraints } from "#/sdk/generated/model/networkConstraints";
@@ -39,6 +40,12 @@ import {
 export const server = setupServer(
 	// The generated answer is random; the API starts on a git warehouse.
 	getGetCapabilitiesMockHandler(capabilities()),
+	// The generated answer offers a random newer release, and the shell shows a banner for one.
+	getGetVersionMockHandler({
+		version: "1.2.3",
+		channel: "stable",
+		newer_release: null,
+	}),
 	// The generated listing answers a random `total`, and the explorer reads pages
 	// until it reaches it; this default is the warehouse the API starts with.
 	getListProjectsMockHandler(projectPage([project("_unassigned")])),

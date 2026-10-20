@@ -58,6 +58,7 @@ export interface AppShellProps {
 	rail: ReactNode;
 	breadcrumbs: ReactNode;
 	actions: ReactNode;
+	banner?: ReactNode;
 	children: ReactNode;
 }
 
@@ -66,6 +67,7 @@ export function AppShell({
 	rail,
 	breadcrumbs,
 	actions,
+	banner,
 	children,
 }: AppShellProps) {
 	const layout = useDefaultLayout({ id: "shell", storage: shellStorage });
@@ -138,6 +140,7 @@ export function AppShell({
 						</div>
 						<div className="flex items-center gap-3">{actions}</div>
 					</header>
+					{banner}
 					<main className="@container/main relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-content">
 						{children}
 					</main>

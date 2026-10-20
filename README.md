@@ -89,10 +89,18 @@ gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-compose
 uv tool install ./tz_ps_composer-1.2.4.dev20261019-py3-none-any.whl
 ```
 
-A running server says which build it is at `GET /api/version`: `{"version", "channel"}`,
-where the channel is `stable` for a release, `nightly` for a nightly and `dev` for any
-other build. A source checkout has no installed `tz-ps-composer` distribution to read, so
-it reports `0.0.0+dev` on the `dev` channel.
+A running server says which build it is at `GET /api/version`: `{"version", "channel",
+"newer_release"}`, where the channel is `stable` for a release, `nightly` for a nightly
+and `dev` for any other build. A source checkout has no installed `tz-ps-composer`
+distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
+
+`newer_release` is the newest release on that channel when it is newer than the running
+build, otherwise `null`: a stable install is offered releases, a nightly install nightlies
+and releases, and a `dev` build nothing. The web app shows it as a banner with the
+commands above. The server looks it up through `gh api` when the GitHub CLI is installed
+and logged in, otherwise through GitHub's REST API, which finds nothing while the
+repository is private. It keeps the answer for an hour, or five minutes after a failed
+lookup, and logs one line when a lookup finds nothing because it failed.
 
 ## Local development
 
