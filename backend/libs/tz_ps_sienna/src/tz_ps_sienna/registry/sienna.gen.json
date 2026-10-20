@@ -1,0 +1,5419 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "Sienna-Platform/SiennaSchemas",
+    "tag": "v0.2.0",
+    "asset": "schemas-v0.2.0.tar.gz",
+    "asset_sha256": "e2e85552a79ebad7ca1cf53917908ce6f01151acb2f8981ccaebd9694933767f",
+    "sienna_schema_version": "0.2.0"
+  },
+  "modelled_types": {
+    "ACBus": {
+      "groups": [
+        "core"
+      ],
+      "file": "Core/Topology/ACBus.json",
+      "schema": {
+        "description": "An AC bus.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "number": {
+            "description": "A unique bus identification number (positive integer).",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations. This field should not be confused with the ISOLATED enum value.",
+            "type": "boolean"
+          },
+          "bustype": {
+            "description": "Used to describe the connectivity and behavior of this bus. in psy5 a required param with an option to be nothing",
+            "$ref": "#/definitions/ACBusType"
+          },
+          "angle": {
+            "description": "Angle of the bus. Units: rad.",
+            "type": "number",
+            "x-unit": "rad"
+          },
+          "magnitude": {
+            "description": "Voltage as a multiple of `base_voltage`. Units: pu.",
+            "type": "number",
+            "x-unit": "pu",
+            "x-quantity": "Voltage",
+            "x-unit-base": "base_voltage"
+          },
+          "voltage_limits": {
+            "description": "Limits on the voltage variation as multiples of `base_voltage`. Units: pu.",
+            "$ref": "#/definitions/MinMax",
+            "x-unit": "pu",
+            "x-quantity": "Voltage",
+            "x-unit-base": "base_voltage"
+          },
+          "base_voltage": {
+            "description": "The base voltage. Units: kV.",
+            "type": "number",
+            "x-unit": "kV"
+          },
+          "area": {
+            "description": "ID of the area containing the bus.",
+            "type": "integer"
+          },
+          "load_zone": {
+            "description": "ID of the load zone containing the bus.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "number"
+        ],
+        "title": "ACBus",
+        "type": "object"
+      },
+      "references": {
+        "area": {
+          "targets": [
+            "Area"
+          ]
+        },
+        "load_zone": {
+          "targets": [
+            "LoadZone"
+          ]
+        }
+      },
+      "outputs": {
+        "unserved_power": {
+          "unit": "MW",
+          "description": "Demand left unserved in each snapshot, through the balance slack a solve with use_slacks adds at a reference bus. Only a reference bus has it."
+        },
+        "excess_power": {
+          "unit": "MW",
+          "description": "Supply above demand in each snapshot, through the balance slack a solve with use_slacks adds at a reference bus. Only a reference bus has it."
+        }
+      }
+    },
+    "Arc": {
+      "groups": [
+        "core"
+      ],
+      "file": "Core/Topology/Arc.json",
+      "schema": {
+        "description": "A topological directed edge connecting two buses. Arcs are used to define the `from_id` and `to_id` endpoints when defining a line or transformer.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "from_id": {
+            "description": "ID of the initial bus.",
+            "type": "integer"
+          },
+          "to_id": {
+            "description": "ID of the terminal bus.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "from_id",
+          "to_id"
+        ],
+        "title": "Arc",
+        "type": "object"
+      },
+      "references": {
+        "from_id": {
+          "targets": [
+            "ACBus",
+            "DCBus"
+          ]
+        },
+        "to_id": {
+          "targets": [
+            "ACBus",
+            "DCBus"
+          ]
+        }
+      },
+      "outputs": {}
+    },
+    "Area": {
+      "groups": [
+        "core"
+      ],
+      "file": "Core/Topology/Area.json",
+      "schema": {
+        "description": "A collection of buses for control purposes. The `Area` can be specified when defining each `ACBus` or `DCBus` in the area.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "peak_active_power": {
+            "description": "Peak active power in the area. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "default": 0.0,
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "peak_reactive_power": {
+            "description": "Peak reactive power in the area. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "default": 0.0,
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "load_response": {
+            "description": "Load-frequency damping parameter modeling how much the load in the area changes due to changes in frequency. Units: MW/Hz.",
+            "default": 0.0,
+            "type": "number",
+            "x-unit": "MW/Hz"
+          },
+          "base_power": {
+            "description": "System base power for per-unitization of this component's per-unit fields, recorded per component in lieu of a system-level table. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "base_power",
+          "power_units"
+        ],
+        "title": "Area",
+        "type": "object"
+      },
+      "references": {},
+      "outputs": {}
+    },
+    "EnergyReservoirStorage": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/StaticInjection/EnergyReservoirStorage.json",
+      "schema": {
+        "description": "An energy storage device, modeled as a generic energy reservoir.\n\nThis is suitable for modeling storage charging and discharging with average efficiency losses, ignoring the physical dynamics of the storage unit. A variety of energy storage types and chemistries can be modeled with this approach. For pumped hydro storage, alternatively see `HydroPumpTurbine` and `HydroReservoir`.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations.",
+            "type": "boolean"
+          },
+          "bus": {
+            "description": "ID of the bus that this component is connected to.",
+            "type": "integer"
+          },
+          "prime_mover_type": {
+            "description": "Prime mover technology according to EIA 923.",
+            "$ref": "#/definitions/PrimeMovers"
+          },
+          "storage_technology_type": {
+            "description": "Storage Technology Complementary to EIA 923.",
+            "$ref": "#/definitions/StorageTech"
+          },
+          "storage_capacity": {
+            "description": "Maximum storage capacity (can be in units of, e.g., MWh for batteries or liters for hydrogen). Divided by base_power this gives an approximate duration, assuming unity power factor: in hours under MWH, in minutes under MWMIN. Units: per energy_units \u2014 MWH: MWh, MWMIN: MWmin .",
+            "type": "number",
+            "x-unit-discriminator": "energy_units",
+            "x-units": {
+              "MWH": "MWh",
+              "MWMIN": "MWmin"
+            }
+          },
+          "energy_units": {
+            "description": "Unit basis for `storage_capacity`. MWH is the default interchange form; MWMIN records the same energy on the minutes basis used by operational durations.",
+            "default": "MWH",
+            "$ref": "#/definitions/EnergyUnitBasis"
+          },
+          "storage_level_limits": {
+            "description": "Minimum and maximum allowable storage levels [0, 1], which can be used to model derates or other restrictions, such as state-of-charge restrictions on battery cycling.",
+            "$ref": "#/definitions/MinMax"
+          },
+          "initial_storage_capacity_level": {
+            "description": "Initial storage capacity level as a ratio [0, 1.0] of `storage_capacity`. Units: 1.",
+            "type": "number",
+            "x-unit": "1",
+            "x-quantity": "Fraction"
+          },
+          "rating": {
+            "description": "Maximum AC side output power rating of the unit. Not to be confused with base_power. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "active_power": {
+            "description": "Initial active power set point of the unit. For power flow, this is the steady state operating point of the system. For production cost modeling, this may or may not be used as the initial starting point for the solver, depending on the solver used. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "input_active_power_limits": {
+            "description": "Minimum and maximum limits on the input active power (i.e., charging). Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "output_active_power_limits": {
+            "description": "Minimum and maximum limits on the output active power (i.e., discharging). Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "efficiency": {
+            "description": "Average efficiency [0, 1] `in` (charging/filling) and `out` (discharging/consuming) of the storage system.",
+            "$ref": "#/definitions/InOut"
+          },
+          "reactive_power": {
+            "description": "Initial reactive power set point of the unit. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "reactive_power_limits": {
+            "description": "Minimum and maximum reactive power limits. Set to `null` if not applicable. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "base_power": {
+            "description": "Base power of the unit for per unitization. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "operation_cost": {
+            "description": "Operating cost of storage. or MarketBidCost",
+            "discriminator": {
+              "mapping": {
+                "STORAGE": "#/definitions/StorageCost",
+                "MARKET_BID": "#/definitions/MarketBidCost",
+                "MARKET_BID_TIME_SERIES": "#/definitions/MarketBidTimeSeriesCost",
+                "IMPORT_EXPORT_TIME_SERIES": "#/definitions/ImportExportTimeSeriesCost"
+              },
+              "propertyName": "cost_type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/definitions/StorageCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidTimeSeriesCost"
+              },
+              {
+                "$ref": "#/definitions/ImportExportTimeSeriesCost"
+              }
+            ]
+          },
+          "conversion_factor": {
+            "description": "Conversion factor of `storage_capacity` to MWh, if different than 1.0. For example, X MWh/liter hydrogen. Units: 1.",
+            "default": 1.0,
+            "type": "number",
+            "x-unit": "1",
+            "x-quantity": "Dimensionless"
+          },
+          "storage_target": {
+            "description": "Storage target at the end of simulation as ratio of storage capacity. Units: 1.",
+            "default": 0.0,
+            "type": "number",
+            "x-unit": "1",
+            "x-quantity": "Fraction"
+          },
+          "cycle_limits": {
+            "description": "Storage Maximum number of cycles per year. Units: 1.",
+            "default": 10000,
+            "type": "integer",
+            "x-unit": "1",
+            "x-quantity": "Dimensionless"
+          },
+          "ramp_limits": {
+            "description": "Ramp up and ramp down limits. Units: per power_units \u2014 NATURAL_UNITS: MW/min, COMPONENT_BASE: pu/min .",
+            "$ref": "#/definitions/UpDown",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW/min",
+              "COMPONENT_BASE": "pu/min"
+            }
+          },
+          "self_discharge": {
+            "description": "Self-discharge (leakage loss) as a fraction of the stored energy lost per minute (pu/min of storage_capacity), modeled as E[t] = (1 - self_discharge * dt) * E[t-1]; dt must be on the same minutes basis. Units: 1/min.",
+            "default": 0.0,
+            "type": "number",
+            "x-unit": "1/min"
+          },
+          "standing_loss": {
+            "description": "Constant standing-loss power drawn by the storage system. Reduces the effective charging power (p_in - standing_loss) and increases the power drawn from the storage when discharging (p_out + standing_loss). Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "default": 0.0,
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "dynamic_injector": {
+            "description": "ID of the corresponding dynamic injection device, if any.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "bus",
+          "prime_mover_type",
+          "storage_technology_type",
+          "storage_capacity",
+          "storage_level_limits",
+          "initial_storage_capacity_level",
+          "rating",
+          "active_power",
+          "input_active_power_limits",
+          "output_active_power_limits",
+          "efficiency",
+          "reactive_power",
+          "base_power",
+          "power_units",
+          "operation_cost"
+        ],
+        "title": "EnergyReservoirStorage",
+        "type": "object"
+      },
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      },
+      "outputs": {
+        "charge_power": {
+          "unit": "MW",
+          "description": "Active power the storage takes in each snapshot."
+        },
+        "discharge_power": {
+          "unit": "MW",
+          "description": "Active power the storage gives in each snapshot."
+        },
+        "energy_stored": {
+          "unit": "MWh",
+          "description": "Energy the storage holds at the end of each snapshot."
+        }
+      }
+    },
+    "HydroDispatch": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/StaticInjection/HydroDispatch.json",
+      "schema": {
+        "description": "A hydropower generator without a reservoir, suitable for modeling run-of-river hydropower.\n\nFor hydro generators with an upper reservoir, see `HydroReservoir`.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations.",
+            "type": "boolean"
+          },
+          "bus": {
+            "description": "ID of the bus that this component is connected to.",
+            "type": "integer"
+          },
+          "active_power": {
+            "description": "Initial active power set point of the unit. For power flow, this is the steady state operating point of the system. For production cost modeling, this may or may not be used as the initial starting point for the solver, depending on the solver used. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power": {
+            "description": "Initial reactive power set point of the unit. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "rating": {
+            "description": "Maximum AC side output power rating of the unit. Not to be confused with base_power. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "prime_mover_type": {
+            "description": "Prime mover technology according to EIA 923.",
+            "$ref": "#/definitions/PrimeMovers"
+          },
+          "active_power_limits": {
+            "description": "Minimum and maximum stable active power levels. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power_limits": {
+            "description": "Minimum and maximum reactive power limits. Set to `null` if not applicable. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "ramp_limits": {
+            "description": "Ramp up and ramp down limits. Units: per power_units \u2014 NATURAL_UNITS: MW/min, COMPONENT_BASE: pu/min .",
+            "$ref": "#/definitions/UpDown",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW/min",
+              "COMPONENT_BASE": "pu/min"
+            }
+          },
+          "time_limits": {
+            "description": "Minimum up and minimum down time limits. Units: min.",
+            "$ref": "#/definitions/UpDown",
+            "x-unit": "min"
+          },
+          "base_power": {
+            "description": "Base power of the unit for per unitization. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "status": {
+            "description": "Operating state of the unit at the start of a simulation.",
+            "$ref": "#/definitions/OperationalStates",
+            "default": "OFFLINE"
+          },
+          "time_at_status": {
+            "description": "Time the generator has been in its current `status`. default is the INFINITE_TIME sentinel (1e4 hours, 600000 minutes). Units: min.",
+            "default": 600000.0,
+            "type": "number",
+            "x-unit": "min"
+          },
+          "operation_cost": {
+            "description": "Operating cost of generation. or MarketBidCost; default PSY.HydroGenerationCost(nothing)",
+            "discriminator": {
+              "mapping": {
+                "HYDRO_GEN": "#/definitions/HydroGenerationCost",
+                "MARKET_BID": "#/definitions/MarketBidCost",
+                "MARKET_BID_TIME_SERIES": "#/definitions/MarketBidTimeSeriesCost",
+                "IMPORT_EXPORT_TIME_SERIES": "#/definitions/ImportExportTimeSeriesCost"
+              },
+              "propertyName": "cost_type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/definitions/HydroGenerationCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidTimeSeriesCost"
+              },
+              {
+                "$ref": "#/definitions/ImportExportTimeSeriesCost"
+              }
+            ]
+          },
+          "dynamic_injector": {
+            "description": "ID of the corresponding dynamic injection device, if any.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "bus",
+          "active_power",
+          "reactive_power",
+          "rating",
+          "prime_mover_type",
+          "active_power_limits",
+          "base_power",
+          "power_units",
+          "operation_cost"
+        ],
+        "title": "HydroDispatch",
+        "type": "object"
+      },
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      },
+      "outputs": {
+        "active_power_dispatch": {
+          "unit": "MW",
+          "description": "Active power the unit produces in each snapshot."
+        }
+      }
+    },
+    "Line": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/Branch/Line.json",
+      "schema": {
+        "description": "An AC transmission line.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations.",
+            "type": "boolean"
+          },
+          "active_power_flow": {
+            "description": "Initial condition of active power flow on the line. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power_flow": {
+            "description": "Initial condition of reactive power flow on the line. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "arc": {
+            "description": "An `Arc` defining this line `from` a bus `to` another bus.",
+            "type": "integer"
+          },
+          "r": {
+            "description": "Resistance. Units: per parameter_units \u2014 NATURAL_UNITS: ohm, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "parameter_units",
+            "x-units": {
+              "NATURAL_UNITS": "ohm",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "Resistance"
+          },
+          "x": {
+            "description": "Reactance. Units: per parameter_units \u2014 NATURAL_UNITS: ohm, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "parameter_units",
+            "x-units": {
+              "NATURAL_UNITS": "ohm",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "Reactance"
+          },
+          "base_power": {
+            "description": "System base power for per-unitization of this component's per-unit fields, recorded per component in lieu of a system-level table. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "parameter_units": {
+            "description": "Unit basis for this line's impedance and shunt admittance fields (r, x, b, g).",
+            "default": "COMPONENT_BASE",
+            "$ref": "#/definitions/ImpedanceUnitBasis"
+          },
+          "b": {
+            "description": "Shunt susceptance, specified both on the `from` and `to` ends of the line. These are commonly modeled with the same value. Units: per parameter_units \u2014 NATURAL_UNITS: S, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/FromTo",
+            "x-unit-discriminator": "parameter_units",
+            "x-units": {
+              "NATURAL_UNITS": "S",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "Susceptance"
+          },
+          "rating": {
+            "description": "Thermal rating. Flow on the line must be between -`rating` and `rating`. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "rating_b": {
+            "description": "Second current rating. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "rating_c": {
+            "description": "Third current rating. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "operational_flow_limit": {
+            "description": "Operator-set minimum and maximum flow in each direction, applied in addition to `rating`. Absent means no operational limit. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/OperationalFlowLimit",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "angle_limits": {
+            "description": "Minimum and maximum angle limits. Units: rad.",
+            "$ref": "#/definitions/MinMax",
+            "x-unit": "rad"
+          },
+          "g": {
+            "description": "Shunt conductance, specified both on the `from` and `to` ends of the line. These are commonly modeled with the same value. Units: per parameter_units \u2014 NATURAL_UNITS: S, COMPONENT_BASE: pu .",
+            "default": {
+              "from": 0.0,
+              "to": 0.0
+            },
+            "$ref": "#/definitions/FromTo",
+            "x-unit-discriminator": "parameter_units",
+            "x-units": {
+              "NATURAL_UNITS": "S",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "Conductance"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "active_power_flow",
+          "reactive_power_flow",
+          "arc",
+          "r",
+          "x",
+          "base_power",
+          "power_units",
+          "rating",
+          "angle_limits"
+        ],
+        "title": "Line",
+        "type": "object"
+      },
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      },
+      "outputs": {
+        "flow": {
+          "unit": "MW",
+          "description": "Active power flow in each snapshot, positive from the arc's from bus to its to bus."
+        }
+      }
+    },
+    "LoadZone": {
+      "groups": [
+        "core"
+      ],
+      "file": "Core/Topology/LoadZone.json",
+      "schema": {
+        "description": "A load zone for electricity price analysis. The load zone can be specified when defining each `ACBus` or `DCBus` in the zone.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "peak_active_power": {
+            "description": "Peak active power in the zone. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "peak_reactive_power": {
+            "description": "Peak reactive power in the zone. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "base_power": {
+            "description": "System base power for per-unitization of this component's per-unit fields, recorded per component in lieu of a system-level table. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "peak_active_power",
+          "peak_reactive_power",
+          "base_power",
+          "power_units"
+        ],
+        "title": "LoadZone",
+        "type": "object"
+      },
+      "references": {},
+      "outputs": {}
+    },
+    "PowerLoad": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/StaticInjection/PowerLoad.json",
+      "schema": {
+        "description": "A static power load, most commonly used for operational models such as power flow and operational optimizations.\n\nThis load consumes a set amount of power (set by `active_power` for a power flow simulation or a `max_active_power` time series for an operational simulation). For loads that can be compensated for load interruptions through demand response programs, see `InterruptiblePowerLoad`. For voltage-dependent loads used in dynamics modeling, see `StandardLoad`.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations.",
+            "type": "boolean"
+          },
+          "bus": {
+            "description": "ID of the bus that this component is connected to.",
+            "type": "integer"
+          },
+          "active_power": {
+            "description": "Initial steady-state active power demand. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power": {
+            "description": "Initial steady-state reactive power demand. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "base_power": {
+            "description": "Base power of the unit for per unitization. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "max_active_power": {
+            "description": "Maximum active power that this load can demand. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "max_reactive_power": {
+            "description": "Maximum reactive power that this load can demand. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "conformity": {
+            "description": "Indicates whether the specified load is conforming or non-conforming.",
+            "default": "UNDEFINED",
+            "$ref": "#/definitions/LoadConformity"
+          },
+          "dynamic_injector": {
+            "description": "ID of the corresponding dynamic injection device, if any.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "bus",
+          "active_power",
+          "reactive_power",
+          "base_power",
+          "power_units",
+          "max_active_power",
+          "max_reactive_power"
+        ],
+        "title": "PowerLoad",
+        "type": "object"
+      },
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      },
+      "outputs": {}
+    },
+    "RenewableDispatch": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/StaticInjection/RenewableDispatch.json",
+      "schema": {
+        "description": "A renewable (e.g., wind or solar) generator whose output can be curtailed to satisfy power system constraints.\n\nThese generators can also participate in reserves markets, including upwards reserves by proactively curtailing some available power (based on its `max_active_power` time series). Example uses include: a utility-scale wind or solar generator whose PPA allows curtailment. For non-curtailable or must-take renewables, see `RenewableNonDispatch`.\n\nRenewable generators do not have a `max_active_power` parameter, which is instead calculated when calling `get_max_active_power()`.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations.",
+            "type": "boolean"
+          },
+          "bus": {
+            "description": "ID of the bus that this component is connected to.",
+            "type": "integer"
+          },
+          "active_power": {
+            "description": "Initial active power set point of the unit. For power flow, this is the steady state operating point of the system. For production cost modeling, this may or may not be used as the initial starting point for the solver, depending on the solver used. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power": {
+            "description": "Initial reactive power set point of the unit, used in some production cost modeling simulations. To set the reactive power in a load flow, use `power_factor`. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "rating": {
+            "description": "Maximum AC side output power rating of the unit. Not to be confused with base_power. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "prime_mover_type": {
+            "description": "Prime mover technology according to EIA 923.",
+            "$ref": "#/definitions/PrimeMovers"
+          },
+          "reactive_power_limits": {
+            "description": "Minimum and maximum reactive power limits, used in some production cost model simulations and in power flow if the unit is connected to a `PV` bus. Set to `null` if not applicable. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "power_factor": {
+            "description": "Power factor [0, 1] set-point, used in some production cost modeling and in load flow if the unit is connected to a `PQ` bus. Units: 1.",
+            "type": "number",
+            "x-unit": "1",
+            "x-quantity": "PowerFactor"
+          },
+          "operation_cost": {
+            "description": "Operating cost of generation. or MarketBidCost",
+            "discriminator": {
+              "mapping": {
+                "RENEWABLE": "#/definitions/RenewableGenerationCost",
+                "MARKET_BID": "#/definitions/MarketBidCost",
+                "MARKET_BID_TIME_SERIES": "#/definitions/MarketBidTimeSeriesCost",
+                "IMPORT_EXPORT_TIME_SERIES": "#/definitions/ImportExportTimeSeriesCost"
+              },
+              "propertyName": "cost_type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/definitions/RenewableGenerationCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidTimeSeriesCost"
+              },
+              {
+                "$ref": "#/definitions/ImportExportTimeSeriesCost"
+              }
+            ]
+          },
+          "base_power": {
+            "description": "Base power of the unit for per unitization. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "dynamic_injector": {
+            "description": "ID of the corresponding dynamic injection device, if any.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "bus",
+          "active_power",
+          "reactive_power",
+          "rating",
+          "prime_mover_type",
+          "power_factor",
+          "operation_cost",
+          "base_power",
+          "power_units"
+        ],
+        "title": "RenewableDispatch",
+        "type": "object"
+      },
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      },
+      "outputs": {
+        "active_power_dispatch": {
+          "unit": "MW",
+          "description": "Active power the unit produces in each snapshot."
+        }
+      }
+    },
+    "RenewableNonDispatch": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/StaticInjection/RenewableNonDispatch.json",
+      "schema": {
+        "description": "A non-dispatchable (i.e., non-curtailable or must-take) renewable generator.\n\nIts output is equal to its `max_active_power` time series by default. Example use: an aggregation of behind-the-meter distributed energy resources like rooftop solar. For curtailable or downward dispatachable generation, see `RenewableDispatch`.\n\nRenewable generators do not have a `max_active_power` parameter, which is instead calculated when calling `get_max_active_power()`.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations.",
+            "type": "boolean"
+          },
+          "bus": {
+            "description": "ID of the bus that this component is connected to.",
+            "type": "integer"
+          },
+          "active_power": {
+            "description": "Initial active power set point of the unit. For power flow, this is the steady state operating point of the system. For production cost modeling, this may or may not be used as the initial starting point for the solver, depending on the solver used. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power": {
+            "description": "Initial reactive power set point of the unit, used in some production cost modeling simulations. To set the reactive power in a load flow, use `power_factor`. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "rating": {
+            "description": "Maximum AC side output power rating of the unit. Not to be confused with base_power. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "prime_mover_type": {
+            "description": "Prime mover technology according to EIA 923.",
+            "$ref": "#/definitions/PrimeMovers"
+          },
+          "power_factor": {
+            "description": "Power factor [0, 1] set-point, used in some production cost modeling and in load flow if the unit is connected to a `PQ` bus. Units: 1.",
+            "type": "number",
+            "x-unit": "1",
+            "x-quantity": "PowerFactor"
+          },
+          "base_power": {
+            "description": "Base power of the unit for per unitization. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "dynamic_injector": {
+            "description": "ID of the corresponding dynamic injection device, if any.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "bus",
+          "active_power",
+          "reactive_power",
+          "rating",
+          "prime_mover_type",
+          "power_factor",
+          "base_power",
+          "power_units"
+        ],
+        "title": "RenewableNonDispatch",
+        "type": "object"
+      },
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      },
+      "outputs": {
+        "active_power_dispatch": {
+          "unit": "MW",
+          "description": "Active power the unit produces in each snapshot."
+        }
+      }
+    },
+    "ThermalStandard": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/StaticInjection/ThermalStandard.json",
+      "schema": {
+        "description": "A thermal generator, such as a fossil fuel and nuclear generator.\n\nThis is a standard representation with options to include a minimum up time, minimum down time, and ramp limits. For a more detailed representation of the start-up and shut-down processes, including hot starts, see `ThermalMultiStart`.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "available": {
+            "description": "Indicator of whether the component is connected and online (`true`) or disconnected, offline, or down (`false`). Unavailable components are excluded during simulations.",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "Operating state of the unit at the start of a simulation.",
+            "$ref": "#/definitions/OperationalStates"
+          },
+          "commitment_mode": {
+            "description": "Commitment mode of the unit.",
+            "$ref": "#/definitions/CommitmentModes",
+            "default": "COMMITTED"
+          },
+          "bus": {
+            "description": "ID of the bus that this component is connected to.",
+            "type": "integer"
+          },
+          "active_power": {
+            "description": "Initial active power set point of the unit. For power flow, this is the steady state operating point of the system. For production cost modeling, this may or may not be used as the initial starting point for the solver, depending on the solver used. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power": {
+            "description": "Initial reactive power set point of the unit. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "rating": {
+            "description": "Maximum AC side output power rating of the unit. Not to be confused with base_power. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "active_power_limits": {
+            "description": "Minimum and maximum stable active power levels. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power_limits": {
+            "description": "Minimum and maximum reactive power limits. Set to `null` if not applicable. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "ramp_limits": {
+            "description": "Ramp up and ramp down limits. Units: per power_units \u2014 NATURAL_UNITS: MW/min, COMPONENT_BASE: pu/min .",
+            "$ref": "#/definitions/UpDown",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW/min",
+              "COMPONENT_BASE": "pu/min"
+            }
+          },
+          "operation_cost": {
+            "description": "Operating cost of generation, or a MarketBidCost.",
+            "discriminator": {
+              "mapping": {
+                "THERMAL": "#/definitions/ThermalGenerationCost",
+                "MARKET_BID": "#/definitions/MarketBidCost",
+                "MARKET_BID_TIME_SERIES": "#/definitions/MarketBidTimeSeriesCost",
+                "IMPORT_EXPORT_TIME_SERIES": "#/definitions/ImportExportTimeSeriesCost"
+              },
+              "propertyName": "cost_type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/definitions/ThermalGenerationCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidCost"
+              },
+              {
+                "$ref": "#/definitions/MarketBidTimeSeriesCost"
+              },
+              {
+                "$ref": "#/definitions/ImportExportTimeSeriesCost"
+              }
+            ]
+          },
+          "base_power": {
+            "description": "Base power of the unit for per unitization. Must be positive; a zero base would make per-unit conversion undefined. Units: MVA.",
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "time_limits": {
+            "description": "Minimum up and minimum down time limits. Units: min.",
+            "$ref": "#/definitions/UpDown",
+            "x-unit": "min"
+          },
+          "prime_mover_type": {
+            "description": "Prime mover technology according to EIA 923.",
+            "$ref": "#/definitions/PrimeMovers",
+            "default": "OT"
+          },
+          "fuel": {
+            "description": "Prime mover fuel according to EIA 923.",
+            "$ref": "#/definitions/ThermalFuels",
+            "default": "OTHER"
+          },
+          "time_at_status": {
+            "description": "Time the generator has been in its current status. Units: min.",
+            "default": 600000.0,
+            "type": "number",
+            "x-unit": "min"
+          },
+          "dynamic_injector": {
+            "description": "ID of the corresponding dynamic injection device, if any.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "switching_times": {
+            "description": "Time it takes the unit to switch ONLINE (`up`) or OFFLINE (`down`) after a start or shut-down is initiated. Set to `null` if not modeled. Units: min.",
+            "$ref": "#/definitions/UpDown",
+            "x-unit": "min"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "status",
+          "bus",
+          "active_power",
+          "reactive_power",
+          "rating",
+          "active_power_limits",
+          "operation_cost",
+          "base_power",
+          "power_units"
+        ],
+        "title": "ThermalStandard",
+        "type": "object"
+      },
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      },
+      "outputs": {
+        "active_power_dispatch": {
+          "unit": "MW",
+          "description": "Active power the unit produces in each snapshot."
+        }
+      }
+    },
+    "TransformerCircuit": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/Branch/TransformerCircuit.json",
+      "schema": {
+        "description": "The data defining one modeled arc of a transformer.\n\nA `TwoWindingTransformer` has one circuit; a `ThreeWindingTransformer` has three, each connecting a terminal bus to the star bus. Circuit `available` is the single source of truth for availability; the owning transformer derives its availability from its circuits. `r`/`x` are the circuit impedance (for a two-winding transformer, the series impedance; for a three-winding transformer, the star-leg equivalent), in pu (device base) on `base_power` referenced to `base_voltage_primary`. Tap-changer / phase-shifter control is described by the flat control fields: `control_objective = UNDEFINED` means the circuit has no control block. Each objective selects exactly one actuator band (`tap_ratio_limits` or `phase_angle_limits`) and one target band (`controlled_voltage_limits`, `controlled_reactive_power_flow_limits` or `controlled_active_power_flow_limits`); every other band is `null`. For a `TwoWindingTransformer`, the single circuit's `base_power` is the transformer's device base.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "available": {
+            "description": "Indicator of whether this circuit is connected and online.",
+            "type": "boolean"
+          },
+          "arc": {
+            "description": "An `Arc` defining this circuit `from` a terminal bus `to` the transformer's other terminal or star bus.",
+            "type": "integer"
+          },
+          "tap": {
+            "description": "Normalized tap changer position for voltage control, varying between 0 and 2, with 1 centered at the nominal voltage. Units: 1.",
+            "default": 1.0,
+            "type": "number",
+            "x-unit": "1",
+            "x-quantity": "Dimensionless"
+          },
+          "alpha": {
+            "description": "Initial condition of phase shift across this circuit. Units: rad.",
+            "default": 0.0,
+            "type": "number",
+            "x-unit": "rad"
+          },
+          "parameter_units": {
+            "description": "Unit basis for this circuit's impedance fields (r, x).",
+            "default": "COMPONENT_BASE",
+            "$ref": "#/definitions/ImpedanceUnitBasis"
+          },
+          "r": {
+            "description": "Circuit resistance. Units: per parameter_units \u2014 NATURAL_UNITS: ohm, COMPONENT_BASE: pu .",
+            "default": 0.0,
+            "type": "number",
+            "x-unit-discriminator": "parameter_units",
+            "x-units": {
+              "NATURAL_UNITS": "ohm",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "Resistance"
+          },
+          "x": {
+            "description": "Circuit reactance. Units: per parameter_units \u2014 NATURAL_UNITS: ohm, COMPONENT_BASE: pu .",
+            "default": 0.0,
+            "type": "number",
+            "x-unit-discriminator": "parameter_units",
+            "x-units": {
+              "NATURAL_UNITS": "ohm",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "Reactance"
+          },
+          "control_objective": {
+            "description": "Tap-changer / phase-shifter control objective (PSS/E COD). `UNDEFINED` means this circuit has no control block.",
+            "default": "UNDEFINED",
+            "$ref": "#/definitions/TransformerControlObjective"
+          },
+          "regulated_bus_number": {
+            "description": "Controlled bus number (PSS/E CONT; sign = regulation side).",
+            "default": 0,
+            "type": "integer"
+          },
+          "tap_ratio_limits": {
+            "description": "Tap-ratio actuator band (PSS/E RMA/RMI) when `control_objective` moves the tap; `null` otherwise. Under the tap-moving objectives it may be omitted and then defaults to 0.9 to 1.1, PSS/E's own RMI/RMA defaults, which is why it is the one band the conditional blocks do not require. Units: 1.",
+            "$ref": "#/definitions/MinMax",
+            "x-unit": "1",
+            "x-quantity": "Dimensionless"
+          },
+          "phase_angle_limits": {
+            "description": "Phase-shift actuator band (PSS/E RMA/RMI when the objective moves the angle). `null` unless `control_objective` selects it. Units: rad.",
+            "$ref": "#/definitions/MinMax",
+            "x-unit": "rad"
+          },
+          "controlled_voltage_limits": {
+            "description": "Regulated-voltage target band (PSS/E VMA/VMI), per unit of the regulated bus's base voltage. `null` unless `control_objective` selects it. Units: pu.",
+            "$ref": "#/definitions/MinMax",
+            "x-unit": "pu",
+            "x-quantity": "Voltage"
+          },
+          "controlled_reactive_power_flow_limits": {
+            "description": "Regulated reactive-power-flow target band (PSS/E VMA/VMI). `null` unless `control_objective` selects it. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "controlled_active_power_flow_limits": {
+            "description": "Regulated active-power-flow target band (PSS/E VMA/VMI). `null` unless `control_objective` selects it. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/MinMax",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "number_of_tap_positions": {
+            "description": "Number of tap positions (PSS/E NTP).",
+            "default": 33,
+            "type": "integer"
+          },
+          "rating": {
+            "description": "Thermal rating. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "rating_b": {
+            "description": "Second current rating. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "rating_c": {
+            "description": "Third current rating. Units: per power_units \u2014 NATURAL_UNITS: MVA, COMPONENT_BASE: pu .",
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVA",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ApparentPower"
+          },
+          "operational_flow_limit": {
+            "description": "Operator-set minimum and maximum flow in each direction, applied in addition to `rating`. Absent means no operational limit. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "$ref": "#/definitions/OperationalFlowLimit",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "active_power_flow": {
+            "description": "Initial condition of active power flow through this circuit. Units: per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu .",
+            "default": 0.0,
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MW",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ActivePower"
+          },
+          "reactive_power_flow": {
+            "description": "Initial condition of reactive power flow through this circuit. Units: per power_units \u2014 NATURAL_UNITS: MVAr, COMPONENT_BASE: pu .",
+            "default": 0.0,
+            "type": "number",
+            "x-unit-discriminator": "power_units",
+            "x-units": {
+              "NATURAL_UNITS": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "ReactivePower"
+          },
+          "base_power": {
+            "description": "Base power for per unitization of this circuit. Units: MVA.",
+            "default": 100.0,
+            "type": "number",
+            "x-unit": "MVA"
+          },
+          "power_units": {
+            "description": "Unit basis for this component's power-family fields (active/reactive/apparent power, ratings, limits, ramp rates). COMPONENT_BASE: per unit on this component's own base_power. NATURAL_UNITS: the field's physical unit.",
+            "$ref": "#/definitions/UnitSystem"
+          },
+          "base_voltage_primary": {
+            "description": "Primary (from) terminal-side base voltage; the reference voltage for this circuit's per-unit impedance. Units: kV.",
+            "type": "number",
+            "x-unit": "kV"
+          },
+          "base_voltage_secondary": {
+            "description": "Secondary (to) terminal-side base voltage. For a three-winding transformer this defaults to the primary base voltage at parse time. Units: kV.",
+            "type": "number",
+            "x-unit": "kV"
+          }
+        },
+        "required": [
+          "id",
+          "available",
+          "arc",
+          "rating",
+          "power_units"
+        ],
+        "title": "TransformerCircuit",
+        "type": "object",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "control_objective": {
+                  "enum": [
+                    "FIXED",
+                    "VOLTAGE",
+                    "VOLTAGE_DISABLED"
+                  ]
+                }
+              },
+              "required": [
+                "control_objective"
+              ]
+            },
+            "then": {
+              "required": [
+                "controlled_voltage_limits"
+              ],
+              "properties": {
+                "tap_ratio_limits": {
+                  "type": "object",
+                  "default": {
+                    "min": 0.9,
+                    "max": 1.1
+                  }
+                },
+                "controlled_voltage_limits": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "control_objective": {
+                  "enum": [
+                    "REACTIVE_POWER_FLOW",
+                    "REACTIVE_POWER_FLOW_DISABLED"
+                  ]
+                }
+              },
+              "required": [
+                "control_objective"
+              ]
+            },
+            "then": {
+              "required": [
+                "controlled_reactive_power_flow_limits"
+              ],
+              "properties": {
+                "tap_ratio_limits": {
+                  "type": "object",
+                  "default": {
+                    "min": 0.9,
+                    "max": 1.1
+                  }
+                },
+                "controlled_reactive_power_flow_limits": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "control_objective": {
+                  "enum": [
+                    "CONTROL_OF_DC_LINE",
+                    "CONTROL_OF_DC_LINE_DISABLED"
+                  ]
+                }
+              },
+              "required": [
+                "control_objective"
+              ]
+            },
+            "then": {
+              "required": [
+                "controlled_active_power_flow_limits"
+              ],
+              "properties": {
+                "tap_ratio_limits": {
+                  "type": "object",
+                  "default": {
+                    "min": 0.9,
+                    "max": 1.1
+                  }
+                },
+                "controlled_active_power_flow_limits": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "control_objective": {
+                  "enum": [
+                    "ACTIVE_POWER_FLOW",
+                    "ACTIVE_POWER_FLOW_DISABLED",
+                    "ASYMMETRIC_ACTIVE_POWER_FLOW",
+                    "ASYMMETRIC_ACTIVE_POWER_FLOW_DISABLED"
+                  ]
+                }
+              },
+              "required": [
+                "control_objective"
+              ]
+            },
+            "then": {
+              "required": [
+                "phase_angle_limits",
+                "controlled_active_power_flow_limits"
+              ],
+              "properties": {
+                "phase_angle_limits": {
+                  "type": "object"
+                },
+                "controlled_active_power_flow_limits": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      },
+      "outputs": {
+        "flow": {
+          "unit": "MW",
+          "description": "Active power flow in each snapshot, positive from the arc's from bus to its to bus."
+        }
+      }
+    },
+    "TwoWindingTransformer": {
+      "groups": [
+        "operations"
+      ],
+      "file": "Operations/Branch/TwoWindingTransformer.json",
+      "schema": {
+        "description": "A two-winding transformer connecting two buses.\n\nAll series electrical data \u2014 the modeled arc, tap, phase shift, series impedance `r`/`x`, ratings, per-winding base power, base voltages, and control \u2014 lives on the single `TransformerCircuit` referenced by `circuit`; availability is circuit-level. The `magnetizing_shunt` admittance and its `shunt_location` are transformer-level. The model uses an equivalent circuit assuming the impedance is on the high-voltage side and allocates iron losses and magnetizing susceptance according to `shunt_location`. The transformer's device base is the circuit's `base_power`.",
+        "properties": {
+          "id": {
+            "description": "Unique integer identifier for this component.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Name of the component. Components of the same type (e.g., `PowerLoad`) must have unique names, but components of different types (e.g., `PowerLoad` and `ACBus`) can have the same name.",
+            "type": "string"
+          },
+          "circuit": {
+            "description": "The `TransformerCircuit` carrying this transformer's series electrical data.",
+            "type": "integer"
+          },
+          "admittance_units": {
+            "description": "Unit basis for the magnetizing_shunt admittance.",
+            "default": "COMPONENT_BASE",
+            "$ref": "#/definitions/AdmittanceUnitBasis"
+          },
+          "magnetizing_shunt": {
+            "description": "Magnetizing shunt admittance referenced to the circuit's `base_voltage_primary`. Units: per admittance_units \u2014 NATURAL_UNITS: S, COMPONENT_MVAR: MVAr, COMPONENT_BASE: pu .",
+            "default": {
+              "real": 0.0,
+              "imag": 0.0
+            },
+            "$ref": "#/definitions/ComplexNumber",
+            "x-unit-discriminator": "admittance_units",
+            "x-units": {
+              "NATURAL_UNITS": "S",
+              "COMPONENT_MVAR": "MVAr",
+              "COMPONENT_BASE": "pu"
+            },
+            "x-quantity": "Susceptance"
+          },
+          "shunt_location": {
+            "description": "Placement of `magnetizing_shunt` on the two sides of the circuit arc.",
+            "default": "PRIMARY",
+            "$ref": "#/definitions/TwoWindingTransformerShuntLocation"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "circuit"
+        ],
+        "title": "TwoWindingTransformer",
+        "type": "object"
+      },
+      "references": {
+        "circuit": {
+          "targets": [
+            "TransformerCircuit"
+          ]
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "other_types": {
+    "ACBusType": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "AGC": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "area": {
+          "targets": [
+            "Area"
+          ]
+        }
+      }
+    },
+    "AVRFixed": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "AVRSimple": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "AVRTypeI": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "AVRTypeII": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ActivePowerDroop": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ActivePowerPI": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ActiveRenewableControllerAB": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ActiveVirtualOscillator": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "AdmittanceUnitBasis": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "AggregateTransportTechnology": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "start_region": {
+          "targets": "any"
+        },
+        "end_region": {
+          "targets": "any"
+        }
+      }
+    },
+    "AndersonFouadMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "AreaInterchange": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "from_area": {
+          "targets": [
+            "Area"
+          ]
+        },
+        "to_area": {
+          "targets": [
+            "Area"
+          ]
+        }
+      }
+    },
+    "AverageConverter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "AverageRateCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "BaseMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "BilateralConfirmation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "BilateralProduct": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "BilateralTransaction": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "from_id": {
+          "targets": "any"
+        },
+        "to_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "CapacityReserveMargin": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "CapitalCost": {
+      "groups": [
+        "core",
+        "investments"
+      ],
+      "references": {}
+    },
+    "CarbonCaps": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "CarbonTax": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "ChargeDischarge": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "ColocatedSupplyStorageTechnology": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "region": {
+          "targets": "any"
+        },
+        "supply_technology": {
+          "targets": [
+            "SupplyTechnology"
+          ]
+        },
+        "storage_technology": {
+          "targets": [
+            "StorageTechnology"
+          ]
+        }
+      }
+    },
+    "CombinedCycleAssociation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "plant_id": {
+          "targets": [
+            "CombinedCycleBlock"
+          ]
+        },
+        "entity_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "CombinedCycleBlock": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "CombinedCycleConfiguration": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "CombinedCycleFractional": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "CommitmentModes": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "ComplexNumber": {
+      "groups": [
+        "infrastructure-core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "CostCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "CurrentModeControl": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "CurveMultiStep": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "CurveStyles": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "DCBus": {
+      "groups": [
+        "core"
+      ],
+      "references": {
+        "area": {
+          "targets": [
+            "Area"
+          ]
+        },
+        "load_zone": {
+          "targets": [
+            "LoadZone"
+          ]
+        }
+      }
+    },
+    "DEGOV": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "DEGOV1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "DataSource": {
+      "groups": [
+        "infrastructure-core"
+      ],
+      "references": {}
+    },
+    "DbdPnts": {
+      "groups": [
+        "core",
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "DemandRequirement": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "region": {
+          "targets": "any"
+        }
+      }
+    },
+    "DemandSideTechnology": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "region": {
+          "targets": "any"
+        }
+      }
+    },
+    "Deterministic": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {
+        "owner_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "DeterministicSingleTimeSeries": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {
+        "owner_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "DiscreteControlledACBranch": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      }
+    },
+    "ESAC1A": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ESAC6A": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ESAC8B": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ESDC1A": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ESDC2A": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ESST1A": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ESST4B": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "EX4VSA": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "EXAC1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "EXAC1A": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "EXAC2": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "EXPIC1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "EXST1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ElementType": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "EmissionBasis": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "EmissionsData": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "EnergyShareRequirements": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "EnergyUnit": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "EnergyUnitBasis": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "ExistingDevices": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "ExponentialLoad": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "FACTSControlDevice": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "FACTSControlDeviceControlMode": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "FdbdPnts": {
+      "groups": [
+        "core",
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "FiveMassShaft": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "FixedAdmittance": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "FixedDCSource": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "FixedForcedOutage": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "monitored_components": {
+          "targets": "any"
+        }
+      }
+    },
+    "FixedFrequency": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "FromTo": {
+      "groups": [
+        "infrastructure-core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "FromTo_ToFrom": {
+      "groups": [
+        "infrastructure-core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "FuelCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "FullMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "FunctionData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "GasTG": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "GeneralGovModel": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "GenericArcImpedance": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      }
+    },
+    "GenericOperationCost": {
+      "groups": [
+        "core",
+        "investments"
+      ],
+      "references": {}
+    },
+    "GeographicInfo": {
+      "groups": [
+        "infrastructure-core"
+      ],
+      "references": {}
+    },
+    "GeometricDistributionForcedOutage": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "monitored_components": {
+          "targets": "any"
+        }
+      }
+    },
+    "GroupReserve": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "HourlyMatching": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "HybridOutputCurrentLimiter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "HybridSystem": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "thermal_unit": {
+          "targets": "any"
+        },
+        "electric_load": {
+          "targets": "any"
+        },
+        "storage": {
+          "targets": "any"
+        },
+        "renewable_unit": {
+          "targets": "any"
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "HydroGenerationCost": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "HydroPowerPlant": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "HydroPumpTurbine": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "HydroReservoir": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "upstream_turbines": {
+          "targets": [
+            "HydroPumpTurbine",
+            "HydroTurbine"
+          ]
+        },
+        "downstream_turbines": {
+          "targets": [
+            "HydroPumpTurbine",
+            "HydroTurbine"
+          ]
+        },
+        "upstream_reservoirs": {
+          "targets": [
+            "HydroReservoir"
+          ]
+        }
+      }
+    },
+    "HydroReservoirCost": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "HydroStorageGenerationCost": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "HydroTurbine": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "HydroTurbineGov": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "IEEEST": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "IEEET1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "IEEETurbineGov1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ImpedanceCorrectionData": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "ImpedanceUnitBasis": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "ImportExportCost": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "ImportExportTimeSeriesCost": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {
+        "ancillary_service_offers": {
+          "targets": "any"
+        }
+      }
+    },
+    "InOut": {
+      "groups": [
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "IncrementalCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "InputOutputCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "InstantaneousOutputCurrentLimiter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "InterconnectingConverter": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dc_bus": {
+          "targets": [
+            "DCBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "InterruptiblePowerLoad": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "InterruptibleStandardLoad": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "KauraPLL": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "LCCControlMode": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "LCFilter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "LCLFilter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "LinearFunctionData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "LoadConformity": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "LoadCost": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "LossCurve": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "LossValueCurve": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "MagnitudeOutputCurrentLimiter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "MarconatoMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "MarketBidCost": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {
+        "ancillary_service_offers": {
+          "targets": "any"
+        }
+      }
+    },
+    "MarketBidTimeSeriesCost": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {
+        "ancillary_service_offers": {
+          "targets": "any"
+        }
+      }
+    },
+    "MarketStage": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "MassUnit": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "MaximumCapacityRequirements": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "MinMax": {
+      "groups": [
+        "core",
+        "dynamics",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "MinMaxByKey": {
+      "groups": [
+        "core",
+        "investments"
+      ],
+      "references": {}
+    },
+    "MinimumCapacityRequirements": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "MotorLoad": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "NodalACTransportTechnology": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "start_node": {
+          "targets": "any"
+        },
+        "end_node": {
+          "targets": "any"
+        }
+      }
+    },
+    "NodalHVDCTransportTechnology": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "start_node": {
+          "targets": "any"
+        },
+        "end_node": {
+          "targets": "any"
+        }
+      }
+    },
+    "NonSequentialTimeSeries": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {
+        "owner_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "OfflineReserve": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "OneDOneQMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "OnlineReserve": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "OperationalFlowLimit": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "OperationalStates": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "OutageFactors": {
+      "groups": [
+        "core",
+        "investments"
+      ],
+      "references": {}
+    },
+    "OwnerCategory": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "PIDGOV": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "PSS2A": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "PSS2B": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "PSS2C": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "PSSFixed": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "PSSSimple": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "Period": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "PiecewiseLinearData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "PiecewiseStepData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "PlannedOutage": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "monitored_components": {
+          "targets": "any"
+        }
+      }
+    },
+    "PlantAssociation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "plant_id": {
+          "targets": [
+            "CombinedCycleFractional",
+            "HydroPowerPlant",
+            "RenewablePowerPlant",
+            "ThermalPowerPlant"
+          ]
+        },
+        "entity_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "PointToPointBid": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "from_id": {
+          "targets": "any"
+        },
+        "to_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "PollutantType": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "PortfolioFinancialData": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "PrimeMovers": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "PriorityOutputCurrentLimiter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "Probabilistic": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {
+        "owner_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "ProductionVariableCostCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "QuadraticFunctionData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "RECurrentControlB": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "RLFilter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ReactivePowerDroop": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ReactivePowerPI": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ReactivePowerSharing": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "ReactiveRenewableControllerAB": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ReactiveVirtualOscillator": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ReducedOrderPLL": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "RenewableEnergyConverterTypeA": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "RenewableEnergyVoltageConverterTypeA": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "RenewableGenerationCost": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "RenewablePowerPlant": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "RequirementAssociation": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "requirement_id": {
+          "targets": "any"
+        },
+        "entity_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "ReserveDirection": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "ReservoirLocation": {
+      "groups": [
+        "core"
+      ],
+      "references": {}
+    },
+    "RetirementPotential": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "RetrofitPotential": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "RoundRotorExponential": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "RoundRotorMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "RoundRotorQuadratic": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SCRX": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SEXS": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ST6B": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "ST8C": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "STAB1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SalientPoleExponential": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SalientPoleMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SalientPoleQuadratic": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SaturationOutputCurrentLimiter": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SauerPaiMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "Scenarios": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {
+        "owner_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "ServiceAssociation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "service_id": {
+          "targets": "any"
+        },
+        "entity_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "ShiftablePowerLoad": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "ShuntAdmittanceUnitBasis": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "SimpleAFMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SimpleFullMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SimpleMarconatoMachine": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SingleMass": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "SingleTimeSeries": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {
+        "owner_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "Source": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "StandardLoad": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "StartUpShutDown": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "StartUpStages": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "SteamTurbineGov1": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "StorageCapitalCost": {
+      "groups": [
+        "core",
+        "investments"
+      ],
+      "references": {}
+    },
+    "StorageCost": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "StorageTech": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "StorageTechnology": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "region": {
+          "targets": "any"
+        }
+      }
+    },
+    "Substation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "SupplementalAttributeAssociation": {
+      "groups": [
+        "infrastructure-core"
+      ],
+      "references": {
+        "component_id": {
+          "targets": "any"
+        },
+        "attribute_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "SupplyTechnology": {
+      "groups": [
+        "investments"
+      ],
+      "references": {
+        "region": {
+          "targets": "any"
+        }
+      }
+    },
+    "SwitchedAdmittance": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "SwitchedAdmittanceControlMode": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "SynchronousCondenser": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "TGFixed": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "TGSimple": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "TGTypeI": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "TGTypeII": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "TModelHVDCLine": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      }
+    },
+    "TechnologyFinancialData": {
+      "groups": [
+        "investments"
+      ],
+      "references": {}
+    },
+    "ThermalFuels": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "ThermalGenerationCost": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "ThermalMultiStart": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "bus": {
+          "targets": [
+            "ACBus"
+          ]
+        },
+        "dynamic_injector": {
+          "targets": "any"
+        }
+      }
+    },
+    "ThermalPowerPlant": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "ThreeWindingTransformer": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "primary_circuit": {
+          "targets": [
+            "TransformerCircuit"
+          ]
+        },
+        "secondary_circuit": {
+          "targets": [
+            "TransformerCircuit"
+          ]
+        },
+        "tertiary_circuit": {
+          "targets": [
+            "TransformerCircuit"
+          ]
+        },
+        "star_bus": {
+          "targets": [
+            "ACBus"
+          ]
+        }
+      }
+    },
+    "ThreeWindingTransformerShuntLocation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "TimeReference": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "TimeSeriesAssociation": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "TimeSeriesAverageRateCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TimeSeriesFeatureValue": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "TimeSeriesFeatures": {
+      "groups": [
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "TimeSeriesIncrementalCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TimeSeriesInputOutputCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TimeSeriesLinearFunctionData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TimeSeriesPiecewiseLinearData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TimeSeriesPiecewiseStepData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TimeSeriesQuadraticFunctionData": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TradingHub": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "TradingHubAssociation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "trading_hub_id": {
+          "targets": [
+            "TradingHub"
+          ]
+        },
+        "entity_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "TransformerControlObjective": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "TransmissionInterface": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "TurbinePump": {
+      "groups": [
+        "core",
+        "operations"
+      ],
+      "references": {}
+    },
+    "TwoTerminalGenericHVDCLine": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      }
+    },
+    "TwoTerminalLCCLine": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      }
+    },
+    "TwoTerminalVSCLine": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "arc": {
+          "targets": [
+            "Arc"
+          ]
+        }
+      }
+    },
+    "TwoWindingTransformerShuntLocation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "UnitSystem": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations",
+        "timeseries"
+      ],
+      "references": {}
+    },
+    "UpDown": {
+      "groups": [
+        "dynamics",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "VSCACControlModes": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "VSCDCControlModes": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "ValueCurve": {
+      "groups": [
+        "core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "VirtualInertia": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "VirtualParticipant": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "settlement_point_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "VoltageControlAssociation": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "control_id": {
+          "targets": [
+            "ReactivePowerSharing",
+            "VoltageDroopControl"
+          ]
+        },
+        "entity_id": {
+          "targets": "any"
+        }
+      }
+    },
+    "VoltageControlTerminal": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "VoltageDroopControl": {
+      "groups": [
+        "operations"
+      ],
+      "references": {
+        "regulated_bus_id": {
+          "targets": [
+            "ACBus"
+          ]
+        }
+      }
+    },
+    "VoltageModeControl": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "VoltageUnitBasis": {
+      "groups": [
+        "operations"
+      ],
+      "references": {}
+    },
+    "WPIDHY": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    },
+    "XY_Coords": {
+      "groups": [
+        "core",
+        "infrastructure-core",
+        "investments",
+        "operations"
+      ],
+      "references": {}
+    },
+    "ZeroOrderBESS": {
+      "groups": [
+        "dynamics"
+      ],
+      "references": {}
+    }
+  },
+  "definitions": {
+    "ACBusType": {
+      "description": "Classification of an AC bus for power flow, following the MATPOWER bus-type convention. `PQ` fixes the active and reactive injections and solves for voltage magnitude and angle; `PV` fixes active power and voltage magnitude and solves for reactive power and angle; `REF` names the reference for the system voltage angle; `SLACK` balances the system active and reactive mismatch and sets the reference angle; `ISOLATED` marks a bus not connected to the network.",
+      "enum": [
+        "PQ",
+        "PV",
+        "REF",
+        "ISOLATED",
+        "SLACK"
+      ],
+      "title": "ACBusType",
+      "type": "string"
+    },
+    "AdmittanceUnitBasis": {
+      "description": "Unit basis a shunt admittance is stored in. NATURAL_UNITS: physical siemens. COMPONENT_MVAR: reactive power at unity voltage (Mvar for susceptance, MW for conductance). COMPONENT_BASE: per-unit on the component's own base (base_power MVA and voltage base) \u2014 a per-unit base, not a power at unity voltage, and not an alternative spelling of COMPONENT_MVAR; components whose per-unit data was historically on the system base record that system base in base_power. Fixed and switched shunts use ShuntAdmittanceUnitBasis instead, which omits COMPONENT_BASE because a shunt has no device MVA rating.",
+      "enum": [
+        "NATURAL_UNITS",
+        "COMPONENT_MVAR",
+        "COMPONENT_BASE"
+      ],
+      "title": "AdmittanceUnitBasis",
+      "type": "string"
+    },
+    "AverageRateCurve": {
+      "description": "A curve whose y values are the average rate `f(x)/x` at production level `x` \u2014 total cost or fuel divided by output, the form heat rate tables use when they report MBTU/MWh against MW. `initial_input` records the total input at the minimum production point and is what makes conversion to an `InputOutputCurve` possible. Use `IncrementalCurve` when the data gives marginal rather than average rates.",
+      "properties": {
+        "curve_type": {
+          "const": "AVERAGE_RATE",
+          "type": "string",
+          "default": "AVERAGE_RATE"
+        },
+        "function_data": {
+          "discriminator": {
+            "mapping": {
+              "LINEAR": "#/definitions/LinearFunctionData",
+              "PIECEWISE_STEP": "#/definitions/PiecewiseStepData"
+            },
+            "propertyName": "function_type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/definitions/LinearFunctionData"
+            },
+            {
+              "$ref": "#/definitions/PiecewiseStepData"
+            }
+          ]
+        },
+        "initial_input": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the curve's y-axis unit."
+        },
+        "input_at_zero": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the curve's y-axis unit."
+        }
+      },
+      "required": [
+        "function_data",
+        "curve_type"
+      ],
+      "title": "AverageRateCurve",
+      "type": "object",
+      "x-curve-output": -1
+    },
+    "ChargeDischarge": {
+      "description": "A pair of values, one for the charging (`charge`) and one for the discharging (`discharge`) direction of a quantity.",
+      "properties": {
+        "charge": {
+          "type": "number"
+        },
+        "discharge": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "charge",
+        "discharge"
+      ],
+      "title": "ChargeDischarge",
+      "type": "object"
+    },
+    "CommitmentModes": {
+      "description": "Why a committable unit is (or would be) committed, orthogonal to its operational state. UNCOMMITTED: not committed, offline but available. COMMITTED: committed by the scheduling process (a planning model's commitment decision or a cleared schedule). SELF_SCHEDULED: scheduled by its owner rather than by the scheduling process. RELIABILITY: committed by the system operator for reliability rather than by the scheduling process. MUST_RUN: required to run by contract or operating constraint.",
+      "enum": [
+        "UNCOMMITTED",
+        "COMMITTED",
+        "SELF_SCHEDULED",
+        "RELIABILITY",
+        "MUST_RUN"
+      ],
+      "title": "CommitmentModes",
+      "type": "string"
+    },
+    "ComplexNumber": {
+      "description": "A complex number, given as its `real` and `imag` parts.",
+      "properties": {
+        "real": {
+          "type": "number"
+        },
+        "imag": {
+          "type": "number"
+        }
+      },
+      "title": "ComplexNumber",
+      "type": "object"
+    },
+    "CostCurve": {
+      "description": "Variable operation cost of a device expressed directly in currency. Wraps a `ValueCurve` that may be in input-output, incremental, or average-rate form, with `power_units` declaring the basis of the x axis and `vom_cost` adding a proportional variable operation and maintenance term. Units: x-axis per power_units \u2014 NATURAL_UNITS: MW, COMPONENT_BASE: pu ; y-axis USD/h .",
+      "properties": {
+        "power_units": {
+          "default": "NATURAL_UNITS",
+          "$ref": "#/definitions/UnitSystem"
+        },
+        "value_curve": {
+          "$ref": "#/definitions/ValueCurve"
+        },
+        "variable_cost_type": {
+          "const": "COST",
+          "type": "string",
+          "default": "COST"
+        },
+        "vom_cost": {
+          "default": {
+            "curve_type": "INPUT_OUTPUT",
+            "function_data": {
+              "function_type": "LINEAR",
+              "constant_term": 0,
+              "proportional_term": 0
+            }
+          },
+          "$ref": "#/definitions/InputOutputCurve"
+        }
+      },
+      "required": [
+        "value_curve",
+        "power_units",
+        "vom_cost",
+        "variable_cost_type"
+      ],
+      "title": "CostCurve",
+      "type": "object",
+      "x-curve-axes": {
+        "x": "ActivePower",
+        "y": "CostPerTime"
+      }
+    },
+    "CurveMultiStep": {
+      "description": "Multi-step block indicator for a bid: 0 = SINGLE_STEP (default; each step of the bid clears independently); 1 = MULTI_STEP (the bid must be awarded as one block across every step it covers). Counted in model steps so it applies at any resolution. Independent of curve style: curve style is the quantity structure, this is the time structure, and they compose.",
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "default": 0,
+      "title": "CurveMultiStep"
+    },
+    "CurveStyles": {
+      "description": "Curve-clearing style for a bid: 0 = VARIABLE (default; continuous quantity with one or more segments); 1 = FIXED (all-or-nothing block with a single segment). FIXED is mutually exclusive with incremental_slope/decremental_slope and requires a single-segment offer curve.",
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "default": 0,
+      "title": "CurveStyles"
+    },
+    "EnergyUnitBasis": {
+      "description": "Unit basis a stored-energy quantity is recorded in (distinct from EnergyUnit, which names fuel energy content). MWH: megawatt-hours, the conventional interchange form. MWMIN: megawatt-minutes, consistent with the minutes basis used for operational durations, so a duration computed as energy over power comes out in minutes with no hidden factor of 60. Defaults to MWH: MWMIN is supported, not preferred.",
+      "enum": [
+        "MWH",
+        "MWMIN"
+      ],
+      "title": "EnergyUnitBasis",
+      "type": "string"
+    },
+    "FromTo": {
+      "description": "A pair of values, one at the `from` end and one at the `to` end of a directed edge.",
+      "properties": {
+        "from": {
+          "title": "From",
+          "type": "number"
+        },
+        "to": {
+          "title": "To",
+          "type": "number"
+        }
+      },
+      "title": "FromTo",
+      "type": "object"
+    },
+    "FuelCurve": {
+      "description": "Variable operation cost of a device expressed in fuel consumed \u2014 MBTU, liters, m^3 \u2014 together with the price that converts fuel to currency. Wraps a `ValueCurve` in input-output, incremental, or average-rate form; exactly one of `fuel_cost` and `fuel_cost_time_series` supplies the price.",
+      "properties": {
+        "fuel_cost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Fixed fuel cost per unit of fuel, or null when fuel_cost_time_series names a time-varying one. Exactly one of the two is set; producers and consumers enforce it."
+        },
+        "fuel_cost_time_series": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Store-minted id of the fuel-cost time series association, or null when fuel_cost carries a fixed value. Exactly one of the two is set."
+        },
+        "power_units": {
+          "$ref": "#/definitions/UnitSystem"
+        },
+        "startup_fuel_offtake": {
+          "description": "Fuel consumed during startup, as a curve in the unit's fuel units.",
+          "$ref": "#/definitions/InputOutputCurve"
+        },
+        "value_curve": {
+          "$ref": "#/definitions/ValueCurve"
+        },
+        "variable_cost_type": {
+          "const": "FUEL",
+          "type": "string",
+          "default": "FUEL"
+        },
+        "vom_cost": {
+          "$ref": "#/definitions/InputOutputCurve"
+        }
+      },
+      "required": [
+        "value_curve",
+        "power_units",
+        "vom_cost",
+        "variable_cost_type"
+      ],
+      "title": "FuelCurve",
+      "type": "object"
+    },
+    "FunctionData": {
+      "description": "Raw mathematical data defining a function `f(x)` \u2014 coefficients or point tables with no units or interpretation attached. `function_type` selects the shape: linear, quadratic, piecewise linear through (x, y) points, or piecewise constant between x endpoints. What `x` and `y` stand for is supplied by whatever wraps this, and the `TIME_SERIES_*` variants hold a reference to a stored series in place of the numbers.",
+      "discriminator": {
+        "mapping": {
+          "LINEAR": "#/definitions/LinearFunctionData",
+          "PIECEWISE_LINEAR": "#/definitions/PiecewiseLinearData",
+          "PIECEWISE_STEP": "#/definitions/PiecewiseStepData",
+          "QUADRATIC": "#/definitions/QuadraticFunctionData",
+          "TIME_SERIES_LINEAR": "#/definitions/TimeSeriesLinearFunctionData",
+          "TIME_SERIES_QUADRATIC": "#/definitions/TimeSeriesQuadraticFunctionData",
+          "TIME_SERIES_PIECEWISE_LINEAR": "#/definitions/TimeSeriesPiecewiseLinearData",
+          "TIME_SERIES_PIECEWISE_STEP": "#/definitions/TimeSeriesPiecewiseStepData"
+        },
+        "propertyName": "function_type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/definitions/LinearFunctionData"
+        },
+        {
+          "$ref": "#/definitions/QuadraticFunctionData"
+        },
+        {
+          "$ref": "#/definitions/PiecewiseLinearData"
+        },
+        {
+          "$ref": "#/definitions/PiecewiseStepData"
+        },
+        {
+          "$ref": "#/definitions/TimeSeriesLinearFunctionData"
+        },
+        {
+          "$ref": "#/definitions/TimeSeriesQuadraticFunctionData"
+        },
+        {
+          "$ref": "#/definitions/TimeSeriesPiecewiseLinearData"
+        },
+        {
+          "$ref": "#/definitions/TimeSeriesPiecewiseStepData"
+        }
+      ],
+      "title": "FunctionData",
+      "type": "object"
+    },
+    "HydroGenerationCost": {
+      "description": "Cost representation for hydro gen units",
+      "properties": {
+        "cost_type": {
+          "const": "HYDRO_GEN",
+          "type": "string",
+          "default": "HYDRO_GEN"
+        },
+        "fixed": {
+          "default": 0.0,
+          "type": "number"
+        },
+        "variable_operation_cost": {
+          "$ref": "#/definitions/ProductionVariableCostCurve"
+        }
+      },
+      "required": [
+        "variable_operation_cost"
+      ],
+      "title": "HydroGenerationCost",
+      "type": "object"
+    },
+    "ImpedanceUnitBasis": {
+      "description": "Unit basis a branch/injection impedance is stored in. NATURAL_UNITS: physical ohms (PSS/E RAW native for DC-line impedances). COMPONENT_BASE: per-unit on the component's own base (base_power MVA and voltage base); components whose per-unit data was historically on the system base record that system base in base_power, so there is no separate system-base option. PSS/E supplies device base for DC-line converters and CZ=2 transformer windings. A branch's shunt admittance halves (b, g) share the branch's one basis: NATURAL_UNITS stores them in siemens.",
+      "enum": [
+        "NATURAL_UNITS",
+        "COMPONENT_BASE"
+      ],
+      "title": "ImpedanceUnitBasis",
+      "type": "string"
+    },
+    "ImportExportTimeSeriesCost": {
+      "description": "Cost representation for time-varying imports and exports with neighboring areas. The static counterpart is ImportExportCost.",
+      "properties": {
+        "cost_type": {
+          "const": "IMPORT_EXPORT_TIME_SERIES",
+          "type": "string",
+          "default": "IMPORT_EXPORT_TIME_SERIES"
+        },
+        "import_offer_curves": {
+          "$ref": "#/definitions/CostCurve",
+          "description": "Import price curves whose value curve admits only the TIME_SERIES_INCREMENTAL variant; any other variant is rejected by the consuming constructor."
+        },
+        "export_offer_curves": {
+          "$ref": "#/definitions/CostCurve",
+          "description": "Export price curves whose value curve admits only the TIME_SERIES_INCREMENTAL variant; any other variant is rejected by the consuming constructor."
+        },
+        "energy_import_weekly_limit": {
+          "type": "number",
+          "x-unit": "MWh",
+          "description": "Weekly limit on imported energy, in MWh. MWh is the only representation: neither producers nor consumers rescale it by a system base. Units: MWh."
+        },
+        "energy_export_weekly_limit": {
+          "type": "number",
+          "x-unit": "MWh",
+          "description": "Weekly limit on exported energy, in MWh. MWh is the only representation: neither producers nor consumers rescale it by a system base. Units: MWh."
+        },
+        "ancillary_service_offers": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "cost_type",
+        "import_offer_curves",
+        "export_offer_curves",
+        "energy_import_weekly_limit",
+        "energy_export_weekly_limit",
+        "ancillary_service_offers"
+      ],
+      "title": "ImportExportTimeSeriesCost",
+      "type": "object"
+    },
+    "InOut": {
+      "description": "A pair of values, one for the inbound (`in`) and one for the outbound (`out`) direction of a quantity.",
+      "properties": {
+        "in": {
+          "type": "number"
+        },
+        "out": {
+          "type": "number"
+        }
+      },
+      "title": "InOut",
+      "type": "object"
+    },
+    "IncrementalCurve": {
+      "description": "A curve whose y values are the marginal rate `f'(x)` at production level `x` \u2014 the native form for market bid stacks and incremental heat rate data. `initial_input` records the total input at the minimum production point, anchoring the absolute level and enabling conversion to an `InputOutputCurve`. Use `InputOutputCurve` when the data gives total cost at each output level.",
+      "properties": {
+        "curve_type": {
+          "const": "INCREMENTAL",
+          "type": "string",
+          "default": "INCREMENTAL"
+        },
+        "function_data": {
+          "discriminator": {
+            "mapping": {
+              "LINEAR": "#/definitions/LinearFunctionData",
+              "PIECEWISE_STEP": "#/definitions/PiecewiseStepData"
+            },
+            "propertyName": "function_type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/definitions/LinearFunctionData"
+            },
+            {
+              "$ref": "#/definitions/PiecewiseStepData"
+            }
+          ]
+        },
+        "initial_input": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the curve's y-axis unit."
+        },
+        "input_at_zero": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the curve's y-axis unit."
+        }
+      },
+      "required": [
+        "function_data",
+        "curve_type"
+      ],
+      "title": "IncrementalCurve",
+      "type": "object",
+      "x-curve-output": -1
+    },
+    "InputOutputCurve": {
+      "description": "A curve whose y values are the total input `f(x)` at production level `x` \u2014 currency per hour against MW in a cost curve, fuel per hour against MW in a fuel curve. The y axis is an absolute quantity, not a rate; use `IncrementalCurve` for marginal-rate data.",
+      "default": {
+        "curve_type": "INPUT_OUTPUT",
+        "function_data": {
+          "function_type": "LINEAR",
+          "constant_term": 0,
+          "proportional_term": 0
+        }
+      },
+      "properties": {
+        "curve_type": {
+          "const": "INPUT_OUTPUT",
+          "type": "string",
+          "default": "INPUT_OUTPUT"
+        },
+        "function_data": {
+          "discriminator": {
+            "mapping": {
+              "LINEAR": "#/definitions/LinearFunctionData",
+              "PIECEWISE_LINEAR": "#/definitions/PiecewiseLinearData",
+              "QUADRATIC": "#/definitions/QuadraticFunctionData"
+            },
+            "propertyName": "function_type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/definitions/QuadraticFunctionData"
+            },
+            {
+              "$ref": "#/definitions/LinearFunctionData"
+            },
+            {
+              "$ref": "#/definitions/PiecewiseLinearData"
+            }
+          ]
+        },
+        "input_at_zero": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the curve's y-axis unit."
+        }
+      },
+      "required": [
+        "function_data",
+        "curve_type"
+      ],
+      "title": "InputOutputCurve",
+      "type": "object",
+      "x-curve-output": 0
+    },
+    "LinearFunctionData": {
+      "description": "Data for a linear function `f(x) = proportional_term * x + constant_term`.",
+      "properties": {
+        "constant_term": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the wrapped function's output unit."
+        },
+        "function_type": {
+          "const": "LINEAR",
+          "type": "string",
+          "default": "LINEAR"
+        },
+        "proportional_term": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            -1
+          ],
+          "description": "Units: the wrapped function's output unit per unit of its input."
+        }
+      },
+      "required": [
+        "proportional_term",
+        "constant_term",
+        "function_type"
+      ],
+      "title": "LinearFunctionData",
+      "type": "object"
+    },
+    "LoadConformity": {
+      "description": "WECC classification of how a load tracks voltage and frequency variation, used in dynamic studies to decide how it is modeled during a disturbance. `CONFORMING` responds predictably and follows standard load modeling practice; `NON_CONFORMING` does not, as with a constant power load or one behind a complex control system; `UNDEFINED` leaves the classification unstated.",
+      "enum": [
+        "NON_CONFORMING",
+        "CONFORMING",
+        "UNDEFINED"
+      ],
+      "title": "LoadConformity",
+      "type": "string"
+    },
+    "MarketBidCost": {
+      "description": "Cost representation for static (non-time-varying) market bids of energy and ancillary services.",
+      "properties": {
+        "cost_type": {
+          "const": "MARKET_BID",
+          "type": "string",
+          "default": "MARKET_BID"
+        },
+        "minimum_energy_offer": {
+          "description": "Minimum-energy offer: cost to operate at minimum stable level, in $/MWh at the curve's minimum power, stored as submitted. $/h sources convert at parse (MEO = no-load cost / P_min). Legacy scalar promotion: a bare scalar value `s` from a legacy source converts to an `InputOutputCurve` of `LinearFunctionData` with `constant_term = s` and `proportional_term = 0`.",
+          "default": {
+            "curve_type": "INPUT_OUTPUT",
+            "function_data": {
+              "function_type": "LINEAR",
+              "constant_term": 0,
+              "proportional_term": 0
+            }
+          },
+          "$ref": "#/definitions/InputOutputCurve"
+        },
+        "start_up": {
+          "description": "Start-up cost at different stages of the thermal cycle (hot, warm, cold).",
+          "$ref": "#/definitions/StartUpStages"
+        },
+        "shut_down": {
+          "description": "Shut-down cost. Legacy scalar promotion: a bare scalar value `s` from a legacy source converts to an `InputOutputCurve` of `LinearFunctionData` with `constant_term = s` and `proportional_term = 0`.",
+          "default": {
+            "curve_type": "INPUT_OUTPUT",
+            "function_data": {
+              "function_type": "LINEAR",
+              "constant_term": 0,
+              "proportional_term": 0
+            }
+          },
+          "$ref": "#/definitions/InputOutputCurve"
+        },
+        "incremental_offer_curves": {
+          "description": "Sell offer curves data as a `CostCurve` of `PiecewiseIncrementalCurve`.",
+          "$ref": "#/definitions/CostCurve"
+        },
+        "decremental_offer_curves": {
+          "description": "Buy offer curves data as a `CostCurve` of `PiecewiseIncrementalCurve`.",
+          "$ref": "#/definitions/CostCurve"
+        },
+        "ancillary_service_offers": {
+          "description": "IDs of the ancillary service components that this market bid offers into.",
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "incremental_slope": {
+          "description": "Linear-interpolation flag for the incremental offer curves; false (default) is the step interpretation. Mutually exclusive with block groups on the same curve.",
+          "type": "boolean",
+          "default": false
+        },
+        "decremental_slope": {
+          "description": "Linear-interpolation flag for the decremental offer curves; false (default) is the step interpretation. Mutually exclusive with block groups on the same curve.",
+          "type": "boolean",
+          "default": false
+        },
+        "curve_style": {
+          "description": "Curve-clearing style for the bid: 0 = VARIABLE (default; continuous quantity with one or more segments); 1 = FIXED (all-or-nothing block with a single segment). FIXED is mutually exclusive with incremental_slope/decremental_slope and requires a single-segment offer curve.",
+          "default": 0,
+          "$ref": "#/definitions/CurveStyles"
+        },
+        "curve_multistep": {
+          "description": "Multi-step block indicator for the bid: 0 = SINGLE_STEP (default; each step of the bid clears independently); 1 = MULTI_STEP (the bid must be awarded as one block across every step it covers). Counted in model steps so it applies at any resolution. Independent of curve_style: curve_style is the quantity structure, curve_multistep is the time structure, and they compose.",
+          "default": 0,
+          "$ref": "#/definitions/CurveMultiStep"
+        }
+      },
+      "required": [
+        "minimum_energy_offer",
+        "start_up",
+        "shut_down",
+        "incremental_offer_curves",
+        "decremental_offer_curves",
+        "ancillary_service_offers"
+      ],
+      "title": "MarketBidCost",
+      "type": "object"
+    },
+    "MarketBidTimeSeriesCost": {
+      "description": "Cost representation for time-varying market bids of energy and ancillary services. The static counterpart is MarketBidCost.",
+      "properties": {
+        "cost_type": {
+          "const": "MARKET_BID_TIME_SERIES",
+          "type": "string",
+          "default": "MARKET_BID_TIME_SERIES"
+        },
+        "minimum_energy_offer": {
+          "$ref": "#/definitions/TimeSeriesInputOutputCurve",
+          "description": "Minimum-energy offer: cost to operate at minimum stable level, in $/MWh at the curve's minimum power, stored as submitted. $/h sources convert at parse (MEO = no-load cost / P_min). Time-series-backed linear curve; only the TIME_SERIES_LINEAR function-data variant is admissible here \u2014 the consuming constructor rejects any other."
+        },
+        "start_up_association_id": {
+          "type": "integer",
+          "description": "Store-minted id of a time series of three-stage (hot, warm, cold) start-up costs."
+        },
+        "shut_down": {
+          "$ref": "#/definitions/TimeSeriesInputOutputCurve",
+          "description": "Shut-down cost as a time-series-backed linear curve. Only the TIME_SERIES_LINEAR function-data variant is admissible here; the consuming constructor rejects any other."
+        },
+        "incremental_offer_curves": {
+          "$ref": "#/definitions/CostCurve",
+          "description": "Sell offer curves whose value curve is a time-series-backed piecewise incremental curve. Only the TIME_SERIES_INCREMENTAL variant is admissible here; any other variant is rejected by the consuming constructor."
+        },
+        "decremental_offer_curves": {
+          "$ref": "#/definitions/CostCurve",
+          "description": "Buy offer curves whose value curve is a time-series-backed piecewise incremental curve. Only the TIME_SERIES_INCREMENTAL variant is admissible here; any other variant is rejected by the consuming constructor."
+        },
+        "ancillary_service_offers": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "IDs of the ancillary service components that this bid offers into."
+        },
+        "incremental_slope": {
+          "description": "Linear-interpolation flag for the incremental offer curves; false (default) is the step interpretation. Mutually exclusive with block groups on the same curve.",
+          "type": "boolean",
+          "default": false
+        },
+        "decremental_slope": {
+          "description": "Linear-interpolation flag for the decremental offer curves; false (default) is the step interpretation. Mutually exclusive with block groups on the same curve.",
+          "type": "boolean",
+          "default": false
+        },
+        "curve_style": {
+          "description": "Curve-clearing style for the bid: 0 = VARIABLE (default; continuous quantity with one or more segments); 1 = FIXED (all-or-nothing block with a single segment). FIXED is mutually exclusive with incremental_slope/decremental_slope and requires a single-segment offer curve.",
+          "default": 0,
+          "$ref": "#/definitions/CurveStyles"
+        },
+        "curve_multistep": {
+          "description": "Multi-step block indicator for the bid: 0 = SINGLE_STEP (default; each step of the bid clears independently); 1 = MULTI_STEP (the bid must be awarded as one block across every step it covers). Counted in model steps so it applies at any resolution. Independent of curve_style: curve_style is the quantity structure, curve_multistep is the time structure, and they compose.",
+          "default": 0,
+          "$ref": "#/definitions/CurveMultiStep"
+        }
+      },
+      "required": [
+        "cost_type",
+        "minimum_energy_offer",
+        "start_up_association_id",
+        "shut_down",
+        "incremental_offer_curves",
+        "decremental_offer_curves",
+        "ancillary_service_offers"
+      ],
+      "title": "MarketBidTimeSeriesCost",
+      "type": "object"
+    },
+    "MinMax": {
+      "description": "A pair of values bounding a quantity from below (`min`) and from above (`max`).",
+      "properties": {
+        "max": {
+          "title": "Max",
+          "type": "number"
+        },
+        "min": {
+          "title": "Min",
+          "type": "number"
+        }
+      },
+      "title": "MinMax",
+      "type": "object"
+    },
+    "OperationalFlowLimit": {
+      "description": "Operator-set flow limits on a directed branch: a minimum and a maximum flow in each direction, applied in addition to the branch's thermal rating.",
+      "properties": {
+        "from_to_min": {
+          "title": "FromToMin",
+          "type": "number",
+          "minimum": 0
+        },
+        "from_to_max": {
+          "title": "FromToMax",
+          "type": "number",
+          "minimum": 0
+        },
+        "to_from_min": {
+          "title": "ToFromMin",
+          "type": "number",
+          "minimum": 0
+        },
+        "to_from_max": {
+          "title": "ToFromMax",
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "from_to_min",
+        "from_to_max",
+        "to_from_min",
+        "to_from_max"
+      ],
+      "title": "OperationalFlowLimit",
+      "type": "object"
+    },
+    "OperationalStates": {
+      "description": "The running on/off lifecycle of an in-service committable unit, mutually exclusive. OFFLINE: shut down and not synchronized. ONLINE: synchronized and able to produce. STARTUP: in its start-up sequence. SHUTDOWN: in its shut-down sequence. Availability is not one of these values: a unit on outage is `available = false`; an OFFLINE unit with `available = true` is in service and eligible for re-commitment and off-line ancillary services.",
+      "enum": [
+        "OFFLINE",
+        "ONLINE",
+        "STARTUP",
+        "SHUTDOWN"
+      ],
+      "title": "OperationalStates",
+      "type": "string"
+    },
+    "PiecewiseLinearData": {
+      "description": "Data for a piecewise linear function defined by (x, y) points and interpolated linearly between consecutive ones. The y values are absolute values at each x, not per-segment slopes; use `PiecewiseStepData` when the data gives per-segment rates. Points run in ascending x order, and two of them define one segment.",
+      "properties": {
+        "function_type": {
+          "const": "PIECEWISE_LINEAR",
+          "type": "string",
+          "default": "PIECEWISE_LINEAR"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/definitions/XY_Coords"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "points",
+        "function_type"
+      ],
+      "title": "PiecewiseLinearData",
+      "type": "object"
+    },
+    "PiecewiseStepData": {
+      "description": "Data for a step function, constant on each segment, defined by the x coordinates of the segment endpoints and one y value per segment. The y values are per-segment rates, not absolute values; use `PiecewiseLinearData` when the data gives a value at each point. `x_coords` ascends and holds at least two entries, and `y_coords` holds exactly one fewer.",
+      "properties": {
+        "function_type": {
+          "const": "PIECEWISE_STEP",
+          "type": "string",
+          "default": "PIECEWISE_STEP"
+        },
+        "x_coords": {
+          "items": {
+            "type": "number",
+            "x-curve-dimension": [
+              0,
+              1
+            ],
+            "description": "Units: the wrapped function's input unit."
+          },
+          "type": "array"
+        },
+        "y_coords": {
+          "items": {
+            "type": "number",
+            "x-curve-dimension": [
+              1,
+              0
+            ],
+            "description": "Units: the wrapped function's output unit."
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "x_coords",
+        "y_coords",
+        "function_type"
+      ],
+      "title": "PiecewiseStepData",
+      "type": "object"
+    },
+    "PrimeMovers": {
+      "description": "Prime mover of a generating unit \u2014 the engine, turbine, water wheel, or similar machine that drives the generator \u2014 using the code set from the EIA Form 923 instructions. `PVe` is photovoltaic, spelled that way so it does not collide with the `PV` bus type.",
+      "enum": [
+        "BA",
+        "BT",
+        "CA",
+        "CC",
+        "CE",
+        "CP",
+        "CS",
+        "CT",
+        "ES",
+        "FC",
+        "FW",
+        "GT",
+        "HA",
+        "HB",
+        "HK",
+        "HY",
+        "IC",
+        "PS",
+        "OT",
+        "ST",
+        "PVe",
+        "WT",
+        "WS"
+      ],
+      "title": "PrimeMovers",
+      "type": "string"
+    },
+    "ProductionVariableCostCurve": {
+      "description": "Variable production cost of a device, selected by `variable_cost_type` between a curve denominated directly in currency (`COST`) and one denominated in fuel with a separate fuel price (`FUEL`).",
+      "title": "ProductionVariableCostCurve",
+      "discriminator": {
+        "mapping": {
+          "COST": "#/definitions/CostCurve",
+          "FUEL": "#/definitions/FuelCurve"
+        },
+        "propertyName": "variable_cost_type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/definitions/CostCurve"
+        },
+        {
+          "$ref": "#/definitions/FuelCurve"
+        }
+      ],
+      "type": "object"
+    },
+    "QuadraticFunctionData": {
+      "description": "Data for a quadratic function `f(x) = quadratic_term * x^2 + proportional_term * x + constant_term`. A non-negative `quadratic_term` makes the function convex.",
+      "properties": {
+        "constant_term": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the wrapped function's output unit."
+        },
+        "function_type": {
+          "const": "QUADRATIC",
+          "type": "string",
+          "default": "QUADRATIC"
+        },
+        "proportional_term": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            -1
+          ],
+          "description": "Units: the wrapped function's output unit per unit of its input."
+        },
+        "quadratic_term": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            -2
+          ],
+          "description": "Units: the wrapped function's output unit per unit of its input squared."
+        }
+      },
+      "required": [
+        "quadratic_term",
+        "proportional_term",
+        "constant_term",
+        "function_type"
+      ],
+      "title": "QuadraticFunctionData",
+      "type": "object"
+    },
+    "RenewableGenerationCost": {
+      "description": "Cost representation for renewable generation units",
+      "properties": {
+        "cost_type": {
+          "const": "RENEWABLE",
+          "type": "string",
+          "default": "RENEWABLE"
+        },
+        "curtailment_cost": {
+          "default": {
+            "variable_cost_type": "COST",
+            "value_curve": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "function_type": "LINEAR",
+                "constant_term": 0,
+                "proportional_term": 0
+              }
+            },
+            "vom_cost": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "function_type": "LINEAR",
+                "constant_term": 0,
+                "proportional_term": 0
+              }
+            }
+          },
+          "$ref": "#/definitions/CostCurve"
+        },
+        "variable_operation_cost": {
+          "$ref": "#/definitions/CostCurve"
+        },
+        "fixed": {
+          "type": "number",
+          "default": 0.0
+        }
+      },
+      "required": [
+        "variable_operation_cost"
+      ],
+      "title": "RenewableGenerationCost",
+      "type": "object"
+    },
+    "StartUpStages": {
+      "description": "A triple of values, one for each stage of a thermal unit's start-up: `hot`, `warm`, and `cold`.",
+      "properties": {
+        "startup_stages_type": {
+          "const": "STAGES",
+          "type": "string",
+          "default": "STAGES"
+        },
+        "cold": {
+          "type": "number"
+        },
+        "hot": {
+          "type": "number"
+        },
+        "warm": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "hot",
+        "warm",
+        "cold"
+      ],
+      "title": "StartUpStages",
+      "type": "object"
+    },
+    "StorageCost": {
+      "description": "Cost representation for storage units",
+      "properties": {
+        "cost_type": {
+          "const": "STORAGE",
+          "type": "string",
+          "default": "STORAGE"
+        },
+        "charge_variable_cost": {
+          "$ref": "#/definitions/CostCurve"
+        },
+        "discharge_variable_cost": {
+          "$ref": "#/definitions/CostCurve"
+        },
+        "fixed": {
+          "default": 0.0,
+          "type": "number"
+        },
+        "shut_down": {
+          "default": 0.0,
+          "type": "number"
+        },
+        "start_up": {
+          "default": 0.0,
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/definitions/ChargeDischarge"
+            }
+          ]
+        },
+        "energy_shortage_cost": {
+          "default": 0.0,
+          "type": "number"
+        },
+        "energy_surplus_cost": {
+          "default": 0.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "fixed",
+        "start_up",
+        "shut_down"
+      ],
+      "title": "StorageCost",
+      "type": "object"
+    },
+    "StorageTech": {
+      "description": "defines the storage technology used in an energy Storage system, based on the options in EIA form 923.",
+      "enum": [
+        "PTES",
+        "LIB",
+        "LAB",
+        "FLWB",
+        "SIB",
+        "ZIB",
+        "HGS",
+        "LAES",
+        "OTHER_CHEM",
+        "OTHER_MECH",
+        "OTHER_THERM"
+      ],
+      "title": "StorageTech",
+      "type": "string"
+    },
+    "ThermalFuels": {
+      "description": "Thermal fuels that reflect options in the EIA annual energy review.",
+      "enum": [
+        "ANTHRACITE_COAL",
+        "BITUMINOUS_COAL",
+        "LIGNITE_COAL",
+        "SUBBITUMINOUS_COAL",
+        "WASTE_COAL",
+        "REFINED_COAL",
+        "SYNTHESIS_GAS_COAL",
+        "DISTILLATE_FUEL_OIL",
+        "JET_FUEL",
+        "KEROSENE",
+        "PETROLEUM_COKE",
+        "RESIDUAL_FUEL_OIL",
+        "PROPANE",
+        "SYNTHESIS_GAS_PETROLEUM_COKE",
+        "WASTE_OIL",
+        "BLAST_FURNACE_GAS",
+        "NATURAL_GAS",
+        "OTHER_GAS",
+        "AG_BYPRODUCT",
+        "MUNICIPAL_WASTE",
+        "OTHER_BIOMASS_SOLIDS",
+        "WOOD_WASTE_SOLIDS",
+        "OTHER_BIOMASS_LIQUIDS",
+        "SLUDGE_WASTE",
+        "BLACK_LIQUOR",
+        "WOOD_WASTE_LIQUIDS",
+        "LANDFILL_GAS",
+        "OTHER_BIOMASS_GAS",
+        "NUCLEAR",
+        "WASTE_HEAT",
+        "TIRE_DERIVED_FUEL",
+        "COAL",
+        "GEOTHERMAL",
+        "OTHER"
+      ],
+      "title": "ThermalFuels",
+      "type": "string"
+    },
+    "ThermalGenerationCost": {
+      "title": "ThermalGenerationCost",
+      "description": "Cost representation for thermal generation units",
+      "properties": {
+        "cost_type": {
+          "const": "THERMAL",
+          "type": "string",
+          "default": "THERMAL"
+        },
+        "fixed": {
+          "description": "Fixed cost of keeping the unit online. For some cost represenations this field can be duplicative",
+          "type": "number"
+        },
+        "shut_down": {
+          "description": "Cost to turn the unit off",
+          "type": "number"
+        },
+        "start_up": {
+          "discriminator": {
+            "mapping": {
+              "STAGES": "#/definitions/StartUpStages"
+            },
+            "propertyName": "startup_stages_type"
+          },
+          "description": "Start-up cost can take linear or multi-stage cost",
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/definitions/StartUpStages"
+            }
+          ]
+        },
+        "variable_operation_cost": {
+          "$ref": "#/definitions/ProductionVariableCostCurve"
+        }
+      },
+      "required": [
+        "variable_operation_cost",
+        "fixed",
+        "start_up",
+        "shut_down"
+      ],
+      "type": "object"
+    },
+    "TimeSeriesAverageRateCurve": {
+      "properties": {
+        "curve_type": {
+          "const": "TIME_SERIES_AVERAGE_RATE",
+          "type": "string",
+          "default": "TIME_SERIES_AVERAGE_RATE"
+        },
+        "function_data": {
+          "$ref": "#/definitions/FunctionData",
+          "description": "Only TIME_SERIES_LINEAR or TIME_SERIES_PIECEWISE_STEP is admissible here; all other FunctionData variants, static or time-series-backed, are rejected by the consuming constructor."
+        },
+        "initial_input_association_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Store-minted id of the time series supplying the initial input value, or null."
+        },
+        "input_at_zero_association_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Store-minted id of the time series supplying the input at zero output, or null."
+        }
+      },
+      "required": [
+        "function_data",
+        "curve_type"
+      ],
+      "title": "TimeSeriesAverageRateCurve",
+      "description": "A time-series-backed average rate curve. The static counterpart is AverageRateCurve.",
+      "type": "object",
+      "x-curve-output": -1
+    },
+    "TimeSeriesIncrementalCurve": {
+      "properties": {
+        "curve_type": {
+          "const": "TIME_SERIES_INCREMENTAL",
+          "type": "string",
+          "default": "TIME_SERIES_INCREMENTAL"
+        },
+        "function_data": {
+          "$ref": "#/definitions/FunctionData",
+          "description": "Only TIME_SERIES_LINEAR or TIME_SERIES_PIECEWISE_STEP is admissible here; all other FunctionData variants, static or time-series-backed, are rejected by the consuming constructor."
+        },
+        "initial_input_association_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Store-minted id of the time series supplying the initial input value, or null."
+        },
+        "input_at_zero_association_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Store-minted id of the time series supplying the input at zero output, or null."
+        }
+      },
+      "required": [
+        "function_data",
+        "curve_type"
+      ],
+      "title": "TimeSeriesIncrementalCurve",
+      "description": "A time-series-backed incremental curve. The static counterpart is IncrementalCurve.",
+      "type": "object",
+      "x-curve-output": -1
+    },
+    "TimeSeriesInputOutputCurve": {
+      "properties": {
+        "curve_type": {
+          "const": "TIME_SERIES_INPUT_OUTPUT",
+          "type": "string",
+          "default": "TIME_SERIES_INPUT_OUTPUT"
+        },
+        "function_data": {
+          "$ref": "#/definitions/FunctionData",
+          "description": "Only TIME_SERIES_LINEAR, TIME_SERIES_QUADRATIC, or TIME_SERIES_PIECEWISE_LINEAR is admissible here; the static variants and TIME_SERIES_PIECEWISE_STEP are invalid and rejected by the consuming constructor."
+        },
+        "input_at_zero": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Optional explicit input value at zero output. A number here, unlike the incremental and average-rate variants, where it is a time series reference."
+        }
+      },
+      "required": [
+        "function_data",
+        "curve_type"
+      ],
+      "title": "TimeSeriesInputOutputCurve",
+      "description": "A time-series-backed input-output curve. The static counterpart is InputOutputCurve.",
+      "type": "object",
+      "x-curve-output": 0
+    },
+    "TimeSeriesLinearFunctionData": {
+      "description": "Time-series-backed variant of `LinearFunctionData`. In place of inline coefficients it carries `association_id`, referencing a stored series that supplies them at each step; use it when the coefficients change over time.",
+      "properties": {
+        "function_type": {
+          "const": "TIME_SERIES_LINEAR",
+          "type": "string",
+          "default": "TIME_SERIES_LINEAR"
+        },
+        "association_id": {
+          "type": "integer",
+          "description": "Store-minted id of the time series association whose values supply this function data over time. Resolved against the accompanying time series store on read; minted by that store and meaningful only against it, never assigned by a document producer."
+        }
+      },
+      "required": [
+        "function_type",
+        "association_id"
+      ],
+      "title": "TimeSeriesLinearFunctionData",
+      "type": "object"
+    },
+    "TimeSeriesPiecewiseLinearData": {
+      "description": "Time-series-backed variant of `PiecewiseLinearData`. In place of an inline point table it carries `association_id`, referencing a stored series that supplies one at each step; use it when the points change over time.",
+      "properties": {
+        "function_type": {
+          "const": "TIME_SERIES_PIECEWISE_LINEAR",
+          "type": "string",
+          "default": "TIME_SERIES_PIECEWISE_LINEAR"
+        },
+        "association_id": {
+          "type": "integer",
+          "description": "Store-minted id of the time series association whose values supply this function data over time. Resolved against the accompanying time series store on read; minted by that store and meaningful only against it, never assigned by a document producer."
+        }
+      },
+      "required": [
+        "function_type",
+        "association_id"
+      ],
+      "title": "TimeSeriesPiecewiseLinearData",
+      "type": "object"
+    },
+    "TimeSeriesPiecewiseStepData": {
+      "description": "Time-series-backed variant of `PiecewiseStepData`. In place of inline coordinate vectors it carries `association_id`, referencing a stored series that supplies them at each step; use it when the segments change over time.",
+      "properties": {
+        "function_type": {
+          "const": "TIME_SERIES_PIECEWISE_STEP",
+          "type": "string",
+          "default": "TIME_SERIES_PIECEWISE_STEP"
+        },
+        "association_id": {
+          "type": "integer",
+          "description": "Store-minted id of the time series association whose values supply this function data over time. Resolved against the accompanying time series store on read; minted by that store and meaningful only against it, never assigned by a document producer."
+        }
+      },
+      "required": [
+        "function_type",
+        "association_id"
+      ],
+      "title": "TimeSeriesPiecewiseStepData",
+      "type": "object"
+    },
+    "TimeSeriesQuadraticFunctionData": {
+      "description": "Time-series-backed variant of `QuadraticFunctionData`. In place of inline coefficients it carries `association_id`, referencing a stored series that supplies them at each step; use it when the coefficients change over time.",
+      "properties": {
+        "function_type": {
+          "const": "TIME_SERIES_QUADRATIC",
+          "type": "string",
+          "default": "TIME_SERIES_QUADRATIC"
+        },
+        "association_id": {
+          "type": "integer",
+          "description": "Store-minted id of the time series association whose values supply this function data over time. Resolved against the accompanying time series store on read; minted by that store and meaningful only against it, never assigned by a document producer."
+        }
+      },
+      "required": [
+        "function_type",
+        "association_id"
+      ],
+      "title": "TimeSeriesQuadraticFunctionData",
+      "type": "object"
+    },
+    "TransformerControlObjective": {
+      "description": "Control objective of a transformer tap changer or phase shifter: a fixed tap position with no automatic adjustment (`FIXED`), or regulation of voltage magnitude at the controlled bus, reactive power flow, active power flow, asymmetric active power flow, or a DC line. Each regulating objective has a paired `_DISABLED` value naming the same control block while it is out of service, and `UNDEFINED` means no control objective is stated.",
+      "enum": [
+        "UNDEFINED",
+        "VOLTAGE_DISABLED",
+        "REACTIVE_POWER_FLOW_DISABLED",
+        "ACTIVE_POWER_FLOW_DISABLED",
+        "CONTROL_OF_DC_LINE_DISABLED",
+        "ASYMMETRIC_ACTIVE_POWER_FLOW_DISABLED",
+        "FIXED",
+        "VOLTAGE",
+        "REACTIVE_POWER_FLOW",
+        "ACTIVE_POWER_FLOW",
+        "CONTROL_OF_DC_LINE",
+        "ASYMMETRIC_ACTIVE_POWER_FLOW"
+      ],
+      "title": "TransformerControlObjective",
+      "type": "string"
+    },
+    "TwoWindingTransformerShuntLocation": {
+      "description": "Placement of a `TwoWindingTransformer`'s magnetizing shunt admittance on the two sides of its single circuit arc. PRIMARY: the full magnetizing shunt is applied on the primary (from) side. SECONDARY: the full magnetizing shunt is applied on the secondary (to) side. SPLIT: the full complex magnetizing shunt value is applied on BOTH sides.",
+      "enum": [
+        "PRIMARY",
+        "SECONDARY",
+        "SPLIT"
+      ],
+      "title": "TwoWindingTransformerShuntLocation",
+      "type": "string"
+    },
+    "UnitSystem": {
+      "description": "Unit basis a stored value is expressed in. COMPONENT_BASE: per-unit against a base the component records itself. NATURAL_UNITS: the quantity's own physical unit. No system-wide option: a value per-unitized against a shared base records that base on the component and rides as COMPONENT_BASE. Used in three scopes, each read against its own record rather than a document-wide table: a component's own `power_units` (against that component's `base_power`), a cost payload's own `power_units` (e.g. `CostCurve`, against the owning component's `base_power`), and a time series association's own `unit_system` (governing only that one series).",
+      "enum": [
+        "COMPONENT_BASE",
+        "NATURAL_UNITS"
+      ],
+      "title": "UnitSystem",
+      "type": "string"
+    },
+    "UpDown": {
+      "description": "A pair of values, one for the upward (`up`) and one for the downward (`down`) direction of a quantity.",
+      "properties": {
+        "down": {
+          "title": "Down",
+          "type": "number"
+        },
+        "up": {
+          "title": "Up",
+          "type": "number"
+        }
+      },
+      "required": [
+        "up",
+        "down"
+      ],
+      "title": "UpDown",
+      "type": "object"
+    },
+    "ValueCurve": {
+      "description": "A cost or fuel curve: function data plus a declaration of how to read its y axis. `INPUT_OUTPUT` reads y as the total `f(x)`, `INCREMENTAL` as the marginal rate `f'(x)`, and `AVERAGE_RATE` as the average `f(x)/x`; the three can express the same underlying function and are inter-convertible given `initial_input`. The `TIME_SERIES_*` variants are the time-varying equivalents. Which form to use follows the data source: bid stacks are incremental, total cost tables input-output, efficiency tables average rate.",
+      "discriminator": {
+        "mapping": {
+          "AVERAGE_RATE": "#/definitions/AverageRateCurve",
+          "INCREMENTAL": "#/definitions/IncrementalCurve",
+          "INPUT_OUTPUT": "#/definitions/InputOutputCurve",
+          "TIME_SERIES_INPUT_OUTPUT": "#/definitions/TimeSeriesInputOutputCurve",
+          "TIME_SERIES_INCREMENTAL": "#/definitions/TimeSeriesIncrementalCurve",
+          "TIME_SERIES_AVERAGE_RATE": "#/definitions/TimeSeriesAverageRateCurve"
+        },
+        "propertyName": "curve_type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/definitions/InputOutputCurve"
+        },
+        {
+          "$ref": "#/definitions/IncrementalCurve"
+        },
+        {
+          "$ref": "#/definitions/AverageRateCurve"
+        },
+        {
+          "$ref": "#/definitions/TimeSeriesInputOutputCurve"
+        },
+        {
+          "$ref": "#/definitions/TimeSeriesIncrementalCurve"
+        },
+        {
+          "$ref": "#/definitions/TimeSeriesAverageRateCurve"
+        }
+      ],
+      "title": "ValueCurve",
+      "type": "object"
+    },
+    "XY_Coords": {
+      "description": "A single point, given as its `x` and `y` coordinates.",
+      "properties": {
+        "x": {
+          "type": "number",
+          "x-curve-dimension": [
+            0,
+            1
+          ],
+          "description": "Units: the wrapped function's input unit."
+        },
+        "y": {
+          "type": "number",
+          "x-curve-dimension": [
+            1,
+            0
+          ],
+          "description": "Units: the wrapped function's output unit."
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "XY_Coords",
+      "type": "object"
+    }
+  },
+  "content_hash": "sha256:07ea0947ab58be4f15581f5694e51b27dcb8238e7764d4106dbcdb0df4484487"
+}

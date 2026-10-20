@@ -54,6 +54,9 @@ dev = [
     "ipykernel>=7.3.0",
     "pypsa==1.4.0",
     "calliope==0.7.0",
+    # The Sienna registry check compares its artefact with this pin's schema version until
+    # the Sienna framework package exists to pin it.
+    "power-openapi-models==0.2.0",
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.6",
@@ -143,6 +146,7 @@ mypy_path = [
     "libs/tz_ps_solver_support/src",
     "libs/tz_ps_solver_calliope/src",
     "libs/tz_ps_constraints/src",
+    "libs/tz_ps_sienna/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
 # stays the only place that names a version.
@@ -193,6 +197,7 @@ root_packages = [
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
     "tz_ps_constraints",
+    "tz_ps_sienna",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
@@ -257,7 +262,7 @@ layers = [
     "tz_ps_http",
     "tz_ps_composer",
     "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_runner | tz_ps_durable_runner",
-    "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
+    "tz_ps_pypsa | tz_ps_calliope | tz_ps_sienna | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
@@ -292,6 +297,7 @@ forbidden_modules = [
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
+    "tz_ps_sienna",
 ]
 
 # The runner reaches a framework only through the Solver contract, resolved by entry
@@ -307,6 +313,7 @@ forbidden_modules = [
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
+    "tz_ps_sienna",
 ]
 
 # The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
@@ -322,6 +329,7 @@ forbidden_modules = [
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
+    "tz_ps_sienna",
 ]
 
 # The durable adapters must not reach the runner they plug into, nor any entry point,
@@ -340,6 +348,7 @@ forbidden_modules = [
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
+    "tz_ps_sienna",
 ]
 
 # Calliope and xarray stay in the reader and the solver: the framework package describes
@@ -383,6 +392,7 @@ forbidden_modules = [
     "tz_ps_calliope",
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
+    "tz_ps_sienna",
 ]
 
 # The constraint grammar is shared by every framework, which supplies its own names. The
@@ -415,6 +425,7 @@ source = [
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
     "tz_ps_constraints",
+    "tz_ps_sienna",
 ]
 branch = true
 
@@ -444,3 +455,4 @@ tz-ps-reader-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
 tz-ps-constraints = { workspace = true }
+tz-ps-sienna = { workspace = true }

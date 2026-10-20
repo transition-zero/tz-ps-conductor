@@ -26,6 +26,7 @@ members = [
     "tz-ps-reader-pypsa",
     "tz-ps-reader-support",
     "tz-ps-runner",
+    "tz-ps-sienna",
     "tz-ps-solver-calliope",
     "tz-ps-solver-pypsa",
     "tz-ps-solver-support",
@@ -1689,6 +1690,18 @@ wheels = [
 ]
 
 [[package]]
+name = "power-openapi-models"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/01/cbe0a041b902e5a13effe9f569647a50ee62ea4dfc32db467b52f9fbd22e/power_openapi_models-0.2.0.tar.gz", hash = "sha256:6450ae6605ca856b4fddc22d86a3174ca9e5a5d849692285ac6f48a39861a8b9", size = 160100, upload-time = "2026-10-06T00:47:26.801Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0d/c0/10e5e0ffe56b7aa0dc9d9079028581e5bddd2c0b658b384aff1d678c806d/power_openapi_models-0.2.0-py3-none-any.whl", hash = "sha256:57228392dee13800fe46e0b610861b9ea75c11d2197254a2744c3bde45dc5527", size = 151563, upload-time = "2026-10-06T00:47:25.308Z" },
+]
+
+[[package]]
 name = "pre-commit"
 version = "4.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2628,6 +2641,7 @@ dev = [
     { name = "nbstripout" },
     { name = "opentelemetry-proto" },
     { name = "pandas-stubs" },
+    { name = "power-openapi-models" },
     { name = "pre-commit" },
     { name = "pypsa" },
     { name = "pytest" },
@@ -2686,6 +2700,7 @@ dev = [
     { name = "nbstripout", specifier = ">=0.8" },
     { name = "opentelemetry-proto", specifier = ">=1.44,<1.45" },
     { name = "pandas-stubs", specifier = "~=3.0.5" },
+    { name = "power-openapi-models", specifier = "==0.2.0" },
     { name = "pre-commit", specifier = ">=4.6.2" },
     { name = "pypsa", specifier = "==1.4.0" },
     { name = "pytest", specifier = ">=8" },
@@ -3033,6 +3048,11 @@ dev = [
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
+
+[[package]]
+name = "tz-ps-sienna"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_sienna" }
 
 [[package]]
 name = "tz-ps-solver-calliope"

@@ -30,10 +30,16 @@ MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
 
 DISTRIBUTION = "tz-ps-composer"
 DESCRIPTION = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
-# tz-ps-testing is dev-only. Calliope ships from a checkout until a published Calliope
-# is decided; tests/test_release_manifest.py reads this set.
+# tz-ps-testing is dev-only. Calliope and Sienna ship from a checkout until a published
+# Calliope or Sienna is decided; tests/test_release_manifest.py reads this set.
 _NOT_RELEASED = frozenset(
-    {"tz-ps-testing", "tz-ps-calliope", "tz-ps-reader-calliope", "tz-ps-solver-calliope"}
+    {
+        "tz-ps-testing",
+        "tz-ps-calliope",
+        "tz-ps-reader-calliope",
+        "tz-ps-solver-calliope",
+        "tz-ps-sienna",
+    }
 )
 
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
