@@ -260,7 +260,8 @@ class DurableRunStore(RunStore, Protocol):
         APPLIED when this call claimed the job. DUPLICATE when a workflow already
         holds it, and then the caller must not enqueue: two callers can read one job
         as undispatched at the same time, and this claim is the only thing that stops
-        both of them starting a workflow for it. Raises UnknownJobError if absent.
+        both of them starting a workflow for it. A job that has ended is never claimed:
+        CANCELLED when a cancel ended it, else DUPLICATE. Raises UnknownJobError if absent.
         """
         ...
 

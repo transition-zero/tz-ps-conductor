@@ -617,14 +617,24 @@ def _claim_dispatch(connection: Connection, job_id: str, workflow_id: str) -> bo
     return bool(
         connection.execute(
             JOBS.update()
-            .where(JOBS.c.job_id == job_id, JOBS.c.workflow_id.is_(None))
+            .where(
+                JOBS.c.job_id == job_id,
+                JOBS.c.status.in_(_LIVE_STATUSES),
+                JOBS.c.workflow_id.is_(None),
+            )
             .values(workflow_id=workflow_id)
         ).rowcount
     )
 
 
 def _report_refused_dispatch(job: Job) -> RecordResult:
-    logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
+    if job.status is JobStatus.CANCELLED:
+        logger.info("job %r was cancelled before its dispatch", job.job_id)
+        return RecordResult.CANCELLED
+    if job.workflow_id is None:
+        logger.info("job %r ended before its dispatch", job.job_id)
+    else:
+        logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
     return RecordResult.DUPLICATE
 
 

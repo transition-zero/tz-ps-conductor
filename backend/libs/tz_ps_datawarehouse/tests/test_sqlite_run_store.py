@@ -269,6 +269,32 @@ def test_a_second_dispatch_is_refused_and_the_first_workflow_stands(
     assert [job.workflow_id for job in run_store.list_pending_dispatches()] == ["first"]
 
 
+def test_a_job_cancelled_before_its_dispatch_is_not_claimed(run_store: DurableRunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    # Act
+    result = run_store.record_dispatch(job_id, "late")
+
+    # Assert
+    assert result is RecordResult.CANCELLED
+    assert run_store.get_job(job_id).workflow_id is None
+
+
+def test_a_finished_job_is_not_claimed(run_store: DurableRunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
+
+    # Act
+    result = run_store.record_dispatch(job_id, "late")
+
+    # Assert
+    assert result is RecordResult.DUPLICATE
+    assert run_store.get_job(job_id).workflow_id is None
+
+
 def test_one_of_many_concurrent_dispatches_claims_the_job(run_store: DurableRunStore) -> None:
     """Two callers can read one job as undispatched at the same time, so the claim is
     the only thing that stops both of them starting a workflow for it."""

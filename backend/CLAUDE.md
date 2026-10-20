@@ -1862,8 +1862,9 @@ lost.
   records it before enqueuing, so None means nothing accepted the job: `Runner.solve`
   reads that to dispatch a replayed submission whose first attempt was lost, and the
   start-up sweep to fail one nothing will run. That read is a pre-check;
-  **`record_dispatch` is the guard** — it claims with `workflow_id IS NULL` in the WHERE
-  clause and reports `DUPLICATE`, and the executor then enqueues nothing.
+  **`record_dispatch` is the guard** — it claims with `workflow_id IS NULL` and a live
+  status in the WHERE clause and reports `DUPLICATE`, or `CANCELLED` for a job cancelled
+  before its dispatch, and the executor then enqueues nothing.
 - **Each solve runs in a process of its own, and the process exits when the solve
   ends.** `build_solvers` gives `SolverRegistry` an adapter, so each solver it discovers
   is wrapped in a `LocalProcessSolver` (`tz_ps_runner`). The solver inside stays in the API
