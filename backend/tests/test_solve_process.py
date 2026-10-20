@@ -72,7 +72,7 @@ def _request() -> SolveRequestRecord:
     )
 
 
-def _prepare_with(
+def _build_with(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[PreparedSolve, _Registry, list[str]]:
     loaded: list[str] = []
@@ -81,28 +81,32 @@ def _prepare_with(
     monkeypatch.setattr(solve_process, "_load_solve_runtime", loaded.append)
     monkeypatch.setattr(solve_process, "configure_logging", lambda config: None)
     monkeypatch.setattr(solve_process, "discover_frameworks", lambda: None)
-    return solve_process.prepare(_request(), tmp_path, _DiscardedLog()), registry, loaded
+    return (
+        solve_process.build_prepared_solve(_request(), tmp_path, _DiscardedLog()),
+        registry,
+        loaded,
+    )
 
 
-class TestPrepare:
+class TestBuildPreparedSolve:
     def test_the_solver_is_the_one_for_the_requests_framework(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        prepared, registry, _ = _prepare_with(monkeypatch, tmp_path)
+        prepared, registry, _ = _build_with(monkeypatch, tmp_path)
 
         assert prepared.solver is registry.solver
 
     def test_the_solve_runtime_is_loaded(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _, _, loaded = _prepare_with(monkeypatch, tmp_path)
+        _, _, loaded = _build_with(monkeypatch, tmp_path)
 
         assert loaded == ["pypsa"]
 
     def test_the_request_keeps_its_parameters_and_its_handovers(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        prepared, _, _ = _prepare_with(monkeypatch, tmp_path)
+        prepared, _, _ = _build_with(monkeypatch, tmp_path)
 
         given = prepared.request
         assert (given.solve_id, dict(given.params)) == ("run-1", {"time_limit": 60})
@@ -114,7 +118,7 @@ class TestPrepare:
     def test_the_solve_spills_into_its_own_directory_under_the_query_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        _, registry, _ = _prepare_with(monkeypatch, tmp_path)
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
 
         (dependencies,) = registry.dependencies
         assert dependencies.limits is not None
@@ -141,7 +145,7 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
     monkeypatch.setenv(ENV_VAR, json.dumps({"logging": {"file": log_file}}))
     applied: list[LoggingConfig] = []
 
-    def build_prepared_solve(
+    def build_from_the_registry(
         request: SolveRequestRecord, directory: Path, log: SolverLog
     ) -> PreparedSolve:
         # What Framework.get calls in a process whose discovery is switched on.
@@ -150,11 +154,11 @@ def test_a_registry_read_in_the_solve_process_opens_no_log_file(
 
     monkeypatch.setattr(solve_process, "configure_logging", applied.append)
     monkeypatch.setattr(dependencies, "configure_logging", applied.append)
-    monkeypatch.setattr(solve_process, "_build_prepared_solve", build_prepared_solve)
+    monkeypatch.setattr(solve_process, "_build_from_the_registry", build_from_the_registry)
 
     # Act
     with pytest.raises(_Stop):
-        solve_process.prepare(_request(), tmp_path, _DiscardedLog())
+        solve_process.build_prepared_solve(_request(), tmp_path, _DiscardedLog())
 
     # Assert
     assert [config.file for config in applied] == [None]

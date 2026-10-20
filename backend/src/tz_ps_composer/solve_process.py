@@ -1,5 +1,5 @@
-"""The solve process's preparation of one solve: ``prepare`` is the ``SolvePreparer`` the
-composition root gives ``tz_ps_runner.LocalProcessSolver``.
+"""The solve process's preparation of one solve: ``build_prepared_solve`` is the
+``PreparedSolveFactory`` the composition root gives ``tz_ps_runner.LocalProcessSolver``.
 """
 
 from __future__ import annotations
@@ -22,15 +22,17 @@ SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_composer.solve_runtimes"
 every library its solve needs, so this process can import it before the memory limit."""
 
 
-def prepare(request: SolveRequestRecord, directory: Path, log: SolverLog) -> PreparedSolve:
+def build_prepared_solve(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
     # The file handler rotates, and two processes must not rotate one file.
     configure_logging(get_config(LoggingConfig).model_copy(update={"file": None}))
     # Discovered here, so the lazy discovery never configures logging again.
     discover_frameworks()
-    return _build_prepared_solve(request, directory, log)
+    return _build_from_the_registry(request, directory, log)
 
 
-def _build_prepared_solve(
+def _build_from_the_registry(
     request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     dependencies = _build_solver_dependencies(directory)

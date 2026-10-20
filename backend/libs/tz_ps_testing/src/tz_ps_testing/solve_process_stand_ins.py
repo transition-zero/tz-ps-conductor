@@ -1,8 +1,8 @@
-"""Stand-ins for the preparation a solve process runs, so a LocalProcessSolver test needs no
-framework.
+"""Stand-ins for the prepared solve a solve process builds, so a LocalProcessSolver test needs
+no framework.
 
-A solve process imports its preparer by name, so each is a module-level function; a test
-binds its leading arguments with ``functools.partial``.
+A solve process imports its prepared solve factory by name, so each is a module-level
+function; a test binds its leading arguments with ``functools.partial``.
 """
 
 from __future__ import annotations
@@ -48,45 +48,45 @@ class StandInSolver:
         return self._solve(request)
 
 
-def prepare_with(solve: StandInSolve, request: SolveRequestRecord, log: SolverLog) -> PreparedSolve:
+def build_prepared_solve_with(
+    solve: StandInSolve, request: SolveRequestRecord, log: SolverLog
+) -> PreparedSolve:
     return PreparedSolve(
         StandInSolver(solve), SolveRequest.build_from_record(request, InMemoryObjectStore(), log)
     )
 
 
-def prepare_a_success(
-    request: SolveRequestRecord, directory: Path, log: SolverLog
-) -> PreparedSolve:
-    return prepare_with(_answer_the_output, request, log)
+def build_a_success(request: SolveRequestRecord, directory: Path, log: SolverLog) -> PreparedSolve:
+    return build_prepared_solve_with(_answer_the_output, request, log)
 
 
 def keep_the_request(
     kept: Path, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     kept.write_bytes(pickle.dumps((request, directory)))
-    return prepare_with(_answer_the_output, request, log)
+    return build_prepared_solve_with(_answer_the_output, request, log)
 
 
-def prepare_a_refusal(
+def build_a_refusal(
     reason: FailureReason,
     detail: str,
     request: SolveRequestRecord,
     directory: Path,
     log: SolverLog,
 ) -> PreparedSolve:
-    return prepare_with(_raise(SolveError(reason, detail)), request, log)
+    return build_prepared_solve_with(_raise(SolveError(reason, detail)), request, log)
 
 
-def prepare_a_transient_failure(
+def build_a_transient_failure(
     detail: str, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
-    return prepare_with(_raise(TransientSolveError(detail)), request, log)
+    return build_prepared_solve_with(_raise(TransientSolveError(detail)), request, log)
 
 
-def prepare_a_memory_error(
+def build_a_memory_error(
     request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
-    return prepare_with(_raise(MemoryError()), request, log)
+    return build_prepared_solve_with(_raise(MemoryError()), request, log)
 
 
 def exit_without_a_response(
@@ -102,7 +102,7 @@ def write_lines(
         given.log.write([_build_line(text) for text in texts])
         return given.output_handover
 
-    return prepare_with(_solve, request, log)
+    return build_prepared_solve_with(_solve, request, log)
 
 
 def write_a_line_then_wait_for(
@@ -117,7 +117,7 @@ def write_a_line_then_wait_for(
             raise TransientSolveError("no release")
         return given.output_handover
 
-    return prepare_with(_solve, request, log)
+    return build_prepared_solve_with(_solve, request, log)
 
 
 def report_the_parent_watch(
@@ -128,7 +128,7 @@ def report_the_parent_watch(
             raise SolveError(FailureReason.SOLVER_ERROR, "no parent watch")
         return given.output_handover
 
-    return prepare_with(_solve, request, log)
+    return build_prepared_solve_with(_solve, request, log)
 
 
 def beat_into(
@@ -140,7 +140,7 @@ def beat_into(
                 file.write(".")
             time.sleep(_BEAT_SECONDS)
 
-    return prepare_with(_solve, request, log)
+    return build_prepared_solve_with(_solve, request, log)
 
 
 def _answer_the_output(request: SolveRequest) -> NetworkHandover:

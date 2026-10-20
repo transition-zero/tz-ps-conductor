@@ -46,7 +46,7 @@ class PreparedSolve:
     request: SolveRequest
 
 
-SolvePreparer = Callable[[SolveRequestRecord, Path, SolverLog], PreparedSolve]
+PreparedSolveFactory = Callable[[SolveRequestRecord, Path, SolverLog], PreparedSolve]
 """Builds the solver and the request in the solve process, and loads every library the
 solve needs, because a library loaded under the memory limit can fail to reserve its
 memory. The solve process imports it by name, so it must be a module-level function or a
@@ -56,7 +56,7 @@ solve ends."""
 
 @dataclass(frozen=True)
 class SolveProcessSettings:
-    prepare: SolvePreparer
+    build_prepared_solve: PreparedSolveFactory
 
     work_directory: Path
     """Holds one directory for each solve that runs now, and nothing else."""
@@ -174,7 +174,7 @@ def _answer_one_solve(
     """Do not narrow the guard: an escape sends no response, and the starting process
     then reports a fault with no cause."""
     try:
-        prepared = settings.prepare(request, directory, log)
+        prepared = settings.build_prepared_solve(request, directory, log)
         return _solve_under_the_limit(prepared, settings.memory_limit_bytes)
     except TransientSolveError as failure:
         return TransientSolveErrorResponse(detail=failure.detail)
