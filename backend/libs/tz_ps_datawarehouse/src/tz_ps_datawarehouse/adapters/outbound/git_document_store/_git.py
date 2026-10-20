@@ -47,6 +47,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._attachments import ATTACHMENTS_DIRECTORY
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
@@ -446,8 +447,10 @@ def write_network_tree(
     limits: DuckdbLimits,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
+    attachments: Mapping[str, str] | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree.
+    """A version's document, every partition it names and ``attachments``, a blob sha by
+    tree path, as one tree.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -476,11 +479,15 @@ def write_network_tree(
             *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
         ]
         blobs = write_objects_from_files(root, [document, *partitions])
-        return write_tree(root, dict(zip(names, blobs, strict=True)))
+        return write_tree(root, {**dict(zip(names, blobs, strict=True)), **(attachments or {})})
 
 
 def write_network_tree_over_partitions(
-    root: Path, name_segment: str, document: dict[str, Any], partitions_from: str
+    root: Path,
+    name_segment: str,
+    document: dict[str, Any],
+    partitions_from: str,
+    attachments: Mapping[str, str] | None = None,
 ) -> str:
     """A version's document and the partitions of commit ``partitions_from`` it still
     names, each carried by its blob sha, so no partition is read or written. ``document``
@@ -490,7 +497,37 @@ def write_network_tree_over_partitions(
     for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
-    return write_tree(root, entries)
+    return write_tree(root, {**entries, **(attachments or {})})
+
+
+def write_attachment_blobs(root: Path, attachments: Mapping[str, bytes]) -> dict[str, str]:
+    """Each attachment's blob sha, by its path in a version's tree."""
+    return {
+        f"{ATTACHMENTS_DIRECTORY}/{name}": write_object(root, data)
+        for name, data in attachments.items()
+    }
+
+
+def list_attachment_blobs(root: Path, commit_sha: str) -> dict[str, str]:
+    return dict(list_blobs_under(root, commit_sha, ATTACHMENTS_DIRECTORY))
+
+
+def read_attachments(root: Path, commit_sha: str) -> dict[str, bytes]:
+    return {
+        path[len(ATTACHMENTS_DIRECTORY) + 1 :]: read_blob(root, blob_sha)
+        for path, blob_sha in list_blobs_under(root, commit_sha, ATTACHMENTS_DIRECTORY)
+    }
+
+
+def extract_attachments(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The commit's attachments as files under a directory in ``scratch``, or None when it
+    holds none."""
+    paths = list_paths_under(root, commit_sha, ATTACHMENTS_DIRECTORY)
+    if not paths:
+        return None
+    for path in paths:
+        extract_blob(root, commit_sha, path, scratch / path)
+    return scratch / ATTACHMENTS_DIRECTORY
 
 
 def _serialize_document(document: dict[str, Any]) -> bytes:
@@ -825,10 +862,13 @@ def load_network_from_commit(
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return NetworkModel.model_validate(build_restored_document(document, ()))
-    with tempfile.TemporaryDirectory() as scratch:
-        dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
-        return NetworkModel.model_validate(build_restored_document(document, dataset.read()))
+        network = NetworkModel.model_validate(build_restored_document(document, ()))
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
+            network = NetworkModel.model_validate(build_restored_document(document, dataset.read()))
+    network.attachments = read_attachments(reads.root, commit_sha)
+    return network
 
 
 def extract_series(
@@ -1393,8 +1433,12 @@ def _is_network_at_git_tip(
     at_tip = load_network_from_commit(
         CachedReads(root), name_segment, commit_sha, DuckdbLimits.build_default(root)
     )
-    # Serialised rather than compared with ==, which ignores the status and metadata.
-    return at_tip.model_dump_json() == network.model_dump_json()
+    # Serialised rather than compared with ==, which ignores the status and metadata. No
+    # dump holds the attachments, so they are compared apart.
+    return (
+        at_tip.model_dump_json() == network.model_dump_json()
+        and at_tip.attachments == network.attachments
+    )
 
 
 def _commit_network(
@@ -1416,7 +1460,11 @@ def _commit_network(
     """
     version_to_write = build_version_to_write(network.model_dump(mode="json"))
     tree_sha = write_network_tree(
-        root, name_segment, version_to_write, DuckdbLimits.build_default(root)
+        root,
+        name_segment,
+        version_to_write,
+        DuckdbLimits.build_default(root),
+        attachments=write_attachment_blobs(root, network.attachments),
     )
     return _commit_tree(
         root,

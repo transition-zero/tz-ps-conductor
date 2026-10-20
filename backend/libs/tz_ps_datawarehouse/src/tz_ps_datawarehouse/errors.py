@@ -281,3 +281,14 @@ class SeriesChangeRefusedError(ValueError):
         )
         self.key = key
         self.refused = tuple(refused)
+
+
+class AttachmentsTooLargeError(ValueError):
+    def __init__(self, key: NetworkKey, total_bytes: int, cap_bytes: int) -> None:
+        super().__init__(
+            f"the attachments of project {key.project!r}, name {key.name!r} hold "
+            f"{total_bytes} bytes, over the cap of {cap_bytes} bytes"
+        )
+        self.key = key
+        self.total_bytes = total_bytes
+        self.cap_bytes = cap_bytes

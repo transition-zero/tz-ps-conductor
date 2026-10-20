@@ -548,6 +548,7 @@ test skips it (owner, 2026-10-23).
 | `update_` | Change something that already exists | raises when absent | creating |
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
+| `move_` | Move files to a new path on disk | returns when the source has gone | a stored record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
 | `restart_` | Drop what a stored sequence holds so far, so that its writer can write it again from the start | raises when the sequence's owner is absent; an empty sequence stays empty | removing the owner, which is `delete_` |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |

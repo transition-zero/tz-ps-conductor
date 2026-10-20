@@ -17,6 +17,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._attachments import read_attachment_files
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     Row,
     SeriesReader,
@@ -45,6 +46,10 @@ existed has none."""
 
 AUTHORING_IMPORT_KEY = "authoring_import_id"
 
+ATTACHMENTS_KEY = "attachments"
+"""The record key naming the directory its attachments sit in. A record with no
+attachments has none."""
+
 
 @dataclass(frozen=True)
 class SplitRecord:
@@ -60,10 +65,14 @@ class SplitRecord:
     """Without it a version built on a stored document names numbers that nothing
     holds."""
 
-    def serialize(self, series_name: str, version_id: str) -> str:
-        """The document as it is written, naming the directory that holds its
-        partitions and the version it is."""
+    def serialize(
+        self, series_name: str, version_id: str, attachments_name: str | None = None
+    ) -> str:
+        """The document as it is written, naming the directories that hold its
+        partitions and its attachments, and the version it is."""
         record = {**self.payload, SERIES_KEY: series_name, VERSION_KEY: version_id}
+        if attachments_name is not None:
+            record[ATTACHMENTS_KEY] = attachments_name
         return json.dumps(record, indent=2) + "\n"
 
 
@@ -164,10 +173,9 @@ class StoredNetwork:
         if holds_a_partition(document):
             name = str(raw.get(SERIES_KEY, SERIES_DIRECTORY))
             rows = StoredSeries(build_series_directory(record, name), limits).read()
-        return StoredNetwork(
-            created_at=datetime.fromisoformat(raw["created_at"]),
-            network=NetworkModel.model_validate(build_restored_document(document, rows)),
-        )
+        network = NetworkModel.model_validate(build_restored_document(document, rows))
+        network.attachments = read_attachment_files(record, raw.get(ATTACHMENTS_KEY))
+        return StoredNetwork(created_at=datetime.fromisoformat(raw["created_at"]), network=network)
 
 
 def build_record(

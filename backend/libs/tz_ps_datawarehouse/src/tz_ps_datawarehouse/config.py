@@ -23,6 +23,9 @@ DEFAULT_MAX_INLINE_SERIES_LENGTH = 512
 """Above a multi-year annual series, which is tens of values, and below a year of
 hourly values, which is 8760."""
 
+DEFAULT_ATTACHMENT_CAP_BYTES = 256_000_000
+"""256 MB, chosen from the measured size of the Sienna data RTS-GMLC carries."""
+
 DEFAULT_ROOT_PATH = "~/tz-ps-composer"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
@@ -66,6 +69,11 @@ class StorageConfig(Config):
     """How much memory a query over a version's parquet may use before it writes to
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
+
+    attachment_cap_bytes: int = DEFAULT_ATTACHMENT_CAP_BYTES
+    """The most bytes one network version's attachments may hold in total. Checked only
+    when a save adds or changes an attachment, so lowering it never makes a stored
+    network unsavable."""
 
     @model_validator(mode="after")
     def _validate_warehouse_url(self) -> Self:

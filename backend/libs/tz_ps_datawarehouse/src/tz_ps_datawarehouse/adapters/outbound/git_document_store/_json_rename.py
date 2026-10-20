@@ -13,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from tz_ps_models import ProjectAlias
 
+from tz_ps_datawarehouse.adapters.outbound._attachments import build_attachments_directory
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
     build_network_record_path,
@@ -27,6 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    ATTACHMENTS_KEY,
     SERIES_KEY,
     StoredNetwork,
 )
@@ -128,16 +130,22 @@ def move_network(root: Path, old_path: Path, payload: dict[str, Any], new_projec
     document = payload["network"]
     new_path = build_network_record_path(root, new_project, document["name"])
     series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
-    source = build_series_directory(old_path, series)
-    if source.is_dir():
-        new_path.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(source, build_series_directory(new_path, series))
+    _move_directory(build_series_directory(old_path, series), new_path)
+    if (attachments := payload.get(ATTACHMENTS_KEY)) is not None:
+        _move_directory(build_attachments_directory(old_path, attachments), new_path)
     held = old_path.stat()
     moved = {**payload, "network": {**document, "project_name": new_project}}
     with record_lock(new_path):
         write_atomically(new_path, json.dumps(moved, indent=2) + "\n")
         os.utime(new_path, ns=(held.st_atime_ns, held.st_mtime_ns))
     old_path.unlink()
+
+
+def _move_directory(source: Path, new_path: Path) -> None:
+    """Moved already when a rename runs again."""
+    if source.is_dir():
+        new_path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(source, new_path.parent / source.name)
 
 
 def read_aliases(root: Path) -> list[ProjectAlias]:

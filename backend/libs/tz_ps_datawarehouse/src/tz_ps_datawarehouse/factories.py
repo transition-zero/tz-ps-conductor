@@ -65,7 +65,10 @@ def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
     _git.configure_git(storage.git_path)
     root = storage.resolved_root_path
     networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
-        root, storage.max_inline_series_length, storage.duckdb_limits
+        root,
+        storage.max_inline_series_length,
+        storage.duckdb_limits,
+        attachment_cap_bytes=storage.attachment_cap_bytes,
     )
     projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
     return Warehouse(networks=networks, projects=projects)
@@ -80,7 +83,12 @@ def _build_non_versioned_warehouse(storage: StorageConfig) -> Warehouse:
     )
 
     root = storage.resolved_root_path
-    networks = JsonNetworkWarehouse(root, storage.max_inline_series_length, storage.duckdb_limits)
+    networks = JsonNetworkWarehouse(
+        root,
+        storage.max_inline_series_length,
+        storage.duckdb_limits,
+        attachment_cap_bytes=storage.attachment_cap_bytes,
+    )
     return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))
 
 

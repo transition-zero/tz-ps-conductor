@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
+from types import MappingProxyType
 from typing import Any, NamedTuple, cast, overload
 
 from pydantic import (
@@ -61,6 +62,7 @@ from tz_ps_models.types import (
     NetworkStatus,
     StorableText,
     validate_addressable_name,
+    validate_attachment_name,
     validate_storable_text,
 )
 from tz_ps_models.values import (
@@ -245,6 +247,20 @@ class NetworkModel(NamedModel):
         return _serialize_constraint_list(data)
 
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
+
+    _attachments: dict[str, bytes] = PrivateAttr(default_factory=dict)
+
+    @property
+    def attachments(self) -> Mapping[str, bytes]:
+        """Named byte blobs of this version. No dump holds them and equality ignores them:
+        the warehouse stores each beside the document."""
+        return MappingProxyType(self._attachments)
+
+    @attachments.setter
+    def attachments(self, attachments: Mapping[str, bytes]) -> None:
+        self._attachments = {
+            validate_attachment_name(name): data for name, data in attachments.items()
+        }
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, NetworkModel):

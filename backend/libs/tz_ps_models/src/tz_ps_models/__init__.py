@@ -22,6 +22,7 @@ from tz_ps_models.errors import (
     AttributeFailure,
     ConstraintsNotSupportedError,
     Inconsistency,
+    InvalidAttachmentNameError,
     InvalidConstraintsError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
@@ -129,6 +130,7 @@ from tz_ps_models.types import (
     NetworkStatus,
     StorableText,
     validate_addressable_name,
+    validate_attachment_name,
     validate_storable_text,
 )
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
@@ -137,6 +139,7 @@ __all__ = [
     "ExtendedFloat",
     "NamedModel",
     "validate_addressable_name",
+    "validate_attachment_name",
     "StorableText",
     "validate_storable_text",
     "Framework",
@@ -176,6 +179,7 @@ __all__ = [
     "FieldReference",
     "AttachedComponentRenameError",
     "Inconsistency",
+    "InvalidAttachmentNameError",
     "InvalidConstraintsError",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",

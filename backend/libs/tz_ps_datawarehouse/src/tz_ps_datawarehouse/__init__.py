@@ -11,6 +11,7 @@ import logging
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
+    AttachmentsTooLargeError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
     EmptyIdempotencyKeyError,
@@ -100,6 +101,7 @@ __all__ = [
     "SolveResult",
     "Warehouse",
     # errors
+    "AttachmentsTooLargeError",
     "CorruptRecordError",
     "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",

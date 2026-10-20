@@ -8,6 +8,7 @@ reports its absence as a failed job rather than raising.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -162,6 +163,15 @@ def _validate_registered_instance(framework: Framework) -> None:
         raise UnknownFrameworkError(
             f"framework {framework.name!r} is not the instance registered under that name"
         )
+
+
+def _serialize_saved_state(model: NetworkModel) -> str:
+    """The dump and a digest of the attachments, which no dump holds."""
+    digest = hashlib.sha256()
+    for name, data in sorted(model.attachments.items()):
+        digest.update(f"{name}\0{len(data)}\0".encode())
+        digest.update(data)
+    return f"{model.model_dump_json()}\0{digest.hexdigest()}"
 
 
 class Network:
@@ -422,7 +432,7 @@ class Network:
 
     def _set_saved_version(self, info: VersionInfo) -> None:
         self._version_info = info
-        self._saved_document = self._model.model_dump_json()
+        self._saved_document = _serialize_saved_state(self._model)
 
     def _set_projects(self, projects: ProjectFactory) -> None:
         self._projects = projects
@@ -1134,7 +1144,7 @@ class Network:
         if params:
             options = (runner or get_runner()).build_solve_options(self.framework_name)
             options.validate_params(params)
-        if self.version is None or self._model.model_dump_json() != self._saved_document:
+        if self.version is None or _serialize_saved_state(self._model) != self._saved_document:
             self._save_before_solving()
         resolved = runner or get_runner()
         run_id = resolved.solve(

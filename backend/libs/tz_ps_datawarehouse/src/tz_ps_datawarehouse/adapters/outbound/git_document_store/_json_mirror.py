@@ -29,6 +29,7 @@ from typing import Any
 
 from tz_ps_models import NetworkKey, ProjectRecord, SeriesIdentity
 
+from tz_ps_datawarehouse.adapters.outbound._attachments import copy_fresh_attachments
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
@@ -81,6 +82,7 @@ class NetworkMirror:
         removed_series: frozenset[SeriesIdentity] = frozenset(),
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
+        attachments_from: Path | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``created_at`` is the record's own creation time (its
         root commit's date on the git side), used only if this write turns out to be a
@@ -90,7 +92,8 @@ class NetworkMirror:
         A document and not a `NetworkModel`, because a version built from a solve or from
         a series change never builds one. ``reader``, ``carried_from``,
         ``removed_series`` and ``kept_timesteps`` say where that version's numbers are, as
-        `build_split_record` reads them.
+        `build_split_record` reads them. ``attachments_from`` is a directory holding the
+        version's attachments as files, copied in.
 
         Returns the mirror's resulting mtime, for the caller to record as this write's
         publish marker.
@@ -107,6 +110,7 @@ class NetworkMirror:
                 removed_series,
                 kept_timesteps,
                 authoring_import_id,
+                copy_fresh_attachments(path, attachments_from),
             )
             return int(path.stat().st_mtime_ns)
 
