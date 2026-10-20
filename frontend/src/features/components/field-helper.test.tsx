@@ -117,7 +117,9 @@ test("a helper the page gives offers its button in the Add sheet, and Use writes
 	await waitFor(() =>
 		expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("10"),
 	);
-	expect(screen.queryByRole("dialog", { name: "Suggestion" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Suggestion" })).toBeNull(),
+	);
 	expect(
 		sheet.queryByRole("button", { name: "Suggest Marginal Cost" }),
 	).toBeNull();
@@ -154,5 +156,7 @@ test("a helper the page gives offers its button in the cell editor, and Use writ
 			},
 		]),
 	);
-	expect(screen.queryByRole("dialog", { name: "Suggestion" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Suggestion" })).toBeNull(),
+	);
 });
