@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check sienna-registry sienna-registry-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check sienna-registry sienna-registry-check sienna-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -74,6 +74,10 @@ sienna-registry:
 
 sienna-registry-check:
 	uv run python ci_scripts/generate_sienna_registry.py --check
+
+# The Sienna counterpart of registry-narrowing-check, taking the same NARROWING_ARGS.
+sienna-registry-narrowing-check:
+	uv run python ci_scripts/check_sienna_registry_narrowing.py $(NARROWING_ARGS)
 
 models:
 	uv run python ci_scripts/generate_pydantic_models.py

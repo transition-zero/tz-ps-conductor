@@ -310,6 +310,41 @@ jobs:
       - name: Check no Calliope parameter or lookup narrowed
         run: make calliope-registry-narrowing-check NARROWING_ARGS=--require-baseline
 
+  # No `if` on this job, on `versions`, or on either check step:
+  # tests/test_generate_sienna_registry.py checks all three, as the Calliope job's are.
+  sienna-registry-drift:
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The narrowing check reads the previous artefact out of git.
+      - name: Fetch the tip of main to compare against
+        run: git fetch --depth=1 origin main:refs/remotes/origin/main
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
+
+      # The drift check compares the artefact's schema version with the installed
+      # power-openapi-models, which the dev group pins.
+      - name: Sync the workspace the drift check reads
+        run: uv sync --locked --all-packages --no-group registry --no-group calliope-registry
+
+      - name: Check the vendored Sienna registry matches its pinned schemas
+        run: make sienna-registry-check
+
+      - name: Check no attribute of a modelled Sienna type narrowed
+        run: make sienna-registry-narrowing-check NARROWING_ARGS=--require-baseline
+
   maintainability:
     if: >-
       (github.event_name != 'pull_request'

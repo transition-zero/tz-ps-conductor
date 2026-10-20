@@ -246,3 +246,31 @@ def test_the_installed_models_read_the_artefacts_schema_version() -> None:
     installed = generator.read_installed_schema_version()
 
     assert installed == _committed()["source"]["sienna_schema_version"]
+
+
+def test_the_sienna_registry_drift_job_runs_the_registry_check() -> None:
+    import yaml
+
+    # Arrange
+    workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend.yml"
+
+    # Act
+    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+
+    # Assert
+    job = jobs.get("sienna-registry-drift")
+    assert job is not None, "no sienna-registry-drift job in backend.yml"
+    assert job.get("needs") == "versions"
+    runs = [str(step.get("run", "")) for step in job["steps"]]
+    checks = [
+        step
+        for step, run in zip(job["steps"], runs, strict=True)
+        if "make sienna-registry-check" in run or "make sienna-registry-narrowing-check" in run
+    ]
+    assert len(checks) == 2, "the drift job must run the drift and the narrowing check"
+    assert "--require-baseline" in str(checks[-1]["run"])
+    # An `if` on the job, on `versions` or on a check step switches the check off while
+    # everything above stays true.
+    assert "if" not in job
+    assert "if" not in jobs["versions"]
+    assert all("if" not in step for step in checks)
