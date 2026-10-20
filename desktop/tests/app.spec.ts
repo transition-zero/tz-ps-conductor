@@ -228,6 +228,19 @@ test("gives the page the desktop bridge and no Node", async () => {
 	await app.close();
 });
 
+test("is named for the product, not the package", async () => {
+	// Arrange
+	const { app, page } = await launch();
+	await expectProjectsPage(page);
+
+	// Act
+	const name = await app.evaluate(({ app }) => app.name);
+
+	// Assert
+	expect(name).toBe("TZ Power System Composer");
+	await app.close();
+});
+
 test("a second launch focuses the first window", async () => {
 	// Arrange
 	const { app, page, root, userData } = await launch();

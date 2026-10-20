@@ -346,6 +346,7 @@ maintainability_report.md
 
 # electron-builder's installers and unpacked apps
 /desktop/release/
+!/desktop/build/
 
 # The built frontend `make bundle` copies into the app package
 /backend/libs/tz_ps_app/src/tz_ps_app/static/
