@@ -25,6 +25,10 @@ dependencies = [
 [project.entry-points."tz_ps_runner.solvers"]
 pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
+# Imported before a solve process applies its memory limit.
+[project.entry-points."tz_ps_composer.solve_runtimes"]
+pypsa = "tz_ps_solver_pypsa.solve"
+
 [dependency-groups]
 # The in-memory object store and the input handover writer the tests build requests with.
 dev = ["tz-ps-testing"]

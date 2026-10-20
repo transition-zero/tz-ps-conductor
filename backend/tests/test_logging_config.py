@@ -15,6 +15,7 @@ from tz_ps_composer.logging_config import (
     FileLoggingConfig,
     LoggingConfig,
     clear_logging_handlers,
+    configure_forwarded_logging,
     configure_logging,
 )
 
@@ -166,3 +167,19 @@ class TestConfigureLogging:
         if stream_after is not None:
             assert stream_after.closed
         # else: stream was set to None by handler.close()
+
+
+class TestForwardedLogging:
+    def test_a_package_logger_keeps_no_handler_and_hands_its_records_on(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange: handlers from an earlier configure, which a solve process must drop.
+        file = FileLoggingConfig(path=str(tmp_path / "composer.log"), level="DEBUG")
+        configure_logging(LoggingConfig(file=file))
+
+        # Act
+        configure_forwarded_logging(LoggingConfig(file=file))
+
+        # Assert
+        logger = logging.getLogger(_LOGGER_NAME)
+        assert (logger.handlers, logger.propagate, logger.level) == ([], True, logging.DEBUG)

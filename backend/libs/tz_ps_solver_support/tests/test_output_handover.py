@@ -7,11 +7,18 @@ from collections.abc import Buffer, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+import duckdb
 import pytest
 from pandas import DataFrame
-from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandover, ObjectNotFoundError, WritableBinaryStream
-from tz_ps_solver_support import SolvedFrame, SolvedNetwork, open_connection, write_output_handover
+from tz_ps_models import FailureReason, ObjectKey
+from tz_ps_ports import NetworkHandover, ObjectNotFoundError, SolveError, WritableBinaryStream
+from tz_ps_solver_support import (
+    SolvedFrame,
+    SolvedNetwork,
+    _output_handover,
+    open_connection,
+    write_output_handover,
+)
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _DOCUMENT: dict[str, Any] = {
@@ -171,3 +178,26 @@ def test_a_failed_write_leaves_no_output_handover() -> None:
         handover.open_topology_for_read()
     with pytest.raises(ObjectNotFoundError):
         handover.open_series_for_read()
+
+
+def test_duckdb_running_out_of_memory_is_a_solve_that_ran_out_of_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    def _write_series(connection: object, frames: object) -> None:
+        raise duckdb.OutOfMemoryException("could not allocate block of size 256.0 KiB")
+
+    monkeypatch.setattr(_output_handover, "_write_series", _write_series)
+    handover = _handover()
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        write_output_handover(handover, SolvedNetwork(dict(_DOCUMENT), _frames()), None)
+
+    # Assert
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "DuckDB ran out of memory: could not allocate block of size 256.0 KiB",
+    )
+    with pytest.raises(ObjectNotFoundError):
+        handover.open_topology_for_read()

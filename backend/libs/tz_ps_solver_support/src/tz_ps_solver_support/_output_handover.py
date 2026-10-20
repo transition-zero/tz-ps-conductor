@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+import duckdb
 import numpy as np
 from pandas import DataFrame
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover, SolveLimits
 
-from tz_ps_solver_support._duckdb import encode_sql_literal, open_connection
+from tz_ps_solver_support._duckdb import (
+    build_out_of_memory_error,
+    encode_sql_literal,
+    open_connection,
+)
 from tz_ps_solver_support._output_document import SolvedFrame, SolvedNetwork
-
-if TYPE_CHECKING:
-    import duckdb
 
 _TIMESTEP_INDEX = "timestep_index"
 
@@ -35,10 +37,12 @@ def write_output_handover(
         _write_topology(handover, solved.document)
         with open_connection(handover, limits) as connection:
             _write_series(connection, solved.frames)
-    except Exception:
+    except Exception as error:
         # A write through a handover commits when its stream closes, so a half
         # written object outlives the failure unless this takes it back out.
         handover.discard()
+        if isinstance(error, duckdb.OutOfMemoryException):
+            raise build_out_of_memory_error(error) from error
         raise
 
 
