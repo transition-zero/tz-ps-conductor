@@ -174,6 +174,30 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(update_check, "RELEASES_URL", f"http://127.0.0.1:{port}/")
 
 
+@given("GitHub answers bytes that are not HTTP")
+def _(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+
+    def answer() -> None:
+        while True:
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                return
+            with connection:
+                connection.recv(4096)
+                connection.sendall(b"garbage not http\r\n\r\n")
+
+    threading.Thread(target=answer, daemon=True).start()
+    monkeypatch.setattr(
+        update_check, "RELEASES_URL", f"http://127.0.0.1:{server.getsockname()[1]}/"
+    )
+    yield
+    server.close()
+
+
 @given("the update check is logged at WARNING")
 def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
     # configure_logging stops its packages' records reaching the root logger, where

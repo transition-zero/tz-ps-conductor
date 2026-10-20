@@ -2,6 +2,7 @@ import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
+const CONFIG_ERROR_EXIT_CODE = 2;
 const ROOT_IN_USE_EXIT_CODE = 4;
 // uvicorn's STARTUP_FAILURE.
 const STARTUP_FAILURE_EXIT_CODE = 3;
@@ -65,7 +66,8 @@ type Backend = ChildProcessByStdio<Writable, Readable, Readable>;
 /** Runs `tz-ps-composer serve --stop-on-stdin-close`, or anything that keeps its
  * contract: listening on the port its launch asked for; one stdout line
  * `{"event": "listening", "url": …}` once it serves; a clean exit when standard input
- * closes; exit code 4 when the storage root is held; and, when the port is taken, exit
+ * closes; exit code 2 when its configuration or flags are refused, which the same
+ * start would repeat; exit code 4 when the storage root is held; and, when the port is taken, exit
  * code 3 after uvicorn's bind error on stderr, which retries once on any port. */
 export class BackendSupervisor {
 	readonly #commandFor: BackendLaunch;
@@ -199,6 +201,10 @@ export class BackendSupervisor {
 			this.#launch();
 			return;
 		}
+		if (readyAt === undefined && exit.code === CONFIG_ERROR_EXIT_CODE) {
+			listener.failed(new BackendStartError(lastErrorLine(stderr)));
+			return;
+		}
 		if (readyAt === undefined && exit.code === ROOT_IN_USE_EXIT_CODE) {
 			listener.failed(new RootInUseError(lastErrorLine(stderr)));
 			return;
@@ -210,9 +216,10 @@ export class BackendSupervisor {
 		this.#crashesInARow += 1;
 		if (delay === undefined) {
 			const times = this.#crashesInARow === 1 ? "time" : "times";
+			const reason = lastErrorLine(stderr);
 			listener.failed(
 				new BackendCrashedError(
-					`The backend stopped ${this.#crashesInARow} ${times} in a row; the last exit was ${describeExit(exit)}`,
+					`The backend stopped ${this.#crashesInARow} ${times} in a row; the last exit was ${describeExit(exit)}${reason === "" ? "" : `: ${reason}`}`,
 				),
 			);
 			return;

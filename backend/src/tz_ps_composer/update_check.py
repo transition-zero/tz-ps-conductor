@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import os
@@ -134,7 +135,7 @@ def _look_up_releases() -> tuple[list[NewerRelease], float]:
     global _has_warned
     try:
         entries = _read_release_entries()
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
+    except (OSError, http.client.HTTPException, subprocess.SubprocessError, ValueError) as error:
         if not _has_warned:
             logger.warning(
                 "could not look up newer releases of %s, so none is offered: %s",
