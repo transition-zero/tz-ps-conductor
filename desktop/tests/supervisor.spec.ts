@@ -276,7 +276,7 @@ test("kills a backend that does not report listening in time", async () => {
 	// Arrange
 	const { supervisor, recorded } = supervise("never-listen", {
 		backoffMs: [],
-		readyTimeoutMs: 300,
+		readyTimeoutMs: 2_000,
 	});
 
 	// Act
