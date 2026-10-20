@@ -99,12 +99,82 @@ build, otherwise `null`: a stable install is offered releases, a nightly install
 and releases, and a `dev` build nothing. The web app shows it as a banner with the
 commands above. The server looks it up through `gh api` when the GitHub CLI is installed
 and logged in, otherwise through GitHub's REST API, which finds nothing while the
-repository is private. It keeps the answer for an hour, or five minutes after a failed
-lookup, and logs one line when a lookup finds nothing because it failed.
+repository is private. The lookup runs in the background, so the first answer after a start
+has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
+five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
+failed. To switch the check off, see
+[Checking for a newer release](backend/README.md#checking-for-a-newer-release).
+
+## Desktop app
+
+Composer also ships as a desktop app that carries its own Python, so it needs no `uv` or
+Python install. It runs the same backend and shows the same web app in a window, on the same
+data under `~/tz-ps-composer`. Each release carries an installer for each OS: a Windows
+`.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
+Windows and macOS warn on the first open (see below).
+
+Download one from the [Releases page](https://github.com/transition-zero/tz-ps-composer/releases)
+while signed in to GitHub, or with the GitHub CLI after `gh auth login`:
+
+```bash
+gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.exe'       # Windows
+gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.dmg'       # macOS
+gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.AppImage'  # Linux
+```
+
+- **Windows.** Run the `.exe`. It installs for your user only, with no administrator
+  prompt. SmartScreen shows "Windows protected your PC": select **More info**, then **Run
+  anyway**.
+- **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
+  Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
+  **System Settings → Privacy & Security**, scroll to the message about "TZ Power System
+  Composer", select **Open Anyway** and confirm. Or clear the quarantine mark from a
+  terminal and open the app as usual:
+
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/TZ Power System Composer.app"
+  ```
+
+- **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
+  then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
+  not start, install your distribution's `libfuse2` package.
+
+**Git.** Composer keeps every version of a network in git, and the app carries none: it
+uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
+and a Linux machine almost always has git. On macOS, `/usr/bin/git` is only a stub until the
+Command Line Tools are installed (`xcode-select --install`); the app also reads your login
+shell's PATH, so a Homebrew git is found; the first start of a new app version can take a
+few seconds longer while it reads that PATH. Without git the app still starts, but each
+network keeps a single version and the pages that show history say that git is not on the
+path. Install git and restart the app: the app finds it at that start, and the networks
+already stored are taken into git.
+
+**Updating.** The app checks for a new version when it starts and every 4 hours. On Windows
+and in an AppImage it downloads the update in the background and installs it when you next
+quit, unless a run is queued or running; then the download waits for a later quit. macOS
+cannot update an unsigned app in place: the app tells you a newer release exists, and
+opens its page so you can download the new `.dmg` and replace the app. The repository is
+private, so the check uses your own GitHub CLI login (`gh auth login`); the app reads the
+token when it checks and never stores it. Without `gh`, or when logged out, the app does not
+fail: **Help → Releases Page** opens the releases for a manual download.
+
+**Channels.** The app follows stable releases. To follow nightly pre-releases too, choose
+**Help → Update Channel → Nightly**. Choose **Stable** to go back: the app then offers the
+newest stable release, even when it is older than the nightly you run. A nightly build
+starts on the Nightly channel. The choice is kept by the app, not in the Composer config.
+Nightlies for Windows and Linux are built each night that `main` has moved, and for macOS
+on Tuesdays only, so most nightlies have no `.dmg`; a Mac on Nightly is offered the newest
+release that has one.
+
+Only one Composer can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
+running on it, the app says so and quits; close the other one and open the app again. Logs
+are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
+it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
+for building the app.
 
 ## Local development
 
-This is a monorepo: a Python `backend/` and a React `frontend/`. Cross-cutting
+This is a monorepo: a Python `backend/`, a React `frontend/` and an Electron `desktop/`. Cross-cutting
 config (CI, pre-commit, this README) lives at the repo root; stack-specific tooling
 lives in each subproject. Two further root directories are shared by both sides:
 `docs/` (committed designs under `specs/`, and example notebooks under `examples/`) and
@@ -179,8 +249,8 @@ from a subproject or with `make -C <subproject> <target>`:
 | `make -C frontend api` | Regenerate the API client from `contracts/openapi`. |
 | `make -C frontend build` | Production build to `frontend/dist/`. |
 
-See [`backend/README.md`](backend/README.md) and [`frontend/README.md`](frontend/README.md)
-for each side's layout and details.
+See [`backend/README.md`](backend/README.md), [`frontend/README.md`](frontend/README.md)
+and [`desktop/README.md`](desktop/README.md) for each side's layout and details.
 
 ### Run it in Docker
 
@@ -285,6 +355,63 @@ stops. The next visit starts a fresh, seeded instance.
 
 The one-off Google Cloud setup and the repository variables are in the header of
 `.github/workflows/preview.yml`.
+
+## Releases
+
+A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
+hand with the part of the version to bump (the first release is `0.1.0`). It computes the
+next version from the newest `v*` tag, builds the wheel, and calls `desktop.yml` to build
+the desktop app on Windows, Linux and macOS (Apple silicon). Only when every build has
+passed, it creates the release `vX.Y.Z` with all the files at once, so a failed build
+leaves no tag. The release then calls the Pages deploy.
+
+The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
+It plans tonight's version from the newest release and skips when `main` has not moved
+since the last nightly. It builds Windows and Linux every night and macOS on Tuesdays (UTC)
+only, because a macOS runner minute costs ten times a Linux one. It publishes a
+pre-release `vX.Y.(Z+1)-nightly.YYYYMMDD`, posts the notes to Slack when
+`SLACK_NIGHTLY_WEBHOOK_URL` is set, then deletes the nightlies older than the newest 7,
+with their tags.
+
+**What a release carries.** The wheel and the sdist, and for each OS what `desktop.yml`
+keeps as the artifact `desktop-app-<OS>`:
+
+| OS | Installer | Blockmap | Update metadata |
+| --- | --- | --- | --- |
+| Windows | `tz-ps-composer-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
+| Linux | `tz-ps-composer-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
+| macOS | `tz-ps-composer-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
+
+The updater in the app reads these files, so the release is the update feed. A nightly
+carries `nightly.yml`, `nightly-linux.yml` and `nightly-mac.yml` instead, and also copies
+of them named `latest*.yml`: the updater's private-repository provider reads only those
+names, and a stable user never sees them, since GitHub's "latest release" skips
+pre-releases. `desktop.yml` fails a build whose metadata is missing or names another
+version.
+
+**Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
+builds and smoke-tests the wheel and every desktop target (a dispatched nightly always
+includes macOS), and creates no release, tag, Slack post or prune. The installers and
+metadata stay as workflow artifacts for 14 days.
+
+```bash
+gh workflow run release.yml --ref <branch> -f bump=patch -f dry_run=true
+gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
+```
+
+**After a release,** check that:
+
+- the release page lists the wheel, the sdist, and the three installers, two blockmaps and
+  three `latest*.yml` files above, and is marked Latest;
+- `latest.yml` names the version just released;
+- an installed app on Windows or Linux finds it under **Help → Check for Updates**, and a
+  Mac offers the page of the new `.dmg`.
+
+Every desktop job writes the installer, installed and Python sizes to its job summary.
+While the repository is private every in-place update is a full download. Once it is
+public, a user who installed a nightly that has since been pruned gets one full download
+for their next update, since the updater needs the old release's blockmap for a partial
+one.
 
 ## Generated artefacts
 
