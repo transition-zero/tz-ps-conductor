@@ -1,7 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { pathCache } from "../src/path-cache.ts";
 import {
 	BACKEND_VARIABLE,
 	CONFIG_VARIABLE,
@@ -141,5 +149,107 @@ test.describe("on macOS", () => {
 		expect(backend.env?.PATH).toBe(
 			`${LAUNCHD_PATH}:/opt/homebrew/bin:/usr/local/bin`,
 		);
+	});
+
+	test.describe("with a cache of the login shell's PATH", () => {
+		let cacheFile: string;
+		let shellLog: string;
+		let gitDirectory: string;
+
+		test.beforeEach(() => {
+			cacheFile = path.join(scratch, "user-data", "login-path.json");
+			shellLog = path.join(scratch, "shell.log");
+			gitDirectory = path.join(scratch, "git-bin");
+			mkdirSync(gitDirectory, { recursive: true });
+			writeFileSync(path.join(gitDirectory, "git"), "", { mode: 0o755 });
+		});
+
+		function loginShell(loginPath: string): string {
+			return fakeShell(
+				`echo run >> '${shellLog}'; PATH='${loginPath}'; export PATH; exec /bin/sh -c "$2"`,
+			);
+		}
+
+		function shellRuns(): number {
+			return existsSync(shellLog)
+				? readFileSync(shellLog, "utf8").trim().split("\n").length
+				: 0;
+		}
+
+		function start(shell: string, version: string): string | undefined {
+			return readSettings(
+				{ SHELL: shell, PATH: LAUNCHD_PATH },
+				{
+					resourcesPath,
+					home,
+					platform: "darwin",
+					loginPath: pathCache(cacheFile, version),
+				},
+			).backend(0).env?.PATH;
+		}
+
+		test("does not run the login shell on a second start of the same version", () => {
+			// Arrange
+			const shell = loginShell(`${gitDirectory}:/usr/bin:/bin`);
+			start(shell, "1.0.0");
+
+			// Act
+			const loginPath = start(shell, "1.0.0");
+
+			// Assert
+			expect(loginPath).toBe(`${gitDirectory}:/usr/bin:/bin`);
+			expect(shellRuns()).toBe(1);
+		});
+
+		test("reads the login shell again when the version changes", () => {
+			// Arrange
+			const shell = loginShell(`${gitDirectory}:/usr/bin:/bin`);
+			start(shell, "1.0.0");
+
+			// Act
+			start(shell, "1.1.0");
+
+			// Assert
+			expect(shellRuns()).toBe(2);
+		});
+
+		test("reads the login shell again when the cached PATH has no git", () => {
+			// Arrange
+			const shell = loginShell("/nowhere/bin");
+			start(shell, "1.0.0");
+
+			// Act
+			start(shell, "1.0.0");
+
+			// Assert
+			expect(shellRuns()).toBe(2);
+		});
+
+		test("ignores a cache file it cannot read", () => {
+			// Arrange
+			mkdirSync(path.dirname(cacheFile), { recursive: true });
+			writeFileSync(cacheFile, "{not json");
+			const shell = loginShell(`${gitDirectory}:/usr/bin:/bin`);
+
+			// Act
+			const loginPath = start(shell, "1.0.0");
+
+			// Assert
+			expect(loginPath).toBe(`${gitDirectory}:/usr/bin:/bin`);
+			expect(shellRuns()).toBe(1);
+		});
+
+		test("does not cache the fallback PATH of a login shell that fails", () => {
+			// Arrange
+			const failing = fakeShell(`echo run >> '${shellLog}'; exit 1`);
+			start(failing, "1.0.0");
+
+			// Act
+			start(failing, "1.0.0");
+
+			// Assert
+			expect(shellRuns()).toBe(2);
+			expect(existsSync(cacheFile)).toBe(false);
+		});
 	});
 });
