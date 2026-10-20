@@ -18,11 +18,15 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   names, as `serve` does. It overrides the port (the OS picks a free one) and, if
   `TZ_PS_COMPOSER_DESKTOP_ROOT` is set, the storage root. A `storage.root_path` there moves
   the data and the logs.
-- Logs are in `<root>/logs`, normally `~/tz-ps-composer/logs/tz-ps-composer.log`. The app has
-  no menu item for them; it offers to open the folder in the dialog it shows when the
-  backend stops unexpectedly or fails to start.
-- Your update channel is kept in `preferences.json` in Electron's `userData` folder, apart
-  from the Composer data. It holds nothing else.
+- Logs are in `<root>/logs`, normally `~/tz-ps-composer/logs/tz-ps-composer.log`. **Help →
+  Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
+  the backend stops unexpectedly or fails to start.
+- The app keeps its own small files in Electron's `userData` folder, apart from the Composer
+  data: `preferences.json` (your update channel), `backend.json` (the port) and, on macOS,
+  `login-path.json` (see Git). The folder is named for the app, "TZ Power System Composer":
+  `~/Library/Application Support/TZ Power System Composer` on macOS,
+  `%APPDATA%\TZ Power System Composer` on Windows and `~/.config/TZ Power System Composer`
+  on Linux.
 
 ### Git
 
@@ -34,10 +38,14 @@ pages that show history say so.
 - **macOS:** `/usr/bin/git` counts only when the Command Line Tools are installed
   (`xcode-select --install`), so the stub's install prompt never appears. An app opened from
   Finder or the Dock gets launchd's short PATH, so the app asks your login shell
-  (`$SHELL -ilc`, with a 5 second limit) for its PATH and gives that to the backend. A git
+  (`$SHELL -ilc`, with a 15 second limit) for its PATH and gives that to the backend. A git
   from Homebrew is found that way. If the shell fails, the app adds `/opt/homebrew/bin` and
-  `/usr/local/bin` to the PATH it inherited. Reading the login shell can delay the window
-  by a few seconds on a slow shell setup.
+  `/usr/local/bin` to the PATH it inherited, and does not keep that PATH.
+  The app keeps the login shell's PATH in `login-path.json` in `userData`, once for each
+  app version, so a later start does not wait for the shell. It reads the shell again after
+  an update, and when the kept PATH has no git. So the first start of a version can take a
+  few seconds, up to the limit on a slow shell setup, and a git that you install later is
+  found at the next start.
 - **Windows:** install [Git for Windows](https://gitforwindows.org).
 - **Any OS:** to name a git that is not on the PATH, set `storage.git_path` in
   `~/tz-ps-composer/config.json`. If the same file sets `storage.warehouse_kind` to `GIT`
@@ -85,7 +93,10 @@ make -C desktop package     # payload, then the installer for this OS, in releas
 `make start` runs `tz-ps-composer` from the PATH, or the one that
 `TZ_PS_COMPOSER_DESKTOP_BACKEND` names, for example `backend/.venv/bin/tz-ps-composer`.
 `TZ_PS_COMPOSER_DESKTOP_ROOT` sets the storage root, so a trial run need not touch
-`~/tz-ps-composer`. A run from source does not check for updates.
+`~/tz-ps-composer`. A run from source does not check for updates. On macOS its menu bar
+says "Electron", which macOS reads from Electron's own bundle; a packaged app shows
+"TZ Power System Composer" (`productName` in `package.json`, with the icon in
+`build/icon.png`).
 
 `make package` first runs `make payload`, which builds the standalone Python in `payload/`
 for this OS: it downloads python-build-standalone, installs the locked environment and

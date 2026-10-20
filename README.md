@@ -99,8 +99,11 @@ build, otherwise `null`: a stable install is offered releases, a nightly install
 and releases, and a `dev` build nothing. The web app shows it as a banner with the
 commands above. The server looks it up through `gh api` when the GitHub CLI is installed
 and logged in, otherwise through GitHub's REST API, which finds nothing while the
-repository is private. It keeps the answer for an hour, or five minutes after a failed
-lookup, and logs one line when a lookup finds nothing because it failed.
+repository is private. The lookup runs in the background, so the first answer after a start
+has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
+five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
+failed. To switch the check off, see
+[Checking for a newer release](backend/README.md#checking-for-a-newer-release).
 
 ## Desktop app
 
@@ -140,10 +143,11 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
 uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
 and a Linux machine almost always has git. On macOS, `/usr/bin/git` is only a stub until the
 Command Line Tools are installed (`xcode-select --install`); the app also reads your login
-shell's PATH, so a Homebrew git is found. Without git the app still starts, but each
+shell's PATH, so a Homebrew git is found; the first start of a new app version can take a
+few seconds longer while it reads that PATH. Without git the app still starts, but each
 network keeps a single version and the pages that show history say that git is not on the
-path. Install git and restart the app, and the networks already stored are taken into git on
-that start.
+path. Install git and restart the app: the app finds it at that start, and the networks
+already stored are taken into git.
 
 **Updating.** The app checks for a new version when it starts and every 4 hours. On Windows
 and in an AppImage it downloads the update in the background and installs it when you next
@@ -164,8 +168,8 @@ release that has one.
 
 Only one Composer can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
-are in `~/tz-ps-composer/logs`; the app offers that folder when the backend stops
-unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
+are in `~/tz-ps-composer/logs`; **Help → Open Logs** opens that folder, and the app offers
+it when the backend stops unexpectedly or fails to start. See [`desktop/README.md`](desktop/README.md) for more, and
 for building the app.
 
 ## Local development
