@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -12,6 +13,10 @@ import {
 import electronPath from "electron";
 import { BACKEND_VARIABLE, ROOT_VARIABLE } from "../src/settings.ts";
 
+const require = createRequire(import.meta.url);
+// The CommonJS module object, so `launchReadingStdout` can replace `spawn` on it.
+const childProcess: typeof import("node:child_process") =
+	require("node:child_process");
 const desktop = path.join(import.meta.dirname, "..");
 const backend =
 	process.env[BACKEND_VARIABLE] ||
@@ -77,14 +82,10 @@ async function launch(): Promise<Launched> {
 	const root = path.join(scratch, "root");
 	const userData = path.join(scratch, "user-data");
 	const { executablePath, args } = commandLine(userData);
-	const app = await _electron.launch({
+	const { app, stdout } = await launchReadingStdout({
 		executablePath,
 		args,
 		env: environment(root) as Record<string, string>,
-	});
-	let stdout = "";
-	app.process().stdout?.on("data", (chunk: Buffer) => {
-		stdout += chunk.toString("utf8");
 	});
 	const page = await app.firstWindow();
 	return {
@@ -93,8 +94,40 @@ async function launch(): Promise<Launched> {
 		root,
 		userData,
 		backendPids: () =>
-			[...stdout.matchAll(LISTENING)].map((match) => Number(match[1])),
+			[...stdout().matchAll(LISTENING)].map((match) => Number(match[1])),
 	};
+}
+
+/** The backend can be listening before `_electron.launch` returns, and Playwright reads
+ * the app's stdout from the moment it spawns it, so a listener added after the launch
+ * misses that line. This one goes on as Playwright spawns the app, through the
+ * `child_process` module Playwright looks `spawn` up on at each call. */
+async function launchReadingStdout(
+	options: Parameters<typeof _electron.launch>[0],
+): Promise<{ app: ElectronApplication; stdout(): string }> {
+	const outputs = new Map<ChildProcess, string>();
+	const original = childProcess.spawn;
+	childProcess.spawn = ((...args: Parameters<typeof original>) => {
+		const child = original(...args);
+		outputs.set(child, "");
+		child.stdout?.on("data", (chunk: Buffer) => {
+			outputs.set(child, (outputs.get(child) ?? "") + chunk.toString("utf8"));
+		});
+		return child;
+	}) as typeof original;
+	let app: ElectronApplication;
+	try {
+		app = await _electron.launch(options);
+	} finally {
+		childProcess.spawn = original;
+	}
+	if (!outputs.has(app.process())) {
+		await app.close();
+		throw new Error(
+			"Playwright no longer spawns the app through child_process",
+		);
+	}
+	return { app, stdout: () => outputs.get(app.process()) ?? "" };
 }
 
 async function expectProjectsPage(page: Page) {
