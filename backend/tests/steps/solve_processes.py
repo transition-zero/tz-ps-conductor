@@ -43,6 +43,22 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, limi
 
 @given(
     parsers.parse(
+        "a running API whose solves may use {solve_limit:d} bytes and whose queries may use "
+        "{query_limit:d} bytes"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    solve_limit: int,
+    query_limit: int,
+) -> None:
+    _use_compute_config(monkeypatch, solve_limit, query_limit)
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given(
+    parsers.parse(
         "a deployment whose solves may use {solve_limit:d} bytes and whose queries may use "
         "{query_limit:d} bytes"
     )

@@ -13,15 +13,38 @@ from pathlib import Path
 _PROCESS_STATUS = Path("/proc/self/status")
 _BYTES_PER_KIB = 1024
 
+_NEAR_THE_LIMIT_BYTES = 64 * 1024**2
+"""More than most allocations that fail at the limit ask for: a thread stack is 8 MiB, and
+DuckDB asks for far smaller blocks."""
+
+_ceiling_bytes: int | None = None
+
 
 def limit_memory(limit_bytes: int) -> None:
+    global _ceiling_bytes
+    ceiling = _read_counted_size() + limit_bytes
     if sys.platform == "win32":
-        _limit_with_a_job_object(_read_committed_size() + limit_bytes)
-    elif sys.platform == "darwin":
-        # Darwin checks RLIMIT_DATA against the whole virtual map, about 420 GiB at start.
-        _limit_with_rlimit(_read_virtual_size() + limit_bytes)
+        _limit_with_a_job_object(ceiling)
     else:
-        _limit_with_rlimit(_read_data_size() + limit_bytes)
+        _limit_with_rlimit(ceiling)
+    _ceiling_bytes = ceiling
+
+
+def is_near_the_memory_limit() -> bool:
+    """A library that fails to get memory may raise its own error, not ``MemoryError``, so
+    a failure while this answers True is most likely one to get memory."""
+    if _ceiling_bytes is None:
+        return False
+    return _read_counted_size() + _NEAR_THE_LIMIT_BYTES >= _ceiling_bytes
+
+
+def _read_counted_size() -> int:
+    if sys.platform == "win32":
+        return _read_committed_size()
+    if sys.platform == "darwin":
+        # Darwin checks RLIMIT_DATA against the whole virtual map, about 420 GiB at start.
+        return _read_virtual_size()
+    return _read_data_size()
 
 
 def _limit_with_rlimit(limit_bytes: int) -> None:

@@ -380,9 +380,12 @@ def _wait_until(condition: Callable[[], bool]) -> None:
 class _Steps:
     """The memory limit is recorded, never applied: applying it would limit the test run."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, is_near_the_limit: bool = False) -> None:
         self.events: list[str] = []
         monkeypatch.setattr(local_process_solver, "limit_memory", self._record_the_limit)
+        monkeypatch.setattr(
+            local_process_solver, "is_near_the_memory_limit", lambda: is_near_the_limit
+        )
 
     def answer(
         self, solve: stand_ins.StandInSolve, limit_bytes: int = _LIMIT_BYTES
@@ -478,6 +481,48 @@ class TestOneSolveInTheProcess:
         assert response == SolveErrorResponse(
             reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: boom"
         )
+
+    def test_any_other_failure_near_the_limit_is_running_out_of_memory(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        steps = _Steps(monkeypatch, is_near_the_limit=True)
+
+        response = steps.answer(_raise(RuntimeError("can't start new thread")))
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve went over its memory limit of 4.0 GiB",
+        )
+
+    def test_a_solver_error_near_the_limit_is_running_out_of_memory(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        refusal = SolveError(FailureReason.SOLVER_ERROR, "calliope refused the model: no thread")
+
+        response = _Steps(monkeypatch, is_near_the_limit=True).answer(_raise(refusal))
+
+        assert isinstance(response, SolveErrorResponse)
+        assert response.reason is FailureReason.OUT_OF_MEMORY
+
+    def test_a_refusal_near_the_limit_keeps_its_reason(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        refusal = SolveError(FailureReason.INFEASIBLE, "pypsa solve warning: infeasible")
+
+        response = _Steps(monkeypatch, is_near_the_limit=True).answer(_raise(refusal))
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
+        )
+
+    def test_a_transient_failure_near_the_limit_stays_transient(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        failure = TransientSolveError("the object store did not answer")
+
+        response = _Steps(monkeypatch, is_near_the_limit=True).answer(_raise(failure))
+
+        assert response == TransientSolveErrorResponse(detail="the object store did not answer")
 
     def test_a_build_that_fails_is_a_solver_error_and_applies_no_limit(
         self, monkeypatch: pytest.MonkeyPatch

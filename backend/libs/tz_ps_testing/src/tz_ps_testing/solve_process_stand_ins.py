@@ -34,7 +34,8 @@ ROOMY_MEMORY_LIMIT_BYTES = 16 * 1024**3
 _WAIT_SECONDS = 10.0
 _BEAT_SECONDS = 0.02
 
-logger = logging.getLogger(__name__)
+# Named, not __name__: a test package is not one that configure_logging sets up.
+logger = logging.getLogger("stand-in-solve")
 
 StandInSolve = Callable[[SolveRequest], NetworkHandover]
 

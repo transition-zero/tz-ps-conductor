@@ -27,7 +27,7 @@ from tz_ps_ports import (
     TransientSolveErrorResponse,
 )
 
-from tz_ps_runner.memory_limit import limit_memory
+from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
 
 logger = logging.getLogger(__name__)
 
@@ -225,9 +225,22 @@ def _solve_under_the_limit(prepared: PreparedSolve, limit_bytes: int) -> SolveRe
     limit_memory(limit_bytes)
     try:
         prepared.solver.solve(prepared.request)
-    except MemoryError:
+    except Exception as failure:
+        if not _is_a_failure_to_get_memory(failure):
+            raise
+        logger.warning("solve %r ran out of memory", prepared.request.solve_id, exc_info=True)
         return _build_out_of_memory(limit_bytes)
     return SolvedResponse()
+
+
+def _is_a_failure_to_get_memory(failure: Exception) -> bool:
+    if isinstance(failure, MemoryError):
+        return True
+    if isinstance(failure, TransientSolveError):
+        return False
+    if isinstance(failure, SolveError) and failure.reason is not FailureReason.SOLVER_ERROR:
+        return False
+    return is_near_the_memory_limit()
 
 
 def _build_out_of_memory(limit_bytes: int) -> SolveErrorResponse:

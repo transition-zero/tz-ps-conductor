@@ -1866,9 +1866,14 @@ lost.
   - **A `MemoryError` is `FailureReason.OUT_OF_MEMORY`,** with the limit in the detail,
     and is not retried. So is DuckDB's `OutOfMemoryException`, which is not a
     `MemoryError`: `tz_ps_solver_support` turns it into a `SolveError` at its two DuckDB
-    entry points, `read_wide_frames` and `write_output_handover`. A process that ends with
-    no response, such as a native library that stops the process when an allocation
-    fails, is `SOLVER_ERROR`, naming the exit code. A child that SIGKILL ended, as the
+    entry points, `read_wide_frames` and `write_output_handover`. **Any other error raised
+    while the process is within `_NEAR_THE_LIMIT_BYTES` (64 MiB) of its limit is
+    `OUT_OF_MEMORY` too** (`memory_limit.is_near_the_memory_limit`), because a library that
+    cannot get memory raises its own error: Python's `can't start new thread`, DuckDB's
+    `OutOfMemoryException` in `connect`. A `TransientSolveError`, and a `SolveError` whose
+    reason is not `SOLVER_ERROR`, keep their own. A process that ends with no response,
+    such as a native library that stops the process when an allocation fails (DuckDB
+    aborts in `connect` under a 1 MiB allowance), is `SOLVER_ERROR`, naming the exit code. A child that SIGKILL ended, as the
     operating system's out-of-memory killer does, stays `SOLVER_ERROR`, since another
     process can send SIGKILL too, but its detail names that cause.
   - **Each solver package names its solve module in the `tz_ps_composer.solve_runtimes`

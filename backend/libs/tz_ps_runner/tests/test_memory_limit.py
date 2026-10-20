@@ -30,6 +30,18 @@ raise SystemExit(0)
 """
 
 
+# A margin of 64 MiB: 224 MiB held under a 256 MiB limit leaves 32 MiB, which is near.
+_TELL_NEAR_FROM_FAR = f"""
+from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
+before_any_limit = is_near_the_memory_limit()
+limit_memory({_SMALL_LIMIT_BYTES})
+at_the_start = is_near_the_memory_limit()
+held = bytes({7 * _SMALL_LIMIT_BYTES // 8})
+raise SystemExit(0 if (before_any_limit, at_the_start, is_near_the_memory_limit())
+                 == (False, False, True) else 1)
+"""
+
+
 def _run_in_a_process_of_its_own(source: str) -> int:
     # The limit cannot be lifted once it applies.
     completed = subprocess.run(
@@ -44,3 +56,7 @@ def test_an_allocation_over_the_limit_raises_memory_error() -> None:
 
 def test_the_limit_counts_from_what_the_process_holds_when_it_applies() -> None:
     assert _run_in_a_process_of_its_own(_ALLOCATE_UNDER_THE_LIMIT_WHILE_HOLDING_MORE) == 0
+
+
+def test_the_process_is_near_its_limit_only_once_it_holds_almost_all_of_it() -> None:
+    assert _run_in_a_process_of_its_own(_TELL_NEAR_FROM_FAR) == 0
