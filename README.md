@@ -102,6 +102,64 @@ and logged in, otherwise through GitHub's REST API, which finds nothing while th
 repository is private. It keeps the answer for an hour, or five minutes after a failed
 lookup, and logs one line when a lookup finds nothing because it failed.
 
+## Desktop app
+
+The desktop app is Composer in its own window, with its own Python, so it needs no `uv`
+and no wheel. A release carries an installer for each OS. The repository is private, so
+downloading one needs `gh` logged in, as for the wheel above. The assets of release
+`vX.Y.Z` are named `tz-ps-composer-X.Y.Z-<os>-<arch>.<ext>`:
+
+| OS | Asset | Install |
+| --- | --- | --- |
+| Windows (x64) | `tz-ps-composer-X.Y.Z-win-x64.exe` | Run it. It installs for your user, with no administrator prompt. |
+| macOS (arm64, macOS 14 or later) | `tz-ps-composer-X.Y.Z-mac-arm64.dmg` | Open it and drag the app to Applications. Intel Macs use the wheel. |
+| Linux (x64) | `tz-ps-composer-X.Y.Z-linux-x64.AppImage` | `chmod +x` it and run it. |
+
+```bash
+gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*-mac-arm64.dmg'
+```
+
+Use `'*-win-x64.exe'` or `'*-linux-x64.AppImage'` for the other two. A nightly installs the
+same way from its tag, such as `v1.2.4-nightly.20261019`; its macOS dmg is built on
+Tuesdays only, so most nightlies have none.
+
+The installers are not signed, so the first open of one is warned about:
+
+- **macOS.** Gatekeeper refuses an app downloaded in a browser. Control-click (right-click)
+  the app, choose **Open**, then **Open** again. On macOS 15 the first try only
+  reports that the app was blocked: open **System Settings**, **Privacy & Security**,
+  and select **Open Anyway** beside the app. A file fetched with `gh release download`
+  is not quarantined, and opens without the warning.
+- **Windows.** SmartScreen shows "Windows protected your PC". Select **More info**, then
+  **Run anyway**.
+- **Linux.** There is no warning.
+
+The app keeps its data in `~/tz-ps-composer`, the same place as `tz-ps-composer serve`,
+so the two share projects, but only one of them can run on that folder at a time. The
+app carries no git. It keeps every version in git when `git` is installed, and keeps one
+version of each network when it is not. On Windows install
+[Git for Windows](https://gitforwindows.org).
+
+**Updates.** The app checks for a new version when it starts and every 4 hours, and
+reaches GitHub through your `gh` login while the repository is private. Without `gh`
+logged in it cannot check, and says so under **Help**, **Check for Updates…**, which links
+to the releases page.
+
+- Windows and the AppImage: the update downloads in the background and installs when you
+  quit Composer, or at **Help**, **Restart to Install**. An update waits for any run in
+  progress to end. A Linux install that is not an AppImage cannot update itself.
+- macOS: the app does not install in place. **Help**, **Download X.Y.Z…** opens the
+  release page for the new dmg, which you install over the old app and open as above.
+
+**Channels.** **Help**, **Update Channel** chooses **Stable** or **Nightly**. Until you
+choose, a copy installed from a release is on Stable and one installed from a nightly is
+on Nightly. Choosing Stable from a nightly takes the newest release, though its number is
+lower than the nightly's. A copy on Nightly is offered the newest nightly or release, and
+on macOS the newest that carries a dmg. Inside the app, the web app shows no update
+banner of its own.
+
+To build and release the desktop app, see [`desktop/README.md`](desktop/README.md).
+
 ## Local development
 
 This is a monorepo: a Python `backend/` and a React `frontend/`. Cross-cutting

@@ -192,7 +192,7 @@ electron-updater takes the channel from the tag's pre-release identifier (`-nigh
 
 **Recommendation:** A with i: one app, and versions that order correctly.
 
-**Decided:** nightlies build as `X.Y.(Z+1)-nightly.YYYYMMDD` (A), and a Settings toggle switches channel in one app (i). By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
+**Decided:** nightlies build as `X.Y.(Z+1)-nightly.YYYYMMDD` (A), and one app switches channel (i): Help → Update Channel in the desktop app, kept in `preferences.json` under Electron's `userData`, and `window.desktop.updates.setChannel`. The web app has no toggle of its own. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
 ### 8. Which macOS artifacts? — **Decided**
 
