@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import json
 import logging
+import math
 import threading
 from collections import namedtuple
 from collections.abc import Iterator, Sequence
@@ -40,6 +41,7 @@ from tz_ps_ports import (
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
+from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments
 from tz_ps_solver_pypsa.solve import _as_failure_reason
 from tz_ps_solver_pypsa.solver import PyPSASolver
@@ -130,6 +132,42 @@ def test_export_carries_a_per_timestep_series_over() -> None:
 
     varying = pypsa_network.components["Load"].dynamic["p_set"]["load_1"]
     assert [float(value) for value in varying] == pytest.approx([100.0, 200.0, 150.0])
+
+
+@requires_pypsa
+@pytest.mark.parametrize("component_type", ["Link", "Process"])
+@pytest.mark.parametrize("attribute", ["start_up_cost", "shut_down_cost"])
+def test_a_commitment_cost_series_reaches_the_runtime_network(
+    component_type: str, attribute: str
+) -> None:
+    model = NetworkModel.model_validate(
+        {
+            "name": "commitment",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("t0", "t1", "t2"),
+            "components": [
+                {"component_type": "Bus", "name": "a"},
+                {"component_type": "Bus", "name": "b"},
+                {
+                    "component_type": component_type,
+                    "name": "unit",
+                    "bus0": "a",
+                    "bus1": "b",
+                    "committable": True,
+                },
+            ],
+        }
+    )
+    unit = model.find_component(ComponentKey(name="unit", component_type=component_type))
+    assert unit is not None
+    setattr(unit, attribute, (100.0, 200.0, 400.0))
+    request = _request_for(model)
+
+    runtime = read_input_handover(request.input_handover, None).network
+
+    held = runtime.components[component_type].dynamic[attribute]["unit"]
+    assert [float(value) for value in held] == [100.0, 200.0, 400.0]
+    assert list(held.index) == ["t0", "t1", "t2"]
 
 
 def _solver() -> PyPSASolver:
@@ -834,6 +872,28 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
             "compute_infeasibilities": False,
         }
     ]
+
+
+@requires_pypsa
+def test_a_real_solve_with_linearized_unit_commitment_passes_the_option_to_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Arrange
+    model = _single_bus_network(generator_capacity=2000)
+    generator = model.find_component(_GENERATOR)
+    assert generator is not None
+    generator.committable = True
+    generator.p_min_pu = 0.1
+    request = replace(
+        _request_for(model), params={"linearized_unit_commitment": True}, log=_KeptLog()
+    )
+
+    # Act
+    written = _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert [call["linearized_unit_commitment"] for call in optimize_calls] == [True]
+    assert math.isfinite(_topology_of(written)["metadata"][OBJECTIVE])
 
 
 @requires_pypsa

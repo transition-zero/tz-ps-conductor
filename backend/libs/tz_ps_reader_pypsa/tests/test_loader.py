@@ -643,3 +643,23 @@ class TestIdentifiersWrittenAsCharacterArrays:
         assert {(c.component_type, c.name) for c in ours.components} == {
             (c.component_type, c.name) for c in theirs.components
         }
+
+
+WRITTEN_BY_PYPSA_1_4_0 = Path(__file__).parent / "fixtures" / "written_by_pypsa_1_4_0.nc"
+
+
+@requires_pypsa
+def test_a_file_written_by_pypsa_1_4_0_imports_its_start_up_cost_series() -> None:
+    import xarray as xr
+    from tz_ps_models import ComponentKey
+    from tz_ps_pypsa.statics import import_pypsa_network
+    from tz_ps_reader_pypsa.loader import load_pypsa_network
+
+    with xr.open_dataset(WRITTEN_BY_PYPSA_1_4_0) as dataset:
+        assert dataset.attrs["network_pypsa_version"] == "1.4.0"
+
+    model = import_pypsa_network(load_pypsa_network(WRITTEN_BY_PYPSA_1_4_0))
+
+    assert model.timesteps == ("t0", "t1", "t2")
+    gas = ComponentKey(name="gas", component_type="Generator")
+    assert model.find_value(gas, "start_up_cost") == (100.0, 200.0, 400.0)
