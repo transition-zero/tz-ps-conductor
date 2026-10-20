@@ -38,6 +38,7 @@ from tests.steps.network_constraints import *  # noqa: F401, F403
 from tests.steps.network_copies import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
 from tests.steps.network_file_uploads import *  # noqa: F401, F403
+from tests.steps.network_resolution import *  # noqa: F401, F403
 from tests.steps.network_timestep_slices import *  # noqa: F401, F403
 from tests.steps.network_timesteps import *  # noqa: F401, F403
 from tests.steps.network_validation import *  # noqa: F401, F403
@@ -58,6 +59,7 @@ from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
+from tests.steps.solve_preflight import *  # noqa: F401, F403
 from tests.steps.solve_processes import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403

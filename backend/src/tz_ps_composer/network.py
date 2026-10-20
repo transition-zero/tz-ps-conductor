@@ -65,6 +65,7 @@ from tz_ps_composer.errors import (
 )
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_composer.time_axis import validate_time_axis
 from tz_ps_composer.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
@@ -1120,6 +1121,36 @@ class Network:
         # A string is passed on unchanged so the setter refuses it: tuple() would split it
         # into one timestep per character.
         self.timesteps = index if isinstance(index, (str, bytes)) else tuple(index)
+        return self
+
+    @property
+    def resolution(self) -> str | None:
+        """How long each timestep lasts, as an ISO 8601 duration such as ``PT1H``."""
+        return self._model.resolution
+
+    def set_time_axis(
+        self, snapshots: Iterable[object], *, resolution: str | None = None
+    ) -> Network:
+        """With no ``resolution``, the ``timesteps`` setter. With one, every snapshot must be
+        a timestamp, they must ascend, and ``resolution`` must be a positive fixed duration
+        of days, hours, minutes and seconds, or TimeAxisRefusedError is raised. Every series
+        is then kept by position, so while an input series is held the count of snapshots
+        may not change (TimestepsHaveSeriesError), and the resolution alone always may."""
+        if resolution is None:
+            return self.set_timesteps(snapshots)
+        normalised = normalise_timesteps(
+            snapshots if isinstance(snapshots, (str, bytes)) else tuple(snapshots)
+        )
+        validate_time_axis(normalised, resolution)
+        if normalised == self._model.timesteps and resolution == self._model.resolution:
+            return self
+        if len(normalised) != len(self._model.timesteps) and (
+            held := self._model.list_input_series()
+        ):
+            raise TimestepsHaveSeriesError(tuple(held))
+        self._model.timesteps = normalised
+        self._model.resolution = resolution
+        self._model.clear_results()
         return self
 
     def solve(

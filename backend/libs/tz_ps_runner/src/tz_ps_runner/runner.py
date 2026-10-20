@@ -36,6 +36,7 @@ from tz_ps_models import (
     SolveOptions,
     VersionId,
 )
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
 from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
@@ -100,8 +101,34 @@ class Runner:
         request = RunRequest(network=network, solve_params=dict(params))
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
-            self._dispatch(submission.job_id, network, params)
+            self._submit_unless_refused(submission.job_id, network, params)
         return submission.run_id
+
+    def _submit_unless_refused(
+        self, job_id: str, network: NetworkRef, params: Mapping[str, JsonValue]
+    ) -> None:
+        problems = self._list_solve_problems(network)
+        if problems:
+            self.record_outcome(
+                job_id, Outcome.build_failure(FailureReason.INVALID, detail="; ".join(problems))
+            )
+            return
+        self._dispatch(job_id, network, params)
+
+    def _list_solve_problems(self, network: NetworkRef) -> list[str]:
+        """Reads the model only for a framework that declares checks of its own: the read
+        makes a Python object of every number the version holds."""
+        key = NetworkKey(project=network.project, name=network.name)
+        try:
+            record = self.networks.get_record(key, version_id=network.version_id)
+            framework = get_framework_or_fallback(record.framework_name)
+            if not _has_solve_checks_of_its_own(framework):
+                return []
+            model = self.networks.get_version(key, version_id=network.version_id).network
+        except (NetworkNotFoundError, VersionNotFoundError):
+            # The worker reports a network that is gone, as it does for one deleted later.
+            return []
+        return framework.list_solve_problems(model)
 
     def build_solve_options(self, framework_name: str) -> SolveOptions:
         """The options the framework declares, as its solver on this machine can honour
@@ -241,6 +268,10 @@ class Runner:
         )
         self._set_waiter_result(job_id)
         return record_result
+
+
+def _has_solve_checks_of_its_own(framework: Framework) -> bool:
+    return type(framework).list_solve_problems is not Framework.list_solve_problems
 
 
 def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:

@@ -13,6 +13,7 @@ from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import SERIES_COLUMNS
+from tz_ps_models.time_axis import find_resolution
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -24,6 +25,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+
+_RESOLUTION = "resolution"
+_TIMESTEPS = "timesteps"
 
 HANDOVER_INLINE_LIMIT = 0
 """Every series leaves the document, whatever its length. ``is_a_series`` answers False
@@ -46,8 +50,17 @@ def write_both_objects(
     whose own work then raises must discard both objects itself.
     """
     version_to_write = build_version_to_write(document, HANDOVER_INLINE_LIMIT)
-    _write_topology(handover, version_to_write.document)
+    _write_topology(handover, _build_with_resolution(version_to_write.document))
     _write_series(handover, version_to_write.rows, stored, limits)
+
+
+def _build_with_resolution(document: dict[str, Any]) -> dict[str, Any]:
+    """A solver is handed the resolution the network names, or the one its first gap gives
+    when every label is a timestamp. The stored version keeps only the one it names."""
+    if document.get(_RESOLUTION) is not None:
+        return document
+    inferred = find_resolution([str(label) for label in document.get(_TIMESTEPS) or ()])
+    return document if inferred is None else {**document, _RESOLUTION: inferred}
 
 
 def read_topology(handover: NetworkHandover) -> dict[str, Any]:

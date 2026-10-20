@@ -232,6 +232,13 @@ class NetworkModel(NamedModel):
     def _serialize_timesteps(self, data: tuple[str, ...]) -> list[str]:
         return list(data)
 
+    resolution: StorableText | None = Field(
+        default=None,
+        description="How long each timestep lasts, as an ISO 8601 duration such as PT1H.",
+    )
+    """Left out of every dump while unset, so a network that never had one stores no key: the
+    previous release refuses a document with a key it does not know."""
+
     constraints: tuple[CustomConstraint, ...] = Field(
         default=(),
         description="Custom constraints a solve applies, in the modeller's order.",
@@ -273,6 +280,8 @@ class NetworkModel(NamedModel):
             if self.description != other.description:
                 return False
             if self.timesteps != other.timesteps:
+                return False
+            if self.resolution != other.resolution:
                 return False
             if self.constraints != other.constraints:
                 return False
@@ -491,6 +500,8 @@ class NetworkModel(NamedModel):
         # field plus a field serializer avoids building every component's
         # parameters twice on each dump.
         data: dict[str, Any] = handler(self)
+        if data.get("resolution") is None:
+            data.pop("resolution", None)
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
             for key, component in self._components_by_key()

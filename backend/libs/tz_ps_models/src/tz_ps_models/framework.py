@@ -211,6 +211,12 @@ class Framework(Protocol):
         """
         return []
 
+    def list_solve_problems(self, model: NetworkModel) -> list[str]:
+        """Every reason the network cannot be solved as it stands, which refuses a run before
+        it starts and never a save. The runner calls it before it submits, so it must not
+        raise for any network the framework can describe."""
+        return []
+
     @property
     def supports_constraints(self) -> bool:
         """Whether a network of this framework may hold custom constraints. A network
