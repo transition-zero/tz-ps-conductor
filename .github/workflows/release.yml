@@ -9,7 +9,7 @@ on:
         options: [major, minor, patch]
         required: true
       dry_run:
-        description: Build and smoke-test only, keep the wheel as a workflow artifact, release nothing
+        description: Build and smoke-test only, keep the wheel and the desktop installers as workflow artifacts, release nothing
         type: boolean
         default: false
 
@@ -57,11 +57,18 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
 
-  release:
+  desktop:
     needs: [version, build]
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      wheel_version: ${{ needs.version.outputs.version }}
+
+  release:
+    needs: [version, build, desktop]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -70,16 +77,22 @@ jobs:
           name: tz-ps-composer-${{ needs.version.outputs.version }}
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-app-*
+          merge-multiple: true
+          path: desktop
+
       # With assets, gh creates a draft, uploads, then publishes, so the tag appears only
       # once every asset is attached. It deletes the draft on a failed upload, which leaves
       # the next attempt free to release the same version; --draft would leave it behind.
-      - name: Tag the commit and release the wheel and sdist
+      - name: Tag the commit and release the wheel, the sdist and the desktop app
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: v${{ needs.version.outputs.version }}
         run: |
-          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+          gh release create "$TAG" dist/* desktop/* --target "$GITHUB_SHA" --title "$TAG" --generate-notes
 
   deploy-pages:
     needs: release

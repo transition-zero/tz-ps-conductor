@@ -65,7 +65,9 @@ required check pending forever.
   pins the same for the drift job's `release-manifest-check` step.
 - **`release.yml` runs only on dispatch, `nightly-release.yml` on dispatch and a
   schedule, `build-wheel.yml` only when a workflow calls it, and `deploy-pages.yml` on
-  dispatch or when `release.yml` calls it**, so none carries the draft guard. A real
+  dispatch or when `release.yml` calls it**, so none carries the draft guard. Both
+  release workflows also call `desktop.yml`, whose draft guard passes there, since the
+  event is the dispatch or the schedule. A real
   release or nightly refuses to start off `main`; a dry run may start from any branch.
   `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
   is unset. A published nightly's release notes go to Slack when the secret
