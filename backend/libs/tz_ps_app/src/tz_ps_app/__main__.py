@@ -113,7 +113,10 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     configure_run(parser, root=args.root, port=args.port)
     # Taken here as well as in the app's lifespan, so a refusal is one line, not a
     # startup traceback, and comes before the port is bound.
-    start_root_lock()
+    try:
+        start_root_lock()
+    except OSError as exc:
+        parser.exit(STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n")
     http_server = get_config(HttpServerConfig)
     server = _ReportingServer(
         uvicorn.Config(
