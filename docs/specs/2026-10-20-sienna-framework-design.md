@@ -1,0 +1,1576 @@
+# Sienna framework design
+
+This document is the design for adding Sienna as Composer's third framework, epic #984.
+The product requirements, with the Gherkin for F1 to F6, are in the PRD beside it,
+`docs/specs/2026-10-20-sienna-framework-prd.md`.
+
+It has five parts:
+
+1. The epic's design, as the owner approved it, with the corrections the owner settled
+   after the spike applied in place. Each correction is marked **Changed after the
+   spike**, says what the epic said, and names the finding behind it.
+2. The decisions settled at review after the epic body was written, and those settled
+   after the spike.
+3. The spike's findings, with the evidence and the pinned upstream versions.
+4. The runtime protocol, as the spike found it. It replaces the sketch in part 1.
+5. The rollback plan.
+
+## Goal and scope
+
+Sienna joins PyPSA and Calliope as Composer's third framework. A modeller who keeps a power
+system in Sienna's OpenAPI document format can:
+
+- import a Sienna system document and the HDF5 file that holds its series, from Python and
+  over HTTP (F1);
+- see its buses, branches, loads, generators and storage as Composer components, described
+  over the existing framework endpoints and pages (F2);
+- edit values and series with the same API and checks as a PyPSA network, with
+  `validate()` reporting Sienna's own rules (F3);
+- solve single-stage economic dispatch with PowerOperationsModels.jl and HiGHS, and be
+  told before a run starts whether the network can be solved as it stands (F4);
+- read the dispatch, branch flows and objective as a new version of the network (F5);
+- write the network back as a Sienna document from Python, with every part Composer does
+  not model, forecasts included, unchanged (F6).
+
+**Changed after the spike:** the epic named PowerSimulations.jl for the solve. On the
+Sienna line that reads this format, the dispatch formulations are in
+PowerOperationsModels.jl (finding 1).
+
+Sienna is the first framework whose solver runtime is not a Python package, so this epic
+also settles how Composer runs a solver runtime outside its own process. GenX and any later
+Julia framework reuse that.
+
+Left out:
+
+- unit commitment, multi-stage simulations, forecasts as solve inputs, reserves and market
+  products;
+- solving a system that uses component types outside the thirteen this epic models (it
+  imports, edits and writes; its run is refused with the reason);
+- converting between PyPSA, Calliope and Sienna networks;
+- power flow, dynamics and investment planning;
+- an HTTP route for writing a network file;
+- removing or editing carried data (listing it is in scope);
+- a Sienna-specific user interface;
+- solving RTS-GMLC (it needs reserves, reservoir hydro and tap transformers; it is a
+  round-trip fixture);
+- publishing the Sienna packages in the `tz-ps-composer` wheel or the main image.
+
+## Why this is not trivial
+
+- **A framework is three packages found by entry point**
+  (`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:44`,
+  `backend/libs/tz_ps_ports/src/tz_ps_ports/solver.py`,
+  `backend/src/tz_ps_composer/dependencies.py:70,96,145`,
+  `backend/libs/tz_ps_runner/src/tz_ps_runner/registry.py:19,58`). Each new framework costs about
+  eight shared-file edits: an import-linter layer, `root_packages`, coverage, `mypy_path`, a
+  uv source, the framework-blind contracts, the release manifest and `scripts/serve.sh`.
+- **No solve runs outside the worker process.** Every solve runs on a thread in the worker;
+  there is no subprocess, container or sidecar in the solve path, and nothing cancels a
+  child process. `SolveRequest` (`tz_ps_ports/solver.py:68`) carries no cancellation
+  signal. The durable runner is DBOS inside the Composer process. Composer deploys to Cloud
+  Run, which gives a container no Docker socket.
+- **A version has nowhere to keep bytes.** `MetadataValue` is `bool | int | float | str`
+  (`tz_ps_models/values.py:14`), and every edit clears metadata through
+  `clear_results` (`tz_ps_models/network.py:541`).
+- **No framework writes a network file.** `backend/src/tz_ps_composer/network.py` has
+  `import_network` and `load_network_file` only.
+- **Sienna's format is pre-1.0.** SiennaSchemas holds OpenAPI specs for 183 types in six
+  groups; `power-openapi-models` (BSD-3-Clause) generates pydantic v2 from a pinned release
+  and refuses an incompatible schema version. Components reference each other by integer
+  `id`, and many attributes have a sibling `*_units` attribute (`NATURAL_UNITS` or
+  `COMPONENT_BASE`).
+- **Not yet checked, for the spike:** the HDF5 dataset layout PowerSystems.jl's importer
+  expects; whether forecast datasets copy byte-for-byte beside rewritten `SingleTimeSeries`;
+  the default formulations behind `template_economic_dispatch()` in the pinned
+  PowerSimulations.jl.
+- **Changed after the spike:** the spike answered each of these (findings 3 and 4). The
+  "183 types in six groups" are 383 schemas in 187 files, of which 48 are component types
+  of a `SystemDocument` (finding 11).
+- **The Calliope epic is the worked example.** Its decision 19 says to overturn its
+  shared-code choice if "a third framework arrives; then the generator plumbing and the
+  multi-port class behaviour are worth a shared design"
+  (`docs/specs/2026-10-01-calliope-framework-design.md:1355-1356`).
+
+## Decisions
+
+Decisions 1 to 12 were settled by the owner on 20 October 2026, 14 to 38 over five review
+rounds the same day, and 13 after them. The upstream claims (formulation names,
+HDF5 layout, schema behaviour) stay provisional until the spike confirms them.
+
+**Changed after the spike:** the spike checked the upstream claims, and the owner settled
+the corrections on 20 October 2026. Decisions 2, 3, 4, 8, 10, 11, 13, 14, 16, 17, 18, 19,
+20, 23 and 37 below carry them, each marked where it changed.
+
+### 1. Where the solver runtime runs - **Decided**
+
+A `julia` subprocess, everywhere. On a laptop, `tz-ps-composer provision sienna` installs
+Julia with `juliaup` into `~/tz-ps-composer/runtimes/sienna/`, instantiates the project and
+builds a PackageCompiler sysimage. A `julia` already on PATH with the project instantiated
+also counts as provisioned. A run never provisions. In the image the runtime is baked in
+(decision 17).
+
+Rejected: juliacall in-process (a Julia crash takes the worker down); an OCI launcher that
+runs `docker run` (nothing to run it on Cloud Run); a Cloud Run sidecar or remote service
+(two deployment shapes; deferred until managed compute needs it).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 2. The licence boundary - **Decided, pending counsel**
+
+Composer is Apache-2.0; PowerSystems.jl, PowerSimulations.jl and power-openapi-models are
+BSD-3-Clause; GenX.jl is GPL-2.0. A solver runtime is a separate program, started as a
+subprocess, talking to Composer only through files and an exit status. Composer never
+imports or links runtime code; the import-linter contracts enforce that. A runtime whose
+licence allows it may live in `backend/runtimes/<framework>/`; one incompatible with
+Apache-2.0 lives in its own repository and reaches the image as a built artefact. Whether a
+baked-in GPL runtime is aggregation is the question for counsel, answered before rung 8 and
+recorded under Decisions in root `CLAUDE.md`.
+
+**Decided:** by @jed72, 2026-10-20, pending counsel.
+
+**Changed after the spike:** the runtime uses PowerOperationsModels.jl and
+InfrastructureOptimizationModels.jl (BSD-3-Clause) in place of PowerSimulations.jl, and
+JuMP.jl, which is MPL-2.0 (finding 1).
+
+### 3. Component types - **Decided**
+
+Thirteen, fixed for this epic, named as Sienna names them: `ACBus`, `Arc`, `Line`,
+`TwoWindingTransformer`, `TransformerCircuit`, `Area`, `LoadZone`, `PowerLoad`,
+`ThermalStandard`, `RenewableDispatch`, `RenewableNonDispatch`, `HydroDispatch`,
+`EnergyReservoirStorage`. Everything else is carried data.
+
+**Changed after the spike:** the epic named twelve types, with `Transformer2W`. Schema
+0.2.0 has no `Transformer2W`. Its `TwoWindingTransformer` holds only a reference to a
+`TransformerCircuit`, which holds the arc, the impedance and the rating, so both are
+modelled (finding 5).
+
+Rejected: Composer-level roles with the Sienna type as an attribute (a hand-maintained
+mapping); growing the list for RTS-GMLC (reserves and reservoir hydro are new
+formulations).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 4. Carried data - **Decided**
+
+Every part of the document the import does not model is kept opaque as two attachments of
+the network (decision 23): `sienna/carried.json` (components of other types, supplemental
+attributes, association tables, `ext`, the document's `name`, `description` and
+`frequency`, and the association rows of every carried series) and `sienna/carried.h5` (the
+datasets of every carried series, as bytes). It is merged back on write unchanged. A carried
+series takes no part in the common-axis check. The import log names each carried component
+type with its count, each carried association table and the number of carried forecasts;
+carried data is not an import warning. `network.list_carried()` lists each carried item
+with its type, Sienna id and the components it references; removing or editing one is
+deferred.
+
+**Changed after the spike:** a `DeterministicSingleTimeSeries` row is a view of a
+`SingleTimeSeries` and shares its array. Its row is carried, but its array is not: on
+write, the writer points the row at its series' new array, so the view stays in step with
+an edited series. `sienna/carried.h5` holds only the arrays no modelled series shares
+(findings 3 and 12). The epic said every carried series is merged back unchanged.
+
+Rejected: a visible `SiennaCarried` component type; dropping with warnings (lossy);
+metadata as the store; a `System` component type for the source properties.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 5. Component identity and Sienna ids - **Decided**
+
+Composer identifies a component by name within its type. The Sienna `id` is a read-only
+input attribute: an edit that sets, changes or clears it is refused by name, and
+`validate()` reports two components, modelled or carried, sharing an id. A component created
+in Composer gets its id when it is added: one above the highest id the network has ever
+given, over modelled and carried components together and across every version, including
+after a restore. An id is never given twice in a network's history. A write copies the ids
+it finds, so every write of one version gives the same ids. A document with two components
+of one type and one name is refused at import with `duplicate-component-name`.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 6. Units - **Decided**
+
+Values and their `*_units` attribute are stored as the document gives them and never
+converted. `validate()` checks the schema's rules: `base_power` present and positive when
+any attribute is `COMPONENT_BASE`; `active_power` within `active_power_limits`; each limits
+pair ordered; ratings positive. Comparisons across conventions are made in MW, multiplying a
+`COMPONENT_BASE` value by `base_power` for the comparison only; the base-power rule fires
+first. The runtime receives the document as written.
+
+Rejected: normalising to natural units at import (changes the document on round trip); a
+"per-unit range" rule (no attribute-independent definition).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 7. Time axis - **Decided**
+
+The time axis is regular, with an explicit resolution. At import it is the common axis of
+the modelled components' `SingleTimeSeries`; series that disagree refuse import with
+`mixed-time-axes`. An irregular axis is a solve preflight problem naming the first
+irregular gap, and refuses to write with `irregular-time-axis`; nothing is resampled. Each
+snapshot lasts the resolution, so a single-snapshot network solves. Forecast kinds are
+carried data. A network with no series has no time axis; it imports, saves and writes, and
+its run is refused as a solve preflight problem.
+
+Rejected: resampling or trimming at import; a `validate()` rule for the missing axis.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 8. Framework version - **Decided**
+
+`Framework.version` is the Sienna schema version the registry was generated from, without
+the `v` that `__schema_version__` carries. The runtime writes the version and the git tree
+hash of PowerSystems.jl, PowerOperationsModels.jl, InfrastructureOptimizationModels.jl
+and HiGHS to the solver log and to the solved version's metadata.
+
+**Changed after the spike:** the epic named the PowerSystems.jl and PowerSimulations.jl
+versions. The runtime does not use PowerSimulations.jl, and a branch's version number does
+not identify its code, so the tree hash is recorded too (findings 1 and 2).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 9. Schema version compatibility - **Decided**
+
+Accept what `power-openapi-models`' `read_document` accepts; refuse otherwise with
+`unsupported-schema-version` and the `SchemaVersionError` as the detail. Pin the exact
+`power-openapi-models` version everywhere it appears, as `calliope==0.7.0` is.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 10. Solve options and slacks - **Decided**
+
+`time_limit` (seconds, HiGHS's own limit), `use_slacks` (bool, default false), `solver`
+allowed only `"highs"`, and `solver_options` as an allow-list of HiGHS keys with
+file-writing keys refused. Anything else is refused by name. With `use_slacks`, both balance
+slacks are added at the reference bus of each connected network, and each reference
+`ACBus` reads back `unserved_power` and `excess_power`; no other bus has them. Without it, a
+shortfall or oversupply fails as `infeasible` with HiGHS's status and message. With it, a
+shortfall or oversupply that the line ratings cannot carry to the reference bus still fails
+as `infeasible`. `horizon` and `resolution` are not options.
+
+**Changed after the spike:** the epic said each `ACBus` reads back the two slacks. Under
+`PTDFNetworkModel`, PowerOperationsModels.jl adds one slack pair per reference bus, not one
+per bus (finding 7).
+
+Rejected: curtailing fixed renewables implicitly.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 11. Registry generation - **Decided**
+
+`ci_scripts/generate_sienna_registry.py` reads the SiennaSchemas release asset
+`schemas-v0.2.0.tar.gz`, vendored into the repository with its SHA-256, at the tag
+`power-openapi-models` names. It resolves the six `openapi-*.json` index files to their
+per-type schema files, into `registry/sienna.gen.json`: full descriptions for the
+thirteen, and the reference attributes and group of every other type.
+
+**Changed after the spike:** the epic said the generator reads "the SiennaSchemas bundled
+OpenAPI JSON". No single bundled file holds the `x-unit` annotations: the bundles in
+`power-openapi-models` are strict validation schemas without them, and the annotations are
+in the release asset's per-type files (finding 11).
+`make sienna-registry-check` fails on drift and on a schema-version mismatch with the
+installed package; a narrowing check refuses a bump that narrows an attribute.
+
+Rejected: introspecting the pydantic models, which drop `x-unit` and descriptions.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 12. Writing and the release wheel - **Decided**
+
+Writing is a Python API only (`Network.write_network_file(path)`), through a new
+`tz_ps_composer.file_writers` entry point and `FileWriter` port, in `tz_ps_writer_sienna`.
+The four Sienna packages are left out of the wheel through `_NOT_RELEASED`, as Calliope's
+are; `make serve SIENNA=1` adds them locally.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 13. Licence reviewer - **Decided**
+
+Who reviews the licence boundary (decision 2) before rung 8 merges. Rung 1 also needs the
+user-validation owner (decision 21) named.
+
+- **Option A: counsel through the usual company route.** Needs lead time before rung 8.
+- **Option B: a named engineer reviews, and counsel is asked only about GPL aggregation.**
+  Faster, but the Sienna case raises no GPL question; the answer matters for GenX.
+
+**Recommendation:** B for Sienna, with the GPL aggregation question sent to counsel now so
+it is answered before GenX starts.
+
+Option B. A named engineer reviews the licence boundary before rung 8 merges, and the GPL
+aggregation question goes to counsel now. Rung 1 names the reviewer, as it names the
+user-validation owner.
+
+**Decided:** by @jed72, 2026-10-20.
+
+**Changed after the spike:** rung 1 names @jed72 as the licence reviewer and as the
+user-validation owner ("Named people").
+
+### 14. The dispatch formulation - **Decided, names confirmed in the spike**
+
+All in PowerOperationsModels.jl: network `PTDFNetworkModel`; `Line` and
+`TwoWindingTransformer` as `StaticBranch`; `ThermalStandard` as `ThermalBasicDispatch`;
+`RenewableDispatch` as `RenewableFullDispatch`; `RenewableNonDispatch` as `FixedOutput`;
+`PowerLoad` as `StaticPowerLoad`; `HydroDispatch` as `HydroDispatchRunOfRiver`;
+`EnergyReservoirStorage` as `StorageDispatchWithReserves` with `reservation`,
+`cycling_limits`, `energy_target`, `complete_coverage` and `regularization` all false,
+which gives initial energy, efficiency, power and energy limits and a free end state; the
+balance slacks at `BALANCE_SLACK_COST` (1e6) with `use_slacks`. Costs come from each
+component's `operation_cost`, linear or piecewise.
+
+Rejected: `CopperPlateNetworkModel` for a first rung (no branch flows).
+
+**Changed after the spike:** the epic named `PTDFPowerModel`, `Transformer2W`, the
+StorageSystemsSimulations.jl formulation and PowerSimulations.jl's penalty, and rejected
+`CopperPlatePowerModel`. On the Sienna line that reads this format, the formulations and
+the network models are in PowerOperationsModels.jl under these names (finding 4).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 15. Carried data references - **Decided**
+
+`validate()` knows every Sienna type's reference attributes from the registry and reports a
+carried item that references a missing component. The save is refused until the component
+is restored; `list_carried()` shows which carried item blocks the delete.
+
+Rejected: checking only at write (too late); dropping the dangling item (lossy).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 16. What the runtime receives and when a run is refused - **Decided**
+
+The runtime receives only the thirteen modelled types. The solver refuses a run with
+`FailureReason.INVALID` before anything starts when carried data holds a component of any
+injection, branch or service type, naming each type. Carried dynamics, investments,
+forecasts, supplemental attributes and `ext` do not refuse a run.
+
+Rejected: passing the full document and letting PowerSimulations.jl model what it can;
+refusing any carried component.
+
+**Changed after the spike:** "twelve" is "thirteen", as decision 3 now reads.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 17. The image - **Decided**
+
+A second image, `tz-ps-composer:<version>-sienna`, built from a checkout with
+`--extra sienna` and two Julia build stages (instantiate; build the sysimage). The main
+image is unchanged while the Sienna packages are outside the wheel.
+
+Rejected: the packages in the wheel and the runtime in the one image (adds about a gigabyte
+to every deployment); no image support.
+
+**Changed after the spike:** the runtime adds about 2 GB, not about a gigabyte: the Julia
+install, a 1.14 GB sysimage and about 230 MB of packages and binary artefacts. This is an
+estimate from this Mac; no Linux image was built (finding 8).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 18. Limits, phases and time - **Decided**
+
+The launcher passes `SolveLimits.memory_limit_bytes` as `--heap-size-hint`, keeps the run
+directory under `spill_directory`, and starts the runtime in its own process group. The
+runtime prints `::phase <name>` at `started`, `built`, `solving`, `writing` and `done`.
+
+| Stretch | Allowance | On overrun |
+| --- | --- | --- |
+| Start to `solving` | start-up allowance (config, default 120 s) | `solver_error`: did not reach "solving" within N s |
+| `solving` to `writing` | `time_limit` plus grace (config, default 30 s); with no `time_limit`, the configured maximum, default none | kill, then `timed_out` |
+| `writing` to exit | writing allowance (config, default 60 s) | `solver_error`: did not finish "writing" within N s |
+
+The cold-start bound is measured in the spike on a CI runner and approved by the owner at
+the rung 1 review.
+
+**Changed after the spike:** the owner approved the bound on this Mac's figure, not a CI
+runner's: with the sysimage, c_sys5 reaches `::phase solving` within 30 s of launch and
+exits within 45 s. The start-up allowance's default of 120 s stays. The figures on
+GitHub-hosted Linux, macOS and Windows runners are measured with the drafted workflow when
+the rungs are pushed for review (finding 8).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 19. Parity tolerances - **Decided**
+
+Objective within 1e-6 relative; each output value within the larger of 1e-6 relative and
+1e-6 MW absolute; outputs in natural units; flow positive from the arc's `from` bus to its
+`to` bus. The direct reference solve is pinned to the same PowerOperationsModels.jl,
+HiGHS and options, in the runtime's own test suite. A fixture with a non-unique optimum is
+compared on objective and constraint satisfaction only.
+
+**Changed after the spike:** the epic pinned the direct solve to PowerSimulations.jl; the
+runtime uses PowerOperationsModels.jl (finding 1).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 20. Reference systems - **Decided**
+
+`c_sys5` is the CI fixture and the tutorial; the spike checks its optimum is unique, or a
+perturbed copy is used. RTS-GMLC is the nightly round-trip fixture and does not solve.
+
+**Changed after the spike:** c_sys5's optimum is unique, so no perturbed copy is used. It
+holds five of the thirteen types, so the other types need fixtures of their own
+(findings 2 and 6).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 21. User validation - **Decided**
+
+Two external Sienna users bring a document of their own: after rung 7 (import, edit,
+write), so a document that does not round-trip changes scope before the runtime is built,
+and after rung 9 (solve). Owned by product; the owner is named in rung 1 (decision 13).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 22. Infeasibility detail - **Decided**
+
+HiGHS's status and message. Snapshots with unmet demand are available only with
+`use_slacks`.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 23. Attachments - **Decided**
+
+A new warehouse concept: an **attachment** is a named byte blob that belongs to one version
+of a network and is saved, loaded, copied and versioned with it.
+`NetworkModel.attachments: Mapping[str, bytes]`; the git warehouse stores each as a file
+beside the version's document, the JSON warehouse as a sibling file. The handover does not
+carry attachments, so a solver never sees them. A version published from a solve, whatever
+its status, carries the attachments of the version the run was submitted from, unchanged. A
+per-network cap is config (`storage.attachment_cap_bytes`); an import over it is refused
+with `carried-data-too-large`. Its default is 256 MB (256,000,000 bytes).
+
+**Changed after the spike:** the epic gave the cap no default. The owner set 256 MB against
+RTS-GMLC's measured carried size of about 1.1 MB (finding 12).
+
+Rejected: JSON or base64 strings in metadata; the object store (solve scratch, not
+versioned).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 24. Cancellation and shutdown - **Decided**
+
+`SolveRequest` gains `cancelled: threading.Event`, set by the runner on cancel and by the
+executor on stop; `FailureReason` gains `CANCELLED`. A solver may ignore it. The Sienna
+solver sends SIGTERM to the runtime's process group, SIGKILL after a grace period, and
+discards the run directory. The launcher keeps a registry of live children with an
+`atexit` hook and signal handlers, and records each child so an abrupt termination is swept
+later (decision 33).
+
+Rejected: no cancellation (a Julia process keeps a Cloud Run instance busy).
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 25. Solve preflight problems - **Decided**
+
+A **validation problem** blocks a save and a write. A **solve preflight problem** blocks
+only a run, refused with `FailureReason.INVALID` before anything starts: no time axis, a
+time axis without a resolution, an irregular time axis, and carried data of an injection,
+branch or service type. The framework declares its preflight checks through a new
+`Framework.list_solve_problems(network)`, and the runner calls it before it submits.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 26. Output attributes - **Decided**
+
+Outputs have their own names and fixed natural units: `active_power_dispatch`, `flow`,
+`unserved_power`, `excess_power`, `charge_power` and `discharge_power` in MW;
+`energy_stored` in MWh. Inputs keep their `*_units` attributes and a solve never changes
+them. Writing a version writes inputs only.
+
+Rejected: writing the dispatch into the `active_power` input.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 27. Storage acceptance - **Decided**
+
+Per snapshot `t`: `E_t = E_(t-1) + (eta_in * P_charge,t - P_discharge,t / eta_out) * dt`,
+with `E_0` the initial energy, `eta_in` and `eta_out` the component's efficiencies, and `dt`
+the resolution in hours. Fixtures: hourly and 30-minute snapshots, each two buses, six
+snapshots, one `EnergyReservoirStorage` with 10 MWh initial energy; a single-snapshot case;
+and a terminal-state fixture whose only feasible dispatch discharges 9.5 MW and leaves the
+battery empty. Energy within the larger of 1e-6 relative and 1e-6 MWh.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 28. Source properties - **Decided**
+
+The document's `name`, `description` and `frequency` are carried data, round-trip only,
+because an edit clears metadata. None changes an economic dispatch. Anything a solve reads
+must be a component attribute or a solve option. `build_document(include_carried=False)`
+writes the network's name and a null `frequency`.
+
+Rejected for now: an editable `System` component.
+
+**Decided:** by @jed72, 2026-10-20.
+
+### 29 to 38. Clarifications - **Decided**
+
+- **29. Attachment inheritance on publish:** as decision 23. Rejected: carrying attachments
+  through the handover.
+- **30. Series on carried components:** carried with the component; no part in the
+  common-axis check; copied unchanged on write.
+- **31. Sienna id edits:** as decision 5.
+- **32. Solver-required system settings:** none in this epic. A 50 Hz and a 60 Hz document
+  solve the same, and the 50 Hz write states 50 Hz.
+- **33. Orphan recovery:** the pid record holds the child's and the owner's pid and start
+  time. A sweep, under an exclusive lock on the record directory, kills a recorded child
+  only when its owner is dead and the child still has the recorded start time. Records
+  live in `spill_directory/sienna-runtimes/`, or `<system temp>/tz-ps-composer/sienna-runtimes/`
+  with no limits.
+- **34. Comparing values across conventions:** as decision 6.
+- **35. Regular time axis:** as decision 7. Rejected: per-snapshot durations.
+- **36. Where the resolution lives:** a framework-neutral `NetworkModel.resolution: str |
+  None`, an ISO 8601 duration such as `PT1H`, set with
+  `network.set_time_axis(snapshots, resolution=...)` and the time-axis endpoint, stored in
+  the version document and carried in the handover. It must be a positive fixed duration of
+  days, hours, minutes and seconds; zero, negative and calendar durations are refused at the
+  setter (422 over HTTP, `ValueError` in Python). Unset with two or more snapshots it is
+  inferred from the first gap; unset with one snapshot is a solve preflight problem. PyPSA
+  and Calliope ignore it.
+- **37. Series values and scaling:** Composer stores exactly the HDF5 numbers. Each
+  association row's non-value fields other than the time-axis fields are input attributes
+  in a family addressed by the series name, `series_info[name=<series>].<field>`, matched by
+  `PortFamily.pattern`. The time axis is authoritative for `resolution`,
+  `initial_timestamp` and length. The writer derives a row's identity and ownership fields
+  from the component at write time; an imported series keeps its identifier. The runtime
+  uses each series as PowerOperationsModels.jl does: the formulation multiplies it by a
+  fixed component attribute, such as a load's `max_active_power`.
+  **Changed after the spike:** the epic said the runtime applies
+  `scaling_factor_multiplier`. Schema 0.2.0 has no such field; the multiplier is fixed by
+  the formulation (finding 3).
+- **38. Excess generation:** as decision 10, with an oversupply fixture run with and
+  without slacks.
+
+**Decided:** by @jed72, 2026-10-20.
+
+## Design
+
+### Packages
+
+```mermaid
+flowchart TB
+  subgraph above["composer, http, runner (unchanged)"]
+    C[tz_ps_composer]
+    RN[tz_ps_runner]
+  end
+  subgraph plugins
+    RSN[tz_ps_reader_sienna<br/>document + HDF5 -> ReadSystem]
+    WSN[tz_ps_writer_sienna<br/>NetworkModel -> document + HDF5]
+    SSN[tz_ps_solver_sienna<br/>handover -> run directory -> handover]
+  end
+  subgraph frameworks
+    FSN[tz_ps_sienna<br/>registry, 13 types, rules, carried data,<br/>import_network, build_document]
+    SS[tz_ps_solver_support]
+    RS[tz_ps_reader_support]
+  end
+  subgraph runtime["backend/runtimes/sienna, a separate process"]
+    RT[Sienna solver runtime<br/>Julia project: PowerSystems.jl,<br/>PowerOperationsModels.jl, HiGHS.jl]
+  end
+  C -. tz_ps_composer.frameworks .-> FSN
+  C -. tz_ps_composer.file_loaders .-> RSN
+  C -. tz_ps_composer.file_writers .-> WSN
+  RN -. tz_ps_runner.solvers .-> SSN
+  SSN --> FSN
+  SSN --> SS
+  SSN -- run directory, exit status --> RT
+  RSN --> FSN
+  RSN --> RS
+  WSN --> FSN
+```
+
+**Changed after the spike:** the epic's diagram showed 12 types and PowerSimulations.jl in
+the runtime (findings 1 and 5). The reader and writer use `h5py` and write InfraStore's
+HDF5 layout themselves (finding 3).
+
+### The runtime protocol
+
+**Changed after the spike:** "The runtime protocol, as the spike found it", below the
+findings, replaces this sketch. The sketch is kept as the epic gave it.
+
+```text
+run directory (under SolveLimits.spill_directory when there is one)
+  system.json          the SystemDocument of the twelve modelled types, without carried data
+  <name>.h5            the HDF5 series file the document names (absent when no series)
+  params.json          time_limit, use_slacks, solver_options
+results
+  result.json          status, objective, solve_time, package versions
+  results.parquet      output attributes per component per snapshot, natural units
+stdout
+  ::phase started | built | solving | writing | done, one line each, in order; solver log otherwise
+exit status
+  0  optimal         3  HiGHS time limit
+  2  infeasible      other  runtime error; stderr is the solver log's tail
+process
+  own process group; --heap-size-hint from memory_limit_bytes; SIGTERM then SIGKILL on cancel or exit
+```
+
+Exit 0 places outputs on components, with the objective, solve time and versions in
+metadata. Exit 2 is `INFEASIBLE`; exit 3, or a kill while solving, is `TIMED_OUT`; a phase
+overrun or any other exit is `SOLVER_ERROR` with the phase or the exit status and last log
+lines; a cancel is `CANCELLED`; `is_provisioned()` false before the run is
+`SOLVER_NOT_PROVISIONED`.
+
+### Risks
+
+- **Schema churn:** exact pins, the drift check, refusal at import.
+- **Cold start:** the sysimage, a start-up allowance separate from `time_limit`, a measured
+  bound.
+- **Image size:** the `-sienna` image adds about a gigabyte; the spike measures it.
+- **Two kinds of solver in one worker:** the launcher owns the child's memory, scratch
+  space, time and shutdown.
+- **HDF5 layout and formulation names:** settled by the spike before rungs 6 and 8.
+- **Unreleased upstream:** the runtime pins Sienna branches by tree hash. Upstream can
+  change the format before a release; a bump that changes the schema version is refused
+  at import with `unsupported-schema-version` until the pin of `power-openapi-models`
+  moves with it.
+
+**Changed after the spike:** the image adds about 2 GB (finding 8); the HDF5 layout and
+the formulation names are settled (findings 3 and 4); the unreleased-upstream risk is new
+(finding 1).
+- **Shared changes:** attachments, cancellation and preflight each land in their own rung,
+  so a Sienna PR never carries a core change.
+
+## Changes by package
+
+- `tz_ps_models`, `tz_ps_ports`, `tz_ps_runner`: `NetworkModel.attachments`,
+  `NetworkModel.resolution`, `Framework.list_solve_problems`, `SolveRequest.cancelled`,
+  `FailureReason.CANCELLED`, the runner's preflight refusal, the `FileWriter` port.
+- Warehouse adapters: attachments in the git and JSON warehouses, with the size cap.
+- `tz_ps_composer`, `tz_ps_http`: `Network.write_network_file`, the
+  `tz_ps_composer.file_writers` entry point, `network.list_carried()`, the resolution
+  setter, the import route's second file part.
+- New `tz_ps_sienna`, `tz_ps_reader_sienna`, `tz_ps_writer_sienna`, `tz_ps_solver_sienna`.
+- New `backend/runtimes/sienna/` (Julia project) and `ci_scripts/generate_sienna_registry.py`.
+- Shared files: import-linter layers and framework-blind contracts, `root_packages`,
+  coverage, `mypy_path`, uv sources, the release manifest's `_NOT_RELEASED`,
+  `scripts/serve.sh`, a second image build, and `GLOSSARY.md` (solver runtime, carried data,
+  write, attachment, solve preflight problem, and a wider network file).
+- `docs/`: the design and PRD, the methodology page, the how-to, the reference,
+  known differences and `docs/examples/sienna/`.
+
+## Test plan
+
+The Gherkin for each scenario is in the PRD's F1 to F6.
+
+| Acceptance criterion | Test (public boundary) |
+| --- | --- |
+| F1: a document and its series file import; carried data is kept and named; incompatible, missing-file, mixed-axis, duplicate-name and over-cap documents are refused; a static document imports | `sienna_file_import.feature` |
+| F2: the framework lists with its schema version, units conventions and references; a carried type's references are checked | `sienna_components.feature`, framework description features |
+| F3: edits save new versions; ids are read-only; limits and base power are checked across conventions; dangling references, including from carried data, block a save; `list_carried()` shows the blocker | `sienna_validation.feature` |
+| F4: `c_sys5` matches the direct solve within the parity tolerances; preflight refusals; resolution rules; slacks; time limits and phase overruns; cancellation and shutdown end the runtime; unknown options are refused | `sienna_solve.feature`, the runtime's own suite, launcher tests |
+| F5: outputs read back in MW with inputs unchanged; storage balances; an edit clears results; results frames join with PyPSA's | `sienna_solve.feature`, storage fixtures |
+| F6: an imported document round-trips through PowerSystems.jl; carried data and forecasts survive edits, solves and restarts; fresh ids; irregular axes and validation problems refuse to write | `sienna_file_write.feature`, RTS-GMLC nightly |
+| Attachments save, load, copy, version and survive a solve | `attachments.feature` |
+| Preflight, resolution and cancellation are framework-neutral | runner and ports tests; PyPSA and Calliope suites unchanged |
+
+## Decisions settled at review
+
+The owner settled these on 20 October 2026, after the epic body was written. They add to
+the decisions above and do not reopen them, except where a paragraph says it replaces one.
+
+### Cancellation
+
+- **What cancels a run.** `POST /runs/{id}:cancel` over HTTP and `SolveRun.cancel()` in
+  Python. Both call `Runner.cancel(run_id)`. The `Executor` port gains
+  `cancel_solve(job_id)` and `stop()`, and neither raises for a job the executor does not
+  hold. The route answers 202 with the run resource and a `Location`, because the cancel
+  takes effect after the response, as `create_run` answers 202. It answers 404 for an
+  unknown run, and 202 with the run unchanged for a run that has already finished. The
+  colon action follows the existing `:copy` and `:restore` routes.
+- **What a cancelled run shows.** The job fails with the failure reason `cancelled`. The
+  HTTP run status maps that reason to `cancelled`, which `RunStatus` already has. The
+  network shows `failed`. `JobStatus` and `NetworkStatus` gain no member. In Python,
+  `SolveRun.get_status()` answers `JobStatus.FAILED` and `find_outcome().failure_reason`
+  answers `CANCELLED`.
+- **A cancel that meets the run's completion.** The first terminal outcome recorded wins.
+  The run store's guarded write refuses a different second outcome. A runtime that exited
+  0 before the signal is a success, and its results are published. A half-written handover
+  is never published, because the worker publishes a handover only when `solve` returns.
+- **A cancel before the solver starts.** The run ends `cancelled`, and no solve starts. For
+  a job that is submitted but not running, the runner records the outcome through the
+  guarded write and tells the executor. When the queued step runs, `mark_running` answers
+  the terminal status, and the worker returns without calling the solver. No version is
+  written, and the network's status does not change, the same as for a solve preflight
+  refusal.
+- **A cancel while the solver runs.** The executor sets the attempt's `cancelled` event.
+  The Sienna solver checks it between log polls. It sends SIGTERM to the runtime's process
+  group, SIGKILL after the grace period, removes the run directory and raises
+  `SolveError(CANCELLED)`. The worker then publishes the parent with its outputs dropped, as
+  it does for any failed attempt. The grace period is decision 18's grace, 30 s by default.
+- **Where the events live.** The events are local to the process. The worker keeps one per
+  running attempt, keyed by job id, from when it builds the `SolveRequest` until the
+  attempt returns. A DBOS step cannot checkpoint an event, so nothing is added to the
+  checkpointed `SolveAttempt`.
+- **Retries and two runs of one network.** The Sienna solver never raises
+  `TransientSolveError`, so there is no retry in the process; recovery after a crash rests
+  on the sweep. Each attempt has its own run directory, keyed by solve id and attempt. Two
+  runs of one network at once are allowed, as for PyPSA.
+- **Windows.** The launcher starts the runtime with `CREATE_NEW_PROCESS_GROUP`, sends
+  `CTRL_BREAK_EVENT`, then calls `TerminateProcess` after the grace period. If the runtime
+  starts child processes, the owner revisits a Windows job object. The spike findings
+  below record what the runtime starts.
+- **Shutdown.** No package installs a SIGTERM or SIGINT handler, because uvicorn owns the
+  signals under `serve`. This replaces the signal handlers of decision 24. A role
+  interface `StoppableSolver.stop()` sits in `tz_ps_ports`, and `SolverRegistry.stop()`
+  calls it on every solver that has it. `stop_runner()` calls `executor.stop()` first,
+  which sets every running solve's event, then the registry's `stop()`, then
+  `stop_durable_runner()`. The launcher keeps its `atexit` hook for an exit that skips the
+  composition root. An abrupt kill relies on the sweep (decision 33).
+- **The run directory.** It is `<spill directory>/sienna-runs/<solve id>-<attempt>/`, with
+  mode 0700, and it is removed when the attempt ends, whatever the outcome. A directory
+  left after a crash is swept when the solver is next constructed, under the spill
+  directory only. A full disk or an unwritable spill directory is a `solver_error` that
+  names the directory.
+- **The solver log.** The run store's existing log cap applies. The log is not scrubbed of
+  the run directory's path.
+
+### Solve preflight and the time axis
+
+- **The preflight call.** `Framework.list_solve_problems(model) -> list[str]` has a default
+  on the protocol class that answers `[]`, as `list_network_problems` has. The runner reads
+  the submitted version's model and asks the framework before it dispatches, so a caller
+  that submits a `NetworkRef` directly is checked too. Any problem records the outcome
+  `INVALID` with the problems joined in the detail, and nothing is dispatched. A preflight
+  refusal publishes no version, and the network's status does not change.
+- **The stored resolution.** `NetworkModel.resolution` is left out of the stored document
+  when it is unset, so a PyPSA or Calliope document gains no key.
+- **`Network.set_time_axis(snapshots, *, resolution=None)`.**
+  - With no resolution, it behaves as the `timesteps` setter does now, including the
+    refusal while an input series is held.
+  - With a resolution, every label must be a timestamp, the labels must ascend, and the
+    value must be a positive fixed duration of days, hours, minutes and seconds.
+  - With a resolution and the same number of snapshots, every series is kept by position,
+    on every framework. A change of the resolution alone is always allowed.
+  - With a resolution and a different number of snapshots while a series is held, it
+    refuses as the setter does now.
+  - The existing setter and `PUT …/timesteps` without a resolution keep today's rules.
+- **A refused resolution.** A `ComposerError` beside `TimestepsSliceRefusedError`, mapped
+  to 422 `validation-failed` with an entry at the field. It is a `ValueError` subclass, so
+  decision 36's "`ValueError` in Python" holds. A resolution given with labels that are not
+  timestamps is refused with the same error.
+- **The resolution in the handover.** The input handover carries the resolution when it is
+  set, or infers it from the first gap when every label is a timestamp. Otherwise it
+  carries none. A Sienna network whose resolution cannot be inferred has the "needs a
+  resolution" solve preflight problem.
+
+### Refusal and error types
+
+- **Import refusals** use the existing `LoadFailureReason` members, with the slug and the
+  names in the detail. `missing-series-file` is `FILE_NOT_FOUND`. Every other import slug,
+  such as `unsupported-schema-version`, `mixed-time-axes`, `duplicate-component-name` and
+  `carried-data-too-large`, is `UNREADABLE_CONTENT`. A scenario's "refused with reason X"
+  reads as the slug in the refusal's detail.
+- **A series file name that is not a basename** is refused before anything is opened, as
+  `UNREADABLE_CONTENT` naming the value.
+- **An HDF5 external link or virtual dataset** refuses the import, naming the link.
+- **A component of a modelled type that `power-openapi-models` cannot validate** refuses the
+  import, with the validation error in the detail. It is not carried.
+- **A write refusal** is a typed error beside the `FileWriter` port in `tz_ps_ports`. It
+  carries the slug, such as `irregular-time-axis`, and the path.
+- **The attachment cap refusal** is a typed error in `tz_ps_datawarehouse` that names the
+  total and the cap in bytes.
+- **A Sienna id in a merge patch** is 422 `invalid-component-attributes` at that attribute.
+- **A write for a framework with no writer installed** raises the `ImportError` that
+  `get_file_loader` raises for a missing loader, naming the framework and its extra.
+- **`solver_options`** has only its keys checked, as for PyPSA. HiGHS reports a bad value,
+  which is a `solver_error`.
+
+### Sienna ids
+
+- A component gets its Sienna id when it is added to the network, not when the network is
+  written. This replaces PRD F3's scenario "A component created in Composer has no Sienna
+  id until it is written".
+- The id is one above the larger of the network's counter and the highest id among
+  modelled and carried components. Adding it raises the counter.
+- A write copies the ids it finds, so every write of one version gives the same ids.
+- A freed id is never reused. The counter is kept per network, across every version and
+  after a restore, so a component added after a restore never gets an id that a discarded
+  later version gave out.
+- The counter is `NetworkModel.id_counters: Mapping[str, int]` in the version document,
+  left out when it is empty. On every write, the warehouse sets each counter to the larger
+  of the incoming value and the current version's value. The write paths that copy the
+  parent's document carry it with no extra code.
+- The id is declared read-only with `ParameterType.is_read_only`.
+
+### Attachments and their storage
+
+- `NetworkModel.attachments` is left out of `model_dump` and of equality, so the stored
+  document never holds the bytes.
+- The git warehouse stores each attachment as a blob at `attachments/<name>` in the
+  version's tree. The JSON warehouse stores it as a file at `attachments/<name>` in the
+  network's directory, beside `network.json`.
+- A write of a whole model writes the model's bytes, and git stores equal bytes as one
+  blob. Every other write path (solve publish, series change, time-axis change, constraint
+  change) copies the parent commit's `attachments/` entries by blob sha and reads no
+  attachment byte.
+- A version stored before attachments existed has no `attachments/` entry and loads with
+  none.
+- `Network.solve` saves before it solves when the model differs from the saved document.
+  That check also compares a digest of the attachments, because `model_dump_json()` no
+  longer sees them.
+- An attachment name is lower-case segments separated by `/`. An empty, `.` or `..`
+  segment and a leading `/` are refused with a `ModelsError` naming the name.
+- The cap is `storage.attachment_cap_bytes`, read by the composition root and passed to each
+  adapter as a constructor argument. It applies to the total bytes of a version's
+  attachments. The warehouse checks it only when a save adds or changes an attachment, by
+  name and blob sha, so a lowered cap never makes an existing network unsavable. An import
+  is checked when its first version is written. A MB in a scenario is 1,000,000 bytes.
+- The cap's default is 256 MB (256,000,000 bytes), set after the spike measured
+  RTS-GMLC's carried size.
+
+### The parts of an HTTP import
+
+- The parts are `file`, then an optional `series_file`. Each part counts against
+  `max_import_bytes` on its own, and is staged as its own `<uuid>.nc`.
+- A `series_file` part before `file` is a 422 that says the file part must come first. A
+  series part with no document gets today's "no file part" refusal.
+- Only a Sienna import refuses a part it does not expect: a 422 naming the part, before
+  anything is staged. The route decides by the loader's capability, a `SeriesFileLoader`,
+  not by the framework's name. PyPSA and Calliope imports keep skipping extra parts.
+- The carried data cap applies after the upload, when the reader knows the carried bytes.
+- SQLite revision `0010` adds two nullable columns to `imports`, `staged_series_file` and
+  `series_file_name`, with a `downgrade` that drops them. `ImportRequest` gains both as
+  optional fields, so an import the previous build recorded still parses and runs.
+
+### PostgreSQL
+
+Attachments on the PostgreSQL warehouse are out of scope for this release. That warehouse
+stores no components for any framework yet, and every read of a version's content raises
+`NotImplementedError`. The how-to and the reference say that a Sienna network cannot be
+saved on a PostgreSQL warehouse. Attachments join the work that makes that warehouse store
+content, as a follow-up issue.
+
+### Other decisions
+
+- **Writing.** A network is written at the schema version it was read at, with
+  `write_document(schema_version="source")`. `Network.write_network_file(path)` validates
+  first. The writer writes both files to temporary names in the target directory, the HDF5
+  file first and the document last, and moves each into place with `os.replace`, so a
+  failure leaves neither. An existing file is replaced. A read-only target or a directory is
+  refused, naming the path.
+- **PowerSystems.jl reads in tests.** They run in a CI job with Julia. A pytest marker
+  `julia`, declared beside `slow`, selects them; its description names the CI job. The
+  Python job runs `-m "not julia"`, and the Julia job runs `-m julia`.
+- **`provision sienna`.** It pins the juliaup and Julia versions and checks each download
+  against a SHA-256 in a committed pin file, for macOS on ARM, Linux on x86-64 and Windows
+  on x86-64. A mismatch refuses and removes the download, naming it. The Julia packages come
+  from the committed `Manifest.toml`.
+- **The runtime's version.** The image tag `<wheel version>-sienna` ties the runtime to the
+  wheel. There is no check of the runtime's `Project.toml` version.
+- **The release wheel.** The release manifest check also checks that the wheel depends on
+  neither `power-openapi-models` nor `h5py`.
+- **No capability for Sienna solves.** An unprovisioned run fails with
+  `solver_not_provisioned` and the remedy, and the frontend shows a failed run.
+- **`list_carried()` is Python only** in this release. It gets no HTTP route.
+- **The carried-reference rule** has no cost bound in this release. Its time is measured on
+  RTS-GMLC when the framework package lands, and recorded.
+- **The contract additions are additive:** `resolution`, the cancel route and `cancelled`,
+  and the second import part. Each lands with its rung, and the frontend client is
+  regenerated in the same pull request.
+
+### Conventions the owner chose
+
+- **An optional capability is a method or a role interface, never a branch on a framework's
+  name.** A capability that only some frameworks or solvers have is a method with a default
+  on `Framework`, or an optional role interface beside `Solver` or `FileLoader`, checked
+  with `isinstance`, as `SolveOptionsBuilder` is. This keeps the "composer does not know
+  about frameworks" and "runner does not know about frameworks" contracts true.
+- **The launcher's settings** (the start-up allowance, the grace period, the writing
+  allowance and the maximum solve time) reach a solver as a typed, framework-neutral
+  `RuntimeAllowances` group inside `SolverDependencies`. The composition root reads it from
+  a group in the `compute` section. PyPSA and Calliope ignore it.
+- **`Framework.version`** is the upstream version the framework's registry artefact was
+  generated from. The contract's description of the field is reworded to say so.
+- **A read-only input attribute** is declared with `ParameterType.is_read_only: bool =
+  False`, beside `is_output_field`. The flag reaches the contract's parameter type.
+- **The remedy for an unprovisioned runtime** comes from a role interface
+  `ProvisioningGuide.find_provisioning_remedy() -> str` on the solver. The worker appends it to
+  its fixed detail when the solver has it, so PyPSA and Calliope keep their detail.
+- **Process launching in `tz_ps_sienna`** is forbidden by an import-linter contract that
+  names `h5py`, `juliacall`, `subprocess` and `multiprocessing`, and by a scan in
+  `tests/test_import_contracts.py` for the `os` process functions, with a test that the
+  scan finds a planted call.
+- **The series file reaches the reader** through a role interface
+  `SeriesFileLoader.load_with_series_file(document, series_file, *, series_file_name)`.
+  `FileLoader` does not change. The Python path, `load_network_file(path)`, finds the series
+  file beside the document by the name the document gives.
+- **`tz-ps-composer provision <framework>`** finds its installer through a role interface
+  `Provisioner.provision()` on the framework's solver, built through the existing
+  `tz_ps_runner.solvers` entry point. A framework whose solver has none is refused.
+- **The registry generator's source** is the pinned `power-openapi-models` distribution if
+  it ships the schema file, and otherwise the file vendored into the repository with its
+  checksum. The distribution does not ship it, so the release asset is vendored (decision
+  11).
+- **The default of `storage.attachment_cap_bytes`** comes from RTS-GMLC's measured carried
+  size, with a margin the owner states. It is 256 MB (decision 23).
+- **Each new package joins the shared lists in the rung that adds it:** the import-linter
+  layers and framework-blind contracts, `root_packages`, `_NOT_RELEASED` and
+  `scripts/serve.sh`.
+- **The `-sienna` image is a build target** in the root `Dockerfile`, added before the final
+  stage, so a build with no target still builds the main image unchanged.
+
+### Decisions settled after the spike
+
+The owner settled these on 20 October 2026, from the spike findings below. Part 1 carries
+each where it changes a decision.
+
+- **Upstream pins.** The runtime pins PowerSystems.jl `psy6`, InfrastructureSystems.jl
+  `IS4`, PowerOperationsModels.jl and InfrastructureOptimizationModels.jl by git tree hash
+  in the committed `Manifest.toml`, and a person bumps them by hand in a reviewed commit.
+  The pins are in "Pinned upstream versions" below. The risk is that upstream changes the
+  format before a release. A bump that changes the schema version also moves the exact
+  pin of `power-openapi-models`; until both move, a document at the new version is refused
+  at import with `unsupported-schema-version` (decision 9), and the registry drift check
+  fails on the mismatch (decision 11).
+- **Transformers.** Thirteen modelled types: `TransformerCircuit` beside
+  `TwoWindingTransformer` (decision 3).
+- **Slacks.** Reference-bus slacks only, read back on each reference `ACBus` (decision 10).
+- **Shared forecast arrays.** On write, the writer points each
+  `DeterministicSingleTimeSeries` row at its series' new array (decision 4).
+- **The HDF5 file.** The reader and writer use `h5py`, and Composer writes InfraStore's
+  layout itself, data format 0.19.0 (finding 3). A change of InfraStore's
+  `data_format_version` is a change Composer must follow. The tests that read a written
+  file with PowerSystems.jl catch a bump that Composer has not followed.
+- **The registry source.** The whole `schemas-v0.2.0.tar.gz` release asset, vendored with
+  its SHA-256 `e2e85552a79ebad7ca1cf53917908ce6f01151acb2f8981ccaebd9694933767f`
+  (decision 11).
+- **The attachment cap.** 256 MB, 256,000,000 bytes (decision 23).
+- **The cold-start bound.** With the sysimage, c_sys5 reaches `::phase solving` within 30 s
+  of launch and exits within 45 s, approved on this Mac's figure. The start-up allowance's
+  default of 120 s stays. The figures on GitHub-hosted runners are measured when the rungs
+  are pushed for review (decision 18).
+- **The corrections to decisions 3, 8, 14 and 37**, and to the other places the findings
+  contradict, are applied in part 1 and in the PRD.
+
+### Named people
+
+- **Licence reviewer:** @jed72. The review covers JuMP.jl's MPL-2.0 licence as well as the
+  BSD-3-Clause packages of the runtime. The GPL aggregation question still goes to counsel
+  before GenX starts.
+- **User-validation owner:** @jed72.
+
+## Spike findings
+
+The spike ran on 20 October 2026 on an Apple M3 Max (14 cores, 36 GiB) with macOS 27.0
+and Julia 1.13.2. Its scripts, environments and downloads stayed outside the repository.
+Each finding gives the answer first, then the evidence, then what the design must change.
+
+### Pinned upstream versions
+
+The Julia packages that read the Sienna document format are on development branches, not
+in a release (finding 1). For each, the pin is the git tree hash that the scratch
+environment's `Manifest.toml` resolved. The commit is the branch head when the spike cloned
+it, for reference.
+
+| Package | Version | Source | Pin |
+|---|---|---|---|
+| power-openapi-models (Python) | 0.2.0 | PyPI | wheel SHA-256 `57228392dee13800fe46e0b610861b9ea75c11d2197254a2744c3bde45dc5527` |
+| SiennaSchemas | 0.2.0 | GitHub release `v0.2.0` | commit `faf0640728da1a9ea735e0a5dc2d399e9f9d2366`; asset `schemas-v0.2.0.tar.gz` SHA-256 `e2e85552a79ebad7ca1cf53917908ce6f01151acb2f8981ccaebd9694933767f` |
+| PowerSystems.jl | 5.10.0 | branch `psy6` | tree `da253f1d92a0f6887fc37b412e5ea64da28a922e`; commit `16a5c43915f2a9016daad5bf33ab8ac3fb4913c3` |
+| InfrastructureSystems.jl | 3.6.0 | branch `IS4` | tree `ce78b738c6e378d4eb3ebdb52d4de1aa49707692`; commit `bd87a33967b0a7b051ffd198a9ce54d5feb70ea9` |
+| PowerNetworkMatrices.jl | 0.24.4 | branch `psy6` | tree `7b8d9e6ffc721f619cf50bc3259599577d28ac0f`; commit `738b070d9363b28b5644af48ace9235075a04bee` |
+| InfrastructureOptimizationModels.jl | 0.1.0 | branch `main`, not registered | tree `49c9867c08edccf2024d7f8586de4d22f473e876`; commit `edce3e59b831a408c5e96e2dce40b8458d39ec0f` |
+| PowerOperationsModels.jl | 0.1.0 | branch `main`, not registered | tree `b3218702cecbdb9e42c56d1d555448369ffbf5cc`; commit `cfbfa522295e5ba225d059757ad7ad5221a7e4da` |
+| PowerSystemCaseBuilder.jl (fixtures only) | 2.4.0 | branch `psy6` | tree `93823c963f573257fc1bf2faa367f1af6ba2058c`; commit `3cf2c5cf8ebd0fe26ee1d34d323dc0015619a2ca` |
+| InfraStore.jl | 0.15.0 | General registry | tree `352d0a1aa10bc7178e213f3cc155456921e42d2b` |
+| PowerCoreOpenAPIModels.jl | 0.2.1 | General registry | tree `60487836bdbf7dc66ad652ab21789c5e97416597` |
+| HiGHS.jl, HiGHS_jll | 1.26.0, 1.15.1+3 | General registry | trees `096cba93cdc8dd80451b7fa1cabfe3f34572f998`, `d4e63f395d10590fcece8d35005dd7b9a4862635` |
+| JuMP.jl | 1.32.1 | General registry | tree `c21108220410d7b77d0385c487259abb7e5c97db` |
+| Parquet2.jl | 0.2.37 | General registry | tree `aeae7be9cad591ca022544c0b6645f33c3a3e69f` |
+| PackageCompiler.jl | 2.4.4 | General registry | build tool only |
+| h5py (Python, checks only) | 3.12.1, HDF5 1.12.2 | PyPI | |
+| infrastore (Python, not used by the spike's checks) | 0.15.0 | PyPI | |
+
+The released versions the epic names were read but not used: PowerSystems.jl 5.12.4
+(commit `03f9639648cc01c62df26836bdc620f2382521ff`), PowerSimulations.jl 0.38.4
+(`ca697c8acafa0a478f86858ea691f0135bd88c81`), StorageSystemsSimulations.jl 0.20.0 and
+HydroPowerSimulations.jl 0.19.1.
+
+### 1. The document format is read only by unreleased Sienna branches
+
+**Answer.** No released PowerSystems.jl reads a `SystemDocument`. The reader and writer are
+on the `psy6` branch, which needs InfrastructureSystems.jl `IS4`. On that line the dispatch
+formulations are no longer in PowerSimulations.jl: they are in PowerOperationsModels.jl, on
+InfrastructureOptimizationModels.jl, and neither is registered.
+
+**Evidence.**
+
+- PowerSystems.jl 5.12.4, the latest release (17 October 2026), has no `src/openapi/`
+  directory and no dependency on an OpenAPI model package (`Project.toml` at
+  `03f96396`). The `psy6` branch has `src/openapi/` with `from_file` and `to_file`
+  (`src/openapi/file_io.jl`) and depends on `PowerCoreOpenAPIModels` 0.2 and
+  `InfrastructureSystems` at `rev = "IS4"` (`Project.toml` `[sources]`).
+- The PR the epic cites, PowerSystems.jl #1793, merged into `psy6`, not `main`. So did
+  PowerSystemCaseBuilder.jl #238.
+- PowerSimulations.jl `psy6` depends on `PowerOperationsModels` and
+  `InfrastructureOptimizationModels` from git (`Project.toml` `[sources]`), and has no
+  `template_economic_dispatch` and no `EconomicDispatchProblem`. A single-stage dispatch is
+  a `DecisionModel` built from a `PowerOperationsProblemTemplate` in
+  PowerOperationsModels.jl, as its own tests build one
+  (`test/test_model_decision.jl:1-43`).
+- The JuliaRegistries General registry has no `InfrastructureOptimizationModels` and no
+  `PowerOperationsModels` entry (HTTP 404 for each `Versions.toml`).
+- A scratch environment that adds the branches by URL resolves in 49 s and precompiles in
+  91 s. It solves c_sys5 (findings 6 and 7).
+
+**What the design must change.**
+
+- The runtime's `Project.toml` names PowerSystems.jl, PowerOperationsModels.jl,
+  InfrastructureOptimizationModels.jl, InfrastructureSystems.jl, PowerNetworkMatrices.jl,
+  HiGHS.jl and JuMP.jl, with `[sources]` entries for the branches. It does not need
+  PowerSimulations.jl, StorageSystemsSimulations.jl or HydroPowerSimulations.jl.
+- `provision` resolves the git packages from the committed `Manifest.toml`, so it needs
+  network access to GitHub as well as to the package server.
+- Decision 8 names the PowerSimulations.jl version. The runtime records the versions of
+  PowerSystems.jl, PowerOperationsModels.jl, InfrastructureOptimizationModels.jl and HiGHS
+  instead. A branch's version number does not identify its code: `psy6` says 5.10.0, which
+  is older than the 5.12.4 release. So the runtime also records each package's git tree
+  hash from its manifest.
+- The owner chose to pin the branches by tree hash and bump them by hand ("Decisions
+  settled after the spike"). The pins are the tree hashes in "Pinned upstream versions".
+  Upstream can change the format before a release. Composer then refuses a document at a
+  schema version its pinned `power-openapi-models` does not read, with
+  `unsupported-schema-version` (decision 9), until a reviewed bump moves both pins.
+
+### 2. Reading c_sys5 as a `SystemDocument`
+
+**Answer.** Yes. `power-openapi-models` 0.2.0 reads the c_sys5 document that PowerSystems.jl
+`psy6` writes, with no error.
+
+**Evidence.** PowerSystemCaseBuilder.jl `psy6` builds c_sys5 with
+`add_single_time_series = true`, and `PowerSystems.to_file(sys, "c_sys5_sts.json")` writes
+the document and `c_sys5_sts.h5` beside it. Then:
+
+```text
+power-openapi-models 0.2.0 schema v0.2.0
+document schema_version 0.2.0
+type SystemDocument
+components {'ACBus': 5, 'Arc': 6, 'Line': 6, 'PowerLoad': 3, 'ThermalStandard': 5}
+time_series_storage_file c_sys5_sts.h5
+associations 3 Counter({'SingleTimeSeries': 3})
+```
+
+Each load has one `SingleTimeSeries`, `max_active_power`: 48 hourly values from
+2024-01-01T00:00, `time_reference` `zoneless`, `unit_system` `COMPONENT_BASE`. The
+document's `frequency` is 60.0, and it has no `name` or `description`.
+
+**What the design must change.**
+
+- c_sys5 has five of the thirteen modelled types. Renewables, hydro, storage, transformers,
+  areas and load zones need fixtures of their own, as decision 27 already gives storage.
+- `__schema_version__` is `v0.2.0`, with a `v`, while a document's `schema_version` is
+  `0.2.0`. `Framework.version` (decision 8) strips the `v`, as the package's own reader
+  does (`_versioning.py`, `READER_VERSION`).
+- `read_document` accepts the reader's version or an older one on the same compatibility
+  line, and for a 0.x version the line is the major and minor pair
+  (`_versioning.py`, `_line`). So 0.2.x documents read, and any 0.3 document is refused.
+
+### 3. The HDF5 layout, and forecasts copied byte for byte
+
+**Answer.** The HDF5 file is an InfraStore store, data format 0.19.0. Its layout is fixed
+and documented. A forecast dataset copies byte for byte beside rewritten
+`SingleTimeSeries` datasets, and PowerSystems.jl reads the result: the forecast values are
+unchanged and the rewritten series have their new values.
+
+**Evidence: the layout.** The c_sys5 sidecar with one `Deterministic` forecast added:
+
+```text
+root attrs {'catalog_generation': '095a6891915a5262877a6da3136219ea', 'compression': 'none',
+            'data_format_version': '0.19.0', 'storage_backend': 'hdf5'}
+group time_series/single
+dset  time_series/single/arr_fffad3e0…c764690   (12, 2)  float64
+dset  time_series/single/sts_f64_s_48_PT1H      (48, 3)  float64  chunks (48, 3)
+dset  time_series/single/sts_f64_s_48_PT1H_h    (3, 64)  uint8
+group time_series/timestamps
+link kinds Counter({'HardLink': 6})
+```
+
+- Every `SingleTimeSeries` with the same element type, element shape, length and resolution
+  is one column of a packed dataset `sts_{dtype}_{shape}_{length}_{resolution}`, shaped
+  `(length, columns)`. A companion dataset `{name}_h`, shaped `(columns, 64)` of `uint8`,
+  holds each column's SHA-256 as 64 lowercase hex characters. An all-zero row is a free
+  column.
+- Each forecast is a standalone dataset `arr_{sha256}`. A `Deterministic` forecast is shaped
+  `(horizon_count, window_count)`.
+- An association row in the document finds its values by content hash: `uri` and
+  `data_hash` are both the SHA-256 of the array. Nothing names a dataset path.
+- The hash is SHA-256 over the dtype name and a NUL byte, the rank and each dimension as
+  little-endian `u64`, and the elements in little-endian row-major order, with every NaN
+  folded to one bit pattern (InfraStore `docs/src/explanation/content-addressing.md`). A
+  Python version of that rule reproduced all four stored hashes (`HASH_CHECK … True`).
+- The files PowerSystems.jl writes hold hard links only: no external link and no virtual
+  dataset, in c_sys5 and in RTS-GMLC. The refusal of an external link or a virtual dataset
+  therefore refuses only files that PowerSystems.jl did not write.
+- The InfraStore reference is `docs/src/reference/file-format.md` at commit
+  `4567d0e92299dea1b063cf9ddece2d9c3922c525` of `NatLabRockies/infrastore`.
+
+**Evidence: the byte copy.** A Python script with `h5py` alone wrote a new sidecar: every
+`SingleTimeSeries` scaled by 1.05 into a new packed dataset with its hash companion, the
+forecast dataset copied unchanged, the root attributes copied, and the document's rows given
+the new hashes. PowerSystems.jl then read both documents:
+
+```text
+COPY arr_fffad3e0…c764690 float64 (12, 2) bytes equal True
+STS Bus2 scaled true first 0.792729978 -> 0.8323664769
+FORECAST Bus2 equal true windows 2 horizon 43200000 milliseconds interval 43200000 milliseconds
+STS Bus3 scaled true first 0.831093782 -> 0.8726484711
+STS Bus4 scaled true first 0.871297342 -> 0.9148622091
+```
+
+The read succeeds with or without the `catalog_generation` root attribute. Without the
+`storage_backend` root attribute it is refused:
+
+```text
+InfraStore.InvalidParameterError: invalid parameter: …_time_series.h5 is not an infrastore
+hdf5 store: it is an HDF5 file without the `storage_backend` root attribute every store carries
+```
+
+**What the design must change.**
+
+- The writer writes InfraStore's layout, not a free HDF5 file: the root attributes, the
+  packed `sts_` pools with their hash companions, `arr_` datasets for carried forecasts, and
+  rows whose `uri` and `data_hash` are the content hash. The reader finds a row's values by
+  its hash, in a packed column or a standalone dataset.
+- `sienna/carried.h5` keeps each carried array with its hash, so the writer can place it
+  again. Copying the dataset keeps its bytes and so its hash.
+- **A `DeterministicSingleTimeSeries` shares its array with a `SingleTimeSeries`.** In
+  RTS-GMLC, each of the 183 `SingleTimeSeries` rows has a `DeterministicSingleTimeSeries`
+  row with the same `uri`. Decision 4 makes the second a carried forecast. If the modeller
+  edits the series, a byte copy keeps the forecast on the old values, so the two disagree.
+  The owner chose that the writer points such a row at its series' new array (decision 4).
+- Decision 37's last sentence does not apply to schema 0.2.0. No schema file, and no file in
+  PowerSystems.jl `psy6` or PowerOperationsModels.jl, names `scaling_factor_multiplier`. A
+  series row states its own `unit_system` and `quantity_kind`. The formulation fixes the
+  multiplier: `StaticPowerLoad` multiplies a load's series by its `max_active_power`
+  (PowerOperationsModels.jl `src/static_injector_models/electric_loads.jl:23`).
+- A series row's `association_id` is "assigned by the store, never by a document author"
+  (`TimeSeries/SingleTimeSeries.json`). InfrastructureSystems.jl keeps the id a document
+  records (`src/openapi_associations.jl:119`). Not checked: what it does with a row that has
+  none, which a series created in Composer would be.
+
+### 4. The formulation, checked against decision 14
+
+**Answer.** Each formulation decision 14 names exists, but in PowerOperationsModels.jl,
+and the network formulation is `PTDFNetworkModel`, not `PTDFPowerModel`. The storage
+formulation is `StorageDispatchWithReserves`. The transformer type is
+`TwoWindingTransformer`, not `Transformer2W` (finding 5). The epic's "defaults behind
+`template_economic_dispatch()`" are not the design: in the released PowerSimulations.jl
+0.38.4 that template defaults to `CopperPlatePowerModel`, which decision 14 rejects, and it
+has no hydro or storage model. On the `psy6` line it does not exist.
+
+**Evidence.**
+
+- PowerSimulations.jl 0.38.4, `src/operation/operation_problem_templates.jl:82-95`:
+  `template_economic_dispatch` uses `get(kwargs, :network, CopperPlatePowerModel)`, and its
+  device list (`:6-24`) is `ThermalStandard` as `ThermalBasicDispatch`, `RenewableDispatch`
+  as `RenewableFullDispatch`, `RenewableNonDispatch` as `FixedOutput`, `PowerLoad` as
+  `StaticPowerLoad`, `InterruptiblePowerLoad` as `PowerLoadInterruption`, `Line`,
+  `Transformer2W` and `TapTransformer` as `StaticBranch`, and `TwoTerminalGenericHVDCLine`
+  as `HVDCTwoTerminalDispatch`, with `RangeReserve` services.
+- PowerOperationsModels.jl at `cfbfa522` defines `ThermalBasicDispatch`
+  (`src/core/formulations.jl:32`), `StaticPowerLoad` (`:65`), `RenewableFullDispatch`
+  (`:94`), `StaticBranch` (`:177`), `HydroDispatchRunOfRiver` (`:490`) and
+  `StorageDispatchWithReserves` (`:613`), and exports `PTDFNetworkModel`,
+  `SystemBalanceSlackUp` and `SystemBalanceSlackDown`. `FixedOutput` is
+  `InfrastructureOptimizationModels.FixedOutput`. The balance slack penalty is
+  `BALANCE_SLACK_COST = 1e6` (`src/core/definitions.jl:63`).
+- `StorageDispatchWithReserves` takes the attributes `reservation`, `cycling_limits`,
+  `energy_target`, `complete_coverage` and `regularization`. Decision 14's "free end state"
+  is `energy_target = false`. The spike set all five to `false`.
+- A `DecisionModel` needs forecasts. With only `SingleTimeSeries`, the runtime calls
+  `transform_single_time_series!(sys, horizon, Millisecond(0))` with the horizon equal to
+  the axis length times the resolution, and passes `horizon` to the model. An interval
+  equal to the horizon is refused ("Interval 2 days is not available in the system data");
+  a single window's interval is zero.
+
+**What the design must change.** Decision 14 reads, in PowerOperationsModels.jl:
+network `PTDFNetworkModel`; `Line` and `TwoWindingTransformer` as `StaticBranch`;
+`ThermalStandard` as `ThermalBasicDispatch`; `RenewableDispatch` as `RenewableFullDispatch`;
+`RenewableNonDispatch` as `FixedOutput`; `PowerLoad` as `StaticPowerLoad`; `HydroDispatch`
+as `HydroDispatchRunOfRiver`; `EnergyReservoirStorage` as `StorageDispatchWithReserves`
+with all five attributes `false`; the balance slacks at `BALANCE_SLACK_COST` with
+`use_slacks`. With `reservation = false`, a battery can charge and discharge in the same
+snapshot, so a storage fixture can have more than one optimum; decision 19's rule for a
+non-unique optimum then applies.
+
+### 5. The transformer is two components in schema 0.2.0
+
+**Answer.** `Transformer2W` is not a type in schema 0.2.0. Its successor,
+`TwoWindingTransformer`, holds only a reference to a `TransformerCircuit`, and the circuit
+holds the arc, the impedance and the rating. Decision 3's twelve types cannot describe a
+transformer's flow without the circuit.
+
+**Evidence.** The 0.2.0 `SystemDocument` bundle lists 48 component types, with
+`TwoWindingTransformer` and `TransformerCircuit` and no `Transformer2W`.
+`Operations/Branch/TwoWindingTransformer.json` has the properties `admittance_units`,
+`circuit`, `id`, `magnetizing_shunt`, `name` and `shunt_location`, and says "All series
+electrical data … lives on the single `TransformerCircuit` referenced by `circuit`".
+RTS-GMLC holds 15 of each.
+
+**What the design must change.** The owner chose thirteen types, with `TransformerCircuit`
+beside `TwoWindingTransformer` (decision 3). Not checked: which formulation
+PowerOperationsModels.jl applies to a `TransformerCircuit`, and the name of its flow
+expression; RTS-GMLC is the only fixture with transformers, and it does not solve.
+
+### 6. c_sys5 has a unique optimum
+
+**Answer.** Yes, under the formulation of finding 4 with HiGHS. No perturbed copy is
+needed.
+
+**Evidence.** The objective is 511169.50528032455, with 240 variables and 1584
+constraints. The check fixed the objective at its optimum, within a band, and minimised and
+maximised every variable. The widest range shrinks with the band, and reaches zero when the
+band is zero:
+
+```text
+objective band 1e-9 relative   max spread 5.452476104395032e-6   (67 variables wider than 1e-6)
+objective band 1e-11 relative  max spread 5.4526196446857966e-8  (none wider than 1e-6)
+objective band 0               max spread 1.5025758415276869e-12 (none wider than 1e-6)
+```
+
+The variables are the thermal dispatch in per-unit on the system base of 100 MVA, so the
+widest range at a zero band is about 1.5e-10 MW. The line flows are expressions of the
+dispatch (`PTDFBranchFlow__Line`), not variables, so they are unique too.
+
+**What the design must change.** Nothing. Decision 20 keeps c_sys5 as it is.
+
+### 7. The runtime protocol
+
+**Answer.** The protocol works as decision 18 and the design describe it, with the
+corrections in "The runtime protocol, as the spike found it" below. A prototype runtime ran
+c_sys5 from a run directory, printed the five phase markers in order, wrote `result.json`
+and `results.parquet`, and exited 0.
+
+**Evidence.** The prototype's phase markers and its `result.json`:
+
+```text
+::phase started ::phase built ::phase solving ::phase writing ::phase done
+{"objective": 511169.50528032455, "raw_status": "kHighsModelStatusOptimal", "status": "OPTIMAL",
+ "versions": {"HiGHS": "1.26.0", "InfrastructureOptimizationModels": "0.1.0",
+              "PowerOperationsModels": "0.1.0", "PowerSystems": "5.10.0"}, …}
+```
+
+The corrections the spike found:
+
+- PowerSystems.jl copies the sidecar to a working file and writes an SQLite catalog beside
+  it. By default it does this in the system temp directory
+  (`InfrastructureSystems.jl` `src/infrastore.jl`, `open_deserialized_infrastore_store`).
+  The runtime passes `time_series_directory = <run directory>`, so the copies stay in the run
+  directory and go when it is removed.
+- The model builds its own output directory; the runtime puts it in the run directory.
+- The system base is not in the document: `SystemDocument` forbids a document-level
+  `base_power`, and `from_openapi` builds the system at 100 MVA (`src/openapi/
+  import_document.jl:581-596`). The model's power variables are per-unit on that base, so the
+  runtime multiplies by the system's base power to write MW.
+- Branch flows are the expression `PTDFBranchFlow__Line`, read with `read_expression`, not
+  a variable. Not checked: the name for a transformer, which c_sys5 does not have.
+- With a stale package cache, Julia starts child processes to precompile. The spike saw
+  them while PackageCompiler ran: `julia … --output-ji …/compiled/v1.13/<package>/…`. The
+  launcher starts the runtime with `--compiled-modules=existing --pkgimages=existing`, so a
+  run never compiles a package and never starts one.
+- The exit statuses map as designed. A shortfall without slacks ends HiGHS status
+  `kHighsModelStatusInfeasible` and exit 2; `time_limit` 0 ends
+  `kHighsModelStatusTimeLimit` and exit 3.
+- **With `PTDFNetworkModel`, `use_slacks` adds one slack pair per reference bus, not one per
+  `ACBus`.** The variables are `SystemBalanceSlackUp__System` and
+  `SystemBalanceSlackDown__System` (PowerOperationsModels.jl
+  `src/network_models/network_slack_variables.jl:12-30`, `:124-139`). Decision 10 says each
+  `ACBus` reads back `unserved_power` and `excess_power`. With loads at 1.6 times c_sys5's,
+  the run without slacks was infeasible (exit 2) and the run with slacks solved (exit 0). With
+  loads at 5 times, both were infeasible, because the line limits still bind. The owner
+  chose reference-bus slacks only, read back on each reference `ACBus` (decision 10).
+
+### 8. Sysimage build time, image size and cold start on this Mac
+
+**Answer.** With a sysimage, c_sys5 reaches `solving` 14.2 s after launch on a cold file
+cache and 3.6 s on a warm one. Without one it takes 52 s. The sysimage takes 9.4 minutes to
+build, needs 12 GB of memory to build, and is 1.14 GB. The image would add about 2 GB, not
+about 1 GB.
+
+**Evidence.** Each run started the prototype as the launcher would, in its own process
+group, with `--compiled-modules=existing --pkgimages=existing --heap-size-hint=4G`, and
+timed each phase marker from the launch. Seconds from launch:
+
+| Run | `started` | `solving` | exit |
+|---|---|---|---|
+| sysimage, first run after the build | 13.61 | 14.23 | 15.11 |
+| sysimage, next four runs | 2.99 to 3.13 | 3.55 to 3.70 | 4.37 to 4.68 |
+| no sysimage, three runs | 22.74 to 23.69 | 51.37 to 52.32 | 67.75 to 68.51 |
+
+| Step | Measurement |
+|---|---|
+| Resolve and install the environment (`Pkg.add` of the branches by URL) | 48.5 s in Pkg; 91.2 s for the whole command |
+| Precompile | 91.3 s |
+| Build the sysimage (PackageCompiler 2.4.4, the prototype as its precompile script) | 561.1 s; peak resident memory 12,195,954,688 bytes |
+| Sysimage size | 1,137,421,776 bytes |
+| Julia 1.13.2 install (macOS app bundle) | 820,568,064 bytes (801,336 KiB) |
+| Depot `packages/` | 126,316,544 bytes, including the fixture-only packages |
+| Depot `artifacts/` | 579,964,928 bytes, of which 480,870,400 are PowerSystemsTestData and RTS-GMLC fixture data |
+
+Without the sysimage, the first `solve!` also compiles: `solving` to `writing` took 11.4 to
+11.6 s, against 0.06 to 0.08 s with it. That time would count against `time_limit`.
+
+**What the design must change.**
+
+- The image size estimate is about 2 GB: the Julia install, the sysimage, and about 230 MB
+  of packages and binary artefacts. Not checked: a built Linux image, which rung 8 gives.
+- The sysimage is required, not an optimisation: without it, start-up and the first solve's
+  compilation take most of the 120 s start-up allowance on this Mac, and compilation counts
+  against `time_limit`.
+- A sysimage build needs about 12 GB of memory. Not checked: whether the 7 GB macOS runners
+  that GitHub hosts can build it.
+- The image needs no fixture packages. Not checked: whether a depot holding only the
+  sysimage's packages, with no compiled caches, starts under `--compiled-modules=existing`.
+
+**The cold-start bound.** With the sysimage, c_sys5 reaches `::phase solving` within 30 s
+of launch, and the run exits within 45 s. That is about twice this Mac's cold-cache figure.
+The owner approved the bound on this Mac's figure. The start-up allowance's default of
+120 s stays.
+
+**The runner measurement.** The epic stays local until it has been tested and reviewed, so
+no CI run happens now. The figures on GitHub-hosted runners, for Linux, macOS and Windows,
+and the Windows child-process check, are measured when the rungs are pushed for review. A
+`workflow_dispatch` workflow is drafted for that. It installs Julia 1.13.2 on
+`ubuntu-24.04`, `macos-15` and `windows-2025`, instantiates and precompiles the spike
+environment, builds the sysimage, and runs the cold-start timer three times without and
+five times with the sysimage, recording child processes.
+
+### 9. Child processes of the runtime
+
+**Answer.** On macOS, the runtime started no child process in eight runs, with or without
+the sysimage. Not checked on Windows; the runner measurement records it there when the
+rungs are pushed for review.
+
+**Evidence.** The cold-start timer polled the runtime's descendants on every line of output:
+`"children": []` in all eight runs. Julia starts children only to precompile (finding 7),
+and `--compiled-modules=existing --pkgimages=existing` stops that.
+
+**What the design must change.** Nothing yet. If Windows shows no children, the
+process-group design for Windows holds and no job object is needed.
+
+### 10. Whether the runtime is instantiated, from files alone
+
+**Answer.** Yes, without starting Julia. For each package in `Manifest.toml` with a
+`git-tree-sha1`, Pkg installs it at `<depot>/packages/<name>/<slug>`, where the slug is
+Julia's `Base.encode_version_slug(uuid, tree_hash)`: CRC-32C over the UUID's 16 bytes in
+little-endian order, then over the tree hash's 20 bytes, written as five base-62
+characters. A Python version of the rule found all 170 packages in the spike's depot, and
+none in an empty one:
+
+```text
+julia_version 1.13.2 present 170 missing 0
+julia_version 1.13.2 present 0 missing 170
+```
+
+**What the design must change.** `is_provisioned()` can answer from files: a `julia`
+executable, the committed `Manifest.toml`, and every package directory it names. Not
+checked: the binary artefacts that `_jll` packages download, which live under
+`<depot>/artifacts/<tree hash>` and are named in each package's `Artifacts.toml`.
+
+### 11. Where the SiennaSchemas bundled JSON lives
+
+**Answer.** `power-openapi-models` 0.2.0 ships SiennaSchemas' strict validation bundles,
+not schema files with units. The files with `x-unit` are only in the SiennaSchemas release
+asset. By the owner's rule for the registry generator's source, the schema files are
+vendored into the repository with their checksum.
+
+**Evidence.**
+
+- The wheel holds `power_openapi_models/bundles/0.2.0/SystemDocument.json` and
+  `PortfolioDocument.json`. They are byte-identical to `bundles/0.2.0/` in the release asset
+  (SystemDocument SHA-256 `0fd985a2583a29e732c1594ca0421d34a530d5a1ba9cecd05ccbe2f2f647d861`
+  in both). The bundle is JSON Schema draft-07 ("Strict validation bundle for schema
+  release 0.2.0"), with descriptions and 158 definitions. It holds `x-unit` once, in a
+  description, and no unit annotation.
+- The release asset `schemas-v0.2.0.tar.gz` holds six `openapi-*.json` index files, one per
+  group. Each lists its types as `$ref`s to per-type files such as
+  `Operations/StaticInjection/ThermalStandard.json`. The unit annotations are in those files
+  (`x-unit`, `x-units`, `x-unit-discriminator`), as `docs/UNIT_ANNOTATIONS.md` specifies.
+  The release has no `dist/openapi-*-bundled.json`, which the PRD's notes name.
+- The six index files list 383 schemas over 187 files; 48 of the types are component types
+  of a `SystemDocument`.
+
+**What the design must change.** Decision 11's "bundled OpenAPI JSON" is the release asset's
+per-type schema files, resolved through the six index files. The owner chose to vendor the
+whole release asset with its SHA-256 (decision 11).
+
+### 12. The carried size of RTS-GMLC
+
+**Answer.** About 5.7 MB: `sienna/carried.json` 465,738 bytes and `sienna/carried.h5`
+5,241,344 bytes, uncompressed. If a `DeterministicSingleTimeSeries` that shares a modelled
+series' array is not carried as bytes (finding 3), `carried.h5` holds 9 arrays, 632,448
+bytes of values, and the total is about 1.1 MB.
+
+**Evidence.** RTS-GMLC from PowerSystemCaseBuilder.jl `psy6`, written with `to_file`: a
+710,354-byte document and a 5,232,620-byte sidecar. Its carried types are
+`FixedAdmittance` 3, `HydroReservoir` 19, `HydroTurbine` 19, `OnlineReserve` 7,
+`SynchronousCondenser` 3, `TransformerCircuit` 15 and `TwoTerminalGenericHVDCLine` 1. Of
+its 366 series rows, 250 are carried: the 183 `DeterministicSingleTimeSeries` and 67
+`SingleTimeSeries` of carried components. The carried rows reference 74 arrays of 8,784
+hourly values; 65 of them are also the arrays of modelled series. The carried JSON, as
+compact JSON, splits as: components 40,651 bytes, series rows 146,662, supplemental
+attributes 136,511, supplemental attribute associations 69,948, `ext` 53,901 and service
+associations 17,851. With gzip and shuffle, `carried.h5` is 2,520,265 bytes.
+
+**What the design must change.** The owner set the default of
+`storage.attachment_cap_bytes` to 256 MB (decision 23). With the shared forecast arrays
+re-pointed (decision 4), RTS-GMLC carries about 1.1 MB. Modelling `TransformerCircuit`
+(decision 3) moves its 15 components out of the carried data.
+
+### The options the owner did not take
+
+"Decisions settled after the spike" records what the owner chose. These are the options
+the owner did not take, with the reason each was weaker.
+
+- **Upstream:** waiting for registered releases. No release date for `psy6` is published.
+- **Transformers:** one Composer component holding the circuit's attributes, which is a
+  hand-kept mapping of the kind decision 3 rejects; or carrying both types, which refuses a
+  run for every network with a transformer.
+- **Slacks:** branch flow slacks, which add outputs decision 26 does not name; or a network
+  formulation with a slack per bus, which is no longer `PTDFNetworkModel`.
+- **Shared forecast arrays:** copying the old array, which leaves the forecast out of step
+  with an edited series; or dropping the row, which loses a view the document had.
+- **The HDF5 file:** the `infrastore` Python package 0.15.0 (BSD-3-Clause), whose wheels
+  cover macOS on ARM, Linux on x86-64 and Windows on x86-64 only.
+- **The registry source:** the six index files and the per-type files, each with its own
+  checksum.
+
+JuMP.jl, which the runtime needs, is MPL-2.0; the other runtime packages are BSD-3-Clause
+or MIT. The licence review covers this ("Named people").
+
+## The runtime protocol, as the spike found it
+
+This replaces the sketch under "Design" above. The prototype the spike ran follows it, but
+wrote only the thermal dispatch, in per-unit, and only the package versions.
+
+```text
+run directory  <spill directory>/sienna-runs/<solve id>-<attempt>/, mode 0700,
+               removed when the attempt ends, whatever the outcome
+  system.json        the SystemDocument of the modelled types, without carried data
+  <name>.h5          the InfraStore HDF5 file that the document's time_series_storage_file
+                     names; absent when the document has no series
+  params.json        time_limit, use_slacks, solver_options
+  working files      the runtime's copy of the series file and its SQLite catalog, and the
+                     model's output directory; all inside the run directory
+results
+  result.json        status, HiGHS model status and message, objective, solve time, and the
+                     version and git tree hash of PowerSystems.jl, PowerOperationsModels.jl,
+                     InfrastructureOptimizationModels.jl and HiGHS
+  results.parquet    output attributes per component per snapshot, in MW and MWh
+stdout
+  ::phase started | built | solving | writing | done, one line each, in order;
+  the solver log otherwise
+exit status
+  0  optimal                      2  infeasible (kHighsModelStatusInfeasible)
+  3  HiGHS time limit (kHighsModelStatusTimeLimit)
+  other  runtime error; stderr is the solver log's tail
+process
+  julia --startup-file=no --project=<runtime project> --sysimage=<sysimage>
+        --compiled-modules=existing --pkgimages=existing
+        --heap-size-hint=<SolveLimits.memory_limit_bytes> <entry point> <run directory>
+  own process group: start_new_session on POSIX, CREATE_NEW_PROCESS_GROUP on Windows;
+  on cancel or exit, SIGTERM then SIGKILL after the grace period (CTRL_BREAK_EVENT then
+  TerminateProcess on Windows)
+```
+
+The runtime does these steps in order:
+
+1. Print `::phase started` once its packages are loaded.
+2. Read the document with `PowerSystems.from_file(system.json; time_series_directory = <run
+   directory>)`.
+3. Make one forecast window over the whole axis:
+   `transform_single_time_series!(sys, length × resolution, Millisecond(0))`.
+4. Build a `PowerOperationsProblemTemplate` with the formulation of finding 4, and a
+   `DecisionModel(template, sys; optimizer, horizon)`. HiGHS gets `time_limit` and the
+   allowed `solver_options`.
+5. Run `build!(model; output_dir = <run directory>/model)`, then print `::phase built`.
+6. Print `::phase solving` and run `solve!(model)`.
+7. Print `::phase writing`, then write `result.json` and, when the solve is optimal,
+   `results.parquet`. Dispatch is `ActivePowerVariable` per device type, branch flows are
+   the `PTDFBranchFlow` expressions, and slacks are `SystemBalanceSlackUp__System` and
+   `SystemBalanceSlackDown__System`, one pair per reference bus, written as
+   `unserved_power` and `excess_power` of that reference `ACBus`. Each is per-unit on the
+   system base, so the runtime multiplies it by `get_base_power(sys)` to write MW.
+8. Print `::phase done` and exit with the status above.
+
+The launcher maps the outcomes as the sketch does: exit 0 places outputs on components, with
+the objective, solve time and versions in metadata; exit 2 is `INFEASIBLE`; exit 3, or a
+kill while solving, is `TIMED_OUT`; a phase overrun or any other exit is `SOLVER_ERROR` with
+the phase or the exit status and the last log lines; a cancel is `CANCELLED`; and
+`is_provisioned()` false before the run is `SOLVER_NOT_PROVISIONED`.
+
+Not checked by the spike: the storage and hydro outputs, a network with renewables or a
+transformer, and a cancel or kill of a running runtime.
+
+## Rollback plan
+
+This plan says how a deployment goes back from the build that adds Sienna to the build
+before it, and what that costs. It covers the changes that are hard to undo: attachments in
+a version's tree, the stored `resolution` and `id_counters` keys, the `cancelled` failure
+reason, SQLite revision `0010` and the `-sienna` image. **It has not been rehearsed.**
+
+### What breaks
+
+On the previous build, after this build has written data:
+
+| Change | What the previous build does | How you would know |
+|---|---|---|
+| A version document with a `resolution` key or an `id_counters` key | `NetworkModel` is `extra="forbid"` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py:67`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
+| Attachments at `attachments/<name>` in a version's tree, or in the JSON network directory | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
+| SQLite revision `0010` on `<root>/state/jobs.sqlite` | The previous build's revisions end at `0009`. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
+| A job whose `outcome_json` holds `"failure_reason": "cancelled"` | `FailureReason` has no `cancelled` member, so that outcome does not parse. Not checked: whether one such row fails the whole run list or only that run. | The run page or `GET /runs` errors. |
+| The `tz-ps-composer:<version>-sienna` image | Separate from the main image, which this build does not change. | none |
+| Contract additions (`cancelled`, the cancel route, `resolution`, the `series_file` part) | A client generated from the new contract gets 404 on the cancel route and 422 for a `resolution` in a body. The bundled frontend matches its own server. | The client reports the error. |
+
+A PyPSA or Calliope network that nobody gave a resolution is unaffected: its document gains
+no key, and it has no attachments.
+
+### How to go back
+
+The preferred answer is a forward fix: everything this build stores stays readable by this
+build, and older versions in git are never rewritten. Roll back only when the new build
+cannot run at all.
+
+| Step | Command | Expected |
+|---|---|---|
+| 1 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
+| 2 | With the new build installed, let in-flight imports and runs finish. Fail any that cannot finish through their routes. | No import holds a staged series file. |
+| 3 | Rewrite cancelled outcomes so the previous build can parse them: `sqlite3 <root>/state/jobs.sqlite "UPDATE jobs SET outcome_json = json_set(outcome_json, '$.failure_reason', 'unknown', '$.detail', 'cancelled') WHERE json_extract(outcome_json, '$.failure_reason') = 'cancelled';"` | No row holds `cancelled`. `unknown` needs a detail, so the detail says `cancelled`. |
+| 4 | Downgrade the jobs database with the new build's code: `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '0009')"` | `alembic_version` is `0009`; the two series-file columns are gone. |
+| 5 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
+| 6 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
+
+Not checked: step 4 relies on the migrations' `env.py` building its engine from the
+`sqlalchemy.url` main option when no connection is passed. The rehearsal confirms the
+command.
+
+**Data:**
+
+- Git and JSON warehouses: nothing is deleted. Versions with `resolution`, `id_counters` or
+  attachments stay on disk, unreadable by the previous build, and readable again after a
+  roll-forward.
+- A PyPSA or Calliope network whose current version has a resolution stays unopenable on the
+  previous build. The design has no call that clears a resolution, so the step that would
+  make it readable is a forward fix, not a rollback.
+- The jobs database loses the series-file columns of finished imports. Their networks are
+  already saved.
+- Cancelled runs read as `unknown` with the detail `cancelled`.
+
+**Point of no return:** step 4, for imports that have not finished. Their staged series file
+can no longer be named. Step 2 exists so that no import is in that state.
+
+### Rehearsal
+
+Not yet rehearsed. No build holds these changes, and the release that first holds them must
+not go out until a rehearsal is recorded.
+
+Rehearse before the first release that holds rung 3, against the changes that release
+holds. Rehearse again after rung 6, the first rung that holds every change above apart from
+the image, on a copy of a local storage root that holds:
+
+- an imported c_sys5 Sienna network;
+- a PyPSA network given a resolution;
+- a cancelled run;
+- an import of two parts left in flight.
+
+Record the date, the target, the duration, the row counts before and after, and which
+networks the previous build opens. Rehearse once more after rung 8, for the `-sienna`
+image.
