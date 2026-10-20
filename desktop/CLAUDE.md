@@ -45,7 +45,7 @@ make check      # lint + typecheck + test + build
 `make payload` needs `uv`, and the frontend copied into `tz_ps_app` by the root
 `make bundle`. It stages the release wheel (stamped with `VERSION`, `0.0.0+dev` by
 default) as `make -C backend release` does, builds the three Calliope members' wheels
-beside it, installs `uv export --frozen` of `tz-ps-app` and the root project's
+beside it, installs `uv export --locked` of `tz-ps-app` and the root project's
 `calliope` extra into the standalone Python with `--require-hashes`, then the wheels
 with `--no-deps`, and compiles the standard library and site-packages to unchecked-hash bytecode. The work and
 the downloads stay in `payload-build/`, with `sizes.json`.
@@ -108,10 +108,12 @@ tests/
   `serve` would read (the variable, else `~/tz-ps-composer/config.json`) with the app's
   keys, `http_server.port` and `storage.root_path`, laid over it; every other key, a
   user's `storage.git_path` among them, passes through. A document that cannot be read
-  goes back to the `--port` and `--root` flags, so the backend reports it.
+  is left for the backend to report: one the variable names gets neither flag, and a
+  default file goes back to the `--port` and `--root` flags.
 - **On macOS the backend gets the login shell's PATH.** An app opened from Finder
   inherits launchd's `/usr/bin:/bin:/usr/sbin:/sbin`, where Homebrew's git is invisible,
-  so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 15 s
+  so `readSettings` runs `$SHELL -ilc`, which writes PATH to a temporary file rather
+  than a pipe that a background job in the profile could hold open, with a 15 s
   timeout; a shell that fails gets the inherited PATH plus `/opt/homebrew/bin` and
   `/usr/local/bin`, which is not cached. A shell takes seconds to start, so the PATH it
   gives is kept in `userData/login-path.json` as `{"version", "path"}` (app state, like
