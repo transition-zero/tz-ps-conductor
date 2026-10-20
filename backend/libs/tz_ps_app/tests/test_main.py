@@ -26,6 +26,7 @@ from tz_ps_app.__main__ import (
     configure_run,
     main,
 )
+from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
@@ -436,6 +437,25 @@ def test_a_second_serve_on_the_same_root_is_refused(
     error = second.read_stderr()
     assert str(root.resolve()) in error
     assert "already running" in error
+
+
+def test_a_storage_root_that_cannot_be_created_fails_startup_with_the_uvicorn_code(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    blocker = tmp_path / "a-file"
+    blocker.write_text("", encoding="utf-8")
+    root = blocker / "root"
+
+    # Act
+    refused = start_serve(root, "--port", "0")
+    returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    error = refused.read_stderr()
+    assert "cannot use the storage root" in error
+    assert "Traceback" not in error
 
 
 def test_a_killed_serve_leaves_its_root_free(

@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import { portFile } from "../src/port-memory.ts";
 import {
 	type BackendExit,
+	BackendStartError,
 	BackendSupervisor,
 	type ReadyBackend,
 	RootInUseError,
@@ -210,6 +211,24 @@ test("refuses a storage root another process holds, without restarting", async (
 	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
 });
 
+test("fails at once with the backend's reason when it refuses its configuration", async () => {
+	// Arrange
+	const { supervisor, recorded } = supervise("config-error");
+
+	// Act
+	supervisor.start();
+	await expect.poll(() => recorded.failed.length).toBe(1);
+
+	// Assert
+	const [error] = recorded.failed;
+	expect(error).toBeInstanceOf(BackendStartError);
+	expect(error?.message).toBe(
+		"--port cannot be used while TZ_PS_COMPOSER_CONFIG is set",
+	);
+	expect(recorded.crashed).toEqual([]);
+	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
+});
+
 test("fails when the backend cannot be started at all", async () => {
 	// Arrange
 	const recorded: Error[] = [];
@@ -257,7 +276,7 @@ test("kills a backend that does not report listening in time", async () => {
 	// Arrange
 	const { supervisor, recorded } = supervise("never-listen", {
 		backoffMs: [],
-		readyTimeoutMs: 300,
+		readyTimeoutMs: 2_000,
 	});
 
 	// Act
