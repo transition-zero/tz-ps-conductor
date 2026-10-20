@@ -56,8 +56,9 @@ tests/
 
 - **The backend contract is the supervisor's.** `serve --no-open --stop-on-stdin-close
   --port <n>`; ready is the stdout line `{"event": "listening", "url": …}`; stop is
-  closing stdin, then a kill after a timeout; exit code 4 is a storage root another
-  process holds, which is reported and never restarted. Keep `supervisor.ts` free of
+  closing stdin, then a kill after a timeout; exit code 2 is a refused
+  configuration, reported with the backend's stderr reason, and exit code 4 is a storage
+  root another process holds; neither is restarted. Keep `supervisor.ts` free of
   Electron so its tests run in Node.
 - **The origin is kept across launches.** Browser storage is per origin, so the
   supervisor asks for the port the backend last listened on (`userData/backend.json`,
