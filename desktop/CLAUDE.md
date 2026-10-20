@@ -78,10 +78,13 @@ src/
   updates.ts      # the update check, download and install-on-quit; no Electron imports
   preferences.ts  # what the user chose, in preferences.json under userData
   port-memory.ts  # the port the backend last listened on, in userData/backend.json
+  path-cache.ts   # the login shell's PATH for this app version, in userData/login-path.json
   preload.cts     # the contextBridge; CommonJS, as a sandboxed preload must be
 scripts/
   payload.ts            # builds payload/: the pins, the downloads, the install
   latest-metadata.sh    # gives a nightly's update metadata the latest*.yml names too
+build/
+  icon.png              # the app icon, a copy of frontend/public/icon-512.png; electron-builder's buildResources
 tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
   settings.spec.ts        # the backend command readSettings builds
@@ -121,12 +124,26 @@ tests/
   goes back to the `--port` and `--root` flags, so the backend reports it.
 - **On macOS the backend gets the login shell's PATH.** An app opened from Finder
   inherits launchd's `/usr/bin:/bin:/usr/sbin:/sbin`, where Homebrew's git is invisible,
-  so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 5 s
+  so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 15 s
   timeout; a shell that fails gets the inherited PATH plus `/opt/homebrew/bin` and
-  `/usr/local/bin`. This is done here rather than with `fix-path` or `shell-env`, which
+  `/usr/local/bin`, which is not cached. A shell takes seconds to start, so the PATH it
+  gives is kept in `userData/login-path.json` as `{"version", "path"}` (app state, like
+  `backend.json`; `main.ts` passes `readSettings` the `PathCache`, so `settings.ts` stays
+  free of Electron). The cache is used while its version is the running one and its PATH
+  holds an executable `git`, looked for in each directory without running it; the one
+  in `/usr/bin` counts only when `xcode-select -p` finds the Command Line Tools, as
+  `backend/CLAUDE.md` says of the stub. Otherwise the shell is read again and the file
+  rewritten, so a git installed later is found at the next start. A missing or corrupt
+  file is no cache. This is done here rather than with `fix-path` or `shell-env`, which
   would be the app's first runtime dependency. A test that needs a PATH without git on
   macOS must therefore set `SHELL` to a stand-in that has that PATH, as `app.spec.ts`
-  does.
+  does; the app's tests use a scratch `userData`, so the cache never leaks between runs.
+- **The product name is `productName` in `package.json`,** read by Electron as `app.name`
+  and by electron-builder; `electron-builder.yml` repeats it for the installers. It sets
+  the `userData` folder (so `~/Library/Application Support/TZ Power System Composer`),
+  in `make start` as in a packaged app. An unpackaged run sets the Dock and window icon
+  from `build/icon.png` in `main.ts`; its macOS menu-bar title stays "Electron", because
+  macOS reads that from the bundle's `Info.plist`, which only a packaged app has set.
 - **The window is locked down:** `contextIsolation`, no `nodeIntegration`, `sandbox`.
   Navigation and new windows stay on the backend's origin; any other http, https or
   mailto link goes to the system browser. Every `webContents` gets the same guard, in

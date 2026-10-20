@@ -289,6 +289,19 @@ test("gives the page the desktop bridge and no Node", async () => {
 	await app.close();
 });
 
+test("is named for the product, not the package", async () => {
+	// Arrange
+	const { app, page } = await launch();
+	await expectProjectsPage(page);
+
+	// Act
+	const name = await app.evaluate(({ app }) => app.name);
+
+	// Assert
+	expect(name).toBe("TZ Power System Composer");
+	await app.close();
+});
+
 test("a second launch focuses the first window", async () => {
 	// Arrange
 	const { app, page, root, userData } = await launch();
@@ -753,6 +766,32 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 	expect((await recorded(app)).offered).toEqual([
 		`Composer ${stable} is available`,
 	]);
+	await app.close();
+});
+
+test("Help → Open Logs opens the log folder", async () => {
+	// Arrange
+	const { app, page, root } = await launch();
+	await expectProjectsPage(page);
+	await app.evaluate(({ shell }) => {
+		const seen = globalThis as { logsOpened?: string[] };
+		seen.logsOpened = [];
+		shell.openPath = async (opened: string) => {
+			seen.logsOpened?.push(opened);
+			return "";
+		};
+	});
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("open-logs")?.click(),
+	);
+
+	// Assert
+	const opened = await app.evaluate(
+		() => (globalThis as { logsOpened?: string[] }).logsOpened,
+	);
+	expect(opened).toEqual([path.join(root, "logs")]);
 	await app.close();
 });
 

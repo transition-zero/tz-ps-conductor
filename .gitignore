@@ -346,6 +346,7 @@ maintainability_report.md
 
 # electron-builder's installers and unpacked apps
 /desktop/release/
+!/desktop/build/
 
 # The embedded Python and git `make -C desktop payload` builds, and its downloads
 /desktop/payload/

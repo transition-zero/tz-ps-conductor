@@ -4,6 +4,7 @@ artifactName: tz-ps-composer-${version}-${os}-${arch}.${ext}
 
 directories:
   output: release
+  buildResources: build
 
 # Read only to name and fill the update metadata (`--publish never` uploads nothing):
 # the release workflows attach it to the release. electron-builder takes no channel

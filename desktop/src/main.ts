@@ -14,6 +14,7 @@ import {
 	type WebPreferences,
 } from "electron";
 import electronUpdater from "electron-updater";
+import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { readSettings } from "./settings.ts";
@@ -39,6 +40,8 @@ const STABLE_AFTER_MS = 60_000;
 const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
+const LOGIN_PATH_FILE = "login-path.json";
+const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
 const webPreferences: WebPreferences = {
@@ -59,6 +62,10 @@ function run(): void {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
 		platform: process.platform,
+		loginPath: pathCache(
+			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
+			app.getVersion(),
+		),
 	});
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
@@ -72,11 +79,12 @@ function run(): void {
 		path.join(app.getPath("userData"), "preferences.json"),
 		app.getVersion(),
 	);
+	const updater = createUpdater();
 	const updates = new UpdateController({
 		platform: process.platform,
 		currentVersion: app.getVersion(),
 		channel: preferences.updateChannel,
-		updater: createUpdater(),
+		updater,
 		github,
 		readToken: () => readGhToken(settings.backend(0).env ?? process.env),
 		runInProgress: async () =>
@@ -241,9 +249,11 @@ function run(): void {
 						? "Composer cannot check for updates"
 						: "The update check failed",
 				detail:
-					status === "unavailable"
-						? "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page."
-						: "New versions are on the releases page.",
+					status !== "unavailable"
+						? "New versions are on the releases page."
+						: updater === undefined
+							? "This build cannot update itself. New versions are on the releases page."
+							: "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page.",
 				buttons: ["Open the releases page", "Close"],
 				defaultId: 0,
 				cancelId: 1,
@@ -256,6 +266,13 @@ function run(): void {
 				type: "info",
 				message: "Composer is up to date",
 				detail: `${app.getVersion()} is the newest ${updates.state.channel} version.`,
+				buttons: ["Close"],
+			});
+		} else if (status === "available" || status === "downloading") {
+			await showMessage({
+				type: "info",
+				message: `Composer ${version} is downloading`,
+				detail: "It installs when you quit Composer once the download is done.",
 				buttons: ["Close"],
 			});
 		}
@@ -319,6 +336,11 @@ function run(): void {
 				id: "releases-page",
 				label: "Releases Page",
 				click: () => void shell.openExternal(releasesUrl),
+			},
+			{
+				id: "open-logs",
+				label: "Open Logs",
+				click: () => void shell.openPath(settings.logDirectory),
 			},
 		);
 		Menu.setApplicationMenu(
@@ -429,6 +451,7 @@ function run(): void {
 			height: 900,
 			minWidth: 960,
 			minHeight: 600,
+			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
 		void created.loadURL(statusPage("Starting Composer…"));
@@ -466,6 +489,9 @@ function run(): void {
 	});
 
 	void app.whenReady().then(() => {
+		if (!app.isPackaged) {
+			app.dock?.setIcon(DEV_ICON);
+		}
 		handleUpdates();
 		buildMenu();
 		window = createWindow();
