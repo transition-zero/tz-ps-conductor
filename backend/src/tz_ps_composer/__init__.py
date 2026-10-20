@@ -54,9 +54,10 @@ from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_imports import NetworkImports
 from tz_ps_composer.project import Project, ProjectFactory
+from tz_ps_composer.release import get_release
 from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace
 
-__version__ = "0.1.0"
+__version__ = get_release().version
 
 # clear_dependencies is absent on purpose: it drops the process-wide runner.
 __all__ = [

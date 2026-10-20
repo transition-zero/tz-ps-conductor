@@ -65,7 +65,7 @@ def smoke_test(wheel: Path) -> None:
                 stderr=subprocess.STDOUT,
             )
             try:
-                _check_server(server, f"http://127.0.0.1:{port}")
+                _check_server(server, f"http://127.0.0.1:{port}", _wheel_version(wheel))
             except SmokeTestError:
                 print(log.read_text(encoding="utf-8"), file=sys.stderr)
                 raise
@@ -107,7 +107,11 @@ def _find_free_port() -> int:
         return port
 
 
-def _check_server(server: subprocess.Popen[bytes], base_url: str) -> None:
+def _wheel_version(wheel: Path) -> str:
+    return wheel.name.split("-")[1]
+
+
+def _check_server(server: subprocess.Popen[bytes], base_url: str, version: str) -> None:
     _wait_until_serving(server, f"{base_url}/api/projects")
     content_type, body = _get(f"{base_url}/")
     if not content_type.startswith("text/html"):
@@ -120,6 +124,11 @@ def _check_server(server: subprocess.Popen[bytes], base_url: str) -> None:
     if _RESERVED_PROJECT not in names:
         raise SmokeTestError(f"/api/projects does not list {_RESERVED_PROJECT!r}: {names}")
     print("/api/projects lists the reserved project", flush=True)
+    _, body = _get(f"{base_url}/api/version")
+    served = json.loads(body)
+    if served["version"] != version:
+        raise SmokeTestError(f"/api/version answered {served}, not version {version}")
+    print(f"/api/version serves {version} on the {served['channel']} channel", flush=True)
 
 
 def _wait_until_serving(server: subprocess.Popen[bytes], url: str) -> None:

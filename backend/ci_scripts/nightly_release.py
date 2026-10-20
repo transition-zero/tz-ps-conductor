@@ -1,5 +1,9 @@
 """Plan tonight's nightly pre-release from the remote's tags, as ``key=value`` lines.
 
+A nightly follows the newest release, so after ``v1.2.3`` it is the tag
+``v1.2.4-nightly.YYYYMMDD`` and the wheel version ``1.2.4.devYYYYMMDD``. Both sort after
+``1.2.3`` and before ``1.2.4``: PEP 440 for pip, semver for electron-updater.
+
 ``previous`` is the newest nightly before ``--date``, empty when there is none.
 
     git ls-remote --tags origin 'refs/tags/v*' \\
@@ -66,7 +70,8 @@ def build_nightly_plan(
     nightlies = sorted(
         (tag for tag in commits_by_tag if _NIGHTLY_TAG.fullmatch(tag)), key=_nightly_order
     )
-    version, tag = f"{base}+nightly.{date}", f"v{base}-nightly.{date}"
+    following = _following_patch(base)
+    version, tag = f"{following}.dev{date}", f"v{following}-nightly.{date}"
     earlier = [t for t in nightlies if _nightly_order(t)[0] < date]
     previous = earlier[-1] if earlier else ""
     if nightlies and commits_by_tag[nightlies[-1]] == head:
@@ -76,6 +81,11 @@ def build_nightly_plan(
     kept_after_tonight = KEEP - 1
     prune = nightlies[: max(len(nightlies) - kept_after_tonight, 0)]
     return NightlyPlan(skip=False, version=version, tag=tag, previous=previous, prune=prune)
+
+
+def _following_patch(release: str) -> str:
+    major, minor, patch = release.split(".")
+    return f"{major}.{minor}.{int(patch) + 1}"
 
 
 def _validate_no_nightly_on(date: str, nightlies: Iterable[str]) -> None:

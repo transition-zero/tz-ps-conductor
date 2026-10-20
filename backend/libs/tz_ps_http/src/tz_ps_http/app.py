@@ -68,6 +68,7 @@ from tz_ps_composer import (
     stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
@@ -643,7 +644,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
-        version="0.1.0",
+        version=get_release().version,
         lifespan=_build_dependencies,
         openapi_url=f"{API_PREFIX}/openapi.json",
         docs_url=f"{API_PREFIX}/docs",
