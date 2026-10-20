@@ -42,7 +42,7 @@ measuring it (decision 14).
   (`backend/libs/tz_ps_http/src/tz_ps_http/app.py:645`), the frontend had no version, and
   telemetry looked up a distribution the wheel does not have
   (`backend/src/tz_ps_composer/telemetry.py:340`, `tz-ps-composer-backend`).
-- **The backend is not yet embeddable.**
+- **The backend was not embeddable.**
   - `--port 0` is refused (`backend/libs/tz_ps_http/src/tz_ps_http/config.py:8-19`,
     `ge=1`), and `serve` prints its URL before it has bound
     (`backend/libs/tz_ps_app/src/tz_ps_app/__main__.py:110`).
@@ -79,6 +79,8 @@ deltas on all three.
 
 **Decided:** electron-builder + electron-updater. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** electron-builder 26.15.3 and electron-updater 6.8.10, the newest 6.x, pinned exactly, with Dependabot ignoring electron-updater's majors (decision 5). electron-builder takes no channel from the version for the GitHub provider, so `publish.channel: ${channel}` names the update metadata.
+
 ### 2. How does the backend run inside the app? — **Decided**
 
 - **Option A: python-build-standalone with the locked environment installed at build
@@ -99,6 +101,8 @@ to sign.
 
 **Decided:** python-build-standalone with the locked environment installed at build time, run as a child process. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** python-build-standalone `20261003` (CPython 3.13.16, `install_only`), pinned by version and SHA-256 in `desktop/scripts/payload.ts`. The payload installs `uv export --frozen` of `tz-ps-app` with `--require-hashes`, then the stamped release wheel and the Calliope members' wheels with `--no-deps`, so `get_release()` reports the stamped version. `uv pip check` therefore flags the Calliope members' `tz-ps-*` requirements, which the folded wheel provides under one distribution name. The app starts `python -I -B -m tz_ps_app serve` from `extraResources`, never a launcher script, so that stdin close and a kill reach the real process.
+
 ### 3. Is Calliope in the desktop app? — **Decided**
 
 - **Option A: out**, matching the wheel, which excludes the three Calliope packages
@@ -111,6 +115,8 @@ to sign.
 definition.
 
 **Decided:** in, desktop only. The desktop payload is built from the workspace lock with the three Calliope packages; the wheel keeps them out. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
+
+**As built:** the three Calliope packages and what only they pull in (pyomo, the ipykernel stack, jsonschema) are 73.8 MB of the payload (macOS arm64). A Calliope network solves in the packaged app's tests.
 
 ### 4. Is git bundled? — **Decided (changed)**
 
@@ -138,6 +144,8 @@ prompt.
 - Windows needs Git for Windows; Linux almost always has git.
 - `storage.git_path` stays an optional setting for a user who wants to name a git.
 
+**As built:** the app carries no git. `storage.git_path` names a git explicitly and is passed through from `~/tz-ps-composer/config.json`. The backend trusts macOS's `/usr/bin/git` only when `xcode-select -p` finds the Command Line Tools, so the stub's install prompt never appears. The app reads the login shell's PATH on macOS (`$SHELL -ilc`, 5 s limit, falling back to the inherited PATH plus `/opt/homebrew/bin` and `/usr/local/bin`) rather than adding `fix-path`, which would be the app's first runtime dependency. Without git the warehouse is NON_VERSIONED and `/api/capabilities` gives `network_history` the reason `git-not-installed`.
+
 ### 5. Who signs each platform, and who holds the certificates? — **Decided**
 
 - **macOS — A: TransitionZero's Apple Developer ID**, notarized with `notarytool` in CI
@@ -155,6 +163,8 @@ prompt.
 the secrets in a protected GitHub environment. Auto-update makes both mandatory.
 
 **Decided:** unsigned for now on every platform, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273079233). macOS builds are ad-hoc signed only; the macOS app checks the feed and offers the new dmg rather than installing in place. Windows updates install in place without publisher verification, so electron-updater is pinned to 6.x. Gatekeeper and SmartScreen warn on first open. Signing is a follow-up epic.
+
+**As built:** Windows is a per-user one-click NSIS installer with no certificate. macOS is signed ad hoc with `identity: "-"` and `hardenedRuntime: false`. With `identity: null` the bundle fails `codesign --verify` and Gatekeeper calls a downloaded copy damaged instead of unverified, and the hardened runtime's library validation refuses ad-hoc-signed frameworks. `desktop.yml` runs `codesign --verify --deep --strict`. The user opens the app past Gatekeeper with System Settings → Privacy & Security → Open Anyway, or `xattr -dr com.apple.quarantine`; on Windows, with SmartScreen's More info → Run anyway. There is no macOS zip, since it is only the updater's format.
 
 ### 6. Where is the update feed hosted, and how is it reached? — **Decided**
 
@@ -175,6 +185,8 @@ is public. A differential download needs a host that answers HTTP Range requests
 
 **Decided:** GitHub Releases on this repo, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273133693). While the repo is private, both checks go through the user's own `gh` login: the backend runs `gh api …/releases` when `gh` is on PATH and logged in, and the desktop app reads a token with `gh auth token` at run time for electron-updater's private GitHub provider. No token is shipped. Once the repo is public, plain unauthenticated requests and the standard GitHub provider; `gh` stays first when present. With no `gh` (or not logged in) while private, the check finds nothing, shows nothing and logs once. Whether differential (Range) downloads work through the private provider is verified in sub-issue 7; a full download is the fallback.
 
+**As built:** each check runs `gh auth token` (on macOS with the login shell's PATH) and gives the token to electron-updater as `token`, which selects its private GitHub provider. The token is never stored or logged. With no token the public provider is used, and a refusal makes the state `unavailable`: the app does not fail, and the Help menu links to the Releases page. Two things differ from the first plan. The private provider reads only `latest*.yml` from a release, so each nightly also carries copies of its `nightly*.yml` under the `latest*.yml` names (option (a) of the open item recorded in #974); a stable user never reads them, as GitHub's `/releases/latest` skips pre-releases. And the private provider downloads the whole installer, not a delta: its blockmap URL and its Range request both fail on the API's asset endpoint, and the code falls back to a full download. Delta downloads work through the public provider. Measured on a Linux arm64 AppImage built without the payload: 386,253 B of 127,070,235 B (0.3 %) through the public feed, 100 % through the private one. On macOS the app reads the releases itself with the same token.
+
 ### 7. What are the stable and nightly channels, and how does a user switch? — **Decided**
 
 electron-updater takes the channel from the tag's pre-release identifier (`-nightly.D` →
@@ -194,6 +206,8 @@ electron-updater takes the channel from the tag's pre-release identifier (`-nigh
 
 **Decided:** nightlies build as `X.Y.(Z+1)-nightly.YYYYMMDD` (A), and a Settings toggle switches channel in one app (i). By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** the channel is chosen in **Help → Update Channel → Stable / Nightly**, not in a Settings page, and kept in `preferences.json` under Electron's `userData`. Until one is chosen it is the running version's, so a nightly build is on Nightly. Nightly sets electron-updater's `channel` to `nightly` and allows pre-releases. Stable sets `latest` and allows the downgrade only when the running version is a nightly. The wheel's version for a nightly is `X.Y.(Z+1).devYYYYMMDD` and the tag and app version are `X.Y.(Z+1)-nightly.YYYYMMDD`; both sort after `X.Y.Z` and before `X.Y.(Z+1)`.
+
 ### 8. Which macOS artifacts? — **Decided**
 
 - **Option A: separate arm64 and x64 dmg + zip**, listed in one `latest-mac.yml`
@@ -209,6 +223,8 @@ audience.
 
 **Decided:** arm64 only (C). Intel Macs use the wheel install. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** the dmg is arm64 only, with no zip, so macOS has no in-place update (decision 5). The macOS minimum is 14.0, set as `LSMinimumSystemVersion` from the payload's own binaries: numpy, scipy, netCDF4 and pyproj are built for 14.0, and only debugpy's vendored `attach.dylib` says 15.0, which loads only when a debugger attaches. The netCDF4 question above is settled: 14.0, not 15.
+
 ### 9. Which Windows installer type? — **Decided**
 
 - **Option A: per-user one-click NSIS.** No UAC prompt, and install-on-next-launch works
@@ -219,6 +235,8 @@ audience.
 **Recommendation:** A, for silent updates.
 
 **Decided:** per-user one-click NSIS (A). By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
+
+**As built:** as decided. Because the installer is per user, an update installs with no elevation prompt.
 
 ### 10. How does the web app check for updates, and what does it tell a non-desktop user? — **Decided**
 
@@ -239,6 +257,8 @@ whichever feed decision 6 picks.
 
 **Decided:** a backend `GET /api/version` and a banner, deferring to `window.desktop.updates` inside the desktop app (A). A wheel user sees the new version, the release notes link and the upgrade command. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** `GET /api/version` answers `{version, channel, newer_release}`. The backend looks the release up with `gh api` when `gh` is on the path and exits 0, otherwise one unauthenticated REST request, which finds nothing while the repository is private. It keeps the answer for an hour, or five minutes after a failure. A `dev` build is never offered an update. The banner is hidden whenever `window.desktop` exists.
+
 ### 11. Where does desktop data live? — **Decided**
 
 - **Option A: share `~/tz-ps-composer`** with a `serve` install, the current default
@@ -254,6 +274,8 @@ processes on one `state/` start today without complaint.
 **Recommendation:** A, with the root lock.
 
 **Decided:** share `~/tz-ps-composer` (A), with the single-writer lock. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
+
+**As built:** the lock is an OS lock (`flock`, `msvcrt.locking`) on `<root>/state/composer.lock`, taken by `serve` and by the HTTP lifespan. A second `serve` exits with code 4. `seed` and notebooks do not take it.
 
 ### 12. How is the backend process managed? — **Decided**
 
@@ -274,6 +296,8 @@ deferred while runs are in progress.
 
 **Decided:** `serve --port 0` reporting the bound URL once listening (A); Electron's single-instance lock plus the root lock; a stop endpoint for Windows; restart with backoff; an update downloaded during a run installs on the next quit with no run in progress. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** two parts of the decision changed. There is **no stop endpoint**: `serve --stop-on-stdin-close` shuts down gracefully when its standard input closes, which needs no HTTP surface, works on Windows and stops a backend whose supervisor has died. The supervisor stops it by closing stdin, then kills it after 15 s. Ready is the stdout line `{"event": "listening", "url": …}`, printed once uvicorn is listening. A crashed backend restarts after 1, 2, 4, 8 and 16 s, reset after 60 s up, then the app gives up; exit code 4 is reported as a held root and never restarted. The update deferral reads `GET /api/runs` (every page) for a `queued` or `running` run when the app quits; a backend that cannot be asked counts as no run in progress. The ready timeout is 180 s.
+
 ### 13. Where does the desktop code live, and how is it built in CI? — **Decided**
 
 - **Option A: a new `desktop/` subproject** with its own `CLAUDE.md`, `Makefile` and pnpm
@@ -292,6 +316,8 @@ and Linux; macOS nightlies on a weekly schedule unless the owner wants nightly.
 
 **Decided:** a new `desktop/` subproject with `desktop.yml` (A). Releases build all three platforms; nightlies build Windows and Linux every night and macOS arm64 weekly. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** `desktop.yml` is also a reusable workflow (`workflow_call` with `version`, `wheel_version` and `macos`). `release.yml` builds all three OSes. `nightly-release.yml` builds macOS on Tuesdays (UTC) and on a dispatched run, Windows and Linux every night. On a push or pull request, the Windows and Linux jobs also build the next patch's nightly and run the `update` Playwright project, which installs N and updates it to N+1 from a stand-in GitHub; a release or nightly does not run it. The installers, blockmaps and update metadata are attached to the GitHub Release; `release.yml` and `nightly-release.yml` run `gh release create` only after every desktop build has passed.
+
 ### 14. Is the Python payload trimmed? — **Decided**
 
 Candidates: polars' runtime (161 MB), the geopandas and plotting stack PyPSA pulls in
@@ -306,13 +332,15 @@ Candidates: polars' runtime (161 MB), the geopandas and plotting stack PyPSA pul
 
 **Decided:** accept the size for the first version (A), and record installer, installed and delta sizes per OS. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
+**As built:** the size was accepted. Measured on macOS arm64: dmg 504.6 MB, installed app 1.64 GiB, payload Python 1,289 MB. The dmg was 566.5 MB with the bundled git that decision 4 removed. A one-line change between two builds gave a 13.1 MB delta of that dmg (2.3 %), for information only, since the Mac does not update in place. Windows and Linux installer, installed and payload sizes are written to each `desktop.yml` job's summary. The first start of a freshly built Python tree takes about 12 s on macOS; later starts take about 7 s, of which about 4 s on that machine is the login shell.
+
 ## Changes by package
 
 - `backend/src/tz_ps_composer`, `backend/libs/tz_ps_http`: the version stamped at build
   time and served at `GET /api/version`, with the newest release on the channel looked up
   through `gh api` or plain REST; telemetry reads the released distribution's version.
 - `backend/libs/tz_ps_app`, `backend/libs/tz_ps_http`: `--port 0`, the bound URL reported
-  once listening, a stop endpoint (or stdin close) for a supervising process.
+  once listening, `serve --stop-on-stdin-close` for a supervising process (decision 12).
 - `backend/libs/tz_ps_datawarehouse` / composition root: a single-writer lock on the
   storage root, and an optional explicit git path.
 - `backend/ci_scripts/nightly_release.py`: nightly versions as `X.Y.(Z+1)-nightly.D` (if
