@@ -51,7 +51,8 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       # A push or pull_request run has no inputs, so it builds every OS. The per-OS values
@@ -179,6 +180,36 @@ jobs:
         env:
           DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
         run: $DISPLAY_WRAPPER pnpm exec playwright test --project app
+
+      # N+1 for the update test: this build again as the next patch's nightly, so the test
+      # takes the nightly path through both of electron-updater's GitHub providers. Only
+      # on a push or pull_request run, which builds 0.0.0; a release's own build is not
+      # held up by it.
+      - name: Build the next version, for the update test
+        if: runner.os != 'macOS' && env.APP_VERSION == ''
+        run: |
+          next=$(node -p 'const [major, minor, patch] = require("./package.json").version.split(".").map(Number); `${major}.${minor}.${patch + 1}-nightly.20261020`')
+          pnpm exec electron-builder --publish never -c.extraMetadata.version="$next" -c.directories.output=release-next
+          bash scripts/latest-metadata.sh release-next nightly
+
+      # An AppImage mounts itself with FUSE 2, which the runner image leaves out.
+      - name: Install FUSE 2
+        if: runner.os == 'Linux' && env.APP_VERSION == ''
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install --yes libfuse2
+
+      - name: Update the installed app to the next version from a local feed
+        if: runner.os != 'macOS' && env.APP_VERSION == ''
+        env:
+          DESKTOP_UPDATE_FROM: ${{ github.workspace }}/desktop/release
+          DESKTOP_UPDATE_TO: ${{ github.workspace }}/desktop/release-next
+        run: |
+          {
+            echo "### ${RUNNER_OS} update downloads"
+            echo '| OS | Feed | Installer | Size (bytes) | Downloaded (bytes) | Share |'
+            echo '| --- | --- | --- | --- | --- | --- |'
+          } >> "$GITHUB_STEP_SUMMARY"
+          $DISPLAY_WRAPPER pnpm exec playwright test --project update
 
       # The AppImage carries its blockmap inside it, so it has no .blockmap of its own.
       # Named, not *.yml, which would take builder-debug.yml too.
