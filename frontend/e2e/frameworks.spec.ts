@@ -15,7 +15,7 @@ test("the Frameworks home lists PyPSA @visual", async ({ page }) => {
 	).toBeVisible();
 	await expect(main.getByText("1 framework installed")).toBeVisible();
 	const row = main.getByRole("row").filter({ hasText: "PyPSA" });
-	await expect(row.getByRole("gridcell")).toHaveText(["PyPSA", "1.3.0", "15"]);
+	await expect(row.getByRole("gridcell")).toHaveText(["PyPSA", "1.4.0", "15"]);
 	await expectScreen(page, "frameworks-home");
 });
 

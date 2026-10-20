@@ -95,7 +95,7 @@ from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
-from tz_ps_composer.update_check import find_newer_release
+from tz_ps_composer.update_check import UpdatesConfig, find_newer_release
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
@@ -152,6 +152,10 @@ def read_max_import_bytes() -> int:
     return get_config(HttpServerConfig).max_import_bytes
 
 
+def read_check_releases() -> bool:
+    return get_config(UpdatesConfig).check_releases
+
+
 def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
     return VersionId(version) if version else None
 
@@ -203,6 +207,7 @@ def build_network_imports_dependency(
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
+CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
@@ -2055,9 +2060,9 @@ def get_capabilities(
         "release on that channel when it is newer than this one."
     ),
 )
-def get_version() -> schemas.AppVersion:
+def get_version(check_releases: CheckReleases) -> schemas.AppVersion:
     release = get_release()
-    newer = find_newer_release(release)
+    newer = find_newer_release(release, enabled=check_releases)
     return schemas.AppVersion(
         version=release.version,
         channel=release.channel,
