@@ -12,6 +12,8 @@ specs, comments.
 ## Stack
 
 - Electron, TypeScript compiled by `tsc` to `dist/`. pnpm.
+- electron-builder (`electron-builder.yml`) packages a per-user one-click NSIS
+  installer, an arm64 dmg and an AppImage, unsigned; the dmg's app is signed ad hoc.
 - Biome for lint and format, configured as in `frontend/`.
 - Playwright Test for every test: the supervisor's tests run in plain Node against a
   fake backend, and the app's tests drive Electron through `_electron`.
@@ -25,6 +27,7 @@ specs, comments.
 ```
 make install    # pnpm install
 make build      # tsc to dist/
+make package    # the installer for this OS, in release/
 make start      # build, then run the app
 make lint       # biome check
 make typecheck  # tsc --noEmit over src/ and tests/
@@ -36,7 +39,12 @@ make check      # lint + typecheck + test + build
 `make smoke` needs a backend that serves the app: `backend/.venv` synced, and the
 frontend copied into it by the root `make bundle`. It uses
 `backend/.venv/bin/tz-ps-composer` (`Scripts\tz-ps-composer.exe` on Windows) unless
-`TZ_PS_COMPOSER_DESKTOP_BACKEND` names another, and skips when there is none.
+`TZ_PS_COMPOSER_DESKTOP_BACKEND` names another, and skips when there is none (fails, under `CI`). With
+`DESKTOP_APP_EXECUTABLE` set to a packaged app's executable (under `release/*-unpacked/`
+or `release/mac-arm64/`) it tests that app instead of `dist/`.
+
+`.github/workflows/desktop.yml` packages and smoke-tests on Windows, Ubuntu 22.04 and
+macOS arm64, and keeps the installers as workflow artifacts. It never publishes.
 
 ## Layout
 
@@ -47,6 +55,8 @@ src/
   settings.ts     # what the app reads from its environment
   port-memory.ts  # the port the backend last listened on, in userData/backend.json
   preload.cts     # the contextBridge; CommonJS, as a sandboxed preload must be
+build/
+  icon.png        # the app icon, a copy of frontend/public/icon-512.png; electron-builder's buildResources
 tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
   app.spec.ts             # the app, through _electron
@@ -69,6 +79,12 @@ tests/
   `tz-ps-composer` to run; PATH otherwise) and `TZ_PS_COMPOSER_DESKTOP_ROOT` (passed as
   `--root`; otherwise `serve`'s default, `~/tz-ps-composer`, shared with a `serve` run by
   hand).
+- **The product name is `productName` in `package.json`,** read by Electron as `app.name`
+  and by electron-builder; `electron-builder.yml` repeats it for the installers. It sets
+  the `userData` folder (so `~/Library/Application Support/TZ Power System Composer`),
+  in `make start` as in a packaged app. An unpackaged run sets the Dock and window icon
+  from `build/icon.png` in `main.ts`; its macOS menu-bar title stays "Electron", because
+  macOS reads that from the bundle's `Info.plist`, which only a packaged app has set.
 - **The window is locked down:** `contextIsolation`, no `nodeIntegration`, `sandbox`.
   Navigation and new windows stay on the backend's origin; any other http, https or
   mailto link goes to the system browser. Every `webContents` gets the same guard, in

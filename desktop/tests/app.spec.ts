@@ -10,7 +10,6 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
-import electronPath from "electron";
 import { BACKEND_VARIABLE, ROOT_VARIABLE } from "../src/settings.ts";
 
 const require = createRequire(import.meta.url);
@@ -42,19 +41,24 @@ interface Launched {
 }
 
 let scratch: string;
+const running = new Set<ElectronApplication>();
 
 test.beforeAll(() => {
-	test.skip(
-		!existsSync(backend),
-		`No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-composer`,
-	);
+	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-composer`;
+	if (process.env.CI && !existsSync(backend)) {
+		throw new Error(missing);
+	}
+	test.skip(!existsSync(backend), missing);
 });
 
 test.beforeEach(() => {
 	scratch = mkdtempSync(path.join(tmpdir(), "desktop-app-"));
 });
 
-test.afterEach(() => {
+// A test that fails before its own close leaves the app running, and its backend holding
+// the root's log open, which Windows will not delete.
+test.afterEach(async () => {
+	await Promise.all([...running].map((app) => app.close()));
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -62,7 +66,8 @@ function commandLine(userData: string) {
 	const appArgs = [`--user-data-dir=${userData}`];
 	return packaged === undefined
 		? {
-				executablePath: electronPath as unknown as string,
+				// Resolved only here: resolving it downloads Electron when it is missing.
+				executablePath: require("electron") as string,
 				args: [desktop, ...appArgs],
 			}
 		: { executablePath: packaged, args: appArgs };
@@ -87,6 +92,8 @@ async function launch(): Promise<Launched> {
 		args,
 		env: environment(root) as Record<string, string>,
 	});
+	running.add(app);
+	app.on("close", () => running.delete(app));
 	const page = await app.firstWindow();
 	return {
 		app,
@@ -135,6 +142,26 @@ async function expectProjectsPage(page: Page) {
 		page.getByRole("main").getByRole("button", { name: "New project" }).first(),
 	).toBeVisible();
 	expect(new URL(page.url()).pathname).toBe("/projects");
+}
+
+async function minimize(app: ElectronApplication): Promise<boolean> {
+	await app.evaluate(({ BrowserWindow }) => {
+		BrowserWindow.getAllWindows()[0]?.minimize();
+	});
+	try {
+		await expect
+			.poll(
+				() =>
+					app.evaluate(({ BrowserWindow }) =>
+						BrowserWindow.getAllWindows()[0]?.isMinimized(),
+					),
+				{ timeout: 5_000 },
+			)
+			.toBe(true);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 function isAlive(pid: number) {
@@ -201,20 +228,35 @@ test("gives the page the desktop bridge and no Node", async () => {
 	await app.close();
 });
 
+test("is named for the product, not the package", async () => {
+	// Arrange
+	const { app, page } = await launch();
+	await expectProjectsPage(page);
+
+	// Act
+	const name = await app.evaluate(({ app }) => app.name);
+
+	// Assert
+	expect(name).toBe("TZ Power System Composer");
+	await app.close();
+});
+
 test("a second launch focuses the first window", async () => {
 	// Arrange
 	const { app, page, root, userData } = await launch();
 	await expectProjectsPage(page);
-	await app.evaluate(({ BrowserWindow }) => {
-		BrowserWindow.getAllWindows()[0]?.minimize();
-	});
-	await expect
-		.poll(() =>
-			app.evaluate(({ BrowserWindow }) =>
-				BrowserWindow.getAllWindows()[0]?.isMinimized(),
-			),
-		)
-		.toBe(true);
+	const minimized = await minimize(app);
+	if (!minimized) {
+		expect(
+			process.platform,
+			"minimize failed on a desktop with a window manager",
+		).toBe("linux");
+		test.info().annotations.push({
+			type: "unchecked",
+			description:
+				"This display has no window manager to minimize with, so only the lock is checked",
+		});
+	}
 
 	// Act
 	const { executablePath, args } = commandLine(userData);

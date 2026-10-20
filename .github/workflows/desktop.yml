@@ -1,0 +1,150 @@
+name: Desktop
+
+# electron-builder cannot cross-build, so each installer is built and smoke-tested on
+# its own OS. The installers are kept as workflow artifacts; nothing here publishes.
+# A macOS runner minute costs ten times a Linux one, so the filter stays on desktop/
+# alone. Path-filtered, so this job must not be marked required.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "!desktop/**/*.md"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "desktop/**"
+      - "!desktop/**/*.md"
+      - ".github/workflows/desktop.yml"
+
+permissions:
+  contents: read
+
+# Every `run` step executes inside desktop/, in bash on every OS. This does NOT apply
+# to `uses:` actions, whose paths stay repo-relative.
+defaults:
+  run:
+    working-directory: desktop
+    shell: bash
+
+jobs:
+  package:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            app: release/win-unpacked/TZ Power System Composer.exe
+          # 22.04 rather than latest, for the oldest glibc an AppImage built here needs.
+          - os: ubuntu-22.04
+            app: release/linux-unpacked/tz-ps-composer-desktop
+            # Electron needs a display, and the runner has none.
+            display: xvfb-run -a
+          # macos-15 is Apple silicon; the dmg is arm64 only.
+          - os: macos-15
+            app: release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Resolve supported Python versions
+        id: resolve
+        working-directory: backend
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.resolve.outputs.latest }}
+        working-directory: backend
+        run: uv python install ${{ steps.resolve.outputs.latest }}
+
+      # The app runs the tz-ps-composer it is given until it embeds its own Python.
+      # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
+      - name: Sync what serve needs
+        working-directory: backend
+        run: uv sync --locked --package tz-ps-app
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            frontend/pnpm-lock.yaml
+            desktop/pnpm-lock.yaml
+
+      # The root `make bundle`, spelt out: GNU make is not on the Windows runner's PATH.
+      - name: Build the frontend into the backend
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          static=../backend/libs/tz_ps_app/src/tz_ps_app/static
+          rm -rf "$static"
+          mkdir -p "$static"
+          cp -R dist/. "$static/"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check the app and its tests
+        run: pnpm exec tsc --noEmit
+
+      # Runs on every OS so the Windows stop path is exercised on Windows.
+      - name: Run the supervisor tests
+        run: pnpm exec playwright test --project supervisor
+
+      # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
+      # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
+      # secrets reaching a fork's code; this workflow has none.
+      - name: Build the installer
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
+        run: pnpm package
+
+      # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
+      # damaged.
+      - name: Check the app's ad-hoc signature
+        if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict "release/mac-arm64/TZ Power System Composer.app"
+
+      - name: Smoke-test the built app
+        env:
+          DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ matrix.app }}
+        run: ${{ matrix.display }} pnpm exec playwright test --project app
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.dmg
+            desktop/release/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-playwright-${{ runner.os }}
+          path: |
+            desktop/playwright-report/
+            desktop/test-results/
+          retention-days: 14
