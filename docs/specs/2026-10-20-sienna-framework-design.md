@@ -7,10 +7,11 @@ The product requirements, with the Gherkin for F1 to F6, are in the PRD beside i
 It has five parts:
 
 1. The epic's design, as the owner approved it, with the corrections the owner settled
-   after the spike applied in place. Each correction is marked **Changed after the
-   spike**, says what the epic said, and names the finding behind it.
-2. The decisions settled at review after the epic body was written, and those settled
-   after the spike.
+   after the spike and after #901 applied in place. Each correction is marked **Changed
+   after the spike** or **Changed for #901**, says what the epic said, and names the
+   finding or the change behind it.
+2. The decisions settled at review after the epic body was written, those settled after
+   the spike, and those settled after #901.
 3. The spike's findings, with the evidence and the pinned upstream versions.
 4. The runtime protocol, as the spike found it. It replaces the sketch in part 1.
 5. The rollback plan.
@@ -69,6 +70,12 @@ Left out:
   child process. `SolveRequest` (`tz_ps_ports/solver.py:68`) carries no cancellation
   signal. The durable runner is DBOS inside the Composer process. Composer deploys to Cloud
   Run, which gives a container no Docker socket.
+- **Changed for #901:** each solve now runs in a solve process of its own. `tz_ps_runner`'s
+  `LocalProcessSolver` starts it with `multiprocessing` and `spawn`, applies
+  `compute.solve_memory_limit_bytes` in it, and removes the solve's own directory when the
+  solve ends. A solver therefore solves in that process, and a runtime it starts is a
+  child of the solve process. Nothing yet cancels a solve process, and a
+  `threading.Event` in the API process cannot reach a solver in it.
 - **A version has nowhere to keep bytes.** `MetadataValue` is `bool | int | float | str`
   (`tz_ps_models/values.py:14`), and every edit clears metadata through
   `clear_results` (`tz_ps_models/network.py:541`).
@@ -385,6 +392,16 @@ exits within 45 s. The start-up allowance's default of 120 s stays. The figures 
 GitHub-hosted Linux, macOS and Windows runners are measured with the drafted workflow when
 the rungs are pushed for review (finding 8).
 
+**Changed for #901:** this decision said that the launcher starts the runtime in its own
+process group. The launcher now starts the runtime in the process group that the solve
+process leads, and the solve process ends that group (decision 24). The grace period is
+`compute.solve_grace_seconds`, default 30 s, which the composition root gives to the solve
+process and to the launcher, so both use one value. `--heap-size-hint` stays
+`SolveLimits.memory_limit_bytes`, which in a solve process is `compute.memory_limit_bytes`,
+1 GiB by default. The runtime inherits the solve process's memory limit (see "Decisions
+settled after #901"). The start-up allowance counts from the runtime's launch, so the time
+the solve process takes to start is not part of it.
+
 **Decided:** by @jed72, 2026-10-20.
 
 ### 19. Parity tolerances - **Decided**
@@ -456,6 +473,29 @@ later (decision 33).
 
 Rejected: no cancellation (a Julia process keeps a Cloud Run instance busy).
 
+**Changed for #901:** this decision said that the Sienna solver signals the runtime's
+process group and keeps a registry of live children with an `atexit` hook, and that the
+executor sets the event on stop. A solver now solves in a solve process, which a
+`threading.Event` cannot reach, and #901 ends that process with `os._exit`, which runs no
+`atexit` hook. So:
+
+- `LocalProcessSolver` watches the request's `cancelled` event while it waits for the
+  response. On a cancel it ends the solve process and every process the solve process
+  started, removes the solve's directory, which holds the run directory, and raises
+  `SolveError(CANCELLED)`. This holds for every framework, so a cancel also ends a running
+  PyPSA or Calliope solve.
+- On POSIX the solve process leads a process group of its own. `LocalProcessSolver` sends
+  SIGTERM to that group and SIGKILL after the grace period. On Windows the API process
+  holds each solve process in a job object that ends every process in it when it is
+  terminated or when the API process ends.
+- When the API process ends, the solve process ends its whole process group, not only
+  itself.
+- A stop is not a cancel. The executor's stop sets no event. Stopping the runner stops
+  DBOS first, then ends every running solve process, so no outcome is recorded and DBOS
+  solves the run again when the service starts, as #901 states.
+- The Sienna solver signals nothing and keeps no registry, `atexit` hook or process
+  records (decision 33).
+
 **Decided:** by @jed72, 2026-10-20.
 
 ### 25. Solve preflight problems - **Decided**
@@ -515,6 +555,12 @@ Rejected for now: an editable `System` component.
   only when its owner is dead and the child still has the recorded start time. Records
   live in `spill_directory/sienna-runtimes/`, or `<system temp>/tz-ps-composer/sienna-runtimes/`
   with no limits.
+  **Changed for #901:** there are no process records. In a solve process the spill
+  directory is the solve's own directory, which `discard_left_solve_directories` deletes
+  at start-up before any solver is created, so a sweep could not read a record there. The
+  solve process ends its process group when the API process ends (decision 24), so a
+  runtime outlives Composer only when the API process and the solve process are both
+  killed at once. That case is an accepted risk, recorded as a follow-up issue.
 - **34. Comparing values across conventions:** as decision 6.
 - **35. Regular time axis:** as decision 7. Rejected: per-snapshot durations.
 - **36. Where the resolution lives:** a framework-neutral `NetworkModel.resolution: str |
@@ -625,6 +671,11 @@ lines; a cancel is `CANCELLED`; `is_provisioned()` false before the run is
 **Changed after the spike:** the image adds about 2 GB (finding 8); the HDF5 layout and
 the formulation names are settled (findings 3 and 4); the unreleased-upstream risk is new
 (finding 1).
+
+**Changed for #901:** the solve process, not the launcher, owns the memory limit, the
+scratch directory and the ending of every process a solve starts. The launcher owns the
+runtime's phases and allowances. A Sienna solve holds two processes, the solve process and
+the runtime, each under the solve memory limit.
 - **Shared changes:** attachments, cancellation and preflight each land in their own rung,
   so a Sienna PR never carries a core change.
 
@@ -633,6 +684,9 @@ the formulation names are settled (findings 3 and 4); the unreleased-upstream ri
 - `tz_ps_models`, `tz_ps_ports`, `tz_ps_runner`: `NetworkModel.attachments`,
   `NetworkModel.resolution`, `Framework.list_solve_problems`, `SolveRequest.cancelled`,
   `FailureReason.CANCELLED`, the runner's preflight refusal, the `FileWriter` port.
+  **Changed for #901:** also `LocalProcessSolver` ending a cancelled solve process and
+  every process it started, ending every running solve process on stop, and forwarding
+  `ProvisioningGuide`; and `compute.solve_grace_seconds`.
 - Warehouse adapters: attachments in the git and JSON warehouses, with the size cap.
 - `tz_ps_composer`, `tz_ps_http`: `Network.write_network_file`, the
   `tz_ps_composer.file_writers` entry point, `network.list_carried()`, the resolution
@@ -660,6 +714,7 @@ The Gherkin for each scenario is in the PRD's F1 to F6.
 | F6: an imported document round-trips through PowerSystems.jl; carried data and forecasts survive edits, solves and restarts; fresh ids; irregular axes and validation problems refuse to write | `sienna_file_write.feature`, RTS-GMLC nightly |
 | Attachments save, load, copy, version and survive a solve | `attachments.feature` |
 | Preflight, resolution and cancellation are framework-neutral | runner and ports tests; PyPSA and Calliope suites unchanged |
+| A cancel or a stop ends the solve process and every process it started; a stop records no outcome | `run_cancellation.feature` with the solve process stand-ins; `LocalProcessSolver` tests |
 
 ## Decisions settled at review
 
@@ -721,6 +776,32 @@ the decisions above and do not reopen them, except where a paragraph says it rep
   names the directory.
 - **The solver log.** The run store's existing log cap applies. The log is not scrubbed of
   the run directory's path.
+
+**Changed for #901:** a solve runs in a solve process (decision 24), so these replace the
+bullets above where they differ:
+
+- **What cancels a run.** The `Executor` port gains `cancel_solve(job_id)` only. It has no
+  `stop()`, because a stop sets no event.
+- **A cancel while the solver runs.** The executor sets the attempt's `cancelled` event in
+  the API process. `LocalProcessSolver` sees it while it waits for the response, sends
+  SIGTERM to the solve process's group, SIGKILL after the grace period, removes the solve's
+  directory and raises `SolveError(CANCELLED)`. A response that arrives before the cancel
+  is taken, so the first outcome still wins. The event does not travel in
+  `SolveRequestRecord`.
+- **Windows.** The API process holds each solve process in a job object, and a cancel
+  terminates the job. Every process in the solve process ends with it, so whether the
+  runtime starts children no longer changes the design.
+- **Shutdown.** `LocalProcessSolver` is a `StoppableSolver`: its `stop()` ends every solve
+  process it started that still runs, and returns when they have ended or the grace period
+  has passed. `stop_runner()` stops DBOS first and then calls the registry's `stop()`, so
+  no stopped attempt records an outcome and DBOS solves the run again at the next start.
+  The Sienna launcher keeps no `atexit` hook.
+- **The run directory.** It is `<spill directory>/sienna-runs/<uuid>/`, mode 0700. In a
+  solve process the spill directory is the solve's own directory, which `LocalProcessSolver`
+  removes when the solve ends and `discard_left_solve_directories` removes at start-up, so
+  the Sienna solver sweeps nothing when it is created. `SolveRequest` holds no attempt
+  number, and the solve's own directory is already unique to the attempt.
+- **Retries and two runs of one network.** As above, without the run directory key.
 
 ### Solve preflight and the time axis
 
@@ -877,6 +958,10 @@ content, as a follow-up issue.
   allowance and the maximum solve time) reach a solver as a typed, framework-neutral
   `RuntimeAllowances` group inside `SolverDependencies`. The composition root reads it from
   a group in the `compute` section. PyPSA and Calliope ignore it.
+  **Changed for #901:** the grace period is `compute.solve_grace_seconds`, beside
+  `compute.solve_memory_limit_bytes`, because the solve process uses it too. The
+  composition root builds `SolverDependencies` with one function for the API process and
+  for the solve process, so both solvers get the same allowances.
 - **`Framework.version`** is the upstream version the framework's registry artefact was
   generated from. The contract's description of the field is reworded to say so.
 - **A read-only input attribute** is declared with `ParameterType.is_read_only: bool =
@@ -884,6 +969,13 @@ content, as a follow-up issue.
 - **The remedy for an unprovisioned runtime** comes from a role interface
   `ProvisioningGuide.find_provisioning_remedy() -> str` on the solver. The worker appends it to
   its fixed detail when the solver has it, so PyPSA and Calliope keep their detail.
+  **Changed for #901:** the worker reaches each solver through `LocalProcessSolver`, so an
+  `isinstance` check there never sees the solver inside. `LocalProcessSolver` forwards
+  each role interface it knows, with a neutral answer when the solver inside lacks it, as
+  it forwards `build_solve_options`. `find_provisioning_remedy()` answers `str | None`, and
+  `None` adds nothing to the detail. The role interface, the worker's change and the
+  forwarding land in rung 3 with a stub solver, so the Sienna rung carries no
+  framework-neutral change.
 - **Process launching in `tz_ps_sienna`** is forbidden by an import-linter contract that
   names `h5py`, `juliacall`, `subprocess` and `multiprocessing`, and by a scan in
   `tests/test_import_contracts.py` for the `os` process functions, with a test that the
@@ -895,6 +987,9 @@ content, as a follow-up issue.
 - **`tz-ps-composer provision <framework>`** finds its installer through a role interface
   `Provisioner.provision()` on the framework's solver, built through the existing
   `tz_ps_runner.solvers` entry point. A framework whose solver has none is refused.
+  **Changed for #901:** the command creates the solver from the entry point's factory
+  itself, not through `build_solvers`, so the solver is not wrapped in a
+  `LocalProcessSolver` and provisioning runs in the command's own process.
 - **The registry generator's source** is the pinned `power-openapi-models` distribution if
   it ships the schema file, and otherwise the file vendored into the repository with its
   checksum. The distribution does not ship it, so the release asset is vendored (decision
@@ -939,6 +1034,47 @@ each where it changes a decision.
   are pushed for review (decision 18).
 - **The corrections to decisions 3, 8, 14 and 37**, and to the other places the findings
   contradict, are applied in part 1 and in the PRD.
+
+### Decisions settled after #901
+
+#901, "Run each solve in its own process, with a memory limit", merged on 20 October 2026,
+after the decisions above. It runs each solve in a solve process that `LocalProcessSolver`
+starts and ends, under `compute.solve_memory_limit_bytes`, and adds the failure reason
+`out_of_memory`. The owner settled these from it. Part 1 carries each where it changes a
+decision.
+
+- **Who ends a solve's processes.** `LocalProcessSolver`, for every framework. The solve
+  process leads a process group of its own on POSIX and is held in a job object on
+  Windows. A cancel, a stop and the end of the API process each end the whole group or
+  job, and the Sienna launcher starts the runtime inside it (decisions 18 and 24).
+- **A stop is not a cancel.** A stop ends every running solve process and records no
+  outcome, and DBOS solves the run again at the next start. Only a cancel ends a run
+  `cancelled`.
+- **The grace period** is `compute.solve_grace_seconds`, default 30 s, read by the
+  composition root into `SolveProcessSettings` and into the runtime allowances.
+- **Role interfaces through `LocalProcessSolver`.** It forwards each one it knows, with a
+  neutral answer when the solver inside lacks it, as it forwards `build_solve_options`.
+- **The memory limit on the runtime.** The runtime inherits the solve process's limit:
+  `RLIMIT_DATA` on POSIX, where a child keeps its parent's limits, and the job object's
+  per-process limit on Windows, where a child joins its parent's job. #901 sets the hard
+  limit equal to the soft limit, so the launcher cannot raise it. The limit is per process,
+  so a Sienna solve can hold up to about twice `compute.solve_memory_limit_bytes`, and the
+  sizing rule in `backend/README.md` counts two processes for a Sienna solve. Rung 8 checks
+  on macOS, Linux and Windows that the runtime starts and solves c_sys5 under the inherited
+  default limit. If it does not, the owner decides again before rung 9.
+- **The heap size hint** stays `SolveLimits.memory_limit_bytes`.
+- **No process records.** As decision 33 now reads. A runtime left by an API process and a
+  solve process killed at once is an accepted risk, recorded as a follow-up issue.
+- **The runtime's out-of-memory exit.** The runtime catches `OutOfMemoryError`, writes it to
+  stderr and exits 4. The launcher maps exit 4 to `FailureReason.OUT_OF_MEMORY`, and a
+  runtime ended by SIGKILL to `solver_error` with a detail that names the out-of-memory
+  killer as the likely cause, in #901's words.
+- **The solve runtime entry point.** `tz_ps_solver_sienna` declares
+  `sienna = "tz_ps_solver_sienna.solve"` in the `tz_ps_composer.solve_runtimes` group in
+  the rung that declares its `tz_ps_runner.solvers` entry point, rung 8, because a test
+  fails when a solver has no solve runtime.
+- **`cancelled` follows `invalid`** in `FailureReason` and in the contract's enum, as
+  `invalid` follows `unknown`.
 
 ### Named people
 
@@ -1346,6 +1482,9 @@ and `--compiled-modules=existing --pkgimages=existing` stops that.
 **What the design must change.** Nothing yet. If Windows shows no children, the
 process-group design for Windows holds and no job object is needed.
 
+**Changed for #901:** on Windows the API process holds each solve process in a job object,
+which ends every process in it, so this answer no longer changes the design.
+
 ### 10. Whether the runtime is instantiated, from files alone
 
 **Answer.** Yes, without starting Julia. For each package in `Manifest.toml` with a
@@ -1499,6 +1638,28 @@ the phase or the exit status and the last log lines; a cancel is `CANCELLED`; an
 
 Not checked by the spike: the storage and hydro outputs, a network with renewables or a
 transformer, and a cancel or kill of a running runtime.
+
+**Changed for #901:** the launcher runs in a solve process, so these replace the lines
+above where they differ:
+
+```text
+run directory  <spill directory>/sienna-runs/<uuid>/, mode 0700; in a solve process the
+               spill directory is the solve's own directory, which LocalProcessSolver
+               removes when the solve ends, whatever the outcome
+exit status
+  4  out of memory (OutOfMemoryError); stderr holds the error
+process
+  started in the process group that the solve process leads on POSIX, and in the solve
+  process's job object on Windows, under the solve process's memory limit;
+  the solve process ends the group or the job on a cancel, a stop or the end of the API
+  process: SIGTERM, then SIGKILL after compute.solve_grace_seconds (on Windows the job is
+  terminated)
+```
+
+Exit 4 is `OUT_OF_MEMORY`. A cancel is `CANCELLED`, raised by `LocalProcessSolver`, not by
+the launcher. A runtime ended by SIGKILL is `SOLVER_ERROR` with a detail that names the
+out-of-memory killer as the likely cause. Not checked: that the runtime starts and solves
+under the inherited memory limit on each platform; rung 8 checks it.
 
 ## Rollback plan
 

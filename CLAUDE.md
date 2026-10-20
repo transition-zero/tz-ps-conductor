@@ -177,11 +177,13 @@ A solver runtime is the program a solver starts, outside Composer's process, to 
 solve (`GLOSSARY.md`). Sienna's Julia project is the first. The Sienna design
 (`docs/specs/2026-10-20-sienna-framework-design.md`) holds the protocol.
 
-- **A solver runtime runs as a subprocess, everywhere.** The solver starts it in its own
-  process group, on a laptop, in CI and in the image, and talks to it only through files
-  in a run directory and its exit status. It never runs in Composer's process, so there is
-  no juliacall: a crash in the runtime must not take the worker down. Nothing starts it
-  with `docker run` or as a sidecar, because Cloud Run gives a container no Docker socket.
+- **A solver runtime runs as a subprocess, everywhere.** The solver starts it inside the
+  solve process that runs the solver, in that process's group on POSIX and its job object
+  on Windows, on a laptop, in CI and in the image, and talks to it only through files in a
+  run directory and its exit status. The solve process ends the runtime with itself. It
+  never runs in Composer's process, so there is no juliacall: a crash in the runtime must
+  not take the worker down. Nothing starts it with `docker run` or as a sidecar, because
+  Cloud Run gives a container no Docker socket.
   `tz-ps-composer provision <framework>` installs it under
   `~/tz-ps-composer/runtimes/<framework>/`, and a `julia` on PATH with the project
   instantiated also counts as provisioned. A run never provisions. The image bakes the

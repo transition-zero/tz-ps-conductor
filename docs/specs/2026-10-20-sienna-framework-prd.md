@@ -804,6 +804,10 @@ The spike has since checked them, and the owner settled the corrections on 20 Oc
 for these notes: where they disagree, the design holds. The notes below carry the
 corrections the spike findings require.
 
+#901, "Run each solve in its own process, with a memory limit", merged after the spike,
+and the owner settled the changes it requires on 20 October 2026. The notes below carry
+those changes too.
+
 ## What exists
 
 A framework is three packages found by entry point (checked:
@@ -822,10 +826,12 @@ The handover is a JSON topology document plus parquet series in the object store
 (`tz_ps_ports/network_handover.py`). `tz_ps_solver_support` reads and writes it, and
 `tz_ps_reader_support` opens NetCDF. `SolveLimits` is `memory_limit_bytes` and
 `spill_directory` (`tz_ps_ports/solver.py:17`); the PyPSA solver gives them to DuckDB
-and to its scratch files. Every solve today runs on a thread in the worker process;
-there is no subprocess, container or sidecar in the solve path, and nothing in the worker
-cancels a child process; `SolveRequest` (`tz_ps_ports/solver.py:68`) carries
-`solve_id`, `params`, the two handovers and `log`, and no cancellation signal. The
+and to its scratch files. Each solve runs in a solve process of its own, which
+`LocalProcessSolver` (`tz_ps_runner/local_process_solver.py`) starts with `multiprocessing`
+and `spawn`, under `compute.solve_memory_limit_bytes`, and the solve's own directory is
+its spill directory. There is no container or sidecar in the solve path, and nothing
+cancels a solve process. `SolveRequest` (`tz_ps_ports/solver.py:68`) carries `solve_id`,
+`params`, the two handovers and `log`, and no cancellation signal. The
 durable runner is DBOS inside the Composer process, so stopping the server and stopping
 the worker are one event today. `MetadataValue` is `bool | int | float | str`
 (`tz_ps_models/values.py:14`), so a version has nowhere to keep structured data or bytes.
@@ -937,12 +943,14 @@ flowchart TB
   `Network.write_network_file(path)` method.
 - **`tz_ps_solver_sienna`** refuses a run with a solve preflight problem, reads the
   handover, calls `build_document` without carried data, writes a run directory, starts
-  the runtime in its own process group, streams its log and reads its phase markers,
-  enforces the allowances, watches `SolveRequest.cancelled`, maps its exit to
-  `SolveError` reasons and writes the output handover.
+  the runtime inside the solve process's process group or job object, streams its log
+  and reads its phase markers, enforces the allowances, maps its exit to `SolveError`
+  reasons and writes the output handover. A cancel and a stop end the runtime through the
+  solve process.
 - **Shared changes outside the Sienna packages:** attachments in the warehouse
   (decision 23), `SolveRequest.cancelled` and `FailureReason.CANCELLED` in the ports and
-  runner (decision 24), the `FileWriter` port (decision 12) and the solve preflight
+  runner, and `LocalProcessSolver` ending a solve process and every process it started
+  (decision 24), the `FileWriter` port (decision 12) and the solve preflight
   concept (decision 25). Each is framework-neutral and lands in its own rung.
 - **The Sienna solver runtime** at `backend/runtimes/sienna/` is a Julia project. It
   reads a run directory, builds a `System`, runs the formulation in decision 14 with
@@ -1169,14 +1177,19 @@ show Sienna).
 
 The launcher passes `SolveLimits.memory_limit_bytes` to Julia as `--heap-size-hint` and
 keeps the run directory under `spill_directory`; with `limits=None` it passes neither.
-It starts the runtime in its own process group. The runtime prints a phase marker,
+In a solve process `SolveLimits.memory_limit_bytes` is `compute.memory_limit_bytes`, 1 GiB
+by default, and the spill directory is the solve's own directory. The launcher starts the
+runtime in the process group that the solve process leads on POSIX, and in the solve
+process's job object on Windows, and the solve process ends that group or job (decision
+24). The runtime inherits the solve process's memory limit, so a Sienna solve holds two
+processes, each under `compute.solve_memory_limit_bytes`. The runtime prints a phase marker,
 `::phase <name>`, on stdout at each of `started`, `built`, `solving`, `writing` and
 `done`, and the launcher holds one allowance per stretch:
 
 | Stretch | Allowance | On overrun |
 | --- | --- | --- |
 | Start to `solving` | start-up allowance (config, default 120 s) | `solver_error`: did not reach "solving" within N s |
-| `solving` to `writing` | `time_limit` plus grace (config, default 30 s); with `time_limit` omitted, HiGHS has no limit and the launcher applies the configured maximum solve wall-clock, default none | kill, then `timed_out` |
+| `solving` to `writing` | `time_limit` plus grace (`compute.solve_grace_seconds`, default 30 s); with `time_limit` omitted, HiGHS has no limit and the launcher applies the configured maximum solve wall-clock, default none | kill, then `timed_out` |
 | `writing` to exit | writing allowance (config, default 60 s) | `solver_error`: did not finish "writing" within N s |
 
 `timed_out` therefore means the solving stretch exceeded its limit, whether HiGHS ended
@@ -1232,18 +1245,22 @@ HDF5 bytes (megabytes of text in a git-tracked JSON document, and
 
 ### 24. Cancellation and shutdown - **Decided**
 
-`SolveRequest` gains `cancelled: threading.Event`, set by the runner when a run is
-cancelled and by the executor when it stops; `FailureReason` gains `CANCELLED`, matching
-the HTTP run status. A solver may ignore it, as it may ignore `log`. The Sienna solver
-checks it between log polls and, when set, sends SIGTERM to the runtime's process
-group, SIGKILL after the grace period, and discards the run directory. Independently,
-the launcher keeps every live child in a module-level registry with an `atexit` hook and
-SIGTERM and SIGINT handlers, so a graceful shutdown or a supported signal ends the
-children. An abrupt termination (SIGKILL, the OOM killer, a crash) cannot run those, so
-the launcher also records each child, and the solver sweeps the records when it is next
-constructed (decision 33). The HTTP server and the worker are one process today; when
-they separate, the executor's stop is the signal and the scenario text does not change. Rejected: no cancellation
-this release (a Julia process keeps a Cloud Run instance busy after the user gave up).
+`SolveRequest` gains `cancelled: threading.Event`, set in the API process when a run is
+cancelled; `FailureReason` gains `CANCELLED`, after `INVALID`, matching the HTTP run
+status. The event does not travel to the solve process. `LocalProcessSolver` watches it
+while it waits for the solve process's response and, when it is set, sends SIGTERM to the
+solve process's group, SIGKILL after `compute.solve_grace_seconds`, removes the solve's
+directory, which holds the run directory, and raises `SolveError(CANCELLED)`. On Windows
+the API process holds each solve process in a job object and terminates the job. This
+holds for every framework, so a cancel also ends a running PyPSA or Calliope solve. When
+the API process ends, the solve process ends its whole group, not only itself.
+
+A stop is not a cancel. Stopping the runner stops DBOS first, then ends every running
+solve process, so no outcome is recorded and DBOS solves the run again when the service
+starts. The Sienna solver signals nothing and keeps no registry, `atexit` hook or process
+records (decision 33). Rejected: no cancellation this release (a Julia process keeps a
+Cloud Run instance busy after the user gave up); the Sienna solver ending its own runtime,
+which a cancel in the API process cannot reach once the solver runs in a solve process.
 
 ### 25. Solve preflight problems - **Decided**
 
@@ -1334,15 +1351,12 @@ gives the same results, and the 50 Hz write still states 50 Hz. Rejected: adding
 
 ### 33. Orphan recovery - **Decided**
 
-The pid record holds the child's pid and start time and the owning Composer process's
-pid and start time. A sweep kills a recorded child only when the owner is dead (its pid
-is gone, or the process at that pid has a different start time) and the child at the
-recorded pid has the recorded start time; otherwise the record is left alone. The sweep
-takes an exclusive lock on the record directory, so two workers constructed together do
-not race, and a live worker's runtime is never killed by its neighbour. The record
-directory is `spill_directory/sienna-runtimes/` when there are limits and
-`<system temp>/tz-ps-composer/sienna-runtimes/` with `limits=None`. Test: two live
-workers each with a runtime and one orphan from a dead owner; only the orphan dies.
+There are no process records. In a solve process the spill directory is the solve's own
+directory, which `discard_left_solve_directories` deletes at start-up before any solver is
+created, so a sweep could not read a record there. The solve process ends its process
+group when the API process ends (decision 24), so a runtime outlives Composer only when
+the API process and the solve process are both killed at once. That case is an accepted
+risk, recorded as a follow-up issue.
 
 ### 34. Comparing values across conventions - **Decided**
 
@@ -1443,9 +1457,14 @@ stdout
   ::phase started | built | solving | writing | done, one line each, in order; solver log otherwise
 exit status
   0  optimal         3  HiGHS time limit
-  2  infeasible      other  runtime error; stderr is the solver log's tail
+  2  infeasible      4  out of memory (OutOfMemoryError); stderr holds the error
+  other  runtime error; stderr is the solver log's tail
 process
-  own process group; --heap-size-hint from memory_limit_bytes; SIGTERM then SIGKILL on cancel or exit
+  started in the process group that the solve process leads on POSIX, and in the solve
+  process's job object on Windows, under the solve process's memory limit;
+  --heap-size-hint from memory_limit_bytes; the solve process ends the group or the job on
+  a cancel, a stop or the end of the API process: SIGTERM, then SIGKILL after
+  compute.solve_grace_seconds (on Windows the job is terminated)
 ```
 
 ## Solve flow
@@ -1456,17 +1475,20 @@ input handover (JSON document + parquet series)
   -> tz_ps_solver_support: read the document, read wide frames
   -> tz_ps_sienna.build_document(network, series, include_carried=False) -> (SystemDocument, series tables)
   -> write the run directory
-  -> julia launcher: start in a process group, stream stdout to the solver log, read phase markers,
-     enforce the allowances, watch SolveRequest.cancelled
+  -> julia launcher: start in the solve process's group or job, stream stdout to the solver log,
+     read phase markers, enforce the allowances
+     (LocalProcessSolver, in the API process, watches SolveRequest.cancelled)
   -> runtime: System(document) -> DecisionModel(EconomicDispatchProblem, template) -> solve with HiGHS
   -> runtime writes result.json and results.parquet
   -> exit status
        0                 -> outputs placed on components; objective, solve time and versions to metadata
        2                 -> SolveError(INFEASIBLE, HiGHS status and message)
        3, or killed in solving  -> SolveError(TIMED_OUT)
+       4                 -> SolveError(OUT_OF_MEMORY)
        phase overrun     -> SolveError(SOLVER_ERROR, "did not reach/finish <phase> within N s")
-       cancelled         -> SolveError(CANCELLED)
+       cancelled         -> SolveError(CANCELLED), raised by LocalProcessSolver, not the launcher
        not provisioned   -> is_provisioned() false before the run; SOLVER_NOT_PROVISIONED
+       killed by SIGKILL -> SolveError(SOLVER_ERROR), the detail names the out-of-memory killer
        other             -> SolveError(SOLVER_ERROR, exit status and last log lines)
   -> tz_ps_solver_support: write the output document and the solved frames
 ```
@@ -1488,9 +1510,19 @@ same output handover and rewrites it, as for PyPSA.
 - **Unreleased upstream.** The runtime pins Sienna development branches by tree hash.
   Upstream can change the format before a release; a document at a schema version the
   pinned `power-openapi-models` does not read is refused with `unsupported-schema-version`.
-- **Two kinds of solver in one worker.** PyPSA solves on a thread in-process while the
-  Sienna runtime is a child process. The launcher owns the child's memory hint, scratch
-  space, time and shutdown.
+- **Two processes for a Sienna solve.** PyPSA solves in the solve process, while the
+  Sienna runtime is a child of the solve process. The solve process owns the memory limit,
+  the scratch directory and the ending of every process a solve starts; the launcher owns
+  the runtime's phases and allowances. A Sienna solve holds two processes, each under the
+  solve memory limit, so the sizing rule in `backend/README.md` counts two processes for
+  it.
+- **The inherited memory limit.** Julia, or OpenBLAS as Julia loads it, may fail to start
+  under the solve process's memory limit, and every Sienna solve would then fail on that
+  platform. Mitigation: rung 8 checks on macOS, Linux and Windows that the runtime starts
+  and solves c_sys5 under the inherited default limit.
+- **A runtime left after a double kill.** A runtime outlives Composer when the API process
+  and the solve process are killed at once. Accepted risk, recorded as a follow-up issue
+  (decision 33).
 - **HDF5 layout.** The reader and writer must match InfraStore's layout, which
   PowerSystems.jl's importer reads, and forecast datasets must survive a byte copy. The
   spike settled both.
@@ -1519,8 +1551,12 @@ In build order. Each stops at a reviewable rung, as the Calliope epic did.
 3. **Solve preflight and cancellation in the ports and runner.**
    `Framework.list_solve_problems`, the runner's `INVALID` refusal before submit,
    `NetworkModel.resolution` with its Python and HTTP setters and its place in the handover,
-   `SolveRequest.cancelled`, `FailureReason.CANCELLED`, the executor setting the event on
-   stop. Framework-neutral; PyPSA and Calliope ignore both.
+   `SolveRequest.cancelled`, `FailureReason.CANCELLED`; `LocalProcessSolver` ending a
+   cancelled solve process and every process it started (a process group on POSIX, a job
+   object on Windows), ending every running solve process on stop with no outcome
+   recorded, and forwarding the `ProvisioningGuide` role interface the worker reads for
+   the not-provisioned detail; `compute.solve_grace_seconds`. Framework-neutral; a cancel
+   ends a running solve of every framework.
 4. **Generate the Sienna registry.** `generate_sienna_registry.py`,
    `registry/sienna.gen.json` with the thirteen types and their output attributes in full
    and every type's reference attributes and group, the drift and narrowing checks, CI
@@ -1541,10 +1577,16 @@ In build order. Each stops at a reviewable rung, as the Calliope epic did.
    project, the decision 14 formulation with the storage outputs, phase markers, results
    writer, exit statuses, the direct reference solve and the storage fixture in its test
    suite, the two Julia build stages and the `-sienna` image,
-   `tz-ps-composer provision sienna`. Licence review recorded before this rung merges.
-9. **Solve a Sienna network.** `tz_ps_solver_sienna` with the `julia` launcher,
-   `is_provisioned`, log streaming and phase markers, allowances, cancellation and the
-   child registry, error mapping, the per-unit fixture, `sienna_solve.feature`.
+   `tz-ps-composer provision sienna`; the `tz_ps_composer.solve_runtimes` entry point; the
+   runtime's exit 4 on `OutOfMemoryError`; a check on macOS, Linux and Windows that the
+   runtime starts and solves c_sys5 under the solve memory limit it inherits from the solve
+   process. Licence review recorded before this rung merges.
+9. **Solve a Sienna network.** `tz_ps_solver_sienna` with the `julia` launcher, which
+   starts the runtime in the solve process's group; `is_provisioned` and the provisioning
+   remedy; log streaming and phase markers; allowances, built once for the API process and
+   the solve process; error mapping, with exit 4 as `out_of_memory`; the per-unit fixture;
+   `sienna_solve.feature`. A cancel and a stop come from the solve process (rung 3).
    **Second external-user touchpoint after this rung.**
 10. **Notebook example and the benchmark frame.** `docs/examples/sienna/` with `c_sys5`,
-    `c_sys5` solved in PyPSA and Sienna, the known-differences page.
+    `c_sys5` solved in PyPSA and Sienna, the known-differences page, and the sizing rule in
+    `backend/README.md` counting two processes for a Sienna solve.
