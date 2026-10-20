@@ -22,6 +22,12 @@ import {
 	CONFIG_VARIABLE,
 	ROOT_VARIABLE,
 } from "../src/settings.ts";
+import {
+	GITHUB_VARIABLE,
+	OWNER,
+	REPO,
+	type UpdateState,
+} from "../src/updates.ts";
 
 const require = createRequire(import.meta.url);
 // The CommonJS module object, so `launchReadingStdout` can replace `spawn` on it.
@@ -45,6 +51,9 @@ const backend =
 			)
 		: undefined);
 const LISTENING = /Backend (\d+) listening at (\S+)/g;
+const TOKEN = "gho_fakeTokenForTheAppTests";
+// Nothing listens on the discard port, so a test's update check reaches no GitHub.
+const NO_GITHUB = "http://127.0.0.1:9";
 const CALLIOPE_EXAMPLE = path.join(
 	desktop,
 	"..",
@@ -103,9 +112,12 @@ function environment(
 	root: string,
 	extra: NodeJS.ProcessEnv = {},
 ): NodeJS.ProcessEnv {
+	// GH_TOKEN, which gh prefers to its own login, keeps a real token out of the tests.
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		[ROOT_VARIABLE]: root,
+		[GITHUB_VARIABLE]: NO_GITHUB,
+		GH_TOKEN: TOKEN,
 		...extra,
 	};
 	if (backend !== undefined) {
@@ -246,14 +258,26 @@ test("gives the page the desktop bridge and no Node", async () => {
 
 	// Act
 	const seen = await page.evaluate(() => ({
-		desktop: (window as { desktop?: unknown }).desktop,
+		desktop: {
+			updates: Object.keys(
+				(window as { desktop?: { updates?: object } }).desktop?.updates ?? {},
+			).sort(),
+		},
 		require: typeof (window as { require?: unknown }).require,
 		process: typeof (window as { process?: unknown }).process,
 	}));
 
 	// Assert
 	expect(seen).toEqual({
-		desktop: {},
+		desktop: {
+			updates: [
+				"check",
+				"getState",
+				"onStateChange",
+				"restartToInstall",
+				"setChannel",
+			],
+		},
 		require: "undefined",
 		process: "undefined",
 	});
@@ -465,10 +489,15 @@ async function createNetwork(page: Page) {
 	);
 }
 
-/** A PATH with no git and no Python. On macOS the app takes the login shell's PATH, so
- * the login shell is a stand-in that has this one. */
+/** A PATH with no git and no Python. */
 function withoutGitOrPython(): NodeJS.ProcessEnv {
-	const bare = withoutOnPath(["git", "python", "python3"]);
+	return withoutTools(["git", "python", "python3"]);
+}
+
+/** A PATH without these tools. On macOS the app takes the login shell's PATH, so the
+ * login shell is a stand-in that has this one. */
+function withoutTools(names: readonly string[]): NodeJS.ProcessEnv {
+	const bare = withoutOnPath(names);
 	if (process.platform !== "darwin") {
 		return bare;
 	}
@@ -583,5 +612,97 @@ test("solves a Calliope network", async () => {
 			"cancelled",
 		]),
 	).toMatchObject({ status: "succeeded" });
+	await app.close();
+});
+
+function updateState(page: Page): Promise<UpdateState> {
+	return page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { updates: { getState(): Promise<UpdateState> } };
+			}
+		).desktop.updates.getState(),
+	);
+}
+
+/** Answers every message box with its first button, and records each message and each
+ * URL sent to the system browser. */
+async function recordDialogs(app: ElectronApplication): Promise<void> {
+	await app.evaluate(({ dialog, shell }) => {
+		const seen = globalThis as { offered?: string[]; opened?: string[] };
+		seen.offered = [];
+		seen.opened = [];
+		dialog.showMessageBox = (async (
+			...args: Parameters<typeof dialog.showMessageBox>
+		) => {
+			const options = args.at(-1) as Electron.MessageBoxOptions;
+			seen.offered?.push(options.message);
+			return { response: 0, checkboxChecked: false };
+		}) as typeof dialog.showMessageBox;
+		shell.openExternal = async (url: string) => {
+			seen.opened?.push(url);
+		};
+	});
+}
+
+function recorded(app: ElectronApplication) {
+	return app.evaluate(() => {
+		const { offered, opened } = globalThis as {
+			offered?: string[];
+			opened?: string[];
+		};
+		return { offered, opened };
+	});
+}
+
+test("Help → Open Logs opens the log folder", async () => {
+	// Arrange
+	const { app, page, root } = await launch();
+	await expectProjectsPage(page);
+	await app.evaluate(({ shell }) => {
+		const seen = globalThis as { logsOpened?: string[] };
+		seen.logsOpened = [];
+		shell.openPath = async (opened: string) => {
+			seen.logsOpened?.push(opened);
+			return "";
+		};
+	});
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("open-logs")?.click(),
+	);
+
+	// Assert
+	const opened = await app.evaluate(
+		() => (globalThis as { logsOpened?: string[] }).logsOpened,
+	);
+	expect(opened).toEqual([path.join(root, "logs")]);
+	await app.close();
+});
+
+test("with no gh, does not fail and links the releases page", async () => {
+	// Arrange
+	const { app, page } = await launch({
+		GH_TOKEN: undefined,
+		...withoutTools(["gh"]),
+	});
+	await expectProjectsPage(page);
+	await recordDialogs(app);
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("check-for-updates")?.click(),
+	);
+
+	// Assert
+	await expect
+		.poll(() => recorded(app))
+		.toEqual({
+			offered: ["Composer cannot check for updates"],
+			opened: [`${NO_GITHUB}/${OWNER}/${REPO}/releases`],
+		});
+	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
+	await expectProjectsPage(page);
 	await app.close();
 });
