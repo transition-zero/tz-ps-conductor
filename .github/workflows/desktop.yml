@@ -51,7 +51,8 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       # A push or pull_request run has no inputs, so it builds every OS. The per-OS values
