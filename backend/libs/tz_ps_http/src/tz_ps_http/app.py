@@ -64,6 +64,8 @@ from tz_ps_composer import (
     get_import_store,
     get_runner,
     get_warehouse,
+    start_root_lock,
+    stop_root_lock,
     stop_runner,
     stop_warehouse,
 )
@@ -599,6 +601,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
     try:
+        # Before anything opens the root, so a second process on it touches nothing.
+        start_root_lock()
         # A versioned backend opens its storage here, so an unusable root stops
         # startup before the runner recovers jobs against it.
         get_warehouse()
@@ -625,14 +629,17 @@ async def _stop_dependencies() -> None:
         try:
             await asyncio.to_thread(stop_warehouse)
         finally:
-            await asyncio.to_thread(stop_telemetry)
+            try:
+                await asyncio.to_thread(stop_telemetry)
+            finally:
+                stop_root_lock()
 
 
 async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_warehouse, stop_telemetry):
+    for stop in (stop_runner, stop_warehouse, stop_telemetry, stop_root_lock):
         try:
             await asyncio.to_thread(stop)
         except Exception:

@@ -49,9 +49,11 @@ way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.w
 into a virtualenv works too.
 
 `tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
-`--no-open` leaves the browser alone, `--port N` takes another port, and `--root PATH`
-keeps the data somewhere else for that run; neither flag can be used while
-`TZ_PS_COMPOSER_CONFIG` is set, so set them in that document instead.
+`--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
+OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
+flag can be used while `TZ_PS_COMPOSER_CONFIG` is set, so set them in that document
+instead. Only one Composer can run on a storage root at a time: a second `serve` on the
+same root exits with an error naming it.
 `tz-ps-composer seed` adds a `sample` project holding one small network to solve, and
 leaves an existing one alone.
 
