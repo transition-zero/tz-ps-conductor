@@ -2,8 +2,8 @@
   "schema_version": 7,
   "source": {
     "repository": "PyPSA/PyPSA",
-    "tag": "v1.3.0",
-    "pypsa_version": "1.3.0"
+    "tag": "v1.4.0",
+    "pypsa_version": "1.4.0"
   },
   "components": {
     "Bus": {
@@ -499,7 +499,7 @@
         },
         {
           "attribute": "start_up_cost",
-          "type": "float",
+          "type": "static or series",
           "unit": "currency",
           "default": "0",
           "description": "Cost to start up the generator. Only used if `committable=True`.",
@@ -507,7 +507,7 @@
         },
         {
           "attribute": "shut_down_cost",
-          "type": "float",
+          "type": "static or series",
           "unit": "currency",
           "default": "0",
           "description": "Cost to shut down the generator. Only used if `committable=True`.",
@@ -542,7 +542,7 @@
           "type": "int",
           "unit": "snapshots",
           "default": "1",
-          "description": "Number of snapshots that the generator was online before `n.snapshots` start. Only used if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings.",
+          "description": "Number of snapshots that the generator was online before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
         },
         {
@@ -550,7 +550,7 @@
           "type": "int",
           "unit": "snapshots",
           "default": "0",
-          "description": "Number of snapshots that the generator was offline before `n.snapshots` start. Only used if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings.",
+          "description": "Number of snapshots that the generator was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
         },
         {
@@ -1026,7 +1026,7 @@
           "type": "float",
           "unit": "degrees",
           "default": "-inf",
-          "description": "Minimum voltage angle difference across the line.  Placeholder attribute not currently used.",
+          "description": "Deprecated and ignored. `v_ang_max` applies symmetrically as an absolute voltage angle difference limit.",
           "status": "Input (optional)"
         },
         {
@@ -1034,7 +1034,7 @@
           "type": "float",
           "unit": "degrees",
           "default": "inf",
-          "description": "Maximum voltage angle difference across the line. Placeholder attribute not currently used.",
+          "description": "Maximum magnitude of the voltage angle difference across the line in degrees. Enforced in the optimisation as a symmetric cap on the line's angle difference. Ignored when inf.",
           "status": "Input (optional)"
         },
         {
@@ -1520,7 +1520,7 @@
         },
         {
           "attribute": "start_up_cost",
-          "type": "float",
+          "type": "static or series",
           "unit": "currency",
           "default": "0",
           "description": "Cost to start up the link. Only used if `committable=True`.",
@@ -1528,7 +1528,7 @@
         },
         {
           "attribute": "shut_down_cost",
-          "type": "float",
+          "type": "static or series",
           "unit": "currency",
           "default": "0",
           "description": "Cost to shut down the link. Only used if `committable=True`.",
@@ -1555,7 +1555,7 @@
           "type": "int",
           "unit": "snapshots",
           "default": "1",
-          "description": "Number of snapshots that the link was online before network.snapshots start. Only read if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings.",
+          "description": "Number of snapshots that the link was online before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
         },
         {
@@ -1563,7 +1563,7 @@
           "type": "int",
           "unit": "snapshots",
           "default": "0",
-          "description": "Number of snapshots that the link was offline before network.snapshots start. Only read if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings.",
+          "description": "Number of snapshots that the link was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
         },
         {
@@ -2131,7 +2131,7 @@
         },
         {
           "attribute": "start_up_cost",
-          "type": "float",
+          "type": "static or series",
           "unit": "currency",
           "default": "0",
           "description": "Cost to start up the process. Only used if `committable=True`.",
@@ -2139,7 +2139,7 @@
         },
         {
           "attribute": "shut_down_cost",
-          "type": "float",
+          "type": "static or series",
           "unit": "currency",
           "default": "0",
           "description": "Cost to shut down the process. Only used if `committable=True`.",
@@ -2166,7 +2166,7 @@
           "type": "int",
           "unit": "snapshots",
           "default": "1",
-          "description": "Number of snapshots that the process was online before network.snapshots start. Only read if `committable=True` and `min_up_time>0`. Does not consider snapshot weightings.",
+          "description": "Number of snapshots that the process was online before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
         },
         {
@@ -2174,7 +2174,7 @@
           "type": "int",
           "unit": "snapshots",
           "default": "0",
-          "description": "Number of snapshots that the process was offline before network.snapshots start. Only read if `committable=True` and `min_down_time>0`. Does not consider snapshot weightings.",
+          "description": "Number of snapshots that the process was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.",
           "status": "Input (optional)"
         },
         {
@@ -3653,7 +3653,7 @@
           "type": "float",
           "unit": "degrees",
           "default": "-inf",
-          "description": "Minimum voltage angle difference across the transformer.Placeholder attribute not currently used.",
+          "description": "Deprecated and ignored. `v_ang_max` applies symmetrically as an absolute voltage angle difference limit.",
           "status": "Input (optional)"
         },
         {
@@ -3661,7 +3661,7 @@
           "type": "float",
           "unit": "degrees",
           "default": "inf",
-          "description": "Maximum voltage angle difference across the transformer.Placeholder attribute not currently used.",
+          "description": "Maximum magnitude of the voltage angle difference across the transformer in degrees. Enforced in the optimisation as a symmetric cap on the angle difference including the phase shift. Ignored when inf.",
           "status": "Input (optional)"
         },
         {
@@ -4841,5 +4841,5 @@
       }
     ]
   },
-  "content_hash": "sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88"
+  "content_hash": "sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256"
 }

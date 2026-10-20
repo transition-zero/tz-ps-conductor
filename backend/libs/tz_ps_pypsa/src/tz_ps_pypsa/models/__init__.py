@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88
+# Registry source: PyPSA/PyPSA v1.4.0
+# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generated component models and their discriminated union."""
@@ -846,7 +846,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Start Up Cost",
-                description=("Cost to start up the generator. Only used if `committable=True`."),
+                description=(
+                    "Cost to start up the generator. Only used if `committable=True`. "
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
+                ),
+                series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 unit="currency",
                 default=0,
@@ -857,7 +862,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Shut Down Cost",
-                description=("Cost to shut down the generator. Only used if `committable=True`."),
+                description=(
+                    "Cost to shut down the generator. Only used if "
+                    "`committable=True`. A static scalar, or a per-timestep series "
+                    "with one value per timestep."
+                ),
+                series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 unit="currency",
                 default=0,
@@ -914,9 +924,10 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the generator was online before "
-                    "`n.snapshots` start. Only used if `committable=True` and "
-                    "`min_up_time>0`. Does not consider snapshot weightings."
+                    "Number of snapshots that the generator was online before the "
+                    "first optimized snapshot. Replaced by the solved status if "
+                    "earlier snapshots were already optimized. Only used if "
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 unit="snapshots",
@@ -929,9 +940,11 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the generator was offline before "
-                    "`n.snapshots` start. Only used if `committable=True` and "
-                    "`min_down_time>0`. Does not consider snapshot weightings."
+                    "Number of snapshots that the generator was offline before the "
+                    "first optimized snapshot. Replaced by the solved status if "
+                    "earlier snapshots were already optimized. Takes precedence over "
+                    "`up_time_before` if positive. Only used if `committable=True`. "
+                    "Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 unit="snapshots",
@@ -1675,8 +1688,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="V Ang Min",
                 description=(
-                    "Minimum voltage angle difference across the line.  Placeholder "
-                    "attribute not currently used."
+                    "Deprecated and ignored. `v_ang_max` applies symmetrically as an "
+                    "absolute voltage angle difference limit."
                 ),
                 is_output_field=False,
                 unit="degrees",
@@ -1689,8 +1702,9 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="V Ang Max",
                 description=(
-                    "Maximum voltage angle difference across the line. Placeholder "
-                    "attribute not currently used."
+                    "Maximum magnitude of the voltage angle difference across the "
+                    "line in degrees. Enforced in the optimisation as a symmetric cap "
+                    "on the line's angle difference. Ignored when inf."
                 ),
                 is_output_field=False,
                 unit="degrees",
@@ -2500,7 +2514,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Start Up Cost",
-                description="Cost to start up the link. Only used if `committable=True`.",
+                description=(
+                    "Cost to start up the link. Only used if `committable=True`. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
+                ),
+                series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 unit="currency",
                 default=0,
@@ -2511,7 +2530,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Shut Down Cost",
-                description="Cost to shut down the link. Only used if `committable=True`.",
+                description=(
+                    "Cost to shut down the link. Only used if `committable=True`. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
+                ),
+                series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 unit="currency",
                 default=0,
@@ -2551,9 +2575,10 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the link was online before "
-                    "network.snapshots start. Only read if `committable=True` and "
-                    "`min_up_time>0`. Does not consider snapshot weightings."
+                    "Number of snapshots that the link was online before the first "
+                    "optimized snapshot. Replaced by the solved status if earlier "
+                    "snapshots were already optimized. Only used if "
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 unit="snapshots",
@@ -2566,9 +2591,11 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the link was offline before "
-                    "network.snapshots start. Only read if `committable=True` and "
-                    "`min_down_time>0`. Does not consider snapshot weightings."
+                    "Number of snapshots that the link was offline before the first "
+                    "optimized snapshot. Replaced by the solved status if earlier "
+                    "snapshots were already optimized. Takes precedence over "
+                    "`up_time_before` if positive. Only used if `committable=True`. "
+                    "Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 unit="snapshots",
@@ -3461,7 +3488,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Start Up Cost",
-                description=("Cost to start up the process. Only used if `committable=True`."),
+                description=(
+                    "Cost to start up the process. Only used if `committable=True`. A "
+                    "static scalar, or a per-timestep series with one value per "
+                    "timestep."
+                ),
+                series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 unit="currency",
                 default=0,
@@ -3472,7 +3504,12 @@ component_types = (
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
                 display_name="Shut Down Cost",
-                description=("Cost to shut down the process. Only used if `committable=True`."),
+                description=(
+                    "Cost to shut down the process. Only used if `committable=True`. "
+                    "A static scalar, or a per-timestep series with one value per "
+                    "timestep."
+                ),
+                series_support=SeriesSupport.OPTIONAL,
                 is_output_field=False,
                 unit="currency",
                 default=0,
@@ -3512,9 +3549,10 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Up Time Before",
                 description=(
-                    "Number of snapshots that the process was online before "
-                    "network.snapshots start. Only read if `committable=True` and "
-                    "`min_up_time>0`. Does not consider snapshot weightings."
+                    "Number of snapshots that the process was online before the first "
+                    "optimized snapshot. Replaced by the solved status if earlier "
+                    "snapshots were already optimized. Only used if "
+                    "`committable=True`. Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 unit="snapshots",
@@ -3527,9 +3565,11 @@ component_types = (
                 value_type=ValueType.INT,
                 display_name="Down Time Before",
                 description=(
-                    "Number of snapshots that the process was offline before "
-                    "network.snapshots start. Only read if `committable=True` and "
-                    "`min_down_time>0`. Does not consider snapshot weightings."
+                    "Number of snapshots that the process was offline before the "
+                    "first optimized snapshot. Replaced by the solved status if "
+                    "earlier snapshots were already optimized. Takes precedence over "
+                    "`up_time_before` if positive. Only used if `committable=True`. "
+                    "Does not consider snapshot weightings."
                 ),
                 is_output_field=False,
                 unit="snapshots",
@@ -5749,8 +5789,8 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="V Ang Min",
                 description=(
-                    "Minimum voltage angle difference across the "
-                    "transformer.Placeholder attribute not currently used."
+                    "Deprecated and ignored. `v_ang_max` applies symmetrically as an "
+                    "absolute voltage angle difference limit."
                 ),
                 is_output_field=False,
                 unit="degrees",
@@ -5763,8 +5803,10 @@ component_types = (
                 value_type=ValueType.FLOAT,
                 display_name="V Ang Max",
                 description=(
-                    "Maximum voltage angle difference across the "
-                    "transformer.Placeholder attribute not currently used."
+                    "Maximum magnitude of the voltage angle difference across the "
+                    "transformer in degrees. Enforced in the optimisation as a "
+                    "symmetric cap on the angle difference including the phase shift. "
+                    "Ignored when inf."
                 ),
                 is_output_field=False,
                 unit="degrees",
