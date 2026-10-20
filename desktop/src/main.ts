@@ -251,7 +251,7 @@ function run(): void {
 				detail:
 					status !== "unavailable"
 						? "New versions are on the releases page."
-						: updater === undefined
+						: updater === undefined && process.platform !== "darwin"
 							? "This build cannot update itself. New versions are on the releases page."
 							: "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page.",
 				buttons: ["Open the releases page", "Close"],

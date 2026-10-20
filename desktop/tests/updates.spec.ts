@@ -1,12 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import electronUpdater from "electron-updater";
 import {
+	type CheckResult,
 	type FeedOptions,
 	isRunInProgress,
 	OWNER,
@@ -34,9 +37,9 @@ class FakeUpdater extends EventEmitter implements Updater {
 	readonly feeds: FeedOptions[] = [];
 	readonly installs: [boolean | undefined, boolean | undefined][] = [];
 	checks = 0;
-	readonly #onCheck: (updater: FakeUpdater) => void;
+	readonly #onCheck: (updater: FakeUpdater) => CheckResult | undefined;
 
-	constructor(onCheck: (updater: FakeUpdater) => void) {
+	constructor(onCheck: (updater: FakeUpdater) => CheckResult | undefined) {
 		super();
 		this.#onCheck = onCheck;
 	}
@@ -45,11 +48,10 @@ class FakeUpdater extends EventEmitter implements Updater {
 		this.feeds.push(options);
 	}
 
-	async checkForUpdates(): Promise<unknown> {
+	async checkForUpdates(): Promise<CheckResult> {
 		this.checks += 1;
 		this.emit("checking-for-update");
-		this.#onCheck(this);
-		return {};
+		return this.#onCheck(this) ?? {};
 	}
 
 	quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void {
@@ -57,7 +59,7 @@ class FakeUpdater extends EventEmitter implements Updater {
 	}
 }
 
-function notFound(updater: FakeUpdater): void {
+function notFound(updater: FakeUpdater): undefined {
 	const error = Object.assign(
 		new Error("Cannot find latest.yml in the latest release artifacts: 404"),
 		{ code: "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" },
@@ -65,7 +67,7 @@ function notFound(updater: FakeUpdater): void {
 	updater.emit("error", error);
 }
 
-function upToDate(updater: FakeUpdater): void {
+function upToDate(updater: FakeUpdater): undefined {
 	updater.emit("update-not-available", { version: "1.2.0" });
 }
 
@@ -182,6 +184,83 @@ test("asks the public feed with no token, and says updates are unavailable when 
 	expect(logged).toHaveLength(1);
 });
 
+/** electron-updater's own Windows updater, as a packaged app on 1.2.0 has it, sending
+ * its requests with Node's http in place of Electron's net. */
+function realUpdater(): Updater {
+	const updater = new electronUpdater.NsisUpdater(null, {
+		version: "1.2.0",
+		name: "Composer",
+		isPackaged: true,
+		appUpdateConfigPath: path.join(scratch, "app-update.yml"),
+		userDataPath: scratch,
+		baseCachePath: scratch,
+		whenReady: async () => {},
+		relaunch: () => {},
+		quit: () => {},
+		onQuit: () => {},
+	});
+	updater.logger = null;
+	// builder-util-runtime is electron-updater's dependency, not ours.
+	const { HttpExecutor } = createRequire(
+		createRequire(import.meta.url).resolve("electron-updater"),
+	)("builder-util-runtime");
+	class NodeExecutor extends HttpExecutor {
+		createRequest(
+			options: Parameters<typeof request>[0],
+			callback: Parameters<typeof request>[1],
+		) {
+			return request(options, callback);
+		}
+	}
+	Object.assign(updater, { httpExecutor: new NodeExecutor() });
+	return updater;
+}
+
+async function serveStatus(status: number) {
+	const server = createServer((_request, response) => {
+		response.statusCode = status;
+		response.end("{}");
+	});
+	await new Promise<void>((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve()),
+	);
+	return {
+		github: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+		close: () => new Promise((resolve) => server.close(resolve)),
+	};
+}
+
+test("with a token, reports a check that cannot reach GitHub or is refused as failed, and a 404 as up to date", async () => {
+	// Arrange
+	const unauthorized = await serveStatus(401);
+	const missing = await serveStatus(404);
+	const checks = {
+		closed: controller({
+			updater: realUpdater(),
+			github: "http://127.0.0.1:9",
+		}),
+		unauthorized: controller({
+			updater: realUpdater(),
+			github: unauthorized.github,
+		}),
+		missing: controller({ updater: realUpdater(), github: missing.github }),
+	};
+
+	// Act
+	for (const { updates } of Object.values(checks)) {
+		await updates.check();
+	}
+
+	// Assert
+	expect({
+		closed: checks.closed.updates.state.status,
+		unauthorized: checks.unauthorized.updates.state.status,
+		missing: checks.missing.updates.state.status,
+	}).toEqual({ closed: "error", unauthorized: "error", missing: "idle" });
+	await unauthorized.close();
+	await missing.close();
+});
+
 test("takes nightlies on the nightly channel, and allows the downgrade on switching a nightly to stable", async () => {
 	// Arrange
 	const updater = new FakeUpdater(upToDate);
@@ -248,12 +327,49 @@ test("reports the download, then the update ready to install", async () => {
 	]);
 });
 
+test("cancels a nightly download on switching to stable, and installs none that finishes anyway", async () => {
+	// Arrange
+	let cancelled = 0;
+	const updater = new FakeUpdater((it) => {
+		if (it.checks > 1) {
+			return upToDate(it);
+		}
+		it.emit("update-available", { version: "1.3.0-nightly.20261020" });
+		it.emit("download-progress", { percent: 10 });
+		let finish = () => {};
+		const downloadPromise = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		return {
+			cancellationToken: {
+				cancel: () => {
+					cancelled += 1;
+					finish();
+				},
+			},
+			downloadPromise,
+		};
+	});
+	const { updates } = controller({ updater, channel: "nightly" });
+	await updates.check();
+
+	// Act
+	await updates.setChannel("stable");
+	updater.emit("update-downloaded", { version: "1.3.0-nightly.20261020" });
+
+	// Assert
+	expect({ cancelled, state: updates.state }).toMatchObject({
+		cancelled: 1,
+		state: { status: "idle", channel: "stable" },
+	});
+});
+
 test("keeps a downloaded update while a run is in progress, and installs it once none is", async () => {
 	// Arrange
 	let running = true;
-	const updater = new FakeUpdater((it) =>
-		it.emit("update-downloaded", { version: "1.3.0" }),
-	);
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-downloaded", { version: "1.3.0" });
+	});
 	const { updates } = controller({
 		updater,
 		runInProgress: async () => running,
@@ -338,6 +454,76 @@ test("on macOS switching to nightly offers the newest nightly", async () => {
 		channel: "nightly",
 		version: "1.3.1-nightly.20261020",
 	});
+});
+
+test("on macOS skips a draft release", async () => {
+	// Arrange
+	github = await startFakeGitHub({
+		releases: [
+			{
+				tag: "v1.4.0",
+				draft: true,
+				assets: asset("tz-ps-composer-1.4.0-mac-arm64.dmg"),
+			},
+			{ tag: "v1.3.0", assets: asset("tz-ps-composer-1.3.0-mac-arm64.dmg") },
+		],
+		token: TOKEN,
+	});
+	const { updates } = controller({
+		platform: "darwin",
+		github: github.url,
+		currentVersion: "1.3.0",
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(updates.state.status).toBe("idle");
+});
+
+test("on macOS a nightly running on stable is offered the older stable release", async () => {
+	// Arrange
+	github = await startFakeGitHub({ releases: releases(), token: TOKEN });
+	const { updates } = controller({
+		platform: "darwin",
+		github: github.url,
+		currentVersion: "1.3.1-nightly.20261020",
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(updates.state).toMatchObject({
+		status: "available",
+		version: "1.3.0",
+	});
+});
+
+test("on macOS a release page outside the releases page opens the releases page", async () => {
+	// Arrange
+	github = await startFakeGitHub({
+		releases: [
+			{
+				tag: "v1.4.0",
+				htmlUrl: "file:///Applications/Calculator.app",
+				assets: asset("tz-ps-composer-1.4.0-mac-arm64.dmg"),
+			},
+		],
+		token: TOKEN,
+	});
+	const { updates, opened } = controller({
+		platform: "darwin",
+		github: github.url,
+	});
+	await updates.check();
+
+	// Act
+	await updates.openDownload();
+
+	// Assert
+	expect(opened).toEqual([`${github.url}/${OWNER}/${REPO}/releases`]);
 });
 
 test("on macOS with no token says updates are unavailable on a private repository", async () => {

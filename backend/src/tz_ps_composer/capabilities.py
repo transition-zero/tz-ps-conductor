@@ -36,7 +36,7 @@ def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capa
         return Capability(
             False,
             reason,
-            "git is not on the path. Install git, or set storage.warehouse_kind.",
+            "git is not installed. Install git, or set storage.warehouse_kind.",
         )
     return Capability(
         False,
