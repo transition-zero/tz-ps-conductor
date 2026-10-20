@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import {
+	accessSync,
+	constants,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PathCache } from "./path-cache.ts";
 import type { BackendLaunch } from "./supervisor.ts";
@@ -13,7 +21,7 @@ const DEFAULT_CONFIG_FILE = "config.json";
 const LOG_DIRECTORY = "logs";
 const PAYLOAD_DIRECTORY = "payload";
 const LOGIN_SHELL_TIMEOUT_MS = 15_000;
-const PATH_MARKER = "__TZ_PS_COMPOSER_PATH__";
+const PATH_FILE_VARIABLE = "TZ_PS_COMPOSER_PATH_FILE";
 // Homebrew's prefixes on Apple silicon and on Intel.
 const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
@@ -58,6 +66,9 @@ export function readSettings(
 		storage.root_path = root;
 	}
 	const atPort = (port: number) => {
+		if (document === undefined && env[CONFIG_VARIABLE] !== undefined) {
+			return { args: [], env: backendEnv };
+		}
 		if (document === undefined) {
 			const flags = ["--port", String(port)];
 			return {
@@ -142,22 +153,32 @@ function loginShellPath(env: NodeJS.ProcessEnv, cache?: PathCache): string {
 	].join(path.delimiter);
 }
 
-/** `printenv` rather than `$PATH`, which fish prints as a list. */
+/** `printenv` rather than `$PATH`, which fish prints as a list. Written to a file, not a
+ * pipe: a job the shell's profile starts in the background inherits the pipe, and
+ * `spawnSync` would wait for it to close, up to the timeout. */
 function readLoginShellPath(env: NodeJS.ProcessEnv): string | undefined {
-	const marker = `printf '%s\\n' ${PATH_MARKER}`;
-	const result = spawnSync(
-		env.SHELL || "/bin/zsh",
-		["-ilc", `${marker}; /usr/bin/printenv PATH; ${marker}`],
-		{
-			env,
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "ignore"],
-			timeout: LOGIN_SHELL_TIMEOUT_MS,
-			killSignal: "SIGKILL",
-		},
-	);
-	const parts = (result.stdout ?? "").split(PATH_MARKER);
-	return (parts.length >= 3 ? parts[1]?.trim() : undefined) || undefined;
+	let directory: string | undefined;
+	try {
+		directory = mkdtempSync(path.join(tmpdir(), "tz-ps-composer-path-"));
+		const file = path.join(directory, "path");
+		spawnSync(
+			env.SHELL || "/bin/zsh",
+			["-ilc", `/usr/bin/printenv PATH > "$${PATH_FILE_VARIABLE}"`],
+			{
+				env: { ...env, [PATH_FILE_VARIABLE]: file },
+				stdio: "ignore",
+				timeout: LOGIN_SHELL_TIMEOUT_MS,
+				killSignal: "SIGKILL",
+			},
+		);
+		return readFileSync(file, "utf8").trim() || undefined;
+	} catch {
+		return undefined;
+	} finally {
+		if (directory !== undefined) {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	}
 }
 
 /** Looks for an executable `git` rather than running one. `/usr/bin/git` is a stub until

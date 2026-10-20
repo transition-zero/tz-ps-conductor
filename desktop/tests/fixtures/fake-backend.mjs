@@ -56,6 +56,13 @@ if (mode === "root-in-use") {
 	process.exit(4);
 }
 
+if (mode === "config-error") {
+	process.stderr.write(
+		"tz-ps-composer: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
+	);
+	process.exit(2);
+}
+
 if (mode === "exit-before-listening") {
 	process.exit(1);
 }

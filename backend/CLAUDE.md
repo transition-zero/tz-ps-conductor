@@ -324,7 +324,8 @@ repeated here.
   `<root>/state/composer.lock` (`flock` on POSIX, `msvcrt.locking` on Windows), so the OS
   releases it however the process ends; a second process on the root gets
   `StorageRootInUseError`. `tz-ps-composer serve` takes it before binding its port, and
-  exits with `ROOT_IN_USE_EXIT_CODE` (4); the HTTP lifespan takes it again (a no-op in
+  exits with `ROOT_IN_USE_EXIT_CODE` (4), or with uvicorn's startup-failure code (3) when the
+  root cannot be created or opened; the HTTP lifespan takes it again (a no-op in
   that process) before the warehouse opens, so `tz-ps-http` and a bare uvicorn hold it
   too. `seed` and a notebook do not take it. `stop_root_lock()` runs last in the lifespan's
   shutdown and in `clear_dependencies()`.
@@ -397,7 +398,8 @@ repeated here.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
 - **`storage.git_path`:** the git a `GIT` warehouse runs in place of the one on the
-  path; every other kind refuses it. Set, it turns off the fall-back to
+  path; every other kind refuses it. `configure_git` expands a `~` and pins a path with a
+  directory part to the process's working directory, since git runs in the repository. Set, it turns off the fall-back to
   `NON_VERSIONED`, and a path that is not a runnable git (`is_git_installed`) is
   `GitNotInstalledError` naming it. The factory hands it to the git adapter through
   `_git.configure_git`, which is process-wide like the cached exec-path binary: the last

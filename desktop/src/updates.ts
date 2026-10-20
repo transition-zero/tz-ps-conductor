@@ -15,10 +15,13 @@ const MAC_DOWNLOAD = /-mac-arm64\.dmg$/;
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(?:-nightly\.(\d{8}))?$/;
 // electron-updater's codes for a feed that answered but holds no release for the channel.
 const NOTHING_ON_CHANNEL = new Set([
-	"ERR_UPDATER_LATEST_VERSION_NOT_FOUND",
 	"ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
 	"ERR_UPDATER_NO_PUBLISHED_VERSIONS",
 ]);
+// The private GitHub provider gives this code for any failure to read the releases, a
+// refused connection or a 401 among them, with the cause only in the message.
+const LATEST_NOT_FOUND = "ERR_UPDATER_LATEST_VERSION_NOT_FOUND";
+const HTTP_404 = /: 404\b/;
 
 export type UpdateChannel = "stable" | "nightly";
 export type UpdateStatus =
@@ -75,7 +78,7 @@ export interface Updater {
 	autoDownload: boolean;
 	autoInstallOnAppQuit: boolean;
 	setFeedURL(options: FeedOptions): void;
-	checkForUpdates(): Promise<unknown>;
+	checkForUpdates(): Promise<CheckResult | null>;
 	quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
 	on(
 		event: "checking-for-update" | "update-not-available",
@@ -90,6 +93,12 @@ export interface Updater {
 		listener: (progress: { readonly percent: number }) => void,
 	): unknown;
 	on(event: "error", listener: (error: Error) => void): unknown;
+}
+
+/** The part of electron-updater's `UpdateCheckResult` the controller reads. */
+export interface CheckResult {
+	readonly cancellationToken?: { cancel(): void };
+	readonly downloadPromise?: Promise<unknown> | null;
 }
 
 export interface UpdateOptions {
@@ -127,6 +136,7 @@ export class UpdateController {
 	#state: UpdateState;
 	#channel: UpdateChannel;
 	#checking: Promise<void> | undefined;
+	#download: CheckResult | undefined;
 	#timer: NodeJS.Timeout | undefined;
 	#token: string | undefined;
 	#lastError: unknown;
@@ -159,9 +169,15 @@ export class UpdateController {
 				percent: progress.percent,
 			}),
 		);
-		updater.on("update-downloaded", (info: { version: string }) =>
-			this.#setState({ status: "ready", version: info.version }),
-		);
+		updater.on("update-downloaded", (info: { version: string }) => {
+			if (this.#channel === "stable" && info.version.includes("-")) {
+				this.#log(
+					`${info.version} is not a stable version, so it is not installed`,
+				);
+				return;
+			}
+			this.#setState({ status: "ready", version: info.version });
+		});
 		updater.on("error", (error: Error) => this.#fail(error));
 	}
 
@@ -194,6 +210,10 @@ export class UpdateController {
 
 	async setChannel(channel: UpdateChannel): Promise<void> {
 		await this.#checking;
+		const download = this.#download;
+		this.#download = undefined;
+		download?.cancellationToken?.cancel();
+		await download?.downloadPromise?.catch(() => {});
 		this.#channel = channel;
 		this.#setState({ status: "idle" });
 		await this.check();
@@ -255,8 +275,11 @@ export class UpdateController {
 			...(this.#token === undefined ? {} : { token: this.#token }),
 		});
 		try {
-			if ((await updater.checkForUpdates()) == null) {
+			const result = await updater.checkForUpdates();
+			if (result == null) {
 				this.#setState({ status: "idle" });
+			} else if (result.cancellationToken !== undefined) {
+				this.#download = result;
 			}
 		} catch (error) {
 			this.#fail(error);
@@ -373,7 +396,11 @@ export class UpdateController {
 			return;
 		}
 		const code = (error as { code?: unknown } | null)?.code;
-		if (checking && typeof code === "string" && NOTHING_ON_CHANNEL.has(code)) {
+		const nothingOnChannel =
+			typeof code === "string" &&
+			(NOTHING_ON_CHANNEL.has(code) ||
+				(code === LATEST_NOT_FOUND && HTTP_404.test(message)));
+		if (checking && nothingOnChannel) {
 			this.#log(`No ${this.#channel} release to update to: ${message}`);
 			this.#setState({ status: "idle" });
 			return;

@@ -142,7 +142,7 @@ function exportRequirements(
 		"uv",
 		[
 			"export",
-			"--frozen",
+			"--locked",
 			"--no-dev",
 			"--no-emit-workspace",
 			"--no-header",

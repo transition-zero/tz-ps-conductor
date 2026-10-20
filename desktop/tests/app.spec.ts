@@ -308,6 +308,10 @@ test("a second launch focuses the first window", async () => {
 	await expectProjectsPage(page);
 	const minimized = await minimize(app);
 	if (!minimized) {
+		expect(
+			process.platform,
+			"minimize failed on a desktop with a window manager",
+		).toBe("linux");
 		test.info().annotations.push({
 			type: "unchecked",
 			description:

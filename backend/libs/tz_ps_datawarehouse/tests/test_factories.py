@@ -206,14 +206,10 @@ def test_a_git_path_that_names_no_git_is_refused(tmp_path: Path) -> None:
     assert str(missing) in str(raised.value)
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in git is a shell script")
-@pytest.mark.usefixtures("_restore_the_git_on_the_path")
-def test_the_git_warehouse_runs_the_configured_git(tmp_path: Path) -> None:
-    # Arrange
+def _write_stand_in_git(directory: Path, calls: Path) -> Path:
     real_git = shutil.which("git")
     assert real_git is not None
-    calls = tmp_path / "calls.txt"
-    stand_in = tmp_path / "bundled" / "git"
+    stand_in = directory / "bundled" / "git"
     stand_in.parent.mkdir()
     # Refusing --exec-path keeps every later command on the stand-in.
     stand_in.write_text(
@@ -224,7 +220,35 @@ def test_the_git_warehouse_runs_the_configured_git(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     stand_in.chmod(0o755)
+    return stand_in
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in git is a shell script")
+@pytest.mark.usefixtures("_restore_the_git_on_the_path")
+def test_the_git_warehouse_runs_the_configured_git(tmp_path: Path) -> None:
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    stand_in = _write_stand_in_git(tmp_path, calls)
     storage = StorageConfig(root_path=str(tmp_path / "root"), git_path=str(stand_in))
+
+    # Act
+    warehouse = build_warehouse(storage)
+    warehouse.projects.create(ProjectModel(name="acme"))
+
+    # Assert
+    assert calls.read_text(encoding="utf-8").split()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in git is a shell script")
+@pytest.mark.usefixtures("_restore_the_git_on_the_path")
+def test_a_relative_git_path_runs_whatever_the_repository_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    _write_stand_in_git(tmp_path, calls)
+    monkeypatch.chdir(tmp_path)
+    storage = StorageConfig(root_path=str(tmp_path / "root"), git_path="bundled/git")
 
     # Act
     warehouse = build_warehouse(storage)
