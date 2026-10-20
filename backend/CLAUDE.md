@@ -1957,7 +1957,9 @@ lost.
     `OUT_OF_MEMORY` too** (`memory_limit.is_near_the_memory_limit`), because a library that
     cannot get memory raises its own error: Python's `can't start new thread`, DuckDB's
     `OutOfMemoryException` in `connect`. A `TransientSolveError`, and a `SolveError` whose
-    reason is not `SOLVER_ERROR`, keep their own. A process that ends with no response,
+    reason is neither `SOLVER_ERROR` nor `OUT_OF_MEMORY`, keep their own. DuckDB's
+    out-of-memory error near the limit therefore reports the limit, and away from it,
+    at DuckDB's own query limit, keeps DuckDB's detail. A process that ends with no response,
     such as a native library that stops the process when an allocation fails (DuckDB
     aborts in `connect` under a 1 MiB allowance), is `SOLVER_ERROR`, naming the exit code. A child that SIGKILL ended, as the
     operating system's out-of-memory killer does, stays `SOLVER_ERROR`, since another
