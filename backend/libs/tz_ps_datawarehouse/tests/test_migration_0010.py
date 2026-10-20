@@ -71,3 +71,17 @@ def test_the_downgrade_stores_the_success_flag_again(database_url: str) -> None:
     command.downgrade(_configuration(database_url), "0009")
 
     assert _read_stored_outcome(database_url) == {"is_success": True}
+
+
+def test_the_downgrade_stores_a_cancelled_job_as_failed(database_url: str) -> None:
+    # Arrange
+    _job_at_0009(database_url, "running", json.dumps(None))
+    SqliteRunStore(database_url).mark_cancelled("job-1")
+
+    # Act
+    command.downgrade(_configuration(database_url), "0009")
+
+    # Assert
+    with create_engine(database_url).connect() as connection:
+        status = connection.execute(text("SELECT status FROM jobs")).scalar_one()
+    assert status == "failed"

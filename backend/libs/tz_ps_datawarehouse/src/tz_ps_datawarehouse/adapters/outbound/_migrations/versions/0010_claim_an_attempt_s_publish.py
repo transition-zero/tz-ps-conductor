@@ -36,6 +36,8 @@ def downgrade() -> None:
         "WHEN 'succeeded' THEN 'true' ELSE 'false' END)) "
         "WHERE json_valid(outcome_json) AND json_extract(outcome_json, '$.status') IS NOT NULL"
     )
+    # Revision 0009 has no cancelled status, so a reader of it fails on the value.
+    op.execute("UPDATE jobs SET status = 'failed' WHERE status = 'cancelled'")
 
     with op.batch_alter_table("jobs", schema=None) as batch_op:
         batch_op.drop_column("publish_started_at")
