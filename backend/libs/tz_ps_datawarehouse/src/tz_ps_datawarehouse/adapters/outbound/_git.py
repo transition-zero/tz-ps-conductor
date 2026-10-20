@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -73,6 +72,7 @@ from tz_ps_datawarehouse.adapters.outbound.stored_network import (
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
+from tz_ps_datawarehouse.git_installed import is_git_installed
 
 logger = logging.getLogger(__name__)
 
@@ -115,10 +115,27 @@ _RECONCILED_TITLE = "Imported an update made outside git"
 newest edit wins, committed as a new version rather than left stale or discarded."""
 
 
+_PATH_GIT = "git"
+_git_launcher = _PATH_GIT
+
+
+def configure_git(git_path: str | None) -> None:
+    """Process-wide, as the binary the exec path names is: the last GIT warehouse built
+    decides which git every adapter in the process runs."""
+    global _git_launcher
+    launcher = os.path.expanduser(git_path) if git_path else _PATH_GIT
+    if os.path.dirname(launcher):
+        # Git runs with the repository as its working directory, so a relative path is
+        # pinned to the process's here.
+        launcher = os.path.abspath(launcher)
+    _git_launcher = launcher
+    _find_exec_path_git.cache_clear()
+
+
 def validate_git_installed() -> None:
-    """Raise GitNotInstalledError if the `git` binary isn't on PATH."""
-    if shutil.which("git") is None:
-        raise_logged(logger, GitNotInstalledError())
+    if not is_git_installed(_git_launcher):
+        configured = None if _git_launcher == _PATH_GIT else _git_launcher
+        raise_logged(logger, GitNotInstalledError(configured))
     logger.debug("git binary found")
 
 
@@ -315,7 +332,7 @@ def write_git_output(args: list[str], *, cwd: Path, destination: Path) -> None:
 
 
 def _build_git_command(args: list[str]) -> list[str]:
-    return [_find_exec_path_git() or "git", *args]
+    return [_find_exec_path_git() or _git_launcher, *args]
 
 
 @lru_cache(maxsize=1)
@@ -325,7 +342,7 @@ def _find_exec_path_git() -> str | None:
     macOS's ``/usr/bin/git`` goes through ``xcrun``. Called directly, Git for Windows'
     binary sets the ``MSYSTEM``, ``PATH`` and ``HOME`` its launcher would."""
     try:
-        result = subprocess.run(["git", "--exec-path"], capture_output=True)
+        result = subprocess.run([_git_launcher, "--exec-path"], capture_output=True)
     except OSError:
         return None
     if result.returncode != 0:

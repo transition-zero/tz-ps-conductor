@@ -383,6 +383,13 @@ repeated here.
   password file, as the telemetry endpoint keeps its credentials out of the document.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
+- **`storage.git_path`:** the git a `GIT` warehouse runs in place of the one on the
+  path; every other kind refuses it. `configure_git` expands a `~` and pins a path with a
+  directory part to the process's working directory, since git runs in the repository. Set, it turns off the fall-back to
+  `NON_VERSIONED`, and a path that is not a runnable git (`is_git_installed`) is
+  `GitNotInstalledError` naming it. The factory hands it to the git adapter through
+  `_git.configure_git`, which is process-wide like the cached exec-path binary: the last
+  `GIT` warehouse built decides which git every git adapter in the process runs.
 - **`storage.postgresql_limits`:** the pool size and the time limits of a `POSTGRESQL`
   warehouse's engine, as one `PostgresqlLimits` group; every other kind refuses it. A key
   left out keeps its default. The factory passes the group to `build_engine`, which takes
@@ -669,7 +676,8 @@ repeated here.
   `dependencies.build_capabilities()` from the warehouse the server opened, never from the
   config: a document can name GIT while the server runs on JSON files. `network_history`
   is `NetworkWarehouse.keeps_history`; its `reason` is `git-not-installed` when the
-  composition root fell back (the document names no kind and git is absent), else `configured`. A reason is
+  composition root fell back (the document names no kind and `is_git_installed()` is
+  False), else `configured`. A reason is
   a `CapabilityReason` member, whose value a client matches on. It answers an `ETag`, a
   digest of the body, and `Cache-Control: no-cache`, as a framework read does.
 - **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
@@ -1456,8 +1464,13 @@ repeated here.
   solve needs a version that is not the latest. The library never infers it from the
   machine: without git, construction fails with `GitNotInstalledError`, which names both
   ways out. The composition root alone falls back, passing `NON_VERSIONED` with a
-  warning when the document names no kind and git is not on the path. It sits beside
-  `kind` rather than extending it: a git warehouse is still a local root, and the
+  warning when the document names no kind, no `git_path`, and
+  `tz_ps_datawarehouse.is_git_installed()` is False. That predicate is the one the git
+  adapter's construction check uses, so the fall-back and `GitNotInstalledError` cannot
+  disagree. It trusts any git on the path, except macOS's `/usr/bin/git`: that is a stub
+  until the Command Line Tools are installed, and running it asks the user to install
+  them, so it asks `xcode-select -p` instead. **Never run `/usr/bin/git` to find out.**
+  It sits beside `kind` rather than extending it: a git warehouse is still a local root, and the
   `jobs_url` property still puts the runs and jobs database under it.
 
 ### Storage: the JSON adapters

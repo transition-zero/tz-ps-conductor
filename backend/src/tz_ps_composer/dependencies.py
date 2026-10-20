@@ -10,7 +10,6 @@ import importlib.metadata
 import json
 import logging
 import os
-import shutil
 import threading
 from pathlib import Path
 from typing import TypeVar, cast
@@ -380,7 +379,7 @@ def _build_warehouse_storage_config() -> StorageConfig:
     if not _is_git_fallback(storage):
         return storage
     logger.warning(
-        "git is not on the path, so the warehouse is %s and keeps one version of each "
+        "git is not installed, so the warehouse is %s and keeps one version of each "
         "network; install git, or set storage.warehouse_kind, to choose",
         WarehouseKind.NON_VERSIONED.value,
     )
@@ -388,7 +387,11 @@ def _build_warehouse_storage_config() -> StorageConfig:
 
 
 def _is_git_fallback(storage: StorageConfig) -> bool:
-    return "warehouse_kind" not in storage.model_fields_set and shutil.which("git") is None
+    return (
+        "warehouse_kind" not in storage.model_fields_set
+        and storage.git_path is None
+        and not datawarehouse.is_git_installed()
+    )
 
 
 def build_capabilities() -> Capabilities:
