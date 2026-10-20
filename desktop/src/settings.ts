@@ -12,7 +12,7 @@ const DEFAULT_ROOT = "tz-ps-composer";
 const DEFAULT_CONFIG_FILE = "config.json";
 const LOG_DIRECTORY = "logs";
 const PAYLOAD_DIRECTORY = "payload";
-const LOGIN_SHELL_TIMEOUT_MS = 5_000;
+const LOGIN_SHELL_TIMEOUT_MS = 15_000;
 const PATH_MARKER = "__TZ_PS_COMPOSER_PATH__";
 // Homebrew's prefixes on Apple silicon and on Intel.
 const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];

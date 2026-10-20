@@ -109,7 +109,7 @@ tests/
   goes back to the `--port` and `--root` flags, so the backend reports it.
 - **On macOS the backend gets the login shell's PATH.** An app opened from Finder
   inherits launchd's `/usr/bin:/bin:/usr/sbin:/sbin`, where Homebrew's git is invisible,
-  so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 5 s
+  so `readSettings` runs `$SHELL -ilc` and reads PATH between markers, with a 15 s
   timeout; a shell that fails gets the inherited PATH plus `/opt/homebrew/bin` and
   `/usr/local/bin`, which is not cached. A shell takes seconds to start, so the PATH it
   gives is kept in `userData/login-path.json` as `{"version", "path"}` (app state, like
