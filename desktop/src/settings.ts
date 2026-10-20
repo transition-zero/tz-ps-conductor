@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import type { PathCache } from "./path-cache.ts";
 import type { BackendLaunch } from "./supervisor.ts";
 
 export const BACKEND_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_BACKEND";
@@ -26,6 +27,8 @@ export interface Installation {
 	readonly resourcesPath: string;
 	readonly home: string;
 	readonly platform: NodeJS.Platform;
+	/** Where the login shell's PATH is kept between starts; none reads the shell every time. */
+	readonly loginPath?: PathCache;
 }
 
 type ConfigDocument = Record<string, unknown>;
@@ -48,7 +51,7 @@ export function readSettings(
 	const serve = ["serve", "--no-open", "--stop-on-stdin-close"];
 	const backendEnv: NodeJS.ProcessEnv = { ...env };
 	if (installation.platform === "darwin") {
-		backendEnv.PATH = loginShellPath(env);
+		backendEnv.PATH = loginShellPath(env, installation.loginPath);
 	}
 	const storage: ConfigDocument = { ...asMapping(document?.storage) };
 	if (root !== undefined) {
@@ -116,9 +119,31 @@ function findPython(
 
 /** An app opened from Finder inherits launchd's PATH, `/usr/bin:/bin:/usr/sbin:/sbin`, so
  * a git from Homebrew or elsewhere is invisible to the backend; the login shell's PATH
- * finds it. `printenv` rather than `$PATH`, which fish prints as a list. A shell that
- * fails or hangs gets the inherited PATH and Homebrew's directories. */
-function loginShellPath(env: NodeJS.ProcessEnv): string {
+ * finds it. A shell takes seconds to start, so its PATH is cached per app version and
+ * read again when the cached one has no git, which a user may have installed since. A
+ * shell that fails or hangs gets the inherited PATH and Homebrew's directories, and
+ * that is not cached. */
+function loginShellPath(env: NodeJS.ProcessEnv, cache?: PathCache): string {
+	const cached = cache?.recall();
+	if (cached !== undefined && hasGit(cached)) {
+		return cached;
+	}
+	const found = readLoginShellPath(env);
+	if (found !== undefined) {
+		cache?.remember(found);
+		return found;
+	}
+	const inherited = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
+	return [
+		...inherited,
+		...FALLBACK_PATH_DIRECTORIES.filter(
+			(directory) => !inherited.includes(directory),
+		),
+	].join(path.delimiter);
+}
+
+/** `printenv` rather than `$PATH`, which fish prints as a list. */
+function readLoginShellPath(env: NodeJS.ProcessEnv): string | undefined {
 	const marker = `printf '%s\\n' ${PATH_MARKER}`;
 	const result = spawnSync(
 		env.SHELL || "/bin/zsh",
@@ -132,17 +157,30 @@ function loginShellPath(env: NodeJS.ProcessEnv): string {
 		},
 	);
 	const parts = (result.stdout ?? "").split(PATH_MARKER);
-	const found = parts.length >= 3 ? parts[1]?.trim() : undefined;
-	if (found) {
-		return found;
-	}
-	const inherited = (env.PATH ?? "").split(path.delimiter).filter(Boolean);
-	return [
-		...inherited,
-		...FALLBACK_PATH_DIRECTORIES.filter(
-			(directory) => !inherited.includes(directory),
-		),
-	].join(path.delimiter);
+	return (parts.length >= 3 ? parts[1]?.trim() : undefined) || undefined;
+}
+
+/** Looks for an executable `git` rather than running one. `/usr/bin/git` is a stub until
+ * the Command Line Tools are installed, and running it asks the user to install them, so
+ * it counts only when `xcode-select -p` finds them. */
+function hasGit(searchPath: string): boolean {
+	return searchPath
+		.split(path.delimiter)
+		.filter(Boolean)
+		.some((directory) => {
+			try {
+				accessSync(path.join(directory, "git"), constants.X_OK);
+			} catch {
+				return false;
+			}
+			return directory !== "/usr/bin" || commandLineToolsInstalled();
+		});
+}
+
+function commandLineToolsInstalled(): boolean {
+	return (
+		spawnSync("/usr/bin/xcode-select", ["-p"], { stdio: "ignore" }).status === 0
+	);
 }
 
 function readConfigDocument(

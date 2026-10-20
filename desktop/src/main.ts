@@ -8,6 +8,7 @@ import {
 	type WebContents,
 	type WebPreferences,
 } from "electron";
+import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { readSettings } from "./settings.ts";
 import {
@@ -23,6 +24,7 @@ const STABLE_AFTER_MS = 60_000;
 const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
+const LOGIN_PATH_FILE = "login-path.json";
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
 const webPreferences: WebPreferences = {
@@ -43,6 +45,10 @@ function run(): void {
 		resourcesPath: process.resourcesPath,
 		home: homedir(),
 		platform: process.platform,
+		loginPath: pathCache(
+			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
+			app.getVersion(),
+		),
 	});
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
