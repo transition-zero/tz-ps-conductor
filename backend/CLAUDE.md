@@ -383,7 +383,8 @@ repeated here.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
 - **`storage.git_path`:** the git a `GIT` warehouse runs in place of the one on the
-  path; every other kind refuses it. Set, it turns off the fall-back to
+  path; every other kind refuses it. `configure_git` expands a `~` and pins a path with a
+  directory part to the process's working directory, since git runs in the repository. Set, it turns off the fall-back to
   `NON_VERSIONED`, and a path that is not a runnable git (`is_git_installed`) is
   `GitNotInstalledError` naming it. The factory hands it to the git adapter through
   `_git.configure_git`, which is process-wide like the cached exec-path binary: the last

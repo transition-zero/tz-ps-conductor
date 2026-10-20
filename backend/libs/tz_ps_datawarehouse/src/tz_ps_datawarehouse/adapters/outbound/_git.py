@@ -123,7 +123,12 @@ def configure_git(git_path: str | None) -> None:
     """Process-wide, as the binary the exec path names is: the last GIT warehouse built
     decides which git every adapter in the process runs."""
     global _git_launcher
-    _git_launcher = git_path or _PATH_GIT
+    launcher = os.path.expanduser(git_path) if git_path else _PATH_GIT
+    if os.path.dirname(launcher):
+        # Git runs with the repository as its working directory, so a relative path is
+        # pinned to the process's here.
+        launcher = os.path.abspath(launcher)
+    _git_launcher = launcher
     _find_exec_path_git.cache_clear()
 
 
