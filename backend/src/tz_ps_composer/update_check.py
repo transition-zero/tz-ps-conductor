@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
@@ -9,6 +10,10 @@ import threading
 import time
 import urllib.request
 from dataclasses import dataclass
+from typing import Any, ClassVar
+
+from pydantic import ConfigDict, model_validator
+from tz_ps_models import Config
 
 from tz_ps_composer.release import Release, ReleaseChannel
 
@@ -18,6 +23,7 @@ REPOSITORY = "transition-zero/tz-ps-composer"
 RELEASES_PATH = f"repos/{REPOSITORY}/releases?per_page=100"
 RELEASES_URL = f"https://api.github.com/{RELEASES_PATH}"
 GH_EXECUTABLE = "gh"
+CHECK_RELEASES_ENV_VAR = "TZ_PS_COMPOSER_CHECK_RELEASES"
 
 LOOKUP_TIMEOUT_SECONDS = 3.0
 FOUND_CACHE_SECONDS = 60 * 60
@@ -29,10 +35,29 @@ _RUNNING = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:\.dev(\d{8}))?")
 
 _clock = time.monotonic
 
-# Held across the lookup so concurrent requests on a cold cache share one call to GitHub.
 _lock = threading.Lock()
 _cached: tuple[float, list[NewerRelease]] | None = None
+_lookup_thread: threading.Thread | None = None
+_generation = 0
 _has_warned = False
+
+
+class UpdatesConfig(Config):
+    key: ClassVar[str] = "updates"
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    check_releases: bool = True
+    """False means no lookup ever runs. `TZ_PS_COMPOSER_CHECK_RELEASES`, when set, replaces
+    it, so a launcher can switch the check without editing the document."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _apply_environment(cls, data: Any) -> Any:
+        raw = os.environ.get(CHECK_RELEASES_ENV_VAR, "").strip()
+        if not raw or not isinstance(data, dict):
+            return data
+        return {**data, "check_releases": raw}
 
 
 @dataclass(frozen=True)
@@ -47,7 +72,11 @@ class NewerRelease:
         return self.order[3] == 1
 
 
-def find_newer_release(running: Release) -> NewerRelease | None:
+def find_newer_release(running: Release, *, enabled: bool = True) -> NewerRelease | None:
+    """Answers from the cache and never waits on GitHub; a cold or stale cache starts a
+    background lookup and answers what it already holds."""
+    if not enabled:
+        return None
     running_order = _read_running_order(running.version)
     if running_order is None:
         return None
@@ -60,20 +89,45 @@ def find_newer_release(running: Release) -> NewerRelease | None:
 
 
 def forget_cached_releases() -> None:
-    global _cached, _has_warned
+    global _cached, _lookup_thread, _generation, _has_warned
     with _lock:
         _cached = None
+        _lookup_thread = None
+        _generation += 1
         _has_warned = False
 
 
+def wait_for_lookup(timeout: float) -> None:
+    with _lock:
+        thread = _lookup_thread
+    if thread is not None:
+        thread.join(timeout)
+
+
 def _list_cached_releases() -> list[NewerRelease]:
-    global _cached
+    global _lookup_thread
     with _lock:
         if _cached is not None and _clock() < _cached[0]:
             return _cached[1]
+        if _lookup_thread is None:
+            _lookup_thread = threading.Thread(
+                target=_refresh_cache, args=(_generation,), name="release-lookup", daemon=True
+            )
+            _lookup_thread.start()
+        return _cached[1] if _cached is not None else []
+
+
+def _refresh_cache(generation: int) -> None:
+    global _cached, _lookup_thread
+    try:
         releases, lifetime = _look_up_releases()
-        _cached = (_clock() + lifetime, releases)
-        return releases
+    except Exception:
+        logger.exception("the release lookup of %s failed unexpectedly", REPOSITORY)
+        releases, lifetime = [], FAILED_CACHE_SECONDS
+    with _lock:
+        if generation == _generation:
+            _cached = (_clock() + lifetime, releases)
+            _lookup_thread = None
 
 
 def _look_up_releases() -> tuple[list[NewerRelease], float]:

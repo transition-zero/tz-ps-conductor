@@ -10,7 +10,7 @@ Feature: The app says when a newer version exists on its channel
     Given the tz-ps-composer distribution is installed at version "1.2.3"
     And the GitHub CLI is logged in and lists the releases "v1.2.3, v1.2.5, v1.2.4"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then the API answers 200
     And the newer release is version "1.2.5" tagged "v1.2.5"
     And its page is "https://github.com/transition-zero/tz-ps-composer/releases/tag/v1.2.5"
@@ -19,35 +19,35 @@ Feature: The app says when a newer version exists on its channel
     Given the tz-ps-composer distribution is installed at version "1.2.3"
     And the GitHub CLI is logged in and lists the releases "v1.2.3, v1.2.4-nightly.20261019"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then there is no newer release
 
   Scenario: A nightly install is offered the newest nightly by version, not by position
     Given the tz-ps-composer distribution is installed at version "1.2.4.dev20261001"
     And the GitHub CLI is logged in and lists the releases "v1.2.4-nightly.20261010, v1.2.5-nightly.20261012, v1.2.4-nightly.20261020"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then the newer release is version "1.2.5.dev20261012" tagged "v1.2.5-nightly.20261012"
 
   Scenario: A nightly install is offered the release it was building towards
     Given the tz-ps-composer distribution is installed at version "1.2.4.dev20261001"
     And the GitHub CLI is logged in and lists the releases "v1.2.4, v1.2.4-nightly.20261001"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then the newer release is version "1.2.4" tagged "v1.2.4"
 
   Scenario: An install on the newest version is offered nothing
     Given the tz-ps-composer distribution is installed at version "1.2.3"
     And the GitHub CLI is logged in and lists the releases "v1.2.3, v1.2.2"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then there is no newer release
 
   Scenario: A source checkout is never offered a release and never asks GitHub
     Given no tz-ps-composer distribution is installed
     And the GitHub CLI is logged in and lists the releases "v9.9.9"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then there is no newer release
     And the GitHub CLI has been run 0 times
 
@@ -63,7 +63,7 @@ Feature: The app says when a newer version exists on its channel
     Given the tz-ps-composer distribution is installed at version "1.2.3"
     And GitHub's REST API lists the releases "v1.2.4"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then the newer release is version "1.2.4" tagged "v1.2.4"
 
   Scenario: A GitHub CLI that is not logged in gives way to the REST API
@@ -71,7 +71,7 @@ Feature: The app says when a newer version exists on its channel
     And the GitHub CLI is not logged in
     And GitHub's REST API lists the releases "v1.2.4"
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     Then the newer release is version "1.2.4" tagged "v1.2.4"
 
   Scenario: Without the GitHub CLI a private repository gives nothing and one log line
@@ -99,9 +99,9 @@ Feature: The app says when a newer version exists on its channel
     And GitHub cannot be reached
     And the update check is logged at WARNING
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     And a day passes
-    And the version is read
+    And the version is read once the lookup has finished
     Then there is no newer release
     And the update check has logged 1 lines
 
@@ -109,8 +109,62 @@ Feature: The app says when a newer version exists on its channel
     Given the tz-ps-composer distribution is installed at version "1.2.3"
     And GitHub cannot be reached
     And a running API against an empty warehouse
-    When the version is read
+    When the version is read once the lookup has finished
     And GitHub comes back listing the releases "v1.2.4"
     And a day passes
+    And the version is read once the lookup has finished
+    Then the newer release is version "1.2.4" tagged "v1.2.4"
+
+  Scenario: A first read is answered before the lookup finishes
+    Given the tz-ps-composer distribution is installed at version "1.2.3"
+    And GitHub's REST API lists the releases "v1.2.4"
+    And GitHub is holding its answer
+    And a running API against an empty warehouse
+    When the version is read
+    Then the API answers 200
+    And there is no newer release
+    And GitHub has not answered yet
+    When GitHub gives its answer
+    And the version is read once the lookup has finished
+    Then the newer release is version "1.2.4" tagged "v1.2.4"
+
+  Scenario: Reads during a lookup start no second one
+    Given the tz-ps-composer distribution is installed at version "1.2.3"
+    And GitHub's REST API lists the releases "v1.2.4"
+    And GitHub is holding its answer
+    And a running API against an empty warehouse
+    When the version is read
     And the version is read
+    And GitHub gives its answer
+    And the version is read once the lookup has finished
+    Then GitHub has been asked 1 times
+
+  Scenario: A config that switches the check off never asks GitHub
+    Given the tz-ps-composer distribution is installed at version "1.2.3"
+    And the GitHub CLI is logged in and lists the releases "v1.2.4"
+    And GitHub's REST API lists the releases "v1.2.4"
+    And the config sets "updates.check_releases" to false
+    And a running API against an empty warehouse
+    When the version is read once the lookup has finished
+    Then there is no newer release
+    And the GitHub CLI has been run 0 times
+    And GitHub has been asked 0 times
+
+  Scenario: The environment variable switches the check off over a config that leaves it on
+    Given the tz-ps-composer distribution is installed at version "1.2.3"
+    And the GitHub CLI is logged in and lists the releases "v1.2.4"
+    And the config sets "updates.check_releases" to true
+    And the environment variable "TZ_PS_COMPOSER_CHECK_RELEASES" is "false"
+    And a running API against an empty warehouse
+    When the version is read once the lookup has finished
+    Then there is no newer release
+    And the GitHub CLI has been run 0 times
+
+  Scenario: The environment variable switches the check on over a config that turns it off
+    Given the tz-ps-composer distribution is installed at version "1.2.3"
+    And the GitHub CLI is logged in and lists the releases "v1.2.4"
+    And the config sets "updates.check_releases" to false
+    And the environment variable "TZ_PS_COMPOSER_CHECK_RELEASES" is "true"
+    And a running API against an empty warehouse
+    When the version is read once the lookup has finished
     Then the newer release is version "1.2.4" tagged "v1.2.4"
