@@ -104,6 +104,7 @@ function run(): void {
 				: error.message,
 			buttons: rootInUse ? ["Quit"] : ["Open the log folder", "Quit"],
 			defaultId: 0,
+			cancelId: rootInUse ? 0 : 1,
 		};
 		const { response } =
 			window === undefined
