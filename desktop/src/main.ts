@@ -25,6 +25,7 @@ const READY_TIMEOUT_MS = 180_000;
 const STOP_TIMEOUT_MS = 15_000;
 const PORT_FILE = "backend.json";
 const LOGIN_PATH_FILE = "login-path.json";
+const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
 const webPreferences: WebPreferences = {
@@ -171,6 +172,7 @@ function run(): void {
 			height: 900,
 			minWidth: 960,
 			minHeight: 600,
+			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
 		void created.loadURL(statusPage("Starting Composer…"));
@@ -211,6 +213,9 @@ function run(): void {
 	});
 
 	void app.whenReady().then(() => {
+		if (!app.isPackaged) {
+			app.dock?.setIcon(DEV_ICON);
+		}
 		window = createWindow();
 		supervisor.start();
 	});

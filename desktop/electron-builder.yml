@@ -4,6 +4,7 @@ artifactName: tz-ps-composer-${version}-${os}-${arch}.${ext}
 
 directories:
   output: release
+  buildResources: build
 
 files:
   - dist/**
