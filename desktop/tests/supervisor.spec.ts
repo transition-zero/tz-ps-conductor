@@ -5,7 +5,13 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { portFile } from "../src/port-memory.ts";
 import {
+	BACKEND_VARIABLE,
+	CONFIG_VARIABLE,
+	readSettings,
+} from "../src/settings.ts";
+import {
 	type BackendExit,
+	type BackendLaunch,
 	BackendSupervisor,
 	type ReadyBackend,
 	RootInUseError,
@@ -34,32 +40,29 @@ test.afterEach(() => {
 	rmSync(state, { recursive: true, force: true });
 });
 
-function supervise(mode: string, options: Partial<SupervisorOptions> = {}) {
+function supervise(
+	mode: string,
+	options: Partial<SupervisorOptions> = {},
+	commandFor: BackendLaunch = (port) => ({
+		command: process.execPath,
+		args: [fakeBackend, "serve", "--port", String(port)],
+		env: { ...process.env, FAKE_BACKEND_MODE: mode, FAKE_BACKEND_STATE: state },
+	}),
+) {
 	const recorded: Recorded = { ready: [], crashed: [], failed: [] };
-	const supervisor = new BackendSupervisor(
-		(port) => ({
-			command: process.execPath,
-			args: [fakeBackend, "serve", "--port", String(port)],
-			env: {
-				...process.env,
-				FAKE_BACKEND_MODE: mode,
-				FAKE_BACKEND_STATE: state,
-			},
-		}),
-		{
-			backoffMs: [50],
-			stableAfterMs: 60_000,
-			readyTimeoutMs: 10_000,
-			stopTimeoutMs: 5_000,
-			...options,
-			listener: {
-				ready: (backend) => recorded.ready.push(backend),
-				crashed: (exit, restartInMs) =>
-					recorded.crashed.push({ exit, restartInMs }),
-				failed: (error) => recorded.failed.push(error),
-			},
+	const supervisor = new BackendSupervisor(commandFor, {
+		backoffMs: [50],
+		stableAfterMs: 60_000,
+		readyTimeoutMs: 10_000,
+		stopTimeoutMs: 5_000,
+		...options,
+		listener: {
+			ready: (backend) => recorded.ready.push(backend),
+			crashed: (exit, restartInMs) =>
+				recorded.crashed.push({ exit, restartInMs }),
+			failed: (error) => recorded.failed.push(error),
 		},
-	);
+	});
 	return { supervisor, recorded };
 }
 
@@ -372,4 +375,49 @@ test("treats any other exit before listening on a remembered port as a crash", a
 		{ exit: { code: 1, signal: null }, restartInMs: 20 },
 	]);
 	expect(startedWithPorts()).toEqual([String(heldPort), String(heldPort)]);
+});
+
+test("asks for the remembered port inside the config document, and for any port there when it is taken", async () => {
+	// Arrange
+	const held = await holdPort();
+	const heldPort = (held.address() as { port: number }).port;
+	const file = path.join(state, "backend.json");
+	writeFileSync(file, JSON.stringify({ port: heldPort }));
+	const { backend } = readSettings(
+		{
+			...process.env,
+			[BACKEND_VARIABLE]: process.execPath,
+			[CONFIG_VARIABLE]: "{}",
+		},
+		{ resourcesPath: state, home: state, platform: "linux" },
+	);
+	const { supervisor, recorded } = supervise(
+		"serve",
+		{ ports: portFile(file) },
+		(port) => {
+			const command = backend(port);
+			return {
+				...command,
+				args: [fakeBackend, ...command.args],
+				env: { ...command.env, FAKE_BACKEND_STATE: state },
+			};
+		},
+	);
+
+	// Act
+	supervisor.start();
+	await expect.poll(() => recorded.ready.length).toBe(1);
+
+	// Assert
+	expect(startedWithPorts()).toEqual([undefined, undefined]);
+	expect(events().filter((line) => line.startsWith("config port"))).toEqual([
+		`config port ${heldPort}`,
+		"config port 0",
+	]);
+	expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+		port: portOf(recorded.ready[0]),
+	});
+	expect(recorded.failed).toEqual([]);
+	await supervisor.stop();
+	held.close();
 });

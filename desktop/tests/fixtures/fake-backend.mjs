@@ -7,8 +7,14 @@ import path from "node:path";
 
 const mode = process.env.FAKE_BACKEND_MODE ?? "serve";
 const state = process.env.FAKE_BACKEND_STATE;
+const config = process.env.TZ_PS_COMPOSER_CONFIG;
 const portFlag = process.argv.indexOf("--port");
-const port = portFlag === -1 ? 0 : Number(process.argv[portFlag + 1]);
+const port =
+	config === undefined
+		? portFlag === -1
+			? 0
+			: Number(process.argv[portFlag + 1])
+		: (JSON.parse(config).http_server?.port ?? 0);
 
 function record(line) {
 	if (state !== undefined) {
@@ -32,6 +38,16 @@ function countStart() {
 
 const start = countStart();
 record(`start ${start} ${process.argv.slice(2).join(" ")}`);
+
+if (config !== undefined) {
+	record(`config port ${port}`);
+	if (portFlag !== -1) {
+		process.stderr.write(
+			"tz-ps-composer: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
+		);
+		process.exit(2);
+	}
+}
 
 if (mode === "root-in-use") {
 	process.stderr.write(
