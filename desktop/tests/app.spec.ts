@@ -662,6 +662,13 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 	});
 	await expectProjectsPage(page);
 	await recordDialogs(app);
+	await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { updates: { setChannel(c: string): Promise<void> } };
+			}
+		).desktop.updates.setChannel("stable"),
+	);
 	const current = await app.evaluate(({ app }) => app.getVersion());
 	const [major, minor, patch] = current.split(/[.-]/).map(Number);
 	const stable = `${major}.${minor}.${(patch ?? 0) + 1}`;
@@ -708,6 +715,44 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 	expect(
 		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
 	).toEqual({ updateChannel: "nightly" });
+	await app.close();
+});
+
+test("on macOS shows one dialog when Check for Updates finds a release", async () => {
+	test.skip(
+		process.platform !== "darwin",
+		"Only macOS looks for a download rather than installing in place",
+	);
+	// Arrange
+	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
+	await expectProjectsPage(page);
+	await recordDialogs(app);
+	await page.evaluate(() =>
+		(
+			window as unknown as {
+				desktop: { updates: { setChannel(c: string): Promise<void> } };
+			}
+		).desktop.updates.setChannel("stable"),
+	);
+	const current = await app.evaluate(({ app }) => app.getVersion());
+	const [major, minor, patch] = current.split(/[.-]/).map(Number);
+	const stable = `${major}.${minor}.${(patch ?? 0) + 1}`;
+	github.publish({ tag: `v${stable}`, assets: macDownload(stable) });
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("check-for-updates")?.click(),
+	);
+
+	// Assert
+	await expect
+		.poll(async () => (await updateState(page)).status)
+		.toBe("available");
+	await page.waitForTimeout(500);
+	expect((await recorded(app)).offered).toEqual([
+		`Composer ${stable} is available`,
+	]);
 	await app.close();
 });
 

@@ -360,6 +360,28 @@ test("on macOS with no token says updates are unavailable on a private repositor
 	expect(github.requests.some((request) => request.authorized)).toBe(false);
 });
 
+test("on macOS an answer that is not JSON ends the check in an error", async () => {
+	// Arrange
+	const server = createServer((_request, response) => {
+		response.setHeader("content-type", "application/json");
+		response.end("<html>not json");
+	});
+	await new Promise<void>((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve()),
+	);
+	const { updates } = controller({
+		platform: "darwin",
+		github: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+	});
+
+	// Act
+	await updates.check();
+	await new Promise((resolve) => server.close(resolve));
+
+	// Assert
+	expect(updates.state.status).toBe("error");
+});
+
 async function serveRuns(statuses: readonly string[]) {
 	const server = createServer((request, response) => {
 		const query = new URL(request.url ?? "/", "http://runs").searchParams;

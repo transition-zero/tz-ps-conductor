@@ -282,9 +282,9 @@ export class UpdateController {
 			this.#options.github === undefined
 				? "https://api.github.com"
 				: `${this.#options.github}/api/v3`;
-		let response: Response;
+		let releases: GitHubRelease[];
 		try {
-			response = await fetch(
+			const response = await fetch(
 				`${api}/repos/${OWNER}/${REPO}/releases?per_page=100`,
 				{
 					headers: {
@@ -297,17 +297,15 @@ export class UpdateController {
 					signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
 				},
 			);
+			if (!response.ok) {
+				throw new Error(`GitHub answered ${response.status}`);
+			}
+			releases = (await response.json()) as GitHubRelease[];
 		} catch (error) {
 			this.#fail(error);
 			return;
 		}
-		if (!response.ok) {
-			this.#fail(new Error(`GitHub answered ${response.status}`));
-			return;
-		}
-		const newest = this.#newestDownload(
-			(await response.json()) as GitHubRelease[],
-		);
+		const newest = this.#newestDownload(releases);
 		const current = orderOf(this.#options.currentVersion);
 		const offered =
 			newest !== undefined &&

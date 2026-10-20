@@ -209,6 +209,7 @@ function run(): void {
 	}
 
 	async function checkFromMenu(): Promise<void> {
+		const offeredBefore = offered.size;
 		await updates.check();
 		const { status, version, releasesUrl } = updates.state;
 		if (
@@ -216,7 +217,10 @@ function run(): void {
 			process.platform === "darwin" &&
 			version !== undefined
 		) {
-			await offerDownload(version);
+			// The check itself offered a release it had not offered before.
+			if (offered.size === offeredBefore) {
+				await offerDownload(version);
+			}
 		} else if (status === "ready") {
 			const response = await showMessage({
 				type: "info",
