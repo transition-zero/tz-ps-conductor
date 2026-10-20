@@ -53,6 +53,7 @@ src/
   main.ts         # the main process: window, single-instance lock, quit, dialogs
   supervisor.ts   # starts, restarts and stops the backend; no Electron imports
   settings.ts     # what the app reads from its environment
+  port-memory.ts  # the port the backend last listened on, in userData/backend.json
   preload.cts     # the contextBridge; CommonJS, as a sandboxed preload must be
 tests/
   supervisor.spec.ts      # the supervisor against fixtures/fake-backend.mjs
@@ -61,11 +62,16 @@ tests/
 
 ## Conventions
 
-- **The backend contract is the supervisor's.** `serve --no-open --port 0
-  --stop-on-stdin-close`; ready is the stdout line `{"event": "listening", "url": …}`;
-  stop is closing stdin, then a kill after a timeout; exit code 4 is a storage root
-  another process holds, which is reported and never restarted. Keep `supervisor.ts`
-  free of Electron so its tests run in Node.
+- **The backend contract is the supervisor's.** `serve --no-open --stop-on-stdin-close
+  --port <n>`; ready is the stdout line `{"event": "listening", "url": …}`; stop is
+  closing stdin, then a kill after a timeout; exit code 4 is a storage root another
+  process holds, which is reported and never restarted. Keep `supervisor.ts` free of
+  Electron so its tests run in Node.
+- **The origin is kept across launches.** Browser storage is per origin, so the
+  supervisor asks for the port the backend last listened on (`userData/backend.json`,
+  app state, not user preferences), and `0` when there is none or the file is unreadable.
+  A remembered port that is taken (exit 3 after asyncio's "error while attempting to
+  bind on address" on stderr) is retried once on port `0`.
 - **Settings come from the environment** for now: `TZ_PS_COMPOSER_DESKTOP_BACKEND` (the
   `tz-ps-composer` to run; PATH otherwise) and `TZ_PS_COMPOSER_DESKTOP_ROOT` (passed as
   `--root`; otherwise `serve`'s default, `~/tz-ps-composer`, shared with a `serve` run by
