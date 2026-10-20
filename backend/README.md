@@ -37,7 +37,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
-Individual environment variables do not override it; the Docker image ships its own
+Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
 (the repository's `deploy/config.json`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
@@ -47,6 +47,12 @@ and ignores the rest; a key no package claims is ignored.
   "http_server": {"host": "0.0.0.0", "port": 8080}
 }
 ```
+
+### Checking for a newer release
+
+`GET /api/version` looks up newer releases on GitHub in the background. Switch it off, so
+that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
+`TZ_PS_COMPOSER_CHECK_RELEASES=false`; the variable wins when both are set.
 
 ### Where a time series is stored
 

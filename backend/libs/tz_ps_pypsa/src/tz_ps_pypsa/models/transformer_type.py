@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88
+# Registry source: PyPSA/PyPSA v1.4.0
+# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """TransformerType component model (input fields only)."""

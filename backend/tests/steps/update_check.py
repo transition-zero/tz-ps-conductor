@@ -18,6 +18,7 @@ from pytest_bdd import given, parsers, then, when
 from tests.steps.api_client import get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tz_ps_composer import update_check
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 _REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
 
@@ -34,11 +35,19 @@ def _releases(tags: str) -> list[dict[str, Any]]:
     ]
 
 
+def _open_event() -> threading.Event:
+    event = threading.Event()
+    event.set()
+    return event
+
+
 @dataclass
 class GitHubRest:
     status: int = 200
     body: bytes = b"[]"
     requests: list[str] = field(default_factory=list)
+    answers: list[str] = field(default_factory=list)
+    answer_allowed: threading.Event = field(default_factory=_open_event)
 
 
 @pytest.fixture
@@ -48,6 +57,8 @@ def github_rest(monkeypatch: pytest.MonkeyPatch) -> Generator[GitHubRest, None, 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             state.requests.append(self.path)
+            state.answer_allowed.wait(10)
+            state.answers.append(self.path)
             self.send_response(state.status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(state.body)))
@@ -61,6 +72,7 @@ def github_rest(monkeypatch: pytest.MonkeyPatch) -> Generator[GitHubRest, None, 
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(update_check, "RELEASES_URL", f"http://127.0.0.1:{server.server_port}/")
     yield state
+    state.answer_allowed.set()
     server.shutdown()
     server.server_close()
 
@@ -178,9 +190,33 @@ def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
     request.addfinalizer(restore)
 
 
+@given("GitHub is holding its answer")
+def _(github_rest: GitHubRest) -> None:
+    github_rest.answer_allowed.clear()
+
+
+@given(parsers.parse('the config sets "updates.check_releases" to {value}'))
+def _(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv(ENV_VAR, json.dumps({"updates": {"check_releases": json.loads(value)}}))
+    clear_dependencies()
+
+
+@given(parsers.parse('the environment variable "{name}" is "{value}"'))
+def _(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(name, value)
+    clear_dependencies()
+
+
+@when("GitHub gives its answer")
+def _(github_rest: GitHubRest) -> None:
+    github_rest.answer_allowed.set()
+
+
+@when("the version is read once the lookup has finished")
 @when("the version is read twice")
 def _(lifecycle_context: LifecycleContext) -> None:
     get(_client(lifecycle_context), "/api/version")
+    update_check.wait_for_lookup(10)
     lifecycle_context.response = get(_client(lifecycle_context), "/api/version")
 
 
@@ -208,6 +244,16 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.parse("the GitHub CLI has been run {count:d} times"))
 def _(fake_gh: FakeGh, count: int) -> None:
     assert fake_gh.run_count() == count
+
+
+@then("GitHub has not answered yet")
+def _(github_rest: GitHubRest) -> None:
+    assert github_rest.answers == []
+
+
+@then(parsers.parse("GitHub has been asked {count:d} times"))
+def _(github_rest: GitHubRest, count: int) -> None:
+    assert len(github_rest.requests) == count
 
 
 @then(parsers.parse("the update check has logged {count:d} lines"))
