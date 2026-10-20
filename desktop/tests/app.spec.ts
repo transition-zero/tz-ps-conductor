@@ -607,6 +607,32 @@ function recorded(app: ElectronApplication) {
 	});
 }
 
+test("Help → Open Logs opens the log folder", async () => {
+	// Arrange
+	const { app, page, root } = await launch();
+	await expectProjectsPage(page);
+	await app.evaluate(({ shell }) => {
+		const seen = globalThis as { logsOpened?: string[] };
+		seen.logsOpened = [];
+		shell.openPath = async (opened: string) => {
+			seen.logsOpened?.push(opened);
+			return "";
+		};
+	});
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("open-logs")?.click(),
+	);
+
+	// Assert
+	const opened = await app.evaluate(
+		() => (globalThis as { logsOpened?: string[] }).logsOpened,
+	);
+	expect(opened).toEqual([path.join(root, "logs")]);
+	await app.close();
+});
+
 test("with no gh, does not fail and links the releases page", async () => {
 	// Arrange
 	const { app, page } = await launch({

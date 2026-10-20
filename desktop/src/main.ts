@@ -294,6 +294,11 @@ function run(): void {
 				label: "Releases Page",
 				click: () => void shell.openExternal(releasesUrl),
 			},
+			{
+				id: "open-logs",
+				label: "Open Logs",
+				click: () => void shell.openPath(settings.logDirectory),
+			},
 		);
 		Menu.setApplicationMenu(
 			Menu.buildFromTemplate([
