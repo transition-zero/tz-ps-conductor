@@ -407,9 +407,11 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 - an installed app on Windows or Linux finds it under **Help → Check for Updates**, and a
   Mac offers the page of the new `.dmg`.
 
-Every desktop job writes the installer, installed and Python sizes to its job summary. A
-user who installed a nightly that has since been pruned gets one full download for their
-next update, since the updater needs the old release's blockmap for a partial one.
+Every desktop job writes the installer, installed and Python sizes to its job summary.
+While the repository is private every in-place update is a full download. Once it is
+public, a user who installed a nightly that has since been pruned gets one full download
+for their next update, since the updater needs the old release's blockmap for a partial
+one.
 
 ## Generated artefacts
 

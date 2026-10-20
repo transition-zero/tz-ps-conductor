@@ -332,7 +332,7 @@ Candidates: polars' runtime (161 MB), the geopandas and plotting stack PyPSA pul
 
 **Decided:** accept the size for the first version (A), and record installer, installed and delta sizes per OS. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
-**As built:** the size was accepted. Measured on macOS arm64: dmg 504.6 MB, installed app 1.64 GiB, payload Python 1,289 MB. The dmg was 566.5 MB with the bundled git that decision 4 removed. A one-line change between two builds gave a 13.1 MB delta of that dmg (2.3 %), for information only, since the Mac does not update in place. Windows and Linux installer, installed and payload sizes are written to each `desktop.yml` job's summary. The first start of a freshly built Python tree takes about 12 s on macOS; later starts take about 7 s, of which about 4 s on that machine is the login shell.
+**As built:** the size was accepted. Measured on macOS arm64: dmg 504.6 MB, above the 300–450 MB estimate, installed app 1.64 GiB, payload Python 1,289 MB. The dmg was 566.5 MB with the bundled git that decision 4 removed. A one-line change between two builds gave a 13.1 MB delta of that dmg (2.3 %), for information only, since the Mac does not update in place. Windows and Linux installer, installed and payload sizes are written to each `desktop.yml` job's summary. The first start of a freshly built Python tree takes about 12 s on macOS; later starts take about 7 s, of which about 4 s on that machine is the login shell.
 
 ## Changes by package
 

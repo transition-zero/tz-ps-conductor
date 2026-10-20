@@ -15,8 +15,9 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   the two can use it at a time. If the other is running, the app shows "Composer is already
   running" and quits; the backend's exit code for this is 4.
 - The app reads `~/tz-ps-composer/config.json`, or the document that `TZ_PS_COMPOSER_CONFIG`
-  names, as `serve` does. It overrides the port (the OS picks a free one) and, if
-  `TZ_PS_COMPOSER_DESKTOP_ROOT` is set, the storage root. A `storage.root_path` there moves
+  names, as `serve` does. It overrides the port with the one it remembers in
+  `userData/backend.json`, or lets the OS pick a free one when it has none or that one is
+  taken, and, if `TZ_PS_COMPOSER_DESKTOP_ROOT` is set, the storage root. A `storage.root_path` there moves
   the data and the logs.
 - Logs are in `<root>/logs`, normally `~/tz-ps-composer/logs/tz-ps-composer.log`. **Help →
   Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
@@ -38,7 +39,7 @@ pages that show history say so.
 - **macOS:** `/usr/bin/git` counts only when the Command Line Tools are installed
   (`xcode-select --install`), so the stub's install prompt never appears. An app opened from
   Finder or the Dock gets launchd's short PATH, so the app asks your login shell
-  (`$SHELL -ilc`, with a 15 second limit) for its PATH and gives that to the backend. A git
+  (`$SHELL -ilc`, with a 15-second limit) for its PATH and gives that to the backend. A git
   from Homebrew is found that way. If the shell fails, the app adds `/opt/homebrew/bin` and
   `/usr/local/bin` to the PATH it inherited, and does not keep that PATH.
   The app keeps the login shell's PATH in `login-path.json` in `userData`, once for each
