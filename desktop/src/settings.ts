@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import type { BackendCommand } from "./supervisor.ts";
+import type { BackendLaunch } from "./supervisor.ts";
 
 export const BACKEND_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_BACKEND";
 export const ROOT_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_ROOT";
@@ -17,7 +17,7 @@ const PATH_MARKER = "__TZ_PS_COMPOSER_PATH__";
 const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export interface DesktopSettings {
-	readonly backend: BackendCommand;
+	readonly backend: BackendLaunch;
 	readonly logDirectory: string;
 }
 
@@ -31,7 +31,7 @@ export interface Installation {
 type ConfigDocument = Record<string, unknown>;
 
 /** The backend reads one config document, and refuses `--root` or `--port` beside one,
- * so both go into it. It is the one `serve` would read, `TZ_PS_COMPOSER_CONFIG` or else
+ * so both go into it, the port at each launch. It is the one `serve` would read, `TZ_PS_COMPOSER_CONFIG` or else
  * `~/tz-ps-composer/config.json`, with the app's keys laid over it. One that cannot be
  * read is left for the backend to report. */
 export function readSettings(
@@ -45,46 +45,56 @@ export function readSettings(
 			: undefined;
 	const root = env[ROOT_VARIABLE] || undefined;
 	const document = readConfigDocument(env, installation.home);
-	const args = ["serve", "--no-open", "--stop-on-stdin-close"];
+	const serve = ["serve", "--no-open", "--stop-on-stdin-close"];
 	const backendEnv: NodeJS.ProcessEnv = { ...env };
 	if (installation.platform === "darwin") {
 		backendEnv.PATH = loginShellPath(env);
 	}
-	let storage: ConfigDocument = {};
-	if (document === undefined) {
-		args.push("--port", "0");
-		if (root !== undefined) {
-			args.push("--root", root);
-		}
-	} else {
-		storage = { ...asMapping(document.storage) };
-		if (root !== undefined) {
-			storage.root_path = root;
+	const storage: ConfigDocument = { ...asMapping(document?.storage) };
+	if (root !== undefined) {
+		storage.root_path = root;
+	}
+	const atPort = (port: number) => {
+		if (document === undefined) {
+			const flags = ["--port", String(port)];
+			return {
+				args: root === undefined ? flags : [...flags, "--root", root],
+				env: backendEnv,
+			};
 		}
 		const configured: ConfigDocument = {
 			...document,
-			http_server: { ...asMapping(document.http_server), port: 0 },
+			http_server: { ...asMapping(document.http_server), port },
 		};
 		if (Object.keys(storage).length > 0) {
 			configured.storage = storage;
 		}
-		backendEnv[CONFIG_VARIABLE] = JSON.stringify(configured);
-	}
+		return {
+			args: [],
+			env: { ...backendEnv, [CONFIG_VARIABLE]: JSON.stringify(configured) },
+		};
+	};
 	const configuredRoot =
 		typeof storage.root_path === "string"
 			? expandHome(storage.root_path, installation.home)
 			: root;
 	return {
-		backend:
-			python === undefined
-				? { command: override ?? DEFAULT_BACKEND, args, env: backendEnv }
+		backend: (port) => {
+			const { args, env } = atPort(port);
+			return python === undefined
+				? {
+						command: override ?? DEFAULT_BACKEND,
+						args: [...serve, ...args],
+						env,
+					}
 				: {
 						command: python,
 						// Isolated, so no PYTHON* variable or user site reaches it; no bytecode
 						// written, so a signed bundle is never modified.
-						args: ["-I", "-B", "-m", "tz_ps_app", ...args],
-						env: backendEnv,
-					},
+						args: ["-I", "-B", "-m", "tz_ps_app", ...serve, ...args],
+						env,
+					};
+		},
 		logDirectory: path.join(
 			configuredRoot ?? path.join(installation.home, DEFAULT_ROOT),
 			LOG_DIRECTORY,
