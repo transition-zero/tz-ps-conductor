@@ -1022,7 +1022,7 @@ Recorded in the 29 September proposal and the conversation that followed it:
 
 ### 1. Python floor - **Decided**
 
-Option A: `requires-python = ">=3.12,<3.14"` for the root and every member. The image
+Option A: `requires-python = ">=3.13,<3.14"` for the root and every member. The image
 already runs 3.13 (`Dockerfile:18`, `:34`), so it does not change. Overturn if a known
 user must keep receiving releases on 3.11 before October 2027.
 
@@ -1389,7 +1389,7 @@ rename path.
 
 ## Changes by package
 
-- `backend/pyproject.toml`: `requires-python = ">=3.12,<3.14"`; new members; `calliope`,
+- `backend/pyproject.toml`: `requires-python = ">=3.13,<3.14"`; new members; `calliope`,
   `calliope-import` extras; a `calliope-registry` dependency group; `root_packages`,
   coverage, `mypy_path`; the import contracts listed in "Packages and layers".
 - every member's `pyproject.toml`: `requires-python`.
@@ -1558,7 +1558,7 @@ for the change that builds them.
 ### 1. Raise the Python floor to 3.12
 
 - **Goal:** let a Calliope member join the uv workspace, in its own reviewed change.
-- **Scope:** `requires-python = ">=3.12,<3.14"` on the backend root and every member;
+- **Scope:** `requires-python = ">=3.13,<3.14"` on the backend root and every member;
   regenerate `uv.lock`; `ruff` `target-version = "py312"`, ignoring UP040, UP046 and
   UP047, which would rewrite `TypeAlias` aliases such as `ExtendedFloat` into `type`
   statements that pydantic reads differently; `make release-manifest`. Every other place

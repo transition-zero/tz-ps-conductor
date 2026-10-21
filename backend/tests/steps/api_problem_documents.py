@@ -69,7 +69,7 @@ class ProblemContext:
 
 
 @pytest.fixture
-def problem_context() -> Generator[ProblemContext, None, None]:
+def problem_context() -> Generator[ProblemContext]:
     with ExitStack() as stack:
         yield ProblemContext(stack)
 

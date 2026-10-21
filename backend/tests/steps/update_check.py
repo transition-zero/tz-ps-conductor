@@ -51,7 +51,7 @@ class GitHubRest:
 
 
 @pytest.fixture
-def github_rest(monkeypatch: pytest.MonkeyPatch) -> Generator[GitHubRest, None, None]:
+def github_rest(monkeypatch: pytest.MonkeyPatch) -> Generator[GitHubRest]:
     state = GitHubRest()
 
     class Handler(BaseHTTPRequestHandler):
@@ -175,7 +175,7 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @given("GitHub answers bytes that are not HTTP")
-def _(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+def _(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
     server.listen()

@@ -24,9 +24,7 @@ permissions:
   contents: read
 
 jobs:
-  # Lint results don't vary by interpreter, so this resolves the newest supported
-  # Python and runs once. It stays on Linux because `make lint` drives pre-commit,
-  # whose hooks are all bash.
+  # It stays on Linux because `make lint` drives pre-commit, whose hooks are all bash.
   lint:
     if: >-
       github.event_name != 'pull_request'
@@ -45,14 +43,14 @@ jobs:
 
       # backend/pyproject.toml's requires-python is the only place that names a
       # Python version, so read it from there rather than pinning a second copy.
-      - name: Resolve supported Python versions
+      - name: Resolve the Python version
         id: resolve
         working-directory: backend
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-      - name: Set up Python ${{ steps.resolve.outputs.latest }}
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
         working-directory: backend
-        run: uv python install ${{ steps.resolve.outputs.latest }}
+        run: uv python install ${{ steps.resolve.outputs.version }}
 
       - name: Sync dependencies
         working-directory: backend
