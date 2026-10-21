@@ -168,9 +168,7 @@ export function FileDropZone({
 					>
 						<UploadSimpleIcon aria-hidden className="size-4" />
 					</span>
-					<p className={cn(!invalid && "text-muted-foreground")}>
-						{words.prompt}
-					</p>
+					<p className="text-muted-foreground">{words.prompt}</p>
 					<div className="flex flex-wrap justify-center gap-2">
 						<Button
 							type="button"
