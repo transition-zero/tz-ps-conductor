@@ -1,0 +1,39 @@
+[project]
+name = "tz-ps-reader-sienna"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+# h5py reads the series file, which is InfraStore's HDF5 layout. It is pinned exactly
+# because Composer reads that layout itself rather than through InfraStore.
+# power-openapi-models checks the document's schema version and each modelled component,
+# at the pin tz-ps-sienna's registry was generated from.
+dependencies = [
+    "h5py==3.13.0",
+    "power-openapi-models==0.2.0",
+    "pydantic>=2.7",
+    "tz-ps-models",
+    "tz-ps-ports",
+    "tz-ps-reader-support",
+    "tz-ps-sienna",
+]
+
+# Advertised rather than imported: the composer must name no framework package, which
+# the `composer does not know about frameworks` import contract enforces.
+[project.entry-points."tz_ps_composer.file_loaders"]
+sienna = "tz_ps_reader_sienna.loader:load_sienna_system"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tz_ps_reader_sienna"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
+tz-ps-ports = { workspace = true }
+tz-ps-reader-support = { workspace = true }
+tz-ps-sienna = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]

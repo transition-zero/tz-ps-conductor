@@ -24,11 +24,17 @@ from tz_ps_models.parameter import ParameterType, ValueType
 from tz_ps_models.values import is_series_value
 
 from tz_ps_sienna.attribute_forms import list_enum_values
-from tz_ps_sienna.component_types import SERIES, SERIES_FAMILY
+from tz_ps_sienna.component_types import (
+    FAMILY_BASES,
+    SERIES_FAMILY,
+    SERIES_INFO,
+    SERIES_INFO_FAMILIES,
+    SERIES_INFO_FIELDS,
+)
 
 
 class SiennaComponent(ComponentModel):
-    # Extras are allowed so that a member of the series family can be held; the validator
+    # Extras are allowed so that a member of the series families can be held; the validator
     # below refuses every other one.
     model_config = ConfigDict(extra="allow", validate_assignment=True)
 
@@ -40,7 +46,11 @@ class SiennaComponent(ComponentModel):
 
     @classmethod
     def can_hold_attribute(cls, name: str) -> bool:
-        return super().can_hold_attribute(name) or _is_series_member(name)
+        return (
+            super().can_hold_attribute(name)
+            or _is_series_member(name)
+            or _find_series_info_type(name) is not None
+        )
 
     @model_validator(mode="after")
     def _validate_extras(self) -> Self:
@@ -91,26 +101,42 @@ class SiennaComponent(ComponentModel):
 
 
 _SERIES_MEMBER = re.compile(SERIES_FAMILY.pattern)
+_SERIES_INFO_MEMBERS = tuple(
+    (re.compile(family.pattern), SERIES_INFO_FIELDS[family.name.removeprefix(f"{SERIES_INFO}_")])
+    for family in SERIES_INFO_FAMILIES
+)
+_PYTHON_TYPES = {ValueType.INT: int, ValueType.STRING: str}
 
 
 def _is_series_member(name: str) -> bool:
     return _SERIES_MEMBER.fullmatch(name) is not None
 
 
+def _find_series_info_type(name: str) -> ValueType | None:
+    return next((held for member, held in _SERIES_INFO_MEMBERS if member.fullmatch(name)), None)
+
+
 def _find_extra_error(name: str, value: Any) -> InitErrorDetails | None:
+    info_type = _find_series_info_type(name)
+    if info_type is not None:
+        return _find_series_info_error(name, value, info_type)
     if not _is_series_member(name):
-        return InitErrorDetails(
-            type=PydanticCustomError("extra_forbidden", "Extra inputs are not permitted"),
-            loc=(name,),
-            input=value,
-        )
+        return _build_error("extra_forbidden", "Extra inputs are not permitted", name, value)
     if is_series_value(value):
         return None
-    return InitErrorDetails(
-        type=PydanticCustomError("series_only", "holds a series, one value per timestep"),
-        loc=(name,),
-        input=value,
-    )
+    return _build_error("series_only", "holds a series, one value per timestep", name, value)
+
+
+def _find_series_info_error(name: str, value: Any, info_type: ValueType) -> InitErrorDetails | None:
+    expected = _PYTHON_TYPES[info_type]
+    # bool is an int to Python, and never an association id.
+    if isinstance(value, expected) and not isinstance(value, bool):
+        return None
+    return _build_error("series_info_type", f"holds one {info_type.value}", name, value)
+
+
+def _build_error(kind: str, message: str, name: str, value: Any) -> InitErrorDetails:
+    return InitErrorDetails(type=PydanticCustomError(kind, message), loc=(name,), input=value)
 
 
 def build_component_class(
@@ -130,7 +156,7 @@ def build_component_class(
                 None,
             )
             for parameter in component_type.parameter_types
-            if not parameter.is_output_field and parameter.name != SERIES
+            if not parameter.is_output_field and parameter.name not in FAMILY_BASES
         },
     }
     component_class: type[SiennaComponent] = create_model(

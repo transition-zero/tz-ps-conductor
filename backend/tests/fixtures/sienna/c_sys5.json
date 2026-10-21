@@ -1,0 +1,662 @@
+{
+  "schema_version": "0.2.0",
+  "combined_cycle_associations": [],
+  "components": {
+    "ACBus": [
+      {
+        "id": 1,
+        "number": 1,
+        "name": "nodeA",
+        "available": true,
+        "bustype": "PV",
+        "angle": 0.0,
+        "magnitude": 1.0,
+        "voltage_limits": {
+          "max": 1.05,
+          "min": 0.9
+        },
+        "base_voltage": 230.0
+      },
+      {
+        "id": 4,
+        "number": 4,
+        "name": "nodeD",
+        "available": true,
+        "bustype": "REF",
+        "angle": 0.0,
+        "magnitude": 1.0,
+        "voltage_limits": {
+          "max": 1.05,
+          "min": 0.9
+        },
+        "base_voltage": 230.0
+      },
+      {
+        "id": 5,
+        "number": 5,
+        "name": "nodeE",
+        "available": true,
+        "bustype": "PV",
+        "angle": 0.0,
+        "magnitude": 1.0,
+        "voltage_limits": {
+          "max": 1.05,
+          "min": 0.9
+        },
+        "base_voltage": 230.0
+      },
+      {
+        "id": 3,
+        "number": 3,
+        "name": "nodeC",
+        "available": true,
+        "bustype": "PV",
+        "angle": 0.0,
+        "magnitude": 1.0,
+        "voltage_limits": {
+          "max": 1.05,
+          "min": 0.9
+        },
+        "base_voltage": 230.0
+      },
+      {
+        "id": 2,
+        "number": 2,
+        "name": "nodeB",
+        "available": true,
+        "bustype": "PQ",
+        "angle": 0.0,
+        "magnitude": 1.0,
+        "voltage_limits": {
+          "max": 1.05,
+          "min": 0.9
+        },
+        "base_voltage": 230.0
+      }
+    ],
+    "Arc": [
+      {
+        "id": 17,
+        "from_id": 1,
+        "to_id": 4
+      },
+      {
+        "id": 25,
+        "from_id": 4,
+        "to_id": 5
+      },
+      {
+        "id": 21,
+        "from_id": 2,
+        "to_id": 3
+      },
+      {
+        "id": 15,
+        "from_id": 1,
+        "to_id": 2
+      },
+      {
+        "id": 19,
+        "from_id": 1,
+        "to_id": 5
+      },
+      {
+        "id": 23,
+        "from_id": 3,
+        "to_id": 4
+      }
+    ],
+    "Line": [
+      {
+        "id": 18,
+        "name": "3",
+        "available": true,
+        "active_power_flow": 0.0,
+        "reactive_power_flow": 0.0,
+        "arc": 19,
+        "r": 0.00064,
+        "x": 0.0064,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "b": {
+          "from": 0.01563,
+          "to": 0.01563
+        },
+        "rating": 7.96,
+        "angle_limits": {
+          "max": 0.7,
+          "min": -0.7
+        },
+        "g": {
+          "from": 0.0,
+          "to": 0.0
+        }
+      },
+      {
+        "id": 20,
+        "name": "4",
+        "available": true,
+        "active_power_flow": 0.0,
+        "reactive_power_flow": 0.0,
+        "arc": 21,
+        "r": 0.00108,
+        "x": 0.0108,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "b": {
+          "from": 0.00926,
+          "to": 0.00926
+        },
+        "rating": 7.96,
+        "angle_limits": {
+          "max": 0.7,
+          "min": -0.7
+        },
+        "g": {
+          "from": 0.0,
+          "to": 0.0
+        }
+      },
+      {
+        "id": 14,
+        "name": "1",
+        "available": true,
+        "active_power_flow": 0.0,
+        "reactive_power_flow": 0.0,
+        "arc": 15,
+        "r": 0.00281,
+        "x": 0.0281,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "b": {
+          "from": 0.00356,
+          "to": 0.00356
+        },
+        "rating": 3.29,
+        "angle_limits": {
+          "max": 0.7,
+          "min": -0.7
+        },
+        "g": {
+          "from": 0.0,
+          "to": 0.0
+        }
+      },
+      {
+        "id": 16,
+        "name": "2",
+        "available": true,
+        "active_power_flow": 0.0,
+        "reactive_power_flow": 0.0,
+        "arc": 17,
+        "r": 0.00304,
+        "x": 0.0304,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "b": {
+          "from": 0.00329,
+          "to": 0.00329
+        },
+        "rating": 3.29,
+        "angle_limits": {
+          "max": 0.7,
+          "min": -0.7
+        },
+        "g": {
+          "from": 0.0,
+          "to": 0.0
+        }
+      },
+      {
+        "id": 22,
+        "name": "5",
+        "available": true,
+        "active_power_flow": 0.0,
+        "reactive_power_flow": 0.0,
+        "arc": 23,
+        "r": 0.00297,
+        "x": 0.0297,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "b": {
+          "from": 0.00337,
+          "to": 0.00337
+        },
+        "rating": 7.96,
+        "angle_limits": {
+          "max": 0.7,
+          "min": -0.7
+        },
+        "g": {
+          "from": 0.0,
+          "to": 0.0
+        }
+      },
+      {
+        "id": 24,
+        "name": "6",
+        "available": true,
+        "active_power_flow": 0.0,
+        "reactive_power_flow": 0.0,
+        "arc": 25,
+        "r": 0.00297,
+        "x": 0.0297,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "b": {
+          "from": 0.00337,
+          "to": 0.00337
+        },
+        "rating": 3.29,
+        "angle_limits": {
+          "max": 0.7,
+          "min": -0.7
+        },
+        "g": {
+          "from": 0.0,
+          "to": 0.0
+        }
+      }
+    ],
+    "PowerLoad": [
+      {
+        "id": 13,
+        "name": "Bus4",
+        "available": true,
+        "bus": 4,
+        "active_power": 4.0,
+        "reactive_power": 1.3147,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "max_active_power": 4.0,
+        "max_reactive_power": 1.3147,
+        "conformity": "UNDEFINED"
+      },
+      {
+        "id": 11,
+        "name": "Bus2",
+        "available": true,
+        "bus": 2,
+        "active_power": 3.0,
+        "reactive_power": 0.9861,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "max_active_power": 3.0,
+        "max_reactive_power": 0.9861,
+        "conformity": "UNDEFINED"
+      },
+      {
+        "id": 12,
+        "name": "Bus3",
+        "available": true,
+        "bus": 3,
+        "active_power": 3.0,
+        "reactive_power": 0.9861,
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "max_active_power": 3.0,
+        "max_reactive_power": 0.9861,
+        "conformity": "UNDEFINED"
+      }
+    ],
+    "ThermalStandard": [
+      {
+        "id": 7,
+        "name": "Park City",
+        "available": true,
+        "status": "ONLINE",
+        "commitment_mode": "COMMITTED",
+        "bus": 1,
+        "active_power": 1.7,
+        "reactive_power": 0.2,
+        "rating": 2.2125,
+        "active_power_limits": {
+          "max": 1.7,
+          "min": 0.0
+        },
+        "reactive_power_limits": {
+          "max": 1.275,
+          "min": -1.275
+        },
+        "ramp_limits": {
+          "down": 0.04425,
+          "up": 0.04425
+        },
+        "operation_cost": {
+          "cost_type": "THERMAL",
+          "fixed": 0.0,
+          "shut_down": 0.75,
+          "start_up": 1.5,
+          "variable_operation_cost": {
+            "power_units": "NATURAL_UNITS",
+            "value_curve": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 15.0
+              }
+            },
+            "variable_cost_type": "COST",
+            "vom_cost": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 0.0
+              }
+            }
+          }
+        },
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "time_limits": {
+          "down": 60.0,
+          "up": 120.0
+        },
+        "prime_mover_type": "ST",
+        "fuel": "COAL",
+        "time_at_status": 600000.0
+      },
+      {
+        "id": 9,
+        "name": "Sundance",
+        "available": true,
+        "status": "ONLINE",
+        "commitment_mode": "COMMITTED",
+        "bus": 4,
+        "active_power": 2.0,
+        "reactive_power": 0.4,
+        "rating": 2.5,
+        "active_power_limits": {
+          "max": 2.0,
+          "min": 0.0
+        },
+        "reactive_power_limits": {
+          "max": 1.5,
+          "min": -1.5
+        },
+        "ramp_limits": {
+          "down": 0.0375,
+          "up": 0.0375
+        },
+        "operation_cost": {
+          "cost_type": "THERMAL",
+          "fixed": 0.0,
+          "shut_down": 2.0,
+          "start_up": 4.0,
+          "variable_operation_cost": {
+            "power_units": "NATURAL_UNITS",
+            "value_curve": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 40.0
+              }
+            },
+            "variable_cost_type": "COST",
+            "vom_cost": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 0.0
+              }
+            }
+          }
+        },
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "time_limits": {
+          "down": 60.0,
+          "up": 120.0
+        },
+        "prime_mover_type": "ST",
+        "fuel": "COAL",
+        "time_at_status": 600000.0
+      },
+      {
+        "id": 10,
+        "name": "Brighton",
+        "available": true,
+        "status": "ONLINE",
+        "commitment_mode": "COMMITTED",
+        "bus": 5,
+        "active_power": 6.0,
+        "reactive_power": 1.5,
+        "rating": 0.75,
+        "active_power_limits": {
+          "max": 6.0,
+          "min": 0.0
+        },
+        "reactive_power_limits": {
+          "max": 4.5,
+          "min": -4.5
+        },
+        "ramp_limits": {
+          "down": 0.11249999999999999,
+          "up": 0.11249999999999999
+        },
+        "operation_cost": {
+          "cost_type": "THERMAL",
+          "fixed": 0.0,
+          "shut_down": 0.75,
+          "start_up": 1.5,
+          "variable_operation_cost": {
+            "power_units": "NATURAL_UNITS",
+            "value_curve": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 10.0
+              }
+            },
+            "variable_cost_type": "COST",
+            "vom_cost": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 0.0
+              }
+            }
+          }
+        },
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "time_limits": {
+          "down": 180.0,
+          "up": 300.0
+        },
+        "prime_mover_type": "ST",
+        "fuel": "COAL",
+        "time_at_status": 600000.0
+      },
+      {
+        "id": 8,
+        "name": "Solitude",
+        "available": true,
+        "status": "ONLINE",
+        "commitment_mode": "COMMITTED",
+        "bus": 3,
+        "active_power": 5.2,
+        "reactive_power": 1.0,
+        "rating": 5.2,
+        "active_power_limits": {
+          "max": 5.2,
+          "min": 0.0
+        },
+        "reactive_power_limits": {
+          "max": 3.9,
+          "min": -3.9
+        },
+        "ramp_limits": {
+          "down": 0.062400000000000004,
+          "up": 0.062400000000000004
+        },
+        "operation_cost": {
+          "cost_type": "THERMAL",
+          "fixed": 0.0,
+          "shut_down": 1.5,
+          "start_up": 3.0,
+          "variable_operation_cost": {
+            "power_units": "NATURAL_UNITS",
+            "value_curve": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 30.0
+              }
+            },
+            "variable_cost_type": "COST",
+            "vom_cost": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 0.0
+              }
+            }
+          }
+        },
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "time_limits": {
+          "down": 120.0,
+          "up": 180.0
+        },
+        "prime_mover_type": "ST",
+        "fuel": "COAL",
+        "time_at_status": 600000.0
+      },
+      {
+        "id": 6,
+        "name": "Alta",
+        "available": true,
+        "status": "ONLINE",
+        "commitment_mode": "COMMITTED",
+        "bus": 1,
+        "active_power": 0.4,
+        "reactive_power": 0.01,
+        "rating": 0.5,
+        "active_power_limits": {
+          "max": 0.4,
+          "min": 0.0
+        },
+        "reactive_power_limits": {
+          "max": 0.3,
+          "min": -0.3
+        },
+        "operation_cost": {
+          "cost_type": "THERMAL",
+          "fixed": 0.0,
+          "shut_down": 2.0,
+          "start_up": 4.0,
+          "variable_operation_cost": {
+            "power_units": "NATURAL_UNITS",
+            "value_curve": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 14.0
+              }
+            },
+            "variable_cost_type": "COST",
+            "vom_cost": {
+              "curve_type": "INPUT_OUTPUT",
+              "function_data": {
+                "constant_term": 0.0,
+                "function_type": "LINEAR",
+                "proportional_term": 0.0
+              }
+            }
+          }
+        },
+        "base_power": 100.0,
+        "power_units": "COMPONENT_BASE",
+        "prime_mover_type": "ST",
+        "fuel": "COAL",
+        "time_at_status": 600000.0
+      }
+    ]
+  },
+  "ext": {},
+  "frequency": 60.0,
+  "plant_associations": [],
+  "service_associations": [],
+  "supplemental_attribute_associations": [],
+  "supplemental_attributes": [],
+  "time_series_associations": [
+    {
+      "association_id": 1,
+      "owner_id": 11,
+      "owner_type": "PowerLoad",
+      "owner_category": "Component",
+      "time_series_type": "SingleTimeSeries",
+      "name": "max_active_power",
+      "features": {},
+      "uri": "580eb3e4c192cfad019d49472af9d5e19940314f5d6d7c9792e578194ae39d30",
+      "data_hash": "580eb3e4c192cfad019d49472af9d5e19940314f5d6d7c9792e578194ae39d30",
+      "element_type": "f64",
+      "element_shape": [],
+      "array_shape": [
+        48
+      ],
+      "quantity_kind": "active_power",
+      "unit_system": "COMPONENT_BASE",
+      "time_reference": "zoneless",
+      "initial_timestamp": "2024-01-01T00:00:00.000Z",
+      "resolution": "PT1H",
+      "length": 48
+    },
+    {
+      "association_id": 2,
+      "owner_id": 12,
+      "owner_type": "PowerLoad",
+      "owner_category": "Component",
+      "time_series_type": "SingleTimeSeries",
+      "name": "max_active_power",
+      "features": {},
+      "uri": "4cd1c2b9889707261f3ae504dbfc199ebd84d3610a959ebd165f9d39fb827892",
+      "data_hash": "4cd1c2b9889707261f3ae504dbfc199ebd84d3610a959ebd165f9d39fb827892",
+      "element_type": "f64",
+      "element_shape": [],
+      "array_shape": [
+        48
+      ],
+      "quantity_kind": "active_power",
+      "unit_system": "COMPONENT_BASE",
+      "time_reference": "zoneless",
+      "initial_timestamp": "2024-01-01T00:00:00.000Z",
+      "resolution": "PT1H",
+      "length": 48
+    },
+    {
+      "association_id": 3,
+      "owner_id": 13,
+      "owner_type": "PowerLoad",
+      "owner_category": "Component",
+      "time_series_type": "SingleTimeSeries",
+      "name": "max_active_power",
+      "features": {},
+      "uri": "4777fee0510c2108966bdc67d47e6a7ab8760b71f9e597c4d0301a161fc2bbba",
+      "data_hash": "4777fee0510c2108966bdc67d47e6a7ab8760b71f9e597c4d0301a161fc2bbba",
+      "element_type": "f64",
+      "element_shape": [],
+      "array_shape": [
+        48
+      ],
+      "quantity_kind": "active_power",
+      "unit_system": "COMPONENT_BASE",
+      "time_reference": "zoneless",
+      "initial_timestamp": "2024-01-01T00:00:00.000Z",
+      "resolution": "PT1H",
+      "length": 48
+    }
+  ],
+  "time_series_storage_file": "c_sys5.h5"
+}

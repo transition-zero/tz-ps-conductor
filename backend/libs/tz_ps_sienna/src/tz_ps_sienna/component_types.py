@@ -61,6 +61,52 @@ SERIES_FAMILY: Final = PortFamily(
     pattern=r"^series\[name=[^\[\],=\s]+\](?![\s\S])",
 )
 
+SERIES_INFO: Final = "series_info"
+# The association fields of a SingleTimeSeries that its values, the time axis and the
+# component do not give, each with the type of its value. A writer derives the rest.
+SERIES_INFO_FIELDS: Final[Mapping[str, ValueType]] = {
+    "association_id": ValueType.INT,
+    "features": ValueType.STRING,
+    "units": ValueType.STRING,
+    "quantity_kind": ValueType.STRING,
+    "unit_system": ValueType.STRING,
+    "time_reference": ValueType.STRING,
+    "component_field": ValueType.STRING,
+    "application_data": ValueType.STRING,
+}
+
+
+def build_series_info_base(field: str) -> str:
+    return f"{SERIES_INFO}_{field}"
+
+
+SERIES_INFO_BASES: Final = tuple(
+    ParameterType(
+        name=build_series_info_base(field),
+        framework_name=FRAMEWORK_NAME,
+        value_type=value_type,
+        display_name=build_series_info_base(field),
+        description=(
+            f"The {field} of a series' association row, held as "
+            f"series_info[name=<series>,field={field}]"
+            + ("; a map of features as canonical JSON." if field == "features" else ".")
+        ),
+        is_output_field=False,
+    )
+    for field, value_type in SERIES_INFO_FIELDS.items()
+)
+SERIES_INFO_FAMILIES: Final = tuple(
+    PortFamily(
+        name=build_series_info_base(field),
+        base=build_series_info_base(field),
+        input=True,
+        pattern=rf"^series_info\[name=[^\[\],=\s]+,field={field}\](?![\s\S])",
+    )
+    for field in SERIES_INFO_FIELDS
+)
+# Each family's base describes its members and is never held itself.
+FAMILY_BASES: Final = frozenset({SERIES, *(base.name for base in SERIES_INFO_BASES)})
+
 
 def build_component_types(registry: Mapping[str, Any]) -> tuple[ComponentType, ...]:
     modelled = registry["modelled_types"]
@@ -106,9 +152,10 @@ def _build_component_type(
                 )
             ),
             SERIES_BASE,
+            *SERIES_INFO_BASES,
             *(_build_output(attribute, body) for attribute, body in described["outputs"].items()),
         ),
-        port_families=(SERIES_FAMILY,),
+        port_families=(SERIES_FAMILY, *SERIES_INFO_FAMILIES),
     )
 
 
