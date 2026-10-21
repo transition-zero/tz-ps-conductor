@@ -258,6 +258,14 @@ class Framework(Protocol):
         """
         raise NotImplementedError("`build_component` method is not implemented")
 
+    def build_added_component(
+        self, model: NetworkModel, component: ComponentModel
+    ) -> ComponentModel:
+        """The component ``model`` holds when a caller adds ``component``, which it does not
+        hold yet. A framework that gives each component an identity of its own sets it here,
+        and raises the network's ``id_counters`` to the one it gave."""
+        return component
+
     def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         """
         Import a network model into the framework registry.

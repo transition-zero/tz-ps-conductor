@@ -41,6 +41,8 @@ _NOT_RELEASED = frozenset(
         "tz-ps-sienna",
     }
 )
+# The Sienna packages are not released, so the wheel must not carry their libraries either.
+_NEVER_SHIPPED = frozenset({"power-openapi-models", "h5py"})
 
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
@@ -105,6 +107,8 @@ def _dependencies(members: dict[str, Member], shipped: list[Member]) -> list[str
     while pending:
         requirement = pending.pop()
         name, extras = _parse(requirement)
+        if name in _NEVER_SHIPPED:
+            raise ValueError(f"a shipped member depends on {name}, which only Sienna needs")
         if name not in members:
             third_party.add(requirement.strip())
             continue

@@ -682,8 +682,13 @@ class Network:
         """
         with self._validate_numeric_arguments(first, name, attributes):
             component = self._build_new_component(first, name, attributes)
-        self._model.add_or_replace(component)
+        self._model.add_or_replace(self._build_added(component))
         return self
+
+    def _build_added(self, component: ComponentModel) -> ComponentModel:
+        if not self.has_registered_framework:
+            return component
+        return self.framework.build_added_component(self._model, component)
 
     def _build_new_component(
         self, first: str | ComponentModel, name: str | None, attributes: dict[str, object]
@@ -723,6 +728,8 @@ class Network:
         with self._validate_numeric_arguments(first, name, attributes):
             component = self._build_component_from_arguments(first, name, attributes)
             self._validate_component_type(component.component_type)
+        if self._model.find_component(component.component_key) is None:
+            component = self._build_added(component)
         self._model.add_or_replace(component)
         return self
 

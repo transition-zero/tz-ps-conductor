@@ -23,6 +23,7 @@ dev = ["tz-ps-ports", "tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
 [project.optional-dependencies]
 pypsa = ["tz-ps-composer-backend[pypsa]"]
 calliope = ["tz-ps-composer-backend[calliope]"]
+sienna = ["tz-ps-composer-backend[sienna]"]
 
 [project.scripts]
 tz-ps-http = "tz_ps_http.__main__:main"

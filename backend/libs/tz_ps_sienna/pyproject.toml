@@ -2,7 +2,17 @@
 name = "tz-ps-sienna"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+# power-openapi-models is pinned exactly: a document at another schema version is refused,
+# and the registry check compares the artefact with this pin's schema version.
+dependencies = [
+    "power-openapi-models==0.2.0",
+    "pydantic>=2.7",
+    "tz-ps-models",
+]
+
+# The composer may not import this package, so the composition root discovers it here.
+[project.entry-points."tz_ps_composer.frameworks"]
+tz-ps-sienna = "tz_ps_sienna:SiennaFramework"
 
 [build-system]
 requires = ["hatchling"]
@@ -10,6 +20,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tz_ps_sienna"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

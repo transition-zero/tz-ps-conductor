@@ -239,6 +239,14 @@ class NetworkModel(NamedModel):
     """Left out of every dump while unset, so a network that never had one stores no key: the
     previous release refuses a document with a key it does not know."""
 
+    id_counters: dict[str, int] = Field(
+        default_factory=dict,
+        description="The highest id the network has ever given, per id space a framework keeps.",
+    )
+    """Left out of every dump while empty, as ``resolution`` is. A framework that gives each
+    component an id raises its counter as it gives one, and the warehouse keeps each counter
+    at the largest any version wrote, so a restore never gives an id twice."""
+
     constraints: tuple[CustomConstraint, ...] = Field(
         default=(),
         description="Custom constraints a solve applies, in the modeller's order.",
@@ -282,6 +290,8 @@ class NetworkModel(NamedModel):
             if self.timesteps != other.timesteps:
                 return False
             if self.resolution != other.resolution:
+                return False
+            if self.id_counters != other.id_counters:
                 return False
             if self.constraints != other.constraints:
                 return False
@@ -502,6 +512,8 @@ class NetworkModel(NamedModel):
         data: dict[str, Any] = handler(self)
         if data.get("resolution") is None:
             data.pop("resolution", None)
+        if not data.get("id_counters"):
+            data.pop("id_counters", None)
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
             for key, component in self._components_by_key()

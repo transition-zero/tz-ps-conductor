@@ -59,6 +59,8 @@ from tests.steps.series_items import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
+from tests.steps.sienna_components import *  # noqa: F401, F403
+from tests.steps.sienna_validation import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
 from tests.steps.solve_preflight import *  # noqa: F401, F403
 from tests.steps.solve_processes import *  # noqa: F401, F403
