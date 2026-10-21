@@ -75,6 +75,8 @@ function build_optimizer(params)
     if time_limit !== nothing
         push!(attributes, "time_limit" => Float64(time_limit))
     end
+    # Passed to HiGHS unchecked, and some HiGHS options write files: the caller must allow
+    # only the keys it has checked.
     for (key, value) in get(params, "solver_options", Dict{String, Any}())
         push!(attributes, key => value)
     end

@@ -1,7 +1,9 @@
 # Builds the runtime's sysimage at the path given:
-#   julia --project=<this directory> build_sysimage.jl <sysimage path>
-# PackageCompiler is not a dependency of the runtime, so it must be on the load path from a
-# stacked environment. The build takes about ten minutes and 12 GB of memory.
+#   JULIA_LOAD_PATH=@:<this directory>/sysimage:@stdlib \
+#     julia --project=<this directory> build_sysimage.jl <sysimage path>
+# PackageCompiler stays out of the runtime's manifest: it comes from the pinned environment
+# in sysimage/, stacked on the load path, which must be instantiated first. The build takes
+# about ten to twenty minutes and 10 to 12 GB of memory.
 using PackageCompiler
 
 create_sysimage(
