@@ -956,13 +956,14 @@ class TestTheGenericFallbackAfterAValueIsLeftOut:
         assert "these do not go together" in fallback[0]
 
 
-def test_a_reference_typed_by_another_field_names_the_stripped_name() -> None:
+@pytest.mark.parametrize("chosen_type", ["Bus", "bus", " Bus\xa0"])
+def test_a_reference_typed_by_another_field_names_the_stripped_name(chosen_type: str) -> None:
     # Arrange
     buses = _mock_components("Bus", defaults={"v_nom": 1.0}, rows={"b0\xa0": {}})
     shapes = _mock_components(
         "Shape",
         defaults={"component": "", "idx": "", "type": ""},
-        rows={"s0": {"component": "Bus", "idx": "b0\xa0"}},
+        rows={"s0": {"component": chosen_type, "idx": "b0\xa0"}},
     )
 
     # Act

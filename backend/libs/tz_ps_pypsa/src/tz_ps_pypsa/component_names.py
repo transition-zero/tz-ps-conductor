@@ -130,6 +130,9 @@ class _GroupBuilder:
         self, changes: dict[str, NameChanges], declared_by_type: dict[str, ComponentType]
     ) -> None:
         self._changes = changes
+        self._changes_by_normalised_type = {
+            _normalise_type_name(component_type): found for component_type, found in changes.items()
+        }
         self._declared_by_type = declared_by_type
 
     def build_group(self, group: Any) -> Any:
@@ -173,10 +176,15 @@ class _GroupBuilder:
         if not isinstance(value, str):
             return value
         for target_type in target_types:
-            found = self._changes.get(target_type)
+            found = self._changes_by_normalised_type.get(_normalise_type_name(target_type))
             if found is not None and value in found.new_names:
                 return found.new_names[value]
         return value
+
+
+def _normalise_type_name(name: str) -> str:
+    """A network matches type names this way, so a reference written `bus` names `Bus`."""
+    return name.strip().lower()
 
 
 def _is_changed(new: Any, old: Any) -> bool:
