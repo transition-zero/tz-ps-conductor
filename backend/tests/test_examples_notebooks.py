@@ -32,20 +32,34 @@ def _notebooks() -> list[Path]:
 def _list_notebook_params(*, is_calliope_installed: bool) -> list[Any]:
     """Each notebook as a test case. A Calliope notebook solves through Calliope, so on a
     host without the calliope extra it is skipped rather than failed. A PyPSA notebook is
-    not marked, so a host without pypsa still fails it."""
-    skip = pytest.mark.skip(reason="calliope runtime required")
+    not skipped for a missing pypsa, so a host without it still fails it. A PyPSA coverage
+    port is marked, and tests/conftest.py skips it unless --pypsa-coverage is given."""
     return [
         pytest.param(
             notebook,
             id=notebook.stem,
-            marks=() if is_calliope_installed or not _is_calliope_example(notebook) else skip,
+            marks=_build_marks(notebook, is_calliope_installed=is_calliope_installed),
         )
         for notebook in _notebooks()
     ]
 
 
+def _build_marks(notebook: Path, *, is_calliope_installed: bool) -> tuple[Any, ...]:
+    if _is_pypsa_coverage_port(notebook):
+        return (pytest.mark.pypsa_coverage,)
+    if _is_calliope_example(notebook) and not is_calliope_installed:
+        return (pytest.mark.skip(reason="calliope runtime required"),)
+    return ()
+
+
 def _is_calliope_example(notebook: Path) -> bool:
     return notebook.relative_to(_EXAMPLES).parts[0] == "calliope"
+
+
+def _is_pypsa_coverage_port(notebook: Path) -> bool:
+    # example-3 predates the coverage report and stays in CI.
+    parts = notebook.relative_to(_EXAMPLES).parts
+    return parts[0] == "pypsa" and parts[1] != "example-3"
 
 
 def test_there_is_at_least_one_example_to_run() -> None:
@@ -63,10 +77,26 @@ def test_only_the_calliope_notebooks_skip_without_the_calliope_extra(
     skipped = {
         Path(str(param.values[0])).relative_to(_EXAMPLES).parts[0]
         for param in params
-        if param.marks
+        if any(mark.name == "skip" for mark in param.marks)
     }
     assert [Path(str(param.values[0])) for param in params] == _notebooks()
     assert skipped == (set() if is_calliope_installed else {"calliope"})
+
+
+def test_only_the_pypsa_coverage_ports_wait_for_the_flag() -> None:
+    marked = {
+        Path(str(param.values[0])).relative_to(_EXAMPLES).parent.as_posix()
+        for param in _list_notebook_params(is_calliope_installed=True)
+        if any(mark.name == "pypsa_coverage" for mark in param.marks)
+    }
+
+    assert "pypsa/example-3" not in marked
+    assert marked == {
+        notebook.relative_to(_EXAMPLES).parent.as_posix()
+        for notebook in _UPSTREAM_PORTS
+        if notebook.parent.name != "example-3"
+    }
+    assert len(marked) == 39
 
 
 @pytest.mark.parametrize(

@@ -41,6 +41,7 @@ class TwiceSolvedNetwork(NamedTuple):
 
 
 VERSIONED_WAREHOUSE_OPTION = "--versioned-warehouse"
+PYPSA_COVERAGE_OPTION = "--pypsa-coverage"
 POSTGRESQL = "postgresql"
 POSTGRESQL_EXPECTED_FAILURES = Path(__file__).parent / "postgresql_expected_failures.txt"
 SCENARIOS_MODULE = "test_features.py"
@@ -58,6 +59,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default="git",
         help="the warehouse a test gets by default and when it asks for a versioned one",
     )
+    parser.addoption(
+        PYPSA_COVERAGE_OPTION,
+        action="store_true",
+        help="run the PyPSA coverage ports under docs/examples/pypsa/, which CI leaves out",
+    )
 
 
 def pytest_collection_modifyitems(
@@ -65,7 +71,18 @@ def pytest_collection_modifyitems(
 ) -> None:
     if _is_on_postgresql(config):
         _mark_postgresql_expected_failures(session, items)
+    if not config.getoption(PYPSA_COVERAGE_OPTION):
+        _skip_the_pypsa_coverage_ports(items)
     _keep_the_shard(config, items)
+
+
+def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
+    """The ports are a point-in-time assessment of what the composer covers, run on
+    demand with ``make pypsa-coverage``; together they take about 40 minutes."""
+    skip = pytest.mark.skip(reason=f"a PyPSA coverage port: pass {PYPSA_COVERAGE_OPTION}")
+    for item in items:
+        if item.get_closest_marker("pypsa_coverage"):
+            item.add_marker(skip)
 
 
 def _is_on_postgresql(config: pytest.Config) -> bool:

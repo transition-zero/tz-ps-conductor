@@ -3,8 +3,12 @@
 This report shows how much of PyPSA `tz_ps_composer` covers. It ports PyPSA's own example
 models, solves each one, and compares the answer with PyPSA's. It lists what the composer
 cannot express or answers differently (the gaps), and what works without change. Each gap
-below is asserted in a notebook in this directory. When a gap closes, its notebook fails and
-names this file, so the two stay in step.
+below is asserted in a notebook in this directory.
+
+The report is a point-in-time assessment. It was last run on 2026-10-21, with PyPSA 1.4.0
+and HiGHS 1.15.1 on macOS. CI does not run the notebooks, because together they take about
+40 minutes. Run them with `make -C backend pypsa-coverage`. A notebook whose gap has closed
+then fails and names this file, so update the report after each run.
 
 The examples are the 50 notebooks in PyPSA's
 [`docs/examples`](https://github.com/PyPSA/PyPSA/tree/v1.4.0/docs/examples) at v1.4.0, the

@@ -39,6 +39,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
+| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out (about 40 minutes). |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
@@ -105,6 +106,13 @@ repeated here.
 - **Notebooks:** outputs are never committed — the `nbstripout` hook clears them, so a
   notebook diff is only ever a change to its cells. `tests/test_notebook_e2e.py` runs
   every cell in a fresh kernel, which is what proves the notebook still works.
+- **The PyPSA coverage ports run on demand, not in CI** (owner, 2026-10-21). The notebooks
+  under `docs/examples/pypsa/`, except example-3, are a point-in-time assessment behind
+  `docs/examples/pypsa/COVERAGE.md`. `tests/test_examples_notebooks.py` marks their runs
+  `pypsa_coverage`, and `tests/conftest.py` skips them unless `--pypsa-coverage` is given,
+  which `make pypsa-coverage` passes. CI still checks their structure and type-checks
+  them in the `mypy-notebooks` hook, neither of which solves anything. After a run,
+  update `COVERAGE.md`, including the date and commit it records.
 
 ### Tests
 
