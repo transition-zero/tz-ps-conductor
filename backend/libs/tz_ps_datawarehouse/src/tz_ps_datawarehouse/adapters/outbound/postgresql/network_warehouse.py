@@ -32,12 +32,16 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
+from tz_ps_datawarehouse.adapters.outbound.postgresql._keyframes import (
+    create_keyframe,
+    write_first_keyframe,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAME
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     VALUES,
     VersionAt,
-    build_live_rows_query,
+    build_rows_in_version_query,
     find_version,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
@@ -54,19 +58,15 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     VersionFields,
     build_change,
     create_version,
-    read_live_rows,
+    read_version_components_and_values,
     serialize_version_fields,
     update_current_version,
     write_change,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK, PROJECT, VERSION
-from tz_ps_datawarehouse.adapters.outbound.postgresql._snapshots import (
-    create_snapshot,
-    write_first_keyframe,
-)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     build_document,
-    build_network_content,
+    build_incoming_components_and_values,
 )
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
@@ -138,12 +138,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, fields.created_at)
             row = await _create_first_version(connection, network_id, fields)
-            content = build_network_content(document)
+            content = build_incoming_components_and_values(document)
             change = Change(added_components=content.components, added_values=content.values)
             await write_change(connection, network_id, FIRST_VERSION, fields.framework_name, change)
-            await write_first_keyframe(
-                connection, network_id, FIRST_VERSION, row.keyframe_snapshot_id
-            )
+            await write_first_keyframe(connection, network_id, FIRST_VERSION, row.keyframe_id)
         logger.info("created network %r (project %r)", network.name, network.project_name)
         return build_version_info(row)
 
@@ -213,9 +211,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
             components = (
-                await connection.execute(build_live_rows_query(COMPONENTS, found.lineage))
+                await connection.execute(build_rows_in_version_query(COMPONENTS, found.lineage))
             ).all()
-            values = (await connection.execute(build_live_rows_query(VALUES, found.lineage))).all()
+            values = (
+                await connection.execute(build_rows_in_version_query(VALUES, found.lineage))
+            ).all()
         try:
             model = NetworkModel.model_validate(build_document(key, found.row, components, values))
         except (KeyError, TypeError, ValueError) as unreadable:
@@ -358,8 +358,8 @@ async def _build_model_change(
 ) -> tuple[Change, VersionFields]:
     written = build_network_as_written(update.key, network, update.status)
     document = written.model_dump(mode="json")
-    live = await read_live_rows(connection, parent.lineage)
-    change = build_change(live, build_network_content(document))
+    in_parent = await read_version_components_and_values(connection, parent.lineage)
+    change = build_change(in_parent, build_incoming_components_and_values(document))
     return change, _build_fields(document, update.title, update.description)
 
 
@@ -368,7 +368,7 @@ async def _build_change_without_outputs(
 ) -> tuple[Change, VersionFields]:
     """The parent less its outputs, as ``document_without_results`` makes it: no metadata,
     and the status the caller names."""
-    live = await read_live_rows(connection, parent.lineage)
+    in_parent = await read_version_components_and_values(connection, parent.lineage)
     fields = VersionFields(
         title=update.title,
         description=update.description,
@@ -380,7 +380,7 @@ async def _build_change_without_outputs(
         timesteps=tuple(parent.row.timesteps),
         constraints=tuple(parent.row.constraints),
     )
-    return Change(removed_values=live.outputs), fields
+    return Change(removed_values=in_parent.outputs), fields
 
 
 async def _build_constraints_change(
@@ -534,11 +534,11 @@ async def _create_first_version(
     connection: AsyncConnection, network_id: int, fields: VersionFields
 ) -> Row[Any]:
     """The first version is its own keyframe."""
-    keyframe_id = await create_snapshot(connection, network_id, FIRST_VERSION)
+    keyframe_id = await create_keyframe(connection, network_id, FIRST_VERSION)
     statement = (
         insert(VERSION)
         .values(network_id=network_id, version_number=FIRST_VERSION, ancestors=[FIRST_VERSION])
-        .values(keyframe_snapshot_id=keyframe_id, changes_since_keyframe=0)
+        .values(keyframe_id=keyframe_id, changes_since_keyframe=0)
         .values(serialize_version_fields(fields))
         .returning(*VERSION.c)
     )

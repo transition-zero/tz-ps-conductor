@@ -41,16 +41,18 @@ class StoredValue:
 
 
 @dataclass(frozen=True)
-class NetworkContent:
+class IncomingComponentsAndValues:
     components: frozenset[ComponentKey]
     values: Mapping[ValueKey, StoredValue]
 
 
-def build_network_content(document: Mapping[str, Any]) -> NetworkContent:
+def build_incoming_components_and_values(
+    document: Mapping[str, Any],
+) -> IncomingComponentsAndValues:
     components = [_build_component_key(body) for body in document.get("components") or ()]
     values = dict(_iterate_body_values(document.get("components") or ()))
     values.update(_iterate_parameter_values(document.get("parameters") or ()))
-    return NetworkContent(frozenset(components), values)
+    return IncomingComponentsAndValues(frozenset(components), values)
 
 
 def _build_component_key(body: Mapping[str, Any]) -> ComponentKey:

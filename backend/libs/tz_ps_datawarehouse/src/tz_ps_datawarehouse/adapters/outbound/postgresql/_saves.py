@@ -17,7 +17,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     VALUES,
     Lineage,
     VersionAt,
-    build_live_rows_query,
+    build_rows_in_version_query,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
@@ -28,7 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     VERSION,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
-    NetworkContent,
+    IncomingComponentsAndValues,
     StoredValue,
     ValueKey,
     is_output,
@@ -81,16 +81,18 @@ class Change:
         )
 
 
-class LiveRows(NamedTuple):
+class VersionComponentsAndValues(NamedTuple):
     components: dict[ComponentKey, int]
     values: dict[ValueKey, tuple[int, StoredValue]]
     outputs: tuple[int, ...]
 
 
-async def read_live_rows(connection: AsyncConnection, lineage: Lineage) -> LiveRows:
-    components = (await connection.execute(build_live_rows_query(COMPONENTS, lineage))).all()
-    values = (await connection.execute(build_live_rows_query(VALUES, lineage))).all()
-    return LiveRows(
+async def read_version_components_and_values(
+    connection: AsyncConnection, lineage: Lineage
+) -> VersionComponentsAndValues:
+    components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_rows_in_version_query(VALUES, lineage))).all()
+    return VersionComponentsAndValues(
         {
             ComponentKey(name=row.name, component_type=row.component_type): row.row_id
             for row in components
@@ -104,7 +106,9 @@ def _build_value_key(row: Row[Any]) -> ValueKey:
     return ValueKey(row.component_type, row.component_name, row.attribute, row.is_unmapped)
 
 
-def build_change(parent: LiveRows, content: NetworkContent) -> Change:
+def build_change(
+    parent: VersionComponentsAndValues, content: IncomingComponentsAndValues
+) -> Change:
     """A changed value is one removal row and one new row; an unchanged one is nothing."""
     held = {key: value for key, (_, value) in parent.values.items()}
     return Change(
@@ -134,7 +138,7 @@ async def create_version(
             network_id=network_id, version_number=number, ancestors=[number, *parent.row.ancestors]
         )
         .values(parent_version_number=parent.row.version_number)
-        .values(keyframe_snapshot_id=parent.row.keyframe_snapshot_id)
+        .values(keyframe_id=parent.row.keyframe_id)
         .values(changes_since_keyframe=parent.row.changes_since_keyframe + change.count)
         .values(serialize_version_fields(fields))
         .returning(*VERSION.c)

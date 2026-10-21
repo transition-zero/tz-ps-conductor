@@ -1770,18 +1770,22 @@ lost.
   waits for a read, and no write lands between a read's statements.
 - **A network is lineage rows (design sections 4 and 5).** Each attribute value is one
   `value` row, each component one `component` row, and a removal is a row of its own,
-  because two branches can remove one row. A version's live rows are a snapshot's rows plus
+  because two branches can remove one row. The rows in a version are its keyframe's rows plus
   the rows its segment added, less the rows its segment removed
-  (`postgresql._lineage.build_live_rows_query`). The segment is the version's ancestors
-  numbered above its keyframe's version, and every read, a record's counts included, goes
-  through that one builder: for one version with bound values, or correlated to the
-  `version` row of a records query (`VERSION_ROW_LINEAGE`). Every snapshot is a keyframe, and every
-  version, the current one included, is read from its nearest keyframe; there is no current
-  snapshot (design section 4.3). The first version is its own keyframe, and nothing changes
-  a keyframe once it is written. A save diffs the document against its
-  parent's live rows and writes only what changed (`postgresql._saves.build_change`).
+  (`postgresql._lineage.build_rows_in_version_query`). A keyframe is the stored list of the
+  rows in one version (the `keyframe`, `keyframe_component` and `keyframe_value` tables), and
+  "snapshot" is never its name, because a snapshot is a point on the time axis. The segment is
+  the version's ancestors numbered above its keyframe's version, and every read, a record's
+  counts included, goes through that one builder: for one version with bound values, or
+  correlated to the `version` row of a records query (`VERSION_ROW_LINEAGE`). Every version,
+  the current one included, is read from its nearest keyframe; there is no current keyframe
+  (design section 4.3). The first version is its own keyframe, and nothing changes a keyframe
+  once it is written. A save reads the parent's components and values with their row ids
+  (`VersionComponentsAndValues`), compares them with the incoming document's
+  (`IncomingComponentsAndValues`), and writes only what changed
+  (`postgresql._saves.build_change`).
 - **The guard moves the current version, and nothing else.** `update_current_version` runs
-  the guard `UPDATE` and touches no snapshot. Only the first version has a keyframe so far.
+  the guard `UPDATE` and touches no keyframe. Only the first version has a keyframe so far.
 - **A value row reads back as the type the document held.** An integer goes in
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a

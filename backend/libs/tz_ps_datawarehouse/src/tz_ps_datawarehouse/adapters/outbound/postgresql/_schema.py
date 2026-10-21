@@ -92,17 +92,17 @@ VERSION = Table(
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
     Column("constraints", JSONB, nullable=False),
-    Column("keyframe_snapshot_id", BigInteger, nullable=False),
+    Column("keyframe_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
         ["network_id", "parent_version_number"],
         ["version.network_id", "version.version_number"],
         ondelete="RESTRICT",
     ),
-    # Checked at commit: a network delete drops a snapshot and its pointer together.
+    # Checked at commit: a network delete drops a keyframe and its pointer together.
     ForeignKeyConstraint(
-        ["keyframe_snapshot_id", "network_id"],
-        ["snapshot.snapshot_id", "snapshot.network_id"],
+        ["keyframe_id", "network_id"],
+        ["keyframe.keyframe_id", "keyframe.network_id"],
         deferrable=True,
         initially="DEFERRED",
         use_alter=True,
@@ -206,10 +206,10 @@ VALUE = Table(
 
 VALUE_REMOVAL = _removal("value_removal", "value")
 
-SNAPSHOT = Table(
-    "snapshot",
+KEYFRAME = Table(
+    "keyframe",
     METADATA,
-    Column("snapshot_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("keyframe_id", BigInteger, Identity(always=True), primary_key=True),
     Column(
         "network_id",
         BigInteger,
@@ -217,7 +217,7 @@ SNAPSHOT = Table(
         nullable=False,
     ),
     Column("version_number", Integer, nullable=False),
-    UniqueConstraint("snapshot_id", "network_id"),
+    UniqueConstraint("keyframe_id", "network_id"),
     UniqueConstraint("network_id", "version_number"),
     # Checked at commit: the first version's keyframe is written before its version row.
     ForeignKeyConstraint(
@@ -230,22 +230,22 @@ SNAPSHOT = Table(
 )
 
 
-def _snapshot_rows(name: str, listed: str) -> Table:
+def _keyframe_rows(name: str, listed: str) -> Table:
     return Table(
         name,
         METADATA,
-        Column("snapshot_id", BigInteger, primary_key=True),
+        Column("keyframe_id", BigInteger, primary_key=True),
         Column("row_id", BigInteger, primary_key=True, index=True),
         Column("network_id", BigInteger, nullable=False),
         ForeignKeyConstraint(
-            ["snapshot_id", "network_id"],
-            ["snapshot.snapshot_id", "snapshot.network_id"],
+            ["keyframe_id", "network_id"],
+            ["keyframe.keyframe_id", "keyframe.network_id"],
             ondelete="CASCADE",
         ),
         _build_same_network_row_key(listed),
     )
 
 
-SNAPSHOT_COMPONENT = _snapshot_rows("snapshot_component", "component")
+KEYFRAME_COMPONENT = _keyframe_rows("keyframe_component", "component")
 
-SNAPSHOT_VALUE = _snapshot_rows("snapshot_value", "value")
+KEYFRAME_VALUE = _keyframe_rows("keyframe_value", "value")
