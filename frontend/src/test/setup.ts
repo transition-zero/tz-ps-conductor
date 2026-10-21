@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { closeImportNetworks } from "#/features/networks/import-networks-opener";
 import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
@@ -67,6 +68,7 @@ afterEach(() => {
 	localStorage.clear();
 	clearIndexedDb();
 	forgetLoadedSeriesDrafts();
+	closeImportNetworks();
 	document.documentElement.className = "";
 });
 

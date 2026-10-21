@@ -100,7 +100,7 @@ build users run. What counts as failing, the report and the tracking issue's pla
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts,
-                   progress-toast.ts
+                   progress-toast.ts, collect-files.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
                    networks, explorer, download, run-log, series, indexed-db, drop
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
@@ -284,6 +284,16 @@ hooks.
   one toast, and the person stays on the page. With no framework to preselect, or on
   "Choose framework", it opens the New network dialog, which takes a `file` to open
   on "Load a model" with it loaded.
+- **A dialog opened from more than one place has one host in `ShellLayout`**, opened
+  through a module store read with `useSyncExternalStore`, as the draft stores are.
+  The Import networks dialog is one: `ImportNetworksHost` holds it and the folder
+  input, and the rail's "Import folder" calls `chooseFolderToImport(project)`. A
+  dialog mounted per rail row, as `NewNetworkDialog` is, cannot be that host.
+- **A folder import names each `.nc` file "<folders below the chosen one> - <stem>"**
+  (`readFolder` in `features/networks/folder-read.ts`), keeping each top folder's name
+  when a drop holds several items. A character `nameProblem` refuses becomes `_`, and a
+  name past 100 characters loses its leading folders, then the middle of its stem; each
+  change warns on the row. A name in use gets the next free name.
 - **A long job is polled with a plain loop over the generated call, not `useQuery`**:
   `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
@@ -344,6 +354,10 @@ finding.
 | A file input as a drop zone: idle with "Choose file" (and "Choose folder" given `onFolder`), a drag over it, a loaded file's name and size with "Choose another", and refused; the drop target is the caller's | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for a drag that holds files: `over` without flicker across children, and the drop's files and entries, read during the event (a folder is an entry with `isDirectory`) | `useFileDrop` | `ui/hooks/use-file-drop` |
 | A drop of files anywhere on the window: one target in `ShellLayout`, cancelling the browser's default for a drag of files, with an overlay naming what the drop does; a page registers `{ label, accept, onDrop }`, the deepest route's handler wins, a drop of one file outside `accept` is refused with a toast, and no drop is taken while a dialog is open | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
+| The files of a chosen folder (`<input webkitdirectory>`) or a drop (entries read in batches until empty): the given extensions kept, ignoring case, dot-paths and the rest left out and counted by extension, each file's path below the one folder chosen or dropped | `collectFiles`, `countLeftOut` | `lib/collect-files` |
+| A tree of rows with check boxes: a folder's box selects or clears every row below it and shows `[-]` for some, "Select all" with the count selected; each row's content is the caller's | `CheckTree` | `ui/components/check-tree` |
+| A file size in decimal units ("2.4 MB") | `formatSize` | `ui/lib/format-size` |
+| Opening the Import networks dialog from anywhere: the folder picker (called from the click that asks for it), or a source already in hand | `chooseFolderToImport`, `openImportNetworks` | `features/networks/import-networks-opener` |
 | A status (run, network) | `StatusPill`, `StatusDot`, given a tone; the feature keeps only its status→tone map | `ui/components/status` |
 | An error banner | `Alert variant="destructive"`, not a hand-made `role="alert"` box | `ui/components/alert` |
 | A link inside text | the `text-link` utility class | `ui/styles.css` |
@@ -549,6 +563,9 @@ under jsdom, which fails every `renderWithRouter` test.
   `webkitGetAsEntry` gives file and directory entries. `directory(name, children)`
   makes a folder, which reads at most 100 entries a call, as a browser's does, and shows
   in `files` too. `fakeFile` is Node's `File`, and `textDrag()` a drag of text.
+  `chosenFolder(directory(...))` gives the files a folder picker hands over, each with
+  its `webkitRelativePath`, for `userEvent.upload`; `droppedEntries(...)` gives a drop's
+  entries. `setup.ts` closes the Import networks dialog after each test.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.

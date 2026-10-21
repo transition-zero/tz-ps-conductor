@@ -330,7 +330,7 @@ test("Try again reloads a listing that failed", async () => {
 	expect(await tree().findByRole("link", { name: "Acme" })).toBeInTheDocument();
 });
 
-test("a project's node menu offers New network and Delete, <No Project>'s only New network", async () => {
+test("a project's node menu offers New network, Import folder and Delete, <No Project>'s no Delete", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -355,8 +355,12 @@ test("a project's node menu offers New network and Delete, <No Project>'s only N
 	);
 
 	// Assert
-	expect(sandboxItems).toEqual(["New network", "Delete project"]);
-	expect(reservedItems).toEqual(["New network"]);
+	expect(sandboxItems).toEqual([
+		"New network",
+		"Import folder",
+		"Delete project",
+	]);
+	expect(reservedItems).toEqual(["New network", "Import folder"]);
 });
 
 test("deleting the open project with no networks from the tree sends no cascade and goes back to Projects", async () => {
