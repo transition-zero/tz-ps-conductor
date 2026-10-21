@@ -11,7 +11,7 @@ from tz_ps_ports.errors import (
     TransientSolveError,
 )
 from tz_ps_ports.executor import Executor, ImportExecutor
-from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
+from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader, SeriesFileLoader
 from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
 from tz_ps_ports.object_store import ObjectStore
@@ -66,6 +66,7 @@ __all__ = [
     "ImportExecutor",
     "ImportSteps",
     "FileLoader",
+    "SeriesFileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LoadFailureReason",
     "DuplicateHandoverKeyError",

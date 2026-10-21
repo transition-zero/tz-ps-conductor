@@ -121,7 +121,9 @@ class ImportOutcome(BaseModel):
 
 class ImportRequest(BaseModel):
     """``file_name`` is the name the file was uploaded under, which only titles the
-    version; ``staged_file`` is the name it waits under in the import staging directory."""
+    version; ``staged_file`` is the name it waits under in the import staging directory.
+    A series file uploaded beside it waits as ``staged_series_file`` and was uploaded as
+    ``series_file_name``; both are None on a request recorded before series files existed."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -132,6 +134,8 @@ class ImportRequest(BaseModel):
     staged_file: str
     title: str | None = None
     description: str | None = None
+    staged_series_file: str | None = None
+    series_file_name: str | None = None
 
 
 class NetworkImport(BaseModel):

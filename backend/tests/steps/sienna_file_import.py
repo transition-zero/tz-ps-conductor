@@ -5,20 +5,26 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
+import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import h5py
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models.framework import Framework
-from tz_ps_ports import LoadFailureReason, NetworkLoadError
+from tz_ps_ports import NetworkLoadError
 
+from tests.steps.api_client import build_client, create_project, get
 from tests.support.sienna_files import (
     SINGLE,
     SINGLE_TIME_SERIES,
@@ -27,7 +33,15 @@ from tests.support.sienna_files import (
     write_series_file,
 )
 from tz_ps_composer import Network, Project
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_import_staging_space,
+    get_import_store,
+)
 
+PYPSA_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+_POLL_TIMEOUT_SECONDS = 120.0
 FRAMEWORK = "Sienna"
 NETWORK = "c-sys5"
 PROJECT = "sienna-import"
@@ -64,14 +78,26 @@ _LINK_NAMES = {
 }
 
 
+class Refusal(NamedTuple):
+    reason: str
+    detail: str
+
+
 @dataclass
 class SiennaImportContext:
+    """One import, made in Python or over HTTP. Over HTTP, ``response`` is the last answer
+    and ``network`` is read back once the import succeeds."""
+
     directory: Path
+    stack: ExitStack
     system: SiennaSystem | None = None
     path: Path | None = None
     network: Network | None = None
     error: Exception | None = None
     expected: dict[str, Any] = field(default_factory=dict)
+    config: dict[str, Any] = field(default_factory=dict)
+    client: TestClient | None = None
+    response: Response | None = None
 
     @property
     def held_system(self) -> SiennaSystem:
@@ -81,14 +107,27 @@ class SiennaImportContext:
     @property
     def imported(self) -> Network:
         assert self.error is None, f"the import failed: {self.error!r}"
+        if self.response is not None:
+            assert self.response.json()["status"] == "succeeded", self.response.json()
+            return Project.get(PROJECT).get_network(NETWORK)
         assert self.network is not None, "nothing has been imported"
         return self.network
 
     @property
-    def refusal(self) -> NetworkLoadError:
+    def refusal(self) -> Refusal:
+        if self.response is not None:
+            body = self.response.json()
+            assert body["status"] == "failed", body
+            assert body["failure_reason"] == "network-file-unreadable", body
+            return Refusal(body["load_failure_reason"], body["error"])
         assert self.network is None, "the import succeeded"
         assert isinstance(self.error, NetworkLoadError), repr(self.error)
-        return self.error
+        return Refusal(self.error.reason.value, self.error.detail or "")
+
+    @property
+    def held_client(self) -> TestClient:
+        assert self.client is not None, "no API has been started"
+        return self.client
 
     def write(self, system: SiennaSystem) -> None:
         self.system = system
@@ -96,8 +135,9 @@ class SiennaImportContext:
 
 
 @pytest.fixture
-def sienna_import_context(tmp_path: Path) -> SiennaImportContext:
-    return SiennaImportContext(tmp_path / "upload")
+def sienna_import_context(tmp_path: Path) -> Iterator[SiennaImportContext]:
+    with ExitStack() as stack:
+        yield SiennaImportContext(tmp_path / "upload", stack)
 
 
 def _capture(context: SiennaImportContext, action: Callable[[], Network]) -> None:
@@ -565,35 +605,31 @@ def _(sienna_import_context: SiennaImportContext) -> None:
 @then(parsers.parse('the import is refused with reason "{slug}"'))
 def _(sienna_import_context: SiennaImportContext, slug: str) -> None:
     refusal = sienna_import_context.refusal
-    expected = (
-        LoadFailureReason.FILE_NOT_FOUND
-        if slug == "missing-series-file"
-        else LoadFailureReason.UNREADABLE_CONTENT
-    )
-    assert (refusal.reason, (refusal.detail or "").split(":")[0]) == (expected, slug), refusal
+    expected = "file_not_found" if slug == "missing-series-file" else "unreadable_content"
+    assert (refusal.reason, refusal.detail.split(":")[0]) == (expected, slug), refusal
 
 
 @then("the refusal names the document's version and the version Composer supports")
 def _(sienna_import_context: SiennaImportContext) -> None:
-    detail = sienna_import_context.refusal.detail or ""
+    detail = sienna_import_context.refusal.detail
     assert "0.3.0" in detail and "0.2.0" in detail, detail
 
 
 @then("the refusal names the file the document expects")
 def _(sienna_import_context: SiennaImportContext) -> None:
-    assert "c_sys5.h5" in (sienna_import_context.refusal.detail or "")
+    assert "c_sys5.h5" in (sienna_import_context.refusal.detail)
 
 
 @then("the refusal names the series that disagree")
 def _(sienna_import_context: SiennaImportContext) -> None:
-    detail = sienna_import_context.refusal.detail or ""
+    detail = sienna_import_context.refusal.detail
     for named in ("RenewableDispatch wind max_active_power", "PowerLoad Bus2 max_active_power"):
         assert named in detail, detail
 
 
 @then("the refusal names the type and the name")
 def _(sienna_import_context: SiennaImportContext) -> None:
-    detail = sienna_import_context.refusal.detail or ""
+    detail = sienna_import_context.refusal.detail
     assert "ThermalStandard" in detail and "gas-1" in detail, detail
 
 
@@ -628,8 +664,8 @@ def _(sienna_import_context: SiennaImportContext) -> None:
 )
 def _(sienna_import_context: SiennaImportContext, reason: str, named: str) -> None:
     refusal = sienna_import_context.refusal
-    assert refusal.reason.value == reason, refusal
-    assert named in (refusal.detail or ""), refusal.detail
+    assert refusal.reason == reason, refusal
+    assert named in refusal.detail, refusal.detail
 
 
 @then(
@@ -639,18 +675,18 @@ def _(sienna_import_context: SiennaImportContext, reason: str, named: str) -> No
 )
 def _(sienna_import_context: SiennaImportContext, reason: str) -> None:
     refusal = sienna_import_context.refusal
-    assert refusal.reason.value == reason, refusal
-    assert sienna_import_context.expected["link"] in (refusal.detail or ""), refusal.detail
+    assert refusal.reason == reason, refusal
+    assert sienna_import_context.expected["link"] in refusal.detail, refusal.detail
 
 
 @then(parsers.re(r'the import is refused with the reason "(?P<reason>[^"]+)"'))
 def _(sienna_import_context: SiennaImportContext, reason: str) -> None:
-    assert sienna_import_context.refusal.reason.value == reason
+    assert sienna_import_context.refusal.reason == reason
 
 
 @then('the detail names "ThermalStandard", "gas-1" and the power-openapi-models validation error')
 def _(sienna_import_context: SiennaImportContext) -> None:
-    detail = sienna_import_context.refusal.detail or ""
+    detail = sienna_import_context.refusal.detail
     for named in ("ThermalStandard", "gas-1", "active_power_limits", "Input should be"):
         assert named in detail, detail
 
@@ -658,3 +694,257 @@ def _(sienna_import_context: SiennaImportContext) -> None:
 @then("no network is created")
 def _(sienna_import_context: SiennaImportContext) -> None:
     assert sienna_import_context.network is None
+
+
+# -- over HTTP ------------------------------------------------------------------------------
+
+_Part = tuple[str, tuple[str | None, bytes, str | None]]
+_PYPSA_FILE = PYPSA_FIXTURES / "example_3.nc"
+
+
+def _start_api(context: SiennaImportContext, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    if context.config:
+        monkeypatch.setenv(ENV_VAR, json.dumps(context.config))
+        clear_dependencies()
+    context.client = build_client(context.stack)
+    assert create_project(context.client, PROJECT).status_code == 201
+    return context.client
+
+
+def _build_document_part(context: SiennaImportContext) -> _Part:
+    assert context.path is not None, "no document has been written"
+    return "file", (context.path.name, context.path.read_bytes(), "application/json")
+
+
+def _build_series_part(context: SiennaImportContext, file_name: str = "c_sys5.h5") -> _Part:
+    content = (context.directory / "c_sys5.h5").read_bytes()
+    return "series_file", (file_name, content, "application/x-hdf5")
+
+
+def _build_notes_part() -> _Part:
+    return "notes", (None, b"uploaded by a scenario", None)
+
+
+def _send(context: SiennaImportContext, parts: list[_Part], framework: str = FRAMEWORK) -> None:
+    """Posts the parts in the order given and, once the import is accepted, polls it until it
+    ends."""
+    client = context.held_client
+    response: Response = client.post(
+        f"/api/projects/{PROJECT}/networks:import",
+        params={"name": NETWORK, "framework": framework},
+        files=parts,
+    )
+    context.response = response
+    if response.status_code != 202:
+        return
+    location = response.headers["Location"]
+    deadline = time.monotonic() + _POLL_TIMEOUT_SECONDS
+    while context.response.json()["status"] not in ("succeeded", "failed"):
+        assert time.monotonic() < deadline, f"the import never ended: {context.response.json()}"
+        time.sleep(0.02)
+        context.response = get(client, location)
+
+
+def _list_component_counts(network: Network) -> Counter[str]:
+    return Counter(component.component_type for component in network.components)
+
+
+def _dump_components(network: Network) -> dict[tuple[str, str], Any]:
+    return {(c.component_type, c.name): c.model_dump() for c in network.components}
+
+
+@given("a project and the Sienna test system c_sys5 as a system document and its HDF5 series file")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    sienna_import_context.write(read_c_sys5())
+
+
+@given('a Sienna system document that names the series file "c_sys5.h5"')
+@given("a Sienna system document that names the series file c_sys5.h5")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    sienna_import_context.write(read_c_sys5())
+
+
+@given("a Sienna system document that names no series file")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    sienna_import_context.write(read_c_sys5())
+    system = sienna_import_context.held_system
+    system.document["time_series_associations"] = []
+    system.document["time_series_storage_file"] = None
+    assert sienna_import_context.path is not None
+    sienna_import_context.path.write_text(json.dumps(system.document), encoding="utf-8")
+
+
+@given("a carried data cap of 50 kB and a Sienna system document whose forecasts are 200 kB")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    system = read_c_sys5()
+    load = system.find_record("PowerLoad", "Bus2")
+    # 25,000 float64 values: 200,000 bytes.
+    system.add_series(
+        load,
+        "PowerLoad",
+        "forecast_max_active_power",
+        np.linspace(0.1, 2.4, 25_000).reshape(12_500, 2),
+        series_type="Deterministic",
+        horizon="PT12500H",
+        interval="PT12500H",
+        count=2,
+    )
+    sienna_import_context.config = {"storage": {"attachment_cap_bytes": 50_000}}
+    sienna_import_context.write(system)
+
+
+@given(
+    "a project, the Sienna test system c_sys5 as a system document and its HDF5 series file, "
+    "and a PyPSA network as a NetCDF file"
+)
+def _(sienna_import_context: SiennaImportContext) -> None:
+    sienna_import_context.write(read_c_sys5())
+
+
+@when(
+    "a client imports it as a Sienna network with the document as the file part and the series "
+    "file as a second part of the same request, and polls the import to completion"
+)
+def _(sienna_import_context: SiennaImportContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    _start_api(sienna_import_context, monkeypatch)
+    parts = [_build_document_part(sienna_import_context), _build_series_part(sienna_import_context)]
+    _send(sienna_import_context, parts)
+
+
+@when(parsers.parse("a client imports it over HTTP with {parts}"))
+def _(
+    sienna_import_context: SiennaImportContext, monkeypatch: pytest.MonkeyPatch, parts: str
+) -> None:
+    document = _build_document_part(sienna_import_context)
+    series = _build_series_part(sienna_import_context)
+    if parts == "a file part and a series_file part larger than max_import_bytes":
+        limit = len(document[1][1])
+        sienna_import_context.config = {"http_server": {"max_import_bytes": limit}}
+        series = "series_file", ("c_sys5.h5", b"\0" * (limit + 1), "application/x-hdf5")
+    chosen = {
+        "the document as the only file part": [document],
+        "the series_file part first and the file part second": [series, document],
+        "a file part and a series_file part": [document, series],
+        "a file part and a series_file part uploaded as other.h5": [
+            document,
+            _build_series_part(sienna_import_context, "other.h5"),
+        ],
+        "a series_file part and no file part": [series],
+        "a file part and a series_file part larger than max_import_bytes": [document, series],
+    }
+    _start_api(sienna_import_context, monkeypatch)
+    if parts == "the document as the only file part":
+        # Another upload waiting in staging under the name the document gives must not be
+        # read as this one's series file.
+        staging = get_import_staging_space().directory
+        staging.mkdir(parents=True, exist_ok=True)
+        (staging / "c_sys5.h5").write_bytes(
+            (sienna_import_context.directory / "c_sys5.h5").read_bytes()
+        )
+    _send(sienna_import_context, chosen[parts])
+
+
+@when(
+    parsers.parse(
+        'a client imports the {framework} file over HTTP with a part named "notes" {where}'
+    )
+)
+def _(
+    sienna_import_context: SiennaImportContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    where: str,
+) -> None:
+    _start_api(sienna_import_context, monkeypatch)
+    notes = _build_notes_part()
+    if framework == FRAMEWORK:
+        files = [
+            _build_document_part(sienna_import_context),
+            _build_series_part(sienna_import_context),
+        ]
+    else:
+        files = [("file", (_PYPSA_FILE.name, _PYPSA_FILE.read_bytes(), "application/x-netcdf"))]
+    parts = [notes, *files] if where == "before the file part" else [*files, notes]
+    _send(sienna_import_context, parts, "pypsa" if framework == "PyPSA" else FRAMEWORK)
+
+
+@then(
+    "the network has the same components, attribute values and series as the network the Python "
+    "import of the same files gives"
+)
+def _(sienna_import_context: SiennaImportContext) -> None:
+    assert sienna_import_context.path is not None
+    imported = sienna_import_context.imported
+    loaded = Network.load_network_file(FRAMEWORK, sienna_import_context.path, name=NETWORK)
+    assert _dump_components(imported) == _dump_components(loaded)
+    assert (imported.timesteps, imported.resolution) == (loaded.timesteps, loaded.resolution)
+    assert imported.model.attachments == loaded.model.attachments
+
+
+@then(parsers.parse('the refusal names "{named}"'))
+def _(sienna_import_context: SiennaImportContext, named: str) -> None:
+    assert named in sienna_import_context.refusal.detail, sienna_import_context.refusal
+
+
+@then("the refusal names the size and the cap")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    detail = sienna_import_context.refusal.detail
+    assert re.search(r"\b\d{6,} bytes\b", detail) and "50000 bytes" in detail, detail
+
+
+@then("the request is refused and says the file part must come first")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    response = sienna_import_context.response
+    assert response is not None and response.status_code == 422, response
+    assert "must come first" in response.text, response.text
+
+
+@then("the import is refused and names the series_file part the document does not name")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    detail = sienna_import_context.refusal.detail
+    assert "series_file" in detail and "c_sys5.h5" in detail, detail
+
+
+@then('the import is refused and names "other.h5" and "c_sys5.h5"')
+def _(sienna_import_context: SiennaImportContext) -> None:
+    detail = sienna_import_context.refusal.detail
+    assert "other.h5" in detail and "c_sys5.h5" in detail, detail
+
+
+@then('the response is 422 and says a file part named "file" is required')
+def _(sienna_import_context: SiennaImportContext) -> None:
+    response = sienna_import_context.response
+    assert response is not None and response.status_code == 422, response
+    assert "a file part named 'file' is required" in response.text, response.text
+
+
+def _assert_nothing_is_staged_or_recorded() -> None:
+    assert get_import_store().list_pending_dispatches() == []
+    staging = get_import_staging_space().directory
+    assert not staging.exists() or list(staging.iterdir()) == []
+
+
+@then("the request is refused with 413 and nothing is staged")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    response = sienna_import_context.response
+    assert response is not None
+    assert response.status_code == 413, response.text
+    _assert_nothing_is_staged_or_recorded()
+
+
+@then('the response is 422 and names the part "notes", and no import is recorded')
+def _(sienna_import_context: SiennaImportContext) -> None:
+    response = sienna_import_context.response
+    assert response is not None and response.status_code == 422, response
+    assert "notes" in response.text, response.text
+    _assert_nothing_is_staged_or_recorded()
+
+
+@then("the import succeeds and its network holds the file's components")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    response = sienna_import_context.response
+    assert response is not None
+    assert response.json()["status"] == "succeeded", response.json()
+    held = Project.get(PROJECT).get_network(NETWORK)
+    expected = Network.load_network_file("pypsa", _PYPSA_FILE)
+    assert _list_component_counts(held) == _list_component_counts(expected)

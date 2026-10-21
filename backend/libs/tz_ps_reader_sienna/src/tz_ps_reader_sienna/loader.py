@@ -28,6 +28,31 @@ class SiennaFileLoader:
             )
         return _read_system(raw, series_file)
 
+    def load_with_series_file(
+        self, document: Path, series_file: Path | None, *, series_file_name: str | None
+    ) -> ReadSystem:
+        raw = load_document(document)
+        expected = find_series_file_name(raw)
+        if expected is None and series_file is not None:
+            raise NetworkLoadError(
+                LoadFailureReason.UNREADABLE_CONTENT,
+                f"the document names no series file, so the series_file part "
+                f"{series_file_name!r} is not one it reads",
+            )
+        if expected is not None and series_file is None:
+            raise NetworkLoadError(
+                LoadFailureReason.FILE_NOT_FOUND,
+                f"missing-series-file: the document names the series file {expected!r}, and "
+                "no series_file part was uploaded",
+            )
+        if expected is not None and series_file_name != expected:
+            raise NetworkLoadError(
+                LoadFailureReason.UNREADABLE_CONTENT,
+                f"the document names the series file {expected!r}, and the series_file part "
+                f"is {series_file_name!r}",
+            )
+        return _read_system(raw, series_file)
+
 
 load_sienna_system: Final = SiennaFileLoader()
 

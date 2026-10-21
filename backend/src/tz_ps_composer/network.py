@@ -52,6 +52,7 @@ from tz_ps_models.values import (
     is_indexed_series,
     is_series_value,
 )
+from tz_ps_ports import SeriesFileLoader
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
@@ -255,6 +256,38 @@ class Network:
             network = cls.import_network(
                 framework, get_file_loader(framework_name)(path), name=name
             )
+        shown_name = Path(path).name if file_name is None else PureWindowsPath(file_name).name
+        _log_network_file_read(shown_name, network.model, warnings)
+        return network
+
+    @classmethod
+    def load_uploaded_network_file(
+        cls,
+        framework: str,
+        path: Path,
+        *,
+        series_file: Path | None,
+        series_file_name: str | None,
+        name: str,
+        file_name: str | None = None,
+    ) -> Network:
+        """Read an uploaded network file into an unsaved Network. A reader that takes a
+        series file gets the one uploaded with it, or none, and never looks beside the
+        document, where other uploads wait. The log reports ``file_name`` as
+        ``load_network_file`` does."""
+        _get_registered(framework)
+        loader = get_file_loader(framework)
+        warnings: list[NetworkFileWarning] = []
+        with add_log_handler(NetworkFileWarningHandler(warnings)):
+            if isinstance(loader, SeriesFileLoader):
+                read = loader.load_with_series_file(
+                    path, series_file, series_file_name=series_file_name
+                )
+            elif series_file is not None:
+                raise TypeError(f"framework {framework!r} reads no series file")
+            else:
+                read = loader(path)
+            network = cls.import_network(framework, read, name=name)
         shown_name = Path(path).name if file_name is None else PureWindowsPath(file_name).name
         _log_network_file_read(shown_name, network.model, warnings)
         return network

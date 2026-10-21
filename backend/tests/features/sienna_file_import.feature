@@ -110,3 +110,48 @@ Feature: Importing a Sienna system document and its HDF5 series file
     When the modeller imports the document as a Sienna network
     Then the import is refused with the reason "unreadable_content"
     And the detail names "ThermalStandard", "gas-1" and the power-openapi-models validation error
+
+  Scenario: A document and its series file import over HTTP as one request
+    Given a project and the Sienna test system c_sys5 as a system document and its HDF5 series file
+    When a client imports it as a Sienna network with the document as the file part and the series file as a second part of the same request, and polls the import to completion
+    Then the import succeeds
+    And the network has the same components, attribute values and series as the network the Python import of the same files gives
+
+  Scenario: An HTTP import with no series part is refused when the document names a series file
+    Given a Sienna system document that names the series file "c_sys5.h5"
+    When a client imports it over HTTP with the document as the only file part
+    Then the import is refused with reason "missing-series-file"
+    And the refusal names "c_sys5.h5"
+
+  # The cap and the forecasts are scaled down from 50 MB and 200 MB, keeping their ratio. An
+  # import is saved, so the cap applies to the HTTP import.
+  Scenario: Carried data over the configured cap refuses import
+    Given a carried data cap of 50 kB and a Sienna system document whose forecasts are 200 kB
+    When a client imports it as a Sienna network with the document as the file part and the series file as a second part of the same request, and polls the import to completion
+    Then the import is refused with reason "carried-data-too-large"
+    And the refusal names the size and the cap
+
+  Scenario Outline: An HTTP import whose parts do not match the document is refused
+    Given a Sienna system document that <names>
+    When a client imports it over HTTP with <parts>
+    Then <outcome>
+
+    Examples:
+      | names                           | parts                                                           | outcome                                                                         |
+      | names the series file c_sys5.h5 | the series_file part first and the file part second             | the request is refused and says the file part must come first                   |
+      | names no series file            | a file part and a series_file part                              | the import is refused and names the series_file part the document does not name |
+      | names the series file c_sys5.h5 | a file part and a series_file part uploaded as other.h5         | the import is refused and names "other.h5" and "c_sys5.h5"                      |
+      | names the series file c_sys5.h5 | a series_file part and no file part                             | the response is 422 and says a file part named "file" is required               |
+      | names the series file c_sys5.h5 | a file part and a series_file part larger than max_import_bytes | the request is refused with 413 and nothing is staged                           |
+
+  Scenario Outline: Only a Sienna HTTP import refuses a part it does not expect
+    Given a project, the Sienna test system c_sys5 as a system document and its HDF5 series file, and a PyPSA network as a NetCDF file
+    When a client imports the <framework> file over HTTP with a part named "notes" <where>
+    Then <outcome>
+
+    Examples:
+      | framework | where                      | outcome                                                                   |
+      | Sienna    | after the series_file part | the response is 422 and names the part "notes", and no import is recorded |
+      | Sienna    | before the file part       | the response is 422 and names the part "notes", and no import is recorded |
+      | PyPSA     | after the file part        | the import succeeds and its network holds the file's components           |
+      | PyPSA     | before the file part       | the import succeeds and its network holds the file's components           |

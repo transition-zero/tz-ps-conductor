@@ -191,13 +191,6 @@ tz_ps_http.app:_series_in_the_way
 tz_ps_http.app:_set_openapi_description.openapi
 tz_ps_http.app:_storage_is_not_writable
 tz_ps_http.app:_unreadable_record
-tz_ps_http.multipart:_FilePartReader.on_header_end
-tz_ps_http.multipart:_FilePartReader.on_header_field
-tz_ps_http.multipart:_FilePartReader.on_header_value
-tz_ps_http.multipart:_FilePartReader.on_headers_finished
-tz_ps_http.multipart:_FilePartReader.on_part_begin
-tz_ps_http.multipart:_FilePartReader.on_part_data
-tz_ps_http.multipart:_FilePartReader.on_part_end
 tz_ps_http.routes:_ComponentEdits.apply
 tz_ps_http.routes:_count_components_by_url_token
 tz_ps_http.routes:_describe_series_item

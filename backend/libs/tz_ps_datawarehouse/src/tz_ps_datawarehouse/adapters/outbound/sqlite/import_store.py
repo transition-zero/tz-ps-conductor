@@ -175,6 +175,8 @@ def _build_row(submitted: NetworkImport) -> dict[str, object]:
         "staged_file": request.staged_file,
         "title": request.title,
         "description": request.description,
+        "staged_series_file": request.staged_series_file,
+        "series_file_name": request.series_file_name,
         "status": submitted.status.value,
         "created_at": submitted.created_at.isoformat(),
     }
@@ -189,6 +191,8 @@ def _build_import(row: Row[Any]) -> NetworkImport:
         staged_file=row.staged_file,
         title=row.title,
         description=row.description,
+        staged_series_file=row.staged_series_file,
+        series_file_name=row.series_file_name,
     )
     status = ImportStatus(row.status)
     return NetworkImport(
