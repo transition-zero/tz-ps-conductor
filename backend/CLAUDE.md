@@ -1607,7 +1607,7 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
   `NetworkAlreadyExistsError` / `ProjectAlreadyExistsError` (the JSON adapter's answer);
   only a ref moved from a real sha is `VersionConflictError`; a ref that did not move is
   rethrown. `api_problem_documents.feature` runs the duplicate slugs against a
-  versioned warehouse too, which is git outside the `bdd-postgresql` job.
+  versioned warehouse too, which is git in the `bdd-git-sqlite` job.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`).
