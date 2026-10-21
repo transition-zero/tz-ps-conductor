@@ -534,6 +534,7 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 		headerName: "",
 		pinned: "right",
 		width: 128,
+		exported: false,
 		sortable: false,
 		filter: false,
 		cellClass: "flex items-center",

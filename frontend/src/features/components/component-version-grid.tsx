@@ -15,7 +15,7 @@ import {
 	getListFrameworkComponentTypesQueryOptions,
 } from "#/sdk/generated/registry/registry";
 import { Skeleton } from "#/ui/components/skeleton";
-import type { DraftRow } from "./draft/draft";
+import { componentBody, type DraftRow } from "./draft/draft";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { componentColumns } from "./grid/columns";
 import {
@@ -182,7 +182,8 @@ export function ComponentVersionGrid({
 				rows={rows}
 				rowId={rowId}
 				filterPlaceholder="Filter rows…"
-				exportFileName={`${network}-${type}.csv`}
+				exportName={`${network}-${type}`}
+				exportJson={componentBody}
 				summary={summary}
 				actions={
 					<ColumnChooser fields={fields} visible={visible} onChange={choose} />

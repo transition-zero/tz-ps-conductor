@@ -46,6 +46,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Answers whether it took the key; if not, the grid handles Space as usual.
 	onSpace?: (row: TRow) => boolean;
+	// False leaves the column out of every CSV export, shown or not.
+	exported?: boolean;
 };
 
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
@@ -68,6 +70,7 @@ export function toColDef<TRow>(
 		editable,
 		editor,
 		onSpace,
+		exported: _exported,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,

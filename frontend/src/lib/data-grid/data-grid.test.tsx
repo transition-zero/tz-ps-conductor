@@ -191,6 +191,11 @@ test("a grid sized to its rows grows with them instead of scrolling", async () =
 	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
 });
 
+async function exportAs(item: string) {
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
 describe("export", () => {
 	const downloads = captureDownloads();
 
@@ -202,7 +207,7 @@ describe("export", () => {
 				rows={PLANTS}
 				rowId={plantId}
 				filterPlaceholder="Filter…"
-				exportFileName="plants.csv"
+				exportName="plants"
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
@@ -214,7 +219,7 @@ describe("export", () => {
 		);
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -236,13 +241,13 @@ describe("export", () => {
 				columns={COLUMNS}
 				rows={rows}
 				rowId={plantId}
-				exportFileName="plants.csv"
+				exportName="plants"
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -252,7 +257,92 @@ describe("export", () => {
 		]);
 	});
 
-	test("a grid with no file name offers no export", async () => {
+	test("CSV of all columns includes a hidden one, and neither CSV a column not exported", async () => {
+		// Arrange
+		const columns: DataGridColumn<Plant>[] = [
+			{ field: "name", headerName: "Name" },
+			{ field: "technology", headerName: "Technology", hide: true },
+			{ colId: "tools", headerName: "", exported: false },
+		];
+		renderWithQuery(
+			<DataGrid
+				columns={columns}
+				rows={PLANTS.slice(0, 1)}
+				rowId={plantId}
+				exportName="plants"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("CSV (selected columns)");
+		await exportAs("CSV (all columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(2));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name"',
+			'"Alqueva"',
+		]);
+		expect((await downloads[1]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name","Technology"',
+			'"Alqueva","hydro"',
+		]);
+	});
+
+	test("JSON holds the rows the grid shows, in its order", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				filterPlaceholder="Filter…"
+				exportName="plants"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await userEvent.type(screen.getByRole("textbox", { name: "Filter…" }), "d");
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.cell("p2", "name")),
+			).not.toBeInTheDocument(),
+		);
+
+		// Act
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toBe("plants.json");
+		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual([
+			PLANTS[0],
+			PLANTS[2],
+		]);
+	});
+
+	test("JSON holds what exportJson makes of each row", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS.slice(0, 1)}
+				rowId={plantId}
+				exportName="plants"
+				exportJson={(plant) => plant.name}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(["Alqueva"]);
+	});
+
+	test("a grid with no export name offers no export", async () => {
 		// Act
 		renderWithQuery(
 			<DataGrid
@@ -266,7 +356,7 @@ describe("export", () => {
 		// Assert
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 		expect(
-			screen.queryByRole("button", { name: "Export CSV" }),
+			screen.queryByRole("button", { name: "Export" }),
 		).not.toBeInTheDocument();
 	});
 });

@@ -391,6 +391,11 @@ test("a selection while the series index cannot be read shows both the count and
 describe("export", () => {
 	const downloads = captureDownloads();
 
+	async function exportAs(item: string) {
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+	}
+
 	test("a series cell exports as its chip, not the scalar it hides", async () => {
 		// Arrange
 		arrange();
@@ -401,7 +406,7 @@ describe("export", () => {
 		).findByText("series · 8,760");
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -413,6 +418,40 @@ describe("export", () => {
 		const column = header.indexOf("P Max Pu");
 		expect(solar[column]).toBe("series · 8,760");
 		expect(ccgt[column]).toBe("1");
+	});
+
+	test("CSV of all columns names every field and leaves out the row actions", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
+
+		// Act
+		await exportAs("CSV (all columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const [header] = ((await downloads[0]?.text) ?? "").split(/\r?\n/);
+		expect(header).toBe(
+			'"Name","Bus","P Nom","Marginal Cost","P Max Pu","Location","Capex"',
+		);
+	});
+
+	test("JSON holds each row's component body", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
+
+		// Act
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toMatch(/\.json$/);
+		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(
+			expect.arrayContaining(GENERATORS),
+		);
 	});
 });
 
