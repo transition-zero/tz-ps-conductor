@@ -25,6 +25,10 @@ dependencies = [
 [project.entry-points."tz_ps_runner.solvers"]
 calliope = "tz_ps_solver_calliope:CalliopeSolver"
 
+# Imported before a solve process applies its memory limit.
+[project.entry-points."tz_ps_composer.solve_runtimes"]
+calliope = "tz_ps_solver_calliope.solve"
+
 [dependency-groups]
 # The in-memory object store and the input handover writer the tests build requests with.
 dev = ["tz-ps-testing"]

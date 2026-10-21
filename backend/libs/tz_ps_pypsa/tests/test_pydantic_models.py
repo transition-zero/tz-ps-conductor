@@ -402,6 +402,20 @@ class TestSeriesFieldEmission:
         assert "gadget.py" in gen.build(registry)  # must not raise
 
 
+_COMMITMENT_COSTS = pytest.mark.parametrize(
+    ("model_cls", "required", "attribute"),
+    [
+        pytest.param(model_cls, required, attribute, id=f"{model_cls.__name__}-{attribute}")
+        for model_cls, required in (
+            (Generator, {"bus": "b"}),
+            (Link, {"bus0": "a", "bus1": "b"}),
+            (Process, {"bus0": "a", "bus1": "b"}),
+        )
+        for attribute in ("start_up_cost", "shut_down_cost")
+    ],
+)
+
+
 class TestSeriesCapability:
     """The committed models and the framework's component types carry capability."""
 
@@ -409,6 +423,29 @@ class TestSeriesCapability:
         assert "p_max_pu" in Generator.series_fields
         assert "marginal_cost" in Generator.series_fields
         assert "p_nom" not in Generator.series_fields
+
+    @_COMMITMENT_COSTS
+    def test_a_commitment_cost_may_be_set_per_timestep(
+        self, model_cls: type[Any], required: dict[str, str], attribute: str
+    ) -> None:
+        from tz_ps_pypsa import models
+
+        component_type = next(ct for ct in models.component_types if ct.name == model_cls.__name__)
+        parameter_type = next(pt for pt in component_type.parameter_types if pt.name == attribute)
+        assert parameter_type.series_support is SeriesSupport.OPTIONAL
+
+        component = model_cls(name="unit", **required)
+        setattr(component, attribute, (100.0, 200.0, 400.0))
+
+        assert getattr(component, attribute) == (100.0, 200.0, 400.0)
+
+    @_COMMITMENT_COSTS
+    def test_a_commitment_cost_still_accepts_a_constant(
+        self, model_cls: type[Any], required: dict[str, str], attribute: str
+    ) -> None:
+        component = model_cls(name="unit", **required, **{attribute: 150.0})
+
+        assert getattr(component, attribute) == 150.0
 
     def test_an_expanded_port_of_a_retyped_base_stays_series_capable(self) -> None:
         # Link.efficiency and Process.rate1 are the bases every expanded port

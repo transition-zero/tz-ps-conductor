@@ -19,8 +19,8 @@ Feature: A network counts its components per type
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A network that holds no component counts none
     Given a running API against an empty warehouse
@@ -38,8 +38,8 @@ Feature: A network counts its components per type
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A type the framework does not declare is left out of the counts
     Given a running API against an empty warehouse

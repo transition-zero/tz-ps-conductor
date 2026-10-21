@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.metadata
 import logging
 import socket
 import threading
@@ -19,6 +18,7 @@ from pydantic import HttpUrl
 import tz_ps_composer.telemetry as telemetry_module
 from tests.support.otlp_receiver import OtlpReceiver
 from tz_ps_composer.errors import TelemetryConfigConflictError
+from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import TelemetryConfig, start_telemetry, stop_telemetry
 
 # Bound and never listened on, for this worker's lifetime: an export to it is refused,
@@ -62,9 +62,7 @@ def test_resource_names_the_service_and_its_installed_version() -> None:
         provider = trace.get_tracer_provider()
         assert isinstance(provider, TracerProvider)
         assert provider.resource.attributes["service.name"] == "tz-ps-composer"
-        assert provider.resource.attributes["service.version"] == importlib.metadata.version(
-            "tz-ps-composer-backend"
-        )
+        assert provider.resource.attributes["service.version"] == get_release().version
 
 
 def test_restarts_leave_one_span_processor_and_one_log_processor_attached() -> None:

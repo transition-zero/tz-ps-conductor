@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { Network } from "#/sdk/generated/model/network";
 import {
 	getCopyNetworkMockHandler,
@@ -14,6 +15,7 @@ import {
 } from "#/sdk/generated/projects/projects.msw";
 import { storeDraft } from "#/test/draft";
 import {
+	capabilities,
 	network,
 	networkPage,
 	project,
@@ -62,7 +64,6 @@ function warehouse(networks: Record<string, Network[]>): Warehouse {
 		}),
 		getListNetworkVersionsMockHandler({
 			items: [version(6, "Baseline"), version(7, "Battery cost -18%")],
-			keeps_history: true,
 		}),
 	);
 	return state;
@@ -530,7 +531,6 @@ test("a copied network's page says where it was copied from, linking to the sour
 				}),
 				version(2, "Edited", { version_id: "c-2" }),
 			],
-			keeps_history: true,
 		}),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			params.project === SOURCE &&
@@ -559,6 +559,42 @@ test("a copied network's page says where it was copied from, linking to the sour
 	);
 });
 
+test("on storage that keeps one version, a copied network names its source's current version", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("one version")),
+		getGetNetworkMockHandler(
+			network(OTHER, "iberia-base", { version_id: "c-1" }),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [
+				version(1, "", {
+					version_id: "c-1",
+					copied_from: {
+						project: SOURCE,
+						network: "iberia-base",
+						version_id: "v-6",
+					},
+				}),
+			],
+		}),
+		getGetNetworkVersionMockHandler(version(1, "", { version_id: "v-6" })),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Java-Bali%20dispatch/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("link", {
+			name: "Iberia 2035 / iberia-base Current version",
+		}),
+	).toBeVisible();
+	expect(screen.queryByRole("link", { name: /iberia-base v1$/ })).toBeNull();
+});
+
 test("a copy whose source version cannot be read names it by its short id", async () => {
 	// Arrange
 	server.use(
@@ -574,7 +610,6 @@ test("a copy whose source version cannot be read names it by its short id", asyn
 					},
 				}),
 			],
-			keeps_history: true,
 		}),
 		http.get("*/projects/:project/networks/:name/versions/:versionId", () =>
 			problemResponse(404, "network-not-found", "no network 'gone'"),
@@ -603,7 +638,6 @@ test("a network that was not copied shows no lineage", async () => {
 				version(6, "Baseline", { copied_from: null }),
 				version(7, "Battery cost -18%"),
 			],
-			keeps_history: true,
 		}),
 	);
 

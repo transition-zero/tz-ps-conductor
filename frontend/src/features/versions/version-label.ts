@@ -1,7 +1,13 @@
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 
-export function versionLabel(version: NetworkVersion): string {
-	return `v${version.version_number} ${version.title}`;
+// Storage that keeps one version numbers it 1 and titles it nothing, whatever wrote it.
+export function versionLabel(
+	version: NetworkVersion,
+	keepsHistory: boolean,
+): string {
+	return keepsHistory
+		? `v${version.version_number} ${version.title}`
+		: "Current version";
 }
 
 export function findVersion(

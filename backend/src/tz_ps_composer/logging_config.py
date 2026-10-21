@@ -127,9 +127,7 @@ def configure_logging(config: LoggingConfig) -> None:
             file_handler.setFormatter(formatter)
             handlers.append(file_handler)
 
-        # Never above WARNING: an import's warning capture needs the record made even when
-        # every handler here drops it.
-        lowest_level = min(*(handler.level for handler in handlers), logging.WARNING)
+        lowest_level = _calculate_lowest_level(effective)
         for name in _list_logger_names():
             logger = logging.getLogger(name)
             for handler in list(logger.handlers):
@@ -141,6 +139,29 @@ def configure_logging(config: LoggingConfig) -> None:
                 logger.addHandler(handler)
 
         _last_applied = effective
+
+
+def configure_forwarded_logging(config: LoggingConfig) -> None:
+    """For a process whose root logger hands every record to the process that started it:
+    each package logger makes the records ``config`` would write and keeps no handler of its
+    own, so nothing is written twice and no second process rotates the log file."""
+    global _last_applied
+    with _lock:
+        for name in _list_logger_names():
+            logger = logging.getLogger(name)
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+            logger.propagate = True
+            logger.setLevel(_calculate_lowest_level(config))
+        _last_applied = None
+
+
+def _calculate_lowest_level(config: LoggingConfig) -> int:
+    # Never above WARNING: an import's warning capture needs the record made even when
+    # every handler drops it.
+    names = [config.console_level] + ([config.file.level] if config.file is not None else [])
+    return min(*(logging.getLevelNamesMapping()[name] for name in names), logging.WARNING)
 
 
 @contextmanager

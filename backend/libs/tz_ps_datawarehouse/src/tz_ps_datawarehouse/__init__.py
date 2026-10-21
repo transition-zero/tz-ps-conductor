@@ -41,6 +41,7 @@ from tz_ps_datawarehouse.factories import (
     build_run_store,
     build_warehouse,
 )
+from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
@@ -57,6 +58,7 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWarehouse,
+    ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -94,6 +96,7 @@ __all__ = [
     "RunSubmission",
     "SeriesChange",
     "TimestepsChange",
+    "ConstraintsChange",
     "SolveResult",
     "Warehouse",
     # errors
@@ -125,4 +128,5 @@ __all__ = [
     "build_import_store",
     "build_run_store",
     "build_warehouse",
+    "is_git_installed",
 ]

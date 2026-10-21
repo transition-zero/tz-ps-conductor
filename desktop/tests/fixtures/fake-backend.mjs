@@ -1,0 +1,130 @@
+// Stands in for `tz-ps-composer serve`, keeping to the supervisor contract.
+// FAKE_BACKEND_MODE picks a behaviour; FAKE_BACKEND_STATE is a directory that keeps
+// a start count across restarts and records how each run stopped.
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import path from "node:path";
+
+const mode = process.env.FAKE_BACKEND_MODE ?? "serve";
+const state = process.env.FAKE_BACKEND_STATE;
+const config = process.env.TZ_PS_COMPOSER_CONFIG;
+const portFlag = process.argv.indexOf("--port");
+const port =
+	config === undefined
+		? portFlag === -1
+			? 0
+			: Number(process.argv[portFlag + 1])
+		: (JSON.parse(config).http_server?.port ?? 0);
+
+function record(line) {
+	if (state !== undefined) {
+		appendFileSync(path.join(state, "events"), `${process.pid} ${line}\n`);
+	}
+}
+
+function countStart() {
+	if (state === undefined) {
+		return 1;
+	}
+	const file = path.join(state, "starts");
+	let starts = 0;
+	try {
+		starts = Number(readFileSync(file, "utf8"));
+	} catch {}
+	starts += 1;
+	writeFileSync(file, String(starts));
+	return starts;
+}
+
+const start = countStart();
+record(`start ${start} ${process.argv.slice(2).join(" ")}`);
+
+if (config !== undefined) {
+	record(`config port ${port}`);
+	if (portFlag !== -1) {
+		process.stderr.write(
+			"tz-ps-composer: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
+		);
+		process.exit(2);
+	}
+}
+
+if (mode === "root-in-use") {
+	process.stderr.write(
+		"tz-ps-composer: error: Composer is already running on the storage root /tmp/root; stop that process, or use another root\n",
+	);
+	process.exit(4);
+}
+
+if (mode === "config-error") {
+	process.stderr.write(
+		"tz-ps-composer: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
+	);
+	process.exit(2);
+}
+
+if (mode === "exit-before-listening") {
+	process.exit(1);
+}
+
+// FAKE_BACKEND_RUNS lists the statuses `GET /api/runs` answers, comma-separated.
+const runs = (process.env.FAKE_BACKEND_RUNS ?? "")
+	.split(",")
+	.filter(Boolean)
+	.map((status, index) => ({ id: `run-${index}`, status }));
+
+const server = createServer((request, response) => {
+	if (request.url?.startsWith("/api/runs")) {
+		response.setHeader("content-type", "application/json");
+		response.end(
+			JSON.stringify({
+				items: runs,
+				total: runs.length,
+				limit: 200,
+				offset: 0,
+			}),
+		);
+		return;
+	}
+	response.end("fake backend");
+});
+
+// The line uvicorn logs, and its exit code, when the port cannot be bound.
+server.on("error", (error) => {
+	process.stderr.write(
+		`ERROR:    [Errno ${error.errno}] error while attempting to bind on address ('127.0.0.1', ${port}): address already in use\n`,
+	);
+	process.exit(3);
+});
+
+server.listen(port, "127.0.0.1", () => {
+	if (mode === "never-listen") {
+		return;
+	}
+	const url = `http://127.0.0.1:${server.address().port}/`;
+	process.stdout.write(`Serving Composer at ${url}\n`);
+	process.stdout.write(
+		`${JSON.stringify({ event: "starting", url: "http://127.0.0.1:1/" })}\n`,
+	);
+	process.stdout.write(`${JSON.stringify({ event: "listening", url })}\n`);
+	record(`listening ${url}`);
+	const crashes =
+		mode === "crash-always" || (mode === "crash-once" && start === 1);
+	if (crashes) {
+		setTimeout(() => {
+			record("crash");
+			process.exit(3);
+		}, 100);
+	}
+});
+
+process.stdin.resume();
+process.stdin.on("end", () => {
+	if (mode === "ignore-stdin") {
+		record("ignored stdin close");
+		return;
+	}
+	record("stopped by stdin close");
+	server.close();
+	process.exit(0);
+});

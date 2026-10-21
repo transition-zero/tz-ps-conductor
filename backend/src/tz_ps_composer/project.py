@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
+    ConstraintsChange,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
     TimestepsChange,
@@ -18,7 +19,9 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_models import (
+    ConstraintCheck,
     CopiedFrom,
+    CustomConstraint,
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
@@ -28,6 +31,7 @@ from tz_ps_models import (
     SeriesIndex,
     VersionId,
     VersionInfo,
+    parse_network_without_series,
 )
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -606,6 +610,54 @@ class Project:
         return self.save_network(
             network, title=title, description=description, expected_version_id=current
         )
+
+    def update_constraints(
+        self,
+        name: str,
+        constraints: Sequence[CustomConstraint],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the custom constraints of one of this project's networks, as the
+        ``Network.constraints`` setter does, dropping the results. The list already held
+        writes nothing and answers the current version.
+
+        No series is read or written again: the check reads the stored document, and the
+        new version carries the series. A stale ``expected_version_id`` raises
+        VersionConflictError before the constraints are checked. Raises ValueError for a
+        name held twice, and InvalidConstraintsError or ConstraintsNotSupportedError, before
+        anything is written. The write is guarded on the version checked, so a change
+        landing in between raises VersionConflictError.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key)
+        current = stored.record.version.version_id
+        if tuple(constraints) == stored.record.constraints:
+            return stored.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(stored.record.key, expected_version_id, current)
+        model = parse_network_without_series(stored.document).model_copy(
+            update={"constraints": constraints}
+        )
+        model.validate_constraints()
+        return self._warehouse.networks.update(
+            key,
+            ConstraintsChange(model.constraints),
+            title,
+            description=description,
+            expected_version_id=current,
+        )
+
+    def check_constraints(
+        self, name: str, constraints: Sequence[CustomConstraint]
+    ) -> ConstraintCheck:
+        """Check ``constraints`` against the current version of one of this project's
+        networks, as a save would, warnings included, and write nothing. No series is read.
+        Raises ConstraintsNotSupportedError for a framework that takes none."""
+        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        return parse_network_without_series(stored.document).check_constraints(constraints)
 
     def slice_timesteps(
         self,

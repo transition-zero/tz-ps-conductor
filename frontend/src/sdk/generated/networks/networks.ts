@@ -76,6 +76,7 @@ import type {
 
 import type {
   CompareNetworkVersionsParams,
+  ConstraintCheck,
   DeleteNetworkSeriesItemParams,
   Error,
   GetNetworkParams,
@@ -85,6 +86,7 @@ import type {
   GetNetworkSeriesParams,
   ListNetworkVersionsParams,
   Network,
+  NetworkConstraints,
   NetworkCopy,
   NetworkCreate,
   NetworkPage,
@@ -925,6 +927,201 @@ export const useWriteNetworkTimesteps = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getWriteNetworkTimestepsMutationOptions(options), queryClient);
+    }
+    export const getWriteNetworkConstraintsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/constraints`
+}
+
+/**
+ * Saves a new version holding the constraints sent, in place of every one the
+ * network held. Its results are dropped and the network reports `not_run`, as
+ * for any other edit. The list the network already holds writes nothing, and
+ * the body reports the current version, whatever `If-Match` says.
+ *
+ * Each expression is checked against the shared grammar and the network's
+ * framework before anything is written, and the whole list is refused when one
+ * holds an error, or when the network's framework takes no custom constraints.
+ * A warning, such as a filter that matches no component, is not refused;
+ * `POST …/constraints:check` reports both.
+ * @summary Replace a network's custom constraints.
+ */
+export const writeNetworkConstraints = async (project: string,
+    name: string,
+    networkConstraints: NetworkConstraints, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<NetworkVersion>(getWriteNetworkConstraintsUrl(project,name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(networkConstraints)
+  }
+);}
+
+
+
+
+
+export const getWriteNetworkConstraintsMutationKey = () => ['writeNetworkConstraints'] as const;
+
+export const getWriteNetworkConstraintsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkConstraints>>, TError,WriteNetworkConstraintsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof writeNetworkConstraints>>, TError,WriteNetworkConstraintsMutationVariables, TContext> => {
+
+const mutationKey = getWriteNetworkConstraintsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeNetworkConstraints>>, WriteNetworkConstraintsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  writeNetworkConstraints(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WriteNetworkConstraintsMutationResult = NonNullable<Awaited<ReturnType<typeof writeNetworkConstraints>>>
+    export type WriteNetworkConstraintsMutationBody = NetworkConstraints
+    export type WriteNetworkConstraintsMutationError = ErrorType<Error>
+    export type WriteNetworkConstraintsMutationVariables = {project: string;name: string;data: NetworkConstraints}
+
+    /**
+ * @summary Replace a network's custom constraints.
+ */
+export const useWriteNetworkConstraints = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkConstraints>>, TError,WriteNetworkConstraintsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof writeNetworkConstraints>>,
+        TError,
+        WriteNetworkConstraintsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWriteNetworkConstraintsMutationOptions(options), queryClient);
+    }
+    export const getCheckNetworkConstraintsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/constraints:check`
+}
+
+/**
+ * Checks each constraint sent against the network's current version, as a save
+ * would, and answers, per constraint, its errors and warnings with their
+ * positions, and how many components each of its quantities matches. A save
+ * refuses a constraint holding an error and keeps one holding only warnings.
+ * Nothing is written.
+ * @summary Check custom constraints against a network, writing nothing.
+ */
+export const checkNetworkConstraints = async (project: string,
+    name: string,
+    networkConstraints: NetworkConstraints, options?: Parameters<typeof customFetch>[1]): Promise<ConstraintCheck> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ConstraintCheck>(getCheckNetworkConstraintsUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(networkConstraints)
+  }
+);}
+
+
+
+
+
+export const getCheckNetworkConstraintsMutationKey = () => ['checkNetworkConstraints'] as const;
+
+export const getCheckNetworkConstraintsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkNetworkConstraints>>, TError,CheckNetworkConstraintsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkNetworkConstraints>>, TError,CheckNetworkConstraintsMutationVariables, TContext> => {
+
+const mutationKey = getCheckNetworkConstraintsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkNetworkConstraints>>, CheckNetworkConstraintsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  checkNetworkConstraints(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckNetworkConstraintsMutationResult = NonNullable<Awaited<ReturnType<typeof checkNetworkConstraints>>>
+    export type CheckNetworkConstraintsMutationBody = NetworkConstraints
+    export type CheckNetworkConstraintsMutationError = ErrorType<Error>
+    export type CheckNetworkConstraintsMutationVariables = {project: string;name: string;data: NetworkConstraints}
+
+    /**
+ * @summary Check custom constraints against a network, writing nothing.
+ */
+export const useCheckNetworkConstraints = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkNetworkConstraints>>, TError,CheckNetworkConstraintsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkNetworkConstraints>>,
+        TError,
+        CheckNetworkConstraintsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckNetworkConstraintsMutationOptions(options), queryClient);
     }
     export const getSliceNetworkTimestepsUrl = (project: string,
     name: string,) => {
@@ -2229,9 +2426,9 @@ export const getCompareNetworkVersionsUrl = (project: string,
 /**
  * What differs from one version to another, whichever derives from which:
  * the components added, removed and changed field by field, the time axis,
- * the description, and the input series by identity and length. Each
- * version's results are left out, and no series' values are read, so this
- * is cheap whatever the network's size.
+ * the description, the custom constraints by name, and the input series by
+ * identity and length. Each version's results are left out, and no series'
+ * values are read, so this is cheap whatever the network's size.
  *
  * Comparing a version with itself answers no difference. A file-backed
  * warehouse keeps one version, so only the current version's id resolves

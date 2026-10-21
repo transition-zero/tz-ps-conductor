@@ -69,7 +69,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             root, before_the_scan=_git_rename.finish_every_pending_rename
         )
         self._root = root
-        self._reads = _git.CachedReads(root)
+        self._reads = networks.reads if networks.reads.root == root else _git.CachedReads(root)
         self._networks = networks
         self._mirror = ProjectMirror(root)
         self._network_mirror = NetworkMirror(root)
