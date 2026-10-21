@@ -101,23 +101,25 @@ export function CheckTree<T>({
 			{folder.items.map((item) => (
 				<li
 					key={id(item)}
-					className="flex items-center gap-3 border-b py-2 pe-3 last:border-b-0"
+					className="flex items-start gap-3 border-b py-2 pe-3 last:border-b-0"
 					style={{ paddingInlineStart: `${0.75 + depth * INDENT_REM}rem` }}
 				>
-					<Checkbox
-						aria-label={label(item)}
-						disabled={disabled(item)}
-						checked={selected.has(id(item))}
-						onCheckedChange={(checked) => {
-							const next = new Set(selected);
-							if (checked) {
-								next.add(id(item));
-							} else {
-								next.delete(id(item));
-							}
-							onSelectedChange(next);
-						}}
-					/>
+					<span className="flex min-h-8 items-center">
+						<Checkbox
+							aria-label={label(item)}
+							disabled={disabled(item)}
+							checked={selected.has(id(item))}
+							onCheckedChange={(checked) => {
+								const next = new Set(selected);
+								if (checked) {
+									next.add(id(item));
+								} else {
+									next.delete(id(item));
+								}
+								onSelectedChange(next);
+							}}
+						/>
+					</span>
 					<div className="min-w-0 flex-1">{children(item)}</div>
 				</li>
 			))}
