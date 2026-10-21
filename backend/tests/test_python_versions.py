@@ -99,12 +99,13 @@ def test_every_member_requires_python_3_12_to_3_13() -> None:
     assert ruff["target-version"] == "py312"
 
 
-def test_the_ci_matrix_is_3_12_and_3_13_on_linux_and_the_latest_on_windows() -> None:
+@pytest.mark.parametrize("job", ["test", "bdd-git-sqlite"])
+def test_the_ci_matrix_is_3_12_and_3_13_on_linux_and_the_latest_on_windows(job: str) -> None:
     assert versions.supported_versions(versions.read_requires_python()) == ["3.12", "3.13"]
     workflow = yaml.safe_load(
         (_REPO / ".github" / "workflows" / "backend.yml").read_text(encoding="utf-8")
     )
-    matrix = workflow["jobs"]["test"]["strategy"]["matrix"]
+    matrix = workflow["jobs"][job]["strategy"]["matrix"]
     assert matrix["python-version"] == "${{ fromJSON(needs.versions.outputs.all) }}"
     windows = [leg for leg in matrix["include"] if leg["os"] == "windows-latest"]
     assert windows

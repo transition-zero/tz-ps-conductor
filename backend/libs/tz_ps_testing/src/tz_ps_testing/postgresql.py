@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import asyncio
+import shutil
+import tempfile
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from embedded_postgres.postgres_server import PostgresServer, get_server
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
+
+
+@contextmanager
+def run_embedded_server() -> Iterator[PostgresServer]:
+    # Not under tmp_path: on Windows, Python 3.13 makes its 0o700 folders unreadable to initdb.
+    folder = Path(tempfile.gettempdir()) / f"tz-ps-postgresql-{uuid.uuid4().hex}"
+    folder.mkdir()
+    server = get_server(folder / "data", cleanup_mode="delete")
+    try:
+        yield server
+    finally:
+        server.cleanup()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def build_server_url(server: PostgresServer) -> URL:
+    return make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
+
+
+def create_test_database(server: URL) -> Iterator[str]:
+    """Yields the url of an empty database, and drops it when resumed."""
+    database = f"test_{uuid.uuid4().hex}"
+    _run_as_administrator(server, f'CREATE DATABASE "{database}"')
+    yield server.set(database=database).render_as_string(hide_password=False)
+    _run_as_administrator(server, f'DROP DATABASE "{database}" WITH (FORCE)')
+
+
+def _run_as_administrator(server: URL, statement: str) -> None:
+    async def run() -> None:
+        # CREATE DATABASE refuses to run inside a transaction.
+        engine = create_async_engine(server, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                await connection.exec_driver_sql(statement)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())

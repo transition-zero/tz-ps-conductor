@@ -13,8 +13,8 @@ from alembic import command
 from pytest_bdd import given, parsers, then, when
 from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import DurableRunStore
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, Outcome, SeriesIdentity
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.solved_handover import write_solved_handover

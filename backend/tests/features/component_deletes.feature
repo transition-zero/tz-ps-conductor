@@ -92,7 +92,7 @@ Feature: Deleting a component
     Then the API answers 404
 
   Scenario: A delete is titled as a delete of the component
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When "generators/gas" of "acme"/"baseline" is deleted
     And the version the body reports is remembered as "deleted"
@@ -130,8 +130,8 @@ Feature: Deleting a component
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A stale If-Match is answered before the referrers that would block the delete
     Given a running API against an empty warehouse
@@ -151,7 +151,7 @@ Feature: Deleting a component
     And the network body is not at version "read"
 
   Scenario: A bus deleted with cascade takes what requires it, in one version, and keeps what it only advises
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline"
     When {"component_type": "Carrier", "name": "wind"} is posted to "carriers" of "acme"/"baseline"
     And {"component_type": "Bus", "name": "b"} is posted to "buses" of "acme"/"baseline"
@@ -180,7 +180,7 @@ Feature: Deleting a component
     Then the API answers 200
 
   Scenario: A cascade that takes one referrer names it in the singular
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline"
     When {"component_type": "Bus", "name": "b"} is posted to "buses" of "acme"/"baseline"
     And {"component_type": "Generator", "name": "g", "bus": "b"} is posted to "generators" of "acme"/"baseline"
@@ -192,7 +192,7 @@ Feature: Deleting a component
     Then the version body is titled "delete buses b and 1 referrer"
 
   Scenario: A cascade that finds nothing requiring the component is titled as a plain delete
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When "generators/gas" of "acme"/"baseline" is deleted with cascade
     Then the API answers 200
@@ -216,5 +216,5 @@ Feature: Deleting a component
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |

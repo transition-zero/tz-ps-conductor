@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse, RunRequest, RunStore
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import JobAttempt, LogLine, LogSource, NetworkRef
 from tz_ps_ports import Executor, NetworkHandover, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, Runner
