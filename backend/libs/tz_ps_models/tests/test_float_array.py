@@ -331,18 +331,19 @@ class TestTwoComponentsAreEqualWhenTheirValuesAre:
 
 
 @contextmanager
-def _count_calls() -> Iterator[list[int]]:
+def _count_python_steps() -> Iterator[list[int]]:
+    """Each call and each line a Python frame runs, so that each pass of a loop counts."""
     counted = [0]
 
-    def count(frame: FrameType, event: str, argument: object) -> None:
-        if event in ("call", "c_call"):
-            counted[0] += 1
+    def count(frame: FrameType, event: str, argument: Any) -> Any:
+        counted[0] += 1
+        return count
 
-    sys.setprofile(count)
+    sys.settrace(count)
     try:
         yield counted
     finally:
-        sys.setprofile(None)
+        sys.settrace(None)
 
 
 def test_no_read_or_check_visits_a_series_one_value_at_a_time() -> None:
@@ -353,7 +354,7 @@ def test_no_read_or_check_visits_a_series_one_value_at_a_time() -> None:
     network = _build_network(timestep_count=timestep_count)
     other = _build_network(timestep_count=timestep_count)
 
-    with _count_calls() as counted:
+    with _count_python_steps() as counted:
         network.add_or_replace(_build_generator(p_max_pu=written))
         other.add_or_replace(_build_generator(p_max_pu=numbers))
         network.validate_values()
