@@ -182,8 +182,9 @@ repeated here.
 - **A dependency a main path always reaches is a runtime dependency, not an extra.** An
   extra is for an adapter a contract never imports: `sqlite` on `tz-ps-datawarehouse`,
   because nothing reaches the SQLite job store unless a deployment asks for it. The
-  series codec runs on every warehouse write, so `duckdb` sits in `dependencies`; behind
-  an extra it made Protocol methods raise `ModuleNotFoundError` on the bare distribution.
+  series codec runs on every warehouse write, so `duckdb` and `numpy` sit in
+  `dependencies`; behind an extra `duckdb` made Protocol methods raise
+  `ModuleNotFoundError` on the bare distribution.
   The same rule puts `pandas` in `tz-ps-composer-backend`'s `dependencies`:
   `Network.build_frame` answers a `DataFrame`, and every shipped install already carries
   pandas through a framework extra.
@@ -2474,7 +2475,8 @@ DuckDB binds that solver alone.
   has to see exactly what was validated.
 - **Removed series reach the warehouse as a Python value**, because a removal carries no
   numbers. `build_version_without_removed_series` drops each from the document, the
-  rows and the series kept from the previous version alike, writing nothing in its place.
+  values that left it and the series kept from the previous version alike, writing
+  nothing in its place.
   Both warehouse adapters and the git adapter's JSON mirror apply it.
 
 #### The warehouse side of a handover
@@ -2506,6 +2508,30 @@ DuckDB binds that solver alone.
 - **A handover series naming a component the network does not hold is left out** by
   `build_version_with_incoming_series`. Kept, every later read of the network would be refused.
   Nothing above the warehouse filters a solver's series.
+
+#### The warehouse write
+
+- **A write never dumps a model's series to JSON.** A write path takes
+  `NetworkModel.serialize_with_series_lengths()`, which writes each series as its identity and
+  a `length`, and `NetworkModel.iterate_series_values()`, which gives each series' own array.
+  `build_version_to_write` takes both. Do not call `model_dump(mode="json")` on a write path:
+  it makes a Python float for each value.
+- **The values reach DuckDB in parts of `PART_VALUE_COUNT` (one million).**
+  `_series_view.create_series_view` writes each part to a parquet file in a scratch folder
+  and reads the files back as one view, so DuckDB never holds every value. Open it through
+  `_series_codec.open_series_connection`, which removes the scratch folder after the
+  connection closes, because Windows cannot remove a file that is open. A part carries a NaN
+  flag, because DuckDB reads a NaN in a numpy array as NULL.
+- **A partitioned `COPY` sets `partitioned_write_flush_threshold` to 122,880 rows**, DuckDB's
+  own row group size. At the default a write of ten million values held about 18 bytes more
+  for each value.
+- **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
+  whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
+  the next write spells them as strings.
+- **`libs/tz_ps_datawarehouse/tests/test_write_memory.py` holds a write to a cost for each
+  value.** A child process writes about one million and about ten million values through
+  `NetworkWarehouse.add`, and the test limits the growth of its RSS for each added value.
+  RSS, because `tracemalloc` does not see what numpy and DuckDB hold.
 
 ## Naming
 
