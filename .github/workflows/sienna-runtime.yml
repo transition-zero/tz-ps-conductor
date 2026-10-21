@@ -1,0 +1,88 @@
+name: Sienna runtime
+
+# The Sienna solver runtime on each platform it supports. Each runtime leg provisions it
+# with `tz-ps-composer provision sienna`, runs its Julia suite, and checks that it solves
+# c_sys5 under the solve memory limit it inherits. The image leg builds the main image and
+# the -sienna image from one checkout and runs the image tests against both, the cold
+# start included. It runs on dispatch and nightly, because a provision builds a sysimage,
+# which takes about twenty minutes and 10 to 12 GB of memory.
+on:
+  schedule:
+    - cron: "45 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sienna-runtime
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: backend
+
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
+
+      - name: Provision the runtime
+        run: uv run tz-ps-composer provision sienna
+
+      - name: Run the runtime's Julia suite
+        run: |
+          home="$HOME/tz-ps-composer/runtimes/sienna"
+          JULIA_DEPOT_PATH="$home/depot" "$home/julia/julia-1.13.2/bin/julia" --startup-file=no \
+            --project=runtimes/sienna --compiled-modules=existing --pkgimages=existing \
+            runtimes/sienna/test/runtests.jl
+
+      - name: Solve c_sys5 under the solve memory limit
+        run: uv run pytest -m julia --durations=30 tests/test_sienna_runtime_memory_limit.py
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Build the main and the -sienna image
+        working-directory: .
+        run: |
+          version="0.0.0.dev$(date -u +%Y%m%d)"
+          docker build --build-arg VERSION="$version" -t "tz-ps-composer:$version" .
+          docker build --build-arg VERSION="$version" --target sienna -t "tz-ps-composer:$version-sienna" .
+          echo "TZ_PS_COMPOSER_IMAGE=tz-ps-composer:$version" >> "$GITHUB_ENV"
+          echo "TZ_PS_COMPOSER_SIENNA_IMAGE=tz-ps-composer:$version-sienna" >> "$GITHUB_ENV"
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
+
+      - name: Test the images
+        run: uv run pytest --durations=30 tests/test_container_image.py

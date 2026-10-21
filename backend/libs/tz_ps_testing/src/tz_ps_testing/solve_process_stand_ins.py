@@ -223,6 +223,31 @@ def start_a_child_then_beat(
     return record_a_beat_and_the_directory(state, request, directory, log)
 
 
+def run_a_command(
+    command: Sequence[str],
+    environment: dict[str, str],
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedSolve:
+    """Runs ``command`` as the solve, as a launcher starts a solver runtime, so it inherits
+    the solve process's group and memory limit. A non-zero exit is a solver error naming
+    the exit code and the end of the command's standard error."""
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        completed = subprocess.run(
+            list(command), env=environment, capture_output=True, text=True, check=False
+        )
+        if completed.returncode != 0:
+            raise SolveError(
+                FailureReason.SOLVER_ERROR,
+                f"exit {completed.returncode}: {completed.stderr[-4000:]}",
+            )
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
 def _answer_the_output(request: SolveRequest) -> NetworkHandover:
     return request.output_handover
 
