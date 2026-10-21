@@ -881,7 +881,7 @@ def _(sienna_import_context: SiennaImportContext) -> None:
     assert imported.model.attachments == loaded.model.attachments
 
 
-@then(parsers.parse('the refusal names "{named}"'))
+@then(parsers.parse('the import\'s refusal names "{named}"'))
 def _(sienna_import_context: SiennaImportContext, named: str) -> None:
     assert named in sienna_import_context.refusal.detail, sienna_import_context.refusal
 

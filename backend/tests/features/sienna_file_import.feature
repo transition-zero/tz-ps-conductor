@@ -121,7 +121,7 @@ Feature: Importing a Sienna system document and its HDF5 series file
     Given a Sienna system document that names the series file "c_sys5.h5"
     When a client imports it over HTTP with the document as the only file part
     Then the import is refused with reason "missing-series-file"
-    And the refusal names "c_sys5.h5"
+    And the import's refusal names "c_sys5.h5"
 
   # The cap and the forecasts are scaled down from 50 MB and 200 MB, keeping their ratio. An
   # import is saved, so the cap applies to the HTTP import.

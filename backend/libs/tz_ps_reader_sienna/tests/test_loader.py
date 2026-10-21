@@ -58,6 +58,17 @@ def test_a_series_name_that_breaks_the_label_rule_refuses_the_import(
     assert repr(series) in str(refusal), refusal
 
 
+def test_two_series_of_one_name_on_one_component_refuse_the_import(tmp_path: Path) -> None:
+    def edit(document: dict[str, Any]) -> None:
+        rows = document["time_series_associations"]
+        second = {**rows[0], "association_id": 99, "features": {"scenario": "high"}}
+        rows.append(second)
+
+    refusal = _refuse(_write_c_sys5(tmp_path, edit))
+
+    assert "'max_active_power'" in str(refusal) and "Bus2" in str(refusal), refusal
+
+
 def test_a_series_whose_array_the_file_lacks_refuses_the_import(tmp_path: Path) -> None:
     missing = "0" * 64
 

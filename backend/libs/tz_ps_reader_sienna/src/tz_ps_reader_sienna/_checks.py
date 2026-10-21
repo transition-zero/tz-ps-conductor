@@ -63,6 +63,7 @@ def validate_time_axes(raw: Mapping[str, Any]) -> None:
     owners = _find_owner_names(raw)
     for row in rows:
         _validate_series(row, owners)
+    _validate_one_series_per_name(rows, owners)
     first, *others = rows
     disagreeing = [row for row in others if _find_axis(row) != _find_axis(first)]
     if disagreeing:
@@ -87,6 +88,20 @@ def _validate_series(row: Mapping[str, Any], owners: Mapping[int, str]) -> None:
             LoadFailureReason.UNREADABLE_CONTENT,
             f"irregular-time-axis: {_build_axis_text(row, owners)}, and {resolution!r} is not a "
             "fixed duration of days, hours, minutes and seconds",
+        )
+
+
+def _validate_one_series_per_name(rows: list[Mapping[str, Any]], owners: Mapping[int, str]) -> None:
+    """A component holds one series per name, so two that differ only by their features
+    could not both be held."""
+    counts = Counter((row["owner_id"], row.get("name")) for row in rows)
+    repeated = sorted((key for key, count in counts.items() if count > 1), key=str)
+    if repeated:
+        owner_id, name = repeated[0]
+        raise NetworkLoadError(
+            LoadFailureReason.UNREADABLE_CONTENT,
+            f"{owners.get(owner_id, f'id {owner_id}')} has more than one SingleTimeSeries "
+            f"named {name!r}, and a component holds one series per name",
         )
 
 
