@@ -25,6 +25,7 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    build_document_with_constraints,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -94,7 +95,6 @@ LAST_VERSION = 2**31 - 1
 """The highest number the ``int`` version columns hold."""
 NO_SERIES = "the PostgreSQL warehouse stores no series yet"
 NO_VERSION_DELETE = "the PostgreSQL warehouse deletes no single version yet"
-NO_CONSTRAINTS = "the PostgreSQL warehouse stores no custom constraints yet"
 
 
 @dataclass(frozen=True)
@@ -319,6 +319,7 @@ def _build_fields(document: dict[str, Any], title: str, description: str) -> Ver
         network_description=document["description"],
         metadata=document["metadata"],
         timesteps=tuple(document["timesteps"]),
+        constraints=tuple(document["constraints"]),
     )
 
 
@@ -332,7 +333,7 @@ async def _write_version(
     elif update.content is None:
         change, fields = await _build_change_without_outputs(connection, parent, update)
     elif isinstance(update.content, ConstraintsChange):
-        raise NotImplementedError(NO_CONSTRAINTS)
+        change, fields = await _build_constraints_change(connection, parent, update, update.content)
     else:
         raise NotImplementedError(NO_SERIES)
     fields = replace(fields, restored_from=update.restored_from)
@@ -377,8 +378,17 @@ async def _build_change_without_outputs(
         network_description=parent.row.network_description,
         metadata={},
         timesteps=tuple(parent.row.timesteps),
+        constraints=tuple(parent.row.constraints),
     )
     return Change(removed_values=live.outputs), fields
+
+
+async def _build_constraints_change(
+    connection: AsyncConnection, parent: VersionAt, update: _Update, content: ConstraintsChange
+) -> tuple[Change, VersionFields]:
+    constraints = build_document_with_constraints({}, content.constraints)["constraints"]
+    change, fields = await _build_change_without_outputs(connection, parent, update)
+    return change, replace(fields, constraints=tuple(constraints))
 
 
 async def _write_run_version(

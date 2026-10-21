@@ -175,6 +175,7 @@ def build_document(
         "status": version.status,
         "metadata": version.metadata,
         "timesteps": list(version.timesteps),
+        "constraints": version.constraints,
         # A list of one type answers in document order, which a git document holds sorted.
         "components": [bodies[key] for key in sorted(bodies)],
         "parameters": parameters,

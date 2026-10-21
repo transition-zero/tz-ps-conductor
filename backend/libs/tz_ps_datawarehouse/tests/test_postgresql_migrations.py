@@ -10,15 +10,17 @@ from typing import Any, NamedTuple
 
 import pytest
 import tz_ps_datawarehouse
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import CheckConstraint, Connection, insert, inspect, text
+from sqlalchemy import CheckConstraint, Connection, TextClause, insert, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from tz_ps_datawarehouse import PostgresqlLimits
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     MIGRATION_LOCK_KEY,
     build_engine,
+    build_migration_config,
     migrate_to_head,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import METADATA, VALUE
@@ -160,30 +162,43 @@ _INSERT_KEYFRAME = text(
     "INSERT INTO snapshot (network_id, version_number) VALUES (:network_id, :number)"
     " RETURNING snapshot_id"
 )
+_VERSION_COLUMNS = (
+    "network_id, version_number, parent_version_number, ancestors, keyframe_snapshot_id,"
+    " changes_since_keyframe, title, created_at, last_accessed_at, status, framework_name,"
+    " network_description, metadata, timesteps"
+)
+_VERSION_VALUES = (
+    ":network_id, :number, :parent, :ancestors, :snapshot_id, 0, 'save', now(), now(),"
+    " 'not_run', 'pypsa', '', '{}', '{}'"
+)
 _INSERT_VERSION = text(
-    "INSERT INTO version (network_id, version_number, parent_version_number, ancestors,"
-    " keyframe_snapshot_id, changes_since_keyframe, title, created_at, last_accessed_at,"
-    " status, framework_name, network_description, metadata, timesteps)"
-    " VALUES (:network_id, :number, :parent, :ancestors, :snapshot_id, 0, 'save', now(),"
-    " now(), 'not_run', 'pypsa', '', '{}', '{}')"
+    f"INSERT INTO version ({_VERSION_COLUMNS}, constraints) VALUES ({_VERSION_VALUES}, '[]')"
+)
+_INSERT_VERSION_BEFORE_0003 = text(
+    f"INSERT INTO version ({_VERSION_COLUMNS}) VALUES ({_VERSION_VALUES})"
 )
 
 
-async def _create_network_with_keyframe(connection: Any, name: str) -> tuple[int, int]:
+async def _create_network_with_keyframe(
+    connection: Any, name: str, insert_version: TextClause = _INSERT_VERSION
+) -> tuple[int, int]:
     network_id = (await connection.execute(_INSERT_NETWORK, {"name": name})).scalar_one()
-    snapshot_id = await _create_version_with_keyframe(connection, network_id, [1])
+    snapshot_id = await _create_version_with_keyframe(connection, network_id, [1], insert_version)
     return int(network_id), snapshot_id
 
 
 async def _create_version_with_keyframe(
-    connection: Any, network_id: int, ancestors: list[int]
+    connection: Any,
+    network_id: int,
+    ancestors: list[int],
+    insert_version: TextClause = _INSERT_VERSION,
 ) -> int:
     """The keyframe goes in first, as a first version's does."""
     number, *older = ancestors
     keyframe = {"network_id": network_id, "number": number}
     snapshot_id = (await connection.execute(_INSERT_KEYFRAME, keyframe)).scalar_one()
     version = keyframe | {"parent": next(iter(older), None), "ancestors": ancestors}
-    await connection.execute(_INSERT_VERSION, version | {"snapshot_id": snapshot_id})
+    await connection.execute(insert_version, version | {"snapshot_id": snapshot_id})
     return int(snapshot_id)
 
 
@@ -428,6 +443,36 @@ def test_revision_0002_creates_the_value_kind_check_of_the_schema(postgresql_url
 
     # Assert
     assert created == declared
+
+
+def test_revision_0003_gives_each_version_written_before_it_no_constraints(
+    postgresql_url: str,
+) -> None:
+    # Arrange
+    _run_on_the_database(postgresql_url, _write_a_version_at_revision_0002)
+
+    # Act
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+
+    # Assert
+    assert _run_on_the_database(postgresql_url, _read_every_constraints_list) == [[]]
+
+
+async def _write_a_version_at_revision_0002(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.run_sync(_upgrade_to, "0002")
+        await _create_network_with_keyframe(connection, "baseline", _INSERT_VERSION_BEFORE_0003)
+
+
+def _upgrade_to(connection: Connection, revision: str) -> None:
+    configuration = build_migration_config()
+    configuration.attributes["connection"] = connection
+    command.upgrade(configuration, revision)
+
+
+async def _read_every_constraints_list(engine: AsyncEngine) -> list[Any]:
+    async with engine.connect() as connection:
+        return list((await connection.execute(text("SELECT constraints FROM version"))).scalars())
 
 
 class _Lineage(NamedTuple):

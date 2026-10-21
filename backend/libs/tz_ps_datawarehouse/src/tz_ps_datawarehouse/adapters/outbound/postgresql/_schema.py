@@ -91,6 +91,7 @@ VERSION = Table(
     Column("network_description", Text, nullable=False),
     Column("metadata", JSONB, nullable=False),
     Column("timesteps", ARRAY(Text), nullable=False),
+    Column("constraints", JSONB, nullable=False),
     Column("keyframe_snapshot_id", BigInteger, nullable=False),
     Column("changes_since_keyframe", Integer, nullable=False),
     ForeignKeyConstraint(
