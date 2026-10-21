@@ -202,7 +202,8 @@ any attribute is `COMPONENT_BASE`; `active_power` within `active_power_limits`; 
 pair ordered; `rating` is positive; `rating_b` and `rating_c` are not negative. Comparisons
 across conventions are made in MW, multiplying a
 `COMPONENT_BASE` value by `base_power` for the comparison only; the base-power rule fires
-first. The runtime receives the document as written.
+first. A `TwoWindingTransformer`'s base is its `TransformerCircuit`'s `base_power`. The
+runtime receives the document as written.
 
 Rejected: normalising to natural units at import (changes the document on round trip); a
 "per-unit range" rule (no attribute-independent definition).

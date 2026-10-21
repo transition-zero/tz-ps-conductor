@@ -5,6 +5,7 @@ Add module-scoped `conftest.py` files in subdirectories for narrower fixtures.
 """
 
 import json
+import os
 from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
@@ -390,6 +391,22 @@ def generated_network_file_at_scale(tmp_path_factory: pytest.TempPathFactory) ->
     from tests.generated_networks import at_scale
 
     return at_scale(tmp_path_factory.mktemp("generated") / "at_scale.nc")
+
+
+RTS_GMLC_VARIABLE = "TZ_PS_SIENNA_RTS_GMLC"
+
+
+@pytest.fixture(scope="session")
+def rts_gmlc_document() -> Path:
+    """RTS-GMLC is about 6 MB, so it is not committed: the nightly round trip builds it with
+    PowerSystemCaseBuilder.jl and names the document in this variable."""
+    held = os.environ.get(RTS_GMLC_VARIABLE)
+    if not held:
+        pytest.skip(
+            f"{RTS_GMLC_VARIABLE} names no RTS-GMLC document; the sienna-round-trip CI job "
+            "builds one"
+        )
+    return Path(held)
 
 
 class _StubComponent(ComponentModel):

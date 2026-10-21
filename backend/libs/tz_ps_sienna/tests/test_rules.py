@@ -86,6 +86,57 @@ def test_an_operation_cost_that_does_not_fit_its_schema_is_reported(held: str, s
     assert problems[0][1].startswith(starts), problems
 
 
+def _transformer_model(circuit_base: float | None, circuit: str = "c") -> NetworkModel:
+    framework = SiennaFramework()
+    model = NetworkModel(name="rules", framework_name="Sienna")
+    circuit_attributes: dict[str, Any] = {"rating": 1.0, "power_units": "NATURAL_UNITS"}
+    if circuit_base is not None:
+        circuit_attributes["base_power"] = circuit_base
+    model.set_components(
+        [
+            framework.build_component(
+                {"component_type": "TransformerCircuit", "name": "c", **circuit_attributes}
+            ),
+            framework.build_component(
+                {
+                    "component_type": "TwoWindingTransformer",
+                    "name": "t",
+                    "circuit": circuit,
+                    "admittance_units": "COMPONENT_BASE",
+                }
+            ),
+        ]
+    )
+    return model
+
+
+def test_a_transformer_takes_its_base_power_from_its_circuit() -> None:
+    assert _problems(_transformer_model(100.0)) == []
+
+
+@pytest.mark.parametrize(
+    ("circuit_base", "circuit", "says"),
+    [
+        (None, "c", "whose base_power is missing"),
+        (0.0, "c", "whose base_power is not positive"),
+        (100.0, "elsewhere", "which the network does not hold"),
+    ],
+    ids=["no circuit base", "zero circuit base", "no circuit"],
+)
+def test_a_transformer_with_no_circuit_base_is_reported_at_its_circuit(
+    circuit_base: float | None, circuit: str, says: str
+) -> None:
+    problems = _problems(_transformer_model(circuit_base, circuit))
+
+    transformer = [(a, m) for a, m in problems if a == "circuit"]
+    assert len(transformer) == 1, problems
+    message = transformer[0][1]
+    assert says in message, message
+    assert "admittance_units is COMPONENT_BASE" in message, message
+    assert "the circuit's base_power is the device base" in message, message
+    assert "base_power" not in [a for a, _ in problems], problems
+
+
 def test_an_operational_flow_limit_with_absent_leaves_is_not_reported_negative() -> None:
     model = _model(
         "Line",
