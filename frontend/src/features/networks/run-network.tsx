@@ -295,7 +295,7 @@ export function RunNetworkButton({
 		<>
 			<RunTrigger
 				network={network}
-				inFlight={isInFlight(latest) ? latest?.status : undefined}
+				inFlight={isInFlight(latest) ? latest : undefined}
 				next={next}
 				typesLoaded={types.data !== undefined}
 				compact={compact}

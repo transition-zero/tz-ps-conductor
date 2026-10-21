@@ -336,6 +336,7 @@ finding.
 | Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
+| Cancelling a run in flight: the confirm dialog, the cache update and the refusal toasts, behind a full button or the rail's stop icon | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
 | A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
 | A whole series, read in windows at one version (the latest, or a pinned `version`), and its statistics; with `output`, a solve's output series from that version's results | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | A series CSV or its template, and reading a CSV back once into a `CsvTable` (rows, delimiter, column count) whose labels column is read | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
