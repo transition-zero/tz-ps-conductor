@@ -432,6 +432,7 @@ def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
             "required": parameter_type.required,
             "series_support": parameter_type.series_support.value,
             "is_output": parameter_type.is_output_field,
+            "is_read_only": parameter_type.is_read_only,
             "curve": None if parameter_type.curve is None else parameter_type.curve.model_dump(),
             "references": None
             if parameter_type.references is None

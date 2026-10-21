@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import importlib.metadata
+import json
 from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_models import VersionId
+from tz_ps_models.errors import ValueShapeError
 from tz_ps_models.framework import Framework
 
 from tests.steps.api_client import build_client, get
@@ -202,6 +205,189 @@ def _(name: str, sienna_id: int) -> None:
 @then("validate() reports no problem on the Sienna network")
 def _(sienna_context: SiennaContext) -> None:
     sienna_context.held.validate()
+
+
+@given(parsers.parse("a saved Sienna network with a generator whose Sienna id is {sienna_id:d}"))
+def _(sienna_context: SiennaContext, sienna_id: int) -> None:
+    document = build_document(
+        {
+            "ACBus": [{"id": 1, "name": "north", "number": 1, "available": True}],
+            "ThermalStandard": [build_thermal_record(sienna_id, "gas-1", bus=1)],
+        }
+    )
+    sienna_context.network = import_document(document, saved=True)
+
+
+@when(parsers.parse("the modeller sets the generator's Sienna id to {sienna_id:d}"))
+def _(sienna_context: SiennaContext, sienna_id: int) -> None:
+    capture(
+        sienna_context,
+        lambda: sienna_context.held.update_component(
+            "ThermalStandard", "gas-1", set={"id": sienna_id}
+        ),
+    )
+
+
+@when("the modeller clears the generator's Sienna id")
+def _(sienna_context: SiennaContext) -> None:
+    capture(
+        sienna_context,
+        lambda: sienna_context.held.update_component("ThermalStandard", "gas-1", clear=["id"]),
+    )
+
+
+@given(parsers.parse('a saved Sienna network with a ThermalStandard "{name}" added in Composer'))
+def _(sienna_context: SiennaContext, name: str) -> None:
+    network = build_network(saved=True)
+    add_thermal_generator(network, name)
+    network.save(title=f"add {name}")
+    sienna_context.network = network
+    sienna_context.given_id = _read_saved_id("ThermalStandard", name)
+
+
+@when(parsers.parse('the modeller sets the Sienna id of "{name}" to {sienna_id:d}'))
+def _(sienna_context: SiennaContext, name: str, sienna_id: int) -> None:
+    capture(
+        sienna_context,
+        lambda: sienna_context.held.get_component_handle("ThermalStandard", name).set(id=sienna_id),
+    )
+
+
+def _assert_read_only_refusal(context: SiennaContext) -> None:
+    error = context.error
+    # A handle reports a refused value as a ValueShapeError, an update as an
+    # InvalidComponentAttributesError; each carries one failure per attribute.
+    assert isinstance(error, (InvalidComponentAttributesError, ValueShapeError)), repr(error)
+    assert [(failure.attribute, failure.message) for failure in error.failures] == [
+        ("id", "is read-only")
+    ], error.failures
+
+
+@then("the edit is refused and names the id as read-only")
+def _(sienna_context: SiennaContext) -> None:
+    _assert_read_only_refusal(sienna_context)
+
+
+@then(parsers.parse('the edit of "{name}" is refused and names the id as read-only'))
+def _(sienna_context: SiennaContext, name: str) -> None:
+    _assert_read_only_refusal(sienna_context)
+
+
+@then(parsers.parse('"{name}" keeps the Sienna id it was given when it was added'))
+def _(sienna_context: SiennaContext, name: str) -> None:
+    assert isinstance(sienna_context.given_id, int)
+    held = sienna_context.held.find_component("ThermalStandard", name)
+    assert held is not None
+    assert held.metadata.get("id") == sienna_context.given_id
+
+
+@then(parsers.parse("the generator's Sienna id is still {sienna_id:d}"))
+def _(sienna_context: SiennaContext, sienna_id: int) -> None:
+    held = sienna_context.held.find_component("ThermalStandard", "gas-1")
+    assert held is not None
+    assert held.metadata.get("id") == sienna_id
+    assert _read_saved_id("ThermalStandard", "gas-1") == sienna_id
+
+
+@given(
+    parsers.parse(
+        'a saved Sienna network with a ThermalStandard "{name}" whose Sienna id is '
+        "{sienna_id:d}, served over HTTP"
+    )
+)
+def _(
+    sienna_context: SiennaContext, lifecycle_context: LifecycleContext, name: str, sienna_id: int
+) -> None:
+    document = build_document(
+        {
+            "ACBus": [{"id": 1, "name": "north", "number": 1, "available": True}],
+            "ThermalStandard": [build_thermal_record(sienna_id, name, bus=1)],
+        }
+    )
+    sienna_context.network = import_document(document, saved=True)
+    _client(lifecycle_context)
+
+
+def _component_url(name: str) -> str:
+    return f"/api/projects/{PROJECT}/networks/{NETWORK}/components/thermal_standards/{name}"
+
+
+@when(
+    parsers.parse('a client sends a merge patch for "{name}" that sets its Sienna id to {value:d}')
+)
+def _(lifecycle_context: LifecycleContext, name: str, value: int) -> None:
+    lifecycle_context.response = _client(lifecycle_context).patch(
+        _component_url(name),
+        content=json.dumps({"id": value}),
+        headers={"Content-Type": "application/merge-patch+json"},
+    )
+
+
+@then('the response is 422 "invalid-component-attributes" with an error entry at the Sienna id')
+def _(lifecycle_context: LifecycleContext) -> None:
+    response = lifecycle_context.response
+    assert response is not None
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["type"] == "/problems/invalid-component-attributes", body
+    assert [error["location"] for error in body["errors"]] == ["body.id"], body
+
+
+@then(parsers.parse('the Sienna description of ThermalStandard marks "{attribute}" as read-only'))
+def _(lifecycle_context: LifecycleContext, attribute: str) -> None:
+    url = "/api/frameworks/sienna/component-types/thermal_standards"
+    response = get(_client(lifecycle_context), url)
+    fields = {field["name"]: field for field in response.json()["fields"]}
+    assert fields[attribute]["is_read_only"] is True, fields[attribute]
+    assert fields["active_power"]["is_read_only"] is False, fields["active_power"]
+
+
+@then(parsers.parse('"{name}" still has Sienna id {sienna_id:d}'))
+def _(lifecycle_context: LifecycleContext, name: str, sienna_id: int) -> None:
+    response = get(_client(lifecycle_context), _component_url(name))
+    assert response.json()["component"]["id"] == sienna_id, response.text
+
+
+@given(
+    parsers.parse(
+        'a later version in which the modeller added a ThermalStandard "{name}", which got '
+        "Sienna id {sienna_id:d}"
+    )
+)
+def _(sienna_context: SiennaContext, name: str, sienna_id: int) -> None:
+    network = sienna_context.held
+    sienna_context.versions.append(str(network.version))
+    add_thermal_generator(network, name)
+    network.save(title=f"add {name}")
+    assert _read_saved_id("ThermalStandard", name) == sienna_id
+
+
+@when(
+    parsers.parse(
+        'the modeller restores the first version, adds a ThermalStandard "{name}" and saves'
+    )
+)
+def _(sienna_context: SiennaContext, name: str) -> None:
+    project = Project.get(PROJECT)
+    project.restore_version(NETWORK, VersionId(sienna_context.versions[0]))
+    network = project.get_network(NETWORK)
+    add_thermal_generator(network, name)
+    network.save(title=f"add {name}")
+
+
+@then(
+    parsers.parse(
+        'in every version of the network, Sienna id {sienna_id:d} belongs to "{name}" alone'
+    )
+)
+def _(sienna_context: SiennaContext, sienna_id: int, name: str) -> None:
+    project = Project.get(PROJECT)
+    versions = project.get_network(NETWORK).list_versions()
+    assert len(versions) == 4, versions
+    for version in versions:
+        held = project.get_network(NETWORK, version_id=version.version_id)
+        owners = [c.name for c in held.components if c.metadata.get("id") == sienna_id]
+        assert owners in ([], [name]), (version.version_number, owners)
 
 
 @given("a saved Sienna network with a thermal generator")

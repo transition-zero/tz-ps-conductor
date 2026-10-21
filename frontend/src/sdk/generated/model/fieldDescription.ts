@@ -80,6 +80,8 @@ export interface FieldDescription {
   series_support: SeriesSupport;
   /** Whether a solve writes the field, rather than a client. */
   is_output: boolean;
+  /** Whether the framework sets the field itself, such as a Sienna id, so that a write which sets, changes or clears it is refused. */
+  is_read_only: boolean;
   /** The piecewise curve the field can hold in place of a value, or null where it holds none. */
   curve: CurveSupport | null;
   /** What the field's value names, or null where it names nothing. For a `component` reference the value is the target component's `name`; for an `attribute` reference it is an attribute's name, e.g. `co2_emissions`. */

@@ -38,6 +38,8 @@ URL_TOKENS: Final[Mapping[str, str]] = {
     "EnergyReservoirStorage": "energy_reservoir_storages",
 }
 
+SIENNA_ID: Final = "id"
+
 _SCALARS: Final[Mapping[str, ValueType]] = {
     "number": ValueType.FLOAT,
     "integer": ValueType.INT,
@@ -156,6 +158,7 @@ def _build_input(held: _Input, definitions: Mapping[str, Any]) -> ParameterType 
         default=default if isinstance(default, (bool, int, float, str)) else None,
         required=held.required,
         references=held.reference,
+        is_read_only=held.attribute == SIENNA_ID,
     )
 
 

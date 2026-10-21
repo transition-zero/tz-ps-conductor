@@ -64,6 +64,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
+from tz_ps_datawarehouse.adapters.outbound._id_counters import build_document_with_held_counters
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -140,6 +141,13 @@ class _PendingRenameError(Exception):
     def __init__(self, project: str) -> None:
         super().__init__(project)
         self.project = project
+
+
+class _Lineage(NamedTuple):
+    parent_sha: str
+    current_sha: str
+    """The version current when the save was prepared, which a save onto an older parent
+    differs from."""
 
 
 @dataclass(frozen=True)
@@ -879,7 +887,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         mirror each copy from it, and the mirror is written last.
         """
         _, name = _build_segments(write_request.key)
-        document = self._build_document_for_write(write_request, name, parent_sha)
+        document = self._build_document_for_write(
+            write_request, name, _Lineage(parent_sha, current.expected)
+        )
         with TemporaryDirectory() as scratch:
             save = _Save(
                 document,
@@ -928,26 +938,27 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return blobs
 
     def _build_document_for_write(
-        self, write_request: _WriteRequest, name_segment: str, parent_sha: str
+        self, write_request: _WriteRequest, name_segment: str, lineage: _Lineage
     ) -> dict[str, Any]:
         """What the new version holds, as a stored network document. Only a whole model
         builds a NetworkModel; the other forms read the parent's own document."""
-        document = self._build_content_document(write_request, name_segment, parent_sha)
+        document = self._build_content_document(write_request, name_segment, lineage)
         if write_request.status is not None:
             document[_STATUS] = write_request.status.value
         return document
 
     def _build_content_document(
-        self, write_request: _WriteRequest, name_segment: str, parent_sha: str
+        self, write_request: _WriteRequest, name_segment: str, lineage: _Lineage
     ) -> dict[str, Any]:
         content = write_request.content
+        parent = self._read_document_at_commit(name_segment, lineage.parent_sha)
         if isinstance(content, NetworkModel):
-            return dict(
-                build_network_as_written(
-                    write_request.key, content, write_request.status
-                ).model_dump(mode="json")
-            )
-        parent = self._read_document_at_commit(name_segment, parent_sha)
+            written = build_network_as_written(write_request.key, content, write_request.status)
+            document = build_document_with_held_counters(written.model_dump(mode="json"), parent)
+            if lineage.current_sha in (lineage.parent_sha, _git.UNBORN):
+                return document
+            current = self._read_document_at_commit(name_segment, lineage.current_sha)
+            return build_document_with_held_counters(document, current)
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
         # A series change is an edit, so it clears the last solve as every other edit does.

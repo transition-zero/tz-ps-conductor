@@ -109,9 +109,11 @@ class ComponentHandle(Generic[_ComponentT_co]):
 
     def _build_set_values(self, attributes: Mapping[str, object]) -> dict[str, object]:
         dry_run = self._held.model_copy()
-        refusals: list[Refusal] = []
+        refusals = self._list_read_only_refusals(attributes)
         written: dict[str, object] = {}
         for attribute, value in attributes.items():
+            if any(refusal.failure.attribute == attribute for refusal in refusals):
+                continue
             outcome = self._build_set_outcome(dry_run, attribute, value)
             if isinstance(outcome, Refusal):
                 refusals.append(outcome)
@@ -154,10 +156,14 @@ class ComponentHandle(Generic[_ComponentT_co]):
         refused = list_boolean_failures(self._network.model, component_type, attributes)
         return validate_numeric_attributes(component_type, name, refused, ValueShapeError)
 
+    def _list_read_only_refusals(self, attributes: Iterable[str]) -> list[Refusal]:
+        failures = self._network._list_read_only_failures(self._held.component_type, attributes)
+        return [Refusal(failure) for failure in failures]
+
     def clear(self, *attributes: str) -> Self:
         self._validate_component_is_held()
         dry_run = self._held.model_copy()
-        refusals = [
+        refusals = self._list_read_only_refusals(attributes) or [
             refusal
             for attribute in attributes
             if (refusal := self._find_clear_refusal(dry_run, attribute)) is not None

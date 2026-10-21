@@ -117,6 +117,7 @@ export function field(
 		required: null,
 		series_support: "none",
 		is_output: false,
+		is_read_only: false,
 		curve: null,
 		references: null,
 		default_rank: null,

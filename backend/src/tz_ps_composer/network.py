@@ -747,6 +747,13 @@ class Network:
         reserved = [key for key in NOT_ATTRIBUTES if key in attributes]
         if reserved:
             raise TypeError(f"{', '.join(reserved)} cannot be given as an attribute")
+        read_only = self._list_read_only_failures(first, attributes)
+        if read_only:
+            raise InvalidComponentAttributesError(
+                f"invalid attributes for {first} {name!r}: "
+                + ", ".join(f"{failure.attribute} - {failure.message}" for failure in read_only),
+                tuple(read_only),
+            )
         refusals: list[Refusal] = []
         written: dict[str, object] = {}
         for attribute, value in attributes.items():
@@ -896,11 +903,13 @@ class Network:
             for attribute in cleared
             if attribute in changed
         ]
+        read_only = self._list_read_only_failures(held.component_type, (*changed, *cleared))
+        failures += read_only
         required = self._list_required_attributes(held.component_type)
         failures += [
             AttributeFailure(attribute, "required, so it cannot be cleared")
             for attribute in cleared
-            if attribute in required
+            if attribute in required and attribute not in {f.attribute for f in read_only}
         ]
         if failures:
             raise InvalidComponentAttributesError(
@@ -908,6 +917,20 @@ class Network:
                 + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
                 tuple(failures),
             )
+
+    def _list_read_only_failures(
+        self, component_type: str, attributes: Iterable[str]
+    ) -> list[AttributeFailure]:
+        """A failure for each of ``attributes`` the framework sets itself, which no write may
+        set, change or clear."""
+        declared = self._model.find_component_type(component_type)
+        if declared is None:
+            return []
+        return [
+            AttributeFailure(attribute, "is read-only")
+            for attribute in attributes
+            if (found := declared.find_parameter_type(attribute)) is not None and found.is_read_only
+        ]
 
     def _list_required_attributes(self, component_type: str) -> frozenset[str]:
         declared = self._model.find_component_type(component_type)

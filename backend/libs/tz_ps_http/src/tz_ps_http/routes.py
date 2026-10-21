@@ -2310,6 +2310,7 @@ def _build_field_description(parameter_type: ParameterType) -> schemas.FieldDesc
         required=parameter_type.required,
         series_support=parameter_type.series_support,
         is_output=parameter_type.is_output_field,
+        is_read_only=parameter_type.is_read_only,
         curve=_build_curve_support(parameter_type.curve),
         references=_build_field_reference(parameter_type.references),
         default_rank=parameter_type.default_rank,

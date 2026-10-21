@@ -21,6 +21,7 @@ class SiennaContext:
     network: Network | None = None
     error: Exception | None = None
     versions: list[str] = field(default_factory=list)
+    given_id: object = None
 
     @property
     def held(self) -> Network:

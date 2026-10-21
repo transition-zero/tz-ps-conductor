@@ -7,7 +7,8 @@ from typing import Any, Final
 
 from tz_ps_models import ComponentModel, NetworkModel
 
-SIENNA_ID: Final = "id"
+from tz_ps_sienna.component_types import SIENNA_ID
+
 COUNTER: Final = "sienna"
 """The network's ``id_counters`` key for Sienna ids."""
 

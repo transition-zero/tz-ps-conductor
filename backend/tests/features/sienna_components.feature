@@ -33,6 +33,38 @@ Feature: Sienna components
     Then the saved "gas-new" has Sienna id 41
     And validate() reports no problem on the Sienna network
 
+  Scenario: An imported Sienna id cannot be edited
+    Given a saved Sienna network with a generator whose Sienna id is 7
+    When the modeller sets the generator's Sienna id to 8
+    Then the edit is refused and names the id as read-only
+    And the generator's Sienna id is still 7
+
+  Scenario: An imported Sienna id cannot be cleared
+    Given a saved Sienna network with a generator whose Sienna id is 7
+    When the modeller clears the generator's Sienna id
+    Then the edit is refused and names the id as read-only
+    And the generator's Sienna id is still 7
+
+  Scenario: A Sienna id cannot be set on a component created in Composer
+    Given a saved Sienna network with a ThermalStandard "gas-9" added in Composer
+    When the modeller sets the Sienna id of "gas-9" to 99
+    Then the edit of "gas-9" is refused and names the id as read-only
+    And "gas-9" keeps the Sienna id it was given when it was added
+
+  Scenario: A merge patch that sets a Sienna id is refused at that attribute
+    Given a saved Sienna network with a ThermalStandard "gas-1" whose Sienna id is 7, served over HTTP
+    When a client sends a merge patch for "gas-1" that sets its Sienna id to 8
+    Then the response is 422 "invalid-component-attributes" with an error entry at the Sienna id
+    And the Sienna description of ThermalStandard marks "id" as read-only
+    And "gas-1" still has Sienna id 7
+
+  Scenario: A component added after a restore gets an id the network has never given
+    Given a saved Sienna network whose highest Sienna id is 40
+    And a later version in which the modeller added a ThermalStandard "gas-a", which got Sienna id 41
+    When the modeller restores the first version, adds a ThermalStandard "gas-b" and saves
+    Then the saved "gas-b" has Sienna id 42
+    And in every version of the network, Sienna id 41 belongs to "gas-a" alone
+
   Scenario: An output attribute cannot be written outside a solve
     Given a saved Sienna network with a thermal generator
     When the modeller sets the generator's active_power_dispatch series
