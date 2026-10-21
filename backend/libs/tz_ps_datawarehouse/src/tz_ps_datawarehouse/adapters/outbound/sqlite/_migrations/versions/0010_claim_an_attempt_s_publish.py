@@ -19,7 +19,7 @@ depends_on = None
 
 def upgrade() -> None:
     with op.batch_alter_table("jobs", schema=None) as batch_op:
-        batch_op.add_column(sa.Column("publish_started_at", sa.String(), nullable=True))
+        batch_op.add_column(sa.Column("version_write_started_at", sa.String(), nullable=True))
 
     op.execute(
         "UPDATE jobs SET outcome_json = json_set(json_remove(outcome_json, '$.is_success'), "
@@ -40,4 +40,4 @@ def downgrade() -> None:
     op.execute("UPDATE jobs SET status = 'failed' WHERE status = 'cancelled'")
 
     with op.batch_alter_table("jobs", schema=None) as batch_op:
-        batch_op.drop_column("publish_started_at")
+        batch_op.drop_column("version_write_started_at")

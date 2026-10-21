@@ -189,8 +189,8 @@ class SqliteRunStore(DurableRunStore):
 
     def mark_publishing(self, job_id: str) -> JobStatus:
         with self._engine.begin() as connection:
-            started = func.coalesce(JOBS.c.publish_started_at, _build_now_timestamp())
-            if _advance(connection, job_id, {"publish_started_at": started}):
+            started = func.coalesce(JOBS.c.version_write_started_at, _build_now_timestamp())
+            if _advance(connection, job_id, {"version_write_started_at": started}):
                 logger.info("job %r is publishing its results", job_id)
             return self._get_job(connection, job_id).status
 
@@ -201,7 +201,7 @@ class SqliteRunStore(DurableRunStore):
             "finished_at": _build_now_timestamp(),
         }
         with self._engine.begin() as connection:
-            if _advance(connection, job_id, cancelled, JOBS.c.publish_started_at.is_(None)):
+            if _advance(connection, job_id, cancelled, JOBS.c.version_write_started_at.is_(None)):
                 _close_the_run_of_job(
                     connection, job_id, finished=False, output_version_id=None, measurements=None
                 )

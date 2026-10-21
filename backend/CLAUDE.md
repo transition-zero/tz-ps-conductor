@@ -1997,7 +1997,7 @@ lost.
     whose `mark_running` answers `CANCELLED`.
   - **A cancel loses once the publish starts, so a cancelled run never has a result
     version.** `LocalSolveWorker.publish` calls `RunStore.mark_publishing` before it
-    writes, which stamps the job's `publish_started_at` (revision 0010), and
+    writes, which stamps the job's `version_write_started_at` (revision 0010), and
     `mark_cancelled` writes only while that is null. A publish that finds the job
     cancelled writes nothing.
 - **Durability is the only execution path.** `tz_ps_durable_runner` holds a DBOS
