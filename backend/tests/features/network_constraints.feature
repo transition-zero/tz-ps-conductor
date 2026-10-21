@@ -20,8 +20,8 @@ Feature: A network's custom constraints
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A network created without constraints reports none
     Given a running API against an empty warehouse
@@ -65,7 +65,7 @@ Feature: A network's custom constraints
       | calliope  | flow_cap        |
 
   Scenario: A replace of the constraints is titled as one
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}]
     And the version the body reports is remembered as "replaced"
@@ -86,8 +86,8 @@ Feature: A network's custom constraints
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A replace of the constraints with a stale If-Match is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -103,11 +103,11 @@ Feature: A network's custom constraints
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: An earlier version reports the constraints it held
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the constraints of the network are replaced with [{"name": "first", "expression": "sum(Generator.p_nom) <= 5"}]
     And the version the body reports is remembered as "first"
@@ -119,7 +119,7 @@ Feature: A network's custom constraints
     Then the network reports the constraints [{"name": "second", "expression": "sum(Generator.p_nom) <= 6", "description": ""}]
 
   Scenario: Constraints added, removed and changed are compared by name
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the constraints of the network are replaced with [{"name": "gone", "expression": "sum(Generator.p_nom) <= 5"}, {"name": "kept", "expression": "sum(Generator.p_nom) <= 6", "description": "old"}, {"name": "same", "expression": "sum(Load.p_set) >= 1"}]
     And the version the body reports is remembered as "before"
@@ -146,7 +146,7 @@ Feature: A network's custom constraints
     And the comparison counts 0 added, 0 removed and 0 changed
 
   Scenario: A restore brings back the constraints of the version it restores
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5", "description": "kept"}]
     And the version the body reports is remembered as "constrained"
@@ -225,8 +225,8 @@ Feature: A network's custom constraints
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: The version a run authors keeps the network's constraints, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -244,8 +244,8 @@ Feature: A network's custom constraints
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: Replacing the constraints of a network that does not exist is refused
     Given a running API against an empty warehouse

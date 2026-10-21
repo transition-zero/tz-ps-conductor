@@ -1,5 +1,5 @@
-"""Kept out of the network contract module, whose ``needs_components`` mark would skip the
-PostgreSQL backend that ``add`` already reaches."""
+"""Kept out of the network contract module, whose marks would skip the PostgreSQL backend
+that ``add`` already reaches."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def test_an_add_whose_text_holds_the_nul_character_writes_nothing(
     assert networks.list() == []
 
 
-@pytest.mark.usefixtures("acme", "needs_components")
+@pytest.mark.usefixtures("acme", "needs_saves")
 @_TEXT_HOLDING_THE_NUL_CHARACTER
 def test_an_update_whose_text_holds_the_nul_character_writes_nothing(
     networks: NetworkWarehouse, title: str, description: str

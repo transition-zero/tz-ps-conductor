@@ -23,8 +23,8 @@ Feature: Several component edits in one version
 
     Examples:
       | backend     | versions |
-      | git-backed  | 2        |
-      | file-backed | 1        |
+      | versioned   | 2        |
+      | unversioned | 1        |
 
   Scenario: A batch create writes a curve in its body
     Given a running API against an empty warehouse
@@ -34,7 +34,7 @@ Feature: Several component edits in one version
     And network "baseline" of project "acme" holds a capital_cost curve on generator "g" through (0.0, 0.0) and (500.0, 4.0)
 
   Scenario: A batch is titled with the count of its operations
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline"
     When {"operations": [{"op": "create", "type": "buses", "name": "b"}, {"op": "create", "type": "generators", "name": "g", "body": {"bus": "b"}}]} is sent as a batch to "acme"/"baseline"
     And the version the body reports is remembered as "batched"
@@ -42,7 +42,7 @@ Feature: Several component edits in one version
     Then the version body is titled "edit 2 components"
 
   Scenario: A batch of one operation is titled in the singular
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline"
     When {"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
     And the version the body reports is remembered as "batched"
@@ -50,7 +50,7 @@ Feature: Several component edits in one version
     Then the version body is titled "edit 1 component"
 
   Scenario: A batch saves the title and description it is given
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline"
     When {"title": "Add the north bus", "description": "For the 2030 run", "operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
     And the version the body reports is remembered as "batched"
@@ -59,7 +59,7 @@ Feature: Several component edits in one version
     And the version body is described as "For the 2030 run"
 
   Scenario Outline: A batch without a description is described by its request note
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline"
     When {<fields>"operations": [{"op": "create", "type": "buses", "name": "b"}]} is sent as a batch to "acme"/"baseline"
     And the version the body reports is remembered as "batched"
@@ -328,7 +328,7 @@ Feature: Several component edits in one version
     And the problem is a "precondition-failed"
 
   Scenario: A delete with cascade takes what requires the component, and the batch lists what it removed
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline"
     And "acme"/"baseline" holds bus "b" and what refers to it
     When {"operations": [{"op": "delete", "type": "buses", "name": "b", "cascade": true}]} is sent as a batch to "acme"/"baseline"

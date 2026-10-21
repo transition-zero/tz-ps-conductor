@@ -28,8 +28,11 @@ from tz_ps_datawarehouse import (
     SolveResult,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.adapters.outbound import _json_rename, json_network_warehouse
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _json_rename,
+    json_network_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
     discard_series_except,
@@ -37,8 +40,12 @@ from tz_ps_datawarehouse.adapters.outbound._paths import (
     list_project_record_paths,
     list_series_directories,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,

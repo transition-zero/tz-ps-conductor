@@ -17,13 +17,13 @@ from tests.steps.api_client import (
 from tz_ps_composer.project import Project
 
 
-@pytest.mark.parametrize("backend", ["git-backed", "file-backed"])
+@pytest.mark.parametrize("backend", ["versioned", "unversioned"])
 def test_a_description_another_write_set_first_writes_nothing(
-    monkeypatch: pytest.MonkeyPatch, backend: str
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, str]], backend: str
 ) -> None:
     # Arrange
     with ExitStack() as stack:
-        client = build_client_on(stack, monkeypatch, backend)
+        client = build_client_on(stack, monkeypatch, storage_by_backend[backend])
         create_project(client)
         create_network(client)
         patch(client, network_url(), {"description": "2030 pathways"})

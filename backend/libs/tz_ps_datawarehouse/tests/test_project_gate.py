@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from tz_ps_datawarehouse.adapters.outbound import _project_gate
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _project_gate
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
 

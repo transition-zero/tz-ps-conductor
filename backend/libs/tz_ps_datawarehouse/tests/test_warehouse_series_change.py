@@ -18,7 +18,9 @@ from tz_ps_datawarehouse import (
     SeriesChangeRefusedError,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentModel,
@@ -97,7 +99,7 @@ class _GeneratorOnlyFramework(Framework):
         raise NotImplementedError
 
 
-pytestmark = pytest.mark.usefixtures("needs_components")
+pytestmark = pytest.mark.usefixtures("needs_series")
 
 
 @pytest.fixture(autouse=True)
