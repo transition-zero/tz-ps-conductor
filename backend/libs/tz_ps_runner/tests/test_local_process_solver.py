@@ -34,6 +34,7 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import (
     LocalProcessSolver,
+    NonPositivePollIntervalError,
     PreparedSolve,
     PreparedSolveFactory,
     SolveProcessSettings,
@@ -402,6 +403,16 @@ def test_a_cancelled_solve_kills_its_process_and_raises(tmp_path: Path) -> None:
     size = heartbeat.stat().st_size
     time.sleep(_QUIET_SECONDS)
     assert heartbeat.stat().st_size == size
+
+
+@pytest.mark.parametrize("poll_seconds", [0.0, -1.0])
+def test_settings_refuse_a_poll_interval_of_zero_or_less(
+    tmp_path: Path, poll_seconds: float
+) -> None:
+    with pytest.raises(NonPositivePollIntervalError, match=str(poll_seconds)):
+        SolveProcessSettings(
+            stand_ins.build_a_success, tmp_path, stand_ins.ROOMY_MEMORY_LIMIT_BYTES, poll_seconds
+        )
 
 
 class _Steps:

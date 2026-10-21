@@ -32,6 +32,12 @@ class RunFinishedError(ValueError):
         self.status = status
 
 
+class NonPositivePollIntervalError(ValueError):
+    def __init__(self, poll_seconds: float) -> None:
+        super().__init__(f"poll_seconds must be greater than 0, not {poll_seconds}")
+        self.poll_seconds = poll_seconds
+
+
 class UnknownSolverError(KeyError):
     """Raised when no solver is registered for a framework."""
 

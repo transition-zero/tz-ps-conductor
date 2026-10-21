@@ -30,6 +30,7 @@ from tz_ps_ports import (
     TransientSolveErrorResponse,
 )
 
+from tz_ps_runner.errors import NonPositivePollIntervalError
 from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,10 @@ class SolveProcessSettings:
 
     poll_seconds: float
     """How often a running solve asks ``SolveRequest.cancellation``."""
+
+    def __post_init__(self) -> None:
+        if self.poll_seconds <= 0:
+            raise NonPositivePollIntervalError(self.poll_seconds)
 
 
 class LocalProcessSolver(Solver, SolveOptionsBuilder):
