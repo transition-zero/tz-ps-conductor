@@ -146,6 +146,23 @@ def _build_text_in_a_series() -> pypsa.Network:
     return network
 
 
+def _build_whitespace_in_a_name() -> pypsa.Network:
+    network = pypsa.Network(name="whitespace-in-a-name")
+    network.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", "b0")
+    network.add("Generator", "g\xa0", bus="b0", p_nom=100.0)
+    network.components["generators"].dynamic["p_max_pu"] = pd.DataFrame(
+        {"g\xa0": [1.0, 0.5, 0.25]}, index=network.snapshots
+    )
+    return network
+
+
+def _build_names_the_same_once_stripped() -> pypsa.Network:
+    network = _build_two_generators()
+    network.add("Generator", "g0\xa0", bus="b0", p_nom=10.0)
+    return network
+
+
 def _build_multi_period() -> pypsa.Network:
     network = pypsa.Network(name="multi-period")
     network.add("Bus", "b0")
@@ -193,6 +210,8 @@ _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "text-in-a-series.nc": _build_text_in_a_series,
     "negative-capacity.nc": _build_negative_capacity,
     "multi-period.nc": _build_multi_period,
+    "whitespace-in-a-name.nc": _build_whitespace_in_a_name,
+    "names-the-same-once-stripped.nc": _build_names_the_same_once_stripped,
 }
 
 
