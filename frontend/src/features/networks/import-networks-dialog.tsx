@@ -1,5 +1,5 @@
 import { FileIcon, FolderOpenIcon, SpinnerIcon } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
@@ -35,6 +35,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { formatSize } from "#/ui/lib/format-size";
+import { importFiles } from "./folder-import";
 import {
 	type FolderFile,
 	NETWORK_FILE_EXTENSIONS,
@@ -48,6 +49,7 @@ import {
 	registerFolderPicker,
 	useImportNetworksOpening,
 } from "./import-networks-opener";
+import { type FolderImportRow, ProgressList } from "./import-progress-list";
 import { preselectFramework } from "./network-import";
 
 // The one host of the Import networks dialog, with the folder input that
@@ -56,6 +58,7 @@ export function ImportNetworksHost() {
 	const opening = useImportNetworksOpening();
 	const input = useRef<HTMLInputElement | null>(null);
 	const choosingFor = useRef<string | undefined>(undefined);
+	const [busy, setBusy] = useState(false);
 
 	useEffect(
 		() =>
@@ -90,14 +93,18 @@ export function ImportNetworksHost() {
 			<Dialog
 				open={opening !== undefined}
 				onOpenChange={(next) => {
-					if (!next) {
+					if (!next && !busy) {
 						closeImportNetworks();
 					}
 				}}
 			>
 				<DialogContent className="sm:max-w-3xl">
 					{opening !== undefined && (
-						<ImportNetworks key={opening.key} opening={opening} />
+						<ImportNetworks
+							key={opening.key}
+							opening={opening}
+							onBusyChange={setBusy}
+						/>
 					)}
 				</DialogContent>
 			</Dialog>
@@ -117,11 +124,15 @@ function rootOf(source: FileSource): string | undefined {
 
 function ImportNetworks({
 	opening: { project, source },
+	onBusyChange,
 }: {
 	opening: ImportNetworksOpening;
+	onBusyChange: (busy: boolean) => void;
 }) {
+	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<CollectProgress | undefined>();
 	const [collected, setCollected] = useState<CollectedFiles | undefined>();
+	const [importing, setImporting] = useState<FolderImportRow[] | undefined>();
 
 	useEffect(() => {
 		let current = true;
@@ -136,6 +147,27 @@ function ImportNetworks({
 
 	const listed = useQuery(getListNetworksQueryOptions(project));
 
+	const start = (
+		files: { shown: string; name: string; file: File }[],
+		framework: string,
+	) => {
+		setImporting(
+			files.map((file) => ({ ...file, status: { state: "waiting" } })),
+		);
+		onBusyChange(true);
+		void importFiles(
+			files,
+			{ project, framework, queryClient },
+			(index, status) =>
+				setImporting((rows) =>
+					rows?.map((row, at) => (at === index ? { ...row, status } : row)),
+				),
+		).finally(() => onBusyChange(false));
+	};
+
+	if (importing !== undefined) {
+		return <ProgressList project={project} rows={importing} />;
+	}
 	if (collected === undefined || listed.isPending) {
 		return (
 			<Reading project={project} root={rootOf(source)} progress={progress} />
@@ -149,6 +181,7 @@ function ImportNetworks({
 			project={project}
 			collected={collected}
 			networks={listed.data?.items.map((network) => network.name) ?? []}
+			onImport={start}
 		/>
 	);
 }
@@ -262,10 +295,15 @@ function ReviewList({
 	project,
 	collected,
 	networks,
+	onImport,
 }: {
 	project: string;
 	collected: CollectedFiles;
 	networks: readonly string[];
+	onImport: (
+		files: { shown: string; name: string; file: File }[],
+		framework: string,
+	) => void;
 }) {
 	const { root, leftOut } = collected;
 	// Named once, over the networks listed when the read ended.
@@ -428,7 +466,21 @@ function ReviewList({
 					{plural(chosen.length, "network")}, {formatSize(bytes)}
 				</span>
 				<CancelButton />
-				<Button type="button" disabled={blocked}>
+				<Button
+					type="button"
+					disabled={blocked}
+					onClick={() =>
+						framework !== undefined &&
+						onImport(
+							chosen.map((row) => ({
+								shown: row.shown,
+								name: nameOf(row).trim(),
+								file: row.file,
+							})),
+							framework,
+						)
+					}
+				>
 					Import {plural(chosen.length, "network")}
 				</Button>
 			</Footer>

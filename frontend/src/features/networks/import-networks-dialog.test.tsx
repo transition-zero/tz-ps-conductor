@@ -1,4 +1,6 @@
+import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
+import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
@@ -12,13 +14,20 @@ import {
 	fakeFile,
 } from "#/test/drop";
 import { tree } from "#/test/explorer";
-import { network, networkPage, project, projectPage } from "#/test/fixtures";
+import {
+	network,
+	networkImport,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
 import {
 	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
@@ -402,4 +411,184 @@ test("an empty chosen folder says the folder holds no .nc files", async () => {
 	expect(
 		dialog().getByText("The folder holds no .nc files."),
 	).toBeInTheDocument();
+});
+
+// Each upload waits until the test lets it through, and is accepted as import i-<n>;
+// `ends(name)` says how that import ends.
+function arrangeUploads(ends: (name: string) => Partial<NetworkImport>) {
+	const sent: string[] = [];
+	const held: (() => void)[] = [];
+	server.use(
+		http.post("*/projects/:project/networks:import", async ({ request }) => {
+			const body = await request.text();
+			sent.push(/name="file"; filename="([^"]*)"/.exec(body)?.[1] ?? "");
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			const n = sent.length;
+			await new Promise<void>((resolve) => held.push(resolve));
+			return HttpResponse.json(networkImport(`i-${n}`, { name }), {
+				status: 202,
+			});
+		}),
+		http.get("*/imports/:id", ({ params }) => {
+			const n = Number((params.id as string).slice(2));
+			const name = names[n - 1] ?? "";
+			return HttpResponse.json(
+				networkImport(params.id as string, { name, ...ends(name) }),
+			);
+		}),
+	);
+	const names: string[] = [];
+	return {
+		sent,
+		names,
+		letThrough: async (count: number) => {
+			await waitFor(() => expect(sent).toHaveLength(count));
+			held[count - 1]?.();
+		},
+	};
+}
+
+// The open dialog hides the rest of the page from the accessibility tree.
+function rail() {
+	return within(
+		screen.getByRole("navigation", { name: "Projects", hidden: true }),
+	);
+}
+
+function statusOf(name: string) {
+	return within(dialog().getByRole("listitem", { name }));
+}
+
+async function tick(ms = 2_000) {
+	await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+test("the files upload one at a time, in the order of the list, and the networks list refreshes after each import", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let listed = networkPage([]);
+	const uploads = arrangeUploads((name) => {
+		listed = networkPage([...listed.items, network("Sandbox", name)]);
+		return { status: "succeeded", network: network("Sandbox", name) };
+	});
+	uploads.names.push("base", "2030 - high", "2030 - low");
+	const { router } = await importFolder(
+		directory("scenarios", [
+			directory("2030", [fakeFile("low.nc"), fakeFile("high.nc")]),
+			fakeFile("base.nc"),
+		]),
+	);
+	server.use(getListNetworksMockHandler(() => listed));
+
+	// Act
+	await userEvent.click(importButton());
+
+	// Assert
+	await waitFor(() => expect(uploads.sent).toHaveLength(1));
+	expect(statusOf("base").getByText("Uploading")).toBeInTheDocument();
+	expect(statusOf("2030 - high").getByText("Waiting")).toBeInTheDocument();
+	expect(statusOf("2030 - low").getByText("Waiting")).toBeInTheDocument();
+
+	// Act
+	await uploads.letThrough(1);
+	await waitFor(() => expect(uploads.sent).toHaveLength(2));
+
+	// Assert
+	expect(statusOf("2030 - high").getByText("Uploading")).toBeInTheDocument();
+	expect(statusOf("2030 - low").getByText("Waiting")).toBeInTheDocument();
+
+	// Act
+	await tick();
+
+	// Assert
+	await waitFor(() =>
+		expect(statusOf("base").getByText("Imported")).toBeInTheDocument(),
+	);
+	expect(rail().getByText("base")).toBeInTheDocument();
+	expect(statusOf("2030 - high").getByText("Uploading")).toBeInTheDocument();
+
+	// Act
+	await uploads.letThrough(2);
+	await uploads.letThrough(3);
+	await tick();
+
+	// Assert
+	expect(uploads.sent).toEqual(["base.nc", "high.nc", "low.nc"]);
+	await waitFor(() =>
+		expect(statusOf("2030 - low").getByText("Imported")).toBeInTheDocument(),
+	);
+	await waitFor(() =>
+		expect(rail().getByText("2030 - low")).toBeInTheDocument(),
+	);
+	expect(
+		screen.getByRole("dialog", {
+			name: "Imported 3 of 3 networks into Sandbox",
+		}),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		dialog().getByRole("button", { name: "Open 2030 - high" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Sandbox/networks/2030 - high",
+		),
+	);
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a failed import shows why, and the dialog stays open until every import ends", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const uploads = arrangeUploads((name) =>
+		name === "bad"
+			? {
+					status: "failed",
+					failure_reason: "network-file-unreadable",
+					load_failure_reason: "unreadable_content",
+				}
+			: { status: "succeeded", network: network("Sandbox", name) },
+	);
+	uploads.names.push("bad", "good");
+	await importFolder(
+		directory("scenarios", [fakeFile("bad.nc"), fakeFile("good.nc")]),
+	);
+	await userEvent.click(importButton());
+	await uploads.letThrough(1);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		screen.getByRole("dialog", { name: "Importing 2 networks into Sandbox" }),
+	).toBeInTheDocument();
+	expect(dialog().getByRole("button", { name: "Done" })).toBeDisabled();
+
+	// Act
+	await uploads.letThrough(2);
+	await waitFor(() =>
+		expect(statusOf("good").getByText("Importing")).toBeInTheDocument(),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() =>
+		expect(statusOf("good").getByText("Imported")).toBeInTheDocument(),
+	);
+	expect(
+		statusOf("bad").getByText("The file is not a network PyPSA can read."),
+	).toBeInTheDocument();
+	expect(statusOf("bad").getByText("Failed")).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(dialog().getByRole("button", { name: "Done" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
 });

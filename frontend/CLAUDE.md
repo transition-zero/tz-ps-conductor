@@ -293,7 +293,9 @@ hooks.
   (`readFolder` in `features/networks/folder-read.ts`), keeping each top folder's name
   when a drop holds several items. A character `nameProblem` refuses becomes `_`, and a
   name past 100 characters loses its leading folders, then the middle of its stem; each
-  change warns on the row. A name in use gets the next free name.
+  change warns on the row. A name in use gets the next free name. `importFiles` in
+  `folder-import.ts` uploads one file at a time, in list order, while the polls run
+  together, and refreshes the networks list after each import that succeeds.
 - **A long job is polled with a plain loop over the generated call, not `useQuery`**:
   `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
