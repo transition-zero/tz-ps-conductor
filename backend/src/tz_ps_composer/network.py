@@ -56,7 +56,7 @@ from tz_ps_ports import SeriesFileLoader
 from tz_ps_runner import Runner, SolveRun
 
 from tz_ps_composer.component_handle import ComponentHandle, build_refusal_error
-from tz_ps_composer.dependencies import get_file_loader, get_runner
+from tz_ps_composer.dependencies import get_file_loader, get_file_writer, get_runner
 from tz_ps_composer.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
@@ -301,6 +301,15 @@ class Network:
     def model_dump(self) -> dict[str, Any]:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
+
+    def write_network_file(self, path: Path | str) -> None:
+        """Write this network as its framework's network file, with any file the format
+        keeps beside it. The network is validated first, so a problem ``validate`` reports
+        raises InvalidNetworkValuesError and writes nothing. A writer's refusal is a
+        ``NetworkWriteError`` naming the path."""
+        writer = get_file_writer(self.framework_name)
+        self.validate()
+        writer(self._model, Path(path))
 
     def validate(self) -> None:
         """Raise InvalidNetworkValuesError listing every problem, or return if there is none.

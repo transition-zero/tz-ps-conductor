@@ -403,8 +403,7 @@ def rts_gmlc_document() -> Path:
     held = os.environ.get(RTS_GMLC_VARIABLE)
     if not held:
         pytest.skip(
-            f"{RTS_GMLC_VARIABLE} names no RTS-GMLC document; the sienna-round-trip CI job "
-            "builds one"
+            f"{RTS_GMLC_VARIABLE} names no RTS-GMLC document; the sienna-julia CI job builds one"
         )
     return Path(held)
 

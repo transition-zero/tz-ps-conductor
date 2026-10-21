@@ -24,7 +24,9 @@ from tz_ps_models import Config
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
     FILE_LOADER_ENTRY_POINT_GROUP,
+    FILE_WRITER_ENTRY_POINT_GROUP,
     FileLoader,
+    FileWriter,
     ImportExecutor,
     ImportSteps,
     ObjectStore,
@@ -106,6 +108,25 @@ def get_file_loader(framework_name: str) -> FileLoader:
             return _load_file_loader(entry_point, framework_name)
     raise ImportError(
         f"no file importer is installed for framework {framework_name!r}; "
+        f"the '{framework_name}' extra installs it"
+    )
+
+
+def get_file_writer(framework_name: str) -> FileWriter:
+    """The file writer a framework advertises, found and matched as ``get_file_loader``
+    finds a reader, and reported missing in the same words."""
+    wanted = framework_name.strip().lower()
+    for entry_point in importlib.metadata.entry_points(group=FILE_WRITER_ENTRY_POINT_GROUP):
+        if entry_point.name.strip().lower() == wanted:
+            try:
+                return cast(FileWriter, entry_point.load())
+            except ModuleNotFoundError as exc:
+                raise ImportError(
+                    f"the file writer for framework {framework_name!r} is installed but the "
+                    f"runtime it needs is not; the '{framework_name}' extra installs it"
+                ) from exc
+    raise ImportError(
+        f"no file writer is installed for framework {framework_name!r}; "
         f"the '{framework_name}' extra installs it"
     )
 

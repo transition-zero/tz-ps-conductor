@@ -187,6 +187,7 @@ def test_no_package_in_the_not_released_set_is_shipped() -> None:
         "tz-ps-solver-calliope",
         "tz-ps-sienna",
         "tz-ps-reader-sienna",
+        "tz-ps-writer-sienna",
     } == gen._NOT_RELEASED
     assert shipped & _not_released_directories() == set()
     assert "tz_ps_calliope" in {
@@ -201,7 +202,9 @@ def test_no_sienna_package_is_in_the_release_wheel() -> None:
     sienna = {path.parent.name for path in _BACKEND.glob("libs/*sienna*/pyproject.toml")}
 
     # Assert
-    assert {"tz_ps_sienna", "tz_ps_reader_sienna"} <= sienna, "a Sienna member is missing"
+    assert {"tz_ps_sienna", "tz_ps_reader_sienna", "tz_ps_writer_sienna"} <= sienna, (
+        "a Sienna member is missing"
+    )
     assert {Path(package).name for package in packages} & sienna == set()
     named = {_name(requirement) for requirement in project["dependencies"]}
     assert named & {"power-openapi-models", "h5py"} == set()
