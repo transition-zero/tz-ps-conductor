@@ -26,16 +26,16 @@ Feature: Slicing a network's time axis
 
     Examples:
       | backend     | count | keep                           |
-      | git-backed  | 3     | ["t0", "t2"]                   |
-      | git-backed  | 3     | ["t1"]                         |
-      | git-backed  | 600   | every label but "t0" and "t300" |
-      | git-backed  | 600   | every third label              |
-      | file-backed | 3     | ["t0", "t2"]                   |
-      | file-backed | 600   | every label but "t0" and "t300" |
-      | file-backed | 600   | every third label              |
+      | versioned   | 3     | ["t0", "t2"]                   |
+      | versioned   | 3     | ["t1"]                         |
+      | versioned   | 600   | every label but "t0" and "t300" |
+      | versioned   | 600   | every third label              |
+      | unversioned | 3     | ["t0", "t2"]                   |
+      | unversioned | 600   | every label but "t0" and "t300" |
+      | unversioned | 600   | every third label              |
 
   Scenario: A slice is one version, titled as one
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds the read network over 3 timesteps
     When every series of the read network is written
     And the network's current version is remembered
@@ -55,8 +55,8 @@ Feature: Slicing a network's time axis
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: Once sliced the network has no results until it is solved again, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -81,11 +81,11 @@ Feature: Slicing a network's time axis
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: An edit after a slice does not bring the results from before it back
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When a p_set of 30.0 then 20.0 is uploaded for load "demand"
     And a run is submitted for "acme"/"baseline"
@@ -98,7 +98,7 @@ Feature: Slicing a network's time axis
     And the problem is a "network-not-solved"
 
   Scenario: The results from before a slice stay readable by their version
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When a p_set of 30.0 then 20.0 is uploaded for load "demand"
     And a run is submitted for "acme"/"baseline"
@@ -122,8 +122,8 @@ Feature: Slicing a network's time axis
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A slice the axis cannot take is refused, <case>
     Given a running API against an empty warehouse
@@ -158,8 +158,8 @@ Feature: Slicing a network's time axis
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A slice with a current If-Match is written
     Given a running API against an empty warehouse

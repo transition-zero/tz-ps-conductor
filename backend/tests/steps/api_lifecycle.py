@@ -229,8 +229,14 @@ def _(unregister_framework: Callable[[str], None], name: str) -> None:
 
 
 @given(parsers.parse("a running API against an empty {backend} warehouse"))
-def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
-    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+) -> None:
+    client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
+    _start(lifecycle_context, client)
 
 
 def _start(context: LifecycleContext, client: TestClient) -> None:

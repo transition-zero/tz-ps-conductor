@@ -97,11 +97,12 @@ def test_every_member_requires_python_3_13() -> None:
     assert ruff["target-version"] == "py313"
 
 
-def test_the_ci_matrix_has_no_python_axis() -> None:
+@pytest.mark.parametrize("job", ["test", "bdd-git-sqlite"])
+def test_the_ci_matrix_has_no_python_axis(job: str) -> None:
     workflow = yaml.safe_load(
         (_REPO / ".github" / "workflows" / "backend.yml").read_text(encoding="utf-8")
     )
-    matrix = workflow["jobs"]["test"]["strategy"]["matrix"]
+    matrix = workflow["jobs"][job]["strategy"]["matrix"]
     assert "python-version" not in matrix
     assert all("python-version" not in leg for leg in matrix["include"])
 

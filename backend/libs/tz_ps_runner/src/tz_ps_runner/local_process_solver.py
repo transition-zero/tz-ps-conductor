@@ -45,6 +45,10 @@ _CONTEXT = multiprocessing.get_context("spawn")
 _BYTES_PER_MIB = 1024**2
 _BYTES_PER_GIB = 1024**3
 
+# DuckDB reports out of memory both at its own query limit and when the process limit
+# refuses it, so only nearness to the process limit tells the two apart.
+_REASONS_THE_LIMIT_CAN_CAUSE = frozenset({FailureReason.SOLVER_ERROR, FailureReason.OUT_OF_MEMORY})
+
 
 @dataclass(frozen=True)
 class PreparedSolve:
@@ -238,7 +242,7 @@ def _is_a_failure_to_get_memory(failure: Exception) -> bool:
         return True
     if isinstance(failure, TransientSolveError):
         return False
-    if isinstance(failure, SolveError) and failure.reason is not FailureReason.SOLVER_ERROR:
+    if isinstance(failure, SolveError) and failure.reason not in _REASONS_THE_LIMIT_CAN_CAUSE:
         return False
     return is_near_the_memory_limit()
 

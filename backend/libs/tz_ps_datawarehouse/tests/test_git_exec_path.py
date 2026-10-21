@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
-from tz_ps_datawarehouse.adapters.outbound import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in gits are shell scripts")
