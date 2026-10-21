@@ -114,8 +114,8 @@ def test_a_series_on_an_axis_with_no_timestamps_refuses_the_write(tmp_path: Path
         write_sienna_network(model, target)
 
     # Assert
-    assert refused.value.slug == "irregular-time-axis"
-    assert "needs a resolution" in refused.value.detail
+    assert refused.value.slug == "missing-time-axis"
+    assert "needs timestamps and a resolution" in refused.value.detail
     assert list(target.parent.iterdir()) == []
 
 

@@ -873,8 +873,11 @@ bullets above where they differ:
 - **An HDF5 external link or virtual dataset** refuses the import, naming the link.
 - **A component of a modelled type that `power-openapi-models` cannot validate** refuses the
   import, with the validation error in the detail. It is not carried.
-- **A write refusal** is a typed error beside the `FileWriter` port in `tz_ps_ports`. It
-  carries the slug, such as `irregular-time-axis`, and the path.
+- **A write refusal** is a typed error beside the `FileWriter` port in `tz_ps_ports`. The
+  write slugs are `irregular-time-axis`, `missing-time-axis` (a series on an axis with no
+  timestamps or no resolution), `unwritable-target` (a directory, a read-only file, an
+  unwritable directory, or a path that names its own series file), `missing-series-array`
+  and `write-failed` (an `OSError` while writing). Each carries the path.
 - **The attachment cap refusal** is a typed error in `tz_ps_datawarehouse` that names the
   total and the cap in bytes.
 - **A Sienna id in a merge patch** is 422 `invalid-component-attributes` at that attribute.

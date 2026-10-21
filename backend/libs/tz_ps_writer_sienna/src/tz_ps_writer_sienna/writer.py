@@ -21,6 +21,8 @@ from tz_ps_sienna.preflight import NEEDS_RESOLUTION, find_irregular_gap
 from tz_ps_sienna.series_rows import holds_series_without_axis
 from tz_ps_sienna_hdf5 import write_series_file
 
+IRREGULAR_TIME_AXIS: Final = "irregular-time-axis"
+MISSING_TIME_AXIS: Final = "missing-time-axis"
 UNWRITABLE_TARGET: Final = "unwritable-target"
 WRITE_FAILED: Final = "write-failed"
 
@@ -30,10 +32,10 @@ def write_sienna_network(model: NetworkModel, path: Path) -> None:
     for target in (path, series_path):
         _validate_target(target, path)
     gap = find_irregular_gap(model)
-    if gap is None and holds_series_without_axis(model):
-        gap = NEEDS_RESOLUTION
     if gap is not None:
-        raise NetworkWriteError("irregular-time-axis", path, gap)
+        raise NetworkWriteError(IRREGULAR_TIME_AXIS, path, gap)
+    if holds_series_without_axis(model):
+        raise NetworkWriteError(MISSING_TIME_AXIS, path, NEEDS_RESOLUTION)
     built = build_document(model)
     document = built.document
     document[SERIES_FILE] = series_path.name if document["time_series_associations"] else None

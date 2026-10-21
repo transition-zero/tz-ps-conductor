@@ -67,7 +67,8 @@ def list_solve_problems(model: NetworkModel) -> list[str]:
 
 
 NEEDS_RESOLUTION: Final = (
-    "the time axis needs a resolution: set one with set_time_axis(..., resolution=...)"
+    "the time axis needs timestamps and a resolution: "
+    "set them with set_time_axis(..., resolution=...)"
 )
 
 
