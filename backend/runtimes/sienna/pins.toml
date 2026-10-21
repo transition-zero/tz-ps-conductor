@@ -1,0 +1,36 @@
+# What `tz-ps-composer provision sienna` downloads. It refuses and removes a download whose
+# SHA-256 differs from the one here. A bump changes this file in a reviewed commit; the Julia
+# version must stay the julia_version of Manifest.toml and of the -sienna image's Julia stage.
+#
+# juliaup's checksums are the digests GitHub gives for each release asset; Julia's are those
+# in https://julialang-s3.julialang.org/bin/checksums/julia-<version>.sha256.
+
+[juliaup]
+version = "1.22.7"
+
+[juliaup.downloads.macos-aarch64]
+url = "https://github.com/JuliaLang/juliaup/releases/download/v1.22.7/juliaup-1.22.7-aarch64-apple-darwin-portable.tar.gz"
+sha256 = "12ca9428134fe753dd49d546a6743614f74168e4c305f3d528c7d7267c9a3546"
+
+[juliaup.downloads.linux-x86_64]
+url = "https://github.com/JuliaLang/juliaup/releases/download/v1.22.7/juliaup-1.22.7-x86_64-unknown-linux-musl-portable.tar.gz"
+sha256 = "d7d4a4249da97fdca5e4b312f4cd0d2ecf2bf52111f3421f8c026ef131ec8df2"
+
+[juliaup.downloads.windows-x86_64]
+url = "https://github.com/JuliaLang/juliaup/releases/download/v1.22.7/juliaup-1.22.7-x86_64-pc-windows-gnu-portable.tar.gz"
+sha256 = "040b688fc39e2f48a7c7c7ee83cbda88131fa6230ed68db24b2a19a40eb39849"
+
+[julia]
+version = "1.13.2"
+
+[julia.downloads.macos-aarch64]
+url = "https://julialang-s3.julialang.org/bin/mac/aarch64/1.13/julia-1.13.2-macaarch64.tar.gz"
+sha256 = "63309775ab65021036b0b4a069e82ae004a3f2b551fc10ceb40ddb2203200387"
+
+[julia.downloads.linux-x86_64]
+url = "https://julialang-s3.julialang.org/bin/linux/x64/1.13/julia-1.13.2-linux-x86_64.tar.gz"
+sha256 = "2ecdfc9890ab0a565fdd92404c915ba2a04a933dbd5d292cc224d13819d17d07"
+
+[julia.downloads.windows-x86_64]
+url = "https://julialang-s3.julialang.org/bin/winnt/x64/1.13/julia-1.13.2-win64.tar.gz"
+sha256 = "1445412ddc4ee2096fac09c74f6f5b3b35705d16a45270b4bbde6e4631e455ca"

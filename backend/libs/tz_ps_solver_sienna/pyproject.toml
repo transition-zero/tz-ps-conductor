@@ -10,6 +10,19 @@ dependencies = [
     "tz-ps-sienna",
 ]
 
+# Enables this solver by installation: the runner's registry discovers this entry point
+# and registers the solver under its `framework`.
+[project.entry-points."tz_ps_runner.solvers"]
+sienna = "tz_ps_solver_sienna:SiennaSolver"
+
+# Imported before a solve process applies its memory limit.
+[project.entry-points."tz_ps_composer.solve_runtimes"]
+sienna = "tz_ps_solver_sienna.solve"
+
+[dependency-groups]
+# The in-memory object store the tests build requests with.
+dev = ["tz-ps-testing"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -21,6 +34,7 @@ packages = ["src/tz_ps_solver_sienna"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-sienna = { workspace = true }
+tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
