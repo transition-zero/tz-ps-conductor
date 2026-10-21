@@ -14,7 +14,7 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     NetworkModel,
     NetworkRef,

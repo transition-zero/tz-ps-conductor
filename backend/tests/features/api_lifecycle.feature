@@ -389,8 +389,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: Deleting a network that does not exist is refused
     Given a running API against an empty warehouse
@@ -420,8 +420,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A project deletes with its networks when asked on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -452,8 +452,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A project holding networks refuses deletion when cascade is false
     Given a running API against an empty warehouse
@@ -484,8 +484,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: Describing a project that does not exist is refused
     Given a running API against an empty warehouse
@@ -525,8 +525,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A name and a description change in one request on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -541,8 +541,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   # A second passes first, so a write would move the update time on either backend.
   Scenario Outline: The current name alone changes nothing on a <backend> warehouse
@@ -558,8 +558,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: The description a project already holds changes nothing on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -574,8 +574,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: The current name with a description is a description change on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -588,8 +588,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   # The contract types `name` as a string, so a null is outside it; the server reads one
   # as the field left out.
@@ -615,8 +615,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A run solved before a rename still reports its results on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -633,8 +633,8 @@ Feature: Driving a solve over the HTTP API
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   # The unassigned project is listed too, so three created make four.
   Scenario: The project listing pages and reports a total

@@ -37,6 +37,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make lint-imports` | import-linter alone, for a quick loop. `make lint` already runs it. |
 | `make test` | `uv run pytest -n auto` (xdist, one worker per core). |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
+| `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -153,6 +154,17 @@ repeated here.
   covered by scenarios only. HTTP and library scenarios are separate suites with no
   shared driver: an HTTP scenario names the status code, media type and problem slug it
   expects, which a shared driver would hide.
+
+  **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
+  or `unversioned`, resolved by the `storage_by_backend` fixture. `versioned` is git, and
+  PostgreSQL under `--versioned-warehouse=postgresql`, which also makes PostgreSQL the
+  default. A step that writes its own config lays it over `default_storage` with
+  `api_client.build_config`, or its scenario leaves the run's warehouse. The
+  `bdd-postgresql` CI job runs the suite that way. A scenario that fails there until a
+  later part of the PostgreSQL warehouse is built is a line of
+  `tests/postgresql_expected_failures.txt`, under its reason. Each is a strict expected
+  failure, so a scenario that starts to pass fails the job until its line goes, and a
+  line no test carries fails a run of the whole file.
 - **A guarantee a backend does not keep is asserted, not skipped.** The warehouse
   contract suite reads `keeps_every_version` off the backend fixture and asserts the
   fixed values a `NON_VERSIONED` backend answers; a guarantee nobody asserts quietly
@@ -264,7 +276,12 @@ repeated here.
   the one place an adapter is imported late, and there is no lazy attribute machinery.
   The `only the warehouse library names a storage adapter` import contract holds this. A
   test whose subject *is* a backend reaches it at its full path
-  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`); shipped code does not.
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite.run_store`); shipped code does not.
+- **`adapters/outbound/` has one folder for each database kind.** `git_document_store/`
+  holds the `GIT` and `NON_VERSIONED` adapters, `postgresql/` the PostgreSQL adapters and
+  `sqlite/` the SQLite stores. Each kind keeps its Alembic revisions in its own
+  `_migrations/`. A module that more than one kind imports stays in `adapters/outbound/`.
+  A module in a kind folder does not repeat the kind in its name.
 - **Only the composition root names an object store adapter.**
   `tz_ps_composer.dependencies.build_object_store(storage)` answers a `LocalObjectStore`
   rooted at `StorageConfig.object_store_path`; every other package holds the port. The
@@ -1590,7 +1607,7 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
   `NetworkAlreadyExistsError` / `ProjectAlreadyExistsError` (the JSON adapter's answer);
   only a ref moved from a real sha is `VersionConflictError`; a ref that did not move is
   rethrown. `api_problem_documents.feature` runs the duplicate slugs against a
-  git-backed warehouse too.
+  versioned warehouse too, which is git in the `bdd-git-sqlite` job.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`).
@@ -1659,7 +1676,7 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
 #### The JSON mirror
 
 `GIT` keeps a live mirror of every record's *current* version in the layout
-`NON_VERSIONED` reads (`adapters.outbound._json_mirror`), so **switching back is a
+`NON_VERSIONED` reads (`adapters.outbound.git_document_store._json_mirror`), so **switching back is a
 setting, not a conversion**: flip `warehouse_kind` and run nothing. Only history is
 lost.
 
@@ -1733,11 +1750,11 @@ lost.
 
 ### Storage: the PostgreSQL warehouse
 
-- **Only the revisions in `adapters/outbound/_postgresql_migrations` create or change the
+- **Only the revisions in `adapters/outbound/postgresql/_migrations` create or change the
   schema,** an Alembic environment of its own beside the SQLite run store's. Both factories
   migrate to head before they answer, under one transaction-level advisory lock
   (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
-  `_postgresql_schema.py` and add a revision together; `test_postgresql_migrations.py`
+  `postgresql/_schema.py` and add a revision together; `test_postgresql_migrations.py`
   fails if they disagree. Author one from `backend/` with
   `uv run alembic -n postgresql revision -m "..."`, adding
   `-x url=postgresql+asyncpg://...` and `--autogenerate` against a running database.
@@ -1747,16 +1764,38 @@ lost.
   `FOR KEY SHARE` before it touches the network; a project delete takes it `FOR UPDATE`, and
   a rename takes it `FOR UPDATE` before it reads `renamed_at`. Without the shared lock, a
   network added during a rename lands under the new name, and one added during a delete
-  fails on the foreign key rather than with `ProjectNotFoundError`.
+  fails on the foreign key rather than with `ProjectNotFoundError`. A write then takes the
+  network row `FOR UPDATE`; a read of one version (`get_version`, `get_record`,
+  `list_versions`) takes the same project lock and the network row `FOR SHARE`. So a rename
+  waits for a read, and no write lands between a read's statements.
+- **A network is lineage rows (design sections 4 and 5).** Each attribute value is one
+  `value` row, each component one `component` row, and a removal is a row of its own,
+  because two branches can remove one row. A version's live rows are a snapshot's rows plus
+  the rows its segment added, less the rows its segment removed
+  (`postgresql._lineage.build_live_rows_query`). The segment is the version's ancestors
+  numbered above its keyframe's version, and every read, a record's counts included, goes
+  through that one builder: for one version with bound values, or correlated to the
+  `version` row of a records query (`VERSION_ROW_LINEAGE`). Every snapshot is a keyframe, and every
+  version, the current one included, is read from its nearest keyframe; there is no current
+  snapshot (design section 4.3). The first version is its own keyframe, and nothing changes
+  a keyframe once it is written.
+- **A value row reads back as the type the document held.** An integer goes in
+  `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
+  entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
+  non-finite number as its sentinel, so an unchanged NaN is not written again.
+- **No series is stored yet, and no version after the first.** `add` leaves every series
+  out; `update`, the handovers, the series reads and `delete_version` raise
+  `NotImplementedError`.
 - **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
   Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
-  empty database for each test (`postgresql_url`). The contract suites reach it as the
+  empty database for each test (`postgresql_url`), both from `tz_ps_testing`. The contract suites reach it as the
   `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
-  `_Warehouses.stores_components` is False skips, through `needs_components`, every test
-  that reads a version's content back; that marks a backend still being built, not a
-  guarantee it does not keep.
+  `_Warehouses.stores_series`, `saves_versions` or `deletes_versions` is False skips,
+  through `needs_series`, `needs_saves` or `needs_version_deletes`, the tests that need it;
+  that marks a backend still being built, not a guarantee it does not keep. `records_a_rename_version` is a guarantee: only
+  git writes a "Rename project" version.
 - **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
   the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
   waits off the event loop, which the other thread's call needs.
@@ -1773,8 +1812,8 @@ lost.
   pysqlite emits BEGIN before DML only, so a SELECT inside `engine.begin()` runs outside
   the transaction and a read-then-write is last-write-wins however it is locked.
 - **Schema changes are migrations.** The tables are only created or changed by the
-  alembic revisions in `tz_ps_datawarehouse/adapters/outbound/_migrations`, run to head
-  at construction; there is no `create_all`. Change `_sqlite_schema.py` and add a
+  alembic revisions in `tz_ps_datawarehouse/adapters/outbound/sqlite/_migrations`, run to head
+  at construction; there is no `create_all`. Change `sqlite/_schema.py` and add a
   revision in the same commit with `uv run alembic revision --autogenerate -m "..."` from
   `backend/`. `test_migrations.py` fails if they disagree. A database with no version
   row is refused.
@@ -1783,7 +1822,7 @@ lost.
   gets its own empty database. Opening retries a SQLite I/O error for a few seconds,
   because Windows does not release a killed process's file straight away.
 - **An unreadable row costs its own row, not the query.**
-  `_sqlite_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
+  `sqlite._records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
   it absent. The status column is authoritative: a FAILED row still reports a failure
   (`UNKNOWN`, fixed wording) and a SUCCEEDED row reports no outcome.
 - **The solver log is rows of `run_log_lines`, written by `RunStore.append_log(job_id,
@@ -1919,7 +1958,9 @@ lost.
     `OUT_OF_MEMORY` too** (`memory_limit.is_near_the_memory_limit`), because a library that
     cannot get memory raises its own error: Python's `can't start new thread`, DuckDB's
     `OutOfMemoryException` in `connect`. A `TransientSolveError`, and a `SolveError` whose
-    reason is not `SOLVER_ERROR`, keep their own. A process that ends with no response,
+    reason is neither `SOLVER_ERROR` nor `OUT_OF_MEMORY`, keep their own. DuckDB's
+    out-of-memory error near the limit therefore reports the limit, and away from it,
+    at DuckDB's own query limit, keeps DuckDB's detail. A process that ends with no response,
     such as a native library that stops the process when an allocation fails (DuckDB
     aborts in `connect` under a 1 MiB allowance), is `SOLVER_ERROR`, naming the exit code. A child that SIGKILL ended, as the
     operating system's out-of-memory killer does, stays `SOLVER_ERROR`, since another

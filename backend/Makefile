@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -33,6 +33,10 @@ test:
 # the Given/When/Then report unreadable.
 test-bdd:
 	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
+
+# The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
+test-bdd-postgresql:
+	uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n auto
 
 coverage:
 	uv run pytest --cov -n auto

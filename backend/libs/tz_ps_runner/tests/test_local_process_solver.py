@@ -49,6 +49,7 @@ _WAIT_SECONDS = 10.0
 _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
 _LIMIT_BYTES = 4 * 1024**3
+_DUCKDB_OUT_OF_MEMORY = "DuckDB ran out of memory: Out of Memory Error: Allocation failure"
 
 
 class _Inner:
@@ -531,6 +532,29 @@ class TestOneSolveInTheProcess:
 
         assert isinstance(response, SolveErrorResponse)
         assert response.reason is FailureReason.OUT_OF_MEMORY
+
+    def test_duckdb_out_of_memory_near_the_limit_is_reported_against_the_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        failure = SolveError(FailureReason.OUT_OF_MEMORY, _DUCKDB_OUT_OF_MEMORY)
+
+        response = _Steps(monkeypatch, is_near_the_limit=True).answer(_raise(failure))
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve went over its memory limit of 4.0 GiB",
+        )
+
+    def test_duckdb_out_of_memory_away_from_the_limit_keeps_its_detail(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        failure = SolveError(FailureReason.OUT_OF_MEMORY, _DUCKDB_OUT_OF_MEMORY)
+
+        response = _Steps(monkeypatch, is_near_the_limit=False).answer(_raise(failure))
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY, detail=_DUCKDB_OUT_OF_MEMORY
+        )
 
     def test_a_refusal_near_the_limit_keeps_its_reason(
         self, monkeypatch: pytest.MonkeyPatch

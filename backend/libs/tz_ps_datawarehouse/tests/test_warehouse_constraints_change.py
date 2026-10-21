@@ -12,15 +12,17 @@ from typing import Any
 import duckdb
 import pytest
 from tz_ps_datawarehouse import ConstraintsChange, NetworkWarehouse, ProjectWarehouse
-from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -151,7 +153,7 @@ def _refuse(*args: object, **kwargs: object) -> Any:
     raise AssertionError("a constraints change touched a partition")
 
 
-@pytest.mark.usefixtures("needs_components")
+@pytest.mark.usefixtures("needs_saves", "needs_series")
 class TestAConstraintsChange:
     def test_the_version_holds_the_constraints_and_every_input(
         self, warehouse: NetworkWarehouse, count: int
