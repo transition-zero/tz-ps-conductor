@@ -1786,9 +1786,9 @@ lost.
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
   non-finite number as its sentinel, so an unchanged NaN is not written again.
-- **No series is stored yet.** A save leaves every series out; the handovers, the series
-  reads, a `SeriesChange`, a `TimestepsChange` and `delete_version` raise
-  `NotImplementedError`.
+- **No series and no custom constraint is stored yet.** A save leaves every series out;
+  the handovers, the series reads, a `SeriesChange`, a `TimestepsChange`, a
+  `ConstraintsChange` and `delete_version` raise `NotImplementedError`.
 - **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and

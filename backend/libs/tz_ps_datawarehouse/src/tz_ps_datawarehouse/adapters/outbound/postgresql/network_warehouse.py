@@ -94,12 +94,13 @@ LAST_VERSION = 2**31 - 1
 """The highest number the ``int`` version columns hold."""
 NO_SERIES = "the PostgreSQL warehouse stores no series yet"
 NO_VERSION_DELETE = "the PostgreSQL warehouse deletes no single version yet"
+NO_CONSTRAINTS = "the PostgreSQL warehouse stores no custom constraints yet"
 
 
 @dataclass(frozen=True)
 class _Update:
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
     title: str
     status: NetworkStatus | None
     description: str
@@ -330,6 +331,8 @@ async def _write_version(
         change, fields = await _build_model_change(connection, parent, update, update.content)
     elif update.content is None:
         change, fields = await _build_change_without_outputs(connection, parent, update)
+    elif isinstance(update.content, ConstraintsChange):
+        raise NotImplementedError(NO_CONSTRAINTS)
     else:
         raise NotImplementedError(NO_SERIES)
     fields = replace(fields, restored_from=update.restored_from)

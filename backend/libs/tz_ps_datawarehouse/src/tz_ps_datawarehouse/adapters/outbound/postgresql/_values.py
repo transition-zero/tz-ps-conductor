@@ -153,12 +153,15 @@ def build_document(
 ) -> dict[str, Any]:
     """Raises KeyError when a value names a component the version does not hold."""
     bodies = {
-        (row.component_type, row.name): {"component_type": row.component_type, "name": row.name}
+        ComponentKey(row.name, row.component_type): {
+            "component_type": row.component_type,
+            "name": row.name,
+        }
         for row in component_rows
     }
     parameters: list[dict[str, Any]] = []
     for row in value_rows:
-        body = bodies[(row.component_type, row.component_name)]
+        body = bodies[ComponentKey(row.component_name, row.component_type)]
         if row.value_kind == SCALAR:
             target = body.setdefault(UNMAPPED, {}) if row.is_unmapped else body
             target[row.attribute] = _as_scalar(parse_stored_value(row))
@@ -172,7 +175,8 @@ def build_document(
         "status": version.status,
         "metadata": version.metadata,
         "timesteps": list(version.timesteps),
-        "components": list(bodies.values()),
+        # A list of one type answers in document order, which a git document holds sorted.
+        "components": [bodies[key] for key in sorted(bodies)],
         "parameters": parameters,
     }
 
