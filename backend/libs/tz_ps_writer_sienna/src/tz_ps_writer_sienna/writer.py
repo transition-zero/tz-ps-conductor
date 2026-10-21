@@ -19,8 +19,7 @@ from tz_ps_sienna.build_document import SERIES_FILE, build_document
 from tz_ps_sienna.carried import CARRIED_H5
 from tz_ps_sienna.preflight import NEEDS_RESOLUTION, find_irregular_gap
 from tz_ps_sienna.series_rows import holds_series_without_axis
-
-from tz_ps_writer_sienna._series_file import write_series_file
+from tz_ps_sienna_hdf5 import write_series_file
 
 UNWRITABLE_TARGET: Final = "unwritable-target"
 WRITE_FAILED: Final = "write-failed"

@@ -19,10 +19,10 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import OBJECTIVE, SeriesIdentity
 from tz_ps_ports import NetworkHandover, NetworkWriteError, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
+from tz_ps_sienna_hdf5 import series_file as series_file_module
 from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
-from tz_ps_writer_sienna import _series_file as series_file_module
 
 from tests.steps.sienna_networks import add_thermal_generator, build_thermal_cost
 from tests.support.sienna_files import (

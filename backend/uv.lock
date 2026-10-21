@@ -28,6 +28,7 @@ members = [
     "tz-ps-reader-support",
     "tz-ps-runner",
     "tz-ps-sienna",
+    "tz-ps-sienna-hdf5",
     "tz-ps-solver-calliope",
     "tz-ps-solver-pypsa",
     "tz-ps-solver-support",
@@ -3122,6 +3123,17 @@ requires-dist = [
 ]
 
 [[package]]
+name = "tz-ps-sienna-hdf5"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_sienna_hdf5" }
+dependencies = [
+    { name = "h5py" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "h5py", specifier = "==3.13.0" }]
+
+[[package]]
 name = "tz-ps-solver-calliope"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_solver_calliope" }
@@ -3246,20 +3258,20 @@ name = "tz-ps-writer-sienna"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_writer_sienna" }
 dependencies = [
-    { name = "h5py" },
     { name = "power-openapi-models" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-sienna" },
+    { name = "tz-ps-sienna-hdf5" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "h5py", specifier = "==3.12.1" },
     { name = "power-openapi-models", specifier = "==0.2.0" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-sienna", editable = "libs/tz_ps_sienna" },
+    { name = "tz-ps-sienna-hdf5", editable = "libs/tz_ps_sienna_hdf5" },
 ]
 
 [[package]]

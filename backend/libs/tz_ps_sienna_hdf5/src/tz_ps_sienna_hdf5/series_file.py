@@ -38,13 +38,13 @@ def write_series_file(
         file.attrs.update(ROOT_ATTRIBUTES)
         single = file.create_group(SINGLE)
         file.create_group(TIMESTAMPS)
-        for (length, resolution), digests in _pool(rows).items():
+        for (length, resolution), digests in _build_pools(rows).items():
             _write_pool(single, f"sts_f64_s_{length}_{resolution}", digests, arrays)
         if carried:
             _copy_carried(carried, single, frozenset(arrays))
 
 
-def _pool(rows: Sequence[Mapping[str, Any]]) -> dict[tuple[int, str], list[str]]:
+def _build_pools(rows: Sequence[Mapping[str, Any]]) -> dict[tuple[int, str], list[str]]:
     pools: dict[tuple[int, str], list[str]] = {}
     for row in rows:
         held = pools.setdefault((int(row["length"]), str(row["resolution"])), [])

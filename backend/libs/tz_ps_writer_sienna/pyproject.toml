@@ -2,14 +2,13 @@
 name = "tz-ps-writer-sienna"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-# h5py writes the series file in InfraStore's HDF5 layout, at the pin the reader reads it
-# with. power-openapi-models checks and writes the document at the version it was read at.
+# power-openapi-models checks and writes the document at the version it was read at.
 dependencies = [
-    "h5py==3.12.1",
     "power-openapi-models==0.2.0",
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-sienna",
+    "tz-ps-sienna-hdf5",
 ]
 
 # Advertised rather than imported: the composer must name no framework package, which
@@ -28,6 +27,7 @@ packages = ["src/tz_ps_writer_sienna"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-sienna = { workspace = true }
+tz-ps-sienna-hdf5 = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

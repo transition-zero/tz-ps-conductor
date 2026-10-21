@@ -163,7 +163,9 @@ Every part of the document the import does not model is kept opaque as two attac
 the network (decision 23): `sienna/carried.json` (components of other types, supplemental
 attributes, association tables, `ext`, the document's `name`, `description` and
 `frequency`, and the association rows of every carried series) and `sienna/carried.h5` (the
-datasets of every carried series, as bytes). It is merged back on write unchanged. A carried
+datasets of every carried series, as bytes). It is merged back on write unchanged in value:
+ids, instants and array bytes are kept; the JSON text is re-serialised by `write_document`,
+so `…00.000Z` is written `…00Z`. A carried
 series takes no part in the common-axis check. The import log names each carried component
 type with its count, each carried association table and the number of carried forecasts;
 carried data is not an import warning. `network.list_carried()` lists each carried item
@@ -554,7 +556,8 @@ Rejected for now: an editable `System` component.
 - **29. Attachment inheritance on publish:** as decision 23. Rejected: carrying attachments
   through the handover.
 - **30. Series on carried components:** carried with the component; no part in the
-  common-axis check; copied unchanged on write.
+  common-axis check; copied unchanged in value on write: ids, instants and array bytes are
+  kept; the JSON text is re-serialised by `write_document`, so `…00.000Z` is written `…00Z`.
 - **31. Sienna id edits:** as decision 5.
 - **32. Solver-required system settings:** none in this epic. A 50 Hz and a 60 Hz document
   solve the same, and the 50 Hz write states 50 Hz.
@@ -613,6 +616,7 @@ flowchart TB
   end
   subgraph frameworks
     FSN[tz_ps_sienna<br/>registry, 13 types, rules, carried data,<br/>import_network, build_document]
+    HDF[tz_ps_sienna_hdf5<br/>the HDF5 series file]
     SS[tz_ps_solver_support]
     RS[tz_ps_reader_support]
   end
@@ -624,16 +628,21 @@ flowchart TB
   C -. tz_ps_composer.file_writers .-> WSN
   RN -. tz_ps_runner.solvers .-> SSN
   SSN --> FSN
+  SSN --> HDF
   SSN --> SS
   SSN -- run directory, exit status --> RT
   RSN --> FSN
   RSN --> RS
   WSN --> FSN
+  WSN --> HDF
 ```
 
 **Changed after the spike:** the epic's diagram showed 12 types and PowerSimulations.jl in
 the runtime (findings 1 and 5). The reader and writer use `h5py` and write InfraStore's
 HDF5 layout themselves (finding 3).
+
+The HDF5 series file is written by `tz_ps_sienna_hdf5`, which the writer and the solver
+share. `tz_ps_sienna` must not import it.
 
 ### The runtime protocol
 
@@ -703,7 +712,8 @@ the runtime, each under the solve memory limit.
 - `tz_ps_composer`, `tz_ps_http`: `Network.write_network_file`, the
   `tz_ps_composer.file_writers` entry point, `network.list_carried()`, the resolution
   setter, the import route's second file part.
-- New `tz_ps_sienna`, `tz_ps_reader_sienna`, `tz_ps_writer_sienna`, `tz_ps_solver_sienna`.
+- New `tz_ps_sienna`, `tz_ps_reader_sienna`, `tz_ps_writer_sienna`, `tz_ps_sienna_hdf5`,
+  `tz_ps_solver_sienna`.
 - New `backend/runtimes/sienna/` (Julia project) and `ci_scripts/generate_sienna_registry.py`.
 - Shared files: import-linter layers and framework-blind contracts, `root_packages`,
   coverage, `mypy_path`, uv sources, the release manifest's `_NOT_RELEASED`,
