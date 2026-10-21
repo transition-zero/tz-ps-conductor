@@ -257,9 +257,22 @@ def _asserts_before_next_heading(cells: list[Any], start: int) -> bool:
     for cell in cells[start + 1 :]:
         if _heading(cell).startswith("## "):
             return False
-        if cell.cell_type == "code" and re.search(r"\bassert\b|AssertionError", cell.source):
+        if cell.cell_type == "code" and _asserts(cell.source):
             return True
     return False
+
+
+def _asserts(source: str) -> bool:
+    """Parsed, not searched, so a comment or a string that says "assert" does not count."""
+    return any(
+        isinstance(node, ast.Assert)
+        or (
+            isinstance(node, ast.Raise)
+            and node.exc is not None
+            and "AssertionError" in ast.unparse(node.exc)
+        )
+        for node in ast.walk(ast.parse(source))
+    )
 
 
 @pytest.mark.parametrize("notebook", _UPSTREAM_PORTS, ids=lambda path: path.parent.name)
@@ -290,7 +303,13 @@ def test_the_upstream_port_check_flags_a_notebook_that_drifts() -> None:
     assert _upstream_port_problems([reference, gap, code("print(1)")]) == [
         "gap section at cell 1 has no code cell that asserts it"
     ]
+    assert _upstream_port_problems([reference, gap, code("# assert this gap remains")]) == [
+        "gap section at cell 1 has no code cell that asserts it"
+    ]
     assert _upstream_port_problems([reference, gap, code("assert x, 'gap closed'")]) == []
+    assert (
+        _upstream_port_problems([reference, gap, code("raise AssertionError('gap closed')")]) == []
+    )
 
 
 _UNSUPPORTED_FRAMEWORK = (
