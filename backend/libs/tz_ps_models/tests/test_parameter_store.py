@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, ClassVar
 
+import numpy as np
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
@@ -116,9 +118,17 @@ def test_public_parameter_types_are_exported_from_the_package_root() -> None:
     )
 
 
+def _listed(values: object) -> object:
+    assert isinstance(values, np.ndarray)
+    return values.tolist()
+
+
 class TestParameter:
-    def test_values_are_held_as_a_tuple(self) -> None:
-        assert _param(values=[0.1, 0.2, 0.3]).values == (0.1, 0.2, 0.3)
+    def test_values_are_held_as_a_float64_array(self) -> None:
+        values = _param(values=[0.1, 0.2, 0.3]).values
+
+        assert values.dtype == np.float64
+        assert values.tolist() == [0.1, 0.2, 0.3]
 
     def test_parameter_is_identified_by_attribute_alone(self) -> None:
         assert _param().attribute == "p_max_pu"
@@ -128,31 +138,26 @@ class TestParameter:
         # lives on the owning component.
         assert set(Parameter.model_fields) == {"attribute", "value_kind", "x_values", "values"}
 
-    def test_non_finite_values_use_the_extended_float_sentinels(self) -> None:
-        assert _param(values=["NaN", "Infinity", -1.0]).values == ("NaN", "Infinity", -1.0)
-
-    def test_raw_non_finite_floats_are_coerced_to_sentinels(self) -> None:
-        # non-finite floats must become sentinel strings, not stay as NaN/inf
-        # (which would break round-trip equality and emit invalid JSON).
-        assert _param(values=[float("nan"), float("inf"), float("-inf"), 0.5]).values == (
-            "NaN",
-            "Infinity",
-            "-Infinity",
-            0.5,
+    def test_the_extended_float_sentinels_load_as_floats(self) -> None:
+        np.testing.assert_array_equal(
+            _param(values=["NaN", "Infinity", -1.0]).values, [math.nan, math.inf, -1.0]
         )
 
-    def test_coercible_non_finite_strings_become_sentinels(self) -> None:
-        assert _param(values=["nan", "inf", "-inf", 0.5]).values == (
-            "NaN",
-            "Infinity",
-            "-Infinity",
-            0.5,
+    def test_raw_non_finite_floats_stay_floats(self) -> None:
+        np.testing.assert_array_equal(
+            _param(values=[float("nan"), float("inf"), float("-inf"), 0.5]).values,
+            [math.nan, math.inf, -math.inf, 0.5],
         )
 
-    def test_numpy_non_finite_scalars_become_sentinels(self) -> None:
-        numpy = pytest.importorskip("numpy")
-        values = [numpy.float32("nan"), numpy.float32("inf"), numpy.float32("-inf")]
-        assert _param(values=values).values == ("NaN", "Infinity", "-Infinity")
+    def test_coercible_non_finite_strings_load_as_floats(self) -> None:
+        np.testing.assert_array_equal(
+            _param(values=["nan", "inf", "-inf", 0.5]).values,
+            [math.nan, math.inf, -math.inf, 0.5],
+        )
+
+    def test_numpy_non_finite_scalars_load_as_floats(self) -> None:
+        values = [np.float32("nan"), np.float32("inf"), np.float32("-inf")]
+        np.testing.assert_array_equal(_param(values=values).values, [math.nan, math.inf, -math.inf])
 
     def test_non_finite_survives_a_json_round_trip(self) -> None:
         p = _param(values=["nan", float("inf"), 0.5])
@@ -164,15 +169,18 @@ class TestImmutability:
     def test_the_model_is_frozen(self) -> None:
         p = _param()
         with pytest.raises(ValidationError):
-            p.values = (9.9,)
+            p.values = (9.9,)  # type: ignore[assignment]
 
-    def test_values_are_an_immutable_tuple(self) -> None:
-        assert isinstance(_param(values=[0.1, 0.2]).values, tuple)
+    def test_values_are_a_read_only_array(self) -> None:
+        values = _param(values=[0.1, 0.2]).values
+
+        with pytest.raises(ValueError, match="read-only"):
+            values[0] = 9.9
 
 
 class TestSerialisation:
-    def test_values_dump_as_a_list(self) -> None:
-        dumped = _param(values=[0.1, 0.2]).model_dump()
+    def test_values_dump_to_json_as_a_list(self) -> None:
+        dumped = _param(values=[0.1, 0.2]).model_dump(mode="json")
         assert dumped["values"] == [0.1, 0.2]
         assert isinstance(dumped["values"], list)
 
@@ -185,10 +193,10 @@ class TestComponentParameters:
     """A component owns its parameters: a series lives in the attribute's field
     and is projected back as a Parameter."""
 
-    def test_a_series_assigned_to_a_capable_field_is_stored_as_a_tuple(self) -> None:
+    def test_a_series_assigned_to_a_capable_field_is_stored_as_an_array(self) -> None:
         gen = _Gen(name="solar", component_type="Generator")
         gen.p_max_pu = [0.1, 0.5, 0.9]
-        assert gen.p_max_pu == (0.1, 0.5, 0.9)  # type: ignore[attr-defined]
+        assert gen.p_max_pu.tolist() == [0.1, 0.5, 0.9]  # type: ignore[attr-defined]
 
     def test_a_series_on_a_non_capable_attribute_is_rejected_on_assignment(self) -> None:
         gen = _Gen(name="solar", component_type="Generator")
@@ -289,7 +297,7 @@ class TestEffectiveValue:
         assert network.find_value(key, "p_max_pu") == 0.5
         # a series overrides the static scalar
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
-        assert network.find_value(key, "p_max_pu") == (0.1, 0.2)
+        assert _listed(network.find_value(key, "p_max_pu")) == [0.1, 0.2]
         # neither series nor static -> None (registry default is not materialised)
         assert network.find_value(key, "marginal_cost") is None
 
@@ -300,9 +308,9 @@ class TestEffectiveValue:
         # the static fallback must not return a non-numeric attribute value.
         assert _network().find_value(_solar_key(), "component_type") is None
 
-    def test_extended_float_sentinel_static_is_returned(self) -> None:
+    def test_extended_float_sentinel_static_is_returned_as_a_float(self) -> None:
         network = _network(p_max_pu="Infinity")
-        assert network.find_value(_solar_key(), "p_max_pu") == "Infinity"
+        assert network.find_value(_solar_key(), "p_max_pu") == math.inf
 
 
 class TestEquality:
@@ -390,7 +398,7 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         replacement.set_parameter(_param(values=(0.9, 0.8)))
         network.set_components([replacement])
-        assert network.find_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+        assert _listed(network.find_value(_solar_key(), "p_max_pu")) == [0.9, 0.8]
 
     def test_replacing_a_component_replaces_its_series(self) -> None:
         # A series rides on its component: a fresh replacement carrying no series
@@ -409,7 +417,7 @@ class TestComponentLifecycle:
         replacement = _Gen(name="solar", component_type="Generator")
         replacement.set_parameter(_param(values=(0.9, 0.8)))
         network.add_or_replace(replacement)
-        assert network.find_value(_solar_key(), "p_max_pu") == (0.9, 0.8)
+        assert _listed(network.find_value(_solar_key(), "p_max_pu")) == [0.9, 0.8]
 
     def test_replacing_with_a_non_capable_component_is_allowed(self) -> None:
         # No capability revalidation on replace: the old series simply go.
@@ -427,7 +435,7 @@ class TestRoundTrip:
     def test_serialised_shapes_are_lists(self) -> None:
         network = _registered_network()
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
-        dumped = network.model_dump()
+        dumped = network.model_dump(mode="json")
         assert isinstance(dumped["parameters"], list)
         parameter = dumped["parameters"][0]
         assert isinstance(parameter["values"], list)
@@ -571,7 +579,7 @@ class TestRoundTrip:
         }
         network = NetworkModel.model_validate(payload)  # must not raise
         key = ComponentKey("solar", "Generator")
-        assert network.find_value(key, "p_max_pu") == (0.1, 0.2)
+        assert _listed(network.find_value(key, "p_max_pu")) == [0.1, 0.2]
 
     def test_restore_rejects_a_non_list_parameters_field(self) -> None:
         payload = {
@@ -633,7 +641,7 @@ class TestRoundTrip:
         _solar(network).set_parameter(_param(values=(0.1, 0.2)))
         restored = NetworkModel.model_validate(network.model_dump())  # must not raise
         assert restored.parameters == network.parameters
-        assert restored.find_value(_solar_key(), "p_max_pu") == (0.1, 0.2)
+        assert _listed(restored.find_value(_solar_key(), "p_max_pu")) == [0.1, 0.2]
 
 
 def test_changing_an_attributes_value_kind_replaces_it_and_says_so() -> None:
@@ -654,7 +662,7 @@ def test_changing_an_attributes_value_kind_replaces_it_and_says_so() -> None:
     assert displaced == constant
     held = generator.find_parameter("p_max_pu")
     assert held is not None
-    assert held.values == (0.5, 0.5)
+    assert _listed(held.values) == [0.5, 0.5]
 
 
 def test_a_constant_replaces_a_series_on_the_same_attribute() -> None:
@@ -667,7 +675,7 @@ def test_a_constant_replaces_a_series_on_the_same_attribute() -> None:
     )
 
     # Same attribute: one slot, whichever store backs it.
-    assert displaced is not None and displaced.values == (0.1, 0.2)
+    assert displaced is not None and _listed(displaced.values) == [0.1, 0.2]
     assert len(generator.parameters) == 1
     held = generator.find_parameter("p_max_pu")
     assert held is not None
@@ -753,7 +761,7 @@ def test_assigning_a_series_over_a_constant_replaces_it() -> None:
     # honour the same one-slot rule set_parameter does - otherwise the attribute
     # holds two parameters with the same identity and the network cannot reload.
     assert len(generator.parameters) == 1
-    assert generator.find_value("p_max_pu") == (1.0, 2.0, 3.0)
+    assert _listed(generator.find_value("p_max_pu")) == [1.0, 2.0, 3.0]
 
 
 def test_assigning_a_scalar_over_a_constant_replaces_it() -> None:
@@ -952,13 +960,13 @@ def test_a_series_is_held_in_the_component_field() -> None:
     generator = _Gen(name="g1", component_type="Generator")
     generator.set_parameter(Parameter(attribute="p_max_pu", values=(0.1, 0.5, 0.9)))
 
-    assert getattr(generator, "p_max_pu", None) == (0.1, 0.5, 0.9)
+    assert _listed(getattr(generator, "p_max_pu", None)) == [0.1, 0.5, 0.9]
     assert generator.find_parameter("p_max_pu") is not None
     assert len(generator.parameters) == 1
 
     # Direct assignment is the other way in, and must land in the same place.
     generator.p_max_pu = (0.2, 0.4)
-    assert getattr(generator, "p_max_pu", None) == (0.2, 0.4)
+    assert _listed(getattr(generator, "p_max_pu", None)) == [0.2, 0.4]
     assert len(generator.parameters) == 1
 
 

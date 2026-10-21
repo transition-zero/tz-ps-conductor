@@ -10,11 +10,20 @@ import logging
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 from tz_ps_models import ComponentKey
 from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa.statics import import_pypsa_network
+
+
+def _held(value: object) -> object:
+    """An array as a tuple of floats, to compare with a tuple."""
+    if isinstance(value, np.ndarray):
+        return tuple(value.tolist())
+    return value
+
 
 SNAPS = pd.Index(["s0", "s1", "s2"])
 
@@ -75,7 +84,7 @@ class TestImportDynamics:
             )
         )
         assert model.timesteps == ("s0", "s1", "s2")
-        assert model.find_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
 
     def test_a_piecewise_capable_attribute_still_imports_its_series(self) -> None:
         # marginal_cost carries PyPSA 1.3.0's `static or piecewise or series`. The
@@ -92,7 +101,7 @@ class TestImportDynamics:
                 ]
             )
         )
-        assert model.find_value(_solar(), "marginal_cost") == (10.0, 20.0, 30.0)
+        assert _held(model.find_value(_solar(), "marginal_cost")) == (10.0, 20.0, 30.0)
 
     def test_a_network_carrying_a_piecewise_curve_keeps_it(self) -> None:
         # PyPSA leaves the attribute's declared default in the static frame
@@ -116,13 +125,13 @@ class TestImportDynamics:
         model = _import(_network([group]))
 
         assert model.find_value(_solar(), "p_nom") == 400.0
-        assert model.find_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
         curve = next(
             p for p in model.find_component(_solar()).parameters if p.attribute == "marginal_cost"
         )
         assert curve.value_kind is ValueKind.CURVE
-        assert curve.x_values == (0.0, 0.5, 1.0)
-        assert curve.values == (0.0, 30.0, 75.0)
+        assert _held(curve.x_values) == (0.0, 0.5, 1.0)
+        assert _held(curve.values) == (0.0, 30.0, 75.0)
 
     def test_dynamic_series_replaces_the_static_scalar(self) -> None:
         model = _import(
@@ -137,7 +146,7 @@ class TestImportDynamics:
         )
         # The series wins, and it replaces the static rather than sitting on top
         # of it, so removing it leaves the attribute unset.
-        assert model.find_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
         solar = model.find_component(_solar())
         assert solar is not None
         solar.remove_parameter("p_max_pu")
@@ -157,7 +166,7 @@ class TestImportDynamics:
                 ]
             )
         )
-        assert model.find_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
         assert model.find_value(_solar(), "p") is None  # the solved output was not attached
 
     def test_static_only_network_stores_no_parameters(self) -> None:
@@ -258,7 +267,7 @@ class TestImportDynamics:
             ]
         )
         model = _import(network)
-        assert model.find_value(ComponentKey("solar", "generator"), "p_max_pu") == (
+        assert _held(model.find_value(ComponentKey("solar", "generator"), "p_max_pu")) == (
             0.1,
             0.2,
             0.3,
@@ -288,7 +297,7 @@ class TestImportDynamics:
         assert model.find_component(_solar()) is not None
         assert model.list_component_parameters(_solar()) == []
 
-    def test_non_finite_series_values_become_sentinel_strings(self) -> None:
+    def test_non_finite_series_values_stay_floats(self) -> None:
         model = _import(
             _network(
                 [
@@ -299,7 +308,7 @@ class TestImportDynamics:
                 ]
             )
         )
-        assert model.find_value(_solar(), "p_max_pu") == ("NaN", "Infinity", 0.5)
+        assert repr(_held(model.find_value(_solar(), "p_max_pu"))) == "(nan, inf, 0.5)"
 
     def test_reuses_the_materialised_components_not_a_fresh_iterable(self) -> None:
         group = _gen_group(
@@ -308,7 +317,7 @@ class TestImportDynamics:
         # a one-shot iterator: only survives if import materialises the components once
         network = SimpleNamespace(name="n", snapshots=SNAPS, components=iter([group]))
         model = _import(network)
-        assert model.find_value(_solar(), "p_max_pu") == (0.1, 0.2, 0.3)
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
 
 
 class TestSeriesTheRegistryDoesNotDeclare:
@@ -329,7 +338,7 @@ class TestSeriesTheRegistryDoesNotDeclare:
             )
         )
 
-        assert model.find_value(_solar(), "future_input") == (0.1, 0.2, 0.3)
+        assert _held(model.find_value(_solar(), "future_input")) == (0.1, 0.2, 0.3)
 
     def test_a_declared_output_series_is_still_left_out(self) -> None:
         # `p` is declared and is an output, so it is excluded on purpose. Telling the
@@ -358,7 +367,7 @@ class TestSeriesTheRegistryDoesNotDeclare:
         )
         model = _import(_network([link]))
 
-        assert model.find_value(ComponentKey("l0", "Link"), "efficiency2") == (
+        assert _held(model.find_value(ComponentKey("l0", "Link"), "efficiency2")) == (
             0.9,
             0.9,
             0.9,
@@ -457,7 +466,7 @@ class TestOneBadColumnCostsOnlyItself:
     def test_the_component_with_numbers_keeps_its_series(self) -> None:
         model = _import(self._mixed())
 
-        assert model.find_value(ComponentKey("good", "Generator"), "future_input") == (
+        assert _held(model.find_value(ComponentKey("good", "Generator"), "future_input")) == (
             0.1,
             0.2,
             0.3,
@@ -501,7 +510,7 @@ class TestSeriesForARowThatWasSkipped:
     def test_the_named_component_keeps_its_series(self) -> None:
         model = _import(self._with_an_unnamed_row())
 
-        assert model.find_value(_solar_named("g0"), "p_max_pu") == (0.1, 0.2, 0.3)
+        assert _held(model.find_value(_solar_named("g0"), "p_max_pu")) == (0.1, 0.2, 0.3)
 
     def test_a_series_naming_a_component_that_never_existed_is_still_an_error(self) -> None:
         # The guard exists to catch a frame naming a component the file does not hold.
@@ -566,8 +575,8 @@ class TestImportingACurve:
             p for p in model.find_component(_solar()).parameters if p.attribute == "marginal_cost"
         )
         assert curve.value_kind is ValueKind.CURVE
-        assert curve.x_values == (0.0, 0.5, 1.0)
-        assert curve.values == (0.0, 30.0, 75.0)
+        assert _held(curve.x_values) == (0.0, 0.5, 1.0)
+        assert _held(curve.values) == (0.0, 30.0, 75.0)
 
     def test_the_attribute_no_longer_reads_as_its_default(self) -> None:
         group = _gen_group({"solar": {"bus": "z1", "p_nom": 400.0}}, {})
@@ -607,8 +616,8 @@ class TestImportingACurve:
         wind = next(
             p for p in model.find_component(wind_key).parameters if p.attribute == "marginal_cost"
         )
-        assert solar.x_values == (0.0, 0.5, 1.0)
-        assert wind.x_values == (0.0, 1.0)
+        assert _held(solar.x_values) == (0.0, 0.5, 1.0)
+        assert _held(wind.x_values) == (0.0, 1.0)
 
     def test_a_curve_with_one_usable_breakpoint_is_reported(
         self, caplog: pytest.LogCaptureFixture
@@ -693,7 +702,7 @@ class TestImportingACurve:
         curve = next(
             p for p in model.find_component(_solar()).parameters if p.attribute == "capital_cost"
         )
-        assert curve.values == (0.0, 400.0)
+        assert _held(curve.values) == (0.0, 400.0)
 
     def test_reading_the_curve_replaces_the_warning(self, caplog: pytest.LogCaptureFixture) -> None:
         group = _gen_group({"solar": {"bus": "z1"}}, {})

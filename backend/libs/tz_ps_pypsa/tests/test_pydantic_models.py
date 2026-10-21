@@ -17,6 +17,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+import numpy as np
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from tz_ps_models.component import ComponentKey
@@ -32,6 +33,14 @@ from tz_ps_pypsa.models import (
     TransformerType,
 )
 from tz_ps_pypsa.registry import Attribute
+
+
+def _held(value: object) -> object:
+    """An array as a tuple of floats, to compare with a tuple."""
+    if isinstance(value, np.ndarray):
+        return tuple(value.tolist())
+    return value
+
 
 Row = Callable[..., dict[str, str]]
 
@@ -90,12 +99,11 @@ class TestGeneratorEmission:
         assert "default=None" in widget
         assert 'default="t"' not in widget
 
-    def test_static_field_is_float_and_non_finite_uses_extended_float(
-        self, registry_row: Row
-    ) -> None:
+    def test_static_field_is_float_whatever_its_default(self, registry_row: Row) -> None:
         widget = gen.build(_registry(registry_row))["widget.py"]
         assert "p_init: float | None" in widget
-        assert "e_sum_min: ExtendedFloat | None" in widget
+        assert "e_sum_min: float | None" in widget
+        assert "ExtendedFloat" not in widget
 
     def test_output_fields_never_emitted(self, registry_row: Row) -> None:
         widget = gen.build(_registry(registry_row))["widget.py"]
@@ -161,8 +169,9 @@ class TestGeneratedModels:
         with pytest.raises(ValidationError):
             Bus(name="b", p_nomm=5)  # type: ignore[call-arg]
 
-    def test_extended_float_accepts_string_encodings(self) -> None:
-        bus = Bus(name="b", v_mag_pu_max="Infinity")
+    def test_a_string_encoding_loads_as_a_float_and_writes_as_the_string(self) -> None:
+        bus = Bus(name="b", v_mag_pu_max="Infinity")  # type: ignore[arg-type]
+        assert bus.v_mag_pu_max == inf
         assert bus.serialize_write_body()["v_mag_pu_max"] == "Infinity"
 
     def test_union_discriminates_on_component_type(self) -> None:
@@ -187,9 +196,9 @@ class TestGeneratedModels:
             Transformer(name="t1", bus0="a")  # type: ignore[call-arg]
 
     def test_metadata_is_populated(self) -> None:
-        b = Bus(name="b", v_mag_pu_max="Infinity", v_mag_pu_min=-inf, v_nom=123)
+        b = Bus(name="b", v_mag_pu_max="Infinity", v_mag_pu_min=-inf, v_nom=123)  # type: ignore[arg-type]
         b_metadata = b.metadata
-        assert b_metadata["v_mag_pu_max"] == "Infinity"
+        assert b_metadata["v_mag_pu_max"] == inf
         assert b_metadata["v_mag_pu_min"] == -inf
         assert b_metadata["v_nom"] == 123
         assert "name" not in b_metadata
@@ -295,7 +304,7 @@ class TestSeriesFieldEmission:
     def test_piecewise_token_emits_a_series_capable_field(self, registry_row: Row) -> None:
         widget = gen.build(self._with_piecewise(registry_row))["widget.py"]
         assert 'series_fields: ClassVar[frozenset[str]] = frozenset({"marginal_cost"})' in widget
-        assert "marginal_cost: float | Sequence[ExtendedFloat] | None" in widget
+        assert "marginal_cost: float | FloatArray | None" in widget
 
     def test_piecewise_token_description_names_the_series_option(self, registry_row: Row) -> None:
         # Asserted on the function, not the emitted file: a field description is
@@ -437,7 +446,7 @@ class TestSeriesCapability:
         component = model_cls(name="unit", **required)
         setattr(component, attribute, (100.0, 200.0, 400.0))
 
-        assert getattr(component, attribute) == (100.0, 200.0, 400.0)
+        assert _held(getattr(component, attribute)) == (100.0, 200.0, 400.0)
 
     @_COMMITMENT_COSTS
     def test_a_commitment_cost_still_accepts_a_constant(
@@ -541,8 +550,8 @@ class TestACurveOnAGeneratedModel:
 
         curve = next(p for p in link.parameters if p.attribute == "efficiency")
         assert curve.value_kind is ValueKind.CURVE
-        assert curve.x_values == (0.0, 0.5, 1.0)
-        assert curve.values == (0.0, 0.50, 0.60)
+        assert _held(curve.x_values) == (0.0, 0.5, 1.0)
+        assert _held(curve.values) == (0.0, 0.50, 0.60)
 
     def test_the_field_is_left_empty(self) -> None:
         link = Link(
@@ -667,7 +676,7 @@ class TestACurveOnAGeneratedModel:
 
         curve = generator.find_parameter("capital_cost")
         assert curve is not None
-        assert curve.x_values == (0.0, 900.0)
+        assert _held(curve.x_values) == (0.0, 900.0)
 
     def test_a_curve_and_a_scalar_do_not_share_an_attribute(self) -> None:
         link = Link(name="ccgt", bus0="gas", bus1="elec", p_nom=100, efficiency=0.6)
@@ -700,7 +709,7 @@ class TestEveryWritePathHoldsACurve:
         curve = link.find_parameter("efficiency")
         assert curve is not None
         assert curve.value_kind is ValueKind.CURVE
-        assert curve.x_values == (0.0, 1.0)
+        assert _held(curve.x_values) == (0.0, 1.0)
 
     def test_model_copy_holds_the_curve(self) -> None:
         copied = Link(name="y", bus0="a", bus1="b").model_copy(
@@ -835,8 +844,8 @@ class TestTheOrderOfAWrittenCurve:
 
         curve = generator.find_parameter("capital_cost")
         assert curve is not None
-        assert curve.x_values == (0.0, 1.0)
-        assert curve.values == (0.0, 75.0)
+        assert _held(curve.x_values) == (0.0, 1.0)
+        assert _held(curve.values) == (0.0, 75.0)
 
     def test_integer_keys_become_float_breakpoints(self) -> None:
         generator = Generator(name="g", bus="b", capital_cost={0: 0.0, 500: 400.0})
@@ -844,8 +853,8 @@ class TestTheOrderOfAWrittenCurve:
         curve = generator.find_parameter("capital_cost")
         assert curve is not None
         # (0, 500) == (0.0, 500.0), so the values alone would pass with integer keys.
-        assert curve.x_values == (0.0, 500.0)
-        assert all(type(x) is float for x in curve.x_values)
+        assert _held(curve.x_values) == (0.0, 500.0)
+        assert curve.x_values.dtype == np.float64
 
     def test_the_pairing_survives_the_sort(self) -> None:
         generator = Generator(

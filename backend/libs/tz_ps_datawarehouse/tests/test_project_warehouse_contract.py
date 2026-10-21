@@ -28,7 +28,6 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    ExtendedFloat,
     NetworkKey,
     NetworkModel,
     NulCharacterError,
@@ -179,12 +178,12 @@ def _network(project: str, name: str, values: tuple[float, ...] | None = None) -
     return network
 
 
-def _read_series(networks: NetworkWarehouse, key: NetworkKey) -> tuple[ExtendedFloat, ...]:
+def _read_series(networks: NetworkWarehouse, key: NetworkKey) -> tuple[float, ...]:
     held = networks.get_version(key).network.find_component(
         ComponentKey(name="gas", component_type="Generator")
     )
     assert held is not None
-    return {each.attribute: each.values for each in held.parameters}["p"]
+    return {each.attribute: tuple(each.values.tolist()) for each in held.parameters}["p"]
 
 
 class _Stored(NamedTuple):

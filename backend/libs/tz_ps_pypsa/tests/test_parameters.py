@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import numpy as np
 import pytest
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.parameter import SeriesSupport, ValueType
@@ -168,7 +169,7 @@ def test_a_rejected_write_leaves_the_held_value_alone() -> None:
 
     assert generator.find_value("p_max_pu") == 0.5
 
-    generator.p_max_pu = [1.0, 2.0, 3.0]
+    generator.p_max_pu = np.array([1.0, 2.0, 3.0])
     generator.remove_parameter("p_max_pu")
 
     assert generator.find_value("p_max_pu") is None

@@ -50,7 +50,6 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    ExtendedFloat,
     NetworkKey,
     NetworkModel,
     Parameter,
@@ -1273,19 +1272,21 @@ def test_a_lowered_limit_sends_a_short_series_to_parquet(tmp_path: Path) -> None
         ComponentKey(name="gas", component_type="Generator")
     )
     assert held is not None
-    assert {p.attribute: p.values for p in held.parameters}["p"] == (1.0, 2.0, 3.0)
+    assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == (1.0, 2.0, 3.0)
 
 
 class TestTheDocumentPublishesThePartitions:
     """A save writes fresh partitions and then the document naming them, so the
     document write is the only step that can publish new numbers."""
 
-    def _series_of(self, network_warehouse: JsonNetworkWarehouse) -> tuple[ExtendedFloat, ...]:
+    def _series_of(self, network_warehouse: JsonNetworkWarehouse) -> tuple[float, ...]:
         held = network_warehouse.get_version(_network().network_key).network.find_component(
             ComponentKey(name="gas", component_type="Generator")
         )
         assert held is not None
-        return {parameter.attribute: parameter.values for parameter in held.parameters}["p"]
+        return {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"]
 
     def test_a_save_leaves_one_partition_directory(
         self,
@@ -1448,7 +1449,9 @@ class TestAnInterruptedRename:
         found = networks.get_version(RENAMED, version_id=interrupted)
         held = found.network.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {each.attribute: each.values for each in held.parameters}["p"] == _long_values()
+        assert {each.attribute: tuple(each.values.tolist()) for each in held.parameters}[
+            "p"
+        ] == _long_values()
         assert networks.list() == [RENAMED]
 
     def test_the_alias_is_recorded(self, tmp_path: Path, interrupted: VersionId) -> None:
@@ -1524,7 +1527,9 @@ class TestACascadeMeetingARenameStoppedAfterItLooked:
             ComponentKey(name="gas", component_type="Generator")
         )
         assert held is not None
-        assert {each.attribute: each.values for each in held.parameters}["p"] == _long_values()
+        assert {each.attribute: tuple(each.values.tolist()) for each in held.parameters}[
+            "p"
+        ] == _long_values()
 
 
 class TestAWriteMeetingAPendingRename:

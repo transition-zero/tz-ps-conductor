@@ -221,7 +221,9 @@ def test_a_port_attribute_carries_a_series_where_its_base_can() -> None:
 
     # A series is projected as a parameter, never into the wire body - the same
     # place the base attribute's series goes.
-    assert [(p.attribute, p.values) for p in link.parameters] == [("efficiency2", (0.2, 0.3))]
+    assert [(p.attribute, p.values.tolist()) for p in link.parameters] == [
+        ("efficiency2", [0.2, 0.3])
+    ]
     assert "efficiency2" not in link.serialize_write_body()
 
 

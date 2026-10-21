@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
-from tz_ps_models import FailureReason, NetworkStatus, Outcome
-from tz_ps_runner.fold import as_network_status
+from tz_ps_models import OBJECTIVE, FailureReason, NetworkModel, NetworkStatus, Outcome
+from tz_ps_runner.fold import as_network_status, build_run_result
 
 
 class TestStatusOf:
@@ -35,3 +37,18 @@ class TestStatusOf:
             reason, detail="why" if reason is FailureReason.UNKNOWN else None
         )
         assert as_network_status(outcome) is NetworkStatus.FAILED
+
+
+class TestARunResult:
+    def test_an_objective_no_float_can_hold_is_a_float(self) -> None:
+        network = NetworkModel(
+            name="grid",
+            framework_name="unregistered",
+            metadata={OBJECTIVE: "NaN", "bound": math.inf, "flag": True, "note": "text"},
+        )
+
+        result = build_run_result(network)
+
+        assert math.isnan(result.attribute(OBJECTIVE))
+        assert result.attribute("bound") == math.inf
+        assert [attribute.name for attribute in result.attributes] == ["bound", OBJECTIVE]

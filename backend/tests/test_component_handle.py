@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import numpy as np
 import pandas as pd
 import pytest
 import tz_ps_pypsa
@@ -155,7 +156,9 @@ def test_a_series_is_accepted_on_numeric_timesteps() -> None:
     network.add_component("Generator", "solar", bus="a", p_max_pu=pd.Series([0.1, 0.4, 0.2]))
 
     handle = network.get_component_handle("Generator", "solar")
-    assert handle.find_value("p_max_pu") == (0.1, 0.4, 0.2)
+    held = handle.find_value("p_max_pu")
+    assert isinstance(held, np.ndarray)
+    assert held.tolist() == [0.1, 0.4, 0.2]
 
 
 def test_a_refused_curve_names_the_breakpoint_that_failed_by_its_x_value() -> None:

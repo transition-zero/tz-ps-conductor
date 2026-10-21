@@ -2924,6 +2924,7 @@ name = "tz-ps-composer-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "numpy" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
@@ -2993,6 +2994,7 @@ registry = [
 
 [package.metadata]
 requires-dist = [
+    { name = "numpy", specifier = ">=2" },
     { name = "opentelemetry-api", specifier = ">=1.44,<1.45" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.44,<1.45" },
     { name = "opentelemetry-sdk", specifier = ">=1.44,<1.45" },
@@ -3162,6 +3164,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_http" }
 dependencies = [
     { name = "fastapi" },
+    { name = "numpy" },
     { name = "python-multipart" },
     { name = "tz-ps-composer-backend" },
     { name = "tz-ps-datawarehouse" },
@@ -3188,6 +3191,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
+    { name = "numpy", specifier = ">=2" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "tz-ps-composer-backend", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["calliope"], marker = "extra == 'calliope'", editable = "." },
@@ -3234,12 +3238,14 @@ name = "tz-ps-models"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_models" }
 dependencies = [
+    { name = "numpy" },
     { name = "pydantic" },
     { name = "tz-ps-constraints" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "numpy", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
 ]

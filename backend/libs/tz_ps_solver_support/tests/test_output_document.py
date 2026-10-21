@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, Parameter
@@ -35,8 +36,25 @@ def test_the_document_carries_the_framework_metadata_and_timesteps() -> None:
 
 def test_each_parameter_is_named_by_its_component() -> None:
     assert _build()["parameters"] == [
-        {"component_type": "Generator", "component_name": "gen_1", **_CAPACITY.model_dump()}
+        {
+            "component_type": "Generator",
+            "component_name": "gen_1",
+            **_CAPACITY.model_dump(mode="json"),
+        }
     ]
+
+
+def test_a_non_finite_number_is_written_as_its_string() -> None:
+    unbounded = Parameter(attribute="mu_upper", value_kind=ValueKind.CONSTANT, values=[math.inf])
+
+    document = _build(
+        metadata={OBJECTIVE: math.nan, SOLVE_TIME: 0.5},
+        parameters=[SolvedParameter("Generator", "gen_1", unbounded)],
+    )
+
+    written = json.loads(json.dumps(document, allow_nan=False))
+    assert written["metadata"][OBJECTIVE] == "NaN"
+    assert written["parameters"][0]["values"] == ["Infinity"]
 
 
 def test_the_document_writes_its_fields_in_one_order() -> None:
@@ -48,7 +66,7 @@ def test_the_document_writes_its_fields_in_one_order() -> None:
     assert list(document["parameters"][0]) == [
         "component_type",
         "component_name",
-        *_CAPACITY.model_dump(),
+        *_CAPACITY.model_dump(mode="json"),
     ]
 
 

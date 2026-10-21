@@ -91,7 +91,7 @@ def _read_series(networks: GitJsonNetworkWarehouse, key: NetworkKey) -> object:
         ComponentKey(name="gas", component_type="Generator")
     )
     assert held is not None
-    return {each.attribute: each.values for each in held.parameters}["p"]
+    return {each.attribute: tuple(each.values.tolist()) for each in held.parameters}["p"]
 
 
 class TestTheRenameCommits:

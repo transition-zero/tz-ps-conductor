@@ -8,9 +8,11 @@ tests and the round trip.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -89,7 +91,7 @@ def _holders(model: NetworkModel, attribute: str) -> dict[str, MetadataValue]:
             100.0000001,
             {"TechNode ccgt@region1": 100.0, "TechNode ccgt@region2": 100.0000001},
         ),
-        (float("inf"), float("inf"), {"Tech ccgt": "Infinity"}),
+        (float("inf"), float("inf"), {"Tech ccgt": float("inf")}),
     ],
     ids=["equal", "unset-at-one", "not-exactly-equal", "both-infinite"],
 )
@@ -226,8 +228,10 @@ def test_a_value_over_timesteps_is_a_series_on_its_component() -> None:
 
     model = _import(read)
 
-    assert _find(model, "TechNode", "ccgt@region1").find_value("source_use_max") == (1.0, 2.0)
-    assert _find(model, "TechNode", "ccgt@region2").find_value("source_use_max") == ("NaN", 3.0)
+    region1 = _find(model, "TechNode", "ccgt@region1").find_value("source_use_max")
+    region2 = _find(model, "TechNode", "ccgt@region2").find_value("source_use_max")
+    np.testing.assert_array_equal(region1, [1.0, 2.0])
+    np.testing.assert_array_equal(region2, [math.nan, 3.0])
     assert model.timesteps == ("2005-01-01T00:00:00", "2005-01-01T01:00:00")
 
 
