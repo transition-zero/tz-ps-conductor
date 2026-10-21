@@ -130,6 +130,7 @@ test_a_filter_naming_only_an_inactive_component_is_a_warning_on_a_check
 test_a_filter_that_matches_nothing_is_a_warning_on_a_check_case[a carrier nothing carries-sum(Generator.p_nom[carrier=\\"sollar\\"]) <= 5-20-No Generator has carrier `sollar`.]
 test_a_filter_that_matches_nothing_is_a_warning_on_a_check_case[a type the network lacks-sum(Store.e_nom) <= 5-0-The network holds no Store.]
 test_a_filter_that_matches_nothing_is_a_warning_on_a_check_case[filters that never coincide-sum(Generator.p_nom[carrier=\\"gas\\", name=\\"wind\\"]) <= 5-0-No Generator matches all of these filters.]
+test_a_finished_run_is_not_cancelled_and_its_results_stay_readable
 test_a_generator_naming_a_missing_carrier_is_saved_with_a_warning
 test_a_generator_whose_references_all_resolve_is_saved_with_no_warnings
 test_a_generator_with_startup_and_shutdown_cost_series_solves_to_the_objective_worked_out_by_hand
