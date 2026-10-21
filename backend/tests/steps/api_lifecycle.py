@@ -73,7 +73,7 @@ class LifecycleContext:
 
 
 @pytest.fixture
-def lifecycle_context() -> Generator[LifecycleContext, None, None]:
+def lifecycle_context() -> Generator[LifecycleContext]:
     with ExitStack() as stack:
         yield LifecycleContext(stack)
 
