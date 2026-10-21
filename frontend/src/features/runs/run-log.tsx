@@ -13,7 +13,7 @@ import {
 import { Elapsed } from "./run-status";
 import { SolverOutput } from "./solver-output";
 
-type StepState = "done" | "current" | "pending" | "failed";
+type StepState = "done" | "current" | "pending" | "failed" | "cancelled";
 
 interface Step {
 	label: string;
@@ -27,6 +27,7 @@ const TONE: Record<StepState, Tone> = {
 	current: "active",
 	pending: "muted",
 	failed: "danger",
+	cancelled: "danger",
 };
 
 function at(moment: string): Pick<Step, "detail" | "moment"> {
@@ -40,7 +41,8 @@ function outcome(run: Run): Step {
 			: run.status === "cancelled"
 				? "Cancelled"
 				: "Finished";
-	const state = run.status === "failed" ? "failed" : "done";
+	const state =
+		run.status === "failed" || run.status === "cancelled" ? run.status : "done";
 	if (run.finished_at == null) {
 		return { label, state };
 	}

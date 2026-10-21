@@ -1678,6 +1678,21 @@ describe("Cancel run", () => {
 		).not.toBeInTheDocument();
 	});
 
+	test("a cancelled run's timeline ends on Cancelled, marked red as a failure is", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(CANCELLED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		const step = within(
+			screen.getByRole("list", { name: "Timeline" }),
+		).getByText("Cancelled");
+		expect(step.previousElementSibling).toHaveClass("bg-destructive");
+	});
+
 	test("Cancel run… asks first, then cancels the run, which reads cancelled at once", async () => {
 		// Arrange
 		arrangeNetwork();
