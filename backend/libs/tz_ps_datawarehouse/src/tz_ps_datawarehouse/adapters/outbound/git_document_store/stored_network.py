@@ -193,6 +193,7 @@ def build_record(
         metadata=dict(document.get("metadata") or {}),
         version=version,
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
+        resolution=document.get("resolution"),
         description=str(document.get("description") or ""),
         constraints=tuple(document.get("constraints") or ()),
         component_counts=_count_components_by_type(document),

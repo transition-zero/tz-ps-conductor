@@ -494,6 +494,7 @@ def write_network_timesteps(
         info = projects.get(project).update_timesteps(
             name,
             body.timesteps,
+            resolution=body.resolution,
             title="replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
@@ -1298,6 +1299,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         status=record.version.status,
         metadata=dict(record.metadata),
         timesteps=list(record.timesteps),
+        resolution=record.resolution,
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
         component_counts=_count_components_by_url_token(record),
@@ -2717,6 +2719,26 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     return _build_run_resource(view.run, view.latest_attempt)
 
 
+@router.post(
+    "/runs/{id}:cancel",
+    operation_id="cancel_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.Run,
+    responses=schemas.build_problem_responses(404),
+    tags=["runs"],
+    description=(
+        "Cancel the run and answer it without waiting. A run that has not started ends "
+        "`cancelled` at once and starts no solve; a running one ends `cancelled` once its "
+        "solve has stopped. A run that has already finished is left as it is."
+    ),
+)
+def cancel_run(run_id: RunIdSegment, response: Response, runner: RunnerDep) -> schemas.Run:
+    runner.cancel(run_id)
+    response.headers["Location"] = _build_path("runs", run_id)
+    view = runner.get_run_view(run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
+
+
 @router.get(
     "/runs/{id}/log",
     operation_id="get_run_log",
@@ -2782,7 +2804,7 @@ _RUN_STATUS_BY_JOB_STATUS = {
 def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
     return schemas.Run(
         id=run.run_id,
-        status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
+        status=_find_run_status(attempt),
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
         network=_build_run_network(run.network),
@@ -2794,6 +2816,12 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         solve_seconds=run.solve_seconds,
         solve_params=dict(run.solve_params),
     )
+
+
+def _find_run_status(attempt: Job) -> schemas.RunStatus:
+    if _find_failure_reason(attempt) is FailureReason.CANCELLED:
+        return schemas.RunStatus.CANCELLED
+    return _RUN_STATUS_BY_JOB_STATUS[attempt.status]
 
 
 def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageConfig, build_run_store
 from tz_ps_models import OBJECTIVE, FailureReason, JobStatus, NetworkRef, NetworkStatus
@@ -25,6 +26,8 @@ from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.conftest import StubFramework
+from tests.steps.api_client import build_client, poll_until_terminal, post
+from tests.steps.api_lifecycle import LifecycleContext
 from tests.steps.attachments import AttachmentsContext
 from tests.steps.solve_preflight import (
     STUB_FRAMEWORK,
@@ -113,6 +116,7 @@ class CancellationContext:
     cancelled_at: float = 0.0
     outcome_at: float = 0.0
     published: Network | None = None
+    response: Response | None = None
 
 
 @pytest.fixture
@@ -393,3 +397,43 @@ def _(stub_run_context: StubRunContext) -> None:
     time.sleep(1.0)
     job = build_run_store(get_config(StorageConfig)).get_latest_job(_get_run_id(stub_run_context))
     assert job.outcome is None, job.outcome
+
+
+# -- Over HTTP ---------------------------------------------------------------
+
+
+@when("a client sends POST /runs/{id}:cancel for the run")
+def _(
+    stub_run_context: StubRunContext,
+    cancellation_context: CancellationContext,
+    lifecycle_context: LifecycleContext,
+) -> None:
+    client = build_client(lifecycle_context.stack)
+    lifecycle_context.client = client
+    cancellation_context.response = post(
+        client, f"/api/runs/{_get_run_id(stub_run_context)}:cancel"
+    )
+
+
+@then("the response has a 2xx status")
+def _(cancellation_context: CancellationContext) -> None:
+    response = cancellation_context.response
+    assert response is not None
+    assert 200 <= response.status_code < 300, response.text
+
+
+@then(
+    parsers.parse(
+        'GET /runs/{{id}} answers the status "{status}" and the failure reason "{reason}"'
+    )
+)
+def _(
+    stub_run_context: StubRunContext,
+    lifecycle_context: LifecycleContext,
+    status: str,
+    reason: str,
+) -> None:
+    assert lifecycle_context.client is not None
+    body = poll_until_terminal(lifecycle_context.client, _get_run_id(stub_run_context)).json()
+    assert body["status"] == status, body
+    assert body["failure_reason"] == reason, body

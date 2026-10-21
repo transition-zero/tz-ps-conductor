@@ -7,13 +7,19 @@ from dataclasses import dataclass
 
 import pytest
 import tz_ps_pypsa
+from fastapi.testclient import TestClient
+from httpx import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentKey, VersionInfo
+from tz_ps_models import OBJECTIVE, ComponentKey, VersionInfo
 
 from tests.conftest import StubFramework
+from tests.steps.api_client import PROJECT, build_client, network_url, put
+from tests.steps.api_lifecycle import LifecycleContext
 from tests.steps.attachments import AttachmentsContext, _start_composer
 from tests.steps.solve_preflight import (
+    NETWORK,
     STUB_FRAMEWORK,
+    TIMEOUT_SECONDS,
     StubRunContext,
     build_stub_network,
     register,
@@ -21,7 +27,7 @@ from tests.steps.solve_preflight import (
     start_composer_with,
 )
 from tz_ps_composer import errors
-from tz_ps_composer.dependencies import clear_dependencies
+from tz_ps_composer.dependencies import clear_dependencies, get_runner
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
@@ -37,6 +43,10 @@ class ResolutionContext:
     timesteps_before: tuple[str, ...] = ()
     resolution_before: str | None = None
     series_before: object = None
+    client: TestClient | None = None
+    response: Response | None = None
+    first_objective: float | None = None
+    second_run_id: str | None = None
 
 
 @pytest.fixture
@@ -343,6 +353,10 @@ def _(resolution_context: ResolutionContext, attachments_context: AttachmentsCon
     network = _held(resolution_context, attachments_context)
     assert network.timesteps == resolution_context.timesteps_before
     assert network.resolution == resolution_context.resolution_before
+    if network.version is not None:
+        stored = Project.get(network.project_name).get_network(network.name)
+        assert stored.timesteps == resolution_context.timesteps_before
+        assert stored.resolution == resolution_context.resolution_before
 
 
 @then(parsers.parse('the network\'s resolution is "{resolution}"'))
@@ -469,3 +483,150 @@ def _(resolution_context: ResolutionContext, first: str, second: str) -> None:
     stored = Project.get(network.project_name).get_network(network.name)
     assert stored.timesteps == (first, second)
     assert stored.resolution is None
+
+
+# -- Over HTTP ---------------------------------------------------------------
+
+
+def _client(context: ResolutionContext, lifecycle_context: LifecycleContext) -> TestClient:
+    if context.client is None:
+        context.client = build_client(lifecycle_context.stack)
+    return context.client
+
+
+def _put_time_axis(
+    context: ResolutionContext,
+    lifecycle_context: LifecycleContext,
+    labels: list[str],
+    resolution: str,
+) -> Response:
+    network = context.network
+    assert network is not None
+    url = f"{network_url(network.project_name, network.name)}/timesteps"
+    context.response = put(
+        _client(context, lifecycle_context), url, {"timesteps": labels, "resolution": resolution}
+    )
+    return context.response
+
+
+def _solve_and_wait(network: Network) -> str:
+    run = Project.get(network.project_name).get_network(network.name).solve()
+    get_runner().build_attempt_completion(run.run_id).future.result(timeout=TIMEOUT_SECONDS)
+    return run.run_id
+
+
+def _read_objective(run_id: str) -> float:
+    objective = get_runner().get_result(run_id).attribute(OBJECTIVE)
+    assert isinstance(objective, float), objective
+    return objective
+
+
+@given("a saved network on a stub framework with an hourly time axis and no resolution")
+def _(
+    resolution_context: ResolutionContext,
+    stub_run_context: StubRunContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _build_saved(resolution_context, stub_run_context, monkeypatch, _hourly(3))
+
+
+@given("a saved PyPSA network with three hourly snapshots and no resolution, solved once")
+def _(resolution_context: ResolutionContext) -> None:
+    clear_dependencies()
+    Project.create(PROJECT)
+    network = Network(name=NETWORK, framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = PROJECT
+    network.set_timesteps(_hourly(3))
+    network.add_component("Bus", "b")
+    network.add_component("Generator", "g", bus="b", p_nom=100.0, marginal_cost=10.0)
+    network.add_component("Load", "l", bus="b", p_set=50.0)
+    network.save(title="three hourly snapshots")
+    resolution_context.network = network
+    resolution_context.first_objective = _read_objective(_solve_and_wait(network))
+
+
+@when(
+    parsers.parse(
+        'a client sets the time axis with resolution "{resolution}" through the time-axis endpoint'
+    )
+)
+def _(
+    resolution_context: ResolutionContext,
+    lifecycle_context: LifecycleContext,
+    resolution: str,
+) -> None:
+    network = resolution_context.network
+    assert network is not None
+    _put_time_axis(resolution_context, lifecycle_context, list(network.timesteps), resolution)
+
+
+@when(
+    parsers.re(
+        r"a client sets the time axis to (?P<labels>.+) with resolution "
+        r'"(?P<resolution>[^"]*)" through the time-axis endpoint$'
+    )
+)
+def _(
+    resolution_context: ResolutionContext,
+    lifecycle_context: LifecycleContext,
+    labels: str,
+    resolution: str,
+) -> None:
+    _put_time_axis(
+        resolution_context, lifecycle_context, re.findall(r'"([^"]*)"', labels), resolution
+    )
+
+
+@when(
+    'a client sets its time axis to the same snapshots with resolution "PT1H" through the '
+    "time-axis endpoint, and the modeller solves it"
+)
+def _(resolution_context: ResolutionContext, lifecycle_context: LifecycleContext) -> None:
+    network = resolution_context.network
+    assert network is not None
+    response = _put_time_axis(
+        resolution_context, lifecycle_context, list(network.timesteps), "PT1H"
+    )
+    assert response.status_code == 200, response.json()
+    project = Project.get(network.project_name)
+    resolution_context.saved = project.get_network_record(network.name).version
+    resolution_context.second_run_id = _solve_and_wait(network)
+
+
+@then(
+    parsers.parse(
+        'the response is 422 "{slug}" with an error entry at the {field} that names "{value}"'
+    )
+)
+def _(resolution_context: ResolutionContext, slug: str, field: str, value: str) -> None:
+    response = resolution_context.response
+    assert response is not None
+    body = response.json()
+    assert response.status_code == 422, body
+    assert body["type"] == f"/problems/{slug}", body
+    entries = [entry for entry in body["errors"] if entry["location"] == f"body.{field}"]
+    assert entries, body
+    assert any(value in entry["message"] for entry in entries), entries
+
+
+@then("the new solve's objective equals the first solve's")
+def _(resolution_context: ResolutionContext) -> None:
+    assert resolution_context.second_run_id is not None
+    assert _read_objective(resolution_context.second_run_id) == pytest.approx(
+        resolution_context.first_objective
+    )
+
+
+@then(
+    parsers.parse(
+        'the version published from the new solve reads back the resolution "{resolution}"'
+    )
+)
+def _(resolution_context: ResolutionContext, resolution: str) -> None:
+    run_id = resolution_context.second_run_id
+    network = resolution_context.network
+    assert run_id is not None and network is not None
+    output = get_runner().runs.get(run_id).output_version_id
+    assert output is not None
+    published = Project.get(network.project_name).get_network(network.name, version_id=output)
+    assert published.resolution == resolution

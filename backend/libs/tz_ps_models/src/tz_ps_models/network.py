@@ -1240,6 +1240,8 @@ class NetworkRecord(BaseModel):
     """The axis a per-timestep series is written against, so a caller sees how long one
     has to be without reading the network's values."""
 
+    resolution: str | None = None
+
     description: str = ""
 
     constraints: tuple[CustomConstraint, ...] = ()

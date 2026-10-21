@@ -61,11 +61,11 @@ export interface Run {
   id: string;
   status: RunStatus;
   /**
-     * Failure detail (set when status is `failed`).
+     * Failure detail (set when status is `failed` or `cancelled`).
      * @nullable
      */
   error?: string | null;
-  /** Why the run failed, as a category a client can match on; `error` says it in words. Null unless `status` is `failed`. */
+  /** Why the run failed, as a category a client can match on; `error` says it in words. Null unless `status` is `failed` or `cancelled`; a `cancelled` run's reason is `cancelled`. */
   failure_reason?: FailureReason | null;
   /** When the run was submitted. */
   submitted_at: string;

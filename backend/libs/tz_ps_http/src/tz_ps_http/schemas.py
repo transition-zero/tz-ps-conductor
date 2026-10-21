@@ -226,6 +226,7 @@ class NetworkTimesteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timesteps: Timesteps
+    resolution: StorableText | None = None
 
 
 class NetworkConstraints(BaseModel):
@@ -281,6 +282,7 @@ class Network(BaseModel):
     status: NetworkStatus = NetworkStatus.NOT_RUN
     metadata: dict[str, MetadataValue] = {}
     timesteps: list[str] = []
+    resolution: str | None = None
     description: str = ""
     constraints: list[Constraint] = []
     component_counts: dict[str, int] = {}

@@ -31,6 +31,7 @@ from tz_ps_models import (
     SeriesIndex,
     VersionId,
     VersionInfo,
+    normalise_timesteps,
     parse_network_without_series,
 )
 
@@ -52,6 +53,7 @@ from tz_ps_composer.series_patch import (
     build_series_change,
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
+from tz_ps_composer.time_axis import validate_time_axis
 from tz_ps_composer.timestep_slices import build_kept_indices
 from tz_ps_composer.version_comparison import VersionComparison, build_version_comparison
 
@@ -585,30 +587,37 @@ class Project:
         name: str,
         timesteps: Sequence[str],
         *,
+        resolution: str | None = None,
         title: str,
         description: str = "",
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
-        """Replace the time axis of one of this project's networks, as the
-        ``Network.timesteps`` setter does, dropping the results. The axis already held
+        """Replace the time axis of one of this project's networks, as
+        ``Network.set_time_axis`` does, dropping the results. The axis already held
         writes nothing and answers the current version.
 
         Whether a series is in the way is read off the document, so a refusal loads no
         number. A stale ``expected_version_id`` raises VersionConflictError before that
         check, so a client re-reads before it is told about series it may not see.
-        Raises TimestepsHaveSeriesError while the network holds an input series, and
-        otherwise what ``save_network`` raises.
+        Raises TimeAxisRefusedError for a time axis a resolution does not admit,
+        TimestepsHaveSeriesError while an input series holds the count of timesteps, or
+        any change with no resolution, and otherwise what ``save_network`` raises.
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
-        if tuple(timesteps) == index.record.timesteps:
+        if tuple(timesteps) == index.record.timesteps and resolution in (
+            None,
+            index.record.resolution,
+        ):
             return index.record.version
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(index.record.key, expected_version_id, current)
-        if index.series:
+        if resolution is not None:
+            validate_time_axis(normalise_timesteps(tuple(timesteps)), resolution)
+        if index.series and (resolution is None or len(timesteps) != len(index.record.timesteps)):
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
         network = self.get_network(name)
-        network.timesteps = timesteps
+        network.set_time_axis(timesteps, resolution=resolution)
         # Guarded on the version the series check read, so a series written since
         # refuses the save rather than being dropped by it.
         return self.save_network(

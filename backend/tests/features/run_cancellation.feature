@@ -30,6 +30,13 @@ Feature: Cancelling a run
     When the modeller cancels the run
     Then the version published from the run holds the attachment "stub/blob.bin" with the same bytes
 
+  Scenario: A client cancels a run over HTTP
+    Given a stub solver that blocks in solve until its request's cancelled event is set, and then raises a cancelled SolveError
+    And a run of a network in progress on that solver
+    When a client sends POST /runs/{id}:cancel for the run
+    Then the response has a 2xx status
+    And GET /runs/{id} answers the status "cancelled" and the failure reason "cancelled"
+
   Scenario: Cancelling a run that has already finished changes nothing
     Given a run of a network on a stub solver that has succeeded
     When the modeller cancels the run

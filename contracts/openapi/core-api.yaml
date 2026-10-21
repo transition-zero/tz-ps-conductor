@@ -355,6 +355,12 @@ components:
             The labels a per-timestep series is written against, and so how long
             one written to this network has to be. Read at the version this body
             reports, like `metadata`.
+        resolution:
+          type: [string, 'null']
+          description: >-
+            How long each timestep lasts, as an ISO 8601 duration such as `PT1H`,
+            set with the time axis. Null when the network names none. Read at the
+            version this body reports, like `metadata`.
         description:
           type: string
           description: >-
@@ -984,6 +990,13 @@ components:
             The network's new time axis, as labels a solve uses for its snapshots.
             They must be distinct, and are kept in the order given. Empty leaves the
             network with no time axis.
+        resolution:
+          type: [string, 'null']
+          description: |
+            How long each timestep lasts, as an ISO 8601 duration of days, hours,
+            minutes and seconds, such as `PT1H` or `P1D`. A zero, negative or calendar
+            duration is refused. Given, every label must be a timestamp and the labels
+            must ascend. Left out or null, the network's resolution is kept.
 
     NetworkConstraints:
       type: object
@@ -1877,14 +1890,15 @@ components:
           enum: [queued, running, succeeded, failed, cancelled]
         error:
           type: [string, 'null']
-          description: Failure detail (set when status is `failed`).
+          description: Failure detail (set when status is `failed` or `cancelled`).
         failure_reason:
           oneOf:
             - $ref: '#/components/schemas/FailureReason'
             - type: 'null'
           description: >-
             Why the run failed, as a category a client can match on; `error` says
-            it in words. Null unless `status` is `failed`.
+            it in words. Null unless `status` is `failed` or `cancelled`; a
+            `cancelled` run's reason is `cancelled`.
         submitted_at:
           type: string
           format: date-time
@@ -1951,6 +1965,7 @@ components:
         - out_of_memory
         - unknown
         - invalid
+        - cancelled
 
     RunPage:
       type: object
@@ -2762,6 +2777,12 @@ paths:
         While any input series is held, every change is refused: extending,
         reordering, relabelling and cutting alike, because each series is aligned to
         the axis by position. Remove the series first.
+
+        With a `resolution`, every label must be a timestamp, the labels must ascend,
+        and the resolution must be a positive fixed duration. The same number of
+        timesteps then keeps every series by position, so the labels and the
+        resolution may change while input series are held; only a change to the
+        number of timesteps is refused.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -2805,7 +2826,10 @@ paths:
           description: |
             Validation error (`validation-failed`): the body names no timesteps, or
             names another field, a label is blank, not a string or repeated, or the
-            `If-Match` is not one strong entity-tag.
+            `If-Match` is not one strong entity-tag. With a `resolution`, also a
+            resolution that is not a positive fixed duration (an `errors` entry at
+            `body.resolution`), or a label that is not a timestamp or does not come
+            after the one before it (an entry at `body.timesteps`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4833,6 +4857,34 @@ paths:
       responses:
         '200':
           description: The run.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}:cancel:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: cancel_run
+      summary: Cancel a run.
+      description: |
+        Cancels the run and answers it without waiting. A run that has not started
+        ends `cancelled` at once and starts no solve, and writes no version. A running
+        one ends `cancelled` once its solve, with every process the solve started, has
+        stopped; poll GET /runs/{id} for that. A run that has already finished is left
+        as it is, and the answer is still 202.
+      responses:
+        '202':
+          description: Accepted. Location header points at the run resource.
+          headers:
+            Location:
+              schema: {type: string}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Run'}

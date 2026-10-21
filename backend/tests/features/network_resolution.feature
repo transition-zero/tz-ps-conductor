@@ -21,6 +21,19 @@ Feature: The resolution of a network's time axis
       | PT30M |
       | PT15M |
 
+  Scenario Outline: A resolution that is not a positive fixed duration is refused over HTTP
+    Given a saved network on a stub framework with an hourly time axis and no resolution
+    When a client sets the time axis with resolution "<value>" through the time-axis endpoint
+    Then the response is 422 "validation-failed" with an error entry at the resolution that names "<value>"
+    And the network's time axis and resolution are unchanged
+
+    Examples:
+      | value |
+      | PT0S  |
+      | -PT1H |
+      | P1M   |
+      | P1Y   |
+
   Scenario: Snapshots that are not ascending are refused when the time axis is set
     Given a network on a stub framework
     When the modeller sets the time axis to snapshots at 01:00 and 00:00 with resolution "PT1H"
@@ -42,6 +55,13 @@ Feature: The resolution of a network's time axis
     And a stub solver that records its input handover
     When the modeller submits a run
     Then the input handover document holds the resolution "PT1H"
+
+  Scenario: A resolution on a PyPSA network is stored and does not change its solve
+    Given a saved PyPSA network with three hourly snapshots and no resolution, solved once
+    When a client sets its time axis to the same snapshots with resolution "PT1H" through the time-axis endpoint, and the modeller solves it
+    Then the saved version reads back the resolution "PT1H"
+    And the new solve's objective equals the first solve's
+    And the version published from the new solve reads back the resolution "PT1H"
 
   Scenario Outline: A resolution that is not a positive fixed duration is refused by the Python setter
     Given a network on a stub framework with an hourly time axis and no resolution
@@ -97,5 +117,6 @@ Feature: The resolution of a network's time axis
     And the network's timesteps are still "t0" and "t1", and its resolution is unset
 
     Examples:
-      | who          | through   | refusal                             |
-      | the modeller | in Python | the setter refuses it, naming "low" |
+      | who          | through                        | refusal                                                                                       |
+      | the modeller | in Python                      | the setter refuses it, naming "low"                                                           |
+      | a client     | through the time-axis endpoint | the response is 422 "validation-failed" with an error entry at the timesteps that names "low" |

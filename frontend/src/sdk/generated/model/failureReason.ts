@@ -71,4 +71,5 @@ export const FailureReason = {
   out_of_memory: 'out_of_memory',
   unknown: 'unknown',
   invalid: 'invalid',
+  cancelled: 'cancelled',
 } as const;

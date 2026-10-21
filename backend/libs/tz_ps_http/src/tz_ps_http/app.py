@@ -55,6 +55,7 @@ from tz_ps_composer import (
     ProjectMismatchError,
     ProjectNotFoundError,
     SeriesNotFoundError,
+    TimeAxisRefusedError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
     UnsupportedImportFileError,
@@ -265,6 +266,12 @@ def _build_refused_timesteps(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_refused_time_axis(exc: Exception) -> dict[str, Any]:
+    refused = cast(TimeAxisRefusedError, exc)
+    error = LocatedError(location=_build_location(("body", refused.field)), message=refused.reason)
+    return {"errors": [error.model_dump()]}
+
+
 def _build_invalid_network_values_detail(exc: Exception) -> str:
     return cast(InvalidNetworkValuesError, exc).summary
 
@@ -392,6 +399,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Validation failed",
         lambda _exc: "the request is not valid",
         _build_refused_timesteps,
+    ),
+    # Reported as the schema's own refusals are, at the field that holds the value.
+    TimeAxisRefusedError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_time_axis,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),

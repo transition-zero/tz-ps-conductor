@@ -73,6 +73,11 @@ export interface Network {
   metadata?: NetworkMetadata;
   /** The labels a per-timestep series is written against, and so how long one written to this network has to be. Read at the version this body reports, like `metadata`. */
   timesteps?: string[];
+  /**
+     * How long each timestep lasts, as an ISO 8601 duration such as `PT1H`, set with the time axis. Null when the network names none. Read at the version this body reports, like `metadata`.
+     * @nullable
+     */
+  resolution?: string | null;
   /** What this network is. Read at the version this body reports, like `metadata`, since a change to it saves a new version. */
   description?: string;
   /** The custom constraints a solve applies, in the order they were written. Read at the version this body reports, like `metadata`, since a change to them saves a new version. */

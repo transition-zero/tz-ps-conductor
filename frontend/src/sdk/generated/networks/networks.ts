@@ -848,6 +848,12 @@ export const useCopyNetwork = <TError = ErrorType<Error>,
  * While any input series is held, every change is refused: extending,
  * reordering, relabelling and cutting alike, because each series is aligned to
  * the axis by position. Remove the series first.
+ *
+ * With a `resolution`, every label must be a timestamp, the labels must ascend,
+ * and the resolution must be a positive fixed duration. The same number of
+ * timesteps then keeps every series by position, so the labels and the
+ * resolution may change while input series are held; only a change to the
+ * number of timesteps is refused.
  * @summary Replace a network's time axis.
  */
 export const writeNetworkTimesteps = async (project: string,
