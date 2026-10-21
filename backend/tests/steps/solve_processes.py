@@ -10,11 +10,22 @@ from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_ports import NetworkHandover, SolveRequest
+from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
 from tz_ps_testing import solve_process_parent
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 
+from tests.conftest import StubFramework
 from tests.steps.api_client import build_client, build_config, get, poll_until_terminal
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.steps.solve_preflight import (
+    STUB_FRAMEWORK,
+    StubRunContext,
+    build_stub_network,
+    register,
+    save_and_count,
+    start_composer_with,
+)
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 # Below every limit these scenarios set, so the start-up check passes.
@@ -173,3 +184,44 @@ def _(orphan_context: OrphanContext) -> None:
 def _(orphan_context: OrphanContext) -> None:
     _wait_until(lambda: _stops_growing(orphan_context.state / solve_process_parent.HEARTBEAT))
     _wait_until(lambda: _stops_growing(orphan_context.state / stand_ins.CHILD_HEARTBEAT))
+
+
+class _UnprovisionedStub:
+    framework = STUB_FRAMEWORK
+
+    def __init__(self, remedy: str) -> None:
+        self._remedy = remedy
+
+    def is_provisioned(self) -> bool:
+        return False
+
+    def find_provisioning_remedy(self) -> str | None:
+        return self._remedy
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        raise AssertionError("a solver that is not provisioned is never asked to solve")
+
+
+@given(
+    parsers.parse(
+        'a stub solver that is not provisioned, describes the remedy "{remedy}", and solves in '
+        "a solve process"
+    )
+)
+def _(
+    stub_run_context: StubRunContext,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    remedy: str,
+) -> None:
+    settings = SolveProcessSettings(
+        stand_ins.build_a_success,
+        tmp_path / "solve-processes",
+        stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
+        grace_seconds=1.0,
+    )
+    stub_run_context.solvers.add_solver(LocalProcessSolver(_UnprovisionedStub(remedy), settings))
+    start_composer_with(stub_run_context.solvers, monkeypatch)
+    register(StubFramework(STUB_FRAMEWORK), monkeypatch)
+    build_stub_network(stub_run_context)
+    save_and_count(stub_run_context)

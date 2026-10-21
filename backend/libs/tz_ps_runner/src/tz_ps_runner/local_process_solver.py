@@ -16,6 +16,7 @@ from typing import override
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
+    ProvisioningGuide,
     SolvedResponse,
     SolveError,
     SolveErrorResponse,
@@ -93,7 +94,7 @@ class SolveProcessSettings:
     """How long a cancel or a stop waits after SIGTERM before it sends SIGKILL."""
 
 
-class LocalProcessSolver(Solver, SolveOptionsBuilder, StoppableSolver):
+class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, StoppableSolver):
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
         self.framework = solver.framework
         self._solver = solver
@@ -108,6 +109,11 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, StoppableSolver):
         if isinstance(self._solver, SolveOptionsBuilder):
             return self._solver.build_solve_options(declared)
         return declared
+
+    def find_provisioning_remedy(self) -> str | None:
+        if isinstance(self._solver, ProvisioningGuide):
+            return self._solver.find_provisioning_remedy()
+        return None
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         if request.cancelled.is_set():

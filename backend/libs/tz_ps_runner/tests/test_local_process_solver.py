@@ -332,6 +332,19 @@ def test_the_options_are_the_inner_solvers(tmp_path: Path) -> None:
     assert plain.build_solve_options(declared) is declared
 
 
+class _GuidingInner(_Inner):
+    def find_provisioning_remedy(self) -> str | None:
+        return "run provision pypsa"
+
+
+def test_the_remedy_is_the_inner_solvers_and_none_when_it_gives_none(tmp_path: Path) -> None:
+    guiding = _solver(tmp_path, stand_ins.build_a_success, _GuidingInner())
+    plain = _solver(tmp_path, stand_ins.build_a_success, _Inner())
+
+    assert guiding.find_provisioning_remedy() == "run provision pypsa"
+    assert plain.find_provisioning_remedy() is None
+
+
 def test_left_solve_directories_are_discarded(tmp_path: Path) -> None:
     left = tmp_path / "work" / "0123abcd"
     left.mkdir(parents=True)

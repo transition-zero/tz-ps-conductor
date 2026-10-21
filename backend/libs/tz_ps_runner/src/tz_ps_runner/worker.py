@@ -37,6 +37,7 @@ from tz_ps_models import (
     VersionInfo,
 )
 from tz_ps_ports import (
+    ProvisioningGuide,
     Published,
     SolveAttempt,
     SolveError,
@@ -408,6 +409,12 @@ class LocalSolveWorker:
         if not solver.is_provisioned():
             raise SolveError(
                 FailureReason.SOLVER_NOT_PROVISIONED,
-                detail=f"the {framework} solver runtime is not installed",
+                detail=_build_not_provisioned(framework, solver),
             )
         return solver
+
+
+def _build_not_provisioned(framework: str, solver: Solver) -> str:
+    detail = f"the {framework} solver runtime is not installed"
+    remedy = solver.find_provisioning_remedy() if isinstance(solver, ProvisioningGuide) else None
+    return detail if remedy is None else f"{detail}; {remedy}"

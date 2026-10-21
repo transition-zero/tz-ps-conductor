@@ -18,6 +18,7 @@ from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
+    ProvisioningGuide,
     SolvedResponse,
     SolveErrorResponse,
     SolveLimits,
@@ -44,6 +45,7 @@ __all__ = [
     "StoredObject",
     "Solver",
     "SolveOptionsBuilder",
+    "ProvisioningGuide",
     "StoppableSolver",
     "SolverFactory",
     "SolverDependencies",

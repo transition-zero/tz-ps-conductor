@@ -39,3 +39,9 @@ Feature: Each solve runs in a process of its own, under a memory limit
     Given a solve process that has started a child process of its own
     When the process that started the solve process is killed with SIGKILL
     Then the solve process and its child are no longer running
+
+  Scenario: The remedy of a solver that is not provisioned reaches the failure detail through its solve process
+    Given a stub solver that is not provisioned, describes the remedy "run provision stub", and solves in a solve process
+    When the modeller submits a run
+    Then the run fails with failure reason "solver_not_provisioned"
+    And the failure detail names "run provision stub"
