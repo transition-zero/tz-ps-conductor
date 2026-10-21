@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -8,11 +8,11 @@ install:
 	uv sync --all-packages --all-extras
 	uv run pre-commit install --config $(PRE_COMMIT_CONFIG)
 
-# frontend-biome is skipped: it shells out to `pnpm exec biome`, and this target
-# has to work on a setup that installed the backend alone. The root `make lint`
-# runs it through the frontend's own target.
+# frontend-biome and desktop-biome are skipped: they shell out to `pnpm exec biome`,
+# and this target has to work on a setup that installed the backend alone. The root
+# `make lint` runs each through its subproject's own target.
 lint:
-	SKIP=frontend-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+	SKIP=frontend-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
 
 # Check the package-boundary contracts on their own (also run inside `make lint`
 # via the backend-import-linter pre-commit hook). Config: [tool.importlinter].
@@ -33,6 +33,10 @@ test:
 # the Given/When/Then report unreadable.
 test-bdd:
 	uv run pytest tests/test_features.py -vv --gherkin-terminal-reporter
+
+# The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
+test-bdd-postgresql:
+	uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n auto
 
 coverage:
 	uv run pytest --cov -n auto

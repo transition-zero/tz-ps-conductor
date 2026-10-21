@@ -182,7 +182,7 @@ def _slice(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, TimestepsChange((0, 2)), "slice timesteps")
 
 
-_LIVE_ROWS = """
+_ROWS_IN_THE_CURRENT_VERSION = """
 SELECT x.row_id FROM {table} x
 JOIN network n ON n.network_id = x.network_id
 JOIN version v ON v.network_id = n.network_id AND v.version_number = n.current_version_number
@@ -193,11 +193,11 @@ WHERE x.added_in = ANY(v.ancestors)
 """
 
 _KEYFRAME_ROWS = """
-SELECT s.snapshot_id, k.row_id FROM snapshot s JOIN snapshot_{table} k USING (snapshot_id)
+SELECT s.keyframe_id, k.row_id FROM keyframe s JOIN keyframe_{table} k USING (keyframe_id)
 """
 
 _KEYFRAME_LINEAGE_ROWS = """
-SELECT s.snapshot_id, x.row_id FROM snapshot s
+SELECT s.keyframe_id, x.row_id FROM keyframe s
 JOIN version v ON v.network_id = s.network_id AND v.version_number = s.version_number
 JOIN {table} x ON x.network_id = s.network_id
 WHERE x.added_in = ANY(v.ancestors)
@@ -251,7 +251,7 @@ class TestASliceCutsEachInputSeries:
         """Counted in the rows, because a model read as never run drops its outputs itself."""
         # Act
         outputs = read_postgresql(
-            postgresql_url, _LIVE_ROWS.format(table="value") + "AND is_output"
+            postgresql_url, _ROWS_IN_THE_CURRENT_VERSION.format(table="value") + "AND is_output"
         )
 
         # Assert

@@ -66,6 +66,7 @@ tags:
   - name: registry
   - name: runs
   - name: imports
+  - name: capabilities
 
 components:
 
@@ -243,8 +244,9 @@ components:
           description: |
             Located failures, present on `/problems/validation-failed`,
             `/problems/invalid-component-attributes`,
-            `/problems/invalid-uploaded-series` and
-            `/problems/invalid-network-values`. The location is a dotted body
+            `/problems/invalid-uploaded-series`,
+            `/problems/invalid-network-values` and
+            `/problems/invalid-constraints`. The location is a dotted body
             field path, or the `ComponentType.name.attribute` identifier of a
             refused series or of a value that makes the network invalid.
           items:
@@ -253,6 +255,13 @@ components:
             properties:
               location: {type: string}
               message: {type: string}
+              position:
+                type: integer
+                minimum: 0
+                description: >-
+                  On `/problems/invalid-constraints`, the 0-based offset of the
+                  character at fault in the expression the location names, counted
+                  in Unicode code points.
 
     Project:
       type: object
@@ -351,6 +360,13 @@ components:
           description: >-
             What this network is. Read at the version this body reports, like
             `metadata`, since a change to it saves a new version.
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: >-
+            The custom constraints a solve applies, in the order they were written.
+            Read at the version this body reports, like `metadata`, since a change
+            to them saves a new version.
         component_counts:
           type: object
           additionalProperties: {type: integer, minimum: 1}
@@ -358,6 +374,26 @@ components:
             How many components the network holds of each type, keyed by the
             type's url token. A type it holds none of is absent, as is one the
             framework does not declare. Read at the version this body reports.
+
+    Constraint:
+      type: object
+      additionalProperties: false
+      required: [name, expression]
+      description: |
+        A custom constraint: a linear expression a solve holds, such as
+        `sum(Link.p_nom[carrier="battery charger"]) == 0.95 * sum(Link.p_nom[carrier="battery discharger"])`.
+        The quantity names and filter keys are the network's framework's own.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            Unique within the network, ignoring case, as network names are. No
+            leading or trailing whitespace.
+        expression: {type: string, minLength: 1}
+        description:
+          type: string
+          description: Left out, it is empty.
 
     NetworkVersion:
       type: object
@@ -406,20 +442,105 @@ components:
 
     NetworkVersionPage:
       type: object
-      required: [items, keeps_history]
+      required: [items]
+      description: >-
+        A file-backed warehouse lists one version with no parent;
+        `GET /capabilities` says whether this server keeps history.
       properties:
         items:
           type: array
           items: {$ref: '#/components/schemas/NetworkVersion'}
-        keeps_history:
-          type: boolean
+
+    Capabilities:
+      type: object
+      required: [network_history]
+      description: >-
+        What a user can do on this server. Each capability is named for what
+        the user can do, not for the storage or service behind it, so a new
+        backend changes the answer and not the shape.
+      properties:
+        network_history:
+          $ref: '#/components/schemas/Capability'
           description: >-
-            Whether the storage keeps a version a write replaces. False on a
-            file-backed warehouse, which lists one version with no parent.
+            Whether the server keeps every version of a network. When it does
+            not, a write replaces the one version it keeps, so an earlier
+            version, and a run's results on it, cannot be read once a later
+            write lands.
+
+    AppVersion:
+      type: object
+      required: [version, channel, newer_release]
+      description: >-
+        The version of the running server, read from the metadata of the
+        installed wheel, and the newest release on its channel when that is
+        newer.
+      properties:
+        version:
+          type: string
+          description: >-
+            A PEP 440 version: `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a
+            nightly, and `0.0.0+dev` for a source checkout.
+        channel:
+          type: string
+          enum: [stable, nightly, dev]
+          description: >-
+            Which builds this one belongs with, as a fixed slug to match on.
+            `stable`: a release. `nightly`: a nightly pre-release. `dev`: any
+            other build, such as a source checkout, which is never offered an
+            update.
+        newer_release:
+          oneOf:
+            - $ref: '#/components/schemas/NewerRelease'
+            - type: 'null'
+          description: >-
+            The newest release newer than the running version on its channel: a
+            `stable` install is offered releases, a `nightly` install nightlies
+            and releases. Null when there is none, when the build is on the
+            `dev` channel, and when the lookup found nothing or failed, which it
+            logs once. It is looked up through the GitHub CLI when that is
+            installed and logged in, otherwise through the GitHub REST API, and
+            kept for up to an hour.
+
+    NewerRelease:
+      type: object
+      required: [version, tag, url]
+      properties:
+        version:
+          type: string
+          description: >-
+            The version in the spelling `version` of the running server uses:
+            `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a nightly.
+        tag:
+          type: string
+          description: The release's git tag, `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD`.
+        url:
+          type: string
+          description: The release's page, which holds its notes.
+
+    Capability:
+      type: object
+      required: [is_available, reason, detail]
+      properties:
+        is_available: {type: boolean}
+        reason:
+          type: string
+          enum: [configured, git-not-installed]
+          description: >-
+            Why the capability is or is not available, as a fixed slug to match
+            on. `configured`: the server's configuration chose it.
+            `git-not-installed`: the configuration named no storage kind and git
+            is not on the path, so the server keeps one version of each network.
+        detail:
+          type: string
+          description: >-
+            A sentence a client may show a user, especially as the remedy when
+            the capability is not available. It may be reworded, so do not
+            match on it. A page is expected to write its own context around
+            it, such as what the missing capability means for what it shows.
 
     NetworkVersionComparison:
       type: object
-      required: [from, to, timesteps, description, components, series, summary]
+      required: [from, to, timesteps, description, components, series, constraints, summary]
       description: |
         What differs between two versions of a network, read from the
         versions' stored documents. Neither version's results are compared, and
@@ -439,6 +560,7 @@ components:
             out.
           additionalProperties: {$ref: '#/components/schemas/ComponentTypeComparison'}
         series: {$ref: '#/components/schemas/SeriesComparison'}
+        constraints: {$ref: '#/components/schemas/ConstraintComparison'}
         summary: {$ref: '#/components/schemas/ComparisonSummary'}
 
     TimestepsComparison:
@@ -564,6 +686,37 @@ components:
         from_length: {type: integer, minimum: 1}
         to_length: {type: integer, minimum: 1}
 
+    ConstraintComparison:
+      type: object
+      required: [added, removed, changed]
+      description: |
+        The custom constraints each version holds, matched by name, so a renamed
+        constraint is one removed and one added, and a change of order alone is no
+        difference. Each list is ordered by name.
+      properties:
+        added:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: In `to` and not in `from`.
+        removed:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: In `from` and not in `to`.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/ChangedConstraint'}
+          description: In both, with a different expression or description.
+
+    ChangedConstraint:
+      type: object
+      required: [name, fields]
+      properties:
+        name: {type: string}
+        fields:
+          type: array
+          items: {$ref: '#/components/schemas/FieldChange'}
+          description: Each of `expression` and `description` that differs, by field name.
+
     ComparisonSummary:
       type: object
       required: [added, removed, changed]
@@ -618,6 +771,30 @@ components:
                   - type: number
                   - type: array
                     items: {type: number}
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintResult'}
+          description: >-
+            What the solve made of each of the network's custom constraints, in
+            the network's order; empty where it holds none.
+
+    ConstraintResult:
+      type: object
+      description: What a solve made of one custom constraint.
+      required: [name, dual, binding]
+      properties:
+        name: {type: string}
+        dual:
+          type: [number, 'null']
+          description: >-
+            The constraint's shadow price: how much the objective would change
+            if its right-hand side rose by one. Null for a mixed-integer solve,
+            which has no duals.
+        binding:
+          type: boolean
+          description: >-
+            Whether the solve holds the constraint at its bound, within the
+            solver's tolerance. An equality always binds.
 
     SeriesPatch:
       type: object
@@ -746,6 +923,14 @@ components:
             solve runs against the one its framework invents, and no series can
             be uploaded for it.
         description: {type: string, default: ''}
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          default: []
+          description: |
+            The network's custom constraints, in the order given, checked as a
+            replace of the constraints checks them. Their names must be distinct,
+            ignoring case.
 
     NetworkCopy:
       type: object
@@ -799,6 +984,87 @@ components:
             The network's new time axis, as labels a solve uses for its snapshots.
             They must be distinct, and are kept in the order given. Empty leaves the
             network with no time axis.
+
+    NetworkConstraints:
+      type: object
+      additionalProperties: false
+      required: [constraints]
+      properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The network's new custom constraints, replacing every one it holds, kept
+            in the order given. Their names must be distinct, ignoring case. Empty
+            removes them all.
+
+    ConstraintCheck:
+      type: object
+      required: [constraints]
+      properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/CheckedConstraint'}
+          description: One per constraint sent, in the order sent.
+
+    CheckedConstraint:
+      type: object
+      required: [name, problems, quantities]
+      properties:
+        name: {type: string}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintCheckProblem'}
+        quantities:
+          type: array
+          items: {$ref: '#/components/schemas/QuantityMatchCount'}
+          description: |
+            Each quantity of the expression, in the order written. Empty while the
+            constraint holds an error.
+
+    ConstraintCheckProblem:
+      type: object
+      required: [severity, message, position]
+      properties:
+        severity:
+          $ref: '#/components/schemas/ProblemSeverity'
+        message: {type: string}
+        position:
+          type: [integer, 'null']
+          description: |
+            The 0-based offset, in code points, of the character at fault in the
+            expression.
+
+    ProblemSeverity:
+      type: string
+      enum: [error, warning]
+      description: |
+        A save refuses a constraint holding an `error`, and keeps one whose problems
+        are all `warning`s, such as a filter that matches no component.
+
+    QuantityMatchCount:
+      type: object
+      required: [quantity, position, variables, constants]
+      properties:
+        quantity:
+          type: string
+          description: The quantity's name as written, such as `Link.p_nom`.
+        position:
+          type: integer
+          description: Where the quantity's `sum` starts in the expression.
+        variables:
+          type: integer
+          description: |
+            The components matched that are decision variables of the solve: for a
+            PyPSA capacity, the extendable ones; for a dispatch quantity, every one; for
+            a Calliope variable, each TechNode or transmission Tech holding an index it
+            matches.
+        constants:
+          type: integer
+          description: |
+            The components matched that are fixed numbers: for a PyPSA capacity, the
+            fixed ones; for an input such as `Load.p_set`, every one. Always 0 on
+            Calliope.
 
     TimestepsSlice:
       type: object
@@ -1153,7 +1419,7 @@ components:
 
     Framework:
       type: object
-      required: [name, version, revision, component_type_count]
+      required: [name, version, revision, component_type_count, supports_constraints]
       properties:
         name:
           type: string
@@ -1172,6 +1438,45 @@ components:
           type: integer
           minimum: 0
           description: How many component types the framework defines.
+        supports_constraints:
+          type: boolean
+          description: >-
+            Whether a network of this framework may hold custom constraints. A save of
+            constraints on a framework that takes none is refused with
+            `constraints-not-supported`.
+
+    ConstraintQuantity:
+      type: object
+      required: [name, kind, filter_keys]
+      properties:
+        name:
+          type: string
+          description: What an expression names inside `sum(...)`, e.g. `Link.p_nom`.
+        kind:
+          type: string
+          description: >-
+            The framework's word for how the quantity enters a solve. PyPSA's are
+            `capacity` (a variable for an extendable component, a constant for a fixed
+            one), `dispatch` (a variable at every timestep) and `input` (a constant).
+            Calliope's are `investment` (one variable per index) and `dispatch` (one
+            variable per index and timestep).
+        filter_keys:
+          type: array
+          items: {type: string}
+          description: The keys the quantity's `[...]` filter takes, e.g. `carrier`.
+
+    ConstraintVocabulary:
+      type: object
+      required: [quantities, filter_keys]
+      properties:
+        quantities:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintQuantity'}
+          description: In the order the framework declares them.
+        filter_keys:
+          type: array
+          items: {type: string}
+          description: Every key any quantity takes, in the order first taken.
 
     FrameworkPage:
       type: object
@@ -1631,7 +1936,9 @@ components:
         - storage_error
         - solver_error
         - retries_exhausted
+        - out_of_memory
         - unknown
+        - invalid
 
     RunPage:
       type: object
@@ -1847,6 +2154,12 @@ components:
                   - type: number
                   - type: array
                     items: {type: number}
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/ConstraintResult'}
+          description: >-
+            What the solve made of each of the network's custom constraints, in
+            the network's order; empty where it holds none.
 
 paths:
 
@@ -2095,7 +2408,12 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: Validation error, or the framework is not registered here.
+          description: |
+            Validation error, including a repeated constraint name, or the framework
+            is not registered here. A constraint that does not parse is refused as
+            `/problems/invalid-constraints`, located as
+            `body.constraints.<n>.expression`, and constraints on a framework that
+            takes none as `/problems/constraints-not-supported`. Nothing is created.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2486,6 +2804,138 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/constraints:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    put:
+      tags: [networks]
+      operationId: write_network_constraints
+      summary: Replace a network's custom constraints.
+      description: |
+        Saves a new version holding the constraints sent, in place of every one the
+        network held. Its results are dropped and the network reports `not_run`, as
+        for any other edit. The list the network already holds writes nothing, and
+        the body reports the current version, whatever `If-Match` says.
+
+        Each expression is checked against the shared grammar and the network's
+        framework before anything is written, and the whole list is refused when one
+        holds an error, or when the network's framework takes no custom constraints.
+        A warning, such as a filter that matches no component, is not refused;
+        `POST …/constraints:check` reports both.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkConstraints'}
+      responses:
+        '200':
+          description: The version holding the constraints.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another request changed the network while this one was being written
+            (`/problems/version-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`). A refusal that a stale `If-Match`
+            names is reported this way too, so the client reads the network again
+            first.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            An expression does not parse, or names a quantity or a filter key the
+            network's framework does not offer (`/problems/invalid-constraints`): `errors`
+            holds one entry per error, located as
+            `body.constraints.<n>.expression`, with the `position` of the character
+            at fault, and `detail` names the constraints. Or the network's framework
+            takes no custom constraints (`/problems/constraints-not-supported`). Or a
+            validation error (`validation-failed`): the body names no constraints, or
+            names another field, a name is blank or repeated, an expression is
+            empty, a constraint names another field, or the `If-Match` is not one
+            strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/constraints:check:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: check_network_constraints
+      summary: Check custom constraints against a network, writing nothing.
+      description: |
+        Checks each constraint sent against the network's current version, as a save
+        would, and answers, per constraint, its errors and warnings with their
+        positions, and how many components each of its quantities matches. A save
+        refuses a constraint holding an error and keeps one holding only warnings.
+        Nothing is written.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkConstraints'}
+      responses:
+        '200':
+          description: The check of each constraint, in the order sent.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConstraintCheck'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network's framework takes no custom constraints
+            (`/problems/constraints-not-supported`). Or a validation error
+            (`validation-failed`): the body names no constraints, or names another
+            field, a name is blank or repeated, an expression is empty, or a
+            constraint names another field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot read its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -3131,9 +3581,9 @@ paths:
       description: |
         What differs from one version to another, whichever derives from which:
         the components added, removed and changed field by field, the time axis,
-        the description, and the input series by identity and length. Each
-        version's results are left out, and no series' values are read, so this
-        is cheap whatever the network's size.
+        the description, the custom constraints by name, and the input series by
+        identity and length. Each version's results are left out, and no series'
+        values are read, so this is cheap whatever the network's size.
 
         Comparing a version with itself answers no difference. A file-backed
         warehouse keeps one version, so only the current version's id resolves
@@ -3928,6 +4378,48 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /capabilities:
+    get:
+      tags: [capabilities]
+      operationId: get_capabilities
+      summary: Read what a user can do on this server.
+      description: |
+        A restart onto other storage changes the answer, so revalidate with
+        `If-None-Match` rather than reuse it.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: This server's capabilities.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: Changes whenever the body does.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Capabilities'}
+        '304':
+          description: The capabilities named by If-None-Match are still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+
+  /version:
+    get:
+      tags: [capabilities]
+      operationId: get_version
+      summary: Read the version of this server and its release channel.
+      responses:
+        '200':
+          description: The running version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AppVersion'}
+
   /frameworks:
     get:
       tags: [registry]
@@ -4145,6 +4637,45 @@ paths:
               schema: {$ref: '#/components/schemas/SolveOptionPage'}
         '304':
           description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/constraint-vocabulary:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework_constraint_vocabulary
+      summary: Read what a custom constraint of a network on this framework may name.
+      description: |
+        The quantities an expression may name inside `sum(...)`, each with the filter
+        keys it takes, for a client to offer as completions. A save or a
+        `check_network_constraints` refuses anything else. Empty for a framework that
+        publishes none.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework's constraint vocabulary.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConstraintVocabulary'}
+        '304':
+          description: The vocabulary named by If-None-Match is still current.
           headers:
             ETag:
               schema: {type: string}

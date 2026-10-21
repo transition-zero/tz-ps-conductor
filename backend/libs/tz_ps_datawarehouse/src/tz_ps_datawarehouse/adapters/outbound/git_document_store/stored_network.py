@@ -90,18 +90,24 @@ def build_split_record(
         ),
         removed_series,
     )
-    payload: dict[str, Any] = {
-        "created_at": created_at.isoformat(),
-        "network": version_to_write.document,
-    }
     return SplitRecord(
-        payload,
+        _build_payload(version_to_write.document, created_at),
         version_to_write.rows,
         version_to_write.series_to_copy_from_update,
         SeriesToCopy.build_if_any(
             carried_from, version_to_write.series_to_copy_from_previous_version, kept_timesteps
         ),
     )
+
+
+def build_unsplit_record(document: dict[str, Any], created_at: datetime) -> SplitRecord:
+    """A record holding ``document`` as it stands, for a version that keeps the partitions
+    its parent wrote: ``document`` is already split, and names them."""
+    return SplitRecord(_build_payload(document, created_at), [])
+
+
+def _build_payload(document: dict[str, Any], created_at: datetime) -> dict[str, Any]:
+    return {"created_at": created_at.isoformat(), "network": document}
 
 
 @dataclass(frozen=True)
@@ -180,6 +186,7 @@ def build_record(
         version=version,
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
         description=str(document.get("description") or ""),
+        constraints=tuple(document.get("constraints") or ()),
         component_counts=_count_components_by_type(document),
     )
 

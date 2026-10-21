@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from tz_ps_models import ComponentKey, NetworkKey, Referrer, SeriesIdentity
@@ -128,3 +129,12 @@ class FileTooLargeError(ComposerError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")
         self.max_bytes = max_bytes
+
+
+class StorageRootInUseError(ComposerError):
+    def __init__(self, root: Path) -> None:
+        super().__init__(
+            f"Composer is already running on the storage root {root}; stop that "
+            "process, or use another root"
+        )
+        self.root = root

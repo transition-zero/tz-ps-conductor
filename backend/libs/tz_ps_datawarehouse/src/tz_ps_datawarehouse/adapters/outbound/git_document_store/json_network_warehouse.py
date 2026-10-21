@@ -48,6 +48,7 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    build_document_with_constraints,
     document_without_results,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
@@ -65,6 +66,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     StoredSeries,
     build_document_with_kept_timesteps,
+    parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     build_solved_document,
@@ -100,6 +102,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     StoredNetwork,
     build_record,
     build_split_record,
+    build_unsplit_record,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -112,6 +115,7 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
+    ConstraintsChange,
     NetworkWarehouse,
     SeriesChange,
     SolveResult,
@@ -130,7 +134,7 @@ class _NewVersion:
     """What one call to update makes the stored version hold."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
     status: NetworkStatus | None
 
     @property
@@ -260,6 +264,21 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         )
         self._write_record(path, _with_import_id(record, authoring_import_id))
 
+    def _write_document_onto_held_partitions(
+        self, path: Path, document: dict[str, Any], created_at: datetime
+    ) -> None:
+        """``document`` over the partitions the record already holds, none of them read or
+        written again. ``document`` must name no partition the record does not hold, so it
+        is the record's own document with fields other than its series changed. A partition
+        it no longer names, such as a dropped output's, is removed once it is written."""
+        held = self._build_stored_series(StoredNetwork.payload_in(path), path)
+        write_atomically(
+            path,
+            build_unsplit_record(document, created_at).serialize(held.location.name, uuid4().hex),
+        )
+        held.discard_partitions_except(parse_partition_pairs(document))
+        discard_series_except(path, keep=held.location.name)
+
     def _write_record(self, path: Path, record: SplitRecord) -> None:
         fresh = build_fresh_series_name()
         StoredSeries(build_series_directory(path, fresh), self._limits).write(
@@ -333,7 +352,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -358,15 +382,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         created_at = StoredNetwork.created_at_in(path)
         payload = StoredNetwork.payload_in(path)
         document = self._build_document_for_write(payload, path, new)
-        self._write_document(
-            path,
-            document,
-            created_at,
-            self._build_incoming_series_reader(new, document),
-            self._build_carried_series(payload, path, new),
-            new.removed_series,
-            new.kept_timesteps,
-        )
+        if isinstance(new.content, ConstraintsChange):
+            self._write_document_onto_held_partitions(path, document, created_at)
+        else:
+            self._write_document(
+                path,
+                document,
+                created_at,
+                self._build_incoming_series_reader(new, document),
+                self._build_carried_series(payload, path, new),
+                new.removed_series,
+                new.kept_timesteps,
+            )
         return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
 
     def _build_carried_series(
@@ -391,7 +418,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self, payload: dict[str, Any], path: Path, new: _NewVersion
     ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
-        other three forms read the parent document and never make one."""
+        other forms read the parent document and never make one."""
         if isinstance(new.content, NetworkModel):
             return dict(
                 build_network_as_written(new.key, new.content, new.status).model_dump(mode="json")
@@ -404,6 +431,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
+        if isinstance(content, ConstraintsChange):
+            return build_document_with_constraints(cleared, content.constraints)
         return cleared
 
     def _build_incoming_series_reader(
@@ -433,7 +462,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self,
         key: NetworkKey,
         info: VersionInfo,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
     ) -> None:
         if not isinstance(content, SolveResult):
             logger.info(

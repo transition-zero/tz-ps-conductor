@@ -83,7 +83,7 @@ Feature: Changing a component with a merge patch
     Then the component carries no "capital_cost"
 
   Scenario: A change is titled as an update of the component
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When "generators/gas" of "acme"/"baseline" is patched with {"marginal_cost": 40.0}
     And the version the body reports is remembered as "updated"
@@ -107,8 +107,8 @@ Feature: Changing a component with a merge patch
 
     Examples:
       | backend     | versions |
-      | git-backed  | 5        |
-      | file-backed | 1        |
+      | versioned   | 5        |
+      | unversioned | 1        |
 
   Scenario Outline: A change with a stale If-Match is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -124,8 +124,8 @@ Feature: Changing a component with a merge patch
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A change drops the results of the solve before it
     Given a running API against an empty warehouse

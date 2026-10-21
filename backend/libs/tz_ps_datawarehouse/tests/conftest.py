@@ -2,19 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
-import tempfile
-import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from embedded_postgres.postgres_server import PostgresServer, get_server
+from embedded_postgres.postgres_server import PostgresServer
 from sqlalchemy import event, text
-from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
@@ -50,59 +46,22 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
-from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
 from tz_ps_models import NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-
-
-@pytest.fixture(scope="session")
-def postgresql_server() -> Iterator[URL]:
-    """One server for each test process, so each pytest-xdist worker starts its own."""
-    with _run_embedded_server() as server:
-        yield _build_server_url(server)
+from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 
 
 @pytest.fixture()
 def restartable_postgresql_server() -> Iterator[PostgresServer]:
     """A server of its own, so a restart leaves every other test's server alone."""
-    with _run_embedded_server() as server:
+    with run_embedded_server() as server:
         yield server
-
-
-@contextmanager
-def _run_embedded_server() -> Iterator[PostgresServer]:
-    # Not under tmp_path: on Windows, Python 3.13 makes its 0o700 folders unreadable to initdb.
-    folder = Path(tempfile.gettempdir()) / f"tz-ps-postgresql-{uuid.uuid4().hex}"
-    folder.mkdir()
-    server = get_server(folder / "data", cleanup_mode="delete")
-    try:
-        yield server
-    finally:
-        server.cleanup()
-        shutil.rmtree(folder, ignore_errors=True)
-
-
-def _build_server_url(server: PostgresServer) -> URL:
-    return make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
 
 
 @pytest.fixture()
 def restartable_postgresql_url(restartable_postgresql_server: PostgresServer) -> Iterator[str]:
-    yield from _create_test_database(_build_server_url(restartable_postgresql_server))
-
-
-@pytest.fixture()
-def postgresql_url(postgresql_server: URL) -> Iterator[str]:
-    """An empty database of its own for each test."""
-    yield from _create_test_database(postgresql_server)
-
-
-def _create_test_database(server: URL) -> Iterator[str]:
-    database = f"test_{uuid.uuid4().hex}"
-    _run_as_administrator(server, f'CREATE DATABASE "{database}"')
-    yield server.set(database=database).render_as_string(hide_password=False)
-    _run_as_administrator(server, f'DROP DATABASE "{database}" WITH (FORCE)')
+    yield from create_test_database(build_server_url(restartable_postgresql_server))
 
 
 @pytest.fixture()
@@ -140,19 +99,6 @@ def _read_postgresql(
             await engine.dispose()
 
     return asyncio.run(run())
-
-
-def _run_as_administrator(server: URL, statement: str) -> None:
-    async def run() -> None:
-        # CREATE DATABASE refuses to run inside a transaction.
-        engine = create_async_engine(server, isolation_level="AUTOCOMMIT", poolclass=NullPool)
-        try:
-            async with engine.connect() as connection:
-                await connection.exec_driver_sql(statement)
-        finally:
-            await engine.dispose()
-
-    asyncio.run(run())
 
 
 @pytest.fixture()

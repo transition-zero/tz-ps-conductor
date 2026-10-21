@@ -32,6 +32,8 @@ import {
 	useUpdateNetwork,
 } from "#/sdk/generated/networks/networks";
 import {
+	getGetFrameworkConstraintVocabularyQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 	getListFrameworksQueryOptions,
 } from "#/sdk/generated/registry/registry";
@@ -58,6 +60,7 @@ import {
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { NetworkComponents } from "./network-components";
+import { NetworkConstraints } from "./network-constraints";
 import { NetworkLineage } from "./network-lineage";
 import { NetworkTimeAxis } from "./network-time-axis";
 import { RunNetworkButton } from "./run-network";
@@ -73,6 +76,10 @@ export async function loadNetworkPage(
 		);
 		void queryClient.prefetchQuery(
 			getListFrameworkComponentTypesQueryOptions(framework),
+		);
+		void queryClient.prefetchQuery(getGetFrameworkQueryOptions(framework));
+		void queryClient.prefetchQuery(
+			getGetFrameworkConstraintVocabularyQueryOptions(framework),
 		);
 		void queryClient.prefetchQuery(
 			getListNetworkVersionsQueryOptions(project, name),
@@ -208,7 +215,7 @@ export function NetworkPage({
 							>
 								{frameworkName(frameworks.data?.items, network.framework)}
 							</Badge>
-							<VersionName network={network} link />
+							<VersionName network={network} link="versions" />
 							{latestRuns.isPending ? (
 								<Skeleton className="h-6 w-24 rounded-full" />
 							) : latestRuns.isError ? (
@@ -264,6 +271,7 @@ export function NetworkPage({
 				<ImportedSummary network={network} />
 				<NetworkComponents network={network} />
 				<NetworkTimeAxis network={network} />
+				<NetworkConstraints network={network} />
 			</PageBody>
 		</div>
 	);

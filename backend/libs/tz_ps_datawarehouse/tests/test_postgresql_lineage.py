@@ -333,7 +333,7 @@ def _save_no_content(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, None, "invalid", status=NetworkStatus.INVALID)
 
 
-_LIVE_ROWS = """
+_ROWS_IN_THE_CURRENT_VERSION = """
 SELECT x.row_id FROM {table} x
 JOIN network n ON n.network_id = x.network_id
 JOIN version v ON v.network_id = n.network_id AND v.version_number = n.current_version_number
@@ -344,11 +344,11 @@ WHERE x.added_in = ANY(v.ancestors)
 """
 
 _KEYFRAME_ROWS = """
-SELECT s.snapshot_id, k.row_id FROM snapshot s JOIN snapshot_{table} k USING (snapshot_id)
+SELECT s.keyframe_id, k.row_id FROM keyframe s JOIN keyframe_{table} k USING (keyframe_id)
 """
 
 _KEYFRAME_LINEAGE_ROWS = """
-SELECT s.snapshot_id, x.row_id FROM snapshot s
+SELECT s.keyframe_id, x.row_id FROM keyframe s
 JOIN version v ON v.network_id = s.network_id AND v.version_number = s.version_number
 JOIN {table} x ON x.network_id = s.network_id
 WHERE x.added_in = ANY(v.ancestors)
@@ -397,8 +397,8 @@ def test_every_keyframe_is_the_lineage_read_of_its_version(
 
 
 _FIRST_KEYFRAME_ROWS = """
-SELECT s.row_id FROM snapshot_{table} s
-JOIN version v ON v.keyframe_snapshot_id = s.snapshot_id
+SELECT s.row_id FROM keyframe_{table} s
+JOIN version v ON v.keyframe_id = s.keyframe_id
 WHERE v.version_number = 1
 """
 
@@ -407,7 +407,7 @@ SELECT row_id FROM {table} WHERE added_in = 1
 """
 
 
-def test_the_first_keyframe_lists_every_live_row_of_the_first_version(
+def test_the_first_keyframe_lists_every_row_in_the_first_version(
     warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
 ) -> None:
     # Act
@@ -415,9 +415,11 @@ def test_the_first_keyframe_lists_every_live_row_of_the_first_version(
 
     # Assert
     for table in ("component", "value"):
-        live = _read_row_ids(read_postgresql, postgresql_url, _LIVE_ROWS, table)
+        in_version = _read_row_ids(
+            read_postgresql, postgresql_url, _ROWS_IN_THE_CURRENT_VERSION, table
+        )
         keyframe = _read_row_ids(read_postgresql, postgresql_url, _FIRST_KEYFRAME_ROWS, table)
-        assert keyframe == live != set()
+        assert keyframe == in_version != set()
 
 
 def test_the_first_keyframe_is_unchanged_by_later_saves(

@@ -1,0 +1,296 @@
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+import { pathCache } from "../src/path-cache.ts";
+import {
+	BACKEND_VARIABLE,
+	CONFIG_VARIABLE,
+	ROOT_VARIABLE,
+	readSettings,
+} from "../src/settings.ts";
+
+let scratch: string;
+let home: string;
+let resourcesPath: string;
+
+const windows = process.platform === "win32";
+const python = windows
+	? ["payload", "python", "python.exe"]
+	: ["payload", "python", "bin", "python3"];
+// Not macOS, so no test but the PATH ones starts a login shell.
+const platform = windows ? "win32" : "linux";
+const LAUNCHD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+test.beforeEach(() => {
+	scratch = mkdtempSync(path.join(tmpdir(), "desktop-settings-"));
+	home = path.join(scratch, "home");
+	resourcesPath = path.join(scratch, "resources");
+	const target = path.join(resourcesPath, ...python);
+	mkdirSync(path.dirname(target), { recursive: true });
+	writeFileSync(target, "");
+});
+
+test.afterEach(() => {
+	rmSync(scratch, { recursive: true, force: true });
+});
+
+function writeDefaultConfig(document: object) {
+	const directory = path.join(home, "tz-ps-composer");
+	mkdirSync(directory, { recursive: true });
+	writeFileSync(path.join(directory, "config.json"), JSON.stringify(document));
+}
+
+function fakeShell(script: string): string {
+	const shell = path.join(scratch, "shell");
+	writeFileSync(shell, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+	return shell;
+}
+
+test("starts the bundled Python, keeping what the default config sets", () => {
+	// Arrange
+	writeDefaultConfig({
+		logging: { level: "DEBUG" },
+		storage: { max_inline_series_length: 10 },
+	});
+
+	// Act
+	const backend = readSettings({}, { resourcesPath, home, platform }).backend(
+		0,
+	);
+
+	// Assert
+	expect(backend.command).toBe(path.join(resourcesPath, ...python));
+	expect(backend.args).toEqual([
+		"-I",
+		"-B",
+		"-m",
+		"tz_ps_app",
+		"serve",
+		"--no-open",
+		"--stop-on-stdin-close",
+	]);
+	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
+		logging: { level: "DEBUG" },
+		storage: { max_inline_series_length: 10 },
+		http_server: { port: 0 },
+	});
+});
+
+test("passes the git the user's config names through untouched", () => {
+	// Arrange
+	writeDefaultConfig({ storage: { git_path: "/opt/git/bin/git" } });
+
+	// Act
+	const backend = readSettings(
+		{ [ROOT_VARIABLE]: "/data/composer" },
+		{ resourcesPath, home, platform },
+	).backend(0);
+
+	// Assert
+	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
+		storage: { git_path: "/opt/git/bin/git", root_path: "/data/composer" },
+		http_server: { port: 0 },
+	});
+});
+
+test("runs the backend the environment names in place of the bundled one", () => {
+	// Act
+	const backend = readSettings(
+		{ [BACKEND_VARIABLE]: "/elsewhere/tz-ps-composer" },
+		{ resourcesPath, home, platform },
+	).backend(0);
+
+	// Assert
+	expect(backend.command).toBe("/elsewhere/tz-ps-composer");
+	expect(backend.args).toEqual(["serve", "--no-open", "--stop-on-stdin-close"]);
+	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
+		http_server: { port: 0 },
+	});
+});
+
+test("leaves a config document it cannot read for the backend to report", () => {
+	// Arrange
+	const missing = path.join(scratch, "missing.json");
+
+	// Act
+	const backend = readSettings(
+		{ [CONFIG_VARIABLE]: missing, [ROOT_VARIABLE]: "/data/composer" },
+		{ resourcesPath, home, platform },
+	).backend(0);
+
+	// Assert
+	expect(backend.args).toEqual([
+		"-I",
+		"-B",
+		"-m",
+		"tz_ps_app",
+		"serve",
+		"--no-open",
+		"--stop-on-stdin-close",
+	]);
+	expect(backend.env?.[CONFIG_VARIABLE]).toBe(missing);
+});
+
+test.describe("on macOS", () => {
+	test.skip(windows, "The fake login shell is a POSIX shell script");
+
+	test("gives the backend the login shell's PATH, not the one Finder gave the app", () => {
+		// Arrange
+		const shell = fakeShell(
+			'PATH=/login/bin:/usr/bin:/bin; export PATH; echo "Last login: today"; exec /bin/sh -c "$2"',
+		);
+
+		// Act
+		const backend = readSettings(
+			{ SHELL: shell, PATH: LAUNCHD_PATH },
+			{ resourcesPath, home, platform: "darwin" },
+		).backend(0);
+
+		// Assert
+		expect(backend.env?.PATH).toBe("/login/bin:/usr/bin:/bin");
+	});
+
+	test("does not wait for a job the login shell leaves running", () => {
+		// Arrange
+		const shell = fakeShell(
+			'PATH=/login/bin:/usr/bin:/bin; export PATH; sleep 20 & exec /bin/sh -c "$2"',
+		);
+		const started = Date.now();
+
+		// Act
+		const backend = readSettings(
+			{ SHELL: shell, PATH: LAUNCHD_PATH },
+			{ resourcesPath, home, platform: "darwin" },
+		).backend(0);
+
+		// Assert
+		expect(Date.now() - started).toBeLessThan(5_000);
+		expect(backend.env?.PATH).toBe("/login/bin:/usr/bin:/bin");
+	});
+
+	test("adds Homebrew's directories to the inherited PATH when the login shell fails", () => {
+		// Arrange
+		const shell = fakeShell("exit 1");
+
+		// Act
+		const backend = readSettings(
+			{ SHELL: shell, PATH: LAUNCHD_PATH },
+			{ resourcesPath, home, platform: "darwin" },
+		).backend(0);
+
+		// Assert
+		expect(backend.env?.PATH).toBe(
+			`${LAUNCHD_PATH}:/opt/homebrew/bin:/usr/local/bin`,
+		);
+	});
+
+	test.describe("with a cache of the login shell's PATH", () => {
+		let cacheFile: string;
+		let shellLog: string;
+		let gitDirectory: string;
+
+		test.beforeEach(() => {
+			cacheFile = path.join(scratch, "user-data", "login-path.json");
+			shellLog = path.join(scratch, "shell.log");
+			gitDirectory = path.join(scratch, "git-bin");
+			mkdirSync(gitDirectory, { recursive: true });
+			writeFileSync(path.join(gitDirectory, "git"), "", { mode: 0o755 });
+		});
+
+		function loginShell(loginPath: string): string {
+			return fakeShell(
+				`echo run >> '${shellLog}'; PATH='${loginPath}'; export PATH; exec /bin/sh -c "$2"`,
+			);
+		}
+
+		function shellRuns(): number {
+			return existsSync(shellLog)
+				? readFileSync(shellLog, "utf8").trim().split("\n").length
+				: 0;
+		}
+
+		function start(shell: string, version: string): string | undefined {
+			return readSettings(
+				{ SHELL: shell, PATH: LAUNCHD_PATH },
+				{
+					resourcesPath,
+					home,
+					platform: "darwin",
+					loginPath: pathCache(cacheFile, version),
+				},
+			).backend(0).env?.PATH;
+		}
+
+		test("does not run the login shell on a second start of the same version", () => {
+			// Arrange
+			const shell = loginShell(`${gitDirectory}:/usr/bin:/bin`);
+			start(shell, "1.0.0");
+
+			// Act
+			const loginPath = start(shell, "1.0.0");
+
+			// Assert
+			expect(loginPath).toBe(`${gitDirectory}:/usr/bin:/bin`);
+			expect(shellRuns()).toBe(1);
+		});
+
+		test("reads the login shell again when the version changes", () => {
+			// Arrange
+			const shell = loginShell(`${gitDirectory}:/usr/bin:/bin`);
+			start(shell, "1.0.0");
+
+			// Act
+			start(shell, "1.1.0");
+
+			// Assert
+			expect(shellRuns()).toBe(2);
+		});
+
+		test("reads the login shell again when the cached PATH has no git", () => {
+			// Arrange
+			const shell = loginShell("/nowhere/bin");
+			start(shell, "1.0.0");
+
+			// Act
+			start(shell, "1.0.0");
+
+			// Assert
+			expect(shellRuns()).toBe(2);
+		});
+
+		test("ignores a cache file it cannot read", () => {
+			// Arrange
+			mkdirSync(path.dirname(cacheFile), { recursive: true });
+			writeFileSync(cacheFile, "{not json");
+			const shell = loginShell(`${gitDirectory}:/usr/bin:/bin`);
+
+			// Act
+			const loginPath = start(shell, "1.0.0");
+
+			// Assert
+			expect(loginPath).toBe(`${gitDirectory}:/usr/bin:/bin`);
+			expect(shellRuns()).toBe(1);
+		});
+
+		test("does not cache the fallback PATH of a login shell that fails", () => {
+			// Arrange
+			const failing = fakeShell(`echo run >> '${shellLog}'; exit 1`);
+			start(failing, "1.0.0");
+
+			// Act
+			start(failing, "1.0.0");
+
+			// Assert
+			expect(shellRuns()).toBe(2);
+			expect(existsSync(cacheFile)).toBe(false);
+		});
+	});
+});

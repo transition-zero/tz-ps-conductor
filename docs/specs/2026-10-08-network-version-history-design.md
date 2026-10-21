@@ -1,3 +1,5 @@
+> `keeps_history` on the versions listing was replaced by `GET /capabilities` (`network_history`) in #872.
+
 Owner: @jdunkerley
 
 The design was settled on epic #633. Decision 14 and the follow-up issues were added here after it, on 2026-10-08, and the epic does not carry them.

@@ -9,10 +9,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import calliope.model
 import pandas as pd
 import yaml
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
-from tz_ps_calliope.rules import list_network_problems
+from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME, list_network_problems
 from tz_ps_models import OBJECTIVE, SOLVE_TIME, FailureReason, NetworkModel
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolveRequest
 from tz_ps_solver_support import (
@@ -24,12 +25,18 @@ from tz_ps_solver_support import (
     write_output_handover,
 )
 
+from tz_ps_solver_calliope._custom_constraints import (
+    CompiledConstraint,
+    build_constraint_data,
+    build_constraint_math,
+    build_constraint_metadata,
+    compile_constraints,
+)
 from tz_ps_solver_calliope.parameters import RunParameters, validate_run_parameters
 from tz_ps_solver_calliope.placement import place_outputs
 from tz_ps_solver_calliope.termination import map_termination_condition
 
 if TYPE_CHECKING:
-    import calliope.model
     import xarray as xr
 
 
@@ -38,6 +45,7 @@ class _Solved:
     results: xr.Dataset
     objective: float
     seconds: float
+    constraint_metadata: dict[str, float | bool]
 
 
 def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
@@ -46,12 +54,22 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
     # The handover may come from a client that never ran validate(), and Calliope would
     # otherwise build a model the rules refuse.
     _validate_rules(document.model)
+    compiled = compile_constraints(document.model)
+    appended = {CONSTRAINTS_MATH_NAME: build_constraint_math(compiled)} if compiled else None
     series = _read_series(request.input_handover, document.timesteps, limits)
-    solved = _run_calliope(build_model_definition(document.model, series), parameters)
+    exported = build_model_definition(
+        document.model, series, appended, build_constraint_data(compiled)
+    )
+    solved = _run_calliope(exported, parameters, compiled)
     placed = place_outputs(solved.results, document.model)
     output = build_output_document(
         framework_name=document.model.framework_name,
-        metadata={OBJECTIVE: solved.objective, SOLVE_TIME: solved.seconds, **placed.metadata},
+        metadata={
+            OBJECTIVE: solved.objective,
+            SOLVE_TIME: solved.seconds,
+            **placed.metadata,
+            **solved.constraint_metadata,
+        },
         timesteps=document.timesteps,
         parameters=placed.parameters,
     )
@@ -77,7 +95,11 @@ def _read_series(
         }
 
 
-def _run_calliope(exported: CalliopeModelDefinition, parameters: RunParameters) -> _Solved:
+def _run_calliope(
+    exported: CalliopeModelDefinition,
+    parameters: RunParameters,
+    compiled: tuple[CompiledConstraint, ...],
+) -> _Solved:
     model = _read_model(exported)
     started = time.monotonic()
     _build_and_solve(model, parameters)
@@ -87,12 +109,10 @@ def _run_calliope(exported: CalliopeModelDefinition, parameters: RunParameters) 
     if reason is not None:
         raise SolveError(reason, detail=f"calliope solve ended {condition!r}")
     objective = float(model.results[model.config.build.objective])
-    return _Solved(model.results, objective, seconds)
+    return _Solved(model.results, objective, seconds, build_constraint_metadata(model, compiled))
 
 
 def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:
-    import calliope.model
-
     # Calliope takes a definition path's parent only when it names an existing file, so
     # the directory the maths files are in is passed, not a model.yaml inside it.
     with tempfile.TemporaryDirectory() as directory:
@@ -103,6 +123,8 @@ def _read_model(exported: CalliopeModelDefinition) -> calliope.model.Model:
                 data_table_dfs=exported.data_tables,
                 definition_path=directory,
             )
+        except MemoryError:
+            raise
         except Exception as error:
             raise _as_solve_error(error) from error
     return model
@@ -112,6 +134,8 @@ def _build_and_solve(model: calliope.model.Model, parameters: RunParameters) -> 
     try:
         model.build(backend=parameters.backend)
         model.solve(**parameters.solve)
+    except MemoryError:
+        raise
     except Exception as error:
         raise _as_solve_error(error) from error
 

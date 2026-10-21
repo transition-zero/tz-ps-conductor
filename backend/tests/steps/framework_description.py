@@ -176,6 +176,11 @@ def _(lifecycle_context: LifecycleContext, name: str, version: str) -> None:
     _assert_names(_response(lifecycle_context).json(), name, version)
 
 
+@then(parsers.parse('the framework body\'s revision is not "{revision}"'))
+def _(lifecycle_context: LifecycleContext, revision: str) -> None:
+    assert _response(lifecycle_context).json()["revision"] != revision
+
+
 @then("the ETag is the framework's revision")
 def _(lifecycle_context: LifecycleContext) -> None:
     response = _response(lifecycle_context)

@@ -1,4 +1,4 @@
-"""What each form of ``update`` content changes against its parent's live rows.
+"""What each form of ``update`` content changes against the rows in its parent.
 
 Only a whole model reads the parent's numbers, because it holds its own to compare them
 with. Every other form names the parent's rows by key, so no number becomes a Python
@@ -11,7 +11,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncConnection
-from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, VersionId
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    VersionId,
+    build_document_with_constraints,
+)
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import build_document_with_kept_timesteps
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import VersionAt
@@ -19,12 +25,15 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     Change,
     VersionFields,
     build_change,
-    read_live_keys,
-    read_live_rows,
+    read_version_components_and_values,
+    read_version_keys,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import SlicedSeries
-from tz_ps_datawarehouse.adapters.outbound.postgresql._values import build_network_content
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
+    build_incoming_components_and_values,
+)
 from tz_ps_datawarehouse.warehouse import (
+    ConstraintsChange,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -35,7 +44,7 @@ from tz_ps_datawarehouse.warehouse import (
 @dataclass(frozen=True)
 class UpdateRequest:
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
     title: str
     status: NetworkStatus | None
     description: str
@@ -53,6 +62,7 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
         network_description=document["description"],
         metadata=document["metadata"],
         timesteps=tuple(document["timesteps"]),
+        constraints=tuple(document["constraints"]),
     )
 
 
@@ -61,16 +71,27 @@ async def build_model_change(
 ) -> tuple[Change, VersionFields]:
     written = build_network_as_written(request.key, network, request.status)
     document = written.model_dump(mode="json")
-    live = await read_live_rows(connection, parent.lineage)
-    change = build_change(live, build_network_content(document))
+    in_parent = await read_version_components_and_values(connection, parent.lineage)
+    change = build_change(in_parent, build_incoming_components_and_values(document))
     return change, build_fields(document, request.title, request.description)
 
 
 async def build_change_without_outputs(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest
 ) -> tuple[Change, VersionFields]:
-    live = await read_live_keys(connection, parent.lineage)
-    return Change(removed_values=live.outputs), _build_cleared_fields(parent, request)
+    in_parent = await read_version_keys(connection, parent.lineage)
+    return Change(removed_values=in_parent.outputs), _build_cleared_fields(parent, request)
+
+
+async def build_constraints_change(
+    connection: AsyncConnection,
+    parent: VersionAt,
+    request: UpdateRequest,
+    content: ConstraintsChange,
+) -> tuple[Change, VersionFields]:
+    constraints = build_document_with_constraints({}, content.constraints)["constraints"]
+    change, fields = await build_change_without_outputs(connection, parent, request)
+    return change, replace(fields, constraints=tuple(constraints))
 
 
 def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionFields:
@@ -85,6 +106,7 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         network_description=parent.row.network_description,
         metadata={},
         timesteps=tuple(parent.row.timesteps),
+        constraints=tuple(parent.row.constraints),
     )
 
 
@@ -94,7 +116,9 @@ async def build_sliced_change(
     """Raises ValueError for indexes no slice can take, before anything is written."""
     axis = {"timesteps": list(parent.row.timesteps)}
     kept = build_document_with_kept_timesteps(axis, sliced.keep_indices)["timesteps"]
-    live = await read_live_keys(connection, parent.lineage)
-    copied = SlicedSeries(live.input_series, sliced.keep_indices)
-    change = Change(removed_values=(*live.outputs, *live.input_series), copied_values=copied)
+    in_parent = await read_version_keys(connection, parent.lineage)
+    copied = SlicedSeries(in_parent.input_series, sliced.keep_indices)
+    change = Change(
+        removed_values=(*in_parent.outputs, *in_parent.input_series), copied_values=copied
+    )
     return change, replace(_build_cleared_fields(parent, request), timesteps=tuple(kept))
