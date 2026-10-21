@@ -176,7 +176,10 @@ deferred.
 `SingleTimeSeries` and shares its array. Its row is carried, but its array is not: on
 write, the writer points the row at its series' new array, so the view stays in step with
 an edited series. `sienna/carried.h5` holds the arrays of every other carried row, even
-one whose array a modelled series shares (findings 3 and 12). The epic said every carried series is merged back unchanged.
+one whose array a modelled series shares (findings 3 and 12). The epic said every carried
+series is merged back unchanged. A view whose series was removed has no array to point
+at. The write is refused as `missing-series-array`, naming the row; restoring the series
+clears it.
 
 Rejected: a visible `SiennaCarried` component type; dropping with warnings (lossy);
 metadata as the store; a `System` component type for the source properties.

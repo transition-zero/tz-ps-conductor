@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import h5py
-from tz_ps_sienna_hdf5 import ROOT_ATTRIBUTES, write_series_file
+from tz_ps_sienna_hdf5 import ROOT_ATTRIBUTES, series_file, write_series_file
 
 _FIRST = "a" * 64
 _SECOND = "b" * 64
@@ -63,3 +63,25 @@ def test_a_carried_array_is_copied_unless_a_modelled_series_holds_its_hash(
         single = file["time_series/single"]
         assert sorted(single) == [f"arr_{_CARRIED}", "sts_f64_s_2_PT1H", "sts_f64_s_2_PT1H_h"]
         assert single[f"arr_{_CARRIED}"][()].tolist() == [9.0, 8.0]
+
+
+def test_a_row_with_neither_a_written_nor_a_carried_array_is_missing() -> None:
+    # Arrange
+    rows = [
+        {**_row(_FIRST, 2), "owner_id": 1, "name": "written"},
+        {**_row(_CARRIED, 2), "owner_id": 2, "name": "carried"},
+        {**_row(_SECOND, 2), "owner_id": 3, "name": "lost"},
+    ]
+    carried = _build_carried(**{f"arr_{_CARRIED}": [9.0, 8.0]})
+
+    # Act
+    missing = series_file.find_missing_arrays(rows, {_FIRST: [1.0, 2.0]}, carried)
+
+    # Assert
+    assert missing == [f"owner 3, series lost, array {_SECOND}"]
+
+
+def test_no_row_is_missing_with_no_carried_file() -> None:
+    rows = [{**_row(_FIRST, 2), "owner_id": 1, "name": "written"}]
+
+    assert series_file.find_missing_arrays(rows, {_FIRST: [1.0, 2.0]}, b"") == []

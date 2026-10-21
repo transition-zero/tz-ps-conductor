@@ -44,6 +44,30 @@ def write_series_file(
             _copy_carried(carried, single, frozenset(arrays))
 
 
+def find_missing_arrays(
+    rows: Sequence[Mapping[str, Any]],
+    arrays: Mapping[str, Sequence[float]],
+    carried: bytes,
+) -> list[str]:
+    """Each row whose ``uri`` is neither in ``arrays`` nor a carried ``arr_<uri>``, described."""
+    held = set(arrays) | _list_carried_hashes(carried)
+    return [
+        f"owner {row['owner_id']}, series {row['name']}, array {row['uri']}"
+        for row in rows
+        if row["uri"] not in held
+    ]
+
+
+def _list_carried_hashes(carried: bytes) -> set[str]:
+    if not carried:
+        return set()
+    with h5py.File(io.BytesIO(carried), "r") as source:
+        held = source.get(SINGLE)
+        if not isinstance(held, h5py.Group):
+            return set()
+        return {name.removeprefix(_STANDALONE) for name in held if name.startswith(_STANDALONE)}
+
+
 def _build_pools(rows: Sequence[Mapping[str, Any]]) -> dict[tuple[int, str], list[str]]:
     pools: dict[tuple[int, str], list[str]] = {}
     for row in rows:

@@ -6,7 +6,7 @@ from typing import Any
 
 import h5py
 import pytest
-from tz_ps_models import ComponentKey, NetworkModel, Parameter
+from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter
 from tz_ps_ports import NetworkWriteError
 from tz_ps_sienna import ReadSystem, SiennaFramework
 from tz_ps_sienna.content_hash import hash_float_array
@@ -62,9 +62,11 @@ def _row(series_type: str, values: tuple[float, ...], **fields: Any) -> dict[str
     }
 
 
-def test_a_forecast_view_of_an_edited_series_is_pointed_at_its_new_array(tmp_path: Path) -> None:
-    # Arrange
-    values = (0.25, 0.5, 0.75, 1.0)
+_VALUES = (0.25, 0.5, 0.75, 1.0)
+
+
+def _import_with_a_forecast_view() -> tuple[NetworkModel, ComponentModel]:
+    values = _VALUES
     document = {
         "schema_version": "0.2.0",
         "components": {
@@ -82,6 +84,12 @@ def test_a_forecast_view_of_an_edited_series_is_pointed_at_its_new_array(tmp_pat
     model = SiennaFramework().import_network(read)
     load = model.find_component(ComponentKey(name="l", component_type="PowerLoad"))
     assert load is not None
+    return model, load
+
+
+def test_a_forecast_view_of_an_edited_series_is_pointed_at_its_new_array(tmp_path: Path) -> None:
+    # Arrange
+    model, load = _import_with_a_forecast_view()
     edited = (1.0, 2.0, 3.0, 4.0)
     load.set_parameter(Parameter(attribute="series[name=max_active_power]", values=edited))
     target = tmp_path / "out" / "system.json"
@@ -101,6 +109,27 @@ def test_a_forecast_view_of_an_edited_series_is_pointed_at_its_new_array(tmp_pat
     with h5py.File(target.with_suffix(".h5"), "r") as file:
         held = [bytes(row).decode() for row in file["time_series/single/sts_f64_s_4_PT1H_h"][()]]
     assert held == [hash_float_array(edited)]
+
+
+def test_a_forecast_view_whose_series_was_removed_refuses_the_write(tmp_path: Path) -> None:
+    # Arrange
+    model, load = _import_with_a_forecast_view()
+    load.remove_parameter("series[name=max_active_power]")
+    target = tmp_path / "out" / "system.json"
+    target.parent.mkdir()
+
+    # Act
+    with pytest.raises(NetworkWriteError) as refused:
+        write_sienna_network(model, target)
+
+    # Assert
+    assert refused.value.slug == "missing-series-array"
+    assert refused.value.path == target
+    detail = refused.value.detail
+    assert "owner 2" in detail, detail
+    assert "max_active_power" in detail, detail
+    assert hash_float_array(_VALUES) in detail, detail
+    assert list(target.parent.iterdir()) == []
 
 
 def test_a_series_on_an_axis_with_no_timestamps_refuses_the_write(tmp_path: Path) -> None:

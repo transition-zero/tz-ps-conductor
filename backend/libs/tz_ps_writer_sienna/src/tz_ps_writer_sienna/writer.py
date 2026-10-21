@@ -19,10 +19,11 @@ from tz_ps_sienna.build_document import SERIES_FILE, build_document
 from tz_ps_sienna.carried import CARRIED_H5
 from tz_ps_sienna.preflight import NEEDS_RESOLUTION, find_irregular_gap
 from tz_ps_sienna.series_rows import holds_series_without_axis
-from tz_ps_sienna_hdf5 import write_series_file
+from tz_ps_sienna_hdf5 import find_missing_arrays, write_series_file
 
 IRREGULAR_TIME_AXIS: Final = "irregular-time-axis"
 MISSING_TIME_AXIS: Final = "missing-time-axis"
+MISSING_SERIES_ARRAY: Final = "missing-series-array"
 UNWRITABLE_TARGET: Final = "unwritable-target"
 WRITE_FAILED: Final = "write-failed"
 
@@ -38,6 +39,11 @@ def write_sienna_network(model: NetworkModel, path: Path) -> None:
         raise NetworkWriteError(MISSING_TIME_AXIS, path, NEEDS_RESOLUTION)
     built = build_document(model)
     document = built.document
+    carried = model.attachments.get(CARRIED_H5, b"")
+    missing = find_missing_arrays(document["time_series_associations"], built.arrays, carried)
+    if missing:
+        detail = f"no array holds the values of {'; '.join(missing)}"
+        raise NetworkWriteError(MISSING_SERIES_ARRAY, path, detail)
     document[SERIES_FILE] = series_path.name if document["time_series_associations"] else None
     validated = SystemDocument.model_validate(document)
     try:
@@ -46,7 +52,6 @@ def write_sienna_network(model: NetworkModel, path: Path) -> None:
             _hold_staged_path(series_path) as staged_series,
         ):
             if document[SERIES_FILE] is not None:
-                carried = model.attachments.get(CARRIED_H5, b"")
                 write_series_file(staged_series, built.modelled_rows, built.arrays, carried)
             write_document(validated, staged_document, schema_version="source")
             if document[SERIES_FILE] is not None:
