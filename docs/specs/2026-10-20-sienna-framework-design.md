@@ -215,7 +215,8 @@ Rejected: normalising to natural units at import (changes the document on round 
 The time axis is regular, with an explicit resolution. At import it is the common axis of
 the modelled components' `SingleTimeSeries`; series that disagree refuse import with
 `mixed-time-axes`. An irregular axis is a solve preflight problem naming the first
-irregular gap, and refuses to write with `irregular-time-axis`; nothing is resampled. Each
+irregular gap, and refuses to write with `irregular-time-axis`; nothing is resampled. A
+calendar resolution, such as `P1M`, is refused at import with `unsupported-resolution`. Each
 snapshot lasts the resolution, so a single-snapshot network solves. Forecast kinds are
 carried data. A network with no series has no time axis; it imports, saves and writes, and
 its run is refused as a solve preflight problem.
@@ -575,9 +576,10 @@ Rejected for now: an editable `System` component.
   `network.set_time_axis(snapshots, resolution=...)` and the time-axis endpoint, stored in
   the version document and carried in the handover. It must be a positive fixed duration of
   days, hours, minutes and seconds; zero, negative and calendar durations are refused at the
-  setter (422 over HTTP, `ValueError` in Python). Unset with two or more snapshots it is
-  inferred from the first gap; unset with one snapshot is a solve preflight problem. PyPSA
-  and Calliope ignore it.
+  setter (422 over HTTP, `ValueError` in Python). A document whose modelled series have a
+  calendar resolution is refused at import with `unsupported-resolution`. Unset with two or
+  more snapshots it is inferred from the first gap; unset with one snapshot is a solve
+  preflight problem. PyPSA and Calliope ignore it.
 - **37. Series values and scaling:** Composer stores exactly the HDF5 numbers. Each
   association row's non-value fields other than the time-axis fields are input attributes
   in a family addressed by the series name, `series_info[name=<series>].<field>`, matched by
@@ -853,8 +855,8 @@ bullets above where they differ:
 
 - **Import refusals** use the existing `LoadFailureReason` members, with the slug and the
   names in the detail. `missing-series-file` is `FILE_NOT_FOUND`. Every other import slug,
-  such as `unsupported-schema-version`, `mixed-time-axes`, `duplicate-component-name` and
-  `carried-data-too-large`, is `UNREADABLE_CONTENT`. A scenario's "refused with reason X"
+  such as `unsupported-schema-version`, `mixed-time-axes`, `unsupported-resolution`,
+  `duplicate-component-name` and `carried-data-too-large`, is `UNREADABLE_CONTENT`. A scenario's "refused with reason X"
   reads as the slug in the refusal's detail.
 - **A series file name that is not a basename** is refused before anything is opened, as
   `UNREADABLE_CONTENT` naming the value.
@@ -949,7 +951,9 @@ content, as a follow-up issue.
   first. The writer writes both files to temporary names in the target directory, the HDF5
   file first and the document last, and moves each into place with `os.replace`, so a
   failure leaves neither. An existing file is replaced. A read-only target or a directory is
-  refused, naming the path.
+  refused, naming the path. A SingleTimeSeries on a modelled component that Composer does
+  not model (not f64, or shaped) is carried, and the writer restores it to its component
+  by Sienna id.
 - **PowerSystems.jl reads in tests.** They run in a CI job with Julia. A pytest marker
   `julia`, declared beside `slow`, selects them; its description names the CI job. The
   Python job runs `-m "not julia"`, and the Julia job runs `-m julia`.
@@ -977,7 +981,8 @@ content, as a follow-up issue.
   `transformer-circuit-<id>`, from the Sienna id, because the document gives them no name.
 - **Series.** A Sienna series is held in the family `series[name=<series>]`, beside the
   constant the formulation multiplies it by. Decision 37's association fields are the
-  family `series_info[name=<series>,field=<field>]`.
+  family `series_info[name=<series>,field=<field>]`. Two series of one name on one
+  component refuse the import.
 - **Decision 6's ratings.** `rating` is positive; `rating_b` and `rating_c` are not
   negative, since zero means not set.
 - **The framework page.** Sienna on the frameworks page is checked through the API it
@@ -1120,6 +1125,10 @@ decision.
   BSD-3-Clause packages of the runtime. The GPL aggregation question still goes to counsel
   before GenX starts.
 - **User-validation owner:** @jed72.
+
+## Left to a later part
+
+- `TooManySeriesFilesError` has no HTTP mapping yet.
 
 ## Spike findings
 

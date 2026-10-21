@@ -47,7 +47,7 @@ def test_a_calendar_resolution_refuses_the_import(tmp_path: Path) -> None:
 
     refusal = _refuse(_write_c_sys5(tmp_path, edit))
 
-    assert str(refusal).startswith("irregular-time-axis:"), refusal
+    assert str(refusal).startswith("unsupported-resolution:"), refusal
     assert "'P1M'" in str(refusal) and "max_active_power" in str(refusal)
 
 

@@ -86,7 +86,7 @@ def _validate_series(row: Mapping[str, Any], owners: Mapping[int, str]) -> None:
     if parse_fixed_duration(resolution) is None:
         raise NetworkLoadError(
             LoadFailureReason.UNREADABLE_CONTENT,
-            f"irregular-time-axis: {_build_axis_text(row, owners)}, and {resolution!r} is not a "
+            f"unsupported-resolution: {_build_axis_text(row, owners)}, and {resolution!r} is not a "
             "fixed duration of days, hours, minutes and seconds",
         )
 
