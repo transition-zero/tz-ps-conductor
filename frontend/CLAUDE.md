@@ -433,6 +433,11 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   any the solved grid holds a series for, and PyPSA's unit-commitment fields once a row
   is `committable: true`. A port-family member takes no rank from its base. The add sheet's
   Common fields are the ranked fields and the columns shown.
+- **A component grid with room to spare opens on more columns.** The grid reports its
+  width once, through `onMeasured`, and `fillToWidth` adds the hidden fields in order
+  while the next one fits. A choice the user made is kept as it is. An editing grid
+  puts an empty `fill` column before its pinned row actions, so the rows' lines reach
+  them however few columns show. A test sets the width with `stubGridWidth`.
 
 ## Copy
 

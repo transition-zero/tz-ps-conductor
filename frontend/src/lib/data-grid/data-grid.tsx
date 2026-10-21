@@ -15,6 +15,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -59,6 +60,8 @@ interface DataGridProps<TRow> {
 	// the rows shown from the focused one down, in their order, so a filtered-out row
 	// is never written.
 	onPaste?: (text: string, at: GridCell, rows: string[]) => void;
+	// The grid's width in pixels, once, when it first renders.
+	onMeasured?: (width: number) => void;
 }
 
 export interface GridCell {
@@ -220,8 +223,16 @@ export function DataGrid<TRow>({
 	selection,
 	onCellFocused,
 	onPaste,
+	onMeasured,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
+	const box = useRef<HTMLDivElement>(null);
+	const measured = useRef(onMeasured);
+	useLayoutEffect(() => {
+		if (box.current !== null) {
+			measured.current?.(box.current.clientWidth);
+		}
+	}, []);
 	const [quickFilter, setQuickFilter] = useState("");
 	const edition = gridEdition();
 	const columnDefs = useMemo(
@@ -310,6 +321,8 @@ export function DataGrid<TRow>({
 
 	return (
 		<div
+			ref={box}
+			data-grid=""
 			className={
 				fitRows
 					? "flex flex-col overflow-hidden rounded-md border bg-background"

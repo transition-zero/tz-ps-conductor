@@ -17,7 +17,7 @@ import {
 import { Skeleton } from "#/ui/components/skeleton";
 import { componentBody, type DraftRow } from "./draft/draft";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
-import { componentColumns } from "./grid/columns";
+import { componentColumns, fillToWidth } from "./grid/columns";
 import {
 	defaultColumns,
 	gridFields,
@@ -128,9 +128,21 @@ export function ComponentVersionGrid({
 				: gridFields(description.data, bodies, { outputs: true, series }),
 		[description.data, bodies, series],
 	);
+	const { tokens } = useMemo(
+		() => typeMaps(types.data?.items ?? []),
+		[types.data],
+	);
+	const [gridWidth, setGridWidth] = useState(0);
 	const defaults = useMemo(
-		() => defaultColumns(fields, bodies, series),
-		[fields, bodies, series],
+		() =>
+			fillToWidth(
+				fields,
+				defaultColumns(fields, bodies, series),
+				gridWidth,
+				{ series, tokens },
+				false,
+			),
+		[fields, bodies, series, gridWidth, tokens],
 	);
 	const [visible, choose] = useColumnChoice(
 		framework,
@@ -148,10 +160,6 @@ export function ComponentVersionGrid({
 		[],
 	);
 	const seriesField = fields.find((field) => field.name === seriesOf?.field);
-	const { tokens } = useMemo(
-		() => typeMaps(types.data?.items ?? []),
-		[types.data],
-	);
 	const columns = useMemo(
 		() =>
 			componentColumns(fields, visible, {
@@ -184,6 +192,7 @@ export function ComponentVersionGrid({
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
+				onMeasured={setGridWidth}
 				summary={summary}
 				actions={
 					<ColumnChooser fields={fields} visible={visible} onChange={choose} />

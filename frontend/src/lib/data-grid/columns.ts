@@ -27,7 +27,10 @@ type EditionNeutralKeys =
 	| "wrapText"
 	| "autoHeight"
 	| "wrapHeaderText"
-	| "autoHeaderHeight";
+	| "autoHeaderHeight"
+	| "resizable"
+	| "suppressMovable"
+	| "suppressNavigable";
 
 export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 	TRow,

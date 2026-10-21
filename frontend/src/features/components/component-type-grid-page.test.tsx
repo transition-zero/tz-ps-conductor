@@ -1,7 +1,7 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
+import { gridTestId, stubGridWidth } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
@@ -492,6 +492,62 @@ test("the default columns are the name, the required fields and any field a row 
 		).not.toBeInTheDocument();
 	}
 	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
+});
+
+describe("a grid with room to spare", () => {
+	const ONE_SOLAR = [component("Generator", "ES1-solar", { p_nom: 4200 })];
+
+	test("opens on more fields, in their order, while the next one fits", async () => {
+		// Arrange
+		stubGridWidth(800);
+		arrange({ rows: ONE_SOLAR, series: SOLAR_SERIES });
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		await screen.findByTestId(gridTestId.headerCell("marginal_cost"));
+		for (const hidden of ["p_max_pu", "location", "capital_cost"]) {
+			expect(
+				screen.queryByTestId(gridTestId.headerCell(hidden)),
+			).not.toBeInTheDocument();
+		}
+		expect(screen.getByRole("button", { name: "Columns 4 / 7" })).toBeVisible();
+	});
+
+	test("keeps the columns the user chose", async () => {
+		// Arrange
+		stubGridWidth(2000);
+		showColumns("bus");
+		arrange({ rows: ONE_SOLAR, series: SOLAR_SERIES });
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		await screen.findByTestId(gridTestId.headerCell("bus"));
+		expect(screen.getByRole("button", { name: "Columns 2 / 7" })).toBeVisible();
+	});
+
+	test("puts an empty column between the last field and the row actions", async () => {
+		// Arrange
+		stubGridWidth(2000);
+		arrange({ rows: ONE_SOLAR, series: SOLAR_SERIES });
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		await screen.findByTestId(gridTestId.headerCell("capital_cost"));
+		const column = (id: string) =>
+			Number(
+				screen
+					.getByTestId(gridTestId.headerCell(id))
+					.getAttribute("aria-colindex"),
+			);
+		expect(column("fill")).toBe(column("capital_cost") + 1);
+		expect(column("actions")).toBe(column("fill") + 1);
+	});
 });
 
 const RANKED = componentTypeDescription("Generator", "generators", {

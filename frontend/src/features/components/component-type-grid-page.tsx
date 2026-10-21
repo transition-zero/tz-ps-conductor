@@ -41,6 +41,7 @@ import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import {
 	componentColumns,
 	DRAFT_ROW_CLASSES,
+	fillToWidth,
 	referenceTargets,
 } from "./grid/columns";
 import { draftEdits } from "./grid/draft-edits";
@@ -154,15 +155,23 @@ export function ComponentTypeGridPage({
 		() => gridFields(description, bodies, { series }),
 		[description, bodies, series],
 	);
-	const defaults = useMemo(
-		() => defaultColumns(fields, bodies),
-		[fields, bodies],
-	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults);
 	const { names: typeNames, tokens } = useMemo(
 		() => typeMaps(types.items),
 		[types],
 	);
+	const [gridWidth, setGridWidth] = useState(0);
+	const defaults = useMemo(
+		() =>
+			fillToWidth(
+				fields,
+				defaultColumns(fields, bodies),
+				gridWidth,
+				{ series, tokens },
+				true,
+			),
+		[fields, bodies, gridWidth, series, tokens],
+	);
+	const [visible, choose] = useColumnChoice(framework, type, defaults);
 	const [adding, setAdding] = useState(add);
 	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
 	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
@@ -304,6 +313,7 @@ export function ComponentTypeGridPage({
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
+				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}
 				summary={summaryOf(selected.length, seriesIndex.isError)}
 				actions={
