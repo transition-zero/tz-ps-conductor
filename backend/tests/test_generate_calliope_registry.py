@@ -90,6 +90,27 @@ def test_a_parameter_named_only_in_a_where_is_not_series_capable() -> None:
     assert entries["tested"]["series"] is False
 
 
+@pytest.mark.parametrize("named", ["sub_expressions", "slices"])
+def test_a_parameter_read_by_a_sub_expression_named_where_is_series_capable(named: str) -> None:
+    # Arrange
+    maths = {
+        "parameters": {"read": {"resample_method": "mean"}},
+        "constraints": {
+            "over_time": {
+                "foreach": ["nodes", "timesteps"],
+                "equations": [{"expression": "flow_out <= $where"}],
+                named: {"where": [{"expression": "read"}]},
+            }
+        },
+    }
+
+    # Act
+    entries = _generator().build_entries({"base": maths})
+
+    # Assert
+    assert entries["read"]["series"] is True
+
+
 def test_a_hand_edit_fails_the_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

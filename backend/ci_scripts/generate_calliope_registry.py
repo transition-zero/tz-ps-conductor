@@ -69,6 +69,8 @@ _EXPRESSION_SECTIONS = (
 # Keys whose text names a parameter without reading it. `where` only tests whether a value
 # is defined, and appears on a component and inside its equations, slices and sub-expressions.
 _NON_EXPRESSION_KEYS = frozenset({"title", "description", "unit", "where"})
+# Their keys are names the author chose, so a sub-expression may be called `where`.
+_NAMED_EXPRESSION_KEYS = frozenset({"sub_expressions", "slices"})
 
 # The four build settings Composer holds as `Global` attributes. Calliope declares them in
 # its configuration schema, not in a maths file, so they are stated here.
@@ -165,7 +167,11 @@ def _declarations(maths: Mapping[str, Any], section: str) -> Iterator[tuple[str,
 def _expression_parts(node: Any) -> Any:
     if isinstance(node, dict):
         return {
-            key: _expression_parts(value)
+            key: (
+                [_expression_parts(named) for named in value.values()]
+                if key in _NAMED_EXPRESSION_KEYS and isinstance(value, dict)
+                else _expression_parts(value)
+            )
             for key, value in node.items()
             if key not in _NON_EXPRESSION_KEYS
         }
