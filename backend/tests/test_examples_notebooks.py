@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -173,6 +174,92 @@ def test_every_assertion_after_the_solve_says_what_differs() -> None:
         if (lines := _assert_without_message(source))
     }
     assert unexplained == {}, f"assertions with no message, by cell index and line: {unexplained}"
+
+
+_REFERENCE_HEADING = re.compile(r"^## \d+\. The same .+ in PyPSA\b")
+_GAP_HEADING = re.compile(r"^## \d+\. Gap: ")
+# Ports of PyPSA's own examples, which build in the composer and then compare with PyPSA.
+# import_a_preconstructed_model reads a file PyPSA wrote, so it imports PyPSA from the start.
+_UPSTREAM_PORTS = sorted(
+    notebook
+    for notebook in (_EXAMPLES / "pypsa").rglob("*.ipynb")
+    if notebook.name != "import_a_preconstructed_model.ipynb"
+)
+
+
+def _heading(cell: Any) -> str:
+    return "".join(cell.source).lstrip() if cell.cell_type == "markdown" else ""
+
+
+def _upstream_port_problems(cells: list[Any]) -> list[str]:
+    reference = next(
+        (i for i, cell in enumerate(cells) if _REFERENCE_HEADING.match(_heading(cell))), None
+    )
+    if reference is None:
+        return ["no '## N. The same ... in PyPSA' section"]
+
+    sources = ["".join(cell.source) if cell.cell_type == "code" else "" for cell in cells]
+    problems = [
+        f"cell {index} contains {name!r} before the PyPSA section"
+        for index, source in enumerate(sources[:reference])
+        for name in (*_FRAMEWORK_IMPORTS, "tz_ps_pypsa")
+        if name in source
+    ]
+    problems += [
+        f"cell {index} contains '# type: ignore'"
+        for index, source in enumerate(sources)
+        if "# type: ignore" in source
+    ]
+    problems += [
+        f"cell {index}, line {line}: an assertion with no message"
+        for index, source in enumerate(sources[reference:], reference)
+        for line in _assert_without_message(source)
+    ]
+    problems += [
+        f"gap section at cell {index} has no code cell that asserts it"
+        for index, cell in enumerate(cells)
+        if _GAP_HEADING.match(_heading(cell)) and not _asserts_before_next_heading(cells, index)
+    ]
+    return problems
+
+
+def _asserts_before_next_heading(cells: list[Any], start: int) -> bool:
+    for cell in cells[start + 1 :]:
+        if _heading(cell).startswith("## "):
+            return False
+        if cell.cell_type == "code" and re.search(r"\bassert\b|AssertionError", cell.source):
+            return True
+    return False
+
+
+@pytest.mark.parametrize("notebook", _UPSTREAM_PORTS, ids=lambda path: path.parent.name)
+def test_an_upstream_port_builds_in_the_composer_then_compares_with_pypsa(
+    notebook: Path,
+) -> None:
+    cells = nbformat.read(notebook, as_version=4).cells
+
+    assert _upstream_port_problems(cells) == []
+    assert str(notebook.relative_to(_ROOT)) in _PRE_COMMIT_CONFIG.read_text()
+
+
+def test_the_upstream_port_check_flags_a_notebook_that_drifts() -> None:
+    markdown, code = nbformat.v4.new_markdown_cell, nbformat.v4.new_code_cell
+    reference = markdown("## 3. The same model in PyPSA")
+    gap = markdown("## 4. Gap: snapshot weightings")
+
+    assert _upstream_port_problems([code("net.solve()")]) == [
+        "no '## N. The same ... in PyPSA' section"
+    ]
+    assert _upstream_port_problems([code("import pypsa"), reference]) == [
+        "cell 0 contains 'import pypsa' before the PyPSA section"
+    ]
+    assert _upstream_port_problems([reference, code("assert x == 1")]) == [
+        "cell 1, line 1: an assertion with no message"
+    ]
+    assert _upstream_port_problems([reference, gap, code("print(1)")]) == [
+        "gap section at cell 1 has no code cell that asserts it"
+    ]
+    assert _upstream_port_problems([reference, gap, code("assert x, 'gap closed'")]) == []
 
 
 _UNSUPPORTED_FRAMEWORK = (
