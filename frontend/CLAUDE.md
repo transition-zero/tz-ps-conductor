@@ -99,7 +99,8 @@ build users run. What counts as failing, the report and the tracking issue's pla
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
-                   format-number.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts
+                   format-number.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts,
+                   progress-toast.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
                    networks, explorer, download, run-log, series, indexed-db
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
@@ -269,13 +270,19 @@ hooks.
   `field.handleChange(event.target.files?.[0])` and checked by its `onChange` validator,
   as `fileProblem` in `src/features/networks/network-import.ts` checks the import's
   file. The generated mutation takes it as `data: { file }` and sends `FormData`.
+  `accept` filters only the picker, so the validator checks the extension too, ignoring
+  case: a drop goes around `accept`. A test of that refusal uploads with
+  `userEvent.setup({ applyAccept: false })`.
 - **A long job is polled with a plain loop over the generated call, not `useQuery`**:
   `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
   dialog as any submit does; once the API has accepted the file the footer offers
-  "Continue in background". An import that ends after the dialog closed is announced by
-  a toast: "Imported <name>." with an Open action, or "Could not
-  import <file>." with `importFailureWords`' reason. A reload loses it.
+  "Continue in background". Once the dialog closes, one toast follows the import,
+  through `importToast` in `src/features/networks/import-toasts.ts`: "Importing
+  <file>.", replaced in place by "Imported <name>." with an Open action, or "Could not
+  import <file>." with `importFailureWords`' reason. A name taken while the import
+  waited offers "Import as <next free name>", which sends the file again under it. A
+  reload loses the toast.
 - **A one-off landing summary travels in router state,** not the cache or the URL:
   the import passes the finished `NetworkImport` as
   `HistoryState.imported`, declared in `network-import.ts`, and `ImportedSummary` on the
@@ -333,6 +340,9 @@ finding.
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (Base UI's preview card) | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
+| One toast that follows a long job, replaced in place: pending, then success or failure, each with an optional description and action | `progressToast` | `lib/progress-toast` |
+| A network import's toast (Importing, Imported with Open, Could not import with "Import as <next free name>"), and a whole import run in the background behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
+| The framework an import preselects (PyPSA if installed, else the only one), and the `.nc` and size check of an import's file | `preselectFramework`, `fileProblem` | `features/networks/network-import` |
 | Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |

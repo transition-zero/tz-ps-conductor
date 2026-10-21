@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
-import { readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { useImportNetwork } from "#/sdk/generated/imports/imports";
@@ -44,9 +43,13 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import { type ImportToast, importToast } from "./import-toasts";
 import {
 	fileProblem,
+	freshNetworkNames,
 	importFailureWords,
+	lostImportWords,
+	preselectFramework,
 	settleImport,
 	stemName,
 } from "./network-import";
@@ -62,16 +65,6 @@ const FIELDS: readonly NetworkField[] = ["name", "framework", "timesteps"];
 const IMPORT_FIELDS: readonly NetworkField[] = ["name", "framework", "file"];
 
 type Mode = "empty" | "load";
-
-const DEFAULT_FRAMEWORK = "pypsa";
-
-function preselectFramework(frameworks: readonly string[]): string | undefined {
-	const fallback = frameworks.length === 1 ? frameworks[0] : undefined;
-	return (
-		frameworks.find((name) => name.toLowerCase() === DEFAULT_FRAMEWORK) ??
-		fallback
-	);
-}
 
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
@@ -142,13 +135,14 @@ function NewNetworkForm({
 	const { refusal, reset, refuse, show, clear } = useRefusal<NetworkField>();
 	const [importing, setImporting] = useState<string | undefined>(undefined);
 	const [failed, setFailed] = useState<NetworkImport | undefined>(undefined);
-	// An import outlives the dialog: once it is closed, what the import ends in is
-	// told by a toast instead.
+	// An import outlives the dialog: once it is closed, a toast follows it instead.
 	const open = useRef(true);
+	const inFlight = useRef<ImportToast | undefined>(undefined);
 	useEffect(() => {
 		open.current = true;
 		return () => {
 			open.current = false;
+			inFlight.current?.importing();
 		};
 	}, []);
 
@@ -168,38 +162,26 @@ function NewNetworkForm({
 			state: (previous) => ({ ...previous, imported }),
 		});
 
-	const landImport = async (imported: NetworkImport) => {
+	const landImport = async (imported: NetworkImport, shown: ImportToast) => {
+		if (!open.current) {
+			await shown.land(imported);
+			return;
+		}
 		if (imported.status === "succeeded") {
 			await queryClient.invalidateQueries({
 				queryKey: getListNetworksQueryKey(project),
 			});
-			if (open.current) {
-				onDone();
-				await openImported(imported);
-			} else {
-				toast.success(`Imported ${imported.name}.`, {
-					action: { label: "Open", onClick: () => void openImported(imported) },
-				});
-			}
-			return;
-		}
-		if (!open.current) {
-			toast.error(`Could not import ${imported.file_name}.`, {
-				description: importFailureWords(imported),
-			});
+			onDone();
+			await openImported(imported);
 			return;
 		}
 		if (imported.failure_reason !== "network-exists") {
 			setFailed(imported);
 			return;
 		}
-		const fresh = await queryClient.fetchQuery({
-			...getListNetworksQueryOptions(project),
-			staleTime: 0,
-		});
 		const free = nextNewName(
 			imported.name,
-			fresh.items.map((network) => network.name),
+			await freshNetworkNames(queryClient, project),
 		);
 		form.setFieldValue("name", free);
 		show({
@@ -229,19 +211,22 @@ function NewNetworkForm({
 		} finally {
 			onSubmittingChange(false);
 		}
+		const shown = importToast(
+			{ project, file, name: value.name.trim(), framework: value.framework },
+			{ queryClient, openNetwork: (imported) => void openImported(imported) },
+		);
+		inFlight.current = shown;
 		setImporting(accepted.file_name);
 		try {
-			await landImport(await settleImport(accepted));
+			await landImport(await settleImport(accepted), shown);
 		} catch (error) {
-			const words =
-				readProblem(error)?.detail ??
-				"Could not check on the import. It may still be running.";
 			if (open.current) {
-				show({ fields: {}, form: words });
+				show({ fields: {}, form: lostImportWords(error) });
 			} else {
-				toast.error(words);
+				shown.lost(error);
 			}
 		} finally {
+			inFlight.current = undefined;
 			setImporting(undefined);
 		}
 	};
