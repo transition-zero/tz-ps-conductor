@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import build_client, get, poll_until_terminal
+from tests.steps.api_client import build_client, build_config, get, poll_until_terminal
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
@@ -24,20 +25,30 @@ def solve_process_context() -> SolveProcessContext:
     return SolveProcessContext()
 
 
-def _use_compute_config(
-    monkeypatch: pytest.MonkeyPatch, solve_limit_bytes: int, query_limit_bytes: int
-) -> None:
-    compute = {
-        "memory_limit_bytes": query_limit_bytes,
-        "solve_memory_limit_bytes": solve_limit_bytes,
-    }
-    monkeypatch.setenv(ENV_VAR, json.dumps({"compute": compute}))
-    clear_dependencies()
+UseComputeConfig = Callable[[int, int], None]
+
+
+@pytest.fixture
+def use_compute_config(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str]
+) -> UseComputeConfig:
+    def use(solve_limit_bytes: int, query_limit_bytes: int) -> None:
+        compute = {
+            "memory_limit_bytes": query_limit_bytes,
+            "solve_memory_limit_bytes": solve_limit_bytes,
+        }
+        config = build_config(default_storage, {"compute": compute})
+        monkeypatch.setenv(ENV_VAR, json.dumps(config))
+        clear_dependencies()
+
+    return use
 
 
 @given(parsers.parse("a running API whose solves may use {limit:d} bytes"))
-def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, limit: int) -> None:
-    _use_compute_config(monkeypatch, limit, _QUERY_LIMIT_BYTES)
+def _(
+    lifecycle_context: LifecycleContext, use_compute_config: UseComputeConfig, limit: int
+) -> None:
+    use_compute_config(limit, _QUERY_LIMIT_BYTES)
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
@@ -49,11 +60,11 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, limi
 )
 def _(
     lifecycle_context: LifecycleContext,
-    monkeypatch: pytest.MonkeyPatch,
+    use_compute_config: UseComputeConfig,
     solve_limit: int,
     query_limit: int,
 ) -> None:
-    _use_compute_config(monkeypatch, solve_limit, query_limit)
+    use_compute_config(solve_limit, query_limit)
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
 
@@ -63,8 +74,8 @@ def _(
         "{query_limit:d} bytes"
     )
 )
-def _(monkeypatch: pytest.MonkeyPatch, solve_limit: int, query_limit: int) -> None:
-    _use_compute_config(monkeypatch, solve_limit, query_limit)
+def _(use_compute_config: UseComputeConfig, solve_limit: int, query_limit: int) -> None:
+    use_compute_config(solve_limit, query_limit)
 
 
 @when("the API is started")

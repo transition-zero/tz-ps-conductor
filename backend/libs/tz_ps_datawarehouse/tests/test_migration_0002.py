@@ -10,8 +10,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import FailureReason
 
 _PINNED = {"project": "acme", "name": "baseline", "version_id": "v1"}

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine import URL
     from tz_ps_datawarehouse import (
         DurableRunStore,
         NetworkWarehouse,
@@ -53,6 +54,23 @@ def object_store() -> ObjectStore:
     from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
     return InMemoryObjectStore()
+
+
+@pytest.fixture(scope="session")
+def postgresql_server() -> Iterator[URL]:
+    """One server for each test process, so each pytest-xdist worker starts its own."""
+    from tz_ps_testing.postgresql import build_server_url, run_embedded_server
+
+    with run_embedded_server() as server:
+        yield build_server_url(server)
+
+
+@pytest.fixture()
+def postgresql_url(postgresql_server: URL) -> Iterator[str]:
+    """An empty database of its own for each test."""
+    from tz_ps_testing.postgresql import create_test_database
+
+    yield from create_test_database(postgresql_server)
 
 
 @pytest.fixture

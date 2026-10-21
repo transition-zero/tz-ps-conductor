@@ -19,15 +19,15 @@ from tz_ps_datawarehouse import (
     RunRequest,
     UnknownJobError,
 )
-from tz_ps_datawarehouse.adapters.outbound import sqlite_run_store
-from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import (
+from tz_ps_datawarehouse.adapters.outbound.sqlite import run_store as sqlite_run_store
+from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import (
     InMemorySqliteUrlError,
     NonSqliteUrlError,
     PathlessSqliteUrlError,
     UnusableSqliteUrlError,
 )
-from tz_ps_datawarehouse.adapters.outbound._sqlite_schema import JOBS
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import JOBS
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
     FailureReason,
     JobAttempt,

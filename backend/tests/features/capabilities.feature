@@ -5,14 +5,14 @@
 
 Feature: What this server can do
 
-  Scenario: A git-backed warehouse keeps every version of a network
-    Given a running API against an empty git-backed warehouse
+  Scenario: A versioned warehouse keeps every version of a network
+    Given a running API against an empty versioned warehouse
     When the capabilities are read
     Then the API answers 200
     And network history is available, because "configured"
 
-  Scenario: A file-backed warehouse the config names keeps one version
-    Given a running API against an empty file-backed warehouse
+  Scenario: An unversioned warehouse the config names keeps one version
+    Given a running API against an empty unversioned warehouse
     When the capabilities are read
     Then the API answers 200
     And network history is not available, because "configured"
@@ -39,7 +39,7 @@ Feature: What this server can do
     And the network history detail is "git is not installed. Install git, or set storage.warehouse_kind."
 
   Scenario: The capabilities are served with an ETag, to be revalidated before reuse
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     When the capabilities are read
     And the capabilities are read again with the ETag they were served
     Then the API answers 304
@@ -48,9 +48,9 @@ Feature: What this server can do
     And the response must be revalidated before it is reused
 
   Scenario: The ETag moves when the server restarts onto other storage
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     When the capabilities are read
-    And the server restarts against an empty file-backed warehouse
+    And the server restarts against an empty unversioned warehouse
     And the capabilities are read again with the ETag they were served
     Then the API answers 200
     And network history is not available, because "configured"

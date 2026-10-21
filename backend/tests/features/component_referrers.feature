@@ -70,7 +70,7 @@ Feature: Reading a component's referrers
     And the read requires "generators/g/bus"
 
   Scenario: The read at an earlier version lists that version's referrers
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "before"
     And "generators/gas" of "acme"/"baseline" is deleted
