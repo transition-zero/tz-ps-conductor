@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     OBJECTIVE,

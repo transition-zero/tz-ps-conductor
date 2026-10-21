@@ -12,7 +12,9 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,

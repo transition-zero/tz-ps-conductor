@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,

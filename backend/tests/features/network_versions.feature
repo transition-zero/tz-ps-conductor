@@ -2,7 +2,7 @@
 #
 # The dispatch network of api_lifecycle.feature is created and then given three
 # components, one request each, so it holds four versions in a line: the first, the bus,
-# the generator and the load. A file-backed warehouse keeps only the last of them.
+# the generator and the load. An unversioned warehouse keeps only the last of them.
 
 Feature: Addressing and deleting a network's versions
 
@@ -16,11 +16,11 @@ Feature: Addressing and deleting a network's versions
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: An earlier version is read by its id
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the first version of network "baseline" of "acme" is remembered as "first"
     And version "first" of network "baseline" of "acme" is read
@@ -37,8 +37,8 @@ Feature: Addressing and deleting a network's versions
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: The only version is refused as the last one on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -53,12 +53,12 @@ Feature: Addressing and deleting a network's versions
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
-  # A file-backed warehouse keeps one version, so its current version is always its last.
-  Scenario: A file-backed warehouse refuses its current version as the last one
-    Given a running API against an empty file-backed warehouse
+  # An unversioned warehouse keeps one version, so its current version is always its last.
+  Scenario: An unversioned warehouse refuses its current version as the last one
+    Given a running API against an empty unversioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "current"
     And version "current" of network "baseline" of "acme" is deleted
@@ -66,7 +66,7 @@ Feature: Addressing and deleting a network's versions
     And the problem is a "last-version"
 
   Scenario: The current version is refused
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "current"
     And version "current" of network "baseline" of "acme" is deleted
@@ -76,7 +76,7 @@ Feature: Addressing and deleting a network's versions
     Then the API answers 200
 
   Scenario: A version another version derives from is refused
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the first version of network "baseline" of "acme" is remembered as "first"
     And version "first" of network "baseline" of "acme" is deleted
@@ -86,7 +86,7 @@ Feature: Addressing and deleting a network's versions
     Then the API answers 200
 
   Scenario: A version nothing derives from is deleted
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     And the current version of network "baseline" of "acme" is set aside as "abandoned" by a save from its parent
     When version "abandoned" of network "baseline" of "acme" is deleted
@@ -100,7 +100,7 @@ Feature: Addressing and deleting a network's versions
     And the version listing does not name version "abandoned"
 
   Scenario: A run whose version was deleted answers that its results expired
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -113,7 +113,7 @@ Feature: Addressing and deleting a network's versions
     And the problem is a "results-expired"
 
   Scenario: The versions a run authored are listed by provenance, status, run and parent
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "input"
     And a run is submitted for "acme"/"baseline"
@@ -130,7 +130,7 @@ Feature: Addressing and deleting a network's versions
     Then the version listing names only the version the run authored
 
   Scenario: The versions a person saved are listed apart from a run's
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -143,9 +143,9 @@ Feature: Addressing and deleting a network's versions
     Then the API answers 200
     And the version listing holds 0 versions
 
-  # A file-backed warehouse records no authoring run, so only the status finds a solve.
-  Scenario: A file-backed warehouse finds a run's version by status and not by provenance
-    Given a running API against an empty file-backed warehouse
+  # An unversioned warehouse records no authoring run, so only the status finds a solve.
+  Scenario: An unversioned warehouse finds a run's version by status and not by provenance
+    Given a running API against an empty unversioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state

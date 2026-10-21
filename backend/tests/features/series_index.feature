@@ -19,10 +19,10 @@ Feature: Listing which series a network holds
 
     Examples:
       | backend     | count |
-      | git-backed  | 3     |
-      | git-backed  | 600   |
-      | file-backed | 3     |
-      | file-backed | 600   |
+      | versioned   | 3     |
+      | versioned   | 600   |
+      | unversioned | 3     |
+      | unversioned | 600   |
 
   Scenario: A network with no series lists none
     Given a running API against an empty warehouse
@@ -47,7 +47,7 @@ Feature: Listing which series a network holds
       | component=ghost                                  |                                                                |
 
   Scenario: The index at an earlier version lists that version's series
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds the read network over 3 timesteps
     When every series of the read network is written
     And the version the write answered is remembered
@@ -69,8 +69,8 @@ Feature: Listing which series a network holds
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A solved network's index lists its input series and none of its outputs
     Given a running API against an empty warehouse

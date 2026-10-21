@@ -10,7 +10,7 @@ from tests.steps.api_client import build_client, build_client_on
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
-from tz_ps_composer.dependencies import clear_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 CAPABILITIES_URL = "/api/capabilities"
 
@@ -19,6 +19,7 @@ CAPABILITIES_URL = "/api/capabilities"
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     which = shutil.which
     monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else which(name))
+    monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
@@ -29,6 +30,7 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(
         shutil, "which", lambda name: "/usr/local/bin/git" if name == "git" else which(name)
     )
+    monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
@@ -39,6 +41,7 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
 )
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     pretend_to_be_a_mac(monkeypatch, tmp_path, git=MAC_STUB_GIT, has_command_line_tools=False)
+    monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
 
@@ -54,8 +57,14 @@ def _(lifecycle_context: LifecycleContext, framework_read_context: FrameworkRead
 
 
 @when(parsers.parse("the server restarts against an empty {backend} warehouse"))
-def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
-    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+) -> None:
+    client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
+    _start(lifecycle_context, client)
 
 
 @then(parsers.parse('network history is available, because "{reason}"'))

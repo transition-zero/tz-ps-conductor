@@ -18,8 +18,8 @@ Feature: Paging and filtering a list of one component type
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A list of one type without a window answers the first 50
     Given a running API against an empty warehouse

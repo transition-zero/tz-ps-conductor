@@ -16,12 +16,12 @@ from sqlalchemy import CheckConstraint, Connection, insert, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from tz_ps_datawarehouse import PostgresqlLimits
-from tz_ps_datawarehouse.adapters.outbound._postgresql_engine import (
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     MIGRATION_LOCK_KEY,
     build_engine,
     migrate_to_head,
 )
-from tz_ps_datawarehouse.adapters.outbound._postgresql_schema import METADATA, VALUE
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import METADATA, VALUE
 
 SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
@@ -80,7 +80,7 @@ async def _read_the_difference(engine: AsyncEngine) -> list[Any]:
 
 
 def test_migrating_to_head_leaves_nothing_for_autogenerate_to_do(postgresql_url: str) -> None:
-    """A column added to _postgresql_schema.py without a revision fails here."""
+    """A column added to postgresql/_schema.py without a revision fails here."""
     # Arrange
     migrate_to_head(postgresql_url, PostgresqlLimits())
 
