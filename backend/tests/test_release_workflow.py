@@ -1593,7 +1593,9 @@ def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
         (release / name).write_text(f"version: {written}\nfiles: []\n", encoding="utf-8")
 
     completed = _run_in(
-        _step_named(_package_job(), _CHANNEL_CHECK)["run"], tmp_path, {"APP_VERSION": version}
+        _step_named(_package_job(), _CHANNEL_CHECK)["run"],
+        tmp_path,
+        {"APP_VERSION": version, "GITHUB_ENV": str(tmp_path / "github-env")},
     )
 
     assert (completed.returncode == 0) == passes, completed.stdout + completed.stderr
