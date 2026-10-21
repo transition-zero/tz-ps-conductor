@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from tz_ps_models import (
+    FloatArray,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -48,11 +49,11 @@ AUTHORING_IMPORT_KEY = "authoring_import_id"
 
 @dataclass(frozen=True)
 class SplitRecord:
-    """A record as it is stored: the document, and the rows its long series left for.
+    """A record as it is stored: the document, and the values its long series left for.
     An adapter persists the two however it can, as files or as blobs in a commit."""
 
     payload: dict[str, Any]
-    rows: list[Row]
+    series_values: Mapping[SeriesIdentity, FloatArray] = field(default_factory=dict)
 
     series_to_copy_from_update: SeriesToCopy[StoredObject] | None = None
 
@@ -75,24 +76,25 @@ def build_split_record(
     carried_from: StoredSeries | None = None,
     removed_series: frozenset[SeriesIdentity] = frozenset(),
     kept_timesteps: tuple[int, ...] | None = None,
+    series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
 ) -> SplitRecord:
     """The same split a ``StoredNetwork`` dump makes, for a caller holding the document
     itself: the warehouse authors a run's version without ever building the model.
 
     ``carried_from`` is the parquet of the version ``document`` came from. A caller that
-    holds a fresh ``NetworkModel`` dump passes none, because such a document holds every
-    one of its numbers. ``kept_timesteps`` cuts what is copied from ``carried_from`` to
-    a sliced axis, which ``document`` already holds.
+    holds a fresh ``NetworkModel`` dump passes none, because that dump and its
+    ``series_values`` hold every one of its numbers. ``kept_timesteps`` cuts what is
+    copied from ``carried_from`` to a sliced axis, which ``document`` already holds.
     """
     version_to_write = build_version_without_removed_series(
         build_version_with_incoming_series(
-            build_version_to_write(document, max_inline_length), reader
+            build_version_to_write(document, max_inline_length, series_values), reader
         ),
         removed_series,
     )
     return SplitRecord(
         _build_payload(version_to_write.document, created_at),
-        version_to_write.rows,
+        version_to_write.series_values,
         version_to_write.series_to_copy_from_update,
         SeriesToCopy.build_if_any(
             carried_from, version_to_write.series_to_copy_from_previous_version, kept_timesteps
@@ -103,7 +105,7 @@ def build_split_record(
 def build_unsplit_record(document: dict[str, Any], created_at: datetime) -> SplitRecord:
     """A record holding ``document`` as it stands, for a version that keeps the partitions
     its parent wrote: ``document`` is already split, and names them."""
-    return SplitRecord(_build_payload(document, created_at), [])
+    return SplitRecord(_build_payload(document, created_at))
 
 
 def _build_payload(document: dict[str, Any], created_at: datetime) -> dict[str, Any]:
@@ -121,7 +123,11 @@ class StoredNetwork:
         reader: SeriesReader | None = None,
     ) -> SplitRecord:
         return build_split_record(
-            self.network.model_dump(mode="json"), self.created_at, max_inline_length, reader
+            self.network.serialize_with_series_lengths(),
+            self.created_at,
+            max_inline_length,
+            reader,
+            series_values=dict(self.network.iterate_series_values()),
         )
 
     @classmethod

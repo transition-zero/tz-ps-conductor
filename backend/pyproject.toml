@@ -166,6 +166,12 @@ module = ["fsspec.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
+# psutil ships no py.typed marker; only the child of the write memory test imports it.
+[[tool.mypy.overrides]]
+module = ["psutil.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 # Architectural boundaries between the workspace packages, enforced by
 # import-linter (`uv run lint-imports`, run as a pre-commit hook via `make lint`).
 # All packages install into one shared venv, so nothing at the Python level

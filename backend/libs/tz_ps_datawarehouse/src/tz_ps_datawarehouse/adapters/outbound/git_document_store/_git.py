@@ -462,7 +462,7 @@ def write_network_tree(
         document.write_bytes(_serialize_document(version_to_write.document))
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
-            version_to_write.rows,
+            version_to_write.series_values,
             version_to_write.series_to_copy_from_update,
             SeriesToCopy.build_if_any(
                 carried_from,
@@ -1414,7 +1414,10 @@ def _commit_network(
     no pinned `author_date` - it is dated now, when the reconciliation happened, not
     whenever the file on disk was last touched.
     """
-    version_to_write = build_version_to_write(network.model_dump(mode="json"))
+    version_to_write = build_version_to_write(
+        network.serialize_with_series_lengths(),
+        series_values=dict(network.iterate_series_values()),
+    )
     tree_sha = write_network_tree(
         root, name_segment, version_to_write, DuckdbLimits.build_default(root)
     )

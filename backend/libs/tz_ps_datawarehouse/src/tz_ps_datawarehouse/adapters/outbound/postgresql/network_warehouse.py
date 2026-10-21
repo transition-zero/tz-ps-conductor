@@ -110,7 +110,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         authoring_import_id: str | None = None,
     ) -> VersionInfo:
         validate_version_text(title, description)
-        document = network.model_dump(mode="json")
+        document = network.serialize_with_series_lengths()
         fields = replace(
             _build_fields(document, title, description),
             copied_from=copied_from,

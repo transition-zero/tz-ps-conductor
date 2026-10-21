@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     HANDOVER_INLINE_LIMIT,
@@ -17,7 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import ObjectKey
+from tz_ps_models import ObjectKey, SeriesIdentity
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -86,15 +87,14 @@ class TestTheSplitTheHandoverMakes:
         assert "values" not in version_to_write.document["parameters"][0]
         assert version_to_write.document["parameters"][0]["form"] == "parquet"
 
-    def test_a_short_series_becomes_rows(self) -> None:
+    def test_a_short_series_leaves_as_its_values(self) -> None:
         version_to_write = build_version_to_write(
             _document([_parameter("p_max_pu", [1.0, 2.0])]), 0
         )
 
-        assert version_to_write.rows == [
-            ("Generator", "gas", "p_max_pu", 0, 1.0),
-            ("Generator", "gas", "p_max_pu", 1, 2.0),
-        ]
+        held = version_to_write.series_values
+        assert list(held) == [SeriesIdentity("Generator", "gas", "p_max_pu")]
+        assert held[SeriesIdentity("Generator", "gas", "p_max_pu")].tolist() == [1.0, 2.0]
 
     def test_a_constant_stays_in_the_document(self) -> None:
         constant = _parameter("p_nom", [42.0], value_kind="constant")
@@ -102,7 +102,7 @@ class TestTheSplitTheHandoverMakes:
         version_to_write = build_version_to_write(_document([constant]), HANDOVER_INLINE_LIMIT)
 
         assert version_to_write.document["parameters"][0]["values"] == [42.0]
-        assert version_to_write.rows == []
+        assert version_to_write.series_values == {}
 
     def test_a_curve_stays_in_the_document(self) -> None:
         curve = _parameter("capital_cost", [0.0, 0.6], value_kind="curve", x_values=[0.0, 1.0])
@@ -110,7 +110,7 @@ class TestTheSplitTheHandoverMakes:
         version_to_write = build_version_to_write(_document([curve]), HANDOVER_INLINE_LIMIT)
 
         assert version_to_write.document["parameters"][0]["values"] == [0.0, 0.6]
-        assert version_to_write.rows == []
+        assert version_to_write.series_values == {}
 
 
 class TestWritingAHandover:
@@ -142,7 +142,7 @@ class TestWritingAHandover:
         self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
     ) -> None:
         # The stored version holds this one in its own partitions, not in its document.
-        dataset.write([("Generator", "gas", "p_set", index, float(index)) for index in range(3)])
+        dataset.write({SeriesIdentity("Generator", "gas", "p_set"): np.arange(3.0)})
         document = _document([_parameter("p_set", [], form="parquet", length=3)])
         document["parameters"][0].pop("values")
 
@@ -157,7 +157,7 @@ class TestWritingAHandover:
     def test_both_forms_arrive_together(
         self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
     ) -> None:
-        dataset.write([("Generator", "gas", "p_set", 0, 9.0)])
+        dataset.write({SeriesIdentity("Generator", "gas", "p_set"): np.array([9.0])})
         stored = _parameter("p_set", [], form="parquet", length=1)
         stored.pop("values")
 
@@ -261,7 +261,7 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
     )
 
     version_to_write = build_version_with_incoming_series(
-        VersionToWrite(document, [], None, []), reader
+        VersionToWrite(document, {}, None, []), reader
     )
 
     named = {
@@ -286,16 +286,16 @@ def test_a_long_series_the_handover_replaces_leaves_no_rows_behind(
         "components": [{"component_type": "Generator", "name": "gas"}],
         "parameters": [],
     }
-    stale = [("Generator", "gas", "p", index, 9.0) for index in range(2)]
-    other = [("Generator", "gas", "q", 0, 9.0)]
+    stale = {SeriesIdentity("Generator", "gas", "p"): np.array([9.0, 9.0])}
+    other = {SeriesIdentity("Generator", "gas", "q"): np.array([9.0])}
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
     reader = _Lengths(handover, {("Generator", "gas", "p"): 2})
 
     version_to_write = build_version_with_incoming_series(
-        VersionToWrite(document, [*stale, *other], None, []), reader
+        VersionToWrite(document, {**stale, **other}, None, []), reader
     )
 
-    assert version_to_write.rows == other
+    assert version_to_write.series_values == other
 
 
 @pytest.mark.parametrize("indexes", [(0, 2), (0, 0), (-1, 1), (-2, -1)])

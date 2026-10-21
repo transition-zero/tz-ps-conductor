@@ -9,9 +9,11 @@ requires-python = ">=3.13,<3.14"
 # duckdb: the series codec reads and writes every parquet through it, and _write_record
 # calls it on each write, so an extra would leave the bare distribution unable to store a
 # network. It reads and writes parquet on its own, so there is no pyarrow here.
+# numpy: a write gives DuckDB the model's own float64 arrays, in parts.
 dependencies = [
     "duckdb>=1.1",
     "filelock>=3.13",
+    "numpy>=2",
     "pydantic>=2.7",
     "tz-ps-models",
     "tz-ps-ports",
@@ -28,7 +30,13 @@ postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30"]
 [dependency-groups]
 # Its own tests exercise the driver-backed stores, so they need both drivers back.
 # embedded-postgres runs a real PostgreSQL server from a wheel, on Linux and Windows.
-dev = ["tz-ps-datawarehouse[sqlite,postgresql]", "tz-ps-testing", "embedded-postgres>=18.6.3"]
+# psutil reads the RSS of the child process that the write memory test starts.
+dev = [
+    "tz-ps-datawarehouse[sqlite,postgresql]",
+    "tz-ps-testing",
+    "embedded-postgres>=18.6.3",
+    "psutil>=7",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -47,3 +55,6 @@ tz-ps-testing = { workspace = true }
 # Isolated-run config; the suite fills up in Phase 4 (warehouse).
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
+markers = [
+    "slow: spawns a subprocess; seconds rather than milliseconds",
+]
