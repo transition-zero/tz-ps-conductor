@@ -15,6 +15,8 @@ from tz_ps_models.errors import Inconsistency
 
 from tz_ps_sienna.carried_references import list_carried_reference_problems
 from tz_ps_sienna.ids import list_shared_id_problems
+from tz_ps_sienna.limits import list_limit_problems
+from tz_ps_sienna.operation_cost import list_operation_cost_problems
 
 COMPONENT_BASE: Final = "COMPONENT_BASE"
 BASE_POWER: Final = "base_power"
@@ -31,6 +33,8 @@ def list_network_problems(model: NetworkModel) -> list[Inconsistency]:
         ),
         *list_shared_id_problems(model),
         *list_carried_reference_problems(model),
+        *list_limit_problems(model),
+        *list_operation_cost_problems(model),
     ]
 
 
@@ -61,6 +65,11 @@ def _list_rating(component: ComponentModel) -> Iterator[Inconsistency]:
     rating = _find_number(component, "rating")
     if rating is not None and rating <= 0:
         yield _build_inconsistency(component, "rating", "is not positive")
+    # Zero means not set for these, so only a negative one is a mistake.
+    for attribute in ("rating_b", "rating_c"):
+        secondary = _find_number(component, attribute)
+        if secondary is not None and secondary < 0:
+            yield _build_inconsistency(component, attribute, "is negative")
 
 
 def _find_number(component: ComponentModel, attribute: str) -> float | None:

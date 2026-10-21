@@ -53,16 +53,161 @@ def _problems_at(context: SiennaContext, location: str) -> list[Inconsistency]:
     ]
 
 
-@given("a Sienna network with a generator whose active power limits are in component base")
-def _(sienna_context: SiennaContext) -> None:
+@given(
+    parsers.parse(
+        "a Sienna network with a generator whose active power limits are {low:g} to {high:g} "
+        "MW in natural units"
+    )
+)
+def _(sienna_context: SiennaContext, low: float, high: float) -> None:
+    network = build_network(saved=True)
+    add_thermal_generator(network, "gas-1")
+    _set_limits(network, low, high)
+    sienna_context.network = network
+
+
+def _set_limits(network: Network, low: float, high: float) -> None:
+    network.update_component(
+        "ThermalStandard",
+        "gas-1",
+        set={"active_power_limits_min": low, "active_power_limits_max": high},
+    )
+
+
+@when(parsers.parse("the modeller sets the limits to {low:g} to {high:g} MW and validates"))
+def _(sienna_context: SiennaContext, low: float, high: float) -> None:
+    _set_limits(sienna_context.held, low, high)
+    _validate(sienna_context)
+
+
+@when(parsers.parse("the modeller sets the generator's active power to {power:g} MW and validates"))
+def _(sienna_context: SiennaContext, power: float) -> None:
+    sienna_context.held.update_component("ThermalStandard", "gas-1", set={"active_power": power})
+    _validate(sienna_context)
+
+
+@then(
+    parsers.parse(
+        'validate() reports the active power as outside its limits, "{value}" against "{limits}"'
+    )
+)
+def _(sienna_context: SiennaContext, value: str, limits: str) -> None:
+    problems = _problems_at(sienna_context, "ThermalStandard.gas-1.active_power")
+    assert [problem.message for problem in problems] == [
+        f"is {value}, outside active_power_limits of {limits}"
+    ], problems
+
+
+@given(
+    parsers.parse(
+        "a Sienna network with a generator of base power {base:g} MW whose active power limits "
+        "are {low:g} to {high:g} in component base"
+    )
+)
+def _(sienna_context: SiennaContext, base: float, low: float, high: float) -> None:
     network = build_network(saved=False)
     add_thermal_generator(network, "gas-1")
     network.update_component(
         "ThermalStandard",
         "gas-1",
-        set={"power_units": "COMPONENT_BASE", "active_power": 1.0, "rating": 4.0},
+        set={
+            "power_units": "COMPONENT_BASE",
+            "base_power": base,
+            "active_power": low,
+            "rating": high,
+            "active_power_limits_min": low,
+            "active_power_limits_max": high,
+        },
     )
     sienna_context.network = network
+
+
+@when(
+    parsers.parse(
+        "the modeller sets the generator's active power to {power:g} per unit and validates"
+    )
+)
+def _(sienna_context: SiennaContext, power: float) -> None:
+    sienna_context.held.update_component("ThermalStandard", "gas-1", set={"active_power": power})
+    _validate(sienna_context)
+
+
+@then("the Sienna network validates without a problem")
+def _(sienna_context: SiennaContext) -> None:
+    assert sienna_context.error is None, repr(sienna_context.error)
+
+
+@then(
+    parsers.parse(
+        "the stored active power is still {power:g} and its units attribute is still component base"
+    )
+)
+def _(sienna_context: SiennaContext, power: float) -> None:
+    held = sienna_context.held.find_component("ThermalStandard", "gas-1")
+    assert held is not None
+    assert (held.metadata["active_power"], held.metadata["power_units"]) == (
+        power,
+        "COMPONENT_BASE",
+    )
+
+
+@then("a run submitted for the network is refused, naming the generator")
+def _(sienna_context: SiennaContext) -> None:
+    with pytest.raises(InvalidNetworkValuesError) as refused:
+        sienna_context.held.solve()
+    assert "gas-1" in {problem.name for problem in refused.value.problems}
+
+
+@then("validate() reports the generator's active power limits as unordered")
+def _(sienna_context: SiennaContext) -> None:
+    problems = _problems_at(sienna_context, "ThermalStandard.gas-1.active_power_limits_min")
+    assert [problem.message for problem in problems] == [
+        "is above active_power_limits_max, so the limits are unordered"
+    ], problems
+
+
+@given("a Sienna network with a generator whose active power limits are in component base")
+def _(sienna_context: SiennaContext) -> None:
+    # The active power is above its limits, so a comparison that ran would be reported.
+    network = build_network(saved=False)
+    add_thermal_generator(network, "gas-1")
+    network.update_component(
+        "ThermalStandard",
+        "gas-1",
+        set={
+            "power_units": "COMPONENT_BASE",
+            "active_power": 4.5,
+            "rating": 4.0,
+            "active_power_limits_min": 0.5,
+            "active_power_limits_max": 4.0,
+        },
+    )
+    sienna_context.network = network
+
+
+@when("the generator holds no base power and the modeller validates")
+def _(sienna_context: SiennaContext) -> None:
+    network = sienna_context.held
+    held = network.remove_component("ThermalStandard", "gas-1")
+    body = {k: v for k, v in held.metadata.items() if k != "base_power"}
+    rebuilt = network.framework.build_component(
+        {"component_type": "ThermalStandard", "name": "gas-1", **body}
+    )
+    network.add_component(rebuilt)
+    _validate(sienna_context)
+
+
+@then("validate() reports the generator as needing a base power for its per-unit limits")
+def _(sienna_context: SiennaContext) -> None:
+    problems = _problems_at(sienna_context, "ThermalStandard.gas-1.base_power")
+    assert [problem.message for problem in problems] == [
+        "is missing, and power_units is COMPONENT_BASE, so every power value is per unit of it"
+    ], problems
+
+
+@then("validate() reports no limits comparison for that generator")
+def _(sienna_context: SiennaContext) -> None:
+    assert _problems_at(sienna_context, "ThermalStandard.gas-1.active_power") == []
 
 
 @when(parsers.parse("the modeller sets the generator's base power to {base:g} and validates"))

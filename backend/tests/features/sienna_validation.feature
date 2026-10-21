@@ -7,6 +7,38 @@ Feature: Sienna validation
   unit of it, a rating is positive, no two components share a Sienna id, and nothing,
   carried or modelled, references a component the network does not hold.
 
+  Scenario: A value outside its limits is reported before a run
+    Given a Sienna network with a generator whose active power limits are 50 to 400 MW in natural units
+    When the modeller sets the generator's active power to 450 MW and validates
+    Then validate() reports the active power as outside its limits, "450 MW" against "50 to 400 MW"
+    And a run submitted for the network is refused, naming the generator
+
+  # Schema 0.2.0 has one power_units per component, governing both the value and its
+  # limits, so the two are never in different conventions on one component. A per-unit
+  # value is compared in MW, base_power times the stored number, which the report states.
+  Scenario Outline: Values and limits in different conventions are compared in MW
+    Given a Sienna network with a generator of base power 100 MW whose active power limits are 0.5 to 4.0 in component base
+    When the modeller sets the generator's active power to <power> per unit and validates
+    Then <outcome>
+    And the stored active power is still <power> and its units attribute is still component base
+
+    Examples:
+      | power | outcome                                                                                     |
+      | 3.0   | the Sienna network validates without a problem                                              |
+      | 4.5   | validate() reports the active power as outside its limits, "450 MW" against "50 to 400 MW" |
+
+  Scenario: Limits whose minimum exceeds their maximum are reported
+    Given a Sienna network with a generator whose active power limits are 50 to 400 MW in natural units
+    When the modeller sets the limits to 400 to 50 MW and validates
+    Then validate() reports the generator's active power limits as unordered
+
+  # base_power is required, so an edit cannot clear it; an add or a document can leave it out.
+  Scenario: A per-unit value without a base power is reported, and nothing else
+    Given a Sienna network with a generator whose active power limits are in component base
+    When the generator holds no base power and the modeller validates
+    Then validate() reports the generator as needing a base power for its per-unit limits
+    And validate() reports no limits comparison for that generator
+
   # power_units governs every power value of a component, its active power limits included.
   Scenario: A zero base power with a per-unit attribute is reported
     Given a Sienna network with a generator whose active power limits are in component base

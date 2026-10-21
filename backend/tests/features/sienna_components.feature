@@ -13,6 +13,13 @@ Feature: Sienna components
     Then the listing holds framework "Sienna" at version "0.2.0"
     And its component types are the thirteen economic dispatch needs
 
+  # The frontend names no framework, so its frameworks page shows what these reads answer.
+  Scenario: The frameworks API describes Sienna for the unchanged frontend
+    Given Composer has the Sienna framework installed
+    When a client lists the frameworks and reads each Sienna component type
+    Then Sienna appears with its version and component type count
+    And each component type lists its attributes
+
   Scenario: An attribute's units convention is part of its description
     Given Composer has the Sienna framework installed
     When a client reads the description of the Sienna component type "ThermalStandard"
@@ -26,6 +33,20 @@ Feature: Sienna components
     Then the Line's "arc" is described as a required reference to an Arc
     And the Arc's "from_id" and "to_id" are each described as a required reference to an ACBus
     And a Line whose arc names no bus is reported by validate(), at the arc's "to_id"
+
+  # operation_cost is a choice of cost objects, so it is held as its canonical JSON.
+  Scenario: An attribute edit saves a new version
+    Given a saved Sienna network with a thermal generator
+    When the modeller sets the generator's variable cost to 25 and saves
+    Then a new version of the network holds a variable cost of 25
+    And the previous version still holds a variable cost of 20
+
+  # A series sits in the family series[name=<series>], beside the constant it scales.
+  Scenario: A series edit on the network's time axis saves
+    Given a saved Sienna network whose loads carry a demand series
+    When the modeller patches one load's demand series for the whole time axis and saves
+    Then the saved version reads back the patched series
+    And the other loads' series are unchanged
 
   Scenario: A carried type's references are known without being a component type
     Given Composer has the Sienna framework installed

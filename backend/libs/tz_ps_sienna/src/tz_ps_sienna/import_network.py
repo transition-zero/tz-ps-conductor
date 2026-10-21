@@ -4,16 +4,18 @@ rest is carried data."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.framework import Framework
 
 from tz_ps_sienna._constants import FRAMEWORK_NAME
+from tz_ps_sienna.attribute_forms import build_attribute_values
 from tz_ps_sienna.carried import CARRIED_H5, CARRIED_JSON, build_carried, encode_carried
 from tz_ps_sienna.component_types import SIENNA_ID, URL_TOKENS
 from tz_ps_sienna.ids import COUNTER, iterate_document_ids
 from tz_ps_sienna.read_system import ReadSystem
+from tz_ps_sienna.registry import load_registry
 
 _Names = Mapping[int, tuple[str, str]]
 
@@ -42,8 +44,14 @@ def import_read_system(read: ReadSystem, framework: Framework, *, name: str | No
     return model
 
 
+# Types schema 0.2.0 gives no name, named from the Sienna id, which no other item holds.
+_NAMES_BY_ID: Final = {"Arc": "arc-{}", "TransformerCircuit": "transformer-circuit-{}"}
+
+
 def _build_name(component_type: str, record: Mapping[str, Any]) -> str:
     held = record.get("name")
+    if held is None and component_type in _NAMES_BY_ID:
+        return _NAMES_BY_ID[component_type].format(record.get(SIENNA_ID))
     if not isinstance(held, str):
         raise ValueError(
             f"{component_type} {record.get(SIENNA_ID)!r} has no name, which a component "
@@ -56,11 +64,14 @@ def _build(
     framework: Framework, component_type: str, record: Mapping[str, Any], names: _Names
 ) -> ComponentModel:
     declared = framework.get_component_type(component_type)
+    registry = load_registry()
+    properties = registry["modelled_types"][component_type]["schema"]["properties"]
     attributes: dict[str, Any] = {}
     for attribute, value in record.items():
         reference = declared.find_reference(attribute)
         if reference is None or value is None:
-            attributes[attribute] = value
+            schema = properties.get(attribute, {})
+            attributes |= build_attribute_values(attribute, value, schema, registry["definitions"])
             continue
         target_type, target = names.get(value, ("", ""))
         if target_type not in reference.component_types:
@@ -69,4 +80,5 @@ def _build(
                 f"is not a {' or '.join(reference.component_types)} of the document"
             )
         attributes[attribute] = target
-    return framework.build_component({"component_type": component_type, **attributes})
+    name = _build_name(component_type, record)
+    return framework.build_component({"component_type": component_type, **attributes, "name": name})

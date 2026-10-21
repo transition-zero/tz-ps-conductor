@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -38,6 +39,28 @@ def build_network(*, saved: bool) -> Network:
         Project.create(PROJECT)
         network.project_name = PROJECT
     return network
+
+
+def build_thermal_cost(proportional_term: float) -> str:
+    """A linear ThermalGenerationCost, as the canonical JSON the attribute holds."""
+    cost = {
+        "cost_type": "THERMAL",
+        "fixed": 0.0,
+        "shut_down": 0.0,
+        "start_up": 0.0,
+        "variable_operation_cost": {
+            "variable_cost_type": "COST",
+            "value_curve": {
+                "curve_type": "INPUT_OUTPUT",
+                "function_data": {
+                    "function_type": "LINEAR",
+                    "proportional_term": proportional_term,
+                    "constant_term": 0.0,
+                },
+            },
+        },
+    }
+    return json.dumps(cost, sort_keys=True, separators=(",", ":"))
 
 
 def add_thermal_generator(network: Network, name: str, **attributes: Any) -> None:

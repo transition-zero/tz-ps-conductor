@@ -199,7 +199,8 @@ of one type and one name is refused at import with `duplicate-component-name`.
 Values and their `*_units` attribute are stored as the document gives them and never
 converted. `validate()` checks the schema's rules: `base_power` present and positive when
 any attribute is `COMPONENT_BASE`; `active_power` within `active_power_limits`; each limits
-pair ordered; ratings positive. Comparisons across conventions are made in MW, multiplying a
+pair ordered; `rating` is positive; `rating_b` and `rating_c` are not negative. Comparisons
+across conventions are made in MW, multiplying a
 `COMPONENT_BASE` value by `base_power` for the comparison only; the base-power rule fires
 first. The runtime receives the document as written.
 
@@ -967,6 +968,21 @@ content, as a follow-up issue.
 - **The contract additions are additive:** `resolution`, the cancel route and `cancelled`,
   and the second import part. Each lands with its rung, and the frontend client is
   regenerated in the same pull request.
+- **Structured attributes.** An attribute whose schema is an object of scalar fields, such
+  as a limits pair, is one scalar attribute per field, named `<attribute>_<field>`
+  (`active_power_limits_min`). Any other object, array or choice of objects, which in
+  schema 0.2.0 is `operation_cost` alone, is one text attribute holding its canonical JSON.
+- **Nameless components.** The import names an `Arc` `arc-<id>` and a `TransformerCircuit`
+  `transformer-circuit-<id>`, from the Sienna id, because the document gives them no name.
+- **Series.** A Sienna series is held in the family `series[name=<series>]`, beside the
+  constant the formulation multiplies it by. Decision 37's association fields are the
+  family `series_info[name=<series>,field=<field>]`.
+- **Decision 6's ratings.** `rating` is positive; `rating_b` and `rating_c` are not
+  negative, since zero means not set.
+- **The framework page.** Sienna on the frameworks page is checked through the API it
+  renders, because the frontend names no framework.
+- **References.** Every Sienna reference to a modelled type is required, as PyPSA's
+  references that a solve needs are.
 
 ### Conventions the owner chose
 

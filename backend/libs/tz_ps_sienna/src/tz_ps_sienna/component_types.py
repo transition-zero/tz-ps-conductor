@@ -1,16 +1,11 @@
-"""Sienna's thirteen component types, built from the registry.
-
-An attribute whose schema is an object or a choice of objects, such as a limits pair or an
-operation cost, is not described here: how such a value is held as Composer attributes is
-not decided yet.
-"""
+"""Sienna's thirteen component types, built from the registry."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any, Final, NamedTuple
 
-from tz_ps_models import ComponentType
+from tz_ps_models import ComponentType, PortFamily
 from tz_ps_models.parameter import (
     FieldReference,
     ParameterType,
@@ -21,6 +16,7 @@ from tz_ps_models.parameter import (
 )
 
 from tz_ps_sienna._constants import FRAMEWORK_NAME
+from tz_ps_sienna.attribute_forms import build_leaf_name, find_pair_fields, find_value_type
 
 URL_TOKENS: Final[Mapping[str, str]] = {
     "ACBus": "ac_buses",
@@ -40,15 +36,30 @@ URL_TOKENS: Final[Mapping[str, str]] = {
 
 SIENNA_ID: Final = "id"
 
-_SCALARS: Final[Mapping[str, ValueType]] = {
-    "number": ValueType.FLOAT,
-    "integer": ValueType.INT,
-    "string": ValueType.STRING,
-    "boolean": ValueType.BOOL,
-}
-
 # The component's own identity in Composer, which is not one of its attributes.
 _IDENTITY: Final = frozenset({"name"})
+
+SERIES: Final = "series"
+# The constant a formulation multiplies a series by, such as a load's max_active_power, is
+# an attribute of its own, so a series sits beside it under its own name.
+SERIES_BASE: Final = ParameterType(
+    name=SERIES,
+    framework_name=FRAMEWORK_NAME,
+    value_type=ValueType.FLOAT,
+    series_support=SeriesSupport.REQUIRED,
+    display_name=SERIES,
+    description=(
+        "A time series, held as series[name=<series>]; the formulation multiplies it by a "
+        "fixed attribute, such as a load's max_active_power."
+    ),
+    is_output_field=False,
+)
+SERIES_FAMILY: Final = PortFamily(
+    name=SERIES,
+    base=SERIES,
+    input=True,
+    pattern=r"^series\[name=[^\[\],=\s]+\](?![\s\S])",
+)
 
 
 def build_component_types(registry: Mapping[str, Any]) -> tuple[ComponentType, ...]:
@@ -57,20 +68,16 @@ def build_component_types(registry: Mapping[str, Any]) -> tuple[ComponentType, .
     return tuple(_build_component_type(name, modelled[name], definitions) for name in URL_TOKENS)
 
 
-def list_enum_values(schema: Mapping[str, Any], definitions: Mapping[str, Any]) -> tuple[str, ...]:
-    reference = schema.get("$ref", "")
-    definition = definitions.get(reference.removeprefix("#/definitions/"), {})
-    return tuple(definition.get("enum", ()))
-
-
-def find_value_type(schema: Mapping[str, Any], definitions: Mapping[str, Any]) -> ValueType | None:
-    """None for an object or a choice of objects."""
-    if list_enum_values(schema, definitions):
-        return ValueType.STRING
-    declared = schema.get("type")
-    if isinstance(declared, list):
-        declared = next((kind for kind in declared if kind != "null"), None)
-    return _SCALARS.get(declared) if isinstance(declared, str) else None
+def list_pair_leaves(registry: Mapping[str, Any], type_name: str) -> dict[str, tuple[str, ...]]:
+    """Each attribute held as one leaf per field, with the names of its leaves."""
+    definitions = registry["definitions"]
+    properties = registry["modelled_types"][type_name]["schema"]["properties"]
+    return {
+        attribute: tuple(build_leaf_name(attribute, field) for field in fields)
+        for attribute, body in properties.items()
+        if find_value_type(body, definitions) is None
+        and (fields := find_pair_fields(body, definitions)) is not None
+    }
 
 
 def _build_component_type(
@@ -93,16 +100,15 @@ def _build_component_type(
                 parameter
                 for attribute, body in schema["properties"].items()
                 if attribute not in _IDENTITY
-                and (
-                    parameter := _build_input(
-                        _Input(attribute, body, attribute in required, references.get(attribute)),
-                        definitions,
-                    )
+                for parameter in _iterate_inputs(
+                    _Input(attribute, body, attribute in required, references.get(attribute)),
+                    definitions,
                 )
-                is not None
             ),
+            SERIES_BASE,
             *(_build_output(attribute, body) for attribute, body in described["outputs"].items()),
         ),
+        port_families=(SERIES_FAMILY,),
     )
 
 
@@ -142,17 +148,31 @@ class _Input(NamedTuple):
     reference: FieldReference | None
 
 
-def _build_input(held: _Input, definitions: Mapping[str, Any]) -> ParameterType | None:
+def _iterate_inputs(held: _Input, definitions: Mapping[str, Any]) -> Iterator[ParameterType]:
     value_type = find_value_type(held.body, definitions)
-    if value_type is None:
-        return None
-    default = held.body.get("default")
+    fields = None if value_type is not None else find_pair_fields(held.body, definitions)
+    if value_type is not None:
+        yield _build_input(held, value_type, held.body.get("default"))
+    elif fields is not None:
+        defaults = held.body.get("default")
+        for field, body in fields.items():
+            leaf = held._replace(attribute=build_leaf_name(held.attribute, field))
+            default = defaults.get(field) if isinstance(defaults, Mapping) else body.get("default")
+            leaf_type = find_value_type(body, definitions) or ValueType.FLOAT
+            yield _build_input(leaf, leaf_type, default, f"{field} of {held.attribute}: ")
+    else:
+        yield _build_input(held, ValueType.STRING, None, suffix=" Held as canonical JSON.")
+
+
+def _build_input(
+    held: _Input, value_type: ValueType, default: Any, prefix: str = "", suffix: str = ""
+) -> ParameterType:
     return ParameterType(
         name=held.attribute,
         framework_name=FRAMEWORK_NAME,
         value_type=value_type if held.reference is None else ValueType.STRING,
         display_name=held.attribute,
-        description=_build_description(held.body),
+        description=prefix + _build_description(held.body) + suffix,
         is_output_field=False,
         unit=held.body.get("x-unit"),
         default=default if isinstance(default, (bool, int, float, str)) else None,

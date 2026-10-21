@@ -1048,7 +1048,8 @@ converted. Composer cannot tell from the numbers which convention a value is in,
 does not try: `validate()` checks the rules the schema states, which are that
 `base_power` is present and positive when any attribute is `COMPONENT_BASE`, that
 `active_power` lies within `active_power_limits`, that each limits pair has
-`min <= max`, and that ratings are positive. A comparison across conventions is made in
+`min <= max`, that `rating` is positive, and that `rating_b` and `rating_c` are not
+negative. A comparison across conventions is made in
 MW: a `COMPONENT_BASE` value is multiplied by the component's `base_power` for the
 comparison only, and a `NATURAL_UNITS` value is taken as is; the base-power rule fires
 first, so the comparison never lacks a base. Stored values never change. The runtime

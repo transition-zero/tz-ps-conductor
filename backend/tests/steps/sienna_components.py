@@ -21,6 +21,7 @@ from tests.steps.sienna_networks import (
     add_thermal_generator,
     build_document,
     build_network,
+    build_thermal_cost,
     build_thermal_record,
     capture,
     import_document,
@@ -163,6 +164,33 @@ def _(end: str) -> None:
         network.validate()
 
     assert [problem.location for problem in refused.value.problems] == [f"Arc.north-south.{end}"]
+
+
+@when("a client lists the frameworks and reads each Sienna component type")
+def _(lifecycle_context: LifecycleContext) -> None:
+    client = _client(lifecycle_context)
+    lifecycle_context.response = get(client, "/api/frameworks")
+    lifecycle_context.recorded = [
+        get(client, f"/api/frameworks/sienna/component-types/{token}")
+        for token in URL_TOKENS.values()
+    ]
+
+
+@then("Sienna appears with its version and component type count")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    listed = [i for i in lifecycle_context.response.json()["items"] if i["name"] == FRAMEWORK]
+    assert [(i["version"], i["component_type_count"]) for i in listed] == [("0.2.0", 13)]
+
+
+@then("each component type lists its attributes")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert len(lifecycle_context.recorded) == len(URL_TOKENS)
+    for response in lifecycle_context.recorded:
+        assert response.status_code == 200, response.text
+        fields = {field["name"] for field in response.json()["fields"]}
+        assert "id" in fields, response.json()["component_type"]
+        assert len(fields) > 2, response.json()["component_type"]
 
 
 @then("its component types are the thirteen economic dispatch needs")
@@ -432,9 +460,81 @@ def _(sienna_context: SiennaContext) -> None:
 @given("a saved Sienna network with a thermal generator")
 def _(sienna_context: SiennaContext) -> None:
     network = build_network(saved=True)
-    add_thermal_generator(network, "gas-1")
-    network.save(title="first")
+    add_thermal_generator(network, "gas-1", operation_cost=build_thermal_cost(20.0))
+    info = network.save(title="first")
+    sienna_context.versions.append(str(info.version_id))
     sienna_context.network = network
+
+
+@when(parsers.parse("the modeller sets the generator's variable cost to {cost:g} and saves"))
+def _(sienna_context: SiennaContext, cost: float) -> None:
+    network = sienna_context.held
+    network.update_component(
+        "ThermalStandard", "gas-1", set={"operation_cost": build_thermal_cost(cost)}
+    )
+    network.save(title="change the cost")
+
+
+def _read_variable_cost(version_id: str | None) -> float:
+    project = Project.get(PROJECT)
+    version = None if version_id is None else VersionId(version_id)
+    held = project.get_network(NETWORK, version_id=version).find_component(
+        "ThermalStandard", "gas-1"
+    )
+    assert held is not None
+    cost = json.loads(str(held.metadata["operation_cost"]))
+    curve = cost["variable_operation_cost"]["value_curve"]["function_data"]
+    return float(curve["proportional_term"])
+
+
+@then(parsers.parse("a new version of the network holds a variable cost of {cost:g}"))
+def _(sienna_context: SiennaContext, cost: float) -> None:
+    assert len(Project.get(PROJECT).list_versions(NETWORK)) == 2
+    assert _read_variable_cost(None) == cost
+
+
+@then(parsers.parse("the previous version still holds a variable cost of {cost:g}"))
+def _(sienna_context: SiennaContext, cost: float) -> None:
+    assert _read_variable_cost(sienna_context.versions[0]) == cost
+
+
+DEMAND = "series[name=max_active_power]"
+LOAD_SERIES = {"load-1": [0.5, 0.6], "load-2": [0.7, 0.8]}
+
+
+@given("a saved Sienna network whose loads carry a demand series")
+def _(sienna_context: SiennaContext) -> None:
+    network = build_network(saved=True)
+    network.add_component("ACBus", "north", number=1)
+    for name, series in LOAD_SERIES.items():
+        network.add_component(
+            "PowerLoad", name, bus="north", max_active_power=100.0, **{DEMAND: series}
+        )
+    network.save(title="loads")
+    sienna_context.network = network
+
+
+@when("the modeller patches one load's demand series for the whole time axis and saves")
+def _(sienna_context: SiennaContext) -> None:
+    network = sienna_context.held
+    network.get_component_handle("PowerLoad", "load-1").set(**{DEMAND: [0.9, 1.0]})
+    network.save(title="patch load-1")
+
+
+def _read_saved_series(name: str) -> object:
+    held = Project.get(PROJECT).get_network(NETWORK).find_component("PowerLoad", name)
+    assert held is not None
+    return held.find_value(DEMAND)
+
+
+@then("the saved version reads back the patched series")
+def _() -> None:
+    assert _read_saved_series("load-1") == (0.9, 1.0)
+
+
+@then("the other loads' series are unchanged")
+def _() -> None:
+    assert _read_saved_series("load-2") == (0.7, 0.8)
 
 
 @when("the modeller sets the generator's active_power_dispatch series")
