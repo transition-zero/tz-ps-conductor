@@ -77,12 +77,15 @@ interface NewNetworkDialogProps {
 	project: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	// Opens on "Load a model" with this file loaded.
+	file?: File;
 }
 
 export function NewNetworkDialog({
 	project,
 	open,
 	onOpenChange,
+	file,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
@@ -101,6 +104,7 @@ export function NewNetworkDialog({
 				{open && (
 					<NewNetworkForm
 						project={project}
+						file={file}
 						over={drop.over}
 						receive={receive}
 						onSubmittingChange={setSubmitting}
@@ -128,12 +132,14 @@ export function NewNetworkButton({ project }: { project: string }) {
 
 function NewNetworkForm({
 	project,
+	file: loaded,
 	over,
 	receive,
 	onSubmittingChange,
 	onDone,
 }: {
 	project: string;
+	file: File | undefined;
 	over: boolean;
 	receive: RefObject<((drop: FileDrop) => void) | undefined>;
 	onSubmittingChange: (submitting: boolean) => void;
@@ -257,11 +263,11 @@ function NewNetworkForm({
 
 	const form = useAppForm({
 		defaultValues: {
-			mode: "empty" as Mode,
+			mode: (loaded === undefined ? "empty" : "load") as Mode,
 			name: defaultName,
 			framework: preselected ?? "",
 			timeAxis: defaultTimeAxis("none"),
-			file: undefined as File | undefined,
+			file: loaded,
 		},
 		onSubmit: async ({ value }) => {
 			reset();

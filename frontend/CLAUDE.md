@@ -278,6 +278,12 @@ hooks.
   to the zone, and ignores a drop while the form submits. A drop goes through the same
   field and validator as the picker. A file the validator refuses does not rename the
   network.
+- **A drop on the window is the default handler `NetworkDrop`**, mounted once in
+  `ShellLayout`: one `.nc` file is imported into the route's project, else
+  `<No Project>`, under its stem made free, with the preselected framework, behind
+  one toast, and the person stays on the page. With no framework to preselect, or on
+  "Choose framework", it opens the New network dialog, which takes a `file` to open
+  on "Load a model" with it loaded.
 - **A long job is polled with a plain loop over the generated call, not `useQuery`**:
   `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
@@ -337,6 +343,7 @@ finding.
 | --- | --- | --- |
 | A file input as a drop zone: idle with "Choose file" (and "Choose folder" given `onFolder`), a drag over it, a loaded file's name and size with "Choose another", and refused; the drop target is the caller's | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for a drag that holds files: `over` without flicker across children, and the drop's files and entries, read during the event (a folder is an entry with `isDirectory`) | `useFileDrop` | `ui/hooks/use-file-drop` |
+| A drop of files anywhere on the window: one target in `ShellLayout`, cancelling the browser's default for a drag of files, with an overlay naming what the drop does; a page registers `{ label, accept, onDrop }`, the deepest route's handler wins, a drop of one file outside `accept` is refused with a toast, and no drop is taken while a dialog is open | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
 | A status (run, network) | `StatusPill`, `StatusDot`, given a tone; the feature keeps only its status→tone map | `ui/components/status` |
 | An error banner | `Alert variant="destructive"`, not a hand-made `role="alert"` box | `ui/components/alert` |
 | A link inside text | the `text-link` utility class | `ui/styles.css` |
@@ -348,7 +355,7 @@ finding.
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (Base UI's preview card) | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
 | One toast that follows a long job, replaced in place: pending, then success or failure, each with an optional description and action | `progressToast` | `lib/progress-toast` |
-| A network import's toast (Importing, Imported with Open, Could not import with "Import as <next free name>"), and a whole import run in the background behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
+| A network import's toast (Importing, Imported with Open, Could not import with "Import as <next free name>" for a name taken at the upload or while the import waited, and "Choose framework" for a file the framework cannot read when the caller passes `chooseFramework`), and a whole import run in the background behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
 | The framework an import preselects (PyPSA if installed, else the only one), and the `.nc` and size check of an import's file | `preselectFramework`, `fileProblem` | `features/networks/network-import` |
 | Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |

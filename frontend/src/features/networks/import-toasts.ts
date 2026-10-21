@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { nextNewName } from "#/features/forms/names";
-import { readProblem } from "#/features/forms/problem";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { progressToast } from "#/lib/progress-toast";
 import { importNetwork } from "#/sdk/generated/imports/imports";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
@@ -22,12 +22,14 @@ export interface ImportRequest {
 export interface ImportToastContext {
 	queryClient: QueryClient;
 	openNetwork: (imported: NetworkImport) => void;
+	// Offered when the framework cannot read the file.
+	chooseFramework?: () => void;
 }
 
 export interface ImportToast {
 	importing(): void;
 	land(imported: NetworkImport): Promise<void>;
-	refused(error: unknown): void;
+	refused(error: unknown): Promise<void>;
 	lost(error: unknown): void;
 }
 
@@ -36,6 +38,17 @@ export function importToast(
 	context: ImportToastContext,
 ): ImportToast {
 	const shown = progressToast();
+	const importAs = async () => {
+		const free = nextNewName(
+			request.name,
+			await freshNetworkNames(context.queryClient, request.project),
+		);
+		return {
+			label: `Import as ${free}`,
+			onClick: () =>
+				void importInBackground({ ...request, name: free }, context),
+		};
+	};
 	return {
 		importing() {
 			shown.pending(`Importing ${request.file.name}.`);
@@ -55,32 +68,32 @@ export function importToast(
 			}
 			const failed = `Could not import ${imported.file_name}.`;
 			const description = importFailureWords(imported);
-			if (imported.failure_reason !== "network-exists") {
-				shown.fail(failed, { description });
+			if (imported.failure_reason === "network-exists") {
+				shown.fail(failed, {
+					description,
+					action: await importAs().catch(() => undefined),
+				});
 				return;
 			}
-			let names: string[];
-			try {
-				names = await freshNetworkNames(context.queryClient, request.project);
-			} catch {
-				shown.fail(failed, { description });
-				return;
-			}
-			const free = nextNewName(imported.name, names);
+			const { chooseFramework } = context;
 			shown.fail(failed, {
 				description,
-				action: {
-					label: `Import as ${free}`,
-					onClick: () =>
-						void importInBackground({ ...request, name: free }, context),
-				},
+				...(imported.failure_reason === "network-file-unreadable" &&
+				chooseFramework !== undefined
+					? { action: { label: "Choose framework", onClick: chooseFramework } }
+					: {}),
 			});
 		},
-		refused(error) {
-			shown.fail(`Could not import ${request.file.name}.`, {
-				description:
-					readProblem(error)?.detail ??
-					"The server did not take the file. Try again.",
+		async refused(error) {
+			const problem = readProblem(error);
+			const failed = `Could not import ${request.file.name}.`;
+			const description =
+				problem?.detail ?? "The server did not take the file. Try again.";
+			const taken =
+				problem !== undefined && problemSlug(problem) === "network-exists";
+			shown.fail(failed, {
+				description,
+				...(taken ? { action: await importAs().catch(() => undefined) } : {}),
 			});
 		},
 		lost(error) {
@@ -103,7 +116,7 @@ export async function importInBackground(
 			{ name: request.name, framework: request.framework },
 		);
 	} catch (error) {
-		shown.refused(error);
+		await shown.refused(error);
 		return;
 	}
 	try {
