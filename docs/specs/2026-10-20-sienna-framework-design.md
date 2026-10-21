@@ -822,6 +822,10 @@ bullets above where they differ:
   that submits a `NetworkRef` directly is checked too. Any problem records the outcome
   `INVALID` with the problems joined in the detail, and nothing is dispatched. A preflight
   refusal publishes no version, and the network's status does not change.
+  **Changed at rung 3:** the runner reads the submitted version's whole model only for a
+  framework whose class overrides `list_solve_problems`, because reading it for every run
+  broke the solve memory bound. PyPSA and Calliope make no such read. Sienna overrides it,
+  so every Sienna run pays one read of the model, attachments included, at submit.
 - **The stored resolution.** `NetworkModel.resolution` is left out of the stored document
   when it is unset, so a PyPSA or Calliope document gains no key.
 - **`Network.set_time_axis(snapshots, *, resolution=None)`.**

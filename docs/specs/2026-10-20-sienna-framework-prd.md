@@ -227,7 +227,7 @@ Feature: Describing the Sienna framework
   Scenario: An attribute's units convention is part of its description
     Given the Sienna framework
     When a client reads the description of the component type "ThermalStandard"
-    Then "active_power" is listed beside its units attribute "active_power_units"
+    Then "active_power" is listed beside its units attribute "power_units"
     And the description states that a value is natural units or per-unit of the component's base power
 
   Scenario: A reference attribute names the type it points at

@@ -28,7 +28,7 @@ Common tasks are exposed via the `Makefile`:
 | `make test`        | Run the test suite with pytest. |
 | `make coverage`    | Run the test suite with coverage reporting. |
 | `make maintainability` | Score each source file's maintainability index and fail if any drops below grade A. |
-| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope. |
+| `make serve`       | Install (with the PyPSA runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs Calliope, and `make serve SIENNA=1` the Sienna framework. |
 
 To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 `uv run ruff check .`.
