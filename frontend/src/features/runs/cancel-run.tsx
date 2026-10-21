@@ -36,7 +36,12 @@ export function CancelRunButton({ run }: { run: Run }) {
 		<CancelRunDialog
 			run={run}
 			trigger={(open, isPending) => (
-				<Button variant="outline" size="lg" disabled={isPending} onClick={open}>
+				<Button
+					variant="destructive"
+					size="lg"
+					disabled={isPending}
+					onClick={open}
+				>
 					<StopIcon weight="fill" />
 					Cancel run…
 				</Button>
@@ -59,7 +64,7 @@ export function CancelRunIconButton({
 			run={run}
 			trigger={(open, isPending) => (
 				<Button
-					variant="ghost"
+					variant="destructive"
 					size="icon-xs"
 					className={className}
 					aria-label={label}
