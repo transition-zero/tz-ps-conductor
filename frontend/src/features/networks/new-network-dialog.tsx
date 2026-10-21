@@ -171,6 +171,10 @@ function NewNetworkForm({
 			await queryClient.invalidateQueries({
 				queryKey: getListNetworksQueryKey(project),
 			});
+			if (!open.current) {
+				await shown.land(imported);
+				return;
+			}
 			onDone();
 			await openImported(imported);
 			return;
