@@ -239,7 +239,8 @@ def test_an_upstream_port_builds_in_the_composer_then_compares_with_pypsa(
     cells = nbformat.read(notebook, as_version=4).cells
 
     assert _upstream_port_problems(cells) == []
-    assert str(notebook.relative_to(_ROOT)) in _PRE_COMMIT_CONFIG.read_text()
+    # as_posix: the hook names each notebook with "/", and str() gives "\" on Windows.
+    assert notebook.relative_to(_ROOT).as_posix() in _PRE_COMMIT_CONFIG.read_text()
 
 
 def test_the_upstream_port_check_flags_a_notebook_that_drifts() -> None:
