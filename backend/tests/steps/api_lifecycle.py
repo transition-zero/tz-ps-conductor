@@ -121,6 +121,9 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
+    def cancel_solve(self, job_id: str) -> None:
+        pass
+
     def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
         attempt = self._worker.solve(SolveTask(job_id, network, params, 1))

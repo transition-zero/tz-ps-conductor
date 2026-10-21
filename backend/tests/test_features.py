@@ -49,6 +49,7 @@ from tests.steps.piecewise_curves import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_check import *  # noqa: F401, F403
 from tests.steps.pypsa_constraint_solve import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
+from tests.steps.run_cancellation import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
 from tests.steps.run_logs import *  # noqa: F401, F403

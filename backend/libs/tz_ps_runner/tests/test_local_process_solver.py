@@ -47,6 +47,7 @@ _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
 _LIMIT_BYTES = 4 * 1024**3
 _DUCKDB_OUT_OF_MEMORY = "DuckDB ran out of memory: Out of Memory Error: Allocation failure"
+_GRACE_SECONDS = 2.0
 
 
 class _Inner:
@@ -84,7 +85,10 @@ def _solver(
     tmp_path: Path, build_prepared_solve: PreparedSolveFactory, inner: _Inner | None = None
 ) -> LocalProcessSolver:
     settings = SolveProcessSettings(
-        build_prepared_solve, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES
+        build_prepared_solve,
+        tmp_path / "work",
+        stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
+        grace_seconds=_GRACE_SECONDS,
     )
     return LocalProcessSolver(inner or _Inner(), settings)
 
@@ -396,7 +400,9 @@ class _Steps:
     def answer_built_by(
         self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int = _LIMIT_BYTES
     ) -> SolveResponse:
-        settings = SolveProcessSettings(build_prepared_solve, Path("unused"), limit_bytes)
+        settings = SolveProcessSettings(
+            build_prepared_solve, Path("unused"), limit_bytes, grace_seconds=_GRACE_SECONDS
+        )
         record = _request().build_record("pypsa")
         return local_process_solver._answer_one_solve(settings, record, Path("unused"), _KeptLog())
 

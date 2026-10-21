@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_testing import solve_process_parent
+from tz_ps_testing import solve_process_stand_ins as stand_ins
 
 from tests.steps.api_client import build_client, build_config, get, poll_until_terminal
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
@@ -13,6 +19,8 @@ from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 # Below every limit these scenarios set, so the start-up check passes.
 _QUERY_LIMIT_BYTES = 67_108_864
+_TIMEOUT_SECONDS = 60.0
+_QUIET_SECONDS = 1.0
 
 
 @dataclass
@@ -109,3 +117,59 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     lines = _body(lifecycle_context)["lines"]
     assert any(line["source"] == "solver" for line in lines), lines
+
+
+@dataclass
+class OrphanContext:
+    state: Path
+    parent: subprocess.Popen[bytes] | None = None
+
+
+@pytest.fixture
+def orphan_context(tmp_path: Path) -> Iterator[OrphanContext]:
+    context = OrphanContext(state=tmp_path)
+    yield context
+    if context.parent is not None:
+        context.parent.kill()
+        context.parent.wait(timeout=_TIMEOUT_SECONDS)
+
+
+def _wait_until(condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    while not condition():
+        assert time.monotonic() < deadline, "the condition never held"
+        time.sleep(0.05)
+
+
+def _stops_growing(path: Path) -> bool:
+    before = path.stat().st_size
+    time.sleep(_QUIET_SECONDS)
+    return path.stat().st_size == before
+
+
+@given("a solve process that has started a child process of its own")
+def _(orphan_context: OrphanContext) -> None:
+    orphan_context.parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "tz_ps_testing.solve_process_parent",
+            str(orphan_context.state),
+            solve_process_parent.WITH_A_CHILD,
+        ]
+    )
+    _wait_until((orphan_context.state / solve_process_parent.HEARTBEAT).exists)
+    _wait_until((orphan_context.state / stand_ins.CHILD_HEARTBEAT).exists)
+
+
+@when("the process that started the solve process is killed with SIGKILL")
+def _(orphan_context: OrphanContext) -> None:
+    assert orphan_context.parent is not None
+    orphan_context.parent.kill()
+    orphan_context.parent.wait(timeout=_TIMEOUT_SECONDS)
+
+
+@then("the solve process and its child are no longer running")
+def _(orphan_context: OrphanContext) -> None:
+    _wait_until(lambda: _stops_growing(orphan_context.state / solve_process_parent.HEARTBEAT))
+    _wait_until(lambda: _stops_growing(orphan_context.state / stand_ins.CHILD_HEARTBEAT))

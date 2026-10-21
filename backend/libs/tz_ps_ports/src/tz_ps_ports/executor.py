@@ -23,6 +23,13 @@ class Executor(Protocol):
         """
         ...
 
+    def cancel_solve(self, job_id: str) -> None:
+        """Ask the solve of this job to stop, if it runs, and return without waiting. Never
+        raise for a job this executor does not hold, nor for one already finished. The
+        caller records a job cancelled before it starts; a running one records its own
+        outcome when it stops."""
+        ...
+
 
 class ImportExecutor(Protocol):
     """Kept apart from ``Executor`` because an import is not a solve: a solve-only

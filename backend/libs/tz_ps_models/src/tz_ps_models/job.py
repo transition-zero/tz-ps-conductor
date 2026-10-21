@@ -26,6 +26,7 @@ class FailureReason(Enum):
     INVALID = "invalid"
     """The network cannot be solved as it stands, such as a custom constraint holding no
     decision variable."""
+    CANCELLED = "cancelled"
 
 
 class JobStatus(Enum):

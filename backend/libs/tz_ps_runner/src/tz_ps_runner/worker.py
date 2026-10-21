@@ -22,6 +22,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     FailureReason,
+    Job,
     JobStatus,
     LogLine,
     NetworkKey,
@@ -136,7 +137,11 @@ class JobLifecycle(Protocol):
         """The solve this job is an attempt at, with the network and version it read."""
         ...
 
-    def mark_running(self, job_id: str) -> JobStatus: ...
+    def get_job(self, job_id: str) -> Job: ...
+
+    def mark_running(self, job_id: str) -> JobStatus:
+        """RUNNING, or the job's terminal status when it already finished."""
+        ...
 
     def record_outcome(
         self,
@@ -201,6 +206,21 @@ class LocalSolveWorker:
         self._lifecycle = lifecycle
         self._handover = handover
         self._log = log
+        # Kept from a solve's first attempt, or from a cancel that came first, until the job
+        # records its outcome, so a cancel between two attempts reaches the second.
+        self._cancels: dict[str, threading.Event] = {}
+        self._cancels_lock = threading.Lock()
+
+    def cancel(self, job_id: str) -> None:
+        self._find_cancel_event(job_id).set()
+
+    def _find_cancel_event(self, job_id: str) -> threading.Event:
+        with self._cancels_lock:
+            return self._cancels.setdefault(job_id, threading.Event())
+
+    def _discard_cancel_event(self, job_id: str) -> None:
+        with self._cancels_lock:
+            self._cancels.pop(job_id, None)
 
     def solve(self, task: SolveTask) -> SolveAttempt:
         """Do not narrow the guard below to the failures a conforming solver raises. Only
@@ -239,7 +259,9 @@ class LocalSolveWorker:
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
         with _report_a_storage_failure():
-            self._lifecycle.mark_running(task.job_id)
+            if self._lifecycle.mark_running(task.job_id).is_terminal:
+                # A cancel recorded the job before its solve started, so none starts.
+                return SolveAttempt(self._read_recorded_outcome(task.job_id))
         request = self._build_solve_request(task, key, version_id)
         return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
 
@@ -263,16 +285,27 @@ class LocalSolveWorker:
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(task.job_id, task.attempt),
             log=log,
+            cancelled=self._find_cancel_event(task.job_id),
         )
+
+    def _read_recorded_outcome(self, job_id: str) -> Outcome:
+        outcome = self._lifecycle.get_job(job_id).outcome
+        assert outcome is not None, f"job {job_id!r} is terminal with no outcome"
+        return outcome
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         try:
             run = self._lifecycle.get_run_of_job(job_id)
+            job = self._lifecycle.get_job(job_id)
         except Exception as failure:
             # Escaping here would strand the job in RUNNING: the workflow never
             # reaches its record step.
             logger.exception("could not read the run of job %r", job_id)
             return Published(_build_storage_failure(failure), None)
+        if job.started_at is None and job.outcome is not None:
+            # Cancelled before its solve started: like a preflight refusal, it writes no
+            # version and leaves the network's status alone.
+            return Published(job.outcome, None)
         if run.network is None or run.network.version_id is None:
             return Published(attempt.outcome, None)
         return self._write_the_authored_version(job_id, run, run.network, attempt)
@@ -346,6 +379,7 @@ class LocalSolveWorker:
             )
         except Exception:
             logger.exception("could not record the outcome for job %r", job_id)
+        self._discard_cancel_event(job_id)
         self._handover.discard_handovers(job_id)
 
     def _find_measurements(self, job_id: str, published: Published) -> RunMeasurements | None:

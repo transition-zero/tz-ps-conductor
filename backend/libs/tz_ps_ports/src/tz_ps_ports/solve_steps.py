@@ -55,3 +55,8 @@ class SolveSteps(Protocol):
     def record_outcome(self, job_id: str, published: Published) -> None:
         """Report the outcome, and only then delete anything the publish still needs."""
         ...
+
+    def cancel(self, job_id: str) -> None:
+        """Ask the job's solve to stop. Not a step: nothing about it is written down, and it
+        must not raise for a job that is not solving here."""
+        ...

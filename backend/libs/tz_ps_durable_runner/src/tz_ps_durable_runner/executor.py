@@ -12,6 +12,7 @@ from tz_ps_durable_runner.runtime import (
     IMPORT_QUEUE_NAME,
     QUEUE_NAME,
     build_workflow_id,
+    cancel_running_solve,
     import_durably,
     solve_durably,
 )
@@ -42,6 +43,9 @@ class DbosExecutor(Executor):
                 self._retries,
                 self._storage_retries,
             )
+
+    def cancel_solve(self, job_id: str) -> None:
+        cancel_running_solve(job_id)
 
 
 class DbosImportExecutor(ImportExecutor):

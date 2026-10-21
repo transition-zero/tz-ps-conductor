@@ -11,6 +11,8 @@ import logging
 import os
 import pickle
 import signal
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -182,6 +184,43 @@ def beat_into(
             time.sleep(_BEAT_SECONDS)
 
     return build_prepared_solve_with(_solve, request, log)
+
+
+HEARTBEAT = "heartbeat"
+CHILD_HEARTBEAT = "child-heartbeat"
+
+SOLVE_DIRECTORY = "solve-directory"
+"""Where ``record_a_beat_and_the_directory`` writes the path of the solve's own directory."""
+
+_CHILD_BEATS = """
+import signal, sys, time
+if sys.argv[2] == "ignore":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+while True:
+    with open(sys.argv[1], "a") as file:
+        file.write(".")
+    time.sleep(0.02)
+"""
+
+
+def record_a_beat_and_the_directory(
+    state: Path, request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    (state / SOLVE_DIRECTORY).write_text(str(directory))
+    return beat_into(state / HEARTBEAT, request, directory, log)
+
+
+def start_a_child_then_beat(
+    state: Path,
+    on_sigterm: str,
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedSolve:
+    """``on_sigterm`` is ``"ignore"`` for a child that SIGTERM does not end, else ``"end"``.
+    The child beats into a file of its own, so a test sees it stop."""
+    subprocess.Popen([sys.executable, "-c", _CHILD_BEATS, str(state / CHILD_HEARTBEAT), on_sigterm])
+    return record_a_beat_and_the_directory(state, request, directory, log)
 
 
 def _answer_the_output(request: SolveRequest) -> NetworkHandover:

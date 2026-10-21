@@ -34,3 +34,8 @@ Feature: Each solve runs in a process of its own, under a memory limit
     Given a deployment whose solves may use 1073741824 bytes and whose queries may use 1073741824 bytes
     When the API is started
     Then the API does not start, and the error names "solve_memory_limit_bytes"
+
+  Scenario: A solve process ends every process it started when the process that started it ends
+    Given a solve process that has started a child process of its own
+    When the process that started the solve process is killed with SIGKILL
+    Then the solve process and its child are no longer running

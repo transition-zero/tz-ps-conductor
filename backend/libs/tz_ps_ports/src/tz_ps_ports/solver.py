@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
@@ -83,6 +84,11 @@ class SolveRequest:
     log: SolverLog = _DiscardedLog()
     """Where the solver writes its output while it solves, for this attempt alone. A
     solver may ignore it."""
+
+    cancelled: threading.Event = field(default_factory=threading.Event)
+    """Set when the run is cancelled. A solver may ignore it, or stop and raise
+    ``SolveError(FailureReason.CANCELLED)``. It lives in this process alone and never
+    travels in a ``SolveRequestRecord``."""
 
     def build_record(self, framework: str) -> SolveRequestRecord:
         return SolveRequestRecord(
@@ -185,6 +191,17 @@ class SolveOptionsBuilder(Protocol):
         """``declared`` narrowed to what this machine can honour, such as the solvers
         licensed there. Called per request, so it must read the machine once, at creation,
         never here."""
+        ...
+
+
+@runtime_checkable
+class StoppableSolver(Protocol):
+    """A solver that starts something which outlives a solve unless it is ended."""
+
+    def stop(self) -> None:
+        """End everything this solver started that still runs, and return once it has ended
+        or the solver's own grace period has passed. Record no outcome: a stop is not a
+        cancel, and the durable runner solves a stopped run again when it next starts."""
         ...
 
 

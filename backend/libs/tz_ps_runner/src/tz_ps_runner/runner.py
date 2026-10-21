@@ -47,6 +47,8 @@ from tz_ps_runner.worker import LocalSolveWorker, read_current_key
 
 logger = logging.getLogger(__name__)
 
+_CANCELLED_BEFORE_START = "the run was cancelled before its solve started"
+
 
 class AttemptCompletion(NamedTuple):
     """A future resolved with a run's terminal outcome, and the attempt it is keyed on."""
@@ -161,8 +163,25 @@ class Runner:
                 ),
             )
 
+    def cancel(self, run_id: str) -> None:
+        """A finished run is left as it is. A run whose job has not started is recorded
+        cancelled here, so no solve starts; a running one records its own outcome when its
+        solve stops, and the first outcome recorded wins. Raises RunNotFoundError."""
+        job = self.runs.get_latest_job(run_id)
+        if job.status.is_terminal:
+            return
+        if job.status is JobStatus.SUBMITTED:
+            self.record_outcome(
+                job.job_id,
+                Outcome.build_failure(FailureReason.CANCELLED, detail=_CANCELLED_BEFORE_START),
+            )
+        self.executor.cancel_solve(job.job_id)
+
     def get_latest_job(self, run_id: str) -> Job:
         return self.runs.get_latest_job(run_id)
+
+    def get_job(self, job_id: str) -> Job:
+        return self.runs.get_job(job_id)
 
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)

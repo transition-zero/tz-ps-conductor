@@ -118,6 +118,14 @@ def stop_durable_runtime() -> None:
         _runtime = None
 
 
+def cancel_running_solve(job_id: str) -> None:
+    """Reaches the solve through the steps this process bound, so a job another process
+    solves is not reached. Does nothing while no runtime is started."""
+    runtime = _runtime
+    if runtime is not None:
+        runtime.work.cancel(job_id)
+
+
 def _register_queues(worker_concurrency: int) -> None:
     for name in (QUEUE_NAME, IMPORT_QUEUE_NAME):
         DBOS.register_queue(name, worker_concurrency=worker_concurrency)

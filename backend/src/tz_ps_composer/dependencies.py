@@ -210,9 +210,13 @@ def get_runner() -> Runner:
 
 
 def stop_runner() -> None:
+    """DBOS stops first, so a solve the solvers' stop then ends records no outcome and is
+    solved again at the next start."""
     global _runner
     with _lock:
         stop_durable_runner()
+        if _runner is not None:
+            _runner.solvers.stop()
         _runner = None
 
 
@@ -342,10 +346,12 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
     # Imported here because solve_process imports this module.
     from tz_ps_composer.solve_process import build_prepared_solve
 
+    compute = get_config(ComputeConfig)
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
-        memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
+        memory_limit_bytes=compute.solve_memory_limit_bytes,
+        grace_seconds=compute.solve_grace_seconds,
     )
 
 

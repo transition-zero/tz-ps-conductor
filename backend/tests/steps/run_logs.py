@@ -85,6 +85,9 @@ class _ThreadedExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
+    def cancel_solve(self, job_id: str) -> None:
+        pass
+
     def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         task = SolveTask(job_id, network, params, 1)
         thread = threading.Thread(target=self._run, args=(task,), daemon=True)

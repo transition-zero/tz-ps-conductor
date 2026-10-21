@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, ClassVar
 
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict, Field, model_validator
 from tz_ps_models import Config
 from tz_ps_ports import SolveLimits
 
@@ -19,6 +19,8 @@ separate so that a deployment can move one and not the other."""
 
 SOLVE_LIMIT_PER_QUERY_LIMIT = 4
 """A solve limit left out is this many times the query limit: 4 GiB with the default."""
+
+DEFAULT_SOLVE_GRACE_SECONDS = 30.0
 
 SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"
@@ -36,6 +38,10 @@ class ComputeConfig(Config):
     operating system stops the process."""
 
     solve_memory_limit_bytes: int = SOLVE_LIMIT_PER_QUERY_LIMIT * DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
+
+    solve_grace_seconds: float = Field(default=DEFAULT_SOLVE_GRACE_SECONDS, gt=0)
+    """How long a cancel or a stop waits after SIGTERM before it kills what a solve
+    started."""
 
     @model_validator(mode="before")
     @classmethod

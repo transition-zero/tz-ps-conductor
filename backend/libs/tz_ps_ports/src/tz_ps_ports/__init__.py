@@ -29,6 +29,7 @@ from tz_ps_ports.solver import (
     SolveResponse,
     SolverFactory,
     SolverLog,
+    StoppableSolver,
     TransientSolveErrorResponse,
 )
 from tz_ps_ports.stored_object import StoredObject
@@ -43,6 +44,7 @@ __all__ = [
     "StoredObject",
     "Solver",
     "SolveOptionsBuilder",
+    "StoppableSolver",
     "SolverFactory",
     "SolverDependencies",
     "SolveRequest",

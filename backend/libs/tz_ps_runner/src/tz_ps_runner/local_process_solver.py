@@ -7,7 +7,8 @@ import os
 import shutil
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
@@ -24,15 +25,28 @@ from tz_ps_ports import (
     SolveRequestRecord,
     SolveResponse,
     SolverLog,
+    StoppableSolver,
     TransientSolveError,
     TransientSolveErrorResponse,
 )
 
 from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
+from tz_ps_runner.solve_process_group import (
+    SolveProcessGroup,
+    end_process_groups,
+    kill_this_process_group,
+    start_a_process_group,
+)
 
 logger = logging.getLogger(__name__)
 
 PARENT_GONE_EXIT_CODE = 3
+
+_CANCELLED_DETAIL = "the run was cancelled"
+_CANCELLED = SolveErrorResponse(reason=FailureReason.CANCELLED, detail=_CANCELLED_DETAIL)
+
+# How often a solve waiting for its response looks at the request's cancelled event.
+_CANCEL_POLL_SECONDS = 0.1
 
 # How multiprocessing reports a child that signal 9, SIGKILL, ended.
 _KILLED_EXIT_CODE = -9
@@ -75,12 +89,17 @@ class SolveProcessSettings:
     memory_limit_bytes: int
     """Applies to the solve process once the solve is prepared."""
 
+    grace_seconds: float
+    """How long a cancel or a stop waits after SIGTERM before it sends SIGKILL."""
 
-class LocalProcessSolver(Solver, SolveOptionsBuilder):
+
+class LocalProcessSolver(Solver, SolveOptionsBuilder, StoppableSolver):
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
         self.framework = solver.framework
         self._solver = solver
         self._settings = settings
+        self._running: set[SolveProcessGroup] = set()
+        self._running_lock = threading.Lock()
 
     def is_provisioned(self) -> bool:
         return self._solver.is_provisioned()
@@ -91,6 +110,8 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         return declared
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
+        if request.cancelled.is_set():
+            raise SolveError(FailureReason.CANCELLED, _CANCELLED_DETAIL)
         directory = self._settings.work_directory / uuid.uuid4().hex
         directory.mkdir(parents=True)
         try:
@@ -98,6 +119,13 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         finally:
             shutil.rmtree(directory, ignore_errors=True)
         return _take_response(response, exit_code, request)
+
+    def stop(self) -> None:
+        """Each solve then answers with no response, as a solve process ended from outside
+        does; it is the durable runner, stopped first, that records nothing for it."""
+        with self._running_lock:
+            running = list(self._running)
+        end_process_groups(running, self._settings.grace_seconds)
 
     def _run_process(
         self, directory: Path, request: SolveRequest
@@ -108,11 +136,25 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
             # ends when the child does.
             with sender:
                 process = self._start_process(directory, request, sender)
+            group = SolveProcessGroup(process)
             try:
-                response = _receive_the_response(receiver, request.log)
+                with self._hold_running(group):
+                    response = _receive_the_response(receiver, request.log, request.cancelled)
+                    if response is _CANCELLED:
+                        end_process_groups([group], self._settings.grace_seconds)
             finally:
-                _stop(process)
+                _stop(process, group)
         return process.exitcode, response
+
+    @contextmanager
+    def _hold_running(self, group: SolveProcessGroup) -> Iterator[None]:
+        with self._running_lock:
+            self._running.add(group)
+        try:
+            yield
+        finally:
+            with self._running_lock:
+                self._running.discard(group)
 
     def _start_process(
         self, directory: Path, request: SolveRequest, sender: multiprocessing.connection.Connection
@@ -140,11 +182,16 @@ class _LogRecordFields:
 
 
 def _receive_the_response(
-    receiver: multiprocessing.connection.Connection, log: SolverLog
+    receiver: multiprocessing.connection.Connection, log: SolverLog, cancelled: threading.Event
 ) -> SolveResponse | None:
     """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
-    and its end of the pipe, open after it has answered."""
+    and its end of the pipe, open after it has answered. A message read before the cancel
+    is seen is taken, so a response that came first wins."""
     while True:
+        if not receiver.poll(_CANCEL_POLL_SECONDS):
+            if cancelled.is_set():
+                return _CANCELLED
+            continue
         try:
             message = receiver.recv()
         except (EOFError, OSError):
@@ -156,13 +203,17 @@ def _receive_the_response(
         else:
             response: SolveResponse = message
             return response
+        if cancelled.is_set():
+            return _CANCELLED
 
 
-def _stop(process: multiprocessing.process.BaseProcess) -> None:
-    process.join(_EXIT_GRACE_SECONDS)
-    if process.is_alive():
-        process.kill()
-        process.join()
+def _stop(process: multiprocessing.process.BaseProcess, group: SolveProcessGroup) -> None:
+    """Waits on the sentinel, which does not reap the process, so the group's id is not free
+    for reuse when what the solve left running is killed."""
+    multiprocessing.connection.wait([process.sentinel], _EXIT_GRACE_SECONDS)
+    group.kill()
+    process.join()
+    group.close()
 
 
 def _take_response(
@@ -201,6 +252,7 @@ def _serve_one_solve(
     directory: Path,
     sender: multiprocessing.connection.Connection,
 ) -> None:
+    start_a_process_group()
     _exit_when_the_parent_ends()
     channel = _PipeChannel(sender)
     logging.getLogger().addHandler(_RecordSender(channel))
@@ -273,6 +325,7 @@ def _exit_when_the_parent_ends() -> None:
 
 def _exit_once_ended(sentinel: int) -> None:
     multiprocessing.connection.wait([sentinel])
+    kill_this_process_group()
     os._exit(PARENT_GONE_EXIT_CODE)
 
 

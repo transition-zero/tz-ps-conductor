@@ -534,6 +534,7 @@ test skips it (owner, 2026-10-23).
 | `find_` | Fetch one thing by key | **returns `None`** | a lookup whose absence is a fault |
 | `read_` | Bytes, rows or fields from a named source | raises | an in-memory projection |
 | `open_` | A stream onto one named source, which the caller reads or writes through | raises on a read | a call that answers the content itself, which is `read_` |
+| `hold_` | Keep a resource held for the length of a `with` block, and release it on exit | raises on entry when it cannot be held | a resource that outlives the block, which is `start_` |
 | `load_` | A whole model from a source, parsed and checked | raises | raw bytes, which is `read_` |
 | `parse_` | Text or a raw mapping into an object | raises | anything that touches a source |
 | `build_` | Assemble a new value or a wired object, in memory | no absent case | anything that writes to storage, which is `create_`; a number worked out by arithmetic, which is `calculate_` |
@@ -567,11 +568,15 @@ test skips it (owner, 2026-10-23).
 | `configure_` | Apply settings to a process-wide resource | no absent case | a value a caller holds, which is `set_` |
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
+| `terminate_` | Ask a process or process group to end: SIGTERM, or `TerminateJobObject` on Windows | returns, never raises | ending it at once, which is `kill_` |
+| `kill_` | End a process or process group at once: SIGKILL | returns, never raises | asking it to end, which is `terminate_` |
+| `end_` | `terminate_`, then `kill_` once a grace period has passed | returns, never raises | a process-wide resource, which is `stop_` |
+| `close_` | Release an operating-system handle | returns, never raises | ending what the handle names, which is `terminate_` or `kill_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `cancel`. Each names an action
 of the domain, so it takes no row.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
