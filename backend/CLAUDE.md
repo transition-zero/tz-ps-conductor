@@ -1785,7 +1785,7 @@ lost.
   (`IncomingComponentsAndValues`), and writes only what changed
   (`postgresql._saves.build_change`).
 - **The guard moves the current version, and nothing else.** `update_current_version` runs
-  the guard `UPDATE` and touches no keyframe. Only the first version has a keyframe so far.
+  the guard `UPDATE` and touches no keyframe.
 - **A value row reads back as the type the document held.** An integer goes in
   `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
   entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a

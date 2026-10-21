@@ -25,8 +25,8 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
-    build_document_with_constraints,
 )
+from tz_ps_models.constraints import normalise_constraints
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -386,9 +386,9 @@ async def _build_change_without_outputs(
 async def _build_constraints_change(
     connection: AsyncConnection, parent: VersionAt, update: _Update, content: ConstraintsChange
 ) -> tuple[Change, VersionFields]:
-    constraints = build_document_with_constraints({}, content.constraints)["constraints"]
+    constraints = normalise_constraints(content.constraints)
     change, fields = await _build_change_without_outputs(connection, parent, update)
-    return change, replace(fields, constraints=tuple(constraints))
+    return change, replace(fields, constraints=tuple(c.model_dump() for c in constraints))
 
 
 async def _write_run_version(

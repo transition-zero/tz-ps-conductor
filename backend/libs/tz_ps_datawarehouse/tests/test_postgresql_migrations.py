@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -12,6 +13,7 @@ import pytest
 import tz_ps_datawarehouse
 from alembic import command
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import CheckConstraint, Connection, insert, inspect, text
 from sqlalchemy.exc import IntegrityError
@@ -137,6 +139,50 @@ def test_a_migration_waits_while_another_process_migrates(postgresql_url: str) -
     # Assert
     assert has_waited
     assert _list_tables(postgresql_url) == EVERY_TABLE
+
+
+_SCHEMA_NAMES = text(
+    "SELECT 'relation', relname FROM pg_class WHERE relnamespace = 'public'::regnamespace"
+    " UNION SELECT 'constraint', conname FROM pg_constraint"
+    " WHERE connamespace = 'public'::regnamespace"
+    " UNION SELECT 'column', table_name || '.' || column_name FROM information_schema.columns"
+    " WHERE table_schema = 'public'"
+)
+"""Every table, index, sequence, constraint and column name in the schema."""
+
+
+async def _read_schema_names(engine: AsyncEngine) -> set[tuple[str, str]]:
+    async with engine.connect() as connection:
+        return {(kind, name) for kind, name in (await connection.execute(_SCHEMA_NAMES)).all()}
+
+
+def _run_alembic(url: str, step: Callable[[Config], None]) -> None:
+    async def run(engine: AsyncEngine) -> None:
+        async with engine.begin() as connection:
+            await connection.run_sync(lambda sync: step(_configure_on(sync)))
+
+    _run_on_the_database(url, run)
+
+
+def _configure_on(connection: Connection) -> Config:
+    configuration = build_migration_config()
+    configuration.attributes["connection"] = connection
+    return configuration
+
+
+def test_the_keyframes_downgrade_restores_every_name_of_0003(postgresql_url: str) -> None:
+    # Arrange
+    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0003"))
+    at_0003 = _run_on_the_database(postgresql_url, _read_schema_names)
+    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0004"))
+    at_0004 = _run_on_the_database(postgresql_url, _read_schema_names)
+
+    # Act
+    _run_alembic(postgresql_url, lambda configuration: command.downgrade(configuration, "0003"))
+
+    # Assert
+    assert at_0004 != at_0003
+    assert _run_on_the_database(postgresql_url, _read_schema_names) == at_0003
 
 
 def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
