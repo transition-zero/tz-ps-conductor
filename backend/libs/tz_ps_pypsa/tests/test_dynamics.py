@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey
+from tz_ps_models import ComponentKey, NetworkFileWarning
 from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa.statics import import_pypsa_network
 
@@ -372,6 +372,59 @@ class TestSeriesTheRegistryDoesNotDeclare:
             0.9,
         )
 
+    def test_an_undeclared_series_that_spells_a_non_finite_number_is_carried(self) -> None:
+        model = _import(
+            _network(
+                [
+                    _gen_group(
+                        {"solar": {"bus": "z1"}},
+                        {"future_input": _frame({"solar": [0.5, "NaN", "-Infinity"]})},
+                    )
+                ]
+            )
+        )
+
+        assert repr(_held(model.find_value(_solar(), "future_input"))) == "(0.5, nan, -inf)"
+
+    def test_an_undeclared_series_of_text_that_only_spells_numbers_is_carried(self) -> None:
+        model = _import(
+            _network(
+                [
+                    _gen_group(
+                        {"solar": {"bus": "z1"}},
+                        {"future_input": _frame({"solar": ["NaN", "Infinity", "NaN"]})},
+                    )
+                ]
+            )
+        )
+
+        assert repr(_held(model.find_value(_solar(), "future_input"))) == "(nan, inf, nan)"
+
+
+class TestASeriesTheFrameworkRefuses:
+    @staticmethod
+    def _with_text_in_a_series() -> Any:
+        return _network(
+            [_gen_group({"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": [0.1, "a", 0.3]})})]
+        )
+
+    def test_the_series_is_left_out(self) -> None:
+        model = _import(self._with_text_in_a_series())
+
+        assert model.find_component(_solar()) is not None
+        assert model.find_value(_solar(), "p_max_pu") is None
+
+    def test_a_warning_names_the_refused_value(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level("WARNING"):
+            _import(self._with_text_in_a_series())
+
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert [
+            (warning.location, warning.value_left_out, "'a' at s1" in warning.message)
+            for warning in located
+            if warning
+        ] == [("Generator.solar.p_max_pu", True, True)]
+
 
 class TestSeriesThatMustNotBeCarried:
     """Carrying an undeclared series must not become a way in for the two things the
@@ -443,6 +496,20 @@ class TestSeriesThatMustNotBeCarried:
 
         assert model.find_value(_solar(), "available") is None
         assert any("available" in r.getMessage() for r in caplog.records)
+
+    def test_a_series_of_numbers_and_a_boolean_is_not_carried(self) -> None:
+        network = _network(
+            [
+                _gen_group(
+                    {"solar": {"bus": "z1"}},
+                    {"future_input": _frame({"solar": [0.1, True, 0.3]})},
+                )
+            ]
+        )
+
+        model = _import(network)
+
+        assert model.find_value(_solar(), "future_input") is None
 
 
 class TestOneBadColumnCostsOnlyItself:
@@ -539,7 +606,7 @@ class TestImportingACurveTheModelCannotHold:
         key = ComponentKey(component_type="Generator", name="solar")
 
         with caplog.at_level(logging.WARNING):
-            _set_curve(model, key, "p_max_pu", (0.0, 1.0), (0.0, 0.9))
+            _set_curve(model, key, "p_max_pu", np.array([0.0, 1.0]), np.array([0.0, 0.9]))
 
         assert generator.find_parameter("p_max_pu") is None
         assert "p_max_pu" in caplog.text
