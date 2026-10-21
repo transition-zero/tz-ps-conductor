@@ -861,6 +861,22 @@ class TestTheSolverDependencies:
         # Assert
         assert dependencies.log_poll_seconds == 0.25
 
+    def test_a_solver_is_told_the_solve_memory_limit_its_runtime_inherits(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        limit = 6 * 1024**3
+        _use_config(
+            monkeypatch, write_config, tmp_path, {"compute": {"solve_memory_limit_bytes": limit}}
+        )
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        dependencies = build_solver_dependencies(storage, build_object_store(storage))
+
+        # Assert
+        assert dependencies.runtime_allowances.solve_memory_limit_bytes == limit
+
 
 class TestTheSolveProcesses:
     def test_every_discovered_solver_solves_in_a_process_of_its_own(self, tmp_path: Path) -> None:

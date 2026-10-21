@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 
 from pydantic import ConfigDict, Field, model_validator
 from tz_ps_models import Config
-from tz_ps_ports import SolveLimits
+from tz_ps_ports import RuntimeAllowances, SolveLimits
 
 DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES = 1_073_741_824
 """1 GiB. Do not import the warehouse's constant of the same value: the two settings are
@@ -70,3 +70,6 @@ class ComputeConfig(Config):
 
     def build_limits_in(self, spill_directory: Path) -> SolveLimits:
         return SolveLimits(self.memory_limit_bytes, spill_directory)
+
+    def build_runtime_allowances(self) -> RuntimeAllowances:
+        return RuntimeAllowances(solve_memory_limit_bytes=self.solve_memory_limit_bytes)

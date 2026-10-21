@@ -32,6 +32,16 @@ DEFAULT_LOG_POLL_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
+class RuntimeAllowances:
+    """What a solver that starts a solver runtime as a subprocess needs to know about the
+    process it starts. A solver that starts none ignores it."""
+
+    solve_memory_limit_bytes: int | None = None
+    """How much the solve process may grow, which a runtime it starts inherits, or ``None``
+    when no limit applies. It is not ``SolveLimits.memory_limit_bytes``, the queries' limit."""
+
+
+@dataclass(frozen=True)
 class SolverDependencies:
     object_store: ObjectStore
 
@@ -48,6 +58,8 @@ class SolverDependencies:
     log_poll_seconds: float = DEFAULT_LOG_POLL_SECONDS
     """How often a solver that collects its output passes the new lines to
     ``SolveRequest.log``."""
+
+    runtime_allowances: RuntimeAllowances = RuntimeAllowances()
 
 
 class SolverLog(Protocol):

@@ -163,6 +163,20 @@ class TestBuildPreparedSolve:
             DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
         )
 
+    def test_the_solver_is_told_the_solve_memory_limit_its_runtime_inherits(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        limit = 6 * 1024**3
+        monkeypatch.setenv(ENV_VAR, json.dumps({"compute": {"solve_memory_limit_bytes": limit}}))
+
+        # Act
+        _, registry, _ = _build_with(monkeypatch, tmp_path)
+
+        # Assert
+        (dependencies,) = registry.dependencies
+        assert dependencies.runtime_allowances.solve_memory_limit_bytes == limit
+
 
 class _Stop(Exception):
     pass

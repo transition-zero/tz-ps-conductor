@@ -20,6 +20,7 @@ from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTa
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
     ProvisioningGuide,
+    RuntimeAllowances,
     SolvedResponse,
     SolveErrorResponse,
     SolveLimits,
@@ -50,6 +51,7 @@ __all__ = [
     "StoppableSolver",
     "SolverFactory",
     "SolverDependencies",
+    "RuntimeAllowances",
     "SolveRequest",
     "SolveRequestRecord",
     "SolveResponse",
