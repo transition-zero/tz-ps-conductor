@@ -385,8 +385,9 @@ here would leave an hour's slot unused.
 ### 7a. Merge risk
 
 For each owner PR labelled `PR Ready` and not `hold`, read its issue comments, and pipe
-`{comments, labels: <the PR's labels>, head: <the PR's head sha>}` to
-`bash .claude/skills/pr-steward/merge-risk.sh`. It prints one change per line:
+`{comments, labels, head}` to `bash .claude/skills/pr-steward/merge-risk.sh`. `labels` is the
+PR's `labels` array as the API returns it, and `head` is the PR's head sha. The script prints
+one change per line:
 
 - `add merge-risk:<level>` and `remove merge-risk:<old>`: make both in one `issue_write`,
   with the PR's whole label list. A label the repo lacks goes under "Problems", and that
