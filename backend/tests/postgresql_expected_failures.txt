@@ -2,12 +2,6 @@
 # The run marks each one a strict expected failure, so a test that starts to pass fails
 # the run until its line goes. The format is in tests/support/expected_failures.py.
 
-## custom constraints are not stored (the review of #617)
-test_a_constraint_the_network_refuses_is_reported_and_left_out
-test_a_constraint_whose_name_another_holds_in_any_case_is_reported_and_left_out
-test_a_file_carrying_constraints_in_its_meta_imports_them
-test_a_network_is_created_with_its_constraints
-
 ## the PostgreSQL warehouse stores no series yet (#605)
 test_a_blank_description_sent_leaves_the_copys_first_version_described_by_its_request_note
 test_a_bracketed_attribute_and_a_component_name_holding__and__are_reachable
