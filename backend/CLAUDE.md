@@ -586,6 +586,7 @@ test skips it (owner, 2026-10-23).
 | `configure_` | Apply settings to a process-wide resource | no absent case | a value a caller holds, which is `set_` |
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
+| `run_` | Start a program as a child process and wait for it to end | raises when it fails | a program left running, which is `start_` |
 | `terminate_` | Ask a process or process group to end: SIGTERM, or `TerminateJobObject` on Windows | returns, never raises | ending it at once, which is `kill_` |
 | `kill_` | End a process or process group at once: SIGKILL | returns, never raises | asking it to end, which is `terminate_` |
 | `end_` | `terminate_`, then `kill_` once a grace period has passed | returns, never raises | a process-wide resource, which is `stop_` |
@@ -595,7 +596,7 @@ test skips it (owner, 2026-10-23).
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 | `on_` | Handle an event a library reports, named after that event | no absent case | a call Composer makes itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `cancel`. Each names an action
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `cancel`, `provision`. Each names an action
 of the domain, so it takes no row.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so

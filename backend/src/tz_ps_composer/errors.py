@@ -33,6 +33,13 @@ class TelemetryProviderAlreadySetError(ComposerError): ...
 class TelemetryConfigConflictError(ComposerError): ...
 
 
+class NoRuntimeToProvisionError(ComposerError):
+    """The framework has no installed solver, or its solver is not a ``Provisioner``."""
+
+
+class ProvisioningFailedError(ComposerError): ...
+
+
 class ComponentNotFoundError(ComposerError): ...
 
 

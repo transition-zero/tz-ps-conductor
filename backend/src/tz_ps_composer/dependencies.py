@@ -30,6 +30,7 @@ from tz_ps_ports import (
     ImportExecutor,
     ImportSteps,
     ObjectStore,
+    Solver,
     SolverDependencies,
 )
 from tz_ps_runner import (
@@ -361,6 +362,15 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     )
     solvers.discover()
     return solvers
+
+
+def build_solver(framework: str) -> Solver:
+    """The framework's solver as its entry point's factory creates it, not wrapped in a
+    ``LocalProcessSolver``, so it works in this process. Raises ``UnknownSolverError``."""
+    storage = get_config(StorageConfig)
+    solvers = SolverRegistry(build_solver_dependencies(storage, build_object_store(storage)))
+    solvers.discover_framework(framework)
+    return solvers.get_solver(framework)
 
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:

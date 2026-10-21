@@ -95,6 +95,11 @@ class TransientSolveError(Exception):
         self.detail = detail
 
 
+class ProvisioningError(Exception):
+    """A ``Provisioner`` could not install its runtime. The message names the step or the
+    download that failed, and is what the command prints."""
+
+
 class ObjectNotFoundError(Exception):
     """No object sits at the key an ``ObjectStore`` was asked to read.
 

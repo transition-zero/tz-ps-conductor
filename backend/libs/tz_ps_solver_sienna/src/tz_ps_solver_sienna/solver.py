@@ -6,7 +6,13 @@ from pathlib import Path
 from tz_ps_ports import NetworkHandover, Solver, SolverDependencies, SolveRequest
 from tz_ps_sienna import FRAMEWORK_NAME
 
-from tz_ps_solver_sienna.pins import read_pins
+from tz_ps_solver_sienna.pins import find_platform_key, read_pins
+from tz_ps_solver_sienna.provisioning import (
+    Provisioning,
+    SubprocessRunner,
+    UrlFetcher,
+    provision_runtime,
+)
 from tz_ps_solver_sienna.runtime import PROJECT, Runtime, RuntimeLayout, find_runtime
 
 PROVISION_COMMAND = "tz-ps-composer provision sienna"
@@ -25,6 +31,18 @@ class SiennaSolver(Solver):
         return (
             f"run `{PROVISION_COMMAND}` to install Julia and the runtime under "
             f"{RuntimeLayout.build_for_user_home(Path('~')).home}"
+        )
+
+    def provision(self) -> None:
+        provision_runtime(
+            Provisioning(
+                layout=RuntimeLayout.build_for_user_home(Path.home()),
+                project=PROJECT,
+                pins=read_pins(),
+                platform_key=find_platform_key(),
+                fetcher=UrlFetcher(),
+                runner=SubprocessRunner(),
+            )
         )
 
     def find_runtime(self) -> Runtime | None:

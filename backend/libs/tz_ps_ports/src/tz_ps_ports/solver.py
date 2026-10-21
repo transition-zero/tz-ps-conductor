@@ -217,6 +217,18 @@ class ProvisioningGuide(Protocol):
 
 
 @runtime_checkable
+class Provisioner(Protocol):
+    """A solver that can install its runtime on this machine, which
+    ``tz-ps-composer provision <framework>`` asks it to do."""
+
+    def provision(self) -> None:
+        """Install the runtime so that ``is_provisioned()`` answers True, or raise
+        ``ProvisioningError`` naming what failed. Leave nothing that ``is_provisioned()``
+        would count when it fails."""
+        ...
+
+
+@runtime_checkable
 class StoppableSolver(Protocol):
     """A solver that starts something which outlives a solve unless it is ended."""
 
