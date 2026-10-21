@@ -1,0 +1,59 @@
+name: Sienna Julia
+
+# The tests marked julia: each reads a written Sienna document back with PowerSystems.jl,
+# through the Julia project in backend/tests/julia. RTS-GMLC is built with
+# PowerSystemCaseBuilder.jl and named in TZ_PS_SIENNA_RTS_GMLC, so its nightly round trip
+# runs here too. The Python jobs leave TZ_PS_SIENNA_JULIA unset, so these tests skip there.
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sienna-julia
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+    working-directory: backend
+
+jobs:
+  sienna-julia:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      JULIA_DEPOT_PATH: ${{ github.workspace }}/.julia-depot
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Julia
+        uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
+        with:
+          version: "1.13.2"
+
+      - name: Instantiate the Julia project
+        run: julia --startup-file=no --project=tests/julia -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
+
+      - name: Build RTS-GMLC
+        run: |
+          julia --startup-file=no --project=tests/julia tests/julia/build_rts_gmlc.jl "$RUNNER_TEMP/rts-gmlc"
+          echo "TZ_PS_SIENNA_RTS_GMLC=$RUNNER_TEMP/rts-gmlc/rts_gmlc.json" >> "$GITHUB_ENV"
+          echo "TZ_PS_SIENNA_JULIA=$(command -v julia)" >> "$GITHUB_ENV"
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+
+      - name: Test
+        run: uv run pytest -m julia --durations=30 tests/test_features.py tests/test_sienna_rts_gmlc_round_trip.py
