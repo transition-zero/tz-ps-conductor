@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from tz_ps_models import ComponentKey, NetworkKey, Referrer, SeriesIdentity
@@ -111,7 +112,29 @@ class NetworkNotSolvedError(ComposerError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
+class UnsupportedImportFileError(ComposerError):
+    """An uploaded file of a kind an import never reads. ``file_name`` is the name the
+    client sent."""
+
+    def __init__(self, file_name: str) -> None:
+        super().__init__(
+            f"{file_name!r} is a YAML file; upload a NetCDF file (.nc) instead. A model.yaml "
+            "can name other files and imports on the server's disk, so it is read from "
+            "Python only"
+        )
+        self.file_name = file_name
+
+
 class FileTooLargeError(ComposerError):
     def __init__(self, max_bytes: int) -> None:
         super().__init__(f"the file is larger than the {max_bytes} bytes an import takes")
         self.max_bytes = max_bytes
+
+
+class StorageRootInUseError(ComposerError):
+    def __init__(self, root: Path) -> None:
+        super().__init__(
+            f"Composer is already running on the storage root {root}; stop that "
+            "process, or use another root"
+        )
+        self.root = root

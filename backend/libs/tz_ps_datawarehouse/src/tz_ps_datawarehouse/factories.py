@@ -56,6 +56,7 @@ def build_async_run_store(
 
 
 def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
+    from tz_ps_datawarehouse.adapters.outbound import _git
     from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
         GitJsonNetworkWarehouse,
     )
@@ -63,6 +64,7 @@ def _build_git_warehouse(storage: StorageConfig) -> Warehouse:
         GitJsonProjectWarehouse,
     )
 
+    _git.configure_git(storage.git_path)
     root = storage.resolved_root_path
     networks = GitJsonNetworkWarehouse(
         root, storage.max_inline_series_length, storage.duckdb_limits
@@ -88,7 +90,7 @@ def _build_postgresql_warehouse(storage: StorageConfig) -> Warehouse:
         build_postgresql_warehouse,
     )
 
-    return build_postgresql_warehouse(_get_warehouse_url(storage))
+    return build_postgresql_warehouse(_get_warehouse_url(storage), storage.postgresql_limits)
 
 
 def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
@@ -96,7 +98,7 @@ def _build_async_postgresql_warehouse(storage: StorageConfig) -> AsyncWarehouse:
         build_async_postgresql_warehouse,
     )
 
-    return build_async_postgresql_warehouse(_get_warehouse_url(storage))
+    return build_async_postgresql_warehouse(_get_warehouse_url(storage), storage.postgresql_limits)
 
 
 def _get_warehouse_url(storage: StorageConfig) -> str:

@@ -299,6 +299,7 @@ terraform.rc
 
 ## Frontend
 node_modules
+/frontend/a11y-report/
 dist-ssr
 *.local
 .nitro
@@ -308,6 +309,9 @@ dist-ssr
 .vinxi
 __unconfig*
 todos.json
+frontend/playwright-report/
+frontend/test-results/
+frontend/e2e/.cache/
 .vercel
 .env*
 
@@ -339,6 +343,14 @@ maintainability_report.md
 
 # superpowers scratch: ledgers, briefs and review packages
 /.superpowers
+
+# electron-builder's installers and unpacked apps
+/desktop/release/
+!/desktop/build/
+
+# The embedded Python and git `make -C desktop payload` builds, and its downloads
+/desktop/payload/
+/desktop/payload-build/
 
 # The built frontend `make bundle` copies into the app package
 /backend/libs/tz_ps_app/src/tz_ps_app/static/

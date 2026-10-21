@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
+# Registry source: PyPSA/PyPSA v1.4.0
+# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Generator component model (input fields only)."""
@@ -32,7 +32,9 @@ class Generator(ComponentModel):
             "q_set",
             "ramp_limit_down",
             "ramp_limit_up",
+            "shut_down_cost",
             "stand_by_cost",
+            "start_up_cost",
         }
     )
 
@@ -43,6 +45,10 @@ class Generator(ComponentModel):
     curve_scaled_by: ClassVar[Mapping[str, str]] = {"efficiency": "p_nom", "marginal_cost": "p_nom"}
 
     curve_one_sign: ClassVar[frozenset[str]] = frozenset({"efficiency"})
+
+    capacities: ClassVar[frozenset[str]] = frozenset(
+        {"p_nom", "p_nom_max", "p_nom_min", "p_nom_mod", "p_nom_set"}
+    )
 
     name: str = Field(
         description="Unique name",
@@ -278,14 +284,20 @@ class Generator(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    start_up_cost: float | None = Field(
+    start_up_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
-        description="Cost to start up the generator. Only used if `committable=True`.",
+        description=(
+            "Cost to start up the generator. Only used if `committable=True`. A "
+            "static scalar, or a per-timestep series with one value per timestep."
+        ),
         json_schema_extra={"registry_default": 0},
     )
-    shut_down_cost: float | None = Field(
+    shut_down_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
-        description="Cost to shut down the generator. Only used if `committable=True`.",
+        description=(
+            "Cost to shut down the generator. Only used if `committable=True`. A "
+            "static scalar, or a per-timestep series with one value per timestep."
+        ),
         json_schema_extra={"registry_default": 0},
     )
     stand_by_cost: float | Sequence[ExtendedFloat] | None = Field(
@@ -316,8 +328,9 @@ class Generator(ComponentModel):
     up_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the generator was online before `n.snapshots` "
-            "start. Only used if `committable=True` and `min_up_time>0`. Does not "
+            "Number of snapshots that the generator was online before the first "
+            "optimized snapshot. Replaced by the solved status if earlier snapshots "
+            "were already optimized. Only used if `committable=True`. Does not "
             "consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 1},
@@ -325,9 +338,11 @@ class Generator(ComponentModel):
     down_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the generator was offline before `n.snapshots` "
-            "start. Only used if `committable=True` and `min_down_time>0`. Does not "
-            "consider snapshot weightings."
+            "Number of snapshots that the generator was offline before the first "
+            "optimized snapshot. Replaced by the solved status if earlier snapshots "
+            "were already optimized. Takes precedence over `up_time_before` if "
+            "positive. Only used if `committable=True`. Does not consider snapshot "
+            "weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )

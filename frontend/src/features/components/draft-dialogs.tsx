@@ -36,7 +36,7 @@ export function DraftDialogs({
 	onOpenChange: (open: DraftDialog | undefined) => void;
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
-	run?: () => Promise<void>;
+	run?: (version: string) => Promise<void>;
 	runOptions?: RunOptions;
 }) {
 	return (

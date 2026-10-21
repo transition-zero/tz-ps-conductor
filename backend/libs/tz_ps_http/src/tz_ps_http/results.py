@@ -1,6 +1,6 @@
 """A solver reports an output either as a per-timestep series or as one constant covering
-the whole horizon; both leave this module as a series aligned to the run's snapshots, as
-the contract requires.
+the whole horizon. A series leaves this module aligned to the run's snapshots, and a
+constant as its one number.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from tz_ps_models.parameter import ValueKind
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.errors import UnreportableObjectiveError
-from tz_ps_http.schemas import OutputsByType
+from tz_ps_http.schemas import ConstraintResult, OutputsByType
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ class OutputSeries:
 
     field_name: str
     component_name: str
-    values: list[float]
+    values: float | list[float]
 
 
 def get_objective(result: RunResult, subject: str) -> float:
@@ -48,6 +48,10 @@ def get_objective(result: RunResult, subject: str) -> float:
     if _is_non_finite(value):
         raise UnreportableObjectiveError(subject, "no number can hold")
     return float(value)
+
+
+def build_constraint_results(result: RunResult) -> list[ConstraintResult]:
+    return [ConstraintResult.model_validate(held.model_dump()) for held in result.constraints]
 
 
 def build_outputs(result: RunResult) -> OutputsByType:
@@ -62,13 +66,12 @@ def _build_output_series(result: RunResult) -> list[OutputSeries]:
         # objective and snapshots.
         return []
     url_tokens = _build_url_tokens_by_type(spellings, result)
-    snapshot_count = len(result.timesteps)
     dropped: list[str] = []
     series = [
         series
         for key, parameters in result.result_parameters.items()
         if (url_token := url_tokens.get(key.component_type)) is not None
-        for series in _build_series(url_token, snapshot_count, key, parameters, dropped)
+        for series in _build_series(url_token, key, parameters, dropped)
     ]
     if dropped:
         logger.info("dropped %d non-finite outputs, first %s", len(dropped), dropped[0])
@@ -89,14 +92,13 @@ def _build_url_tokens_by_type(
 
 def _build_series(
     url_token: str,
-    snapshot_count: int,
     key: ComponentKey,
     parameters: Sequence[Parameter],
     dropped: list[str],
 ) -> Iterator[OutputSeries]:
     for parameter in parameters:
-        values = _build_aligned_values(parameter, snapshot_count)
-        if not values:
+        values = _build_reported_values(parameter)
+        if values is None:
             if _holds_non_finite(parameter):
                 dropped.append(f"{url_token}.{parameter.attribute} of {key.name!r}")
             continue
@@ -115,20 +117,17 @@ def _is_non_finite(value: object) -> bool:
     return isinstance(value, float) and not math.isfinite(value)
 
 
-def _build_aligned_values(parameter: Parameter, snapshot_count: int) -> list[float]:
-    """Empty where there is nothing to report."""
-    values = (
-        parameter.values * snapshot_count
-        if parameter.value_kind is ValueKind.CONSTANT
-        else parameter.values
-    )
+def _build_reported_values(parameter: Parameter) -> float | list[float] | None:
+    """None where there is nothing to report."""
     numbers = []
-    for value in values:
+    for value in parameter.values:
         number = _as_number(value)
         if number is None:
-            return []
+            return None
         numbers.append(number)
-    return numbers
+    if parameter.value_kind is ValueKind.CONSTANT:
+        return numbers[0] if len(numbers) == 1 else None
+    return numbers or None
 
 
 def _as_number(value: object) -> float | None:

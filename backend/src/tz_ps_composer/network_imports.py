@@ -21,6 +21,7 @@ from tz_ps_models import (
 from tz_ps_ports import ImportExecutor, NetworkLoadError
 
 from tz_ps_composer.dependencies import get_file_loader
+from tz_ps_composer.errors import UnsupportedImportFileError
 from tz_ps_composer.import_staging import ImportStagingSpace
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.project import ProjectFactory
@@ -39,6 +40,7 @@ _REASON_BY_ERROR: tuple[
     (InvalidNetworkValuesError, ImportFailureReason.INVALID_NETWORK_VALUES),
     ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
 )
+_YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 _UNEXPECTED_DETAIL = "the import failed unexpectedly; the server log holds the cause"
 _DISPATCH_DETAIL = "the import could not be queued to run"
 
@@ -62,9 +64,11 @@ class NetworkImports:
         title: str | None = None,
         description: str | None = None,
     ) -> NetworkImport:
-        """Refuses what can be refused before a byte is staged: a missing project, a name
-        the project holds, and a framework with no registration or no file reader. The
-        name is checked again when the import runs, since another write may take it."""
+        """Refuses what can be refused before a byte is staged: a YAML file, a missing
+        project, a name the project holds, and a framework with no registration or no file
+        reader. The name is checked again when the import runs, since another write may
+        take it."""
+        _validate_importable_file_name(file_name)
         _validate_importable_framework(framework)
         owner = self.projects.get(project)
         if owner.has_network(name):
@@ -141,6 +145,13 @@ class NetworkImports:
             self.record_outcome(submitted.import_id, failure)
             return self.store.get(submitted.import_id)
         return submitted
+
+
+def _validate_importable_file_name(file_name: str) -> None:
+    # Staging gives every upload the suffix .nc, so a model.yaml would reach the reader as
+    # NetCDF and fail with a parse error that does not say why. It is refused by name.
+    if PureWindowsPath(file_name).suffix.lower() in _YAML_SUFFIXES:
+        raise UnsupportedImportFileError(PureWindowsPath(file_name).name)
 
 
 def _validate_importable_framework(framework: str) -> None:

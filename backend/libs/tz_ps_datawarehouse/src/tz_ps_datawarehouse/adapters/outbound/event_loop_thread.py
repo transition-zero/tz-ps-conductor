@@ -7,6 +7,9 @@ import threading
 from collections.abc import Coroutine
 from typing import Any, Self, TypeVar
 
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.errors import StorageTimeoutError
+
 _Answer = TypeVar("_Answer")
 
 logger = logging.getLogger(__name__)
@@ -17,10 +20,12 @@ class EventLoopThread:
     that opened it, so every call of one warehouse must run on this one loop.
 
     ``stop_seconds`` is how long the end of the ``with`` block waits for a call that still
-    runs on the loop."""
+    runs on the loop. ``call_seconds`` is how long a call may take when its caller names no
+    ``timeout``; ``None`` sets no limit."""
 
-    def __init__(self, stop_seconds: float = 10.0) -> None:
+    def __init__(self, stop_seconds: float = 10.0, call_seconds: float | None = None) -> None:
         self._stop_seconds = stop_seconds
+        self._call_seconds = call_seconds
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._run, name="tz-ps-warehouse-loop", daemon=True)
         self._lock = threading.Lock()
@@ -57,16 +62,17 @@ class EventLoopThread:
     def run_until_complete(
         self, coroutine: Coroutine[Any, Any, _Answer], timeout: float | None = None
     ) -> _Answer:
-        """Raises TimeoutError, and cancels the call, when ``timeout`` seconds pass first."""
+        """Raises StorageTimeoutError, and cancels the call, when the wait or the call itself
+        times out."""
         if threading.current_thread() is self._thread:
             coroutine.close()
             raise RuntimeError("a warehouse call from its own event loop would never finish")
         future = self._submit(coroutine)
         try:
-            return future.result(timeout)
-        except TimeoutError:
+            return future.result(self._call_seconds if timeout is None else timeout)
+        except TimeoutError as timed_out:
             future.cancel()
-            raise
+            raise_logged(logger, StorageTimeoutError(), timed_out)
 
     def _submit(
         self, coroutine: Coroutine[Any, Any, _Answer]

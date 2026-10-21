@@ -1,6 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
 import { findVersion } from "#/features/versions/version-label";
 import {
 	getGetNetworkQueryOptions,
@@ -32,6 +36,7 @@ export function DraftBar({
 	const [open, setOpen] = useState<DraftDialog>();
 	const queryClient = useQueryClient();
 	const current = useQuery(getGetNetworkQueryOptions(project, network)).data;
+	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	const framework = current?.framework;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework ?? ""),
@@ -73,7 +78,11 @@ export function DraftBar({
 		.join(" · ");
 	const count = draft.entries.length;
 
-	const onto = targetNumber === undefined ? "" : ` on v${targetNumber}`;
+	const onto = !isHistoryKept
+		? " on the current version"
+		: targetNumber === undefined
+			? ""
+			: ` on v${targetNumber}`;
 	return (
 		<section
 			aria-label="Draft"
@@ -94,8 +103,10 @@ export function DraftBar({
 					</Badge>
 					<span className="font-medium">
 						{network} changed
-						{targetNumber === undefined ? "" : ` to v${targetNumber}`} while you
-						edited
+						{targetNumber === undefined || !isHistoryKept
+							? ""
+							: ` to v${targetNumber}`}{" "}
+						while you edited
 					</span>
 					<span className="text-muted-foreground">
 						Your {count === 1 ? "change was" : `${count} changes were`} drafted
@@ -106,7 +117,7 @@ export function DraftBar({
 				</>
 			) : (
 				<>
-					<Badge className="border-warning/50 bg-warning/20 font-semibold text-[11px] text-warning tracking-wide">
+					<Badge className="border-warning/50 bg-warning/10 font-semibold text-[11px] text-warning tracking-wide">
 						DRAFT
 					</Badge>
 					<span className="font-medium">{changesLabel(count)}</span>

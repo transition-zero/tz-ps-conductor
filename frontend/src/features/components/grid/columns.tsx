@@ -26,6 +26,7 @@ import {
 import { BoolToggle } from "../bool-toggle";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
+import { helpersFor } from "../field-helper";
 import { displayValue } from "../format-value";
 import type { ReferenceTarget } from "../reference-command";
 import {
@@ -85,7 +86,11 @@ function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 		return null;
 	}
 	const row = draftRow.body;
-	const value = isSet(row, field.name) ? row[field.name] : field.default;
+	const value = isSet(row, field.name)
+		? row[field.name]
+		: field.is_output
+			? null
+			: field.default;
 	if (value === null || value === undefined) {
 		return null;
 	}
@@ -333,7 +338,7 @@ function fieldCell(
 			);
 		}
 		if (!isSet(data, field.name)) {
-			return field.default === null ? (
+			return field.default === null || field.is_output ? (
 				<span className="text-muted-foreground">—</span>
 			) : (
 				<span className="text-muted-foreground italic">
@@ -423,10 +428,14 @@ function isBool(field: FieldDescription): boolean {
 	return field.value_type === "bool" && field.references === null;
 }
 
-function editing(field: FieldDescription, context: GridContext) {
+function editing(
+	field: FieldDescription,
+	fields: readonly FieldDescription[],
+	context: GridContext,
+) {
 	const editable = editableIn(field, context);
 	if (!isBool(field)) {
-		return { editable, editor: fieldEditor(field, context) };
+		return { editable, editor: fieldEditor(field, fields, context) };
 	}
 	return {
 		onSpace: (row: DraftRow) => {
@@ -442,17 +451,27 @@ function editing(field: FieldDescription, context: GridContext) {
 	};
 }
 
-function fieldEditor(field: FieldDescription, context: GridContext) {
+function fieldEditor(
+	field: FieldDescription,
+	fields: readonly FieldDescription[],
+	context: GridContext,
+) {
 	const targets = referenceTargets(field.references, context.tokens);
-	return targets.length === 0
-		? valueEditor(field, context)
-		: referenceEditor(field, targets, context);
+	if (targets.length > 0) {
+		return referenceEditor(field, targets, context);
+	}
+	return valueEditor(
+		field,
+		fields,
+		context,
+		helpersFor(context.helpers, field, context.type),
+	);
 }
 
 // A series or a curve is not edited in a cell, nor is a row the draft deletes.
-function editableIn(
+export function editableIn(
 	field: FieldDescription,
-	context: ViewContext | GridContext,
+	context: Pick<ViewContext, "series">,
 ) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
@@ -616,7 +635,7 @@ export function componentColumns(
 						: field.is_output
 							? OUTPUT
 							: undefined,
-				...(isEditing(context) && editing(field, context)),
+				...(isEditing(context) && editing(field, fields, context)),
 			};
 		}),
 		...(isEditing(context) ? [actionsColumn(context)] : []),

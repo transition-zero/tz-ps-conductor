@@ -91,6 +91,15 @@ class RunStore(Protocol):
         """Load a run by id. Raises RunNotFoundError if absent."""
         ...
 
+    def get_view(self, run_id: str) -> RunView:
+        """The run with its latest attempt, read in one snapshot.
+
+        An implementer must not read the two apart: ``record_outcome`` lands between them,
+        and the view then pairs a succeeded attempt with a run that has no result yet.
+        Raises RunNotFoundError if absent.
+        """
+        ...
+
     def exists(self, run_id: str) -> bool: ...
 
     def create_job(self, run_id: str) -> str:
@@ -254,6 +263,8 @@ class AsyncRunStore(Protocol):
     ) -> RunSubmission: ...
 
     async def get(self, run_id: str) -> Run: ...
+
+    async def get_view(self, run_id: str) -> RunView: ...
 
     async def exists(self, run_id: str) -> bool: ...
 

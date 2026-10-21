@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.metadata
 import json
 import re
 import socket
@@ -24,6 +23,7 @@ from tz_ps_http.app import build_app
 from tests.support.otlp_receiver import OtlpReceiver
 from tests.support.telemetry_endpoints import ENDPOINT_WITH_CREDENTIALS
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import TelemetryConfig
 
 _CHILD = Path(__file__).resolve().parent.parent / "support" / "telemetry_child.py"
@@ -450,12 +450,9 @@ def _(telemetry_context: TelemetryContext, value: str) -> None:
         assert record.resource_attributes.get("service.name") == value, record
 
 
-@then(
-    "all three carry a service.version resource attribute equal to the installed "
-    "version of the tz-ps-composer-backend distribution"
-)
+@then("all three carry a service.version resource attribute equal to the version the app reports")
 def _(telemetry_context: TelemetryContext) -> None:
-    expected = importlib.metadata.version("tz-ps-composer-backend")
+    expected = get_release().version
     receiver = telemetry_context.receiver
     assert receiver is not None
     for record in (*receiver.spans, *receiver.data_points, *receiver.log_records):

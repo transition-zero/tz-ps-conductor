@@ -18,6 +18,8 @@ import {
 export interface MissingRecord {
 	kind: keyof typeof TITLES;
 	name: string;
+	// A missing version names its network, so the page can lead back to its versions.
+	network?: { project: string; name: string };
 }
 
 function isMissingRecord(data: unknown): data is MissingRecord {
@@ -33,7 +35,12 @@ function isMissingRecord(data: unknown): data is MissingRecord {
 }
 
 type RecordNames =
-	| { project: string; network?: string; componentType?: string }
+	| {
+			project: string;
+			network?: string;
+			componentType?: string;
+			version?: string;
+	  }
 	| { framework: string; componentType?: string }
 	| { run: string };
 
@@ -66,6 +73,17 @@ function missingFrom(
 			? { kind: "framework", name: names.framework }
 			: undefined;
 	}
+	if (
+		slug === "version-not-found" &&
+		names.network !== undefined &&
+		names.version !== undefined
+	) {
+		return {
+			kind: "version",
+			name: names.version,
+			network: { project: names.project, name: names.network },
+		};
+	}
 	if (slug === "network-not-found" && names.network !== undefined) {
 		return { kind: "network", name: names.network };
 	}
@@ -86,6 +104,7 @@ const TITLES = {
 	run: "Run not found",
 	framework: "Framework not found",
 	"component-type": "Component type not found",
+	version: "Version not found",
 } as const;
 
 export function ShellNotFound({ data }: NotFoundRouteProps) {
@@ -106,10 +125,28 @@ export function ShellNotFound({ data }: NotFoundRouteProps) {
 				)}
 			</EmptyHeader>
 			<EmptyContent className="flex-row justify-center">
-				<Link to="/projects" className={buttonVariants({ variant: "outline" })}>
-					Go to Projects
-				</Link>
-				<NewProjectButton size="default" />
+				{missing?.network === undefined ? (
+					<>
+						<Link
+							to="/projects"
+							className={buttonVariants({ variant: "outline" })}
+						>
+							Go to Projects
+						</Link>
+						<NewProjectButton size="default" />
+					</>
+				) : (
+					<Link
+						to="/projects/$project/networks/$name/versions"
+						params={{
+							project: missing.network.project,
+							name: missing.network.name,
+						}}
+						className={buttonVariants({ variant: "outline" })}
+					>
+						Go to Versions
+					</Link>
+				)}
 			</EmptyContent>
 		</Empty>
 	);

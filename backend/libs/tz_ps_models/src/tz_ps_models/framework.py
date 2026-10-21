@@ -4,12 +4,20 @@ import hashlib
 import json
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.constraints import (
+    ConstraintProblem,
+    ConstraintVocabulary,
+    CustomConstraint,
+    QuantityMatchCount,
+    list_syntax_problems,
+)
 from tz_ps_models.errors import (
+    Inconsistency,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnsupportedFrameworkWarning,
@@ -173,6 +181,8 @@ class Framework(Protocol):
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
             "solve_options": self.solve_options.model_dump(mode="json"),
+            "supports_constraints": self.supports_constraints,
+            "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -190,6 +200,48 @@ class Framework(Protocol):
         framework does not declare."""
         self.get_component_type(component_type)
         return ()
+
+    def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
+        """Every problem of the network as a whole, each located at a component attribute;
+        a problem of a component as a whole is located at its ``name``.
+
+        ``validate_values`` calls it in every save and catches nothing, so it must not
+        raise for any network the framework can describe, whatever value kind a generic
+        component holds.
+        """
+        return []
+
+    @property
+    def supports_constraints(self) -> bool:
+        """Whether a network of this framework may hold custom constraints. A network
+        holding any is refused at save while this is False."""
+        return False
+
+    @property
+    def constraint_vocabulary(self) -> ConstraintVocabulary:
+        """The quantities a constraint may name and the filter keys each takes, which a
+        client offers as completions. Empty for a framework that publishes none."""
+        return ConstraintVocabulary()
+
+    def check_constraints(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``constraints`` on ``network``, with no refusal raised, so a
+        check that saves nothing can report them too. Called only while
+        ``supports_constraints`` is True.
+
+        An override adds the framework's own checks of names and filter keys to this
+        one, which finds what the shared grammar refuses.
+        """
+        return list_syntax_problems(constraints)
+
+    def count_constraint_matches(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[QuantityMatchCount]:
+        """How many components of ``network`` each quantity matches, in the order the
+        quantities are written, for each constraint ``check_constraints`` finds no error
+        in. Called only while ``supports_constraints`` is True, and must not raise."""
+        return []
 
     @abstractmethod
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
@@ -361,18 +413,15 @@ def _find_parameter_type(
 ) -> ParameterType | None:
     """The framework's ``ParameterType`` for an attribute of a component type.
 
-    Both names are matched normalised, so a framework whose component type or
-    parameter names differ in case from the stored ones still resolves.
+    The component type is matched normalised, so a stored type differing in case still
+    resolves. The attribute is matched exactly, as ``ComponentType.find_parameter_type``
+    matches it, so a family member answers as its base.
     """
     framework = get_framework_or_fallback(framework_name)
     target = NamedModel.normalise_name(component_type, "component type")
-    wanted = NamedModel.normalise_name(attribute, "attribute")
     for candidate in framework.component_types:
-        if NamedModel.normalise_name(candidate.name, "component type") != target:
-            continue
-        for parameter_type in candidate.parameter_types:
-            if NamedModel.normalise_name(parameter_type.name, "attribute") == wanted:
-                return parameter_type
+        if NamedModel.normalise_name(candidate.name, "component type") == target:
+            return candidate.find_parameter_type(attribute)
     return None
 
 
@@ -403,11 +452,9 @@ def is_writable_outside_a_solve(component_type: str, attribute: str, framework_n
     """Whether a caller outside a solve may write one, which is why an attribute the
     framework declares as a solver output answers False.
 
-    An attribute no ``ParameterType`` names answers True. A multi-port component grows
-    one per network instance - ``efficiency2`` is capable exactly when ``efficiency``
-    is - and no declaration reaches those, so refusing them would refuse a real value.
-    The same answer covers a framework this deployment does not register, which declares
-    nothing at all.
+    A member of a declared family answers as its base, so ``p2`` is refused as ``p1`` is.
+    An attribute neither declared nor in a family answers True, which also covers a
+    framework this deployment does not register, since it declares nothing at all.
     """
     found = _find_parameter_type(component_type, attribute, framework_name)
     if found is None:

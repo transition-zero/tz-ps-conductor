@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
@@ -11,6 +12,7 @@ import {
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
 import {
+	capabilities,
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	network,
@@ -19,6 +21,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -74,10 +77,10 @@ function serveHistory(
 		getGetNetworkMockHandler(
 			network("Iberia 2035", "iberia-base", { version_id: current }),
 		),
-		getListNetworkVersionsMockHandler({
-			items,
-			keeps_history: keepsHistory,
-		}),
+		getListNetworkVersionsMockHandler({ items }),
+		getGetCapabilitiesMockHandler(
+			capabilities(keepsHistory ? "kept" : "one version"),
+		),
 	);
 }
 
@@ -172,16 +175,31 @@ test("the current version is marked current and offers no compare with current",
 	const current = rowOf(items, "v-4");
 	expect(current).toHaveAttribute("aria-current", "true");
 	expect(within(current).getByText("current")).toBeVisible();
-	expect(
-		within(current).queryByRole("button", { name: "Compare with current" }),
-	).toBeNull();
+	expect(within(current).queryByRole("button", { name: "Compare" })).toBeNull();
 	for (const id of ["v-3", "v-3-run", "v-2", "v-1"]) {
 		const row = rowOf(items, id);
 		expect(row).not.toHaveAttribute("aria-current");
-		expect(
-			within(row).getByRole("button", { name: "Compare with current" }),
-		).toBeVisible();
+		expect(within(row).getByRole("button", { name: "Compare" })).toBeVisible();
 	}
+});
+
+test("a version row's actions carry short names on one line", async () => {
+	// Arrange
+	serveHistory();
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const row = rowOf(await rows(), "v-3");
+	const compare = within(row).getByRole("button", { name: "Compare" });
+	expect(compare).toHaveAttribute("title", "Compare with current");
+	const save = within(row).getByRole("button", { name: "Save as…" });
+	const restore = within(row).getByRole("button", { name: "Restore…" });
+	expect(save.parentElement).toBe(compare.parentElement);
+	expect(restore.parentElement).toBe(compare.parentElement);
+	expect(compare.parentElement).toHaveClass("flex-nowrap");
+	expect(compare.parentElement).not.toHaveClass("flex-wrap");
 });
 
 test("a run's version links to its run and names the version it ran from", async () => {
@@ -201,7 +219,30 @@ test("a run's version links to its run and names the version it ran from", async
 	expect(
 		within(rowOf(items, "v-4")).getByRole("link", { name: "run 3f2a91c4" }),
 	).toHaveAttribute("href", `/runs/${RUN_CURRENT}`);
-	expect(within(rowOf(items, "v-3")).queryByRole("link")).toBeNull();
+	expect(
+		within(rowOf(items, "v-3")).queryByRole("link", { name: /^run / }),
+	).toBeNull();
+});
+
+test("each version links to its own page", async () => {
+	// Arrange
+	serveHistory();
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	const items = await rows();
+	expect(
+		within(rowOf(items, "v-3-run")).getByRole("link", {
+			name: `Open v3 results of run ${RUN_OVERTAKEN.slice(0, 8)}`,
+		}),
+	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-3-run`);
+	expect(
+		within(rowOf(items, "v-4")).getByRole("link", {
+			name: `Open v4 results of run ${RUN_CURRENT.slice(0, 8)}`,
+		}),
+	).toHaveAttribute("href", `${VERSIONS_PAGE}/v-4`);
 });
 
 test("compare with current opens the comparison from that version to the current one", async () => {
@@ -213,7 +254,7 @@ test("compare with current opens the comparison from that version to the current
 	// Act
 	await userEvent.click(
 		within(rowOf(items, "v-2")).getByRole("button", {
-			name: "Compare with current",
+			name: "Compare",
 		}),
 	);
 
@@ -302,9 +343,60 @@ test("a storage that keeps no history shows its one version and says so", async 
 	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
 
 	// Assert
-	expect(await rows()).toHaveLength(1);
+	const [row] = await rows();
 	expect(
 		screen.getByText("This storage keeps only the current version."),
+	).toBeVisible();
+	expect(row).toHaveTextContent("Current version");
+	expect(row).not.toHaveTextContent("v1");
+	expect(screen.queryByText("current v1")).toBeNull();
+});
+
+test("a navigation after a restart onto storage that keeps one version lists the server's versions, not the cached ones", async () => {
+	// Arrange
+	serveHistory();
+	const { router } = await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+	expect(await rows()).toHaveLength(HISTORY.length);
+	serveHistory(
+		[version(1, "", { version_id: "f-1", parent_version_id: null })],
+		"f-1",
+		false,
+	);
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/versions",
+			params: { project: "Iberia 2035", name: "iberia-base" },
+		}),
+	);
+
+	// Assert
+	await screen.findByText("This storage keeps only the current version.");
+	const listed = await rows();
+	expect(listed).toHaveLength(1);
+	expect(listed[0]?.dataset.versionId).toBe("f-1");
+});
+
+test("a storage chosen for want of git says what to do", async () => {
+	// Arrange
+	serveHistory([HISTORY[4] as NetworkVersion], "v-4", false);
+	server.use(getGetCapabilitiesMockHandler(capabilities("git missing")));
+
+	// Act
+	await renderWithRouter({ initialLocation: VERSIONS_PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This storage keeps only the current version. git is not on the path. Install git, or set storage.warehouse_kind.",
+		),
 	).toBeVisible();
 });
 
@@ -392,7 +484,7 @@ test("save as new network on a row opens the dialog on that version and copies i
 	// Act
 	await userEvent.click(
 		within(rowOf(items, "v-3")).getByRole("button", {
-			name: "Save as new network…",
+			name: "Save as…",
 		}),
 	);
 
@@ -424,7 +516,7 @@ test("a storage that keeps only the current version offers save as new network o
 	expect(items).toHaveLength(1);
 	expect(
 		within(items[0] as HTMLElement).getByRole("button", {
-			name: "Save as new network…",
+			name: "Save as…",
 		}),
 	).toBeVisible();
 });
@@ -475,7 +567,7 @@ function serveBodies() {
 				}),
 			);
 		}),
-		getListNetworkVersionsMockHandler({ items: HISTORY, keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: HISTORY }),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Bus", "buses"),
@@ -738,16 +830,12 @@ test("with a summary open, the rows drop their actions and the panel offers the 
 
 	// Assert
 	for (const row of await rows()) {
-		expect(
-			within(row).queryByRole("button", { name: "Compare with current" }),
-		).toBeNull();
+		expect(within(row).queryByRole("button", { name: "Compare" })).toBeNull();
 	}
 	expect(within(panel).getByRole("button", { name: "Restore…" })).toBeVisible();
 
 	// Act
-	await userEvent.click(
-		within(panel).getByRole("button", { name: "Compare with current" }),
-	);
+	await userEvent.click(within(panel).getByRole("button", { name: "Compare" }));
 
 	// Assert
 	await waitFor(() =>

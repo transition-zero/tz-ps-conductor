@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 _SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "nightly_release.py"
 _HEAD = "a" * 40
@@ -12,11 +13,17 @@ _OTHER = "b" * 40
 
 
 def _run(
-    lines: list[str], *, base: str = "0.1.0", date: str = "20261001", dry_run: bool = False
+    lines: list[str],
+    *,
+    base: str = "0.1.0",
+    date: str = "20261001",
+    dry_run: bool = False,
+    every_target: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(_SCRIPT), "--base", base, "--head", _HEAD, "--date", date]
-        + (["--dry-run"] if dry_run else []),
+        + (["--dry-run"] if dry_run else [])
+        + (["--every-target"] if every_target else []),
         input="".join(f"{line}\n" for line in lines),
         capture_output=True,
         text=True,
@@ -24,9 +31,14 @@ def _run(
     )
 
 
-def _plan(tags: dict[str, str], *, base: str = "0.1.0", date: str = "20261001") -> dict[str, str]:
+def _plan(
+    tags: dict[str, str], *, base: str = "0.1.0", date: str = "20261001", every_target: bool = False
+) -> dict[str, str]:
     completed = _run(
-        [f"{commit}\trefs/tags/{tag}" for tag, commit in tags.items()], base=base, date=date
+        [f"{commit}\trefs/tags/{tag}" for tag, commit in tags.items()],
+        base=base,
+        date=date,
+        every_target=every_target,
     )
     assert completed.returncode == 0, completed.stderr
     return dict(line.split("=", 1) for line in completed.stdout.splitlines())
@@ -36,12 +48,33 @@ def _nightlies(count: int, *, commit: str = _OTHER) -> dict[str, str]:
     return {f"v0.1.0-nightly.202609{day:02d}": commit for day in range(1, count + 1)}
 
 
-def test_the_nightly_is_the_newest_release_with_the_date_as_a_local_version() -> None:
-    plan = _plan({"v0.1.0": _OTHER}, base="0.1.0", date="20261001")
+def test_a_nightly_is_tagged_for_the_patch_after_the_newest_release() -> None:
+    plan = _plan({"v1.2.3": _OTHER}, base="1.2.3", date="20261001")
 
-    assert plan["version"] == "0.1.0+nightly.20261001"
-    assert plan["tag"] == "v0.1.0-nightly.20261001"
+    assert plan["tag"] == "v1.2.4-nightly.20261001"
     assert plan["skip"] == "false"
+
+
+def test_the_first_nightly_follows_the_release_that_does_not_exist_yet() -> None:
+    plan = _plan({}, base="0.0.0", date="20261001")
+
+    assert plan["tag"] == "v0.0.1-nightly.20261001"
+
+
+def test_the_wheel_of_a_nightly_sorts_after_its_release_and_before_the_next_one() -> None:
+    plan = _plan({"v1.2.3": _OTHER}, base="1.2.3", date="20261001")
+
+    nightly = Version(plan["version"])
+
+    assert Version("1.2.3") < nightly < Version("1.2.4")
+    assert plan["version"] == "1.2.4.dev20261001"
+
+
+def test_a_later_nightly_sorts_above_an_earlier_one() -> None:
+    earlier = Version(_plan({}, base="1.2.3", date="20261001")["version"])
+    later = Version(_plan({}, base="1.2.3", date="20261002")["version"])
+
+    assert earlier < later
 
 
 def test_a_head_that_moved_since_the_newest_nightly_is_built() -> None:
@@ -111,3 +144,46 @@ def test_a_dry_run_on_a_date_that_already_has_a_nightly_is_built() -> None:
 
     assert completed.returncode == 0, completed.stderr
     assert "skip=false" in completed.stdout.splitlines()
+
+
+def test_the_previous_nightly_is_the_newest_one_before_the_date() -> None:
+    tags = {"v0.1.0-nightly.20260928": _OTHER, "v0.1.0-nightly.20260930": _OTHER}
+
+    plan = _plan(tags, date="20261001")
+
+    assert plan["previous"] == "v0.1.0-nightly.20260930"
+
+
+def test_the_first_nightly_has_no_previous_one() -> None:
+    plan = _plan({"v0.1.0": _OTHER})
+
+    assert plan["previous"] == ""
+
+
+def test_the_desktop_app_of_a_nightly_is_versioned_as_its_tag() -> None:
+    plan = _plan({"v1.2.3": _OTHER}, base="1.2.3", date="20261001")
+
+    assert plan["app_version"] == "1.2.4-nightly.20261001"
+
+
+@pytest.mark.parametrize(
+    ("date", "macos"),
+    [
+        ("20261019", "false"),
+        ("20261020", "true"),
+        ("20261021", "false"),
+        ("20261024", "false"),
+        ("20261025", "false"),
+        ("20261027", "true"),
+    ],
+)
+def test_a_nightly_builds_the_macos_app_on_tuesdays_only(date: str, macos: str) -> None:
+    plan = _plan({}, date=date)
+
+    assert plan["macos"] == macos
+
+
+def test_a_nightly_asked_for_every_target_builds_the_macos_app_on_any_day() -> None:
+    plan = _plan({}, date="20261019", every_target=True)
+
+    assert plan["macos"] == "true"

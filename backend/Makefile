@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -8,11 +8,11 @@ install:
 	uv sync --all-packages --all-extras
 	uv run pre-commit install --config $(PRE_COMMIT_CONFIG)
 
-# frontend-biome is skipped: it shells out to `pnpm exec biome`, and this target
-# has to work on a setup that installed the backend alone. The root `make lint`
-# runs it through the frontend's own target.
+# frontend-biome and desktop-biome are skipped: they shell out to `pnpm exec biome`,
+# and this target has to work on a setup that installed the backend alone. The root
+# `make lint` runs each through its subproject's own target.
 lint:
-	SKIP=frontend-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
+	SKIP=frontend-biome,desktop-biome uv run pre-commit run --all-files --show-diff-on-failure --config $(PRE_COMMIT_CONFIG)
 
 # Check the package-boundary contracts on their own (also run inside `make lint`
 # via the backend-import-linter pre-commit hook). Config: [tool.importlinter].
@@ -54,6 +54,16 @@ registry-check:
 NARROWING_ARGS ?=
 registry-narrowing-check:
 	uv run python ci_scripts/check_registry_narrowing.py $(NARROWING_ARGS)
+
+calliope-registry:
+	uv run python ci_scripts/generate_calliope_registry.py
+
+calliope-registry-check:
+	uv run python ci_scripts/generate_calliope_registry.py --check
+
+# The Calliope counterpart of registry-narrowing-check, taking the same NARROWING_ARGS.
+calliope-registry-narrowing-check:
+	uv run python ci_scripts/check_calliope_registry_narrowing.py $(NARROWING_ARGS)
 
 models:
 	uv run python ci_scripts/generate_pydantic_models.py

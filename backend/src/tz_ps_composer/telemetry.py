@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib.metadata
 import logging
 import os
 import threading
@@ -42,6 +41,7 @@ from tz_ps_composer.errors import (
     TelemetryConfigConflictError,
     TelemetryProviderAlreadySetError,
 )
+from tz_ps_composer.release import get_release
 
 # The proxy types the API hands out before any real provider is set (checked against
 # opentelemetry-api/-sdk 1.44.0). Two of the three live under a private module, so this
@@ -337,7 +337,7 @@ def _build_resource() -> Resource:
     return Resource.create(
         {
             "service.name": APP_NAME,
-            "service.version": importlib.metadata.version("tz-ps-composer-backend"),
+            "service.version": get_release().version,
         }
     )
 

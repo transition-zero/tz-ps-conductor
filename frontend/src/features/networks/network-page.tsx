@@ -14,6 +14,7 @@ import {
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
+import { frameworkName } from "#/features/frameworks/framework-name";
 import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
@@ -30,7 +31,12 @@ import {
 	updateNetwork,
 	useUpdateNetwork,
 } from "#/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import {
+	getGetFrameworkConstraintVocabularyQueryOptions,
+	getGetFrameworkQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+	getListFrameworksQueryOptions,
+} from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { EditableText } from "#/ui/components/editable-text";
@@ -54,6 +60,7 @@ import {
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { NetworkComponents } from "./network-components";
+import { NetworkConstraints } from "./network-constraints";
 import { NetworkLineage } from "./network-lineage";
 import { NetworkTimeAxis } from "./network-time-axis";
 import { RunNetworkButton } from "./run-network";
@@ -69,6 +76,10 @@ export async function loadNetworkPage(
 		);
 		void queryClient.prefetchQuery(
 			getListFrameworkComponentTypesQueryOptions(framework),
+		);
+		void queryClient.prefetchQuery(getGetFrameworkQueryOptions(framework));
+		void queryClient.prefetchQuery(
+			getGetFrameworkConstraintVocabularyQueryOptions(framework),
 		);
 		void queryClient.prefetchQuery(
 			getListNetworkVersionsQueryOptions(project, name),
@@ -96,6 +107,7 @@ export function NetworkPage({
 	const networkKey = getGetNetworkQueryKey(project, name);
 	const navigate = useNavigate();
 	const latestRuns = useQuery(latestRunQueryOptions(project, name));
+	const frameworks = useQuery(getListFrameworksQueryOptions());
 	const draft = useDraft(project, name);
 	const latest = latestRuns.data?.items[0];
 	// A toast is for a landing seen happen here, not for a run that had already
@@ -201,9 +213,9 @@ export function NetworkPage({
 									/>
 								}
 							>
-								{network.framework}
+								{frameworkName(frameworks.data?.items, network.framework)}
 							</Badge>
-							<VersionName network={network} link />
+							<VersionName network={network} link="versions" />
 							{latestRuns.isPending ? (
 								<Skeleton className="h-6 w-24 rounded-full" />
 							) : latestRuns.isError ? (
@@ -259,6 +271,7 @@ export function NetworkPage({
 				<ImportedSummary network={network} />
 				<NetworkComponents network={network} />
 				<NetworkTimeAxis network={network} />
+				<NetworkConstraints network={network} />
 			</PageBody>
 		</div>
 	);

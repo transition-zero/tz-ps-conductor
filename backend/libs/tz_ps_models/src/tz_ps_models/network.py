@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections import Counter
-from collections.abc import Mapping, Set
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, cast, overload
@@ -33,8 +33,19 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
+from tz_ps_models.constraints import (
+    ConstraintCheck,
+    ConstraintProblem,
+    CustomConstraint,
+    ProblemSeverity,
+    QuantityMatchCount,
+    list_syntax_problems,
+    normalise_constraints,
+)
 from tz_ps_models.errors import (
+    ConstraintsNotSupportedError,
     Inconsistency,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     MalformedParameterError,
     UndeclaredComponentWarning,
@@ -219,6 +230,20 @@ class NetworkModel(NamedModel):
     def _serialize_timesteps(self, data: tuple[str, ...]) -> list[str]:
         return list(data)
 
+    constraints: tuple[CustomConstraint, ...] = Field(
+        default=(),
+        description="Custom constraints a solve applies, in the modeller's order.",
+    )
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _normalise_constraints(cls, value: Any) -> tuple[CustomConstraint, ...]:
+        return normalise_constraints(value)
+
+    @field_serializer("constraints")
+    def _serialize_constraints(self, data: tuple[CustomConstraint, ...]) -> list[dict[str, Any]]:
+        return _serialize_constraint_list(data)
+
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
@@ -232,6 +257,8 @@ class NetworkModel(NamedModel):
             if self.description != other.description:
                 return False
             if self.timesteps != other.timesteps:
+                return False
+            if self.constraints != other.constraints:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -258,6 +285,8 @@ class NetworkModel(NamedModel):
         # update, so canonicalise the timesteps update to the declared tuple.
         if update is not None and "timesteps" in update:
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
+        if update is not None and "constraints" in update:
+            update = {**update, "constraints": normalise_constraints(update["constraints"])}
         return super().model_copy(update=update, deep=deep)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
@@ -572,9 +601,10 @@ class NetworkModel(NamedModel):
         )
 
     def validate_values(self) -> None:
-        """Check every held parameter against what its framework declares, and every
-        required reference against the components held, and raise one error naming
-        every problem.
+        """Check every held parameter against what its framework declares, every
+        required reference against the components held, and the network against the
+        framework's own rules (``Framework.list_network_problems``), and raise one error
+        naming every problem.
 
         Of a parameter: that its kind matches the framework's, that a constant holds
         one value and a series one per timestep, and that a curve can be solved. A
@@ -596,10 +626,53 @@ class NetworkModel(NamedModel):
             for unresolved in self.list_unresolved_references()
             if unresolved.strength is ReferenceStrength.REQUIRED
         )
+        problems.extend(self._list_framework_problems())
         if problems:
             raise InvalidNetworkValuesError(
                 sorted(problems, key=lambda each: (each.component_type, each.name, each.attribute))
             )
+
+    def validate_constraints(self) -> None:
+        """Raise InvalidConstraintsError listing every error the framework's
+        ``check_constraints`` finds, warnings left out, or ConstraintsNotSupportedError when
+        the framework takes none. A network whose framework is not registered is checked
+        against the shared grammar alone."""
+        if not self.constraints:
+            return
+        errors = [
+            problem
+            for problem in self._list_constraint_problems(self.constraints)
+            if problem.severity is ProblemSeverity.ERROR
+        ]
+        if errors:
+            raise InvalidConstraintsError(errors)
+
+    def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+        """Every problem of ``constraints`` on this network, warnings included, and how
+        many components each quantity matches, raising nothing for a problem. Raises
+        ConstraintsNotSupportedError as ``validate_constraints`` does."""
+        problems = self._list_constraint_problems(constraints)
+        quantities: list[QuantityMatchCount] = []
+        if constraints and Framework.is_registered(self.framework_name):
+            quantities = self.framework.count_constraint_matches(self, constraints)
+        return ConstraintCheck(problems=tuple(problems), quantities=tuple(quantities))
+
+    def _list_constraint_problems(
+        self, constraints: Sequence[CustomConstraint]
+    ) -> list[ConstraintProblem]:
+        if not constraints:
+            return []
+        if not Framework.is_registered(self.framework_name):
+            return list_syntax_problems(constraints)
+        framework = self.framework
+        if not framework.supports_constraints:
+            raise ConstraintsNotSupportedError(framework.name)
+        return framework.check_constraints(self, constraints)
+
+    def _list_framework_problems(self) -> list[Inconsistency]:
+        if not Framework.is_registered(self.framework_name):
+            return []
+        return self.framework.list_network_problems(self)
 
     def _list_parameter_problems(
         self, key: ComponentKey, component: ComponentModel, parameter: Parameter
@@ -906,6 +979,40 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     return cleared
 
 
+def build_document_with_constraints(
+    document: Mapping[str, Any], constraints: Sequence[CustomConstraint]
+) -> dict[str, Any]:
+    """Raises ValueError for a name held twice."""
+    return {
+        **document,
+        "constraints": _serialize_constraint_list(normalise_constraints(constraints)),
+    }
+
+
+def _serialize_constraint_list(constraints: Sequence[CustomConstraint]) -> list[dict[str, Any]]:
+    return [constraint.model_dump() for constraint in constraints]
+
+
+_STORAGE_TAGS = ("form", "length")
+"""What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
+``Parameter`` refuses as an extra field."""
+
+
+def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:
+    """A stored network document as a model holding every component and its static values
+    but none of its per-timestep series, so no series is read to build it."""
+    return NetworkModel.model_validate(
+        {
+            **document,
+            "parameters": [
+                {key: value for key, value in parameter.items() if key not in _STORAGE_TAGS}
+                for parameter in _parameters_of(document)
+                if parameter.get("value_kind") in (ValueKind.CONSTANT, ValueKind.CURVE)
+            ],
+        }
+    )
+
+
 def _parameters_without_outputs(
     framework: Framework | None, document: Mapping[str, Any]
 ) -> list[Mapping[str, Any]]:
@@ -1107,6 +1214,8 @@ class NetworkRecord(BaseModel):
     has to be without reading the network's values."""
 
     description: str = ""
+
+    constraints: tuple[CustomConstraint, ...] = ()
 
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two

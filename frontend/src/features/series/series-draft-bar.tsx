@@ -86,7 +86,7 @@ export function SeriesDraftBar({
 				</>
 			) : (
 				<>
-					<Badge className="border-warning/50 bg-warning/20 font-semibold text-[11px] text-warning tracking-wide">
+					<Badge className="border-warning/50 bg-warning/10 font-semibold text-[11px] text-warning tracking-wide">
 						DRAFT
 					</Badge>
 					<span className="font-medium">{seriesCount(count)} changed</span>

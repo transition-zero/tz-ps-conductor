@@ -159,6 +159,11 @@ class ComponentModel(NamedModel):
     """Attributes whose curve may not cross zero. Empty on the framework-neutral
     base; a framework's generated models override it."""
 
+    capacities: ClassVar[frozenset[str]] = frozenset()
+    """Attributes that state a capacity or a bound on one, which a person is likely
+    mistyping when one is below zero. Empty on the framework-neutral base; a
+    framework's generated models override it."""
+
     @classmethod
     def _normalise_curve_base(cls, name: str) -> str:
         """The attribute whose curve rules govern ``name``.
@@ -832,10 +837,12 @@ class ComponentModel(NamedModel):
 
 
 class PortFamily(BaseModel):
-    """Fields a multi-port type grows one numbered member of per port beyond ``base``.
+    """Fields a type grows beyond those it declares, each described as ``base`` is.
 
-    Link's ``bus`` family grows ``bus2``, ``bus3`` from ``bus1``. An output family
-    (``input`` false) is a solved flow, matched by ``expanded_output_pattern``.
+    A member is a name ``pattern`` matches in full: Link's ``bus`` family grows ``bus2``
+    and ``bus3`` from ``bus1``. An output family (``input`` false) is a solved flow.
+    ``pattern`` must read the same in Python ``re`` and ECMAScript, so it ends with
+    ``(?![\\s\\S])`` rather than ``$``, which Python lets match before a final newline.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -843,6 +850,7 @@ class PortFamily(BaseModel):
     name: str
     base: str
     input: bool
+    pattern: str
     references: FieldReference | None = None
 
 
@@ -881,47 +889,61 @@ class ComponentType(NamedModel):
     def _serialize_parameter_types(self, data: tuple[ParameterType, ...]) -> list[dict[str, Any]]:
         return [pt.model_dump() for pt in data]
 
-    expanded_output_pattern: str | None = Field(
-        default=None,
-        description="Regex matching solved outputs beyond those parameter_types names",
-    )
-    """None where every output this type reports is a declared ParameterType.
-
-    A framework that grows attributes per component instance sets it instead: PyPSA
-    expands a multi-port flow, so a three-port link reports ``p2`` and a four-port one
-    ``p3``, and no fixed list of parameter types reaches either.
-    """
-
     port_families: tuple[PortFamily, ...] = Field(
         default=(), description="The families of fields that grow one member per port"
     )
 
+    def find_parameter_type(self, attribute: str) -> ParameterType | None:
+        """The declared field named exactly ``attribute``, else the base field of the
+        first family whose pattern matches it in full, else None."""
+        declared = self._parameter_types_by_name.get(attribute)
+        if declared is not None:
+            return declared
+        family = self._find_family(attribute)
+        return None if family is None else self._parameter_types_by_name.get(family.base)
+
     def find_reference(self, attribute: str) -> FieldReference | None:
-        """A declared field answers its own reference. Any other attribute that is an
-        input family's name followed by a port number (``bus2``) answers the family's,
-        so a declared ``bus1`` is never read as a member of the ``bus`` family."""
-        for parameter_type in self.parameter_types:
-            if parameter_type.name == attribute:
-                return parameter_type.references
-        for family in self.port_families:
-            port = attribute.removeprefix(family.name)
-            if family.input and port != attribute and port.isdecimal():
-                return family.references
-        return None
+        if attribute in self._parameter_types_by_name:
+            return self._parameter_types_by_name[attribute].references
+        family = self._find_family(attribute)
+        return None if family is None else family.references
 
     def is_output_attribute(self, attribute: str) -> bool:
-        declared = any(
-            parameter_type.name == attribute and parameter_type.is_output_field
-            for parameter_type in self.parameter_types
-        )
-        return declared or self._is_expanded_output_attribute(attribute)
+        found = self.find_parameter_type(attribute)
+        return found is not None and found.is_output_field
 
-    def _is_expanded_output_attribute(self, attribute: str) -> bool:
-        """Whether ``attribute`` is a solved output this type grows per component
-        instance, which ``parameter_types`` cannot name."""
-        if self.expanded_output_pattern is None:
-            return False
-        return re.compile(self.expanded_output_pattern).match(attribute) is not None
+    def _find_family(self, attribute: str) -> PortFamily | None:
+        return next(
+            (family for pattern, family in self._family_patterns if pattern.fullmatch(attribute)),
+            None,
+        )
+
+    # Each index is kept beside the tuple it was built from and rebuilt when the field no
+    # longer holds that tuple, so neither an assignment nor model_copy(update=...), which
+    # copies __dict__, can answer from stale fields. It lives in __dict__ rather than a
+    # private attribute because pydantic's equality compares private attributes but ignores
+    # __dict__ keys that are not fields.
+    @property
+    def _parameter_types_by_name(self) -> dict[str, ParameterType]:
+        cached: tuple[tuple[ParameterType, ...], dict[str, ParameterType]] | None
+        cached = self.__dict__.get("_parameter_index")
+        if cached is None or cached[0] is not self.parameter_types:
+            by_name = {
+                parameter_type.name: parameter_type for parameter_type in self.parameter_types
+            }
+            cached = (self.parameter_types, by_name)
+            self.__dict__["_parameter_index"] = cached
+        return cached[1]
+
+    @property
+    def _family_patterns(self) -> tuple[tuple[re.Pattern[str], PortFamily], ...]:
+        cached: tuple[tuple[PortFamily, ...], tuple[tuple[re.Pattern[str], PortFamily], ...]] | None
+        cached = self.__dict__.get("_family_index")
+        if cached is None or cached[0] is not self.port_families:
+            patterns = tuple((re.compile(family.pattern), family) for family in self.port_families)
+            cached = (self.port_families, patterns)
+            self.__dict__["_family_index"] = cached
+        return cached[1]
 
     @property
     def series_fields(self) -> frozenset[str]:

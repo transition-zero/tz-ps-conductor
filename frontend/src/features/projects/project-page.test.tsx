@@ -40,7 +40,7 @@ function projectWith(name: string, networks: ReturnType<typeof network>[]) {
 		getListProjectsMockHandler(projectPage([project("_unassigned"), record])),
 		getGetProjectMockHandler(record),
 		getListNetworksMockHandler(networkPage(networks)),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 	);
 	return record;
 }
@@ -409,9 +409,11 @@ test("the title holds the new name, disabled, while the rename is in flight", as
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Iberia 2040"),
 	);
-	expect(
-		await screen.findByRole("button", { name: "Edit name: Iberia 2040" }),
-	).toBeEnabled();
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Edit name: Iberia 2040" }),
+		).toBeEnabled(),
+	);
 });
 
 test("<No Project> has no name or description editor", async () => {
@@ -500,7 +502,6 @@ test("the networks grid shows each network's framework, version and status", asy
 	server.use(
 		getListNetworkVersionsMockHandler({
 			items: [version(1, "create network"), version(2, "Storage removed")],
-			keeps_history: true,
 		}),
 	);
 
@@ -563,7 +564,7 @@ function iberiaWithTwoNetworks() {
 		http.get("*/projects/:project/networks/:name", () =>
 			state.deleted ? gone() : Response.json(networks[0]),
 		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getDeleteProjectMockHandler(({ request }) => {
 			state.cascades.push(new URL(request.url).searchParams.get("cascade"));
 			state.deleted = true;
@@ -996,7 +997,7 @@ test("deleting a project's last network leaves the plain delete dialog", async (
 		getListNetworksMockHandler(() =>
 			networkPage(networkDeleted ? [] : [network("Sandbox", "only")]),
 		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getDeleteNetworkMockHandler(() => {
 			networkDeleted = true;
 		}),

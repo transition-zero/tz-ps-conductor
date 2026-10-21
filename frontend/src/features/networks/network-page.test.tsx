@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetComponentReferrersQueryKey,
 	getListAllComponentsQueryKey,
@@ -33,6 +34,7 @@ import {
 } from "#/sdk/generated/registry/registry.msw";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
+	capabilities,
 	componentPage,
 	componentTypeDescription,
 	componentTypeSummary,
@@ -64,7 +66,6 @@ test("the network page shows its name, framework and version", async () => {
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(7, "Battery cost -18%")],
-			keeps_history: true,
 		}),
 	);
 
@@ -79,6 +80,30 @@ test("the network page shows its name, framework and version", async () => {
 	).toBeInTheDocument();
 	expect(screen.getByText("PyPSA")).toBeInTheDocument();
 	expect(await screen.findByText("Battery cost -18%")).toBeInTheDocument();
+});
+
+test("on storage that keeps one version, the network page names it the current version", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("one version")),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "a1b2c3" }),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [version(1, "", { version_id: "a1b2c3" })],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Current version" }),
+	).toBeVisible();
+	expect(screen.queryByRole("link", { name: /^v1/ })).toBeNull();
 });
 
 test.each([
@@ -255,7 +280,6 @@ test("a version listing without the network's version says the version is unknow
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(6, "Baseline")],
-			keeps_history: true,
 		}),
 	);
 
@@ -308,7 +332,7 @@ function describedBase(description: string) {
 		}),
 		getListNetworkVersionsMockHandler(() => {
 			state.versionListings += 1;
-			return { items: [], keeps_history: true };
+			return { items: [] };
 		}),
 		http.get("*/projects/:project/networks/:name", () =>
 			Response.json(state.stored),
@@ -1026,4 +1050,24 @@ test("deleting a network drops every cached read under it, and only its own", as
 		"/projects/Iberia 2035/networks/iberia-base-2050/components:referrers",
 		"/projects/Iberia 2035/networks/iberia-base-2050/versions/v1",
 	]);
+});
+
+test("the network page's header shows the framework's name and links by the stored value", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { framework: "pypsa" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/pypsa",
+	);
 });

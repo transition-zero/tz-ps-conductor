@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import json
 import logging
+import math
 import threading
 from collections import namedtuple
 from collections.abc import Iterator, Sequence
@@ -40,11 +41,14 @@ from tz_ps_ports import (
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
-from tz_ps_solver_pypsa._duckdb import open_connection
+from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments
-from tz_ps_solver_pypsa.solver import PyPSASolver, _as_failure_reason
+from tz_ps_solver_pypsa.solve import _as_failure_reason
+from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
+from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.input_handover import write_input_handover
 
 _GENERATOR = ComponentKey(name="gen_1", component_type="Generator")
 
@@ -130,6 +134,42 @@ def test_export_carries_a_per_timestep_series_over() -> None:
     assert [float(value) for value in varying] == pytest.approx([100.0, 200.0, 150.0])
 
 
+@requires_pypsa
+@pytest.mark.parametrize("component_type", ["Link", "Process"])
+@pytest.mark.parametrize("attribute", ["start_up_cost", "shut_down_cost"])
+def test_a_commitment_cost_series_reaches_the_runtime_network(
+    component_type: str, attribute: str
+) -> None:
+    model = NetworkModel.model_validate(
+        {
+            "name": "commitment",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("t0", "t1", "t2"),
+            "components": [
+                {"component_type": "Bus", "name": "a"},
+                {"component_type": "Bus", "name": "b"},
+                {
+                    "component_type": component_type,
+                    "name": "unit",
+                    "bus0": "a",
+                    "bus1": "b",
+                    "committable": True,
+                },
+            ],
+        }
+    )
+    unit = model.find_component(ComponentKey(name="unit", component_type=component_type))
+    assert unit is not None
+    setattr(unit, attribute, (100.0, 200.0, 400.0))
+    request = _request_for(model)
+
+    runtime = read_input_handover(request.input_handover, None).network
+
+    held = runtime.components[component_type].dynamic[attribute]["unit"]
+    assert [float(value) for value in held] == [100.0, 200.0, 400.0]
+    assert list(held.index) == ["t0", "t1", "t2"]
+
+
 def _solver() -> PyPSASolver:
     return PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore()))
 
@@ -140,7 +180,7 @@ def _request_for(model: NetworkModel) -> SolveRequest:
     source = NetworkHandover(
         store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
     )
-    _write_input(source, model)
+    write_input_handover(source, model)
     return SolveRequest(
         "run-1",
         {},
@@ -149,43 +189,6 @@ def _request_for(model: NetworkModel) -> SolveRequest:
             store, topology=ObjectKey("out/topology.json"), series=ObjectKey("out/series.parquet")
         ),
     )
-
-
-def _write_input(handover: NetworkHandover, model: NetworkModel) -> None:
-    """The warehouse's side of the handover, spelt out here because a solver may not
-    import the warehouse (#208 Part 1). Every series leaves the document."""
-    document = model.model_dump(mode="json")
-    series = [
-        parameter for parameter in document["parameters"] if parameter.get("value_kind") is None
-    ]
-    document["parameters"] = [
-        parameter for parameter in document["parameters"] if parameter.get("value_kind") is not None
-    ]
-    with handover.open_topology_for_write() as stream:
-        stream.write(json.dumps(document).encode("utf-8"))
-    _write_rows(handover, series)
-
-
-def _write_rows(handover: NetworkHandover, series: list[dict[str, Any]]) -> None:
-    rows = [
-        (
-            parameter["component_type"],
-            parameter["component_name"],
-            parameter["attribute"],
-            index,
-            float(value),
-        )
-        for parameter in series
-        for index, value in enumerate(parameter["values"])
-    ]
-    with open_connection(handover, None) as connection:
-        connection.execute(
-            "CREATE TABLE series (component_type VARCHAR, component_name VARCHAR, "
-            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
-        )
-        if rows:
-            connection.executemany("INSERT INTO series VALUES (?, ?, ?, ?, ?)", rows)
-        connection.execute("COPY (SELECT * FROM series) TO 'handover://series' (FORMAT PARQUET)")
 
 
 def _solved_generator(model: NetworkModel) -> list[dict[str, Any]]:
@@ -388,7 +391,7 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
     source = NetworkHandover(
         store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
     )
-    _write_input(source, _single_bus_network(generator_capacity=2000))
+    write_input_handover(source, _single_bus_network(generator_capacity=2000))
     request = SolveRequest(
         "run-1",
         {},
@@ -645,11 +648,11 @@ def test_the_highs_log_file_is_closed_when_the_solve_raises(
 ) -> None:
     # Arrange
     from pypsa.optimization.optimize import OptimizationAccessor
-    from tz_ps_solver_pypsa import solver as solver_module
+    from tz_ps_solver_pypsa import solve as solve_module
 
     cleared: list[object] = []
     monkeypatch.setattr(
-        solver_module, "_clear_highs_log_file", lambda model, _solver_name: cleared.append(model)
+        solve_module, "_clear_highs_log_file", lambda model, _solver_name: cleared.append(model)
     )
 
     def explode(self: OptimizationAccessor, **_: object) -> None:
@@ -869,6 +872,28 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
             "compute_infeasibilities": False,
         }
     ]
+
+
+@requires_pypsa
+def test_a_real_solve_with_linearized_unit_commitment_passes_the_option_to_pypsa(
+    tmp_path: Path, optimize_calls: list[dict[str, object]]
+) -> None:
+    # Arrange
+    model = _single_bus_network(generator_capacity=2000)
+    generator = model.find_component(_GENERATOR)
+    assert generator is not None
+    generator.committable = True
+    generator.p_min_pu = 0.1
+    request = replace(
+        _request_for(model), params={"linearized_unit_commitment": True}, log=_KeptLog()
+    )
+
+    # Act
+    written = _logging_solver(tmp_path).solve(request)
+
+    # Assert
+    assert [call["linearized_unit_commitment"] for call in optimize_calls] == [True]
+    assert math.isfinite(_topology_of(written)["metadata"][OBJECTIVE])
 
 
 @requires_pypsa

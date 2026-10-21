@@ -41,6 +41,7 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    ConstraintsChange,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -115,7 +116,12 @@ class SyncNetworkWarehouse:
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -238,6 +244,9 @@ class SyncDurableRunStore:
 
     def get(self, run_id: str) -> Run:
         return self._loop_thread.run_until_complete(self._store.get(run_id))
+
+    def get_view(self, run_id: str) -> RunView:
+        return self._loop_thread.run_until_complete(self._store.get_view(run_id))
 
     def exists(self, run_id: str) -> bool:
         return self._loop_thread.run_until_complete(self._store.exists(run_id))

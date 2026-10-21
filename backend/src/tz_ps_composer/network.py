@@ -22,6 +22,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    CustomConstraint,
     ExtendedFloat,
     Framework,
     NetworkFileWarning,
@@ -41,6 +42,7 @@ from tz_ps_models import (
     normalise_timesteps,
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
+from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import (
     Refusal,
@@ -262,8 +264,12 @@ class Network:
         solved. For a loaded network whose framework is not registered, it checks only
         the counts and the one curve rule that needs no framework: that a curve does not
         start above 0.
+
+        Then the custom constraints, raising InvalidConstraintsError, or
+        ConstraintsNotSupportedError for a framework that takes none.
         """
         self._model.validate_values()
+        self._model.validate_constraints()
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -459,6 +465,19 @@ class Network:
             return
         self._model.description = text
         self._model.clear_results()
+
+    @property
+    def constraints(self) -> tuple[CustomConstraint, ...]:
+        return self._model.constraints
+
+    @constraints.setter
+    def constraints(self, constraints: Sequence[CustomConstraint | Mapping[str, Any]]) -> None:
+        """A change is an edit, so it drops the results as any other edit does. A name
+        held twice raises ValueError; the expressions are checked by ``validate``."""
+        previous = self._model.constraints
+        self._model.constraints = normalise_constraints(constraints)
+        if self._model.constraints != previous:
+            self._model.clear_results()
 
     @property
     def framework_name(self) -> str:

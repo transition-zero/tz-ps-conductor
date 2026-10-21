@@ -368,7 +368,7 @@ test("deleting the open project with no networks from the tree sends no cascade 
 		),
 		getGetProjectMockHandler(project("Sandbox")),
 		getListNetworksMockHandler(networkPage([])),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getDeleteProjectMockHandler(({ request }) => {
 			deletes.push(new URL(request.url).searchParams.get("cascade"));
 		}),
@@ -438,7 +438,7 @@ test("deleting the open project with its networks from the tree asks for its nam
 				network("Iberia 2035", "iberia-highvre"),
 			]),
 		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getDeleteProjectMockHandler(({ request }) => {
 			cascades.push(new URL(request.url).searchParams.get("cascade"));
 			deleted = true;

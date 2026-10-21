@@ -23,17 +23,20 @@ from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import Runner
+from tz_ps_runner import LocalProcessSolver, Runner
 
+from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
-from tz_ps_composer.compute_config import SPILL_DIRECTORY
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY
 from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_DIRECTORY,
     ENV_VAR,
     build_logging_config,
     build_object_store,
     build_runner,
+    build_solve_process_settings,
     build_solver_dependencies,
+    build_solvers,
     build_warehouse,
     clear_dependencies,
     get_config,
@@ -207,7 +210,7 @@ class TestWarehouseKindFallback:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
-        monkeypatch.setattr(shutil, "which", lambda _: "/usr/bin/git")
+        monkeypatch.setattr(shutil, "which", lambda _: "/usr/local/bin/git")
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         build_warehouse()
@@ -217,7 +220,7 @@ class TestWarehouseKindFallback:
 
     @pytest.mark.parametrize(
         ("git", "kind"),
-        [("/usr/bin/git", WarehouseKind.GIT), (None, WarehouseKind.NON_VERSIONED)],
+        [("/usr/local/bin/git", WarehouseKind.GIT), (None, WarehouseKind.NON_VERSIONED)],
     )
     def test_announces_the_kind_in_use(
         self,
@@ -235,12 +238,85 @@ class TestWarehouseKindFallback:
         info = [line for line in _read_log(tmp_path).splitlines() if " INFO " in line]
         assert any(kind.value in line for line in info)
 
+    def test_a_git_path_keeps_git_when_git_is_not_on_the_path(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        storage = {"root_path": str(tmp_path), "git_path": "/opt/composer/git/bin/git"}
+        _use_inline(monkeypatch, {"storage": storage})
+        monkeypatch.setattr(shutil, "which", lambda _: None)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.GIT]
+
     def test_an_explicit_git_without_git_still_raises(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path), "warehouse_kind": "GIT"}})
         monkeypatch.setattr(shutil, "which", lambda _: None)
 
+        with pytest.raises(GitNotInstalledError):
+            build_warehouse()
+
+    def test_falls_back_on_a_mac_whose_git_is_the_stub_without_command_line_tools(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        log = pretend_to_be_a_mac(
+            monkeypatch, tmp_path, git=MAC_STUB_GIT, has_command_line_tools=False
+        )
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.NON_VERSIONED]
+        assert log.read_text(encoding="utf-8").split() == ["-p"]
+
+    def test_keeps_git_on_a_mac_with_the_command_line_tools(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        pretend_to_be_a_mac(monkeypatch, tmp_path, git=MAC_STUB_GIT, has_command_line_tools=True)
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.GIT]
+
+    def test_keeps_a_homebrew_git_on_a_mac_without_command_line_tools(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path)}})
+        pretend_to_be_a_mac(
+            monkeypatch, tmp_path, git="/opt/homebrew/bin/git", has_command_line_tools=False
+        )
+        chosen = _spy_on_the_warehouse_kind(monkeypatch)
+
+        # Act
+        build_warehouse()
+
+        # Assert
+        assert chosen == [WarehouseKind.GIT]
+
+    def test_an_explicit_git_on_a_mac_with_only_the_stub_raises(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(monkeypatch, {"storage": {"root_path": str(tmp_path), "warehouse_kind": "GIT"}})
+        pretend_to_be_a_mac(monkeypatch, tmp_path, git=MAC_STUB_GIT, has_command_line_tools=False)
+
+        # Act / Assert
         with pytest.raises(GitNotInstalledError):
             build_warehouse()
 
@@ -377,6 +453,37 @@ class TestGetRunner:
 
         # Assert
         assert left_at_launch == [False]
+
+    def test_start_up_deletes_left_solve_directories_before_the_durable_runtime_launches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        root = get_config(StorageConfig).resolved_root_path
+        left = root / SOLVE_PROCESS_DIRECTORY / "0123abcd" / "spilled.tmp"
+        left.parent.mkdir(parents=True)
+        left.write_text("{}")
+        left_at_launch: list[bool] = []
+
+        def record_then_launch(runtime: DurableRuntime) -> None:
+            left_at_launch.append(left.parent.exists())
+            start_durable_runtime(runtime)
+
+        monkeypatch.setattr("tz_ps_composer.durability.start_durable_runtime", record_then_launch)
+
+        # Act
+        build_runner()
+
+        # Assert
+        assert left_at_launch == [False]
+
+    def test_start_up_refuses_a_solve_limit_at_or_below_the_query_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        compute = {"memory_limit_bytes": 2048, "solve_memory_limit_bytes": 2048}
+        _use_inline(monkeypatch, {"compute": compute})
+
+        with pytest.raises(InvalidConfigError, match="solve_memory_limit_bytes"):
+            build_runner()
 
     def test_reset_rebuilds_the_runner_but_keeps_stored_jobs(self) -> None:
         before = get_runner()
@@ -657,6 +764,8 @@ def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
 
     class _Refusing:
         name = "pypsa"
+        # logging_config reads every entry point's package from its value.
+        value = "tz_ps_pypsa:load_network_file"
 
         def load(self) -> object:
             raise ModuleNotFoundError("No module named 'pypsa'", name="pypsa")
@@ -664,8 +773,8 @@ def test_a_file_loader_whose_runtime_is_missing_chains_the_cause(
     real = importlib.metadata.entry_points
 
     def only_the_loader_group(*, group: str) -> object:
-        # Scoped to the one group: other callers, logging_config among them, read their
-        # own groups during this test and need the real entries.
+        # Scoped to the one group: other callers read their own groups during this test
+        # and need the real entries.
         if group == FILE_LOADER_ENTRY_POINT_GROUP:
             return [_Refusing()]
         return real(group=group)
@@ -751,6 +860,25 @@ class TestTheSolverDependencies:
 
         # Assert
         assert dependencies.log_poll_seconds == 0.25
+
+
+class TestTheSolveProcesses:
+    def test_every_discovered_solver_solves_in_a_process_of_its_own(self, tmp_path: Path) -> None:
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
+
+        assert isinstance(solver, LocalProcessSolver)
+
+    def test_a_solve_process_is_limited_to_the_configured_solve_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        compute = {"solve_memory_limit_bytes": 8 * 1024**3}
+        _use_config(monkeypatch, write_config, tmp_path, {"compute": compute})
+
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
+
+        assert settings.memory_limit_bytes == 8 * 1024**3
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

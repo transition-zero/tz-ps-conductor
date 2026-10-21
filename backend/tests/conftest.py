@@ -14,7 +14,7 @@ import tz_ps_models.framework as framework_registry
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
-from tz_ps_composer import logging_config
+from tz_ps_composer import logging_config, update_check
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 if TYPE_CHECKING:
@@ -32,6 +32,35 @@ class TwiceSolvedNetwork(NamedTuple):
     v1: "VersionInfo"
     v2: "VersionInfo"
     v4: "VersionInfo"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--shard",
+        metavar="K/N",
+        help="run only the collected tests at positions K, K+N, K+2N, ... (1-based)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Round-robin rather than in halves, so each shard takes a share of every feature
+    file and the shards stay even as one file grows. Every xdist worker collects the
+    same order, so each computes the same shard."""
+    shard = config.getoption("--shard")
+    if shard is None:
+        return
+    index, count = _parse_shard(shard)
+    kept = [item for position, item in enumerate(items) if position % count == index - 1]
+    dropped = [item for position, item in enumerate(items) if position % count != index - 1]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = kept
+
+
+def _parse_shard(shard: str) -> tuple[int, int]:
+    index, _, count = shard.partition("/")
+    if not (index.isdigit() and count.isdigit() and 1 <= int(index) <= int(count)):
+        raise pytest.UsageError(f"--shard takes K/N with 1 <= K <= N, got {shard!r}")
+    return int(index), int(count)
 
 
 @pytest.fixture(autouse=True)
@@ -58,6 +87,18 @@ def isolated_dependencies(isolated_home: Path, monkeypatch: pytest.MonkeyPatch) 
     running the suite locally may have it set for a real deployment."""
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
+
+
+@pytest.fixture(autouse=True)
+def no_release_lookup_reaches_github(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[None, None, None]:
+    """A scenario that serves a release list points these at its own fakes."""
+    monkeypatch.setattr(update_check, "GH_EXECUTABLE", "tz-ps-composer-test-no-such-gh")
+    monkeypatch.setattr(update_check, "RELEASES_URL", "http://127.0.0.1:9/releases")
+    update_check.forget_cached_releases()
+    yield
+    update_check.forget_cached_releases()
 
 
 @pytest.fixture(autouse=True)

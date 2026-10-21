@@ -1,0 +1,279 @@
+"""Real HiGHS solves of a one-node Calliope network holding custom constraints."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+from typing import Any
+
+import pandas as pd
+import pytest
+from tz_ps_models import (
+    CustomConstraint,
+    FailureReason,
+    NetworkModel,
+    build_constraint_binding_key,
+    build_constraint_dual_key,
+)
+from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies
+from tz_ps_solver_calliope import CalliopeSolver
+from tz_ps_solver_support import open_connection
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+
+from tz_ps_composer.network import Network
+
+pytestmark = pytest.mark.skipif(
+    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
+)
+
+_TIMESTEPS = [str(timestep) for timestep in pd.date_range("2005-01-01", periods=4, freq="h")]
+_DEMAND = [100.0, 80.0, 60.0, 100.0]
+
+
+def _build_network(
+    *constraints: tuple[str, str],
+    milp: bool = False,
+    techs: tuple[str, str] = ("ccgt", "peaker"),
+    carrier: str = "power",
+    node: str = "region1",
+) -> NetworkModel:
+    """The first tech's capacity is cheaper than the second's, so without a constraint the
+    first alone meets the peak demand of 100."""
+    cheap, dear = techs
+    network = Network("one-node", "calliope")
+    network.set_timesteps(_TIMESTEPS)
+    settings: dict[str, Any] = {"objective": "min_cost_optimisation"}
+    if milp:
+        settings["math"] = "milp: null\n"
+    network.add_component("Global", "global", **settings)
+    network.add_component("Node", node)
+    for name, capacity_cost in ((cheap, 10.0), (dear, 30.0)):
+        sizing = (
+            {"cap_method": "integer", "flow_cap_per_unit": 10.0}
+            if milp and name == dear
+            else {"flow_cap_max": 1000.0}
+        )
+        network.add_component(
+            "Tech",
+            name,
+            base_tech="supply",
+            lifetime=25.0,
+            **sizing,
+            **{
+                f"carrier_out[carriers={carrier}]": True,
+                "cost_flow_cap[costs=monetary]": capacity_cost,
+                "cost_flow_out[costs=monetary]": 0.01,
+                "cost_interest_rate[costs=monetary]": 0.1,
+            },
+        )
+        network.add_component("TechNode", f"{name}@{node}", tech=name, node=node)
+    network.add_component(
+        "Tech", "demand_power", base_tech="demand", **{f"carrier_in[carriers={carrier}]": True}
+    )
+    network.add_component(
+        "TechNode",
+        f"demand_power@{node}",
+        tech="demand_power",
+        node=node,
+        sink_use_equals=_DEMAND,
+    )
+    network.constraints = [
+        CustomConstraint(name=name, expression=expression) for name, expression in constraints
+    ]
+    network.validate()
+    return network.model
+
+
+def _solve(model: NetworkModel, build_solve_request: Any) -> NetworkHandover:
+    solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
+    return solver.solve(build_solve_request(model))
+
+
+def _metadata(written: NetworkHandover) -> dict[str, Any]:
+    with written.open_topology_for_read() as stream:
+        metadata: dict[str, Any] = json.loads(stream.read().decode("utf-8"))["metadata"]
+    return metadata
+
+
+def _flow_cap(
+    written: NetworkHandover, tech: str, carrier: str = "power", node: str = "region1"
+) -> float:
+    with written.open_topology_for_read() as stream:
+        parameters = json.loads(stream.read().decode("utf-8"))["parameters"]
+    (values,) = [
+        parameter["values"]
+        for parameter in parameters
+        if parameter["component_name"] == f"{tech}@{node}"
+        and parameter["attribute"] == f"flow_cap[carriers={carrier}]"
+    ]
+    return float(values[0])
+
+
+def _energy(written: NetworkHandover, tech: str) -> list[float]:
+    with open_connection(written, None) as connection:
+        rows = connection.execute(
+            "SELECT value FROM read_parquet('handover://series') "
+            "WHERE component_name = ? AND attribute = 'flow_out[carriers=power]' "
+            "ORDER BY timestep_index",
+            [f"{tech}@region1"],
+        ).fetchall()
+    return [float(value) for (value,) in rows]
+
+
+def test_without_a_constraint_ccgt_alone_meets_the_peak(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network()
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "ccgt") == pytest.approx(100.0, abs=1e-6)
+    assert _flow_cap(written, "peaker") == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_capacity_cap_holds_binds_and_reports_its_dual(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(("ccgt_cap", 'sum(flow_cap[techs="ccgt"]) <= 50'))
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "ccgt") == pytest.approx(50.0, abs=1e-6)
+    assert _flow_cap(written, "peaker") == pytest.approx(50.0, abs=1e-6)
+    metadata = _metadata(written)
+    assert metadata[build_constraint_binding_key("ccgt_cap")] is True
+    assert metadata[build_constraint_dual_key("ccgt_cap")] < 0.0
+
+
+def test_a_ratio_between_two_techs_holds(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(
+        ("ratio", 'sum(flow_cap[techs="peaker"]) >= 0.25 * sum(flow_cap[techs="ccgt"])')
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    ccgt, peaker = _flow_cap(written, "ccgt"), _flow_cap(written, "peaker")
+    assert peaker == pytest.approx(0.25 * ccgt, abs=1e-6)
+    assert ccgt + peaker == pytest.approx(100.0, abs=1e-6)
+    metadata = _metadata(written)
+    assert metadata[build_constraint_binding_key("ratio")] is True
+    assert metadata[build_constraint_dual_key("ratio")] > 0.0
+
+
+def test_a_slack_constraint_is_not_binding_and_has_a_dual_of_zero(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(
+        ("loose", 'sum(flow_cap[techs="ccgt"]) <= 500'),
+        ("tight", 'sum(flow_cap[techs="ccgt", nodes="region1", carriers="power"]) <= 50'),
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    metadata = _metadata(written)
+    assert metadata[build_constraint_binding_key("loose")] is False
+    assert metadata[build_constraint_dual_key("loose")] == pytest.approx(0.0, abs=1e-9)
+    assert metadata[build_constraint_binding_key("tight")] is True
+
+
+def test_a_flow_sum_adds_every_timestep(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(("peaker_energy", 'sum(flow_out[techs="peaker"]) >= 120'))
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert sum(_energy(written, "peaker")) == pytest.approx(120.0, abs=1e-6)
+    assert _metadata(written)[build_constraint_binding_key("peaker_energy")] is True
+
+
+def test_a_quantity_that_matches_nothing_counts_as_zero(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(
+        ("cap", 'sum(flow_cap[techs="ccgt"]) + sum(flow_cap[techs="ghost"]) <= 50')
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "ccgt") == pytest.approx(50.0, abs=1e-6)
+
+
+def test_a_constraint_with_no_variable_fails_the_run_as_invalid_naming_it(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("nothing", 'sum(flow_cap[techs="ghost"]) <= 5'))
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solve(model, build_solve_request)
+
+    # Assert
+    assert raised.value.reason is FailureReason.INVALID
+    assert "`nothing`" in str(raised.value)
+
+
+def test_a_milp_reports_binding_and_no_dual(build_solve_request: Any) -> None:
+    # Arrange
+    model = _build_network(("ccgt_cap", 'sum(flow_cap[techs="ccgt"]) <= 50'), milp=True)
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    metadata = _metadata(written)
+    assert metadata[build_constraint_binding_key("ccgt_cap")] is True
+    assert build_constraint_dual_key("ccgt_cap") not in metadata
+
+
+def test_a_constraint_written_with_its_quantity_on_the_right_holds(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    model = _build_network(("ccgt_cap", '50 >= sum(flow_cap[techs="ccgt"])'))
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "ccgt") == pytest.approx(50.0, abs=1e-6)
+    assert _metadata(written)[build_constraint_binding_key("ccgt_cap")] is True
+
+
+def test_a_filter_holds_labels_calliope_could_not_parse_in_its_maths(
+    build_solve_request: Any,
+) -> None:
+    # Arrange
+    carrier, node = "power-ac", "café"
+    model = _build_network(
+        (
+            "storage_cap",
+            'sum(flow_cap[techs="storage", carriers="power-ac", nodes="café"]) <= 50',
+        ),
+        ("storage_energy", 'sum(flow_out[techs="storage"]) >= 0'),
+        techs=("storage", "peaker"),
+        carrier=carrier,
+        node=node,
+    )
+
+    # Act
+    written = _solve(model, build_solve_request)
+
+    # Assert
+    assert _flow_cap(written, "storage", carrier, node) == pytest.approx(50.0, abs=1e-6)
+    assert _flow_cap(written, "peaker", carrier, node) == pytest.approx(50.0, abs=1e-6)
+    metadata = _metadata(written)
+    assert metadata[build_constraint_binding_key("storage_cap")] is True
+    assert metadata[build_constraint_dual_key("storage_cap")] < 0.0
+    assert metadata[build_constraint_binding_key("storage_energy")] is False

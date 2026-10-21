@@ -1,4 +1,4 @@
-.PHONY: install dev lint test check bundle
+.PHONY: install dev lint test check bundle e2e
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -7,6 +7,7 @@ STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 install:
 	$(MAKE) -C backend install
 	$(MAKE) -C frontend install
+	$(MAKE) -C desktop install
 
 # Both dev servers, backend on :8080 and frontend on :3000. The frontend proxies
 # the API's paths to the backend, so use :3000 — :8080 serves no app.
@@ -21,10 +22,12 @@ dev:
 lint:
 	$(MAKE) -C backend lint
 	$(MAKE) -C frontend lint
+	$(MAKE) -C desktop lint
 
 test:
 	$(MAKE) -C backend test
 	$(MAKE) -C frontend test
+	$(MAKE) -C desktop test
 
 # Neither of these has a backend counterpart: mypy runs as a pre-commit hook, so
 # `lint` covers it, and `bundle` below only copies this build into the backend
@@ -33,6 +36,8 @@ test:
 check: lint test
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
+	$(MAKE) -C desktop typecheck
+	$(MAKE) -C desktop build
 
 # The built frontend, copied into tz_ps_app so it serves the app and the API from one
 # origin.
@@ -41,3 +46,7 @@ bundle:
 	rm -rf $(STATIC_DIR)
 	mkdir -p $(STATIC_DIR)
 	cp -R frontend/dist/. $(STATIC_DIR)/
+
+# Not part of `check`: it needs a browser and starts a backend per worker.
+e2e: bundle
+	$(MAKE) -C frontend e2e
