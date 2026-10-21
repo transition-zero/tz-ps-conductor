@@ -379,10 +379,13 @@ _TARGETS = {
     "is a directory": "directory",
     "is an existing read-only file": "read-only",
     "is in a directory the process cannot write to": "locked",
+    "ends in .H5, the name of its own series file": "series-name",
 }
 
 
 def _prepare_target(directory: Path, target: str) -> Path:
+    if target == "series-name":
+        return directory / "system.H5"
     if target == "directory":
         path = directory / "system.json"
         path.mkdir()

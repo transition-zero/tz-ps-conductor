@@ -148,6 +148,23 @@ def test_a_series_on_an_axis_with_no_timestamps_refuses_the_write(tmp_path: Path
     assert list(target.parent.iterdir()) == []
 
 
+def test_a_document_path_that_names_its_own_series_file_refuses_the_write(tmp_path: Path) -> None:
+    # Arrange
+    model = _model_with_a_series(("2030-01-01T00:00:00", "2030-01-01T01:00:00"))
+    target = tmp_path / "out" / "system.H5"
+    target.parent.mkdir()
+
+    # Act
+    with pytest.raises(NetworkWriteError) as refused:
+        write_sienna_network(model, target)
+
+    # Assert
+    assert refused.value.slug == "unwritable-target"
+    assert refused.value.path == target
+    assert refused.value.detail == "the document path would name its own series file"
+    assert list(target.parent.iterdir()) == []
+
+
 def test_a_series_on_a_timestamped_axis_is_written(tmp_path: Path) -> None:
     model = _model_with_a_series(("2030-01-01T00:00:00", "2030-01-01T01:00:00"))
 

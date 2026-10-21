@@ -118,6 +118,7 @@ Feature: Writing a Sienna network file
       | is a directory                                |
       | is an existing read-only file                 |
       | is in a directory the process cannot write to |
+      | ends in .H5, the name of its own series file  |
 
   Scenario: A write to an existing file replaces it
     Given a Sienna network imported from a document with series, and a writable file at the target path that holds other content

@@ -29,6 +29,10 @@ WRITE_FAILED: Final = "write-failed"
 
 
 def write_sienna_network(model: NetworkModel, path: Path) -> None:
+    if path.suffix.lower() == ".h5":
+        raise NetworkWriteError(
+            UNWRITABLE_TARGET, path, "the document path would name its own series file"
+        )
     series_path = path.with_suffix(".h5")
     for target in (path, series_path):
         _validate_target(target, path)
