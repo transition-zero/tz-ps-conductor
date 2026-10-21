@@ -1,9 +1,10 @@
-# PyPSA examples: what the composer cannot do yet
+# PyPSA capability coverage
 
-This document lists what `tz_ps_composer` cannot express, or answers differently, when it
-builds PyPSA's own example models. Each gap below is asserted in a notebook in this
-directory. When a gap closes, its notebook fails and names this file, so the two stay in
-step.
+This report shows how much of PyPSA `tz_ps_composer` covers. It ports PyPSA's own example
+models, solves each one, and compares the answer with PyPSA's. It lists what the composer
+cannot express or answers differently (the gaps), and what works without change. Each gap
+below is asserted in a notebook in this directory. When a gap closes, its notebook fails and
+names this file, so the two stay in step.
 
 The examples are the 50 notebooks in PyPSA's
 [`docs/examples`](https://github.com/PyPSA/PyPSA/tree/v1.4.0/docs/examples) at v1.4.0, the
