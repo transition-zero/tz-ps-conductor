@@ -42,6 +42,7 @@ _NOT_RELEASED = frozenset(
         "tz-ps-reader-sienna",
         "tz-ps-writer-sienna",
         "tz-ps-sienna-hdf5",
+        "tz-ps-solver-sienna",
     }
 )
 # The Sienna packages are not released, so the wheel must not carry their libraries either.

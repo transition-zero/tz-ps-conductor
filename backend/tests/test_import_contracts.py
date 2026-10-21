@@ -411,6 +411,18 @@ def test_every_solver_package_is_in_the_warehouse_contract() -> None:
     assert contract["forbidden_modules"] == ["tz_ps_datawarehouse"]
 
 
+def test_the_sienna_solver_does_not_import_the_warehouse() -> None:
+    source = _PYPROJECT.parent / "libs" / "tz_ps_solver_sienna" / "src" / "tz_ps_solver_sienna"
+    assert source.is_dir()
+
+    assert any(
+        contract["type"] == "forbidden"
+        and "tz_ps_solver_sienna" in contract["source_modules"]
+        and contract["forbidden_modules"] == ["tz_ps_datawarehouse"]
+        for contract in _import_linter_config()["contracts"]
+    )
+
+
 # The composition root configures the OpenTelemetry SDK once; code below it records
 # signals through opentelemetry-api alone. import-linter cannot forbid a subpackage of
 # an external package, so this scan is what holds the rule.
