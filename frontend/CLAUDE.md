@@ -102,7 +102,7 @@ build users run. What counts as failing, the report and the tracking issue's pla
                    format-number.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts,
                    progress-toast.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download, run-log, series, indexed-db
+                   networks, explorer, download, run-log, series, indexed-db, drop
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -273,6 +273,11 @@ hooks.
   `accept` filters only the picker, so the validator checks the extension too, ignoring
   case: a drop goes around `accept`. A test of that refusal uploads with
   `userEvent.setup({ applyAccept: false })`.
+- **A file field is shown with `FileDropZone`, and its dialog takes a drop anywhere.**
+  The dialog spreads `useFileDrop`'s `targetProps` on its `DialogContent`, passes `over`
+  to the zone, and ignores a drop while the form submits. A drop goes through the same
+  field and validator as the picker. A file the validator refuses does not rename the
+  network.
 - **A long job is polled with a plain loop over the generated call, not `useQuery`**:
   `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
@@ -330,6 +335,8 @@ finding.
 
 | For | Use | From |
 | --- | --- | --- |
+| A file input as a drop zone: idle with "Choose file" (and "Choose folder" given `onFolder`), a drag over it, a loaded file's name and size with "Choose another", and refused; the drop target is the caller's | `FileDropZone` | `ui/components/file-drop-zone` |
+| A drop target for a drag that holds files: `over` without flicker across children, and the drop's files and entries, read during the event (a folder is an entry with `isDirectory`) | `useFileDrop` | `ui/hooks/use-file-drop` |
 | A status (run, network) | `StatusPill`, `StatusDot`, given a tone; the feature keeps only its status→tone map | `ui/components/status` |
 | An error banner | `Alert variant="destructive"`, not a hand-made `role="alert"` box | `ui/components/alert` |
 | A link inside text | the `text-link` utility class | `ui/styles.css` |
@@ -530,6 +537,11 @@ under jsdom, which fails every `renderWithRouter` test.
   reads the body with `request.text()` and matches the part's `filename`, because Node's
   multipart parser fails on it under jsdom. Fake a size with
   `Object.defineProperty(file, "size", …)`. `new-network-import.test.tsx` has the pattern.
+- jsdom has no `DataTransfer`. `drop(...items)` in `src/test/drop.ts` builds one for
+  `fireEvent.dragEnter`, `dragOver` and `drop`, with `files`, `types` and `items` whose
+  `webkitGetAsEntry` gives file and directory entries. `directory(name, children)`
+  makes a folder, which reads at most 100 entries a call, as a browser's does, and shows
+  in `files` too. `fakeFile` is Node's `File`, and `textDrag()` a drag of text.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.
