@@ -19,7 +19,6 @@ from tz_ps_pypsa.statics import import_pypsa_network
 
 
 def _held(value: object) -> object:
-    """An array as a tuple of floats, to compare with a tuple."""
     if isinstance(value, np.ndarray):
         return tuple(value.tolist())
     return value

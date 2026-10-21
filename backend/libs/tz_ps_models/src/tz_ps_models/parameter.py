@@ -230,7 +230,7 @@ class Parameter(BaseModel):
     __hash__ = None  # type: ignore[assignment]
 
     if TYPE_CHECKING:
-        # Pydantic would type each array field as the array it holds, not as what it reads.
+        # Pydantic would type each array field as the array it holds, not as what a caller writes.
         def __init__(
             self,
             *,

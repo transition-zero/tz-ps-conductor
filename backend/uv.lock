@@ -2910,6 +2910,11 @@ dependencies = [
     { name = "tz-ps-models" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "numpy" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "pandas", specifier = ">=3.0.5" },
@@ -2918,6 +2923,9 @@ requires-dist = [
     { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
 ]
+
+[package.metadata.requires-dev]
+dev = [{ name = "numpy", specifier = ">=2" }]
 
 [[package]]
 name = "tz-ps-composer-backend"
@@ -3266,6 +3274,7 @@ name = "tz-ps-pypsa"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_pypsa" }
 dependencies = [
+    { name = "numpy" },
     { name = "pandas" },
     { name = "pydantic" },
     { name = "tz-ps-constraints" },
@@ -3274,6 +3283,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "numpy", specifier = ">=2" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "tz-ps-constraints", editable = "libs/tz_ps_constraints" },
