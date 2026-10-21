@@ -34,6 +34,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -105,7 +106,12 @@ class ThreadedNetworkWarehouse:
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -217,6 +223,9 @@ class ThreadedDurableRunStore:
 
     async def get(self, run_id: str) -> Run:
         return await to_thread(self._store.get, run_id)
+
+    async def get_view(self, run_id: str) -> RunView:
+        return await to_thread(self._store.get_view, run_id)
 
     async def exists(self, run_id: str) -> bool:
         return await to_thread(self._store.exists, run_id)

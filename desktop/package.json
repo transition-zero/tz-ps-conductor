@@ -1,0 +1,37 @@
+{
+  "name": "tz-ps-composer-desktop",
+  "productName": "TZ Power System Composer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "engines": {
+    "node": ">=22.18 <23 || >=23.6"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": ">=22.18 <23 || >=23.6",
+      "onFail": "error"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "tsc -p tsconfig.build.json && electron .",
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "check": "biome check",
+    "package": "tsc -p tsconfig.build.json && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@playwright/test": "1.64.1",
+    "@types/node": "22.20.5",
+    "electron": "44.9.0",
+    "electron-builder": "26.15.3",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.10"
+  }
+}

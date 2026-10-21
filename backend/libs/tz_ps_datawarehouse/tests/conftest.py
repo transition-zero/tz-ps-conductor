@@ -1,20 +1,13 @@
 from __future__ import annotations
 
-import asyncio
 import json
-import shutil
-import tempfile
-import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
-from embedded_postgres.postgres_server import get_server
-from sqlalchemy.engine import URL, make_url
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
+from embedded_postgres.postgres_server import PostgresServer
 from tz_ps_datawarehouse import (
     DurableRunStore,
     LogCap,
@@ -25,15 +18,19 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_json_project_warehouse import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.json_network_warehouse import JsonNetworkWarehouse
-from tz_ps_datawarehouse.adapters.outbound.json_project_warehouse import JsonProjectWarehouse
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncNetworkWarehouse,
@@ -44,46 +41,22 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
-from tz_ps_datawarehouse.config import POSTGRESQL_SCHEME
 from tz_ps_models import NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-
-
-@pytest.fixture(scope="session")
-def postgresql_server() -> Iterator[URL]:
-    """One server for each test process, so each pytest-xdist worker starts its own."""
-    # Not under tmp_path: on Windows, Python 3.13 makes its 0o700 folders unreadable to initdb.
-    folder = Path(tempfile.gettempdir()) / f"tz-ps-postgresql-{uuid.uuid4().hex}"
-    folder.mkdir()
-    server = get_server(folder / "data", cleanup_mode="delete")
-    try:
-        yield make_url(server.get_uri()).set(drivername=POSTGRESQL_SCHEME, password=None)
-    finally:
-        server.cleanup()
-        shutil.rmtree(folder, ignore_errors=True)
+from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 
 
 @pytest.fixture()
-def postgresql_url(postgresql_server: URL) -> Iterator[str]:
-    """An empty database of its own for each test."""
-    database = f"test_{uuid.uuid4().hex}"
-    _run_as_administrator(postgresql_server, f'CREATE DATABASE "{database}"')
-    yield postgresql_server.set(database=database).render_as_string(hide_password=False)
-    _run_as_administrator(postgresql_server, f'DROP DATABASE "{database}" WITH (FORCE)')
+def restartable_postgresql_server() -> Iterator[PostgresServer]:
+    """A server of its own, so a restart leaves every other test's server alone."""
+    with run_embedded_server() as server:
+        yield server
 
 
-def _run_as_administrator(server: URL, statement: str) -> None:
-    async def run() -> None:
-        # CREATE DATABASE refuses to run inside a transaction.
-        engine = create_async_engine(server, isolation_level="AUTOCOMMIT", poolclass=NullPool)
-        try:
-            async with engine.connect() as connection:
-                await connection.exec_driver_sql(statement)
-        finally:
-            await engine.dispose()
-
-    asyncio.run(run())
+@pytest.fixture()
+def restartable_postgresql_url(restartable_postgresql_server: PostgresServer) -> Iterator[str]:
+    yield from create_test_database(build_server_url(restartable_postgresql_server))
 
 
 @pytest.fixture()
@@ -135,19 +108,41 @@ class _Warehouses(NamedTuple):
     """False for a backend storing one version and no genealogy, which the contract
     exempts from the run-authored version guarantees."""
 
-    stores_components: bool = True
-    """False for a backend that keeps each network's record and versions but not yet its
-    components, which skips every test that reads a version back."""
+    records_a_rename_version: bool
+    """True for a backend that writes a version into each network's history when its
+    project is renamed."""
+
+    stores_series: bool = True
+    """False for a backend that does not yet store a series or take a handover, which
+    skips every test that needs one."""
+
+    deletes_versions: bool = True
+    """False for a backend that does not yet delete one version, which skips the tests of
+    ``delete_version``."""
+
+    saves_versions: bool = True
+    """False for a backend that does not yet save a version after the first, which skips
+    every test that does."""
 
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
-    return _Warehouses(networks, JsonProjectWarehouse(root, networks), keeps_every_version=False)
+    return _Warehouses(
+        networks,
+        JsonProjectWarehouse(root, networks),
+        keeps_every_version=False,
+        records_a_rename_version=False,
+    )
 
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
-    return _Warehouses(networks, GitJsonProjectWarehouse(root, networks), keeps_every_version=True)
+    return _Warehouses(
+        networks,
+        GitJsonProjectWarehouse(root, networks),
+        keeps_every_version=True,
+        records_a_rename_version=True,
+    )
 
 
 def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Warehouses:
@@ -161,7 +156,10 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse.networks,
         warehouse.projects,
         keeps_every_version=True,
-        stores_components=False,
+        records_a_rename_version=False,
+        stores_series=False,
+        deletes_versions=False,
+        saves_versions=False,
     )
 
 
@@ -218,9 +216,26 @@ def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
 
 
 @pytest.fixture()
-def needs_components(_both_warehouses: _Warehouses) -> None:
-    if not _both_warehouses.stores_components:
-        pytest.skip("this backend stores no components yet")
+def records_a_rename_version(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.records_a_rename_version
+
+
+@pytest.fixture()
+def needs_series(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.stores_series:
+        pytest.skip("this backend stores no series yet")
+
+
+@pytest.fixture()
+def needs_version_deletes(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.deletes_versions:
+        pytest.skip("this backend deletes no single version yet")
+
+
+@pytest.fixture()
+def needs_saves(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.saves_versions:
+        pytest.skip("this backend saves no later version yet")
 
 
 @dataclass(frozen=True)

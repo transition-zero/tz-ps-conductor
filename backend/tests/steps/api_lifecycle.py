@@ -229,8 +229,14 @@ def _(unregister_framework: Callable[[str], None], name: str) -> None:
 
 
 @given(parsers.parse("a running API against an empty {backend} warehouse"))
-def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
-    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+) -> None:
+    client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
+    _start(lifecycle_context, client)
 
 
 def _start(context: LifecycleContext, client: TestClient) -> None:
@@ -540,6 +546,24 @@ def _(lifecycle_context: LifecycleContext, count: int) -> None:
 def _(lifecycle_context: LifecycleContext, network: str, project: str, framework: str) -> None:
     lifecycle_context.response = create_network(
         _client(lifecycle_context), project, network, framework
+    )
+
+
+@when(
+    parsers.parse(
+        'network "{network}" is created in "{project}" on the "{framework}" framework'
+        ' with timesteps "{labels}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext, network: str, project: str, framework: str, labels: str
+) -> None:
+    lifecycle_context.response = create_network(
+        _client(lifecycle_context),
+        project,
+        network,
+        framework,
+        [label.strip() for label in labels.split(",")],
     )
 
 
@@ -867,7 +891,7 @@ def _(lifecycle_context: LifecycleContext, name: str, port: int, value: float) -
 
 @then(parsers.parse('generator "{name}" reports a p_nom_opt of {value:f}'))
 def _(lifecycle_context: LifecycleContext, name: str, value: float) -> None:
-    assert _body(lifecycle_context)["outputs"]["generators"]["p_nom_opt"][name] == [value]
+    assert _body(lifecycle_context)["outputs"]["generators"]["p_nom_opt"][name] == value
 
 
 @then(parsers.parse('the listing names "{name}" with component_type "{segment}"'))
@@ -897,7 +921,14 @@ def _(lifecycle_context: LifecycleContext, name: str, first: float, second: floa
     assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second]
 
 
-@then("every output series has one value per snapshot")
+@then(parsers.parse('generator "{name}" reports a p of {first:f}, {second:f} then {third:f}'))
+def _(
+    lifecycle_context: LifecycleContext, name: str, first: float, second: float, third: float
+) -> None:
+    assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second, third]
+
+
+@then("every output is one number or one value per snapshot")
 def _(lifecycle_context: LifecycleContext) -> None:
     body = _body(lifecycle_context)
     series = [
@@ -905,6 +936,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
         for by_field in body["outputs"].values()
         for by_component in by_field.values()
         for values in by_component.values()
+        if isinstance(values, list)
     ]
     assert series, "nothing was reported, so an alignment check proves nothing"
     assert {len(values) for values in series} == {len(body["snapshots"])}

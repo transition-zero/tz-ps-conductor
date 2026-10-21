@@ -17,8 +17,10 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound import _json_rename
-from tz_ps_datawarehouse.adapters.outbound._paths import list_network_record_paths
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    list_network_record_paths,
+)
 from tz_ps_models import OBJECTIVE, NetworkKey, NetworkModel, NetworkRef, ProjectModel
 from tz_ps_ports import (
     Executor,

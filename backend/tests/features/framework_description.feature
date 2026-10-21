@@ -7,14 +7,14 @@ Feature: Describing the installed frameworks over HTTP
     Given a running API against an empty warehouse
     When the frameworks are listed
     Then the API answers 200
-    And the listing holds framework "PyPSA" at version "1.3.0"
+    And the listing holds framework "PyPSA" at version "1.4.0"
     And every listed framework carries a sha256 revision and a count of its component types
 
   Scenario Outline: A framework is read under any casing, and named in its declared spelling
     Given a running API against an empty warehouse
     When framework "<segment>" is read
     Then the API answers 200
-    And the framework body names "PyPSA" at version "1.3.0"
+    And the framework body names "PyPSA" at version "1.4.0"
 
     Examples:
       | segment |
@@ -22,9 +22,17 @@ Feature: Describing the installed frameworks over HTTP
       | PYPSA   |
       | PyPSA   |
 
+  # The revision PyPSA 1.3.0's description had on main, which cannot be computed once 1.4.0
+  # is installed.
+  Scenario: The framework revision is not the one PyPSA 1.3.0 gave
+    Given a running API against an empty warehouse
+    When framework "pypsa" is read
+    Then the API answers 200
+    And the framework body's revision is not "sha256:bf6c9665191ae3d82be983326ec1a4d584dfb7233097158fb10b775628a92260"
+
   Scenario: A framework this deployment lacks is not found
     Given a running API against an empty warehouse
-    When framework "calliope" is read
+    When framework "genx" is read
     Then the API answers 404
     And the problem is a "framework-not-found"
 
@@ -53,7 +61,7 @@ Feature: Describing the installed frameworks over HTTP
     Given a running API against an empty warehouse
     When framework "pypsa" is read with the ETag '"sha256:stale"'
     Then the API answers 200
-    And the framework body names "PyPSA" at version "1.3.0"
+    And the framework body names "PyPSA" at version "1.4.0"
 
   Scenario: The listing revalidated with the ETag it was served answers 304
     Given a running API against an empty warehouse
@@ -174,6 +182,24 @@ Feature: Describing the installed frameworks over HTTP
     Then the API answers 200
     And the type has no port families
 
+  # A family's pattern is how a client tells a member from any other name: PyPSA's
+  # numbered ports and Calliope's bracketed dimensions are both members of a family.
+  Scenario Outline: A component type lists its families with their patterns
+    Given a running API against an empty warehouse
+    When a client gets the <framework> <type> component type
+    Then its families include "<family>" with a pattern that fully matches "<member>"
+    And the pattern does not match "<non member>"
+
+    Examples:
+      | framework | type | family        | member                        | non member     |
+      | calliope  | Tech | cost_flow_cap | cost_flow_cap[costs=monetary] | cost_flow_capx |
+      | pypsa     | Link | efficiency    | efficiency2                   | efficiency1    |
+
+  Scenario: A Calliope component body with a bracketed attribute conforms to the contract
+    Given a Calliope Tech holding "cost_flow_cap[costs=monetary]"
+    When the component and its type's description are read over HTTP
+    Then both responses validate against contracts/openapi/core-api.yaml, including the required PortFamily pattern
+
   # A reference's value is the name of a component of the target type. Required: PyPSA
   # refuses a solve when that component is absent. Advisory: it only warns. A line's type
   # may instead name a standard type from the framework's shipped catalogue.
@@ -282,7 +308,7 @@ Feature: Describing the installed frameworks over HTTP
 
   Scenario Outline: The component types of a framework this deployment lacks are not found
     Given a running API against an empty warehouse
-    When <read> of framework "calliope" is read
+    When <read> of framework "genx" is read
     Then the API answers 404
     And the problem is a "framework-not-found"
 

@@ -21,7 +21,11 @@ class FailureReason(Enum):
     STORAGE_ERROR = "storage_error"
     SOLVER_ERROR = "solver_error"
     RETRIES_EXHAUSTED = "retries_exhausted"
+    OUT_OF_MEMORY = "out_of_memory"
     UNKNOWN = "unknown"
+    INVALID = "invalid"
+    """The network cannot be solved as it stands, such as a custom constraint holding no
+    decision variable."""
 
 
 class JobStatus(Enum):

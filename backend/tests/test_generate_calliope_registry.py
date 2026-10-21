@@ -159,23 +159,30 @@ def test_a_version_skew_with_the_solver_pin_fails_the_check(
     assert generator.check_runtime_skew("0.7.0", "0.7.0") == 0
 
 
-def test_the_runtime_pin_is_read_from_the_dev_group(tmp_path: Path) -> None:
+def test_the_runtime_pin_is_read_from_the_solver_dependencies(tmp_path: Path) -> None:
     generator = _generator()
     pyproject = _write(
         tmp_path / "pyproject.toml",
+        '[project]\ndependencies = ["tz-ps-calliope", "calliope==0.7.1"]\n'
         '[dependency-groups]\ncalliope-registry = ["calliope==0.7.0"]\n'
-        'dev = ["pytest>=8", "calliope==0.7.1"]\n',
+        'dev = ["calliope==0.7.2"]\n',
     )
 
     assert generator.pinned_runtime_version(pyproject) == "0.7.1"
     assert generator.pinned_calliope_version(pyproject) == "0.7.0"
 
 
+def test_the_runtime_pin_is_the_calliope_solvers() -> None:
+    generator = _generator()
+
+    assert generator.RUNTIME_PYPROJECT == (
+        generator.BACKEND_DIR / "libs" / "tz_ps_solver_calliope" / "pyproject.toml"
+    )
+
+
 def test_a_lower_bound_is_not_a_pin(tmp_path: Path) -> None:
     generator = _generator()
-    pyproject = _write(
-        tmp_path / "pyproject.toml", '[dependency-groups]\ndev = ["calliope>=0.7"]\n'
-    )
+    pyproject = _write(tmp_path / "pyproject.toml", '[project]\ndependencies = ["calliope>=0.7"]\n')
 
     with pytest.raises(generator.RegistryError, match="calliope=="):
         generator.pinned_runtime_version(pyproject)

@@ -5,6 +5,7 @@ import {
 	componentTypeDescription,
 	field,
 	fieldReference,
+	portFamily,
 } from "#/test/fixtures";
 import { createComponent, editField, emptyDraft } from "../draft/draft";
 import { type DeleteReading, type DraftReferences, planDeletes } from "./plan";
@@ -137,12 +138,7 @@ describe("the draft's own creates", () => {
 						field("bus1", { references: fieldReference("Bus") }),
 					],
 					port_families: [
-						{
-							name: "bus",
-							base: "bus1",
-							input: true,
-							references: fieldReference("Bus"),
-						},
+						portFamily("bus", "bus1", { references: fieldReference("Bus") }),
 					],
 				}),
 			],
@@ -193,6 +189,41 @@ describe("the draft's own creates", () => {
 		});
 		expect(plan.created).toEqual([{ type: "links", name: "L-new" }]);
 		expect(plan.deletes).toEqual([{ key: es3, cascade: false, referrers: [] }]);
+	});
+
+	test("a create naming the target through a member the family's pattern matches is removed, though its suffix is no port number", () => {
+		// Arrange
+		const draft = createComponent(emptyDraft("v-8"), "tunnels", {
+			name: "T-new",
+			bus_north: "ES3",
+			bus_2: "ES3",
+		});
+		const references: DraftReferences = {
+			...REFERENCES,
+			descriptions: new Map([
+				...REFERENCES.descriptions,
+				[
+					"tunnels",
+					componentTypeDescription("Tunnel", "tunnels", {
+						fields: [field("bus_base", { references: fieldReference("Bus") })],
+						port_families: [
+							portFamily("bus_", "bus_base", {
+								pattern: "^bus_(?:north|south)(?![\\s\\S])",
+								references: fieldReference("Bus"),
+							}),
+						],
+					}),
+				],
+			]),
+		};
+
+		// Act
+		const plan = planDeletes(draft, [unreferenced(es3)], [], references);
+
+		// Assert
+		expect(plan.rows).toContainEqual(
+			expect.objectContaining({ name: "T-new", attributes: ["bus_north"] }),
+		);
 	});
 
 	test("a field whose type another field chooses names the target only when that field holds the target's type", () => {

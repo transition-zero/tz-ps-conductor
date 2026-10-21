@@ -1,6 +1,7 @@
 # TZ Power System Composer
 
-Monorepo containing the frontend and backend for the TZ Power System Composer.
+Monorepo containing the frontend, backend and desktop app for the TZ Power System
+Composer.
 
 ## Layout
 
@@ -8,6 +9,7 @@ Monorepo containing the frontend and backend for the TZ Power System Composer.
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md.
+  desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md.
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
                  # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
@@ -19,8 +21,8 @@ tz-ps-composer/
   .gitignore     # single shared ignore file for the whole repo
 ```
 
-A subproject with its own stack gets its own `CLAUDE.md` and `Makefile`; both
-`backend/` and `frontend/` have them. This file covers only what spans both.
+A subproject with its own stack gets its own `CLAUDE.md` and `Makefile`; `backend/`,
+`frontend/` and `desktop/` have them. This file covers only what spans them.
 
 The root `Makefile` holds only targets that span both sides — `install`, `dev`,
 `lint`, `test`, `check` — and delegates to the subprojects rather than
@@ -63,7 +65,9 @@ required check pending forever.
   pins the same for the drift job's `release-manifest-check` step.
 - **`release.yml` runs only on dispatch, `nightly-release.yml` on dispatch and a
   schedule, `build-wheel.yml` only when a workflow calls it, and `deploy-pages.yml` on
-  dispatch or when `release.yml` calls it**, so none carries the draft guard. A real
+  dispatch or when `release.yml` calls it**, so none carries the draft guard. Both
+  release workflows also call `desktop.yml`, whose draft guard passes there, since the
+  event is the dispatch or the schedule. A real
   release or nightly refuses to start off `main`; a dry run may start from any branch.
   `deploy-pages.yml` deploys nothing while the repository variable `PAGES_API_BASE_URL`
   is unset. A published nightly's release notes go to Slack when the secret
@@ -88,9 +92,14 @@ required check pending forever.
   It reaches Google Cloud only once the four `GCP_*` repository variables and
   `PREVIEW_ACCESS_DOMAIN` are set, and a preview is always private, behind IAP. The
   workflow's header holds the one-off setup.
+- **`backend.yml` runs the acceptance scenarios in two jobs, one for each versioned
+  warehouse,** both with the draft guard. `bdd-git-sqlite` runs them on git, with SQLite
+  holding the runs, on the `test` job's matrix. `bdd-postgresql` runs them on
+  PostgreSQL, on Linux and the latest Python only. `test` leaves them out.
+  `backend/CLAUDE.md` says how a scenario chooses its warehouse.
 - **`lint.yml` and `secret-scan.yml` have no `paths:` filter**, so they are the jobs
   that can be marked required. `lint.yml` runs the root `make lint` (repo-wide hooks,
-  backend ruff/mypy, frontend Biome) and needs both toolchains. Adding a filter would
+  backend ruff/mypy, frontend and desktop Biome) and needs both toolchains. Adding a filter would
   leave a subproject unlinted on a PR that misses it.
 
 Every workflow action must be pinned to a full commit SHA (with a `# vX` comment)
@@ -103,19 +112,20 @@ bumps the SHAs and their comments.
 There is **one** pre-commit config, at the repo root (`.pre-commit-config.yaml`) —
 git allows a single pre-commit hook per repo and always runs it from the repo
 root, so the config must live there, not in a subproject. Language-specific hooks
-are scoped per subproject (`files: ^backend/…`, `^frontend/…`) and `cd` into it, so
+are scoped per subproject (`files: ^backend/…`, `^frontend/…`, `^desktop/…`) and `cd` into it, so
 `uv run` or `pnpm` resolves the right project. A hook that takes the filenames pre-commit passes gets
 them repo-relative, so it stays at the root and uses `uv run --project backend`
 instead of `cd`. `make -C backend lint` points pre-commit at this root config via
-`--config`, and skips the frontend's Biome hook so that target needs no Node
-toolchain; the root `make lint` runs Biome through `make -C frontend lint`.
+`--config`, and skips the frontend's and the desktop's Biome hooks so that target
+needs no Node toolchain; the root `make lint` runs Biome through `make -C frontend
+lint` and `make -C desktop lint`.
 
 **The hook runs from the main checkout's `backend/.venv`, in every worktree.** A sync
 there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
 and every commit in every worktree then fails with "No module named pre_commit". Three
 syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make serve` and the
 root `make dev` run the last, as `uv sync --package tz-ps-http --extra pypsa` in
-`backend/scripts/serve.sh`. Run `make -C backend install` in the
+`backend/scripts/serve.sh`, which adds `--extra calliope` only when `CALLIOPE=1`. Run `make -C backend install` in the
 main checkout to put it back. Do not judge a commit by filtering its output for `Failed`
 alone; check that the commit exists.
 
@@ -256,6 +266,28 @@ points at a deleted file is worse than no comment.
   epic, in order, and replace the draft section with the list of them.
 - `/epic` (`.claude/skills/epic/`) runs this process; `/stack` moves a stack's rungs onto
   their parents after a change.
+
+## Capabilities
+
+The frontend learns what the server can do from `GET /api/capabilities`, never from the
+shape of another response or from the config.
+
+- **A capability is named for what the user can do** (`network_history`), not for the
+  adapter behind it, so a new backend changes the server's answer and not the frontend.
+- **Each is `{is_available, reason, detail}`.** `reason` is a fixed slug the frontend
+  matches on, as it matches a problem's `type`, and a new reason is a contract change.
+  `detail` is a sentence a page may show, chiefly as the remedy, and may be reworded; the
+  page writes its own context around it.
+- **The capability types live in `backend/src/tz_ps_composer/capabilities.py`,** because
+  they describe the server and not the domain, so they do not go in `tz_ps_models`.
+- **The source of truth is the running server**, such as `NetworkWarehouse.keeps_history`,
+  since the server may fall back from what the config names.
+- The route sends an `ETag` and `Cache-Control: no-cache`. A page loader that depends on
+  a capability reads it again on each navigation with `loadCapabilities` from
+  `frontend/src/features/capabilities/capabilities.ts`, so an open tab sees a restart onto
+  other storage; the browser revalidates, so a repeat read is a 304. A component that
+  reads it from the cache alone, through `keepsHistory`, treats a pending or failed read
+  as the capability available.
 
 ## Decisions
 

@@ -21,8 +21,8 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A write whose If-Match names the version just read lands on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -37,8 +37,8 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A second series change with the same If-Match is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -53,11 +53,11 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A write naming a version another save displaced is refused
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     And the current version of network "baseline" of "acme" is set aside as "displaced" by a save from its parent
     When bus "zone_2" is added to "acme"/"baseline" if it is still at version "displaced"
@@ -76,8 +76,8 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: An If-Match of <value> is refused as not one strong entity-tag
     Given a running API against an empty warehouse
@@ -95,3 +95,23 @@ Feature: Guarding a write on the version the caller read
       | *               |
       | "one", "two"    |
       | "@latest"       |
+
+  Scenario: A run whose If-Match names a version a later save displaced answers 412 and queues nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And bus "zone_2" is added to "acme"/"baseline" if it is still at version "read"
+    Then the API answers 201
+    When a run of "acme"/"baseline" is submitted if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+    When the runs are listed
+    Then the run listing reports 0 runs in total, at limit 50 and offset 0
+
+  Scenario: A run whose If-Match names the current version solves that version
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And a run of "acme"/"baseline" is submitted if it is still at version "read"
+    Then the API answers 202
+    And the run's network names the version remembered as "read"

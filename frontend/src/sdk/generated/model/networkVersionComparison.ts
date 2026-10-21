@@ -52,6 +52,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ComparisonSummary } from './comparisonSummary.ts';
+import type { ConstraintComparison } from './constraintComparison.ts';
 import type { DescriptionComparison } from './descriptionComparison.ts';
 import type { NetworkVersion } from './networkVersion.ts';
 import type { NetworkVersionComparisonComponents } from './networkVersionComparisonComponents.ts';
@@ -77,5 +78,6 @@ export interface NetworkVersionComparison {
      */
   components: NetworkVersionComparisonComponents;
   series: SeriesComparison;
+  constraints: ConstraintComparison;
   summary: ComparisonSummary;
 }

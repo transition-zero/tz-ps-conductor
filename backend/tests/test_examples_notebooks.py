@@ -8,9 +8,13 @@ are not imported by anything.
 from __future__ import annotations
 
 import ast
+import importlib.util
+import json
 from pathlib import Path
+from typing import Any
 
 import nbformat
+import pandas as pd
 import pytest
 from nbclient import NotebookClient
 
@@ -24,13 +28,50 @@ def _notebooks() -> list[Path]:
     return sorted(_EXAMPLES.rglob("*.ipynb"))
 
 
+def _list_notebook_params(*, is_calliope_installed: bool) -> list[Any]:
+    """Each notebook as a test case. A Calliope notebook solves through Calliope, so on a
+    host without the calliope extra it is skipped rather than failed. A PyPSA notebook is
+    not marked, so a host without pypsa still fails it."""
+    skip = pytest.mark.skip(reason="calliope runtime required")
+    return [
+        pytest.param(
+            notebook,
+            id=notebook.stem,
+            marks=() if is_calliope_installed or not _is_calliope_example(notebook) else skip,
+        )
+        for notebook in _notebooks()
+    ]
+
+
+def _is_calliope_example(notebook: Path) -> bool:
+    return notebook.relative_to(_EXAMPLES).parts[0] == "calliope"
+
+
 def test_there_is_at_least_one_example_to_run() -> None:
     # rglob finding nothing would make the parametrised test below vacuous, and a
     # moved or renamed examples directory would look like a passing suite.
     assert _notebooks(), f"no notebooks under {_EXAMPLES}"
 
 
-@pytest.mark.parametrize("notebook", _notebooks(), ids=lambda p: p.stem)
+@pytest.mark.parametrize("is_calliope_installed", [True, False])
+def test_only_the_calliope_notebooks_skip_without_the_calliope_extra(
+    is_calliope_installed: bool,
+) -> None:
+    params = _list_notebook_params(is_calliope_installed=is_calliope_installed)
+
+    skipped = {
+        Path(str(param.values[0])).relative_to(_EXAMPLES).parts[0]
+        for param in params
+        if param.marks
+    }
+    assert [Path(str(param.values[0])) for param in params] == _notebooks()
+    assert skipped == (set() if is_calliope_installed else {"calliope"})
+
+
+@pytest.mark.parametrize(
+    "notebook",
+    _list_notebook_params(is_calliope_installed=importlib.util.find_spec("calliope") is not None),
+)
 def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> None:
     document = nbformat.read(notebook, as_version=4)
     # `allow_errors` keeps execution going past a failing cell, so one report names
@@ -154,3 +195,128 @@ def test_the_unsupported_framework_example_imports_no_framework_package() -> Non
     ]
     assert problems == []
     assert _UNSUPPORTED_FRAMEWORK.name in _PRE_COMMIT_CONFIG.read_text()
+
+
+_CALLIOPE_EXAMPLE = _EXAMPLES / "calliope" / "build_a_two_region_calliope_network.ipynb"
+_CALLIOPE_IMPORTS = ("import calliope", "from calliope", "tz_ps_calliope")
+
+requires_calliope = pytest.mark.skipif(
+    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
+)
+
+# Appended to an in-memory copy, so the notebook itself carries nothing for the test.
+_REPORT_CELL = """
+import json
+print(json.dumps({
+    'capacities': {str(name): float(value) for name, value in capacities.items()},
+    'objective': float(objective),
+}))
+"""
+
+
+def _report_the_calliope_example() -> dict[str, Any]:
+    document = nbformat.read(_CALLIOPE_EXAMPLE, as_version=4)
+    document.cells.append(nbformat.v4.new_code_cell(_REPORT_CELL))
+    NotebookClient(
+        document,
+        timeout=_EXECUTE_TIMEOUT_SECONDS,
+        kernel_name=_KERNEL,
+        resources={"metadata": {"path": str(_CALLIOPE_EXAMPLE.parent)}},
+    ).execute()
+    printed = "".join(
+        output["text"]
+        for output in document.cells[-1].get("outputs", [])
+        if output.get("output_type") == "stream" and output.get("name") == "stdout"
+    )
+    report: dict[str, Any] = json.loads(printed)
+    return report
+
+
+def _solve_the_calliope_example_directly() -> dict[str, Any]:
+    import calliope.model
+
+    monetary = {"index": "monetary", "dims": "costs"}
+    definition = {
+        "config": {
+            "init": {"name": "two-region", "mode": "base"},
+            "build": {"ensure_feasibility": False},
+        },
+        "techs": {
+            "ccgt": {
+                "base_tech": "supply",
+                "carrier_out": "power",
+                "flow_out_eff": 0.5,
+                "flow_cap_max": 3000.0,
+                "cost_flow_cap": {"data": 750.0, **monetary},
+                "cost_source_use": {"data": 0.02, **monetary},
+            },
+            "demand_power": {"base_tech": "demand", "carrier_in": "power"},
+            "ac": {
+                "base_tech": "transmission",
+                "carrier_in": "power",
+                "carrier_out": "power",
+                "link_from": "region1",
+                "link_to": "region2",
+                "flow_cap_max": 2000.0,
+            },
+        },
+        "nodes": {
+            "region1": {"latitude": 40.0, "longitude": -2.0, "techs": {"ccgt": None}},
+            "region2": {"latitude": 40.5, "longitude": -1.0, "techs": {"demand_power": None}},
+        },
+        "data_tables": {
+            "demand": {
+                "table": "demand",
+                "rows": "timesteps",
+                "columns": ["nodes", "techs"],
+                "add_dims": {"inputs": "sink_use_equals"},
+            }
+        },
+    }
+    demand = pd.DataFrame(
+        1000.0,
+        index=pd.date_range("2005-01-01", periods=48, freq="h", name="timesteps"),
+        columns=pd.MultiIndex.from_tuples([("region2", "demand_power")], names=["nodes", "techs"]),
+    )
+    model = calliope.model.read_dict(definition, data_table_dfs={"demand": demand})
+    model.build(backend="highs")
+    model.solve(solver_options={"output_flag": False})
+    assert model.runtime.termination_condition == "optimal"
+
+    flow_cap = model.results["flow_cap"].sel(carriers="power").to_series().dropna()
+    return {
+        "capacities": {
+            f"{tech}@{node}": float(value)
+            for (node, tech), value in flow_cap.items()
+            if tech != "ac"
+        },
+        "objective": float(model.results[model.config.build.objective]),
+    }
+
+
+@requires_calliope
+def test_the_calliope_example_matches_a_direct_calliope_solve() -> None:
+    composed = _report_the_calliope_example()
+    direct = _solve_the_calliope_example_directly()
+
+    assert composed["capacities"] == pytest.approx(direct["capacities"], rel=1e-6)
+    assert composed["objective"] == pytest.approx(direct["objective"], rel=1e-6)
+    assert sorted(direct["capacities"]) == ["ccgt@region1", "demand_power@region2"]
+
+
+def test_the_calliope_example_imports_no_calliope_and_suppresses_no_type() -> None:
+    cells = [
+        "".join(cell.source)
+        for cell in nbformat.read(_CALLIOPE_EXAMPLE, as_version=4).cells
+        if cell.cell_type == "code"
+    ]
+
+    problems = [
+        f"cell {index} contains {name!r}"
+        for index, source in enumerate(cells)
+        for name in (*_CALLIOPE_IMPORTS, "# type: ignore")
+        if name in source
+    ]
+    assert cells, "the notebook has no code cells"
+    assert problems == []
+    assert _CALLIOPE_EXAMPLE.name in _PRE_COMMIT_CONFIG.read_text()

@@ -30,6 +30,9 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    ConstraintProblem,
+    ConstraintsNotSupportedError,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     InvalidSolveParamsError,
     UnknownComponentTypeError,
@@ -54,16 +57,20 @@ from tz_ps_composer import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     get_config,
     get_import_store,
     get_runner,
     get_warehouse,
+    start_root_lock,
+    stop_root_lock,
     stop_runner,
     stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
@@ -85,6 +92,7 @@ from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
     LocatedError,
+    PositionedError,
     build_problem_schemas,
     build_series_patch_schemas,
 )
@@ -269,6 +277,22 @@ def _build_network_values_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_invalid_constraints_detail(exc: Exception) -> str:
+    return cast(InvalidConstraintsError, exc).summary
+
+
+def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
+    problems = cast(InvalidConstraintsError, exc).problems
+    return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
+
+
+def _build_constraint_error(problem: ConstraintProblem) -> LocatedError:
+    location = _build_location(("body", "constraints", problem.index, "expression"))
+    if problem.position is None:
+        return LocatedError(location=location, message=problem.message)
+    return PositionedError(location=location, message=problem.message, position=problem.position)
+
+
 def _build_refused_solve_params_detail(exc: Exception) -> str:
     count = len(cast(InvalidSolveParamsError, exc).failures)
     return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
@@ -432,6 +456,17 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_network_values_problems,
         log_detail=str,
     ),
+    InvalidConstraintsError: Problem(
+        422,
+        "invalid-constraints",
+        "Invalid constraints",
+        _build_invalid_constraints_detail,
+        _build_constraint_problems,
+        log_detail=str,
+    ),
+    ConstraintsNotSupportedError: Problem(
+        422, "constraints-not-supported", "Framework takes no constraints"
+    ),
     InvalidSolveParamsError: Problem(
         422,
         "invalid-solve-params",
@@ -454,6 +489,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         422, "component-name-reserved", "Component name is reserved"
     ),
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
+    UnsupportedImportFileError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     FileTooLargeError: Problem(413, "file-too-large", "File too large"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
@@ -565,6 +601,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
     try:
+        # Before anything opens the root, so a second process on it touches nothing.
+        start_root_lock()
         # A versioned backend opens its storage here, so an unusable root stops
         # startup before the runner recovers jobs against it.
         get_warehouse()
@@ -591,14 +629,17 @@ async def _stop_dependencies() -> None:
         try:
             await asyncio.to_thread(stop_warehouse)
         finally:
-            await asyncio.to_thread(stop_telemetry)
+            try:
+                await asyncio.to_thread(stop_telemetry)
+            finally:
+                stop_root_lock()
 
 
 async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_warehouse, stop_telemetry):
+    for stop in (stop_runner, stop_warehouse, stop_telemetry, stop_root_lock):
         try:
             await asyncio.to_thread(stop)
         except Exception:
@@ -610,7 +651,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
-        version="0.1.0",
+        version=get_release().version,
         lifespan=_build_dependencies,
         openapi_url=f"{API_PREFIX}/openapi.json",
         docs_url=f"{API_PREFIX}/docs",

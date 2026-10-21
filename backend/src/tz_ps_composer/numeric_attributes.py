@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 
-from tz_ps_models import AttributeFailure, NetworkModel, ValueShapeError, ValueType
+from tz_ps_models import AttributeFailure, ComponentType, NetworkModel, ValueShapeError, ValueType
 from tz_ps_models.values import is_curve_value
 
 from tz_ps_composer.errors import InvalidComponentAttributesError
@@ -23,23 +23,21 @@ def list_boolean_failures(
 ) -> list[AttributeFailure]:
     """A failure for each numeric attribute that holds a boolean, in the attributes' order.
     A type the framework does not declare has no numeric attribute."""
-    numeric = _list_numeric_attributes(model, component_type)
+    declared = model.find_component_type(component_type)
+    if declared is None:
+        return []
     return [
         AttributeFailure(attribute, reason)
         for attribute, value in attributes.items()
-        if attribute in numeric and (reason := _find_boolean_reason(value)) is not None
+        if _is_numeric(declared, attribute) and (reason := _find_boolean_reason(value)) is not None
     ]
 
 
-def _list_numeric_attributes(model: NetworkModel, component_type: str) -> frozenset[str]:
-    declared = model.find_component_type(component_type)
-    if declared is None:
-        return frozenset()
-    return frozenset(
-        parameter_type.name
-        for parameter_type in declared.parameter_types
-        if parameter_type.value_type in _NUMERIC_VALUE_TYPES
-    )
+def _is_numeric(declared: ComponentType, attribute: str) -> bool:
+    # A port family member (efficiency2, cost_flow_cap[costs=monetary]) is numeric when its
+    # base is, which only the type's family lookup knows.
+    parameter_type = declared.find_parameter_type(attribute)
+    return parameter_type is not None and parameter_type.value_type in _NUMERIC_VALUE_TYPES
 
 
 def _find_boolean_reason(value: object) -> str | None:

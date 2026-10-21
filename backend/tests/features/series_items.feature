@@ -23,11 +23,11 @@ Feature: Reading, replacing and deleting one series
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: Each write makes exactly one version, even one that changes nothing
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the current version of network "baseline" of "acme" is remembered as "before"
     And the series item "loads/p_set/demand" is put as [30.0, 20.0]
@@ -43,7 +43,7 @@ Feature: Reading, replacing and deleting one series
     And the network holds exactly one version after "again", the one the body reports
 
   Scenario Outline: A <method> saves the title and description it is given
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the series item "loads/p_set/demand" is put as [30.0, 20.0]
     And the series item "loads/p_set/demand" is <method> with "title=Upload%20p_set&description=Forward%20fill%2C%202%20values%20filled"
@@ -59,7 +59,7 @@ Feature: Reading, replacing and deleting one series
       | deleted           |
 
   Scenario Outline: A <method> left untitled keeps the server's title and request note: "<query>"
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the series item "loads/p_set/demand" is put as [30.0, 20.0]
     And the series item "loads/p_set/demand" is <method> with "<query>"
@@ -126,8 +126,8 @@ Feature: Reading, replacing and deleting one series
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A series the network does not hold is not found by a <method>
     Given a running API against an empty warehouse
@@ -241,6 +241,28 @@ Feature: Reading, replacing and deleting one series
       | loads/p_set/demand   | [30.0, "1.5"]  | Load.demand.p_set   | not a number at timestep index 1        |
       | loads/p_set/demand   | [30.0, null]   | Load.demand.p_set   | holds null at timestep index 1          |
 
+  Scenario: A series on a numbered bus port is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps with buses "a", "b" and "c" and a link "l" with bus2 "c"
+    And the network's current version is remembered
+    When the series item "links/bus2/l" is put as [1.0, 2.0]
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal names the series "Link.l.bus2"
+    And the refusal says "takes no series for 'bus2'"
+    And the network is still at the version that was remembered
+
+  Scenario: A numbered output port cannot be written outside a solve
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps with buses "a", "b" and "c" and a link "l" with bus2 "c"
+    And the network's current version is remembered
+    When the series item "links/p2/l" is put as [1.0, 2.0]
+    Then the API answers 422
+    And the problem is a "invalid-uploaded-series"
+    And the refusal names the series "Link.l.p2"
+    And the refusal says "takes no series for 'p2'"
+    And the network is still at the version that was remembered
+
   Scenario Outline: A body that is not one series' values is refused: <body>
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
@@ -267,7 +289,7 @@ Feature: Reading, replacing and deleting one series
     And the problem is a "unsupported-media-type"
 
   Scenario: A read at an earlier version answers that version's series
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the series item "loads/p_set/demand" is put as [30.0, 20.0]
     And the version the write answered is remembered

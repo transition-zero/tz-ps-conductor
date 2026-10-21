@@ -5,10 +5,18 @@ requires-python = ">=3.12,<3.14"
 # pyyaml, not ruamel.yaml: math_yaml.py adds the YAML 1.2 scalar rules Calliope's maths
 # needs to PyYAML's safe loader, so one YAML library serves the registry generator and
 # the framework.
+# pandas carries the frames import reads from and export hands to Calliope.
 dependencies = [
+    "pandas>=3.0.5",
+    "pydantic>=2.7",
     "pyyaml>=6",
+    "tz-ps-constraints",
     "tz-ps-models",
 ]
+
+# The composer may not import this package, so the composition root discovers it here.
+[project.entry-points."tz_ps_composer.frameworks"]
+tz-ps-calliope = "tz_ps_calliope:CalliopeFramework"
 
 [build-system]
 requires = ["hatchling"]
@@ -18,6 +26,7 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_calliope"]
 
 [tool.uv.sources]
+tz-ps-constraints = { workspace = true }
 tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]

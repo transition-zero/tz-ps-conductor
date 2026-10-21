@@ -9,7 +9,7 @@
 Feature: Copying a network under a new name
 
   Scenario: A copy at the current version holds what the source holds
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When the current version of network "baseline" of "acme" is remembered as "source"
     And network "baseline" of "acme" is copied as "scenario-a"
@@ -19,7 +19,7 @@ Feature: Copying a network under a new name
     And network "scenario-a" of "acme" holds what network "baseline" of "acme" held at version "source"
 
   Scenario: A copy at a named version holds what the source held then
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When version 4 of network "baseline" of "acme" is remembered as "before-series"
     And network "baseline" of "acme" is copied as "scenario-a" at version "before-series"
@@ -28,7 +28,7 @@ Feature: Copying a network under a new name
     And network "scenario-a" of "acme" holds no series
 
   Scenario: Copying leaves the source as it was
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When the current version of network "baseline" of "acme" is remembered as "source"
     And network "baseline" of "acme" is copied as "scenario-a"
@@ -38,7 +38,7 @@ Feature: Copying a network under a new name
     And network "baseline" of "acme" is still at version "source"
 
   Scenario: A copy goes into another project, under a name the source's project already holds
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When project "elsewhere" is created
     And the current version of network "baseline" of "acme" is remembered as "source"
@@ -49,7 +49,7 @@ Feature: Copying a network under a new name
     And network "baseline" of "elsewhere" holds what network "baseline" of "acme" held at version "source"
 
   Scenario: A copy goes into the unassigned project
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When the current version of network "baseline" of "acme" is remembered as "source"
     And network "baseline" of "acme" is copied as "loose" into "_unassigned"
@@ -59,7 +59,7 @@ Feature: Copying a network under a new name
     And network "loose" of "_unassigned" holds what network "baseline" of "acme" held at version "source"
 
   Scenario: A copy of a solved version holds no results
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -74,7 +74,7 @@ Feature: Copying a network under a new name
     Then the API answers 200
 
   Scenario: The copy's first version names its source, and a later version does not
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When project "elsewhere" is created
     And version 4 of network "baseline" of "acme" is remembered as "before-series"
@@ -85,7 +85,7 @@ Feature: Copying a network under a new name
     And no listed version after the first was copied from anything
 
   Scenario: A copy of a network in the unassigned project names that project as on the wire
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     When project "acme" is created
     And network "loose" is created in "_unassigned" on the "pypsa" framework
     And the current version of network "loose" of "_unassigned" is remembered as "source"
@@ -95,7 +95,7 @@ Feature: Copying a network under a new name
     Then the first listed version was copied from version "source" of network "loose" of "_unassigned"
 
   Scenario: The copy's first version is titled after the source version by default
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When network "baseline" of "acme" is copied as "scenario-a"
     And every version of network "scenario-a" of "acme" is listed
@@ -103,7 +103,7 @@ Feature: Copying a network under a new name
     And the first listed version is described by its request note
 
   Scenario: A blank description sent leaves the copy's first version described by its request note
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When network "baseline" of "acme" is copied with {"name": "scenario-a", "description": " "}
     Then the API answers 201
@@ -111,7 +111,7 @@ Feature: Copying a network under a new name
     Then the first listed version is described by its request note
 
   Scenario: The copy's first version takes the title and description sent
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When network "baseline" of "acme" is copied with {"name": "scenario-a", "title": "High demand", "description": "Demand up a tenth"}
     Then the API answers 201
@@ -130,31 +130,31 @@ Feature: Copying a network under a new name
 
     Examples:
       | backend     | case                                      | project | network  | body                                            | status | slug              |
-      | git-backed  | the source network does not exist         | acme    | ghost    | {"name": "scenario-a"}                          | 404    | network-not-found |
-      | git-backed  | the source project does not exist         | nowhere | baseline | {"name": "scenario-a"}                          | 404    | project-not-found |
-      | git-backed  | the version does not exist                | acme    | baseline | {"name": "scenario-a", "version_id": "no-such"} | 404    | version-not-found |
-      | git-backed  | the destination project does not exist    | acme    | baseline | {"name": "scenario-a", "project": "nowhere"}    | 404    | project-not-found |
-      | git-backed  | the name is taken in the source's project | acme    | baseline | {"name": "baseline"}                            | 409    | network-exists    |
-      | git-backed  | the name is taken in the destination      | acme    | baseline | {"name": "taken", "project": "elsewhere"}       | 409    | network-exists    |
-      | git-backed  | the name cannot be addressed              | acme    | baseline | {"name": "north/south"}                         | 422    | validation-failed |
-      | git-backed  | no name is sent                           | acme    | baseline | {"project": "elsewhere"}                        | 422    | validation-failed |
-      | git-backed  | the title is blank                        | acme    | baseline | {"name": "scenario-a", "title": " "}            | 422    | validation-failed |
-      | git-backed  | the title holds a line break              | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}    | 422    | validation-failed |
-      | git-backed  | the body names another field              | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}    | 422    | validation-failed |
-      | file-backed | the source network does not exist         | acme    | ghost    | {"name": "scenario-a"}                          | 404    | network-not-found |
-      | file-backed | the source project does not exist         | nowhere | baseline | {"name": "scenario-a"}                          | 404    | project-not-found |
-      | file-backed | the version does not exist                | acme    | baseline | {"name": "scenario-a", "version_id": "no-such"} | 404    | version-not-found |
-      | file-backed | the destination project does not exist    | acme    | baseline | {"name": "scenario-a", "project": "nowhere"}    | 404    | project-not-found |
-      | file-backed | the name is taken in the source's project | acme    | baseline | {"name": "baseline"}                            | 409    | network-exists    |
-      | file-backed | the name is taken in the destination      | acme    | baseline | {"name": "taken", "project": "elsewhere"}       | 409    | network-exists    |
-      | file-backed | the name cannot be addressed              | acme    | baseline | {"name": "north/south"}                         | 422    | validation-failed |
-      | file-backed | no name is sent                           | acme    | baseline | {"project": "elsewhere"}                        | 422    | validation-failed |
-      | file-backed | the title is blank                        | acme    | baseline | {"name": "scenario-a", "title": " "}            | 422    | validation-failed |
-      | file-backed | the title holds a line break              | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}    | 422    | validation-failed |
-      | file-backed | the body names another field              | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}    | 422    | validation-failed |
+      | versioned   | the source network does not exist         | acme    | ghost    | {"name": "scenario-a"}                          | 404    | network-not-found |
+      | versioned   | the source project does not exist         | nowhere | baseline | {"name": "scenario-a"}                          | 404    | project-not-found |
+      | versioned   | the version does not exist                | acme    | baseline | {"name": "scenario-a", "version_id": "no-such"} | 404    | version-not-found |
+      | versioned   | the destination project does not exist    | acme    | baseline | {"name": "scenario-a", "project": "nowhere"}    | 404    | project-not-found |
+      | versioned   | the name is taken in the source's project | acme    | baseline | {"name": "baseline"}                            | 409    | network-exists    |
+      | versioned   | the name is taken in the destination      | acme    | baseline | {"name": "taken", "project": "elsewhere"}       | 409    | network-exists    |
+      | versioned   | the name cannot be addressed              | acme    | baseline | {"name": "north/south"}                         | 422    | validation-failed |
+      | versioned   | no name is sent                           | acme    | baseline | {"project": "elsewhere"}                        | 422    | validation-failed |
+      | versioned   | the title is blank                        | acme    | baseline | {"name": "scenario-a", "title": " "}            | 422    | validation-failed |
+      | versioned   | the title holds a line break              | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}    | 422    | validation-failed |
+      | versioned   | the body names another field              | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}    | 422    | validation-failed |
+      | unversioned | the source network does not exist         | acme    | ghost    | {"name": "scenario-a"}                          | 404    | network-not-found |
+      | unversioned | the source project does not exist         | nowhere | baseline | {"name": "scenario-a"}                          | 404    | project-not-found |
+      | unversioned | the version does not exist                | acme    | baseline | {"name": "scenario-a", "version_id": "no-such"} | 404    | version-not-found |
+      | unversioned | the destination project does not exist    | acme    | baseline | {"name": "scenario-a", "project": "nowhere"}    | 404    | project-not-found |
+      | unversioned | the name is taken in the source's project | acme    | baseline | {"name": "baseline"}                            | 409    | network-exists    |
+      | unversioned | the name is taken in the destination      | acme    | baseline | {"name": "taken", "project": "elsewhere"}       | 409    | network-exists    |
+      | unversioned | the name cannot be addressed              | acme    | baseline | {"name": "north/south"}                         | 422    | validation-failed |
+      | unversioned | no name is sent                           | acme    | baseline | {"project": "elsewhere"}                        | 422    | validation-failed |
+      | unversioned | the title is blank                        | acme    | baseline | {"name": "scenario-a", "title": " "}            | 422    | validation-failed |
+      | unversioned | the title holds a line break              | acme    | baseline | {"name": "scenario-a", "title": "one\\ntwo"}    | 422    | validation-failed |
+      | unversioned | the body names another field              | acme    | baseline | {"name": "scenario-a", "framework": "pypsa"}    | 422    | validation-failed |
 
   Scenario: A copy refused for a name taken in the destination leaves that network as it was
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When project "elsewhere" is created
     And network "taken" is created in "elsewhere" on the "pypsa" framework
@@ -165,9 +165,9 @@ Feature: Copying a network under a new name
     When every version of network "taken" of "elsewhere" is listed
     Then the version listing holds 1 versions
 
-  # A file-backed warehouse keeps one version and no genealogy.
-  Scenario: A file-backed warehouse copies its current version and names no source
-    Given a running API against an empty file-backed warehouse
+  # An unversioned warehouse keeps one version and no genealogy.
+  Scenario: An unversioned warehouse copies its current version and names no source
+    Given a running API against an empty unversioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When the current version of network "baseline" of "acme" is remembered as "source"
     And network "baseline" of "acme" is copied as "scenario-a" at version "source"
@@ -176,8 +176,8 @@ Feature: Copying a network under a new name
     When every version of network "scenario-a" of "acme" is listed
     Then no listed version was copied from anything
 
-  Scenario: A file-backed warehouse refuses a version it no longer holds
-    Given a running API against an empty file-backed warehouse
+  Scenario: An unversioned warehouse refuses a version it no longer holds
+    Given a running API against an empty unversioned warehouse
     And project "acme" holds network "baseline" with timesteps, the dispatch components and their series
     When the current version of network "baseline" of "acme" is remembered as "earlier"
     And network "baseline" of "acme" is described as "changed since"

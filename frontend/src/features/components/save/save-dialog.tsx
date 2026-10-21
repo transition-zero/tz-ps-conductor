@@ -1,8 +1,12 @@
 import { ArrowCounterClockwiseIcon, PlayIcon } from "@phosphor-icons/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
 import { FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { findVersion } from "#/features/versions/version-label";
@@ -86,12 +90,13 @@ export function SaveVersionDialog({
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
 	onStale: () => void;
-	// Offers Save and run beside Save only, called once the version is saved. It must
-	// not reject: a rejection would leave the saved version's draft showing.
-	run?: () => Promise<void>;
+	// Offers Save and run beside Save only, called with the version once it is saved.
+	// It must not reject: a rejection would leave the saved version's draft showing.
+	run?: (version: string) => Promise<void>;
 	runOptions?: RunOptions;
 }) {
 	const queryClient = useQueryClient();
+	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	const { clearRefusal } = useComponentsEditor();
 	const [title, setTitle] = useState(() => suggestTitle(draft, typeNames));
 	const [description, setDescription] = useState("");
@@ -184,18 +189,24 @@ export function SaveVersionDialog({
 			),
 		]);
 		if (andRun && run !== undefined) {
-			await run();
+			await run(written.version_id);
 		}
 		writeDraft(project, network, undefined);
-		const number = await queryClient
-			.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
-			.then(
-				(versions) =>
-					findVersion(versions.items, written.version_id)?.version_number,
-				() => undefined,
-			);
+		const number = isHistoryKept
+			? await queryClient
+					.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
+					.then(
+						(versions) =>
+							findVersion(versions.items, written.version_id)?.version_number,
+						() => undefined,
+					)
+			: undefined;
 		toastSaved(
-			number,
+			isHistoryKept
+				? number === undefined
+					? undefined
+					: `v${number}`
+				: "the current version",
 			written.warnings,
 			removedDifference(draft, written.removed, typeNames),
 		);

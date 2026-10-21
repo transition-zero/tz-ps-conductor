@@ -9,7 +9,7 @@
 Feature: Restoring an earlier version of a network
 
   Scenario: An earlier version is restored on top of the current one
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "original"
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 150.0}}, {"op": "delete", "type": "loads", "name": "demand"}]} is sent as a batch to "acme"/"baseline"
@@ -42,7 +42,7 @@ Feature: Restoring an earlier version of a network
       """
 
   Scenario: A restore brings back the input series of the version it restores
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When a p_set of 30.0 then 20.0 is uploaded for load "demand"
     Then the API answers 200
@@ -59,7 +59,7 @@ Feature: Restoring an earlier version of a network
     And the read gives load "demand" a p_set of 30 then 20
 
   Scenario: A run's version on a side branch is restored on top of the current one
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -77,7 +77,7 @@ Feature: Restoring an earlier version of a network
     And the comparison finds no difference
 
   Scenario: A restored version holds no results, and the network reports not_run
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -97,7 +97,7 @@ Feature: Restoring an earlier version of a network
   # The solved version is restored, so the time axis is the solve's and only the restore
   # stands between the network and those results.
   Scenario: The network's results stop at a restore, and an earlier solve is still read by its version
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -117,7 +117,7 @@ Feature: Restoring an earlier version of a network
   # The edit after the second solve makes the read walk back past it: a walk that did not
   # stop at the solve would reach the restore beneath it.
   Scenario: The network's results come back once a solve after the restore succeeds
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -138,7 +138,7 @@ Feature: Restoring an earlier version of a network
   # The solve read the restored version, so the restore is beneath it even though the
   # solve's version is now on a side branch.
   Scenario: A solve after the restore still answers once it is overtaken
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
@@ -156,7 +156,7 @@ Feature: Restoring an earlier version of a network
     And the results are those of version "overtaken"
 
   Scenario: A restored version is titled after the version it restores
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the first version of network "baseline" of "acme" is remembered as "first"
     And version "first" of network "baseline" of "acme" is restored
@@ -165,7 +165,7 @@ Feature: Restoring an earlier version of a network
     And the version body is described by its request note
 
   Scenario: A restored version takes the title and description sent
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the first version of network "baseline" of "acme" is remembered as "first"
     And version "first" of network "baseline" of "acme" is restored with {"title": "Back to the empty network", "description": "Starting again"}
@@ -174,7 +174,7 @@ Feature: Restoring an earlier version of a network
     And the version body is described as "Starting again"
 
   Scenario Outline: A restore titled <case> is refused
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the first version of network "baseline" of "acme" is remembered as "first"
     And the current version of network "baseline" of "acme" is remembered as "current"
@@ -203,8 +203,8 @@ Feature: Restoring an earlier version of a network
 
     Examples:
       | backend     | count |
-      | git-backed  | 4     |
-      | file-backed | 1     |
+      | versioned   | 4     |
+      | unversioned | 1     |
 
   Scenario Outline: Restoring the current version writes nothing whatever a stale If-Match says, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -222,13 +222,13 @@ Feature: Restoring an earlier version of a network
 
     Examples:
       | backend     | count |
-      | git-backed  | 5     |
-      | file-backed | 1     |
+      | versioned   | 5     |
+      | unversioned | 1     |
 
-  # A file-backed warehouse holds no version but the current one, whose restore writes
-  # nothing, so only a git-backed one has a restore to guard.
+  # An unversioned warehouse holds no version but the current one, whose restore writes
+  # nothing, so only a versioned one has a restore to guard.
   Scenario: A restore whose If-Match is stale is refused
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the first version of network "baseline" of "acme" is remembered as "first"
     And the current version of network "baseline" of "acme" is remembered as "read"
@@ -250,12 +250,12 @@ Feature: Restoring an earlier version of a network
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
-  # A file-backed warehouse keeps one version, so a version written over is no longer held.
-  Scenario: A file-backed warehouse refuses to restore a version it no longer holds
-    Given a running API against an empty file-backed warehouse
+  # An unversioned warehouse keeps one version, so a version written over is no longer held.
+  Scenario: An unversioned warehouse refuses to restore a version it no longer holds
+    Given a running API against an empty unversioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When the current version of network "baseline" of "acme" is remembered as "before"
     And network "baseline" of "acme" is described as "For the 2030 run"
@@ -266,7 +266,7 @@ Feature: Restoring an earlier version of a network
     And the current version of network "baseline" of "acme" is version "after"
 
   Scenario: Restoring a version of a network the project does not hold is refused
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When version id "no-such-version" of network "elsewhere" of "acme" is restored
     Then the API answers 404

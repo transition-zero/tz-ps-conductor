@@ -37,6 +37,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make lint-imports` | import-linter alone, for a quick loop. `make lint` already runs it. |
 | `make test` | `uv run pytest -n auto` (xdist, one worker per core). |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
+| `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
@@ -51,7 +52,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA runtime) and start the HTTP API outside Docker. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -120,7 +121,8 @@ repeated here.
   through a `pytest11` entry point — `--import-mode=importlib` resolves every `tests/`
   directory to the bare module `tests`, so no member can import another's conftest.
   Consumers put `tz-ps-testing` in a dev group, never in `[project.dependencies]`;
-  import-linter enforces that no shipped module imports it.
+  import-linter enforces that no shipped module imports it, by keeping it the top row of
+  the layers contract.
 - **The test process never resets or replaces an OpenTelemetry global provider.** Each
   can be set only once per process, and `ProxyTracer` caches the first real tracer it
   resolves, so a reset leaves a module-level tracer bound to the old provider. A
@@ -152,6 +154,17 @@ repeated here.
   covered by scenarios only. HTTP and library scenarios are separate suites with no
   shared driver: an HTTP scenario names the status code, media type and problem slug it
   expects, which a shared driver would hide.
+
+  **A scenario names its warehouse by what it keeps, never by its adapter:** `versioned`
+  or `unversioned`, resolved by the `storage_by_backend` fixture. `versioned` is git, and
+  PostgreSQL under `--versioned-warehouse=postgresql`, which also makes PostgreSQL the
+  default. A step that writes its own config lays it over `default_storage` with
+  `api_client.build_config`, or its scenario leaves the run's warehouse. The
+  `bdd-postgresql` CI job runs the suite that way. A scenario that fails there until a
+  later part of the PostgreSQL warehouse is built is a line of
+  `tests/postgresql_expected_failures.txt`, under its reason. Each is a strict expected
+  failure, so a scenario that starts to pass fails the job until its line goes, and a
+  line no test carries fails a run of the whole file.
 - **A guarantee a backend does not keep is asserted, not skipped.** The warehouse
   contract suite reads `keeps_every_version` off the backend fixture and asserts the
   fixed values a `NON_VERSIONED` backend answers; a guarantee nobody asserts quietly
@@ -263,7 +276,12 @@ repeated here.
   the one place an adapter is imported late, and there is no lazy attribute machinery.
   The `only the warehouse library names a storage adapter` import contract holds this. A
   test whose subject *is* a backend reaches it at its full path
-  (`tz_ps_datawarehouse.adapters.outbound.sqlite_run_store`); shipped code does not.
+  (`tz_ps_datawarehouse.adapters.outbound.sqlite.run_store`); shipped code does not.
+- **`adapters/outbound/` has one folder for each database kind.** `git_document_store/`
+  holds the `GIT` and `NON_VERSIONED` adapters, `postgresql/` the PostgreSQL adapters and
+  `sqlite/` the SQLite stores. Each kind keeps its Alembic revisions in its own
+  `_migrations/`. A module that more than one kind imports stays in `adapters/outbound/`.
+  A module in a kind folder does not repeat the kind in its name.
 - **Only the composition root names an object store adapter.**
   `tz_ps_composer.dependencies.build_object_store(storage)` answers a `LocalObjectStore`
   rooted at `StorageConfig.object_store_path`; every other package holds the port. The
@@ -282,6 +300,12 @@ repeated here.
   component capability is its own choice — PyPSA generates a typed class per component;
   a framework may instead keep generic `ComponentModel`s keyed by attribute and declare
   capability from a vendored registry. `get_series_fields` resolves both.
+- **Code that two frameworks' readers or solvers share goes in a support package that
+  names no framework.** `tz_ps_reader_support` holds the NetCDF opener; `tz_ps_solver_support`
+  reads an input handover into a model and wide frames and writes the output handover. The `the support
+  packages do not know about frameworks` import contract forbids every framework package
+  in it, and `tests/test_import_contracts.py` fails when a `tz_ps_*_support` member or a
+  package declaring a framework, file loader or solver entry point is missing from it.
 - **The OpenTelemetry SDK is configured at the composition root, and nothing below it
   imports the SDK.** `tz_ps_composer.telemetry` sets the global providers once per
   process. A package below the composer takes its tracer, meter or logger from
@@ -313,6 +337,39 @@ repeated here.
   `stop_warehouse()` and `stop_telemetry()` so far. `stop_warehouse()` calls
   `Warehouse.stop`, which a backend fills when it starts something, and runs after
   `stop_runner()`, because the runner holds the warehouse.
+- **One process owns a storage root.** `start_root_lock()` takes an OS lock on
+  `<root>/state/composer.lock` (`flock` on POSIX, `msvcrt.locking` on Windows), so the OS
+  releases it however the process ends; a second process on the root gets
+  `StorageRootInUseError`. `tz-ps-composer serve` takes it before binding its port, and
+  exits with `ROOT_IN_USE_EXIT_CODE` (4), or with uvicorn's startup-failure code (3) when the
+  root cannot be created or opened; the HTTP lifespan takes it again (a no-op in
+  that process) before the warehouse opens, so `tz-ps-http` and a bare uvicorn hold it
+  too. `seed` and a notebook do not take it. `stop_root_lock()` runs last in the lifespan's
+  shutdown and in `clear_dependencies()`.
+- **A supervising process drives `serve` through its standard streams.** Once the server
+  is listening, `serve` prints `Serving Composer at <url>` and then one JSON line,
+  `{"event": "listening", "url": "<url>"}`, carrying the bound port, which is the only
+  way to learn it under `--port 0`. The url names the address the first socket bound,
+  a wildcard as its loopback, never a host name: a name resolving to two addresses gets
+  a different port on each under `--port 0`. `--stop-on-stdin-close` shuts down gracefully,
+  lifespan and DBOS included, when standard input reaches end of file; it is the stop
+  that works on Windows, which has no SIGTERM, and it exposes nothing over HTTP.
+  Its watcher reads a private copy of standard input and puts the null device in its
+  place, because on Windows a child, such as git, that inherits a pipe with a read
+  pending on it hangs at start-up.
+- **`GET /version` answers the newest release on the running channel, from
+  `tz_ps_composer.update_check`, and never waits for it.** A cold or stale cache starts
+  one background lookup (a daemon thread; only one is in flight) and the request answers
+  what the cache already holds, so the first read has no `newer_release`. The lookup runs
+  `gh api` when `gh` is on the path and exits 0, otherwise one unauthenticated `urllib`
+  request, each with a 3 s timeout, and the parsed list is cached for an hour (five
+  minutes after a failure). Any failure answers no newer release and logs one warning
+  until a lookup succeeds; it never becomes a 5xx. The `updates` section
+  (`UpdatesConfig`) has `check_releases`, true by default; false means no lookup ever
+  runs. `TZ_PS_COMPOSER_CHECK_RELEASES`, when set, replaces the key. A test never reaches
+  GitHub: the autouse `no_release_lookup_reaches_github` points `GH_EXECUTABLE` and
+  `RELEASES_URL` at nothing, a scenario fakes `gh` on the path or serves the REST answer
+  locally, and `update_check.wait_for_lookup` lets it wait for the background lookup.
 - **Pull at a root, push below it.** A `get_x()` may only be called from a composition
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and
@@ -336,7 +393,8 @@ repeated here.
   rejects the retired `warehouse` key by name for that reason.
 - **Where it comes from:** `TZ_PS_COMPOSER_CONFIG` holds the JSON inline or a path to a
   file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults,
-  and is read once per process. Individual environment variables never override it; a
+  and is read once per process. Individual environment variables do not override it, with
+  one exception, `TZ_PS_COMPOSER_CHECK_RELEASES` over `updates.check_releases`; a
   deployment ships its own file. `scripts/serve.sh` sets the variable to a
   workspace-local `root_path` when it is unset, so parallel checkouts do not share a
   warehouse; setting it yourself turns that off. `tz-ps-composer serve` and `seed` set
@@ -356,6 +414,19 @@ repeated here.
   password file, as the telemetry endpoint keeps its credentials out of the document.
   Startup logs it as `StorageConfig.warehouse_location`, which leaves out the query
   string, because a `password` key there reaches the driver too.
+- **`storage.git_path`:** the git a `GIT` warehouse runs in place of the one on the
+  path; every other kind refuses it. `configure_git` expands a `~` and pins a path with a
+  directory part to the process's working directory, since git runs in the repository. Set, it turns off the fall-back to
+  `NON_VERSIONED`, and a path that is not a runnable git (`is_git_installed`) is
+  `GitNotInstalledError` naming it. The factory hands it to the git adapter through
+  `_git.configure_git`, which is process-wide like the cached exec-path binary: the last
+  `GIT` warehouse built decides which git every git adapter in the process runs.
+- **`storage.postgresql_limits`:** the pool size and the time limits of a `POSTGRESQL`
+  warehouse's engine, as one `PostgresqlLimits` group; every other kind refuses it. A key
+  left out keeps its default. The factory passes the group to `build_engine`, which takes
+  it as a required argument, so no PostgreSQL adapter can build an engine that ignores it.
+  Section 11.1 of `docs/specs/2026-10-07-postgresql-warehouse-design.md` gives each
+  default and its reason.
 - **`http_server.allowed_origins`:** empty by default, and only a non-empty list adds
   CORS middleware. `tz_ps_http.build_app` takes the list as an argument and reads no
   config, because the module-level `app` is built at import, before
@@ -394,6 +465,24 @@ repeated here.
   format. **The composition root always gives a solver a `SolveLimits`**; `None` on the
   port is for `Runner`'s default registry and a solver that submits its work to a
   service.
+- **`compute.solve_memory_limit_bytes` is the hard limit on how much one solve's process
+  may grow.** Left out, `ComputeConfig` sets it to `SOLVE_LIMIT_PER_QUERY_LIMIT` (4) times
+  `compute.memory_limit_bytes`, 4 GiB by default; a fixed default would refuse a document
+  that raised only the query limit. `ComputeConfig` refuses a value at or below `compute.memory_limit_bytes`,
+  because a DuckDB query would then fail on the process's limit before its own limit
+  could spill it; the refusal is an `InvalidConfigError`, so the API does not start. The
+  limits must fit the machine: `worker_concurrency` times this limit, plus what the API
+  uses, stays below the container's limit. The composition root reads it into
+  `SolveProcessSettings.memory_limit_bytes`, so the API reads it once at start-up, and
+  `tz_ps_runner.memory_limit` applies it in the solve process: `RLIMIT_DATA` on Linux
+  and macOS, a Job Object with `JOB_OBJECT_LIMIT_PROCESS_MEMORY` on Windows. **The limit
+  is set to what the process holds when it applies, plus the configured limit,** because
+  each platform counts something a process already holds a lot of: Linux `VmData` (about
+  2 GiB of reserved, never used address space in a solve process on an 8-core machine),
+  macOS the whole virtual map (about 420 GiB in a bare Python, and it refuses a lower
+  `RLIMIT_DATA` with `EINVAL`), and Windows the commit charge (`PrivateUsage`). The
+  macOS size is read with the Mach `task_info`; CI has no macOS leg, so test a change to
+  it on a Mac.
 
 ### Errors & HTTP
 
@@ -568,6 +657,15 @@ repeated here.
   (Line and Transformer `type`) is satisfied by a component of its target type or by a name
   in `Framework.list_standard_types` for that type. Adding a component never checks, so a
   network may be built in any order.
+- **A negative capacity is saved and warned about.** A framework lists the attributes that
+  state a capacity or a bound on one in `ComponentModel.capacities`; PyPSA's come from the
+  registry's `capacities`, as `curves` come from its `curves`: each nominal capacity with
+  its `_min`, `_max`, `_set` and `_mod`, and a Carrier's `max_growth`.
+  `list_negative_capacities` answers each one set below zero. A component write lists those
+  of the components it created or changed (a batch, those it left changed) in
+  `ComponentWrite.warnings` as `negative-capacity`, not the network's, so a later save, or
+  a write that changes nothing, does not repeat it. `import_pypsa_network` logs the same as
+  a `NetworkFileWarning`.
 - **Several component edits land as one version through `POST …/components:batch`.**
   `edit_components` takes ordered `{op, type, name, body}` operations, `type` the url
   token and `body` the item route's body (a create's attributes, an update's merge
@@ -623,6 +721,14 @@ repeated here.
   framework describes, the catalogue included, so it moves whenever a body served from it
   would. The headers are written by hand in `routes.py`, and the contract states them
   per response.
+- **`GET /capabilities` answers what a user can do on this server,** built by
+  `dependencies.build_capabilities()` from the warehouse the server opened, never from the
+  config: a document can name GIT while the server runs on JSON files. `network_history`
+  is `NetworkWarehouse.keeps_history`; its `reason` is `git-not-installed` when the
+  composition root fell back (the document names no kind and `is_git_installed()` is
+  False), else `configured`. A reason is
+  a `CapabilityReason` member, whose value a client matches on. It answers an `ETag`, a
+  digest of the body, and `Cache-Control: no-cache`, as a framework read does.
 - **`GET /frameworks/{framework}/solve-options` publishes `Framework.solve_options` as the
   framework's solver on this machine can honour them** (`Runner.build_solve_options`), in
   declared order, as `SolveOptionPage`. Its tag digests the framework's `revision` with
@@ -634,6 +740,17 @@ repeated here.
   `body.solve_params.solver_options.<key>`), in location order. A `null` value is the
   option left unchosen. The run stores the params as sent and every run read answers
   them.
+- **`GET /frameworks/{framework}/constraint-vocabulary` publishes
+  `Framework.constraint_vocabulary`** (`ConstraintVocabulary`: each quantity's `name`,
+  `kind` and `filter_keys`, then every key), for the constraint editor's completions.
+  Its tag is the framework's `revision`, which digests the vocabulary and
+  `supports_constraints`; the framework body carries `supports_constraints`. The default
+  is empty; PyPSA's is `tz_ps_pypsa.constraints.build_constraint_vocabulary()`, read off
+  `build_vocabulary()`, so it never offers what a save refuses. Calliope's is
+  `tz_ps_calliope.constraints.build_constraint_vocabulary()`: `flow_cap`, `storage_cap`
+  (kind `investment`), `flow_out` and `flow_in` (kind `dispatch`), each with the
+  registry's dimensions other than `timesteps` as its filter keys (`nodes`, `techs`,
+  `carriers`; `storage_cap` takes no `carriers`).
 - **A framework or component type missing from a path is 404; one named in a body or a
   filter stays 422.** The framework reads turn `UnknownFrameworkError` into
   `FrameworkNotFoundError` (`framework-not-found`), and every route with a `{type}` path
@@ -659,6 +776,11 @@ repeated here.
   compares under the same lock or ref transaction as the write. A project or network
   `DELETE` takes no `If-Match`, because its storage takes no guard. A component
   `DELETE` is a network update, so it takes one as every other component write does.
+  `POST …/runs` takes one too, and writes no version, so the route compares it with the
+  version it loaded (`_refuse_a_stale_if_match`) and queues nothing on a 412. That is
+  enough because the run's `NetworkRef` names the loaded version: a save landing after
+  the check cannot change what the run solves. Left out, the run solves the version
+  current when the request is read.
 - **`POST …/networks/{name}:copy` writes one version of a network as the first version of
   a new one,** in the source's project unless the body's `project` names another
   (`_unassigned` included), at the current version unless `version_id` names another.
@@ -723,6 +845,55 @@ repeated here.
   `version-conflict` rather than a cut at the wrong positions.
   A network holding no series goes the same way. `Network.slice_timesteps` is the
   in-memory twin, and makes a Python float per number.
+- **`PUT …/networks/{name}/constraints` replaces a network's custom constraints,** as
+  `PUT …/timesteps` replaces its axis: one version titled `replace constraints`, taking
+  `If-Match`, answering `NetworkVersion`, the list already held writing nothing whatever
+  `If-Match` says, and a stale `If-Match` 412 before the list is checked.
+  **No series is read or written:** `Project.update_constraints` checks a model built from
+  the stored document by `parse_network_without_series` (components and static values,
+  no per-timestep series) and writes a `ConstraintsChange` guarded on the version it read,
+  so a concurrent change is 409 `version-conflict`.
+  `NetworkModel.constraints` is a tuple of `CustomConstraint {name, expression,
+  description}` in the modeller's order; a name held twice, compared ignoring case as
+  network names are, is refused by the model and, first, by `schemas.NetworkConstraints`
+  at `body.constraints`. `POST …/networks` takes the same optional `constraints` list and
+  checks it as the replace does before anything is created. `NetworkRecord` reads them
+  off the stored document, so the network body and compare (by name) build no model.
+  **The check is `NetworkModel.validate_constraints`,** which `Network.validate` runs at
+  every save and solve and `Project.update_constraints` runs before it writes: a
+  framework whose `supports_constraints` is False refuses any (422
+  `constraints-not-supported`), and otherwise `Framework.check_constraints` answers every
+  problem as a `ConstraintProblem {index, name, message, position}`, raised as
+  `InvalidConstraintsError` (422 `invalid-constraints`, each entry located
+  `body.constraints.<n>.expression` with its `position`). The default `check_constraints`
+  parses each expression with `tz_ps_constraints`; a framework adds its own name and
+  filter checks on top. A framework that is not registered gets the parse alone.
+  **A save refuses only a problem of `ProblemSeverity.ERROR`;** a `WARNING`, such as a
+  filter that matches no component, is kept, since filters are evaluated at solve.
+- **`POST …/networks/{name}/constraints:check` checks a list against the current version
+  and writes nothing.** It takes the PUT's body and answers `ConstraintCheck`, one
+  `CheckedConstraint {name, problems, quantities}` per constraint sent: every problem with
+  its `severity` and `position`, and for each quantity, in the order written, how many
+  components it matches as `variables` and `constants`
+  (`Framework.count_constraint_matches`, empty while the constraint holds an error).
+  `Project.check_constraints` calls `NetworkModel.check_constraints` on the same
+  series-less model, read off `get_document`, so the editor's check as the user types reads
+  no partition; it shares the save's check, so a framework's `check_constraints` and
+  `count_constraint_matches` must read no series. PyPSA's vocabulary is
+  `tz_ps_pypsa.constraints`: `build_vocabulary` takes each type's `p_nom`, `s_nom` or
+  `e_nom` that the registry declares with its `_extendable` switch, then the listed dispatch quantities and `Load.p_set`; filter keys are `name`,
+  `carrier` where the type declares it, and `bus`, which reads `bus0` on a type with no
+  `bus`; such a two-ended type (Line, Link, Transformer, Process) also takes `bus0` and
+  `bus1`. `select_matches` resolves one quantity over `(name, values)` pairs, a dict or a
+  PyPSA static-frame row, so a solve resolves it as the check does. Both pass the rows
+  through `iterate_active_components` first, so an inactive component is neither counted
+  nor matched by a filter. Calliope's `list_variable_entries` gives each index of a
+  variable from how Composer places techs (a TechNode, or a transmission Tech at both
+  ends of its link, with the carriers its `carrier_in`/`carrier_out` flags name), and its
+  counts are the components holding an index a quantity matches, with no constants.
+  **The counts come from Composer's placement, not from Calliope's maths,** so a
+  `Global.math` that changes a variable's `where` is not reflected in them: a check can
+  count an index the solve never builds, or miss one it does.
 - **Results stop at an axis change and at a restore.** `Project.get_results(name)` with
   neither `run_id` nor `parent_version_id` raises `NetworkNotSolvedError`, and
   `has_results(name)` answers `False`, when the latest succeeded version holds other
@@ -806,10 +977,11 @@ repeated here.
   token> <component> <attribute>` or `delete series …`, and a description left out or
   blank is the request note. **They stay out of the body:** the route never parses it,
   and a patch's top-level keys are url tokens, so a `title` member would read as one.
-- **Every output series is aligned to `snapshots`.** `results.py` projects a
-  `RunResult`'s result parameters into `OutputSeries` values and nests them into the
-  wire mapping once, at the boundary. A `CONSTANT` parameter is repeated to the snapshot
-  count. Only fields both `is_output_field` and series-capable are reported. A
+- **Every output series is aligned to `snapshots`, and a constant output is one
+  number.** `results.py` projects a `RunResult`'s result parameters into `OutputSeries`
+  values and nests them into the wire mapping once, at the boundary. A `CONSTANT`
+  parameter, such as `p_nom_opt`, goes on the wire as its number, never repeated to the
+  snapshot count, so a client tells a constant from a series by its JSON type. Only fields both `is_output_field` and series-capable are reported. A
   non-finite value is left out, checked with `math.isfinite` as well as by its sentinel
   string, because the sentinel is another package's guarantee. Component types are read
   through the framework the `RunResult` names, so a deployment no longer registering it
@@ -930,6 +1102,12 @@ repeated here.
   to a component is not checked, because a component cannot see the network's timesteps.
   The keyword form of an add and `ComponentHandle.set` check a count at the call once the
   timesteps are known, and a pandas `Series` must be indexed by those timesteps in order.
+- **A framework adds whole-network rules through `Framework.list_network_problems(model)`.**
+  It answers `[]` by default, and `validate_values` adds its answer to the same
+  `InvalidNetworkValuesError` when the framework is registered. A problem of a component
+  as a whole is located at its `name`, which a batch moves to `operations[n].name`. It
+  runs in every save and nothing catches what it raises, so an implementer must not
+  raise for any network it can describe, whatever value kind a generic component holds.
 - **No framework default is resolved or stored.** A component holding nothing, or a
   non-numeric value, for an attribute reads as `None`. `ParameterType.default`
   describes what the framework fills, for a client to show; nothing resolves it into
@@ -940,13 +1118,11 @@ repeated here.
 - **Whether an attribute may carry a series a caller writes is
   `is_writable_outside_a_solve`.**
   False for one the framework declares `SeriesSupport.NONE` and for one it declares
-  `is_output_field`, since only a solve writes an output. True where the framework
-  declares nothing at all: a multi-port component grows an attribute per network
-  instance, so `efficiency2` is capable exactly when `efficiency` is and no
-  `ParameterType` reaches it. The cost is that a misspelt attribute is stored rather than
-  refused; refusing one needs `ComponentType` to carry the port numbers for inputs, as
-  `expanded_output_pattern` does for outputs. `port_families` names each family and its
-  base, not the numbers a port may take.
+  `is_output_field`, since only a solve writes an output. A member of a declared family
+  answers as its base, through `ComponentType.find_parameter_type`: `efficiency2` as
+  `efficiency`, `bus2` as `bus1` (refused), `p2` as `p1` (refused). True where the
+  framework declares nothing at all, so a misspelt attribute is stored rather than
+  refused. The attribute is matched exactly and the component type case-insensitively.
 - **A component cannot reach its framework.** `get_series_fields` and
   `find_declared_kind` live in `framework.py` and take the framework name;
   `set_parameter` takes an optional `capable` set so a caller that already resolved
@@ -981,9 +1157,9 @@ repeated here.
   resolves to `CONSTANT`, which would refuse every curve. See
   `docs/specs/2026-09-11-piecewise-curves-design.md`.
 - **What counts as an output is asked of the `ComponentType`, in one place.**
-  `is_output_attribute` is a declared `is_output_field` or a name matching
-  `expanded_output_pattern` (a three-port link's `p2`). It takes an attribute name,
-  because a stored result has no component object to read names off.
+  `is_output_attribute` answers whether `find_parameter_type` finds an `is_output_field`,
+  so a member of an output family (a three-port link's `p2`, as `p1`) is one. It takes an
+  attribute name, because a stored result has no component object to read names off.
 - **Editing the inputs drops the results.** `NetworkModel.clear_results` runs on every
   edit the network owns, so a model can never claim results for inputs it no longer
   has. A framework this deployment does not register cannot say what an output is, so
@@ -1002,8 +1178,8 @@ repeated here.
   `NOT_RUN`.
 - **What a value names is read from `FieldReference`, the one declaration.**
   `ComponentType.find_reference(attribute)` answers a declared field's reference, or, for
-  an attribute that is an input port family's name and a port number (`bus2`), the
-  family's. `tz_ps_models.references` holds the searches over it:
+  an attribute a family's `pattern` matches in full (`bus2`), the family's.
+  `tz_ps_models.references` holds the searches over it:
   `list_incoming_references` for a type (the framework route's `referenced_by`),
   `list_referrers` for one component of a network, and `list_dependents` for what a
   cascade delete removes. A `type_from_field` reference (a
@@ -1057,9 +1233,10 @@ repeated here.
   float; never parse Calliope maths with plain `yaml.safe_load`. A parameter is
   series-capable when it has a `resample_method` and an expression indexed over
   `timesteps` names it. The generator imports `tz_ps_calliope`, so its CI job syncs the
-  workspace first. Its skew check compares the artefact with the `calliope==` pin in the
-  `dev` group of `pyproject.toml`. `tz_ps_calliope` is in `_NOT_RELEASED` in
-  `generate_release_manifest.py`, so the published wheel holds none of it.
+  workspace first. Its skew check compares the artefact with the `calliope==` pin in
+  `libs/tz_ps_solver_calliope/pyproject.toml`, the Calliope the solver runs. Calliope's
+  packages are in `_NOT_RELEASED` in `generate_release_manifest.py`, so the published
+  wheel holds none of them.
 - **When a registry description changes, check whether the code changed too.** The
   checks compare type, status and default only. PyPSA's `fix(docs):` usually means the
   old description was wrong rather than the behaviour new.
@@ -1079,15 +1256,15 @@ repeated here.
   - A port attribute is series-capable exactly when its base is:
     `ComponentModel.can_hold_series` is the hook, checked *alongside* a resolved
     `capable` set, which is incomplete for an expandable type, never a denial.
-  - **A port's solved flow is an output no parameter type names.**
-    `ComponentType.expanded_output_pattern`, generated from families marked
-    `input: false`, is what `is_output_attribute` adds; without it the solver computes
-    the flow and the API drops it.
   - **`ComponentType.port_families` describes every family, input and output,** as
-    `{name, base, input}`, for a client to read: a member such as `bus2` is described
-    as its base `bus1` is. It is generated from the same `port_expansion` block as
-    `expanded_output_pattern`, which nothing derives from it, because it alone holds
-    the port number pattern.
+    `{name, base, input, pattern}`: a member is a name `pattern` matches in full, and
+    is described as its base is, so `bus2` as `bus1` and the solved flow `p2` as the
+    output `p1`. Without the output family the solver computes the flow and the API
+    drops it. The generator writes each `pattern` as
+    `^<name><port_pattern>(?![\s\S])` from the registry's `port_expansion` block; the
+    end anchor reads the same in Python and ECMAScript, where Python's `$` would also
+    match before a final newline. The generated `_PORT_ATTRIBUTE` validator on each
+    multi-port model keeps its own regex.
   - **A refused port attribute reports under its own name.**
     `ComponentModel._raise_attribute_errors` raises through
     `ValidationError.from_exception_data` with one `InitErrorDetails` per attribute
@@ -1104,6 +1281,72 @@ repeated here.
     `ComponentModel` reaches the stub through `_INHERITED_FIELD_ANNOTATIONS`, and
     generation fails until a new one is named there. See
     `docs/specs/2026-09-29-typed-expanded-ports-design.md`.
+- **Calliope** (`tz_ps_calliope`) builds four types, `Global`, `Node`, `Tech` and
+  `TechNode`, and their pydantic classes from the registry at runtime; nothing is
+  generated. See `docs/specs/2026-10-01-calliope-framework-design.md`.
+  - **A value Calliope indexes is one attribute named `family[dimension=label,...]`**,
+    such as `cost_flow_cap[carriers=power,costs=monetary]`. The dimensions are written in
+    one canonical order (`attribute_names.sort_dimensions`: the base maths' order, then
+    alphabetical), so one value has one spelling. A label holds no `[`, `]`, `,`, `=` or
+    whitespace. Build a name with `build_attribute_name`, never by hand.
+  - **Every input is declared on all four types** except `base_tech`, carriers and links
+    (`Tech` only), `latitude` and `longitude` (`Node` only) and the inputs Calliope works
+    out itself (on none). `UNNAMEABLE_DIMENSIONS` says which dimensions a type may not
+    name, because the component already is that node or tech.
+  - **The component checks run when a component is written**, in the class's validator: a
+    value's kind, a series only where the base takes one, the name's grammar, family
+    and order, scalars only in `unmapped`. Each refusal is 422
+    `invalid-component-attributes` naming the attribute.
+  - **The whole-network checks run in `validate()`, and so at every save and solve**, through
+    `CalliopeFramework.list_network_problems` (`rules.py`): at most one `Global`, named `global`;
+    a `TechNode` named `{tech}@{node}` and not of a transmission tech; links
+    set on a transmission tech alone, to two different nodes, and no `Tech` input naming
+    `nodes`; the shape of `Global.math` and only declared dimensions; one set
+    of dimensions per family per tech; one level per family. A problem about
+    a component as a whole is located at its `name`. The rules read every value as held,
+    because a component that failed to build its class can hold any kind, and they must
+    not raise.
+  - **Renaming a `Tech` or `Node` does not rename its `TechNode`s.** The references
+    follow, the name does not, and the `TechNode` naming check refuses the save; rename both in one
+    `components:batch`.
+  - **A file becomes a network in two steps.** `tz_ps_reader_calliope` reads a NetCDF
+    file with xarray, no Calliope, into a `ReadModel`, refusing what Composer cannot
+    represent with `NetworkLoadError` naming why. `CalliopeFramework.import_network`
+    then trusts it: a value over nodes and techs goes on the `Tech` when every active
+    node holds it exactly equal, otherwise on each `TechNode`. Every explicit value is
+    kept, including one equal to the default, because custom maths can change a default.
+    The reader warns, by logging with `NetworkFileWarning.build_log_extra`, about two
+    things it can carry over: a file written by another Calliope version than the
+    registry's (located at `Global.global.calliope_version`, naming both versions), and
+    an input that neither Calliope nor the model's custom maths declares (kept in
+    `unmapped`, located at its component and attribute). An undeclared input that
+    varies over timesteps cannot go in `unmapped`, so it is left out with a
+    `value_left_out` warning. It still refuses a bad label, a mode other than `base`,
+    time clustering or resampling, and a custom input that varies over timesteps.
+    The reader also refuses a file whose tech and node pairs compose to one `TechNode` name
+    (tech `a@b` at node `c` and tech `a` at node `b@c` both give `a@b@c`), naming both pairs.
+  - **A `model.yaml` is read by Calliope itself** (`_model_yaml.py`, the one reader module
+    import-linter lets import `calliope`, behind the `yaml` extra), because only Calliope
+    resolves its `import` list, templates, data tables on disk and `math_paths`. Its
+    inputs and attributes then go through the same checks and `ReadModel` builder as a
+    NetCDF file (`_read_model.py`). No scenario or override is applied, and Calliope reads
+    every file the definition names, so load only a `model.yaml` you trust.
+    An HTTP upload is never read as one: staging names every upload `<id>.nc`, and
+    `NetworkImports.submit` refuses a file name ending `.yaml` or `.yml` before a byte is
+    staged (`UnsupportedImportFileError`, 415 `unsupported-media-type`).
+  - **`export.build_model_definition` resolves inheritance itself**, so no two data
+    tables set one Calliope coordinate and table order cannot undo a node override. It
+    writes no file: `math_files` carries each custom maths file for the solver to write.
+    Calliope resolves `math_paths` against `definition_path` itself unless that path is
+    an existing file, so pass the directory the files are in.
+  - **`tz_ps_solver_calliope` runs the whole-network checks again before it builds anything**, because
+    a handover may come from a client that never called `validate()`. It places each
+    result by its dimensions: over `nodes` on the `Node`, over `techs` on the `Tech`, over
+    both on the `TechNode`, or on a transmission `Tech` with `nodes=` in the name, and
+    over neither in the solved version's `metadata`, a non-finite value as its sentinel.
+    A result goes only on a component the network holds, and only when the registry
+    declares it an output. Calliope is imported inside the solve, so the entry point loads
+    and `is_provisioned()` answers `False` on a host without it.
 
 ### Storage: shape of the contracts
 
@@ -1141,9 +1384,9 @@ repeated here.
   reachable from current. It is a required field of the stored document
   (`stored_network.py`); a document missing it is `CorruptRecordError`.
 - **`update` takes the new version's content in whichever form the caller has it** —
-  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | None` — and the
-  `NetworkWarehouse.update` docstring is the contract. Each form carries its own facts,
-  so the signature cannot express a wrong combination: a `SolveResult` holds the run's
+  `NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange |
+  None` — and the `NetworkWarehouse.update` docstring is the contract. Each form
+  carries its own facts, so the signature cannot express a wrong combination: a `SolveResult` holds the run's
   `RunAttempt` and its handover, or no handover for a solve that produced no results, and
   a `SeriesChange` holds one parquet object of input series and the series to remove. A
   `SeriesChange` version is the parent carrying the change with the parent's outputs
@@ -1153,7 +1396,15 @@ repeated here.
   parquet `length` tags are cut by `build_document_with_kept_timesteps`, and the parent's
   parquet is filtered and renumbered in the copy (`SeriesToCopy.kept_timesteps`), so no
   stored number becomes a Python object. A series stays in the form it had, so a sliced
-  parquet series can be shorter than the inline limit. The traps:
+  parquet series can be shorter than the inline limit. A `ConstraintsChange` holds the
+  new list: the parent's document with `constraints` replaced
+  (`build_document_with_constraints`) and its results dropped, over the parent's own
+  partitions, which no form but this one leaves unread and unwritten. The JSON adapter
+  keeps the record's series directory and removes the partitions the document no longer
+  names; git carries each partition blob by its sha
+  (`_git.write_network_tree_over_partitions`); the mirror keeps its own files only
+  while its publish marker names the parent, and otherwise publishes the whole commit.
+  The traps:
   - `status` wins over the content's own status; left None it comes from the content. A
     call carrying neither numbers nor status raises `ValueError` in
     `validate_update_arguments`, which keeps the return `VersionInfo` rather than
@@ -1191,6 +1442,12 @@ repeated here.
     It also cancels each call that still waits, so its caller gets `CancelledError`, and a
     later call raises `RuntimeError`. **Do not remove the cancel:** Python does not end the
     process while a non-daemon caller thread, such as an AnyIO worker, still waits.
+  - **The PostgreSQL engine tests each pooled connection before use,** so a connection
+    a restart left stale is replaced at its next checkout. A call already running when the
+    server restarts still fails. The driver limits each connect and each statement, and the sync form
+    limits each call with `EventLoopThread(call_seconds=...)`; `storage.postgresql_limits`
+    sets each limit and the pool size. A sync call that passes a limit raises
+    `StorageTimeoutError`; the async form still raises the builtin `TimeoutError`.
   - The contract suites run each backend directly and through both wrappers
     (`json-through-async`, `git-through-async`, `sqlite-through-async`), and
     `tests/test_async_forms.py` fails when a form or a wrapper changes a signature.
@@ -1235,8 +1492,8 @@ repeated here.
   `authoring_import_id`. Git writes it as an `Authoring-Import` trailer
   on that commit alone.
 - **A `NON_VERSIONED` backend keeps one version and no genealogy,** and
-  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which the versions
-  listing reports as `keeps_history`. It accepts a `SolveResult`, `parent_version_id`,
+  `NetworkWarehouse.keeps_history` says so (git True, JSON False), which
+  `GET /capabilities` reports as `network_history`. It accepts a `SolveResult`, `parent_version_id`,
   `title`, `description`, `restored_from` and `copied_from` because the Protocol requires
   them, and stores none; its answer names no run and no parent, a replay
   rewrites the one version, an `authoring_import_id` is kept until the next write so a
@@ -1256,8 +1513,13 @@ repeated here.
   solve needs a version that is not the latest. The library never infers it from the
   machine: without git, construction fails with `GitNotInstalledError`, which names both
   ways out. The composition root alone falls back, passing `NON_VERSIONED` with a
-  warning when the document names no kind and git is not on the path. It sits beside
-  `kind` rather than extending it: a git warehouse is still a local root, and the
+  warning when the document names no kind, no `git_path`, and
+  `tz_ps_datawarehouse.is_git_installed()` is False. That predicate is the one the git
+  adapter's construction check uses, so the fall-back and `GitNotInstalledError` cannot
+  disagree. It trusts any git on the path, except macOS's `/usr/bin/git`: that is a stub
+  until the Command Line Tools are installed, and running it asks the user to install
+  them, so it asks `xcode-select -p` instead. **Never run `/usr/bin/git` to find out.**
+  It sits beside `kind` rather than extending it: a git warehouse is still a local root, and the
   `jobs_url` property still puts the runs and jobs database under it.
 
 ### Storage: the JSON adapters
@@ -1345,10 +1607,14 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
   `NetworkAlreadyExistsError` / `ProjectAlreadyExistsError` (the JSON adapter's answer);
   only a ref moved from a real sha is `VersionConflictError`; a ref that did not move is
   rethrown. `api_problem_documents.feature` runs the duplicate slugs against a
-  git-backed warehouse too.
+  versioned warehouse too, which is git in the `bdd-git-sqlite` job.
 - **Refs that mean something only together** — a version ref and the `current` ref
   naming it — are written or deleted in one `git update-ref --stdin` transaction
   (`_git.update_refs`/`delete_refs`).
+- **Start git through `_git._build_git_command`, never as `["git", ...]`.** It runs the
+  binary `git --exec-path` names, found once per process, and falls back to the `git` on
+  PATH when that directory holds none. On Windows the `git` on PATH is Git for Windows'
+  launcher, which starts that binary as a second process on every call.
 - **Do not materialise a version with `git checkout`.** `HEAD` is unborn, every ref
   sits under `refs/tz-ps-warehouse/` with one `current` per network, and each commit
   holds one network's files at the top of its tree, so two checkouts would overwrite
@@ -1410,7 +1676,7 @@ codec as the JSON adapter, so the two documents cannot drift. Genealogy (`title`
 #### The JSON mirror
 
 `GIT` keeps a live mirror of every record's *current* version in the layout
-`NON_VERSIONED` reads (`adapters.outbound._json_mirror`), so **switching back is a
+`NON_VERSIONED` reads (`adapters.outbound.git_document_store._json_mirror`), so **switching back is a
 setting, not a conversion**: flip `warehouse_kind` and run nothing. Only history is
 lost.
 
@@ -1484,11 +1750,11 @@ lost.
 
 ### Storage: the PostgreSQL warehouse
 
-- **Only the revisions in `adapters/outbound/_postgresql_migrations` create or change the
+- **Only the revisions in `adapters/outbound/postgresql/_migrations` create or change the
   schema,** an Alembic environment of its own beside the SQLite run store's. Both factories
   migrate to head before they answer, under one transaction-level advisory lock
   (`MIGRATION_LOCK_KEY`), so processes that start together apply each revision once. Change
-  `_postgresql_schema.py` and add a revision together; `test_postgresql_migrations.py`
+  `postgresql/_schema.py` and add a revision together; `test_postgresql_migrations.py`
   fails if they disagree. Author one from `backend/` with
   `uv run alembic -n postgresql revision -m "..."`, adding
   `-x url=postgresql+asyncpg://...` and `--autogenerate` against a running database.
@@ -1498,16 +1764,38 @@ lost.
   `FOR KEY SHARE` before it touches the network; a project delete takes it `FOR UPDATE`, and
   a rename takes it `FOR UPDATE` before it reads `renamed_at`. Without the shared lock, a
   network added during a rename lands under the new name, and one added during a delete
-  fails on the foreign key rather than with `ProjectNotFoundError`.
+  fails on the foreign key rather than with `ProjectNotFoundError`. A write then takes the
+  network row `FOR UPDATE`; a read of one version (`get_version`, `get_record`,
+  `list_versions`) takes the same project lock and the network row `FOR SHARE`. So a rename
+  waits for a read, and no write lands between a read's statements.
+- **A network is lineage rows (design sections 4 and 5).** Each attribute value is one
+  `value` row, each component one `component` row, and a removal is a row of its own,
+  because two branches can remove one row. A version's live rows are a snapshot's rows plus
+  the rows its segment added, less the rows its segment removed
+  (`postgresql._lineage.build_live_rows_query`). The segment is the version's ancestors
+  numbered above its keyframe's version, and every read, a record's counts included, goes
+  through that one builder: for one version with bound values, or correlated to the
+  `version` row of a records query (`VERSION_ROW_LINEAGE`). Every snapshot is a keyframe, and every
+  version, the current one included, is read from its nearest keyframe; there is no current
+  snapshot (design section 4.3). The first version is its own keyframe, and nothing changes
+  a keyframe once it is written.
+- **A value row reads back as the type the document held.** An integer goes in
+  `integer_value` as well as `number_value`, because a float rounds past 2**53, and an
+  entry of a component's `unmapped` is marked `is_unmapped`. `StoredValue` holds a
+  non-finite number as its sentinel, so an unchanged NaN is not written again.
+- **No series is stored yet, and no version after the first.** `add` leaves every series
+  out; `update`, the handovers, the series reads and `delete_version` raise
+  `NotImplementedError`.
 - **Names sort `COLLATE "C"`,** which is the order Python sorts them in, whatever locale the
   database was created with.
 - **The tests run against a real server from the `embedded-postgres` wheel,** on Linux and
   Windows alike: one server for each pytest-xdist worker (`postgresql_server`), one
-  empty database for each test (`postgresql_url`). The contract suites reach it as the
+  empty database for each test (`postgresql_url`), both from `tz_ps_testing`. The contract suites reach it as the
   `postgresql` param of `_both_warehouses`, through `build_warehouse`. A backend whose
-  `_Warehouses.stores_components` is False skips, through `needs_components`, every test
-  that reads a version's content back; that marks a backend still being built, not a
-  guarantee it does not keep.
+  `_Warehouses.stores_series`, `saves_versions` or `deletes_versions` is False skips,
+  through `needs_series`, `needs_saves` or `needs_version_deletes`, the tests that need it;
+  that marks a backend still being built, not a guarantee it does not keep. `records_a_rename_version` is a guarantee: only
+  git writes a "Rename project" version.
 - **A paused write in the project suite pauses SQL too.** `_the_first_write_paused` holds
   the first `INSERT`, `UPDATE` or `DELETE` once it has run, so its row locks are held, and
   waits off the event loop, which the other thread's call needs.
@@ -1524,8 +1812,8 @@ lost.
   pysqlite emits BEGIN before DML only, so a SELECT inside `engine.begin()` runs outside
   the transaction and a read-then-write is last-write-wins however it is locked.
 - **Schema changes are migrations.** The tables are only created or changed by the
-  alembic revisions in `tz_ps_datawarehouse/adapters/outbound/_migrations`, run to head
-  at construction; there is no `create_all`. Change `_sqlite_schema.py` and add a
+  alembic revisions in `tz_ps_datawarehouse/adapters/outbound/sqlite/_migrations`, run to head
+  at construction; there is no `create_all`. Change `sqlite/_schema.py` and add a
   revision in the same commit with `uv run alembic revision --autogenerate -m "..."` from
   `backend/`. `test_migrations.py` fails if they disagree. A database with no version
   row is refused.
@@ -1534,7 +1822,7 @@ lost.
   gets its own empty database. Opening retries a SQLite I/O error for a few seconds,
   because Windows does not release a killed process's file straight away.
 - **An unreadable row costs its own row, not the query.**
-  `_sqlite_records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
+  `sqlite._records.parse_model_or_none` logs a row a newer vocabulary wrote and reports
   it absent. The status column is authoritative: a FAILED row still reports a failure
   (`UNKNOWN`, fixed wording) and a SUCCEEDED row reports no outcome.
 - **The solver log is rows of `run_log_lines`, written by `RunStore.append_log(job_id,
@@ -1571,7 +1859,10 @@ lost.
 - **A run is read with the attempt that reports its state.**
   `RunStore.get_latest_job` answers one run's latest attempt in one statement, and
   `RunStore.list` answers `RunView` (a `Run` with its `latest_attempt`), so no caller
-  reads a job per run. There is no `Run`-only listing.
+  reads a job per run. There is no `Run`-only listing. A caller reporting one run reads
+  `RunStore.get_view`, never `get` and `get_latest_job` apart: `record_outcome` can land
+  between those two reads, and the pair then reports `succeeded` with no
+  `output_version_id` or objective.
 - **The run store pages in its query.** `RunStore.list(filter, offset=, limit=)` takes the
   window in SQL, newest first, and `RunStore.read_count(filter)` answers the `total` for the
   same `RunFilter`, so `GET /runs` never reads every run to slice one page.
@@ -1612,6 +1903,80 @@ lost.
   start-up sweep to fail one nothing will run. That read is a pre-check;
   **`record_dispatch` is the guard** — it claims with `workflow_id IS NULL` in the WHERE
   clause and reports `DUPLICATE`, and the executor then enqueues nothing.
+- **Each solve runs in a process of its own, and the process exits when the solve
+  ends.** `build_solvers` gives `SolverRegistry` an adapter, so each solver it discovers
+  is wrapped in a `LocalProcessSolver` (`tz_ps_runner`). The solver inside stays in the API
+  process and answers only `is_provisioned` and `build_solve_options`. `solve` makes a
+  directory under `<root_path>/solve-processes/`, the solve's spill directory, and starts
+  a `multiprocessing` child with the `spawn` method, never `fork`: a forked child keeps any
+  lock that DBOS's threads held. The child calls `SolveProcessSettings.build_prepared_solve`,
+  a `PreparedSolveFactory`, which the composition root sets to
+  `tz_ps_composer.solve_process.build_prepared_solve`, because only the composition root
+  names an object store adapter and `tz_ps_runner` may not import it. The factory is a
+  module-level function, or a `functools.partial` of one, because the child imports it by
+  name. The composition root binds the API's `StorageConfig` to it with
+  `functools.partial`, so the child builds its object store from the same storage as the
+  API, and reads the rest of its config as the API did, through `TZ_PS_COMPOSER_CONFIG`,
+  which the child inherits. It creates only the request's framework's solver
+  (`SolverRegistry.discover_framework`), with the directory as its spill directory,
+  imports the framework's solve runtime, and answers a `PreparedSolve`, the solver and
+  the request. `tz_ps_runner` then applies
+  `SolveProcessSettings.memory_limit_bytes` and solves. The messages are the port's:
+  `SolveRequest.build_record(framework)` gives a `SolveRequestRecord`,
+  `SolveRequest.build_from_record` rebuilds the request in the child, and the child
+  answers a `SolveResponse`: `SolvedResponse`, or the `SolveErrorResponse` or
+  `TransientSolveErrorResponse` that carries the error the factory or the solve raised.
+  A solve on another machine would exchange the same messages. The local transport is
+  one `multiprocessing` pipe, from the child to the parent: the log lines as the solver
+  writes them, which `LocalProcessSolver` passes to `SolveRequest.log` as they arrive, the
+  child's log records, and then the response. The parent stops reading at the response,
+  not at the pipe's end, because a non-daemon thread that a library leaves running keeps
+  the child, and its end of the pipe, open. It then waits `_EXIT_GRACE_SECONDS` for the
+  child to exit and kills it.
+  - **The child's log records go to the parent.** `tz_ps_runner` puts a handler on the
+    child's root logger that sends each record through the pipe as plain fields, the
+    message with its traceback as text, and the parent hands it to the logger it names.
+    `configure_forwarded_logging` gives each package logger in the child no handler of its
+    own, so the parent's console and log file write every record once, and no second
+    process rotates the log file.
+  - **Nothing travels on stdout:** HiGHS writes from C to file descriptor 1. The
+    process's stdout and stderr are the API's, so HiGHS stays on the server's console.
+  - **The child exits when the parent ends.** Before it calls the factory, `tz_ps_runner`
+    starts a thread in the child that waits on `multiprocessing.parent_process().sentinel`
+    and ends the child with `PARENT_GONE_EXIT_CODE`, so a solve left running cannot write
+    to the objects that the recovered attempt writes. The thread waits on a handle and
+    reads nothing, so on Windows it does not block a DLL that loads later.
+  - **With `spawn`, the child imports the parent's `__main__` module.** An entry point
+    that starts a solve must guard its start-up with `if __name__ == "__main__":`, as
+    `tz-ps-composer serve` and `uvicorn` do.
+  - **A `MemoryError` is `FailureReason.OUT_OF_MEMORY`,** with the limit in the detail,
+    and is not retried. So is DuckDB's `OutOfMemoryException`, which is not a
+    `MemoryError`: `tz_ps_solver_support` turns it into a `SolveError` at its two DuckDB
+    entry points, `read_wide_frames` and `write_output_handover`. **Any other error raised
+    while the process is within `_NEAR_THE_LIMIT_BYTES` (64 MiB) of its limit is
+    `OUT_OF_MEMORY` too** (`memory_limit.is_near_the_memory_limit`), because a library that
+    cannot get memory raises its own error: Python's `can't start new thread`, DuckDB's
+    `OutOfMemoryException` in `connect`. A `TransientSolveError`, and a `SolveError` whose
+    reason is neither `SOLVER_ERROR` nor `OUT_OF_MEMORY`, keep their own. DuckDB's
+    out-of-memory error near the limit therefore reports the limit, and away from it,
+    at DuckDB's own query limit, keeps DuckDB's detail. A process that ends with no response,
+    such as a native library that stops the process when an allocation fails (DuckDB
+    aborts in `connect` under a 1 MiB allowance), is `SOLVER_ERROR`, naming the exit code. A child that SIGKILL ended, as the
+    operating system's out-of-memory killer does, stays `SOLVER_ERROR`, since another
+    process can send SIGKILL too, but its detail names that cause.
+  - **Each solver package names its solve module in the `tz_ps_composer.solve_runtimes`
+    entry-point group, under its framework's name** (`pypsa = "tz_ps_solver_pypsa.solve"`).
+    The factory imports it before the limit applies, because a library loaded
+    under `RLIMIT_DATA` can fail to reserve its memory, and OpenBLAS then ends the
+    process. It is a declaration and not a method on the `Solver` port, because only
+    this way of limiting memory needs it: a solve host in a container has a cgroup
+    limit, which counts memory in use, from before the process starts.
+    `tests/test_solve_process.py` fails when a `tz_ps_runner.solvers` entry has no
+    entry here.
+  - **`Runner`'s default registry solves in the calling process.** Only the composition
+    root wraps solvers, and the tests construct `Runner` with in-process solvers.
+  - The process is a change behind the `Solver` port only: no step, parameter or
+    returned type of the workflow changed, so it needed no `APPLICATION_VERSION` bump.
 - **Durability is the only execution path.** `tz_ps_durable_runner` holds a DBOS
   `Executor` behind the ports, is the only package that declares `dbos`, and owns its
   `durable` config section and `build_workflows_url`. See
@@ -1735,13 +2100,26 @@ lost.
 - **A reader reports what it could not carry over by logging, with a location.** It logs
   at WARNING or above with `extra=NetworkFileWarning.build_log_extra(component_type,
   name, attribute)`; a record without that extra is not reported.
-  `import_staged_file` captures those records on its own thread, through
-  `logging_config.add_log_handler`, which attaches a handler to the root
+  `import_staged_file` captures those records on its own thread with a
+  `NetworkFileWarningHandler`, through `logging_config.add_log_handler`, which attaches a
+  handler to the root
   and to each package logger `configure_logging` stopped propagating; a root-only handler
   would see nothing from `tz_ps_pypsa`. Each becomes a `WriteWarning` of type
   `network-file-warning`, located as `Type.name.attribute` with the framework's type
   name, on a failed import too. An INFO record, such as an empty unnamed row, is not
   reported. A new reader warning must pass the extra, or the import does not report it.
+  The capture is complete under `configure_logging`, which never sets a package logger
+  above WARNING, and under Python's default logging. A caller's own configuration that
+  drops WARNING records from a reader's logger drops them from the capture too.
+- **A successful read logs one INFO line on `tz_ps_composer.network`.**
+  `Network.load_network_file` gives the file, the framework, the network, and the counts
+  of components, timesteps, series (`ValueKind.SERIES` parameters), captured warnings and
+  those of them with `value_left_out`. It names the file by `file_name`, which the import
+  job sets to the uploaded name, so the staged `<uuid>.nc` never appears, and by the
+  path's own name when none is given. The line means the file was read, not that the
+  network was saved: a save can still fail after it. A failed read, and
+  `Network.import_network`, log no line. Its warning counts hold under the same terms as
+  the capture.
 - **An import leaves out a value the framework refuses, rather than failing the file**
   (owner, 2026-10-13). `tz_ps_pypsa.invalid_values` holds it. A static value refused at
   one field of one component is left unset, so the framework's default applies; a series
@@ -1755,6 +2133,20 @@ lost.
   still fail the import. Only what the framework's models
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands, as before.
+- **A PyPSA import reads custom constraints from `n.meta["composer"]["constraints"]`.**
+  PyPSA writes `n.meta` into a `.nc` file as one JSON attribute, which
+  `tz_ps_reader_pypsa` reads onto `ReadNetwork.meta`. The key is a list of
+  `{name, expression, description?}`, nested under `composer` as a PyPSA user writes it;
+  a dotted `"composer.constraints"` key is not read. `tz_ps_pypsa.constraint_import`
+  checks the list as a save does, through `NetworkModel.check_constraints`. A constraint
+  with an error is left out and reported, and one with only warnings is kept and
+  reported, each as a `network-file-warning` located `constraints.<name>.expression`. A
+  `composer` that is not an object is one warning at `constraints`. A
+  key that is not a list, `null` included, is one warning at `constraints`, and a member
+  that is not a constraint object, or that repeats a name in any case, is one warning
+  each. A `meta` attribute that is not JSON, or not a JSON object, is one warning at
+  `meta`, and the import goes on as if it were empty. The import never fails for them. "Custom constraints aren't carried by .nc files" is not a warning: the
+  frontend's import summary shows it when a `.nc` import holds no constraints.
 
 ### Results
 
@@ -1773,6 +2165,27 @@ lost.
   writes them into the output document's `metadata` as `OBJECTIVE` and `SOLVE_TIME`;
   `build_solved_document` copies them, and `build_run_result` reads them back as
   `RunAttribute` values. The runner never reads either off the solve.
+- **A custom constraint's result is network metadata too.** A solver writes
+  `build_constraint_binding_key(name)` (a bool) for each constraint it applied, and
+  `build_constraint_dual_key(name)` (a number) when the solve has a dual, which a MILP does
+  not. `build_run_result` reads them back in the network's order as
+  `RunResult.constraints`, which both results routes answer as `constraints: [{name, dual,
+  binding}]`. The PyPSA solver compiles each constraint in
+  `tz_ps_solver_pypsa._custom_constraints` through `extra_functionality`, named
+  `Composer-<name>`, leaving inactive components out and counting a quantity that matches
+  nothing as 0. A constraint left with no decision variable fails the run before the solve
+  with `FailureReason.INVALID`, naming it, and the version that run authored reads
+  `invalid`. The Calliope solver compiles them in
+  `tz_ps_solver_calliope._custom_constraints` to one maths file applied after
+  `Global.math` as `composer_constraints` (`tz_ps_calliope.rules.CONSTRAINTS_MATH_NAME`,
+  which `Global.math` may not hold, so a save naming it there is refused), each
+  constraint named `composer_<n>` by its
+  place in the list (Calliope takes one snake_case word). A filter's matches become a
+  boolean lookup `composer_<n>_term_<p>` in `data_definitions`, declared in that maths file
+  and applied as `where(variable, lookup)`, so no label reaches a string Calliope parses,
+  whose parser refuses one that is not a plain word or that names a maths component. A
+  flow is weighted by `timestep_weights`. The dual is `backend.shadow_prices.get`, which
+  answers NaN for a MILP, and is then left out.
 - **A run keeps a copy of both, so a listing reads no version.**
   `LocalSolveWorker.record_outcome` reads them off the authored version's record
   (`get_record`, never the model) and passes them to `record_outcome` as
@@ -1847,7 +2260,8 @@ DuckDB binds that solver alone.
   rule:** fsspec gives `close` no exception state, and DuckDB closes the handle itself.
   **A caller whose DuckDB write raises must `discard`** — `NetworkHandover.discard`
   removes both objects and never raises. Both `write_handover` implementations hold this
-  in the adapter, not the codec.
+  in the adapter, not the codec, and `tz_ps_solver_support.write_output_handover` holds it
+  for every solver.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`FORMAT PARQUET, USE_TMP_FILE FALSE`). Without it DuckDB writes `tmp_<name>` beside an
   existing target and renames, which neither filesystem serves, so a retried attempt
@@ -1888,8 +2302,8 @@ DuckDB binds that solver alone.
 - **Neither direction of a handover copy makes a Python object of a number.** Stored
   parquet goes to the handover in one `COPY` and back the same way; only a series held
   inline passes through Python, at most `DEFAULT_MAX_INLINE_SERIES_LENGTH` long.
-- **No `.nc` file passes between packages.** `tz_ps_reader_pypsa` opens one at the edge
-  with xarray and discards it.
+- **No `.nc` file passes between packages.** A reader opens one at the edge with
+  `tz_ps_reader_support.open_dataset` and discards it.
 
 #### Solvers
 
@@ -1940,21 +2354,44 @@ DuckDB binds that solver alone.
   best effort and logs a warning. The composition root creates the solver once, in
   `build_runner`, before `start_durable_runtime` launches DBOS, so no solve of this
   process is running yet; a file that cannot be deleted logs a warning and is skipped.
+  Each solve process creates a solver of its own, whose spill directory is that solve's
+  directory, so its sweep finds nothing of another solve's.
   **Never create a second solver with the same `SolveLimits` while the first can be
   solving:** its sweep would delete the running solve's file. With no `SolveLimits`
   nothing is swept, because the system temp directory is shared.
-  `tests/test_dependencies.py` checks that the files are gone when DBOS launches.
+  `tests/test_dependencies.py` checks that the files are gone when DBOS launches. The
+  same holds for `discard_left_solve_directories`, which `build_solvers` calls on
+  `<root_path>/solve-processes/` before the runtime launches: it deletes a running
+  solve's directory too.
 - **A solver writes status `succeeded` and no other.** A failed solve raises and writes
   no handover (`SolveAttempt.handover = None`); the runner then writes the failed
   attempt's version as `update` with content None and a status. The runner must not
   write a failure handover itself, which would teach it the warehouse's document format.
   Where a handover exists, the publish passes no status and the document decides.
+- **A solver accepts a closed set of run-parameter keys and fails the run naming any
+  other**, with `FailureReason.SOLVER_ERROR` and the accepted keys in the detail,
+  so a misspelt option never solves with the default. Calliope's set is
+  `tz_ps_solver_calliope.parameters.ACCEPTED_PARAMETERS`; PyPSA applies the rule when it
+  takes params (#39). The run route takes no params, so only `Network.solve` passes any.
+  `solver_options` is closed the same way, by an allow list of option names
+  (`ACCEPTED_SOLVER_OPTIONS`), because several HiGHS options write files on the solving
+  host; PyPSA must apply the same list when #39 lets params reach its solver.
+  Calliope runs on the HiGHS backend only (`ACCEPTED_BACKENDS`): `solver` and `solver_io`
+  are not accepted, because only Calliope's Pyomo backend reads them and there `solver`
+  names a program to run on the solving host. Both the run check at submission and the
+  solver refuse any other backend. `shadow_prices` is not accepted either, until solve
+  options can hold a list.
+- **A solved frame may hold NaN, and the output handover keeps its row.** DuckDB reads a
+  pandas NaN as NULL and a plain `UNPIVOT` drops a NULL, so a timestep would go missing
+  and the warehouse would refuse the series. `_output_handover` unpivots with `INCLUDE
+  NULLS` and writes NaN back; the results read then leaves that series out whole.
 - **A solver reads series from the parquet object, never from the document.** When it
   rebuilds a `NetworkModel` from the topology it keeps the fields `Parameter` declares
-  (`_input_handover._PARAMETER_FIELDS`) — an allow list, not a deny list of the
+  (`tz_ps_solver_support._input_document._PARAMETER_FIELDS`) — an allow list, not a deny list of the
   warehouse's tags.
-- **Sort before you reshape, and sort the column list the same way.** The solver
-  reshapes one `fetchnumpy` array into pypsa's wide frames (a `PIVOT` cannot spill). A
+- **Sort before you reshape, and sort the column list the same way.**
+  `tz_ps_solver_support.read_wide_frames` reshapes one `fetchnumpy` array into wide frames
+  (a `PIVOT` cannot spill). A
   reshape over physical order puts one component's numbers in another's column **and
   reports no error**, because `DISTINCT … ORDER BY` is lexical (`gen_10` before
   `gen_2`). `_wide_frames._read_values` carries `ORDER BY timestep_index,
@@ -2270,7 +2707,7 @@ belongs to a different step of that path. The qualifier says which step.
 | The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
 | Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
 | A change's parquet, validated against the document it is written onto | `ValidatedSeriesReader` | `tz_ps_datawarehouse` |
-| One series on the HTTP wire, one number per snapshot | `OutputSeries` | `tz_ps_http` |
+| One output on the HTTP wire: one number per snapshot, or one number for a constant | `OutputSeries` | `tz_ps_http` |
 | Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
 | A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
 | One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |

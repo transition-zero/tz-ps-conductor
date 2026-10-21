@@ -6,8 +6,8 @@ from typing import Any
 import duckdb
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel
 
 from tests.steps.api_client import (
@@ -261,4 +261,5 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert body["series"] == {"added": [], "removed": [], "changed": []}, body
     assert not body["timesteps"]["changed"], body
     assert not body["description"]["changed"], body
+    assert body["constraints"] == {"added": [], "removed": [], "changed": []}, body
     assert body["summary"] == {"added": 0, "removed": 0, "changed": 0}, body

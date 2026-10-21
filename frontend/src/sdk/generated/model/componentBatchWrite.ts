@@ -60,7 +60,7 @@ export interface ComponentBatchWrite {
   version_id: string;
   /** One per operation, in order: the component as that operation left it, or null for a delete. */
   components: (ComponentBody | null)[];
-  /** The network's advisory references that name nothing, as a single component write lists them. */
+  /** The network's advisory references that name nothing, as a single component write lists them, and each capacity or bound on one below zero of a component the batch created or changed and kept, as `negative-capacity`. */
   warnings: WriteWarning[];
   /** Every component the batch deleted, in operation order: for each delete, the component it names, then, with `cascade`, each component that required it, as the item route's `removed` lists them. Empty when the batch deletes nothing. */
   removed: RemovedComponent[];

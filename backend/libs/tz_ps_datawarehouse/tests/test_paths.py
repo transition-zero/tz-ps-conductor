@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 from filelock import FileLock
-from tz_ps_datawarehouse.adapters.outbound import _paths
-from tz_ps_datawarehouse.adapters.outbound._paths import (
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
     write_atomically,
@@ -399,7 +399,9 @@ class TestAtomicWriteLogging:
         self, caplog: pytest.LogCaptureFixture, tmp_path: Path
     ) -> None:
         path = tmp_path / "target.json"
-        with caplog.at_level(logging.DEBUG, logger="tz_ps_datawarehouse.adapters.outbound._paths"):
+        with caplog.at_level(
+            logging.DEBUG, logger="tz_ps_datawarehouse.adapters.outbound.git_document_store._paths"
+        ):
             write_atomically(path, "hello")
         messages = [record.message for record in caplog.records]
         assert any("acquired write lock" in m for m in messages)

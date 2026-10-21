@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:e7cc49663f0da40d135391bad42663130e3fb6f5e3f814d2a87fc146368df367
+# Registry source: PyPSA/PyPSA v1.4.0
+# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Carrier component model (input fields only)."""
@@ -18,6 +18,8 @@ class Carrier(ComponentModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
     url_token: ClassVar[str] = "carriers"
+
+    capacities: ClassVar[frozenset[str]] = frozenset({"max_growth"})
 
     name: str = Field(
         description="Unique name",
