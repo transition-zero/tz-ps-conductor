@@ -27,6 +27,13 @@ Feature: Sienna components
     And the Arc's "from_id" and "to_id" are each described as a required reference to an ACBus
     And a Line whose arc names no bus is reported by validate(), at the arc's "to_id"
 
+  Scenario: A carried type's references are known without being a component type
+    Given Composer has the Sienna framework installed
+    And a Sienna network holding a carried ThermalMultiStart that references an ACBus
+    When a client lists the framework's component types
+    Then "ThermalMultiStart" is not among them
+    But validate() reports the carried ThermalMultiStart when its bus is missing
+
   Scenario: A component created in Composer gets its Sienna id when it is added
     Given a saved Sienna network whose highest Sienna id is 40
     When the modeller adds a ThermalStandard "gas-new" at an existing bus and saves

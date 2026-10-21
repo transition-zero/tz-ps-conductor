@@ -390,6 +390,45 @@ def _(sienna_context: SiennaContext, sienna_id: int, name: str) -> None:
         assert owners in ([], [name]), (version.version_number, owners)
 
 
+@given("a Sienna network holding a carried ThermalMultiStart that references an ACBus")
+def _(sienna_context: SiennaContext) -> None:
+    document = build_document(
+        {
+            "ACBus": [{"id": 1, "name": "north", "number": 1, "available": True}],
+            "ThermalMultiStart": [build_thermal_record(2, "ms-1", bus=1)],
+        }
+    )
+    sienna_context.network = import_document(document, saved=False)
+
+
+@when("a client lists the framework's component types")
+def _(lifecycle_context: LifecycleContext) -> None:
+    url = "/api/frameworks/sienna/component-types"
+    lifecycle_context.response = get(_client(lifecycle_context), url)
+
+
+@then(parsers.parse('"{component_type}" is not among them'))
+def _(lifecycle_context: LifecycleContext, component_type: str) -> None:
+    assert lifecycle_context.response is not None
+    names = [item["component_type"] for item in lifecycle_context.response.json()["items"]]
+    assert set(names) >= MODELLED_TYPES
+    assert component_type not in names
+
+
+@then("validate() reports the carried ThermalMultiStart when its bus is missing")
+def _(sienna_context: SiennaContext) -> None:
+    network = sienna_context.held
+    network.validate()
+    network.remove_component("ACBus", "north")
+
+    with pytest.raises(InvalidNetworkValuesError) as refused:
+        network.validate()
+
+    assert [problem.location for problem in refused.value.problems] == [
+        "ThermalMultiStart.ms-1.bus"
+    ], refused.value.problems
+
+
 @given("a saved Sienna network with a thermal generator")
 def _(sienna_context: SiennaContext) -> None:
     network = build_network(saved=True)

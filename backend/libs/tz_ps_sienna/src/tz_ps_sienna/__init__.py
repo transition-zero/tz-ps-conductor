@@ -1,15 +1,17 @@
 from functools import cache
 from typing import Any
 
-from tz_ps_models import ComponentModel, ComponentType, NetworkModel
+from tz_ps_models import CarriedItem, ComponentModel, ComponentType, NetworkModel
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.framework import Framework
 
 from tz_ps_sienna._constants import FRAMEWORK_NAME
+from tz_ps_sienna.carried_references import list_carried_items
 from tz_ps_sienna.component_classes import SiennaComponent, build_component_class
 from tz_ps_sienna.component_types import build_component_types
 from tz_ps_sienna.ids import build_with_new_id
 from tz_ps_sienna.import_network import import_read_system
+from tz_ps_sienna.preflight import list_solve_problems
 from tz_ps_sienna.read_system import ReadSystem
 from tz_ps_sienna.registry import load_registry, read_registry_version
 from tz_ps_sienna.rules import list_network_problems
@@ -47,6 +49,12 @@ class SiennaFramework(Framework):
         self, model: NetworkModel, component: ComponentModel
     ) -> ComponentModel:
         return build_with_new_id(model, component)
+
+    def list_carried(self, model: NetworkModel) -> tuple[CarriedItem, ...]:
+        return list_carried_items(model)
+
+    def list_solve_problems(self, model: NetworkModel) -> list[str]:
+        return list_solve_problems(model)
 
     def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         if not isinstance(network, ReadSystem):

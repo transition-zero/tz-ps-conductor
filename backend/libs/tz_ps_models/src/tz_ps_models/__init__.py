@@ -1,4 +1,5 @@
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
+from tz_ps_models.carried import CarriedItem
 from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
@@ -136,6 +137,7 @@ from tz_ps_models.types import (
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
 
 __all__ = [
+    "CarriedItem",
     "ExtendedFloat",
     "NamedModel",
     "validate_addressable_name",

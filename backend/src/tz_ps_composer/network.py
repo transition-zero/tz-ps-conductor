@@ -19,6 +19,7 @@ from pydantic import JsonValue, ValidationError
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
+    CarriedItem,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -684,6 +685,14 @@ class Network:
             component = self._build_new_component(first, name, attributes)
         self._model.add_or_replace(self._build_added(component))
         return self
+
+    def list_carried(self) -> tuple[CarriedItem, ...]:
+        """Every item the network keeps from its source file without modelling it, with the
+        components each references, so a delete that leaves one naming nothing can be traced
+        to it. Empty on a network whose framework is not registered."""
+        if not self.has_registered_framework:
+            return ()
+        return self.framework.list_carried(self._model)
 
     def _build_added(self, component: ComponentModel) -> ComponentModel:
         if not self.has_registered_framework:

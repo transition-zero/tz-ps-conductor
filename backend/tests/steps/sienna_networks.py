@@ -8,7 +8,7 @@ from typing import Any
 
 import tz_ps_sienna  # noqa: F401  (registers the framework, as discovery would)
 
-from tz_ps_composer import Network, Project
+from tz_ps_composer import ComponentModel, Network, Project
 
 FRAMEWORK = "Sienna"
 PROJECT = "sienna"
@@ -22,6 +22,8 @@ class SiennaContext:
     error: Exception | None = None
     versions: list[str] = field(default_factory=list)
     given_id: object = None
+    removed: ComponentModel | None = None
+    carried: tuple[Any, ...] = ()
 
     @property
     def held(self) -> Network:

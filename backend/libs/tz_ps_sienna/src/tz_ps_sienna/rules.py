@@ -13,6 +13,9 @@ from typing import Final
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.errors import Inconsistency
 
+from tz_ps_sienna.carried_references import list_carried_reference_problems
+from tz_ps_sienna.ids import list_shared_id_problems
+
 COMPONENT_BASE: Final = "COMPONENT_BASE"
 BASE_POWER: Final = "base_power"
 # The attributes that say which convention a component's values are held in.
@@ -21,9 +24,13 @@ UNITS_ATTRIBUTES: Final = ("power_units", "parameter_units", "admittance_units")
 
 def list_network_problems(model: NetworkModel) -> list[Inconsistency]:
     return [
-        problem
-        for component in model.components
-        for problem in (*_list_base_power(component), *_list_rating(component))
+        *(
+            problem
+            for component in model.components
+            for problem in (*_list_base_power(component), *_list_rating(component))
+        ),
+        *list_shared_id_problems(model),
+        *list_carried_reference_problems(model),
     ]
 
 
