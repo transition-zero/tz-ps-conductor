@@ -69,7 +69,7 @@ class ProblemContext:
 
 
 @pytest.fixture
-def problem_context() -> Generator[ProblemContext, None, None]:
+def problem_context() -> Generator[ProblemContext]:
     with ExitStack() as stack:
         yield ProblemContext(stack)
 
@@ -579,8 +579,14 @@ def _(problem_context: ProblemContext) -> None:
 
 
 @given(parsers.parse("an API whose warehouse is {backend}"))
-def _(problem_context: ProblemContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
-    problem_context.client = build_client_on(problem_context.stack, monkeypatch, backend)
+def _(
+    problem_context: ProblemContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+) -> None:
+    storage = storage_by_backend[backend]
+    problem_context.client = build_client_on(problem_context.stack, monkeypatch, storage)
 
 
 @given("an API whose warehouse reports every write as superseded")
@@ -611,10 +617,11 @@ def _(problem_context: ProblemContext, case: str) -> None:
 def _(
     problem_context: ProblemContext,
     monkeypatch: pytest.MonkeyPatch,
+    versioned_storage: dict[str, str],
     name: str,
     component_type: str,
 ) -> None:
-    problem_context.client = build_client_on(problem_context.stack, monkeypatch, "git-backed")
+    problem_context.client = build_client_on(problem_context.stack, monkeypatch, versioned_storage)
     network = Network(name=NETWORK, framework="pypsa")
     network.add_component("Bus", "a")
     network.components = [

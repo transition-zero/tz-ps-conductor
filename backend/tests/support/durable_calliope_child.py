@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
     DurableConfig,

@@ -6,8 +6,8 @@ from typing import Any
 import duckdb
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse.adapters.outbound import _git
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel
 
 from tests.steps.api_client import (

@@ -36,22 +36,22 @@ Feature: Reading a network's input series
 
     Examples:
       | backend     | count | query                                          | held                                                                 |
-      | git-backed  | 3     | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
-      | git-backed  | 3     | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
-      | git-backed  | 3     | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
-      | git-backed  | 3     | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
-      | git-backed  | 3     | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
-      | git-backed  | 3     | component=ghost                                |                                                                      |
-      | file-backed | 3     | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
-      | file-backed | 3     | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
-      | file-backed | 3     | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
-      | file-backed | 3     | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
-      | file-backed | 3     | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
-      | file-backed | 3     | component=ghost                                |                                                                      |
-      | git-backed  | 600   | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
-      | git-backed  | 600   | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
-      | file-backed | 600   | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
-      | file-backed | 600   | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | versioned   | 3     | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
+      | versioned   | 3     | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
+      | versioned   | 3     | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | versioned   | 3     | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
+      | versioned   | 3     | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | versioned   | 3     | component=ghost                                |                                                                      |
+      | unversioned | 3     | type=loads                                     | loads.p_set.demand, loads.p_set.spare                                |
+      | unversioned | 3     | attribute=p_max_pu                             | generators.p_max_pu.gas, generators.p_max_pu.wind                    |
+      | unversioned | 3     | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | unversioned | 3     | component=demand&component=wind                | loads.p_set.demand, generators.p_max_pu.wind                         |
+      | unversioned | 3     | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | unversioned | 3     | component=ghost                                |                                                                      |
+      | versioned   | 600   | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | versioned   | 600   | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
+      | unversioned | 600   | attribute=p_set&attribute=p_min_pu             | loads.p_set.demand, loads.p_set.spare, generators.p_min_pu.gas       |
+      | unversioned | 600   | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                            |
 
   Scenario Outline: A read at the current version names it on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -65,11 +65,11 @@ Feature: Reading a network's input series
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A read at an earlier version answers that version's series
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds the read network over 3 timesteps
     When every series of the read network is written
     And the version the write answered is remembered
@@ -89,8 +89,8 @@ Feature: Reading a network's input series
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A read takes a window of the time axis by index over <count> timesteps
     Given a running API against an empty warehouse

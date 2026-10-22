@@ -254,7 +254,7 @@ class TestRename:
         ]
         assert networks.list("acme") == []
 
-    @pytest.mark.usefixtures("needs_components")
+    @pytest.mark.usefixtures("needs_series")
     def test_every_network_keeps_its_numbers(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
     ) -> None:
@@ -269,13 +269,12 @@ class TestRename:
             _long_values(100.0)
         )
 
-    @pytest.mark.usefixtures("needs_components")
     def test_every_earlier_version_reads_back_under_the_new_key(
         self,
         projects: ProjectWarehouse,
         networks: NetworkWarehouse,
         acme: ProjectRecord,
-        keeps_every_version: bool,
+        records_a_rename_version: bool,
     ) -> None:
         # Arrange
         before = networks.list_versions(NetworkKey(project="acme", name="baseline"))
@@ -289,7 +288,7 @@ class TestRename:
         assert [each.version_id for each in after[: len(before)]] == [
             each.version_id for each in before
         ]
-        if keeps_every_version:
+        if records_a_rename_version:
             assert [each.title for each in after[len(before) :]] == ["Rename project"]
         else:
             assert len(after) == len(before)
@@ -488,7 +487,7 @@ class TestDeleteWithItsNetworks:
         with pytest.raises(NetworkNotFoundError):
             networks.get_version(NetworkKey(project="acme", name="peak"))
 
-    @pytest.mark.usefixtures("needs_components")
+    @pytest.mark.usefixtures("needs_series")
     def test_another_projects_networks_are_kept(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
     ) -> None:
@@ -533,7 +532,7 @@ class TestDeleteWithItsNetworks:
         # Assert
         assert networks.list("") == [NetworkKey(project="", name="baseline")]
 
-    @pytest.mark.usefixtures("needs_components")
+    @pytest.mark.usefixtures("needs_series")
     def test_the_name_can_be_created_again_and_starts_empty(
         self, projects: ProjectWarehouse, networks: NetworkWarehouse, acme: ProjectRecord
     ) -> None:
@@ -716,7 +715,14 @@ RENAMED_BASELINE = NetworkKey(project="zenith", name="baseline")
 RENAMED_PEAK = NetworkKey(project="zenith", name="peak")
 
 
-@pytest.mark.usefixtures("needs_components")
+def _edited() -> NetworkModel:
+    """The description marks the edit, so a backend holding no series can show it too."""
+    edited = _network("acme", "baseline", _long_values(1000.0))
+    edited.description = "edited"
+    return edited
+
+
+@pytest.mark.usefixtures("needs_saves")
 class TestTheRenameHoldsEveryNetworkLock:
     def test_a_save_during_a_rename_waits_then_finds_the_network_gone(
         self,
@@ -726,7 +732,7 @@ class TestTheRenameHoldsEveryNetworkLock:
         acme: ProjectRecord,
     ) -> None:
         # Arrange
-        edited = _network("acme", "baseline", _long_values(1000.0))
+        edited = _edited()
 
         # Act
         with (
@@ -744,7 +750,7 @@ class TestTheRenameHoldsEveryNetworkLock:
             assert waited, "the save proceeded while the rename held its network"
             with pytest.raises(NetworkNotFoundError):
                 saving.result(timeout=_HELD_SECONDS)
-        assert _read_series(networks, RENAMED_BASELINE) == _long_values()
+        assert networks.get_record(RENAMED_BASELINE).description == ""
 
     def test_a_rename_waits_for_a_save_holding_a_network(
         self,
@@ -754,7 +760,7 @@ class TestTheRenameHoldsEveryNetworkLock:
         acme: ProjectRecord,
     ) -> None:
         # Arrange
-        edited = _network("acme", "baseline", _long_values(1000.0))
+        edited = _edited()
 
         # Act
         with (
@@ -771,7 +777,7 @@ class TestTheRenameHoldsEveryNetworkLock:
 
         # Assert
         assert waited, "the rename proceeded while a save held one of its networks"
-        assert _read_series(networks, RENAMED_BASELINE) == _long_values(1000.0)
+        assert networks.get_record(RENAMED_BASELINE).description == "edited"
 
 
 def test_a_network_added_during_a_cascade_waits_then_finds_the_project_gone(
