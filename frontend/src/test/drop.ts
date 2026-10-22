@@ -82,6 +82,27 @@ export function drop(...items: (File | FakeDirectory)[]) {
 	};
 }
 
+// What `<input webkitdirectory>` gives for a chosen folder: every file below it, each
+// with its path from the folder's name.
+export function chosenFolder(folder: FakeDirectory): File[] {
+	const walk = (item: File | FakeDirectory, parent: string): File[] => {
+		const path = `${parent}${item.name}`;
+		if (isDirectory(item)) {
+			return item.children.flatMap((child) => walk(child, `${path}/`));
+		}
+		Object.defineProperty(item, "webkitRelativePath", { value: path });
+		return [item];
+	};
+	return walk(folder, "");
+}
+
+// The entries a drop of these items hands over.
+export function droppedEntries(
+	...items: (File | FakeDirectory)[]
+): FileSystemEntry[] {
+	return drop(...items).items.map((item) => item.webkitGetAsEntry());
+}
+
 export function textDrag(text = "Sandbox") {
 	return {
 		types: ["text/plain"],

@@ -11,6 +11,7 @@ import { useWindowDropHandler } from "#/features/shell/window-drop";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import type { FileDrop } from "#/ui/hooks/use-file-drop";
+import { openImportNetworks } from "./import-networks-opener";
 import { importInBackground } from "./import-toasts";
 import {
 	fileProblem,
@@ -26,7 +27,8 @@ interface Choosing {
 }
 
 // The window's default drop: one .nc file becomes a new network in the open project,
-// else in <No Project>, and the person stays on the page.
+// else in <No Project>, and the person stays on the page. A folder or several files
+// open the folder import there.
 export function NetworkDrop() {
 	const { project = RESERVED_PROJECT } = useParams({ strict: false });
 	const queryClient = useQueryClient();
@@ -41,12 +43,11 @@ export function NetworkDrop() {
 
 	const importDrop = async ({ files, entries }: FileDrop) => {
 		const [file] = files;
-		if (
-			file === undefined ||
-			files.length > 1 ||
-			entries.some((entry) => entry.isDirectory)
-		) {
-			toast.info("Drop one .nc file at a time.");
+		if (file === undefined) {
+			return;
+		}
+		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {
+			openImportNetworks(project, { kind: "dropped", entries });
 			return;
 		}
 		const problem = fileProblem(file);

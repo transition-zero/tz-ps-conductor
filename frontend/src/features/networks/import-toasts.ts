@@ -9,6 +9,7 @@ import {
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
+	refusedUploadWords,
 	settleImport,
 } from "./network-import";
 
@@ -87,8 +88,7 @@ export function importToast(
 		async refused(error) {
 			const problem = readProblem(error);
 			const failed = `Could not import ${request.file.name}.`;
-			const description =
-				problem?.detail ?? "The server did not take the file. Try again.";
+			const description = refusedUploadWords(error);
 			const taken =
 				problem !== undefined && problemSlug(problem) === "network-exists";
 			shown.fail(failed, {
