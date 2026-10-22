@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from tz_ps_models import ObjectKey
@@ -29,6 +30,39 @@ _NOT_PROVISIONED = (
     "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
     "sienna`, as the sienna-runtime workflow does"
 )
+
+
+def _report_no_runtime() -> NoReturn:
+    """The sienna-runtime workflow provisions the runtime first, so a missing one there is a
+    broken provision, not a machine without Julia."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        pytest.fail(_NOT_PROVISIONED)
+    pytest.skip(_NOT_PROVISIONED)
+
+
+def test_a_runtime_missing_on_ci_fails_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    # Act
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as reported:
+        _report_no_runtime()
+
+    # Assert
+    assert reported.type is pytest.fail.Exception
+    assert str(reported.value) == _NOT_PROVISIONED
+
+
+def test_a_runtime_missing_elsewhere_skips_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+    # Act
+    with pytest.raises(pytest.skip.Exception) as skipped:
+        _report_no_runtime()
+
+    # Assert
+    assert str(skipped.value) == _NOT_PROVISIONED
 
 
 def _read_section(heading: str) -> str:
@@ -82,7 +116,7 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
     monkeypatch.setenv("USERPROFILE", str(_PROVISIONED_HOME))
     runtime = SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_runtime()
     if runtime is None:
-        pytest.skip(_NOT_PROVISIONED)
+        _report_no_runtime()
     compute = ComputeConfig()
     run_directory = _build_c_sys5_run_directory(tmp_path / "run")
     command = runtime.build_command(run_directory, heap_size_hint_bytes=compute.memory_limit_bytes)
