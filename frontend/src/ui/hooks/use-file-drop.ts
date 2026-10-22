@@ -6,8 +6,16 @@ export interface FileDrop {
 	entries: FileSystemEntry[];
 }
 
-function holdsFiles(event: DragEvent): boolean {
-	return Array.from(event.dataTransfer?.types ?? []).includes("Files");
+export function holdsFiles(dataTransfer: DataTransfer | null): boolean {
+	return Array.from(dataTransfer?.types ?? []).includes("Files");
+}
+
+// Only during the `drop` event: `items` is emptied once the event returns.
+export function readDrop(dataTransfer: DataTransfer): FileDrop {
+	const entries = Array.from(dataTransfer.items)
+		.map((item) => item.webkitGetAsEntry())
+		.filter((entry) => entry !== null);
+	return { files: Array.from(dataTransfer.files), entries };
 }
 
 // The target's props take only a drag that holds files. `over` stays true while the
@@ -18,7 +26,7 @@ export function useFileDrop(onDrop: (drop: FileDrop) => void) {
 
 	const targetProps = {
 		onDragEnter: (event: DragEvent) => {
-			if (!holdsFiles(event)) {
+			if (!holdsFiles(event.dataTransfer)) {
 				return;
 			}
 			event.preventDefault();
@@ -26,12 +34,12 @@ export function useFileDrop(onDrop: (drop: FileDrop) => void) {
 			setOver(true);
 		},
 		onDragOver: (event: DragEvent) => {
-			if (holdsFiles(event)) {
+			if (holdsFiles(event.dataTransfer)) {
 				event.preventDefault();
 			}
 		},
 		onDragLeave: (event: DragEvent) => {
-			if (!holdsFiles(event)) {
+			if (!holdsFiles(event.dataTransfer)) {
 				return;
 			}
 			depth.current = Math.max(0, depth.current - 1);
@@ -40,17 +48,13 @@ export function useFileDrop(onDrop: (drop: FileDrop) => void) {
 			}
 		},
 		onDrop: (event: DragEvent) => {
-			if (!holdsFiles(event)) {
+			if (!holdsFiles(event.dataTransfer)) {
 				return;
 			}
 			event.preventDefault();
 			depth.current = 0;
 			setOver(false);
-			// `items` is emptied once the drop event returns.
-			const entries = Array.from(event.dataTransfer.items)
-				.map((item) => item.webkitGetAsEntry())
-				.filter((entry) => entry !== null);
-			onDrop({ files: Array.from(event.dataTransfer.files), entries });
+			onDrop(readDrop(event.dataTransfer));
 		},
 	};
 

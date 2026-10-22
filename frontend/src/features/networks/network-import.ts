@@ -61,6 +61,12 @@ export function lostImportWords(error: unknown): string {
 	);
 }
 
+export function refusedUploadWords(error: unknown): string {
+	return (
+		readProblem(error)?.detail ?? "The server did not take the file. Try again."
+	);
+}
+
 export function stemName(file: File, names: readonly string[]): string {
 	const stem = file.name.replace(/\.[^.]*$/, "");
 	return nameInUse(stem, names) === undefined ? stem : nextNewName(stem, names);

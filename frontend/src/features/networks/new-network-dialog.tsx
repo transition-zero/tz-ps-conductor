@@ -46,6 +46,10 @@ import {
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
+import {
+	chooseFolderToImport,
+	openImportNetworks,
+} from "./import-networks-opener";
 import { type ImportToast, importToast } from "./import-toasts";
 import {
 	fileProblem,
@@ -77,12 +81,15 @@ interface NewNetworkDialogProps {
 	project: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	// Opens on "Load a model" with this file loaded.
+	file?: File;
 }
 
 export function NewNetworkDialog({
 	project,
 	open,
 	onOpenChange,
+	file,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
@@ -101,6 +108,7 @@ export function NewNetworkDialog({
 				{open && (
 					<NewNetworkForm
 						project={project}
+						file={file}
 						over={drop.over}
 						receive={receive}
 						onSubmittingChange={setSubmitting}
@@ -128,12 +136,14 @@ export function NewNetworkButton({ project }: { project: string }) {
 
 function NewNetworkForm({
 	project,
+	file: loaded,
 	over,
 	receive,
 	onSubmittingChange,
 	onDone,
 }: {
 	project: string;
+	file: File | undefined;
 	over: boolean;
 	receive: RefObject<((drop: FileDrop) => void) | undefined>;
 	onSubmittingChange: (submitting: boolean) => void;
@@ -257,11 +267,11 @@ function NewNetworkForm({
 
 	const form = useAppForm({
 		defaultValues: {
-			mode: "empty" as Mode,
+			mode: (loaded === undefined ? "empty" : "load") as Mode,
 			name: defaultName,
 			framework: preselected ?? "",
 			timeAxis: defaultTimeAxis("none"),
-			file: undefined as File | undefined,
+			file: loaded,
 		},
 		onSubmit: async ({ value }) => {
 			reset();
@@ -317,21 +327,18 @@ function NewNetworkForm({
 	};
 
 	const takeDrop = ({ files, entries }: FileDrop) => {
-		if (form.state.isSubmitting) {
+		const [dropped] = files;
+		if (form.state.isSubmitting || dropped === undefined) {
+			return;
+		}
+		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {
+			onDone();
+			openImportNetworks(project, { kind: "dropped", entries });
 			return;
 		}
 		if (form.state.values.mode !== "load") {
 			// The file field mounts with the tab, and only a mounted field validates.
 			flushSync(() => switchMode("load"));
-		}
-		const [dropped] = files;
-		if (
-			dropped === undefined ||
-			files.length > 1 ||
-			entries.some((entry) => entry.isDirectory)
-		) {
-			show({ fields: { file: "Drop one .nc file." } });
-			return;
 		}
 		clear("file");
 		form.setFieldValue("file", dropped);
@@ -513,6 +520,10 @@ function NewNetworkForm({
 												onFiles={(files) => {
 													clear("file");
 													field.handleChange(files[0]);
+												}}
+												onFolder={() => {
+													onDone();
+													chooseFolderToImport(project);
 												}}
 											/>
 											<FieldMessage
