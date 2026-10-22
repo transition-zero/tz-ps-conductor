@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import {
 	type Draft,
 	type DraftEntry,
@@ -14,6 +15,7 @@ const listeners = new Set<() => void>();
 const parsed = new Map<string, { raw: string; draft: Draft | undefined }>();
 // Drafts written while storage refused them; they last until the page closes.
 const unstored = new Map<string, Draft | undefined>();
+let warned = false;
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -106,8 +108,27 @@ export function writeDraft(
 		unstored.delete(key);
 	} catch {
 		unstored.set(key, kept);
+		warnUnstored();
 	}
 	notify();
+}
+
+function warnUnstored() {
+	if (warned) {
+		return;
+	}
+	warned = true;
+	toast.warning("This browser would not store your draft.", {
+		description:
+			"It is kept in this tab only and will be lost if the page reloads. Save it soon.",
+	});
+}
+
+// A page load starts with every draft in storage; tests call this between them.
+export function forgetUnstoredDrafts(): void {
+	unstored.clear();
+	parsed.clear();
+	warned = false;
 }
 
 function onStorage(event: StorageEvent) {

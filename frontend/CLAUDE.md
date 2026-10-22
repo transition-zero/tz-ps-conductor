@@ -405,6 +405,8 @@ finding.
 | A component file's headers matched to a type's fields: the attribute name, then a port family's pattern, then a display name the grid shows, then either as `name [unit]` in the field's unit; unknown, output and `unmapped` columns, and a `name [unit]` in another unit, ignored with a warning | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row against the type's rows as the draft leaves them, under Update, Skip or Rename: new, changed, unchanged, skipped or refused, with only the values it changes, its problems and its warnings. A CSV cell reads a decimal comma under `;`, `inf` and `nan`, and `yes`/`no`/`1`/`0` for a bool; an empty cell or the export's `series ·` and `curve ·` labels leave the field, a JSON `null` clears it, a value equal to the default of a field left unset changes nothing, and a cell where the component holds a series is skipped with a warning | `planImport` | `features/components/import/plan-import` |
 | The port-family member a key names, described as the family's base is | `familyMember` | `features/components/grid/grid-fields` |
+| A component file's plan written into the draft in one pass: a create for each new row, a changed row merged into the draft's create, or into its update with each field's `before` the saved value; refused, unchanged and skipped rows left out | `applyImport` | `features/components/import/apply-import` |
+| Importing a type's components from a file: one `.csv` or `.json` of at most 5,000 rows and 5 MB, dropped or chosen; the review of every row under Update existing, Skip existing or Rename; one `updateDraft` of the rows not refused; and the toast whose "Undo import" puts the draft back unless it changed since | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | An uploaded series file: one column of values, or timestep and value pairs, read from the columns given, by default the first one or two | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
 | A CSV wider than its reading needs: a preview of a table's first rows whose column headers are clicked to give each a role | `ColumnPicker` | `features/series/column-picker` |
 | Timestep and value pairs put in axis order, date-times matched with or without seconds | `matchTimesteps` | `features/series/match` |
@@ -580,6 +582,10 @@ under jsdom, which fails every `renderWithRouter` test.
   whose `pattern` matches PyPSA's numbered members.
 - `storeDraft` and `storedDraft` in `src/test/draft.ts` write and read a draft under
   the store's key (Iberia 2035 / iberia-base, `v-8`, by default).
+- A component draft the browser will not store is kept in memory for the page's life,
+  and the first such write warns once, as the series draft's store does.
+  `forgetUnstoredDrafts`, which `setup.ts` calls after each test, empties that memory
+  and the warning.
 - `serveIberiaWithBase()` and `renderComponentGrid(type?)` in `src/test/networks.ts`
   serve Iberia 2035's two networks and open a component grid on iberia-base.
 - `arrangeSeries()`, `serveSeries(values, labels)` and `openSheet(buttonName)` in

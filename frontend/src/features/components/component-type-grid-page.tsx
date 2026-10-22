@@ -1,4 +1,4 @@
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { PlusIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
@@ -47,6 +47,7 @@ import {
 } from "./grid/columns";
 import { draftEdits } from "./grid/draft-edits";
 import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
+import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
 import { componentRowsQueryOptions } from "./rows/component-rows";
 import { singular, typeLabel, typeMaps } from "./type-label";
@@ -174,6 +175,7 @@ export function ComponentTypeGridPage({
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults);
 	const [adding, setAdding] = useState(add);
+	const [importing, setImporting] = useState(false);
 	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
 	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
 	const openSeries = useCallback(
@@ -354,6 +356,15 @@ export function ComponentTypeGridPage({
 							visible={visible}
 							onChange={choose}
 						/>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={seriesIndex.data === undefined}
+							onClick={() => setImporting(true)}
+						>
+							<UploadSimpleIcon data-icon="inline-start" />
+							Import
+						</Button>
 					</>
 				}
 				empty={
@@ -390,6 +401,17 @@ export function ComponentTypeGridPage({
 				typeNames={typeNames}
 				onConfirm={deletes.confirm}
 				onCancel={deletes.cancel}
+			/>
+			<ImportComponentsDialog
+				open={importing}
+				onOpenChange={setImporting}
+				project={project}
+				network={network}
+				base={base}
+				type={type}
+				description={description}
+				rows={rows}
+				series={series}
 			/>
 			<AddComponentSheet
 				open={adding || sourced !== undefined}
