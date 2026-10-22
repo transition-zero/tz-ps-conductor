@@ -364,18 +364,44 @@ test.each([
 		what: "two files",
 		data: () => drop(fakeFile("a.nc"), fakeFile("b.nc")),
 	},
-])("a drop of $what asks for one file at a time", async ({ data }) => {
+])(
+	"a drop of $what on the window opens the review list for the open project",
+	async ({ data }) => {
+		// Arrange
+		const sent = arrangeUploads(succeeded("Sandbox"));
+		await openShell("/projects/Sandbox");
+
+		// Act
+		dropOnWindow(data());
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Import networks into Sandbox",
+		});
+		expect(
+			await within(dialog).findByRole("button", {
+				name: /^Import \d+ networks?$/,
+			}),
+		).toBeInTheDocument();
+		expect(sent).toEqual([]);
+	},
+);
+
+test("a drop of two files with no open project opens the review list for <No Project>", async () => {
 	// Arrange
-	const sent = arrangeUploads(succeeded("Sandbox"));
-	await openShell("/projects/Sandbox");
+	await openShell("/projects");
 
 	// Act
-	dropOnWindow(data());
-	await tick();
+	dropOnWindow(drop(fakeFile("a.nc"), fakeFile("b.nc")));
 
 	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Import networks into <No Project>",
+	});
 	expect(
-		await screen.findByText("Drop one .nc file at a time."),
-	).toBeInTheDocument();
-	expect(sent).toEqual([]);
+		await within(dialog).findByLabelText("Network name for a.nc"),
+	).toHaveValue("a");
+	expect(within(dialog).getByLabelText("Network name for b.nc")).toHaveValue(
+		"b",
+	);
 });
