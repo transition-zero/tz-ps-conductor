@@ -41,6 +41,7 @@ import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import {
 	componentColumns,
 	DRAFT_ROW_CLASSES,
+	exportedRow,
 	fillToWidth,
 	referenceTargets,
 } from "./grid/columns";
@@ -313,6 +314,7 @@ export function ComponentTypeGridPage({
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
+				exportRow={exportedRow}
 				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}
 				summary={summaryOf(selected.length, seriesIndex.isError)}

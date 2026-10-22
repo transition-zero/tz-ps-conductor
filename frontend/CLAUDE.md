@@ -100,7 +100,7 @@ build users run. What counts as failing, the report and the tracking issue's pla
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
                    format-number.ts, save-file.ts, short-id.ts, invalidate-all.ts,
-                   fetch-fresh.ts, progress-toast.ts, collect-files.ts
+                   fetch-fresh.ts, progress-toast.ts, collect-files.ts, formula-guard.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
                    networks, explorer, download, run-log, series, indexed-db, drop
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
@@ -400,7 +400,7 @@ finding.
 | A whole series, read in windows at one version (the latest, or a pinned `version`), and its statistics; with `output`, a solve's output series from that version's results | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | A series CSV or its template, and reading a CSV back once into a `CsvTable` (rows, delimiter, column count) whose labels column is read | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV, each with its file row, and its `name [unit]` header | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
-| A CSV cell with the one `'` a writer put before a formula removed | `unguardFormula` | `features/series/csv` |
+| A CSV text cell guarded against a spreadsheet's formulas with a leading `'`, even one that already opens with `'`, and the one `'` removed on reading; every CSV writer and reader uses this pair | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows of cells by header, each with its file row: CSV through `parseCsv`, or JSON as an array or one object per line; a byte-order mark stripped | `readComponents` | `features/components/import/read-components` |
 | A component file's headers matched to a type's fields: the attribute name, then a port family's pattern, then a display name the grid shows, then either as `name [unit]` in the field's unit; unknown, output and `unmapped` columns, and a `name [unit]` in another unit, ignored with a warning | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row against the type's rows as the draft leaves them, under Update, Skip or Rename: new, changed, unchanged, skipped or refused, with only the values it changes, its problems and its warnings. A CSV cell reads a decimal comma under `;`, `inf` and `nan`, and `yes`/`no`/`1`/`0` for a bool; an empty cell or the export's `series ·` and `curve ·` labels leave the field, a JSON `null` clears it, a value equal to the default of a field left unset changes nothing, and a cell where the component holds a series is skipped with a warning | `planImport` | `features/components/import/plan-import` |
@@ -448,13 +448,19 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   `fitRows` sizes the grid to its rows instead of filling its parent, for a short
   list on a page that scrolls.
 - `exportName` adds an Export menu: JSON, CSV (selected columns) and CSV (all
-  columns, hidden ones too), each of the rows the grid shows, in its order. A CSV holds
-  each column's value (a `valueFormatter`'s if it has one, else a `valueGetter`'s,
-  never a renderer's), and leaves out a column with `exported: false`, such as a
-  column of row actions. A text value that opens with `=`, `+`, `-`, `@`, a tab or a
-  carriage return gets a leading `'`, so a spreadsheet does not run it as a formula.
+  columns, hidden ones too), each of the rows the grid shows, in its order, but those
+  `exportRow` refuses. A CSV holds each column's `exportValue(row)` if it sets one,
+  else its value (a `valueFormatter`'s if it has one, else a `valueGetter`'s, never a
+  renderer's), and leaves out a column with `exported: false`, such as a column of row
+  actions. Its header is the column's `exportHeader`, else its `headerName`, so a grid
+  whose CSV is read back sets both and every other grid keeps its display headers. A
+  text value goes through `guardFormula`, so a spreadsheet does not run it as a formula.
   JSON holds `exportJson(row)` for each row, the row itself by default; the component
   grids pass the component body. Excel export is enterprise-only and is not offered.
+- **A component grid's CSV reads back through the import as all unchanged.** Its headers
+  are attribute names (`name` for the name), an unset field is empty rather than its
+  default, a series or a curve is the label the import skips, and the editing grid
+  leaves out the rows its draft deletes (`exportedRow`).
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
 - **A control inside a cell opens that cell's editor with `startEditing(props)`** from
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret

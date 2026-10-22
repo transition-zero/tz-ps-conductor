@@ -17,6 +17,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
+import { storeDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -40,6 +41,15 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import {
+	createComponent,
+	deleteComponent,
+	editField,
+	emptyDraft,
+	overlayRows,
+} from "./draft/draft";
+import { planImport } from "./import/plan-import";
+import { readComponents } from "./import/read-components";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
 	componentTypeSummary("Bus", "buses"),
@@ -396,7 +406,7 @@ describe("export", () => {
 		await userEvent.click(await screen.findByRole("menuitem", { name: item }));
 	}
 
-	test("a series cell exports as its chip, not the scalar it hides", async () => {
+	test("a series cell exports as its chip, and an unset one as empty, not its default", async () => {
 		// Arrange
 		arrange();
 		showColumns("bus", "p_max_pu");
@@ -415,12 +425,12 @@ describe("export", () => {
 		)
 			.split(/\r?\n/)
 			.map((line) => line.slice(1, -1).split('","'));
-		const column = header.indexOf("P Max Pu");
+		const column = header.indexOf("p_max_pu");
 		expect(solar[column]).toBe("series · 8,760");
-		expect(ccgt[column]).toBe("1");
+		expect(ccgt[column]).toBe("");
 	});
 
-	test("CSV of all columns names every field and leaves out the row actions", async () => {
+	test("CSV of all columns names every field by its attribute and leaves out the row actions", async () => {
 		// Arrange
 		arrange();
 		await renderComponentGrid();
@@ -433,8 +443,76 @@ describe("export", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		const [header] = ((await downloads[0]?.text) ?? "").split(/\r?\n/);
 		expect(header).toBe(
-			'"Name","Bus","P Nom","Marginal Cost","P Max Pu","Location","Capex"',
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
 		);
+	});
+
+	test("a CSV export of the type plans as all unchanged when read back", async () => {
+		// Arrange
+		const saved = [
+			...GENERATORS,
+			component("Generator", "ES1-wind", { bus: "ES1", location: "=SUM(A1)" }),
+			component("Generator", "ES1-old", { bus: "ES1", location: "Faro" }),
+		];
+		const ccgt = { type: "generators", name: "ES1-ccgt" };
+		const draft = deleteComponent(
+			createComponent(
+				editField(
+					editField(emptyDraft("v-8"), ccgt, "p_nom", 3500, saved[1]),
+					ccgt,
+					"marginal_cost",
+					null,
+					saved[1],
+				),
+				"generators",
+				{ name: "ES1-new", bus: "ES1", location: "'+quoted" },
+			),
+			{ type: "generators", name: "ES1-old" },
+			{ cascade: false, referrers: [] },
+			[],
+		);
+		storeDraft([...draft.entries]);
+		arrange({ rows: saved });
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-old", "bus"));
+
+		// Act
+		await exportAs("CSV (all columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const text = (await downloads[0]?.text) ?? "";
+		expect(text.split(/\r?\n/)[0]).toBe(
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
+		);
+		const file = readComponents(text, "csv");
+		if ("problem" in file) {
+			throw new Error(file.problem);
+		}
+		const planned = planImport(
+			file,
+			{
+				description: GENERATOR,
+				rows: overlayRows(draft, "generators", "Generator", saved),
+				series: SOLAR_SERIES.generators ?? {},
+			},
+			"update",
+		);
+		if ("problem" in planned) {
+			throw new Error(planned.problem);
+		}
+		expect(
+			planned.rows.map(({ name, state, problems }) => [name, state, problems]),
+		).toEqual(
+			expect.arrayContaining([
+				["ES1-new", "unchanged", []],
+				["ES1-solar", "unchanged", []],
+				["ES1-ccgt", "unchanged", []],
+				["ES1-wind", "unchanged", []],
+			]),
+		);
+		expect(planned.rows).toHaveLength(4);
+		expect(planned.warnings).toEqual([]);
 	});
 
 	test("JSON holds each row's component body", async () => {

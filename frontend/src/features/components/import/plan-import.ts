@@ -1,4 +1,5 @@
-import { readValue, unguardFormula } from "#/features/series/csv";
+import { readValue } from "#/features/series/csv";
+import { unguardFormula } from "#/lib/formula-guard";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { type DraftRow, sameValue } from "../draft/draft";
