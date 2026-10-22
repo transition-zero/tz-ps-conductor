@@ -93,7 +93,7 @@ class TelemetryContext:
 @pytest.fixture
 def telemetry_context(
     tmp_path: Path, default_storage: dict[str, str]
-) -> Generator[TelemetryContext, None, None]:
+) -> Generator[TelemetryContext]:
     context = TelemetryContext(
         stack=ExitStack(), storage_root=tmp_path / "storage", default_storage=default_storage
     )

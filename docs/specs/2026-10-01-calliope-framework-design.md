@@ -1026,6 +1026,9 @@ Option A: `requires-python = ">=3.12,<3.14"` for the root and every member. The 
 already runs 3.13 (`Dockerfile:18`, `:34`), so it does not change. Overturn if a known
 user must keep receiving releases on 3.11 before October 2027.
 
+Superseded by #1015: the backend now requires and tests 3.13 only, the version the
+desktop app bundles.
+
 - **Option A: raise the floor to 3.12 for the whole workspace.** One lock, one CI
   matrix. Users on 3.11 stay on the last release before the change. Python 3.11 reaches
   end of life in October 2027.

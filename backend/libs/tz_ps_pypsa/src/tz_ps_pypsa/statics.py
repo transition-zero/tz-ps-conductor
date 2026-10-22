@@ -14,6 +14,11 @@ from tz_ps_models import (
 )
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
+from tz_ps_pypsa.component_names import (
+    build_groups_with_stripped_names,
+    find_name_changes,
+    log_name_changes,
+)
 from tz_ps_pypsa.constraint_import import import_constraints
 from tz_ps_pypsa.invalid_values import (
     find_invalid_fields,
@@ -432,6 +437,9 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     # then iterated again during import. Without this, a generator would be exhausted
     # by the first iteration and no components would be imported.
     network_components = tuple(raw_components)
+    name_changes = find_name_changes(network_components)
+    log_name_changes(name_changes)
+    network_components = build_groups_with_stripped_names(network_components, name_changes)
 
     referenced = _build_referenced_type_names(network_components)
 
