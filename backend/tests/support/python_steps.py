@@ -16,8 +16,9 @@ def count_python_steps() -> Iterator[list[int]]:
         counted[0] += 1
         return count
 
+    previous = sys.gettrace()
     sys.settrace(count)
     try:
         yield counted
     finally:
-        sys.settrace(None)
+        sys.settrace(previous)
