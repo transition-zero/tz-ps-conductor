@@ -39,7 +39,7 @@ RUNS = Table(
     # produced results.
     Column("finished_at", String, nullable=True),
     # The network version this run authored. Null until it reaches a terminal
-    # outcome, and for a solve of a model that was never saved.
+    # outcome, and for a run with no ``NewVersionTarget``.
     Column("output_version_id", String, nullable=True),
     # Text, because an objective no float can hold is kept as its ExtendedFloat sentinel,
     # and SQLite stores a NaN REAL as NULL.

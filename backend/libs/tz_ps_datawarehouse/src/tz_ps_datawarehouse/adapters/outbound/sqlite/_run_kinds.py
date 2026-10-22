@@ -64,10 +64,10 @@ def serialize_run_target(target: RunTarget) -> dict[str, str | None]:
 def build_run_input(row: Row[Any]) -> RunInput:
     # Validated by its kind, so a kind this code does not know raises rather than reads
     # as a stored version.
-    return _RUN_INPUT.validate_python({"kind": row.input_kind, **_read_input_fields(row)})
+    return _RUN_INPUT.validate_python({"kind": row.input_kind, **_build_input_fields(row)})
 
 
-def _read_input_fields(row: Row[Any]) -> dict[str, object]:
+def _build_input_fields(row: Row[Any]) -> dict[str, object]:
     if row.input_kind == _HANDOVER_KIND:
         return {
             "framework": row.input_framework,
@@ -82,10 +82,10 @@ def _read_input_fields(row: Row[Any]) -> dict[str, object]:
 
 
 def build_run_target(row: Row[Any]) -> RunTarget:
-    return _RUN_TARGET.validate_python({"kind": row.target_kind, **_read_target_fields(row)})
+    return _RUN_TARGET.validate_python({"kind": row.target_kind, **_build_target_fields(row)})
 
 
-def _read_target_fields(row: Row[Any]) -> dict[str, object]:
+def _build_target_fields(row: Row[Any]) -> dict[str, object]:
     if row.target_kind == _HANDOVER_KIND:
         return {"keys": _build_keys(row.target_topology_key, row.target_series_key)}
     return {}

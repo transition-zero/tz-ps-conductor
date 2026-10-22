@@ -149,9 +149,7 @@ def _build_no_network_outcome(network: NetworkRef) -> Outcome:
 class JobLifecycle(Protocol):
     """The inbound seam the worker reports to: 'started' and 'finished'."""
 
-    def get_run_of_job(self, job_id: str) -> Run:
-        """The solve this job is an attempt at, with the network and version it read."""
-        ...
+    def get_run_of_job(self, job_id: str) -> Run: ...
 
     def mark_running(self, job_id: str) -> JobStatus: ...
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import pickle
 from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -514,6 +515,12 @@ def _build_handover_request(kinds: str, stored: NetworkRef) -> RunRequest:
     }[kinds]
 
 
+class _RefusedRun(NamedTuple):
+    runner: Runner
+    run_id: str
+    version_before: VersionId
+
+
 @pytest.mark.parametrize(
     "kinds",
     ["handover into a new version", "stored version into a handover", "handover into a handover"],
@@ -527,7 +534,7 @@ class TestARunThatReadsOrWritesAHandoverIsRefused:
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
         handover_store: ObjectStore,
-    ) -> tuple[Runner, str]:
+    ) -> _RefusedRun:
         projects.create(ProjectModel(name="acme"))
         first = networks.add(
             NetworkModel(project_name="acme", name="baseline", framework_name="pypsa"),
@@ -535,34 +542,30 @@ class TestARunThatReadsOrWritesAHandoverIsRefused:
         )
         stored = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
         runner = _solving_runner(run_store, networks, projects, handover_store)
-        return runner, runner.solve(_build_handover_request(kinds, stored))
+        run_id = runner.solve(_build_handover_request(kinds, stored))
+        return _RefusedRun(runner, run_id, first.version_id)
 
-    def test_the_run_fails_as_invalid(self, refused: tuple[Runner, str]) -> None:
-        runner, run_id = refused
-
-        outcome = runner.find_outcome(run_id)
+    def test_the_run_fails_as_invalid(self, refused: _RefusedRun) -> None:
+        outcome = refused.runner.find_outcome(refused.run_id)
 
         assert outcome is not None
         assert outcome.failure_reason is FailureReason.INVALID
 
-    def test_no_solver_takes_the_run_and_it_never_starts(self, refused: tuple[Runner, str]) -> None:
-        runner, run_id = refused
-
-        solver = runner.solvers.get_solver("pypsa")
+    def test_no_solver_takes_the_run_and_it_never_starts(self, refused: _RefusedRun) -> None:
+        solver = refused.runner.solvers.get_solver("pypsa")
 
         assert isinstance(solver, _EmptySolver)
         assert solver.solved == 0
-        assert runner.get_latest_job(run_id).started_at is None
+        assert refused.runner.get_latest_job(refused.run_id).started_at is None
 
     def test_the_run_writes_no_version(
-        self, refused: tuple[Runner, str], networks: NetworkWarehouse
+        self, refused: _RefusedRun, networks: NetworkWarehouse
     ) -> None:
-        runner, run_id = refused
+        # A NON_VERSIONED write keeps one version but gives it a new id.
+        current = networks.get_record(_KEY).version.version_id
 
-        versions = networks.list_versions(_KEY)
-
-        assert len(versions) == 1
-        assert runner.get_run(run_id).output_version_id is None
+        assert current == refused.version_before
+        assert refused.runner.get_run(refused.run_id).output_version_id is None
 
 
 class TestARecordedAttemptDoesNotGrowWithTheNetwork:
