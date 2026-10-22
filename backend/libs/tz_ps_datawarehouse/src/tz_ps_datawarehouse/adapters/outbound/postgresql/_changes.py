@@ -16,8 +16,8 @@ from tz_ps_models import (
     NetworkModel,
     NetworkStatus,
     VersionId,
-    build_document_with_constraints,
 )
+from tz_ps_models.constraints import normalise_constraints
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import build_document_with_kept_timesteps
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import VersionAt
@@ -89,9 +89,9 @@ async def build_constraints_change(
     request: UpdateRequest,
     content: ConstraintsChange,
 ) -> tuple[Change, VersionFields]:
-    constraints = build_document_with_constraints({}, content.constraints)["constraints"]
+    constraints = normalise_constraints(content.constraints)
     change, fields = await build_change_without_outputs(connection, parent, request)
-    return change, replace(fields, constraints=tuple(constraints))
+    return change, replace(fields, constraints=tuple(c.model_dump() for c in constraints))
 
 
 def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionFields:

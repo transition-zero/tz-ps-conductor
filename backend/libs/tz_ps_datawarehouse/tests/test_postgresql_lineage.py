@@ -10,6 +10,7 @@ import pytest
 from tz_ps_datawarehouse import (
     SolveResult,
     StorageConfig,
+    VersionConflictError,
     Warehouse,
     WarehouseKind,
     build_warehouse,
@@ -287,6 +288,25 @@ class TestASaveWritesOnlyWhatChanged:
         gas = held.find_component(GAS)
         assert gas is not None
         assert getattr(gas, OUTPUT, None) is None
+
+    def test_a_refused_guarded_save_leaves_no_row_behind(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
+    ) -> None:
+        # Arrange
+        read = warehouse.networks.add(_network(), "create network").version_id
+        warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "displacing")
+        rows_before = _count_rows(read_postgresql, postgresql_url)
+        versions_before = warehouse.networks.list_versions(KEY)
+
+        # Act
+        with pytest.raises(VersionConflictError):
+            warehouse.networks.update(
+                KEY, _network(has_city=False), "stale", expected_version_id=read
+            )
+
+        # Assert
+        assert _count_rows(read_postgresql, postgresql_url) == rows_before
+        assert warehouse.networks.list_versions(KEY) == versions_before
 
 
 def _save_nothing_more(warehouse: Warehouse) -> None:

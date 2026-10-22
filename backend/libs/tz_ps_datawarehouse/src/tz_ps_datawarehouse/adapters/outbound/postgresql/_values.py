@@ -200,7 +200,7 @@ def _build_document(
             target[row.attribute] = _as_scalar(row)
         else:
             parameters.append(build_parameter(row))
-    # A list of one type answers in document order, which a git document holds sorted.
+    # Sorted, so a list of one type answers in the same order on every backend.
     components = [bodies[key] for key in sorted(bodies)]
     return _build_network_document(rows, components, parameters)
 

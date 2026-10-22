@@ -17,7 +17,7 @@ from tz_ps_composer.root_lock import RootLock
 
 
 @pytest.fixture(autouse=True)
-def unbuilt_dependencies() -> Generator[None, None, None]:
+def unbuilt_dependencies() -> Generator[None]:
     """These tests build the real ones, which are process-global."""
     clear_dependencies()
     yield
