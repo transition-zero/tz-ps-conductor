@@ -81,6 +81,24 @@ Feature: Running a network file import
     Then the import reads "succeeded" for network "iberia" of "acme" from file "unnamed-row.nc"
     And the import's only warning is located at "Carrier" and names "co2_emissions"
 
+  Scenario: A component name with whitespace at its end imports without it and is reported
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "whitespace-in-a-name.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "whitespace-in-a-name.nc"
+    And the import's only warning is located at "Generator.g" and names "'g\xa0'"
+    And network "iberia" of "acme" holds a "p_max_pu" series for generator "g" alone
+
+  Scenario: A component whose name is another's once stripped is left out and reported
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "names-the-same-once-stripped.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    And the import is polled until it ends
+    Then the import reads "succeeded" for network "iberia" of "acme" from file "names-the-same-once-stripped.nc"
+    And the import's only warning is located at "Generator.g0" and names "'g0\xa0' was not imported"
+    And generator "g0" of network "iberia" of "acme" holds no "p_max_pu" and p_nom 100
+
   Scenario: An import replayed after its save still reports the file's warnings
     Given a running API whose imports wait to be run
     And project "acme" exists for uploads

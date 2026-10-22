@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-solver-support"
 version = "0.1.0"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.14"
 # What every in-process solver does on either side of its framework's solve: read the
 # input handover into a model and wide frames, and write the output handover. It names no
 # framework, so each framework's solver depends on it.

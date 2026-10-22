@@ -2,7 +2,7 @@
 name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.14"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
@@ -105,7 +105,7 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -145,10 +145,8 @@ mypy_path = [
     "libs/tz_ps_solver_calliope/src",
     "libs/tz_ps_constraints/src",
 ]
-# No python_version pin: mypy targets the running interpreter, so each CI
-# matrix job (3.12/3.13) type-checks against its own version, so a stub that
-# needs a newer Python than the floor (numpy 2.5.1's use the 3.12 `type`
-# statement) is caught on the job that runs it.
+# No python_version pin: mypy targets the running interpreter, so requires-python
+# stays the only place that names a version.
 
 # The notebook-execution libs used only by the e2e notebook test ship no types.
 [[tool.mypy.overrides]]

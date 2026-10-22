@@ -1,7 +1,7 @@
 # Backend
 
 Python backend for the TZ Power System Composer. Managed with **uv** and built
-with **hatchling**. Requires Python >=3.12,<3.14.
+with **hatchling**. Requires Python >=3.13,<3.14.
 
 ## Layout (src layout)
 
@@ -98,7 +98,7 @@ repeated here.
 
 ### Tooling
 
-- **Linting:** ruff with rules `E, F, I, UP, B, SIM`, line length 100, target py312.
+- **Linting:** ruff with rules `E, F, I, UP, B, SIM`, line length 100, target py313.
   Format with `ruff format`.
 - **Typing:** mypy `strict = true`. New code must type-check clean.
 - **Maintainability:** keep functions small and simple; every source file must stay
@@ -2141,6 +2141,14 @@ lost.
   still fail the import. Only what the framework's models
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands, as before.
+- **A PyPSA import strips the whitespace at the start or end of a component name**
+  (owner, 2026-10-21), because a component refuses such a name and the generic
+  fallback refuses it too. `tz_ps_pypsa.component_names` runs before the static pass. It
+  renames the component's static row, its series and curve columns, and each reference
+  value that names it, read from the framework's `FieldReference`s. When two names of one
+  type are the same once stripped, the name already clean is kept, else the first in the
+  file, and each other component is left out. Each change is a `network-file-warning`
+  located at the new name. A name in a custom constraint's expression is not changed.
 - **A PyPSA import reads custom constraints from `n.meta["composer"]["constraints"]`.**
   PyPSA writes `n.meta` into a `.nc` file as one JSON attribute, which
   `tz_ps_reader_pypsa` reads onto `ReadNetwork.meta`. The key is a list of
