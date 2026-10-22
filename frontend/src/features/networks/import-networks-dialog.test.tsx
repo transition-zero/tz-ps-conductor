@@ -9,6 +9,7 @@ import {
 import {
 	chosenFolder,
 	directory,
+	drop,
 	droppedEntries,
 	type FakeDirectory,
 	fakeFile,
@@ -167,6 +168,60 @@ test("a drop of two folders keeps each top folder's name", async () => {
 		"a - x",
 	);
 	expect(nameOf("b/x.nc")).toHaveValue("b - x");
+});
+
+function dropOnDialog(dataTransfer: object) {
+	const target = screen.getByRole("dialog");
+	fireEvent.dragEnter(target, { dataTransfer });
+	fireEvent.dragOver(target, { dataTransfer });
+	fireEvent.drop(target, { dataTransfer });
+}
+
+test("a drop on the review list adds new files and skips a file already listed at the same path", async () => {
+	// Arrange
+	await importFolder(directory("scenarios", [fakeFile("a.nc")]));
+	await userEvent.clear(nameOf("scenarios/a.nc"));
+	await userEvent.type(nameOf("scenarios/a.nc"), "kept");
+
+	// Act
+	dropOnDialog(
+		drop(
+			directory("scenarios", [
+				fakeFile("a.nc"),
+				fakeFile("b.nc"),
+				fakeFile("notes.csv"),
+			]),
+		),
+	);
+
+	// Assert
+	expect(
+		await dialog().findByLabelText("Network name for scenarios/b.nc"),
+	).toHaveValue("b");
+	expect(dialog().getAllByLabelText(/^Network name for /)).toHaveLength(2);
+	expect(nameOf("scenarios/a.nc")).toHaveValue("kept");
+	expect(box("scenarios/b.nc")).toBeChecked();
+	expect(importButton()).toHaveAccessibleName("Import 2 networks");
+	expect(
+		dialog().getByText("1 other file left out: 1 .csv."),
+	).toBeInTheDocument();
+});
+
+test("a file dropped on the review list under a name a listed file holds gets the next free name", async () => {
+	// Arrange
+	await importFolder(directory("scenarios", [fakeFile("a.nc")]));
+
+	// Act
+	dropOnDialog(drop(directory("more", [fakeFile("a.nc")])));
+
+	// Assert
+	expect(
+		await dialog().findByLabelText("Network name for more/a.nc"),
+	).toHaveValue("a 2");
+	expect(
+		dialog().getByText("a is taken by another file. a 2 is free."),
+	).toBeInTheDocument();
+	expect(nameOf("scenarios/a.nc")).toHaveValue("a");
 });
 
 test(".csv files and paths that start with a dot are left out and counted by extension", async () => {

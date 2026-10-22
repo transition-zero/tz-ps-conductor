@@ -6,7 +6,7 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
-import { directory, drop, fakeFile, textDrag } from "#/test/drop";
+import { chosenFolder, directory, drop, fakeFile, textDrag } from "#/test/drop";
 import {
 	network,
 	networkImport,
@@ -159,16 +159,54 @@ test.each([
 		what: "two files",
 		data: () => drop(fakeFile("a.nc"), fakeFile("b.nc")),
 	},
-])("a drop of $what asks for one .nc file", async ({ data }) => {
+])(
+	"a drop of $what closes the dialog and opens the folder import for the same project",
+	async ({ data }) => {
+		// Arrange
+		const dialog = await openDialog();
+
+		// Act
+		dropOn(dialog, data());
+
+		// Assert
+		const folder = await screen.findByRole("dialog", {
+			name: "Import networks into Sandbox",
+		});
+		await waitFor(() => expect(dialog).not.toBeInTheDocument());
+		expect(
+			await within(folder).findByLabelText(
+				/^Network name for (scenarios\/)?a\.nc$/,
+			),
+		).toHaveValue("a");
+	},
+);
+
+test("Choose folder closes the dialog and opens the folder picker for the same project", async () => {
 	// Arrange
 	const dialog = await openLoadDialog();
+	const picker = screen.getByLabelText("Folder to import");
+	const opened = vi.fn();
+	picker.addEventListener("click", opened);
 
 	// Act
-	dropOn(dialog, data());
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Choose folder" }),
+	);
 
 	// Assert
-	expect(await within(dialog).findByText("Drop one .nc file.")).toBeVisible();
-	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 1");
+	expect(opened).toHaveBeenCalledOnce();
+	await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+	// Act
+	await userEvent.upload(
+		picker,
+		chosenFolder(directory("scenarios", [fakeFile("a.nc")])),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import networks into Sandbox" }),
+	).toBeInTheDocument();
 });
 
 test("a drop while the dialog submits changes nothing", async () => {
@@ -236,7 +274,9 @@ test("a drag of text over the dialog is not taken for a file", async () => {
 	fireEvent.drop(dialog, { dataTransfer: textDrag() });
 
 	// Assert
-	expect(
-		within(dialog).queryByText("Drop one .nc file."),
-	).not.toBeInTheDocument();
+	expect(dialog).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Model file")).toHaveAttribute(
+		"aria-invalid",
+		"false",
+	);
 });

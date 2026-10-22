@@ -1,6 +1,12 @@
 import { FileIcon, FolderOpenIcon, SpinnerIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -34,12 +40,16 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
+import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import { formatSize } from "#/ui/lib/format-size";
 import { startFolderImport } from "./folder-imports";
 import {
+	addToFolder,
 	type FolderFile,
+	type FolderList,
 	NETWORK_FILE_EXTENSIONS,
 	readFolder,
+	shownLeftOut,
 } from "./folder-read";
 import {
 	chooseFolderToImport,
@@ -57,6 +67,9 @@ export function ImportNetworksHost() {
 	const opening = useImportNetworksOpening();
 	const input = useRef<HTMLInputElement | null>(null);
 	const choosingFor = useRef<string | undefined>(undefined);
+	// Only the review list takes a drop.
+	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
+	const drop = useFileDrop((dropped) => receive.current?.(dropped));
 
 	useEffect(
 		() =>
@@ -96,7 +109,7 @@ export function ImportNetworksHost() {
 					}
 				}}
 			>
-				<DialogContent className="sm:max-w-3xl">
+				<DialogContent className="sm:max-w-3xl" {...drop.targetProps}>
 					{opening !== undefined &&
 						("run" in opening ? (
 							<ProgressList key={opening.key} id={opening.run} />
@@ -105,6 +118,7 @@ export function ImportNetworksHost() {
 								key={opening.key}
 								project={opening.project}
 								source={opening.source}
+								receive={receive}
 							/>
 						))}
 				</DialogContent>
@@ -123,12 +137,16 @@ function rootOf(source: FileSource): string | undefined {
 		: undefined;
 }
 
+type Receiver = RefObject<((drop: FileDrop) => void) | undefined>;
+
 function ImportNetworks({
 	project,
 	source,
+	receive,
 }: {
 	project: string;
 	source: FileSource;
+	receive: Receiver;
 }) {
 	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<CollectProgress | undefined>();
@@ -160,6 +178,7 @@ function ImportNetworks({
 			project={project}
 			collected={collected}
 			networks={listed.data?.items.map((network) => network.name) ?? []}
+			receive={receive}
 			onImport={(files, framework) =>
 				startFolderImport(queryClient, project, framework, files)
 			}
@@ -276,19 +295,24 @@ function ReviewList({
 	project,
 	collected,
 	networks,
+	receive,
 	onImport,
 }: {
 	project: string;
 	collected: CollectedFiles;
 	networks: readonly string[];
+	receive: Receiver;
 	onImport: (
 		files: { shown: string; name: string; file: File }[],
 		framework: string,
 	) => void;
 }) {
-	const { root, leftOut } = collected;
+	const { root } = collected;
 	// Named once, over the networks listed when the read ended.
-	const [rows] = useState(() => readFolder(collected, project, networks));
+	const [{ rows, leftOut }, setList] = useState<FolderList>(() => ({
+		rows: readFolder(collected, project, networks),
+		leftOut: shownLeftOut(collected),
+	}));
 	const installed = useQuery(getListFrameworksQueryOptions());
 	const frameworks =
 		installed.data?.items.map((framework) => framework.name) ?? [];
@@ -304,6 +328,38 @@ function ReviewList({
 	const [showLeftOut, setShowLeftOut] = useState(false);
 
 	const nameOf = (row: FolderFile) => typed.get(row.shown) ?? row.name;
+
+	const addDrop = async ({ entries }: FileDrop) => {
+		const read = await collectFiles(
+			{ kind: "dropped", entries },
+			{ extensions: NETWORK_FILE_EXTENSIONS },
+		);
+		const next = addToFolder(
+			{ rows, leftOut },
+			read,
+			project,
+			networks,
+			rows.map(nameOf),
+		);
+		setList({ rows: next.rows, leftOut: next.leftOut });
+		setSelected(
+			new Set([
+				...selected,
+				...next.added
+					.filter((row) => row.refusal === undefined)
+					.map((row) => row.shown),
+			]),
+		);
+	};
+
+	useEffect(() => {
+		receive.current = (dropped) => void addDrop(dropped);
+		return () => {
+			receive.current = undefined;
+		};
+	});
+	const inRoot =
+		root !== undefined && rows.every((row) => row.shown.startsWith(`${root}/`));
 	const chosen = rows.filter((row) => selected.has(row.shown));
 	const problemOf = (row: FolderFile): string | undefined => {
 		const name = nameOf(row);
@@ -329,9 +385,7 @@ function ReviewList({
 				<DialogDescription>
 					Each file you select becomes a new network.{" "}
 					{plural(rows.length, ".nc file")} found
-					{root === undefined ? (
-						""
-					) : (
+					{inRoot && (
 						<>
 							{" "}
 							in <Path>{root}/</Path>
@@ -434,9 +488,7 @@ function ReviewList({
 					{showLeftOut && (
 						<ul className="max-h-32 overflow-y-auto font-mono">
 							{leftOut.map((left) => (
-								<li key={left.path}>
-									{root === undefined ? left.path : `${root}/${left.path}`}
-								</li>
+								<li key={left.path}>{left.path}</li>
 							))}
 						</ul>
 					)}

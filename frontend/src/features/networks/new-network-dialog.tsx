@@ -46,6 +46,10 @@ import {
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
+import {
+	chooseFolderToImport,
+	openImportNetworks,
+} from "./import-networks-opener";
 import { type ImportToast, importToast } from "./import-toasts";
 import {
 	fileProblem,
@@ -323,21 +327,18 @@ function NewNetworkForm({
 	};
 
 	const takeDrop = ({ files, entries }: FileDrop) => {
-		if (form.state.isSubmitting) {
+		const [dropped] = files;
+		if (form.state.isSubmitting || dropped === undefined) {
+			return;
+		}
+		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {
+			onDone();
+			openImportNetworks(project, { kind: "dropped", entries });
 			return;
 		}
 		if (form.state.values.mode !== "load") {
 			// The file field mounts with the tab, and only a mounted field validates.
 			flushSync(() => switchMode("load"));
-		}
-		const [dropped] = files;
-		if (
-			dropped === undefined ||
-			files.length > 1 ||
-			entries.some((entry) => entry.isDirectory)
-		) {
-			show({ fields: { file: "Drop one .nc file." } });
-			return;
 		}
 		clear("file");
 		form.setFieldValue("file", dropped);
@@ -519,6 +520,10 @@ function NewNetworkForm({
 												onFiles={(files) => {
 													clear("file");
 													field.handleChange(files[0]);
+												}}
+												onFolder={() => {
+													onDone();
+													chooseFolderToImport(project);
 												}}
 											/>
 											<FieldMessage
