@@ -1540,6 +1540,7 @@ def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
 
     assert matrix == _compact(
         "${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request'"
+        " && github.event.pull_request.head.repo.full_name == github.repository"
         ' || inputs.macos) && \'["windows-latest", "ubuntu-22.04", "macos-self-hosted"]\''
         ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
     )

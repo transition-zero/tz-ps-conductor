@@ -4,8 +4,8 @@ name: Desktop
 # its own OS. The installers, their blockmaps and electron-updater's metadata are kept as
 # workflow artifacts; nothing here publishes. release.yml and nightly-release.yml call
 # this workflow and attach those artifacts to the release they create.
-# The macOS leg runs on a self-hosted Mac, and waits in the queue while that Mac is
-# offline. Path-filtered, so this job must not be marked required.
+# The macOS leg runs on a self-hosted Mac, and a fork PR gets none. Path-filtered, so
+# this job must not be marked required.
 on:
   push:
     branches: [main]
@@ -92,13 +92,13 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      # A push or pull_request run has no inputs, so it builds every OS. The per-OS values
-      # are in `env`, not a matrix `include`: an include naming an OS the list leaves out
-      # adds that OS back as a job of its own.
+      # A push or same-repository pull_request run has no inputs, so it builds every OS. The
+      # per-OS values are in `env`, not a matrix `include`: an include naming an OS the
+      # list leaves out adds that OS back as a job of its own.
       # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
       # the dmg is arm64 only, hence the self-hosted runner's ARM64 label.
       matrix:
-        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
       APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/TZ Power System Composer.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/TZ Power System Composer.app/Contents/MacOS/TZ Power System Composer' }}
       # Electron needs a display, and the Linux runner has none.
