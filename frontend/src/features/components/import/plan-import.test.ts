@@ -699,6 +699,25 @@ describe("planImport: series and curves (decision G)", () => {
 		});
 	});
 
+	test("a JSON curve the component holds, with its x written another way, is unchanged", () => {
+		// Act
+		const planned = plan(
+			'{"name": "G1", "efficiency": {"0": 0.3, "1": 0.45}}',
+			{
+				saved: [
+					component("Generator", "G1", {
+						bus: "B1",
+						efficiency: { "0.0": 0.3, "1.0": 0.45 },
+					}),
+				],
+				format: "json",
+			},
+		);
+
+		// Assert
+		expect(rowNamed(planned, "G1").state).toBe("unchanged");
+	});
+
 	test("refuses a JSON curve that does not check", () => {
 		// Act
 		const planned = plan(

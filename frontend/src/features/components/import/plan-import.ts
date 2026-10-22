@@ -202,6 +202,22 @@ function readCurve(field: FieldDescription, raw: object): Cell {
 	return { value: raw as Record<string, number> };
 }
 
+// The server writes a curve's x as a float, so `"1"` comes back as `"1.0"`.
+function sameCurve(raw: unknown, current: unknown): boolean {
+	const points = (value: unknown) =>
+		typeof value === "object" && value !== null && !Array.isArray(value)
+			? new Map(Object.entries(value).map(([x, y]) => [Number(x), y]))
+			: undefined;
+	const read = points(raw);
+	const held = points(current);
+	return (
+		read !== undefined &&
+		held !== undefined &&
+		read.size === held.size &&
+		[...read].every(([x, y]) => held.get(x) === y)
+	);
+}
+
 function readCell(
 	file: ComponentFile,
 	field: FieldDescription,
@@ -230,6 +246,9 @@ function readCell(
 	}
 	if (Array.isArray(raw)) {
 		return readSeriesArray(field, raw, timesteps);
+	}
+	if (sameCurve(raw, current)) {
+		return SKIP;
 	}
 	return typeof raw === "object"
 		? readCurve(field, raw)
