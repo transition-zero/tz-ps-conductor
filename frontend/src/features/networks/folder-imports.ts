@@ -103,6 +103,7 @@ function syncToast(run: FolderImport) {
 	toasts.set(run.id, { toast, words });
 	const end = {
 		action: { label: "Show", onClick: () => showFolderImport(run.id) },
+		duration: Number.POSITIVE_INFINITY,
 	};
 	if (!counts.done) {
 		toast.pending(words, end);

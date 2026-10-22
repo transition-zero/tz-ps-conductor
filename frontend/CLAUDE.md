@@ -302,7 +302,9 @@ hooks.
   no global one, and every run shares one upload loop, so two runs never upload at
   once. The dialog shows a run by its id (`showFolderImport`); closing it, or opening
   another folder over it, leaves the run going behind one toast whose "Show" opens it
-  again, on any page. A run the dialog showed to the end is forgotten when it closes.
+  again, on any page. That toast does not time out, even once the run ends, so a run's
+  failures and Retry stay in reach. A run the dialog showed to the end is forgotten
+  when it closes.
   "Stop the rest" marks the rows not started Stopped; an import the server accepted
   carries on. "Retry" sends a failed row again through the same loop, under the next
   free name ("Retry as …") when its name was taken. Failed rows sort first once
@@ -381,7 +383,7 @@ finding.
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (Base UI's preview card) | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
-| One toast that follows a long job, replaced in place: pending, then success or failure, each with an optional description and action, and dismissed when the job shows elsewhere | `progressToast` | `lib/progress-toast` |
+| One toast that follows a long job, replaced in place: pending, then success or failure, each with an optional description, action and duration, and dismissed when the job shows elsewhere | `progressToast` | `lib/progress-toast` |
 | A folder import started, stopped, retried or shown again from anywhere, its rows read with `useSyncExternalStore`, and its toast while the dialog does not show it | `startFolderImport`, `stopFolderImport`, `retryFolderImport`, `useFolderImport` | `features/networks/folder-imports` |
 | A network import's toast (Importing, Imported with Open, Could not import with "Import as <next free name>" for a name taken at the upload or while the import waited, and "Choose framework" for a file the framework cannot read when the caller passes `chooseFramework`), and a whole import run in the background behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
 | The framework an import preselects (PyPSA if installed, else the only one), and the `.nc` and size check of an import's file | `preselectFramework`, `fileProblem` | `features/networks/network-import` |

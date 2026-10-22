@@ -788,6 +788,12 @@ test("a dialog closed during the imports gives one toast, and Show opens the pro
 	expect(toasts()).toHaveLength(1);
 
 	// Act
+	await tick(60_000);
+
+	// Assert
+	expect(toasts()).toHaveLength(1);
+
+	// Act
 	fireEvent.click(screen.getByRole("button", { name: "Show" }));
 
 	// Assert
@@ -824,6 +830,14 @@ test("a folder import that fails in the background says how many failed", async 
 		await screen.findByText("Imported 1 of 2 networks into Sandbox. 1 failed."),
 	).toBeInTheDocument();
 	expect(toasts()).toHaveLength(1);
+
+	// Act
+	await tick(60_000);
+
+	// Assert
+	expect(
+		screen.getByText("Imported 1 of 2 networks into Sandbox. 1 failed."),
+	).toBeInTheDocument();
 });
 
 test("a folder opened while imports run leaves them going in the background, with their toast", async () => {

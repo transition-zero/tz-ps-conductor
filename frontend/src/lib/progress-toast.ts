@@ -8,6 +8,7 @@ export interface ToastAction {
 export interface ToastEnd {
 	description?: string;
 	action?: ToastAction;
+	duration?: number;
 }
 
 export interface ProgressToast {
