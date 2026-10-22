@@ -9,9 +9,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, ClassVar
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from tz_ps_models import Config
-from tz_ps_ports import RuntimeAllowances, SolveLimits
+from tz_ps_ports import (
+    DEFAULT_START_UP_SECONDS,
+    DEFAULT_WRITING_SECONDS,
+    RuntimeAllowances,
+    SolveLimits,
+)
 
 DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES = 1_073_741_824
 """1 GiB. Do not import the warehouse's constant of the same value: the two settings are
@@ -24,6 +29,18 @@ DEFAULT_SOLVE_GRACE_SECONDS = 30.0
 
 SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"
+
+
+class RuntimeAllowanceConfig(BaseModel):
+    """How long a solver runtime may take over each stretch of a solve; a solver that starts
+    no runtime ignores it."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    start_up_seconds: float = Field(default=DEFAULT_START_UP_SECONDS, gt=0)
+    writing_seconds: float = Field(default=DEFAULT_WRITING_SECONDS, gt=0)
+    maximum_solve_seconds: float | None = Field(default=None, gt=0)
+    """Applies only to a run that sets no time limit of its own."""
 
 
 class ComputeConfig(Config):
@@ -42,6 +59,8 @@ class ComputeConfig(Config):
     solve_grace_seconds: float = Field(default=DEFAULT_SOLVE_GRACE_SECONDS, gt=0)
     """How long a cancel or a stop waits after SIGTERM before it kills what a solve
     started."""
+
+    runtime_allowances: RuntimeAllowanceConfig = RuntimeAllowanceConfig()
 
     @model_validator(mode="before")
     @classmethod
@@ -72,4 +91,11 @@ class ComputeConfig(Config):
         return SolveLimits(self.memory_limit_bytes, spill_directory)
 
     def build_runtime_allowances(self) -> RuntimeAllowances:
-        return RuntimeAllowances(solve_memory_limit_bytes=self.solve_memory_limit_bytes)
+        held = self.runtime_allowances
+        return RuntimeAllowances(
+            solve_memory_limit_bytes=self.solve_memory_limit_bytes,
+            start_up_seconds=held.start_up_seconds,
+            writing_seconds=held.writing_seconds,
+            maximum_solve_seconds=held.maximum_solve_seconds,
+            grace_seconds=self.solve_grace_seconds,
+        )

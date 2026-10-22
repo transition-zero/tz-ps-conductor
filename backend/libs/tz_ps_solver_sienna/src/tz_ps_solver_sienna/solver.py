@@ -58,5 +58,7 @@ class SiennaSolver(Solver):
         # Imported here so that discovering the entry point imports nothing the solve needs.
         from tz_ps_solver_sienna.solve import solve_handover
 
-        solve_handover(request, self._dependencies)
+        solve_handover(
+            request, self._dependencies, self.find_runtime(), self.find_provisioning_remedy()
+        )
         return request.output_handover

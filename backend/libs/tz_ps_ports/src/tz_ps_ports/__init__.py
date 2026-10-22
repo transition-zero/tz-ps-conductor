@@ -20,6 +20,8 @@ from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
     DEFAULT_LOG_POLL_SECONDS,
+    DEFAULT_START_UP_SECONDS,
+    DEFAULT_WRITING_SECONDS,
     Provisioner,
     ProvisioningGuide,
     RuntimeAllowances,
@@ -63,6 +65,8 @@ __all__ = [
     "TransientSolveErrorResponse",
     "SolverLog",
     "DEFAULT_LOG_POLL_SECONDS",
+    "DEFAULT_START_UP_SECONDS",
+    "DEFAULT_WRITING_SECONDS",
     "SolveLimits",
     "SolveSteps",
     "SolveTask",

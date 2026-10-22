@@ -29,6 +29,9 @@ class SolveLimits:
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0
+DEFAULT_START_UP_SECONDS = 120.0
+DEFAULT_WRITING_SECONDS = 60.0
+DEFAULT_GRACE_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,19 @@ class RuntimeAllowances:
     solve_memory_limit_bytes: int | None = None
     """How much the solve process may grow, which a runtime it starts inherits, or ``None``
     when no limit applies. It is not ``SolveLimits.memory_limit_bytes``, the queries' limit."""
+
+    start_up_seconds: float = DEFAULT_START_UP_SECONDS
+    """From the runtime's launch until it starts solving."""
+
+    writing_seconds: float = DEFAULT_WRITING_SECONDS
+    """From when the runtime starts writing its results until it exits."""
+
+    maximum_solve_seconds: float | None = None
+    """How long the runtime may solve when the run sets no time limit; ``None`` for no
+    limit."""
+
+    grace_seconds: float = DEFAULT_GRACE_SECONDS
+    """How long a runtime ended for overrunning has after SIGTERM before SIGKILL."""
 
 
 @dataclass(frozen=True)

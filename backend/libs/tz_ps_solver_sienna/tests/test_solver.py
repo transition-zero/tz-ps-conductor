@@ -87,7 +87,7 @@ def test_the_remedy_names_the_command_that_provisions_the_runtime(user_home: Pat
     assert "tz-ps-composer provision sienna" in remedy
 
 
-def test_a_solve_is_refused_until_the_launcher_is_built(user_home: Path) -> None:
+def test_a_solve_with_no_runtime_is_refused_with_the_remedy(user_home: Path) -> None:
     # Arrange
     def handover(name: str) -> NetworkHandover:
         return NetworkHandover(
@@ -103,4 +103,5 @@ def test_a_solve_is_refused_until_the_launcher_is_built(user_home: Path) -> None
         _solver().solve(request)
 
     # Assert
-    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert raised.value.reason is FailureReason.SOLVER_NOT_PROVISIONED
+    assert "tz-ps-composer provision sienna" in (raised.value.detail or "")

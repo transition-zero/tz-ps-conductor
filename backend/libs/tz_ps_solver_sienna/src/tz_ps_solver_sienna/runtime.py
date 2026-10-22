@@ -148,10 +148,11 @@ class Runtime:
     """``None`` keeps the depots the caller's own ``JULIA_DEPOT_PATH`` names."""
     sysimage: Path | None = None
 
-    def build_command(self, run_directory: Path, *, heap_size_hint_bytes: int) -> list[str]:
+    def build_command(self, run_directory: Path, *, heap_size_hint_bytes: int | None) -> list[str]:
         """``--compiled-modules=existing`` and ``--pkgimages=existing`` stop Julia
         precompiling, which would start child processes and write to the depot."""
         sysimage = [] if self.sysimage is None else [f"--sysimage={self.sysimage}"]
+        hint = [] if heap_size_hint_bytes is None else [f"--heap-size-hint={heap_size_hint_bytes}"]
         return [
             str(self.julia),
             "--startup-file=no",
@@ -159,7 +160,7 @@ class Runtime:
             *sysimage,
             "--compiled-modules=existing",
             "--pkgimages=existing",
-            f"--heap-size-hint={heap_size_hint_bytes}",
+            *hint,
             str(self.project / "solve.jl"),
             str(run_directory),
         ]
