@@ -844,12 +844,16 @@ _SHORT_LENGTH = len(_NON_FINITE_VALUES)
 _LONG_LENGTH = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
 
 
+def _build_non_finite_values(length: int) -> tuple[float, ...]:
+    return (*_NON_FINITE_VALUES, *(float(index) for index in range(length - _SHORT_LENGTH)))
+
+
 def _with_non_finite_values(length: int) -> NetworkModel:
     network = _network()
     network.timesteps = tuple(f"t{index}" for index in range(length))
     generator = ComponentModel(name="gas", component_type="Generator")
     network.add_or_replace(generator)
-    values = [*_NON_FINITE_VALUES, *(float(index) for index in range(length - _SHORT_LENGTH))]
+    values = _build_non_finite_values(length)
     generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
     return network
 
@@ -896,6 +900,25 @@ class TestANonFiniteNumberInASeriesSurvivesASave:
 
         # Act
         stored.update(KEY, None, "mark failed", status=NetworkStatus.FAILED)
+
+        # Assert
+        assert _spell_held_values(stored.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+    def test_a_version_a_solve_wrote(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any], length: int
+    ) -> None:
+        # Arrange
+        timesteps = tuple(f"t{index}" for index in range(length))
+        input_network = _network()
+        input_network.timesteps = timesteps
+        input_network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+        parent = stored.update(KEY, input_network, "the input the solve read")
+        solved = build_solved_handover({"p": _build_non_finite_values(length)}, timesteps=timesteps)
+
+        # Act
+        _published(stored, solved.handover, parent.version_id)
 
         # Assert
         assert _spell_held_values(stored.get_version(KEY).network) == _spell_held_values(

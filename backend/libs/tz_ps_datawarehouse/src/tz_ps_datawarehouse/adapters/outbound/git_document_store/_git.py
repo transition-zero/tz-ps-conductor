@@ -51,11 +51,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
     VersionToWrite,
-    build_restored_document,
     build_version_to_write,
     holds_a_partition,
     parse_partition_pair,
     parse_partition_pairs,
+    parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
@@ -825,10 +825,10 @@ def load_network_from_commit(
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return NetworkModel.model_validate(build_restored_document(document, ()))
+        return parse_stored_network(document, {})
     with tempfile.TemporaryDirectory() as scratch:
         dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
-        return NetworkModel.model_validate(build_restored_document(document, dataset.read()))
+        return parse_stored_network(document, dataset.read())
 
 
 def extract_series(
@@ -1411,8 +1411,8 @@ def _is_network_at_git_tip(
     at_tip = load_network_from_commit(
         CachedReads(root), name_segment, commit_sha, DuckdbLimits.build_default(root)
     )
-    # Serialised rather than compared with ==, which ignores the status and metadata.
-    return at_tip.model_dump_json() == network.model_dump_json()
+    # Hashed rather than compared with ==, which ignores the status and metadata.
+    return at_tip.hash_content() == network.hash_content()
 
 
 def _commit_network(

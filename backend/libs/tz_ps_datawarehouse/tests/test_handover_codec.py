@@ -17,7 +17,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import ObjectKey, SeriesIdentity
+from tz_ps_models import FloatArray, ObjectKey, SeriesIdentity
+from tz_ps_models.float_array import build_float_array
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -187,8 +188,8 @@ class _Lengths:
     def read_lengths(self) -> dict[Any, int]:
         return dict(self._lengths)
 
-    def read_values(self, identities: Any) -> dict[Any, list[float]]:
-        return {identity: [1.0, 2.0] for identity in identities}
+    def read_values(self, identities: Any) -> dict[Any, FloatArray]:
+        return {identity: build_float_array([1.0, 2.0]) for identity in identities}
 
 
 def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
@@ -262,10 +263,8 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
     # timesteps. (-1, 1) holds two distinct indexes whose highest is 1, so only the lowest
     # tells it apart from a sound series.
     import duckdb
-    from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-        MisindexedSeriesError,
-        ParquetSeriesReader,
-    )
+    from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)

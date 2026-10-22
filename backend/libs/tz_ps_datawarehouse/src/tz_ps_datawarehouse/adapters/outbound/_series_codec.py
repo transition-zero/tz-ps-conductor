@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from copy import deepcopy
@@ -16,6 +16,7 @@ from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
     FloatArray,
+    NetworkModel,
     SeriesIdentity,
     ValueKind,
     list_component_keys,
@@ -23,6 +24,11 @@ from tz_ps_models import (
 from tz_ps_models.float_array import build_float_array, serialize_json_numbers
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
+    MisindexedSeries,
+    MisindexedSeriesError,
+    read_series_arrays,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW, create_series_view
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -58,13 +64,6 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 """Two copies can be live in one statement, so each names its own table."""
 
 _KEPT_TIMESTEPS = "kept_timesteps"
-
-_READ_CHUNK_ROWS = 100_000
-"""Rows per fetch. Whole-result fetchall built about four times the memory of the
-values it produced, and nothing needs the rows at once."""
-
-Row = tuple[str, str, str, int, float]
-
 
 _Parquet = TypeVar("_Parquet", "StoredObject", "StoredSeries")
 
@@ -259,25 +258,6 @@ def holds_a_partition(document: dict[str, Any]) -> bool:
     )
 
 
-@dataclass(frozen=True)
-class MisindexedSeries:
-    identity: SeriesIdentity
-    reason: str
-
-
-class MisindexedSeriesError(ValueError):
-    """Parquet series whose timestep indexes are not ``0`` to ``count - 1`` once each.
-
-    ``read_lengths`` counts the rows and ``read_values`` drops the index and orders by it, so a
-    gap or a duplicate would answer a dense series whose values sit at the wrong
-    timesteps. Its own type so an adapter can report the parquet as corrupt.
-    """
-
-    def __init__(self, misindexed: Sequence[MisindexedSeries]) -> None:
-        super().__init__("; ".join(series.reason for series in misindexed))
-        self.misindexed = tuple(misindexed)
-
-
 class IncompleteSeriesError(ValueError):
     """A parquet series whose partitions hold a different count than the document says.
 
@@ -294,35 +274,34 @@ class IncompleteSeriesError(ValueError):
         self.identity = identity
 
 
-def build_restored_document(document: dict[str, Any], rows: Iterable[Row]) -> dict[str, Any]:
-    """Put the numbers back. A parameter with no form tag is inline: every series
-    stored before the tag existed has none, and that is all a missing one can mean."""
-    restored = deepcopy(document)
-    by_identity = _build_values_by_identity(rows)
-    for parameter in restored.get(_PARAMETERS, []):
-        if parameter.pop(_FORM, _INLINE) != _PARQUET:
-            continue
-        parameter[_VALUES] = _build_restored_values(parameter, by_identity)
-    return restored
+def parse_stored_network(
+    document: dict[str, Any], series_values: Mapping[SeriesIdentity, FloatArray]
+) -> NetworkModel:
+    """A stored document as a model, with the values ``StoredSeries.read`` gives for each
+    series it sent to parquet."""
+    parameters = [
+        _build_parameter_without_form(parameter, series_values)
+        for parameter in document.get(_PARAMETERS) or []
+    ]
+    return NetworkModel.parse_with_series_values(
+        {**document, _PARAMETERS: parameters}, series_values
+    )
 
 
-def _build_restored_values(
-    parameter: dict[str, Any], by_identity: dict[SeriesIdentity, list[float]]
-) -> list[float]:
+def _build_parameter_without_form(
+    parameter: dict[str, Any], series_values: Mapping[SeriesIdentity, FloatArray]
+) -> dict[str, Any]:
+    """A parameter with no form tag is inline: every series stored before the tag existed
+    has none, and that is all a missing one can mean."""
+    without_form = {key: value for key, value in parameter.items() if key != _FORM}
+    if parameter.get(_FORM) != _PARQUET:
+        return without_form
     identity = _build_identity(parameter)
-    values = by_identity.get(identity, [])
-    expected = parameter.pop(_LENGTH, len(values))
-    if len(values) != expected:
-        raise IncompleteSeriesError(identity, expected, len(values))
-    return values
-
-
-def _build_values_by_identity(rows: Iterable[Row]) -> dict[SeriesIdentity, list[float]]:
-    held: dict[SeriesIdentity, list[tuple[int, float]]] = {}
-    for component_type, component_name, attribute, index, value in rows:
-        identity = SeriesIdentity(component_type, component_name, attribute)
-        held.setdefault(identity, []).append((index, value))
-    return {identity: [value for _, value in sorted(indexed)] for identity, indexed in held.items()}
+    found = series_values[identity].size if identity in series_values else 0
+    expected = int(parameter.get(_LENGTH, found))
+    if found != expected:
+        raise IncompleteSeriesError(identity, expected, found)
+    return {**without_form, _LENGTH: expected}
 
 
 @dataclass(frozen=True)
@@ -367,23 +346,11 @@ class StoredSeries:
                 "OVERWRITE_OR_IGNORE)"
             )
 
-    def read(self) -> Iterator[Row]:
-        if not self.location.is_dir():
-            return
+    def read(self) -> dict[SeriesIdentity, FloatArray]:
+        if not self.list_files():
+            return {}
         with _open_connection(self.limits) as connection:
-            found = connection.execute(
-                f"SELECT {', '.join(SERIES_COLUMNS)} FROM read_parquet(?, hive_partitioning=true)",
-                [f"{self.location.as_posix()}/**/*.parquet"],
-            )
-            while chunk := found.fetchmany(_READ_CHUNK_ROWS):
-                for component_type, name, attribute, index, value in chunk:
-                    yield (
-                        str(component_type),
-                        str(name),
-                        str(attribute),
-                        int(index),
-                        float(value),
-                    )
+            return read_series_arrays(connection, f"{self.location.as_posix()}/**/*.parquet")
 
     def list_files(self) -> list[Path]:
         """Every parquet file, in a fixed order, for an adapter that stores them one by
@@ -553,7 +520,7 @@ class SeriesReader(Protocol):
 
     def read_values(
         self, identities: Sequence[SeriesIdentity]
-    ) -> dict[SeriesIdentity, list[float]]: ...
+    ) -> dict[SeriesIdentity, FloatArray]: ...
 
 
 @dataclass(frozen=True)
@@ -577,23 +544,13 @@ class ParquetSeriesReader:
             ).fetchall()
         return _build_lengths_or_raise([_parse_series_length(row) for row in found])
 
-    def read_values(
-        self, identities: Sequence[SeriesIdentity]
-    ) -> dict[SeriesIdentity, list[float]]:
+    def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
         """The numbers of the series that go back into the document, in timestep order."""
         if not identities:
             return {}
-        held: dict[SeriesIdentity, list[float]] = {}
         with _open_connection(self.limits, self.parquet) as connection:
             _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
-            found = connection.execute(
-                f"{_build_update_rows_query(_WANTED_FROM_THE_UPDATE)} ORDER BY timestep_index"
-            )
-            while chunk := found.fetchmany(_READ_CHUNK_ROWS):
-                for component_type, name, attribute, _, value in chunk:
-                    identity = SeriesIdentity(str(component_type), str(name), str(attribute))
-                    held.setdefault(identity, []).append(float(value))
-        return held
+            return read_series_arrays(connection, SERIES_URL, _WANTED_FROM_THE_UPDATE)
 
 
 @dataclass(frozen=True)
@@ -619,7 +576,7 @@ def _parse_series_length(row: Sequence[Any]) -> _SeriesLength:
     component_type, component_name, attribute, rows, distinct, lowest, highest = row
     identity = SeriesIdentity(str(component_type), str(component_name), str(attribute))
     # The lowest index needs its own check: -1, 0, 2 holds three rows over three distinct
-    # indexes whose highest is 2, and read_values would answer those values as 0, 1, 2.
+    # indexes whose highest is 2, so only the lowest tells it apart from a dense series.
     # Compared without int(), which would round 0.5 and 1.5 into a dense 0 and 1.
     if int(distinct) == int(rows) and lowest == 0 and highest == int(rows) - 1:
         return _SeriesLength(identity, int(rows), None)
@@ -759,7 +716,7 @@ def _build_component_without(component: dict[str, Any], attributes: set[str]) ->
 
 
 def _build_supplied_parameter(
-    identity: SeriesIdentity, length: int, values: list[float] | None
+    identity: SeriesIdentity, length: int, values: FloatArray | None
 ) -> dict[str, Any]:
     component_type, component_name, attribute = identity
     parameter: dict[str, Any] = {
@@ -772,5 +729,5 @@ def _build_supplied_parameter(
         parameter[_LENGTH] = length
     else:
         parameter[_FORM] = _INLINE
-        parameter[_VALUES] = serialize_json_numbers(build_float_array(values))
+        parameter[_VALUES] = serialize_json_numbers(values)
     return parameter
