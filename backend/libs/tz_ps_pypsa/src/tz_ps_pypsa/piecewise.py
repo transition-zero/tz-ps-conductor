@@ -34,7 +34,7 @@ def import_curves(base_model: NetworkModel, components: Any, component_type: str
 
 def _list_curves(
     frame: Any, attribute: str, component_type: str
-) -> list[tuple[str, npt.NDArray[np.float64], npt.NDArray[np.float64]]]:
+) -> list[tuple[str, npt.NDArray[Any], npt.NDArray[Any]]]:
     """One entry per component the frame holds a curve for.
 
     The x axis is whichever of the two column attributes is not the y attribute,
@@ -45,18 +45,7 @@ def _list_curves(
         return []
     found = []
     for name in dict.fromkeys(columns.get_level_values("name")):
-        try:
-            x_values, values = _read_breakpoints(frame, name, attribute)
-        except (TypeError, ValueError) as refused:
-            logger.warning(
-                "%r carries a curve for %r with a breakpoint that is not a number; "
-                "it is not imported: %s",
-                str(name),
-                attribute,
-                refused,
-                extra=NetworkFileWarning.build_log_extra(component_type, str(name), attribute),
-            )
-            continue
+        x_values, values = _read_breakpoints(frame, name, attribute)
         if len(values) < 2:
             # One point describes no line, so there is nothing to hold.
             logger.warning(
@@ -74,7 +63,7 @@ def _list_curves(
 
 def _read_breakpoints(
     frame: Any, name: str, attribute: str
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
     """Curves of different lengths share one breakpoint axis, so a shorter one
     is padded with NaN. Those rows are padding rather than data."""
     held = frame[name]
@@ -82,18 +71,16 @@ def _read_breakpoints(
     if x_axis is None or attribute not in held.columns:
         return np.empty(0), np.empty(0)
     breakpoints = held[held[x_axis].notna() & held[attribute].notna()]
-    return (
-        breakpoints[x_axis].to_numpy(dtype=np.float64),
-        breakpoints[attribute].to_numpy(dtype=np.float64),
-    )
+    # Unconverted, so Parameter refuses a complex or text value; a float64 cast keeps a real part.
+    return breakpoints[x_axis].to_numpy(), breakpoints[attribute].to_numpy()
 
 
 def _set_curve(
     base_model: NetworkModel,
     key: ComponentKey,
     attribute: str,
-    x_values: npt.NDArray[np.float64],
-    values: npt.NDArray[np.float64],
+    x_values: npt.NDArray[Any],
+    values: npt.NDArray[Any],
 ) -> None:
     component = base_model.find_component(key)
     if component is None:

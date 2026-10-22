@@ -761,7 +761,24 @@ class TestImportingACurve:
         wind = ComponentKey(name="wind", component_type="Generator")
         assert model.find_component(wind).find_parameter("marginal_cost") is not None
         assert model.find_component(_solar()).find_parameter("marginal_cost") is None
-        assert "not a number" in caplog.text
+        assert "valid number" in caplog.text
+
+    def test_a_complex_breakpoint_leaves_the_curve_out(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")],
+                [[0.0, 0.0], [1.0, 1.0 + 2.0j]],
+            )
+        }
+
+        with caplog.at_level("WARNING"):
+            model = _import(_network([group]))
+
+        assert model.find_component(_solar()).find_parameter("marginal_cost") is None
+        assert "valid number" in caplog.text
 
     def test_a_curve_the_model_refuses_is_reported_not_fatal(
         self, caplog: pytest.LogCaptureFixture
