@@ -183,7 +183,9 @@ def _read_series(networks: NetworkWarehouse, key: NetworkKey) -> tuple[float, ..
         ComponentKey(name="gas", component_type="Generator")
     )
     assert held is not None
-    return {each.attribute: tuple(each.values.tolist()) for each in held.parameters}["p"]
+    return {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}[
+        "p"
+    ]
 
 
 class _Stored(NamedTuple):

@@ -339,11 +339,12 @@ def _count_python_steps() -> Iterator[list[int]]:
         counted[0] += 1
         return count
 
+    previous = sys.gettrace()
     sys.settrace(count)
     try:
         yield counted
     finally:
-        sys.settrace(None)
+        sys.settrace(previous)
 
 
 def test_no_read_or_check_visits_a_series_one_value_at_a_time() -> None:

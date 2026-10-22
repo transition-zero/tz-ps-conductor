@@ -1086,11 +1086,12 @@ class Network:
         kept = build_kept_indices(self._model.timesteps, keep)
         if len(kept) == len(self._model.timesteps):
             return
+        kept_indices = np.asarray(kept, dtype=np.intp)
         for component in self._model.components:
             for parameter in component.parameters:
                 if parameter.value_kind is not ValueKind.SERIES:
                     continue
-                values = parameter.values[list(kept)]
+                values = parameter.values[kept_indices]
                 component.set_parameter(
                     parameter.model_copy(update={"values": values}), check_capability=False
                 )

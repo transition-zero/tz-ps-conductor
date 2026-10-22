@@ -1449,9 +1449,9 @@ class TestAnInterruptedRename:
         found = networks.get_version(RENAMED, version_id=interrupted)
         held = found.network.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {each.attribute: tuple(each.values.tolist()) for each in held.parameters}[
-            "p"
-        ] == _long_values()
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == _long_values()
         assert networks.list() == [RENAMED]
 
     def test_the_alias_is_recorded(self, tmp_path: Path, interrupted: VersionId) -> None:
@@ -1527,9 +1527,9 @@ class TestACascadeMeetingARenameStoppedAfterItLooked:
             ComponentKey(name="gas", component_type="Generator")
         )
         assert held is not None
-        assert {each.attribute: tuple(each.values.tolist()) for each in held.parameters}[
-            "p"
-        ] == _long_values()
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == _long_values()
 
 
 class TestAWriteMeetingAPendingRename:
