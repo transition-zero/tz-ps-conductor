@@ -59,10 +59,14 @@ export function importToast(
 				shown.fail(failed, { description });
 				return;
 			}
-			const free = nextNewName(
-				imported.name,
-				await freshNetworkNames(context.queryClient, request.project),
-			);
+			let names: string[];
+			try {
+				names = await freshNetworkNames(context.queryClient, request.project);
+			} catch {
+				shown.fail(failed, { description });
+				return;
+			}
+			const free = nextNewName(imported.name, names);
 			shown.fail(failed, {
 				description,
 				action: {

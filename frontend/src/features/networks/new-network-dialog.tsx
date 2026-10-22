@@ -175,6 +175,7 @@ function NewNetworkForm({
 				await shown.land(imported);
 				return;
 			}
+			inFlight.current = undefined;
 			onDone();
 			await openImported(imported);
 			return;
@@ -183,10 +184,18 @@ function NewNetworkForm({
 			setFailed(imported);
 			return;
 		}
-		const free = nextNewName(
-			imported.name,
-			await freshNetworkNames(queryClient, project),
+		const names = await freshNetworkNames(queryClient, project).catch(
+			() => undefined,
 		);
+		if (!open.current) {
+			await shown.land(imported);
+			return;
+		}
+		if (names === undefined) {
+			setFailed(imported);
+			return;
+		}
+		const free = nextNewName(imported.name, names);
 		form.setFieldValue("name", free);
 		show({
 			fields: {
