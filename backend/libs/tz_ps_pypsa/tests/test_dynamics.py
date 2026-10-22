@@ -497,6 +497,25 @@ class TestSeriesThatMustNotBeCarried:
         assert model.find_value(_solar(), "available") is None
         assert any("available" in r.getMessage() for r in caplog.records)
 
+    def test_a_complex_series_is_refused_as_not_numeric(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        network = _network(
+            [
+                _gen_group(
+                    {"solar": {"bus": "z1"}},
+                    {"phasor": _frame({"solar": [1.0 + 2.0j, 3.0 + 0.0j, 0.5 + 0.0j]})},
+                )
+            ]
+        )
+        with caplog.at_level("WARNING"):
+            model = _import(network)
+
+        assert model.find_value(_solar(), "phasor") is None
+        assert any(
+            "phasor" in r.getMessage() and "not numeric" in r.getMessage() for r in caplog.records
+        )
+
     def test_a_series_of_numbers_and_a_boolean_is_not_carried(self) -> None:
         network = _network(
             [

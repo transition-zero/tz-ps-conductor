@@ -17,7 +17,7 @@ import logging
 from typing import Any
 
 import pandas as pd
-from pandas.api.types import infer_dtype, is_bool_dtype, is_numeric_dtype
+from pandas.api.types import infer_dtype, is_any_real_numeric_dtype, is_bool_dtype
 from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
@@ -122,7 +122,7 @@ def _holds_only_numbers(column: pd.Series) -> bool:
     """
     if is_bool_dtype(column.dtype):
         return False
-    if is_numeric_dtype(column.dtype):
+    if is_any_real_numeric_dtype(column.dtype):
         return True
     others = column[~column.isin(NON_FINITE)]
     return others.empty or infer_dtype(others, skipna=False) in _NUMBER_KINDS
