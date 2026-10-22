@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { forgetFolderImports } from "#/features/networks/folder-imports";
 import { closeImportNetworks } from "#/features/networks/import-networks-opener";
 import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
@@ -68,6 +69,8 @@ afterEach(() => {
 	localStorage.clear();
 	clearIndexedDb();
 	forgetLoadedSeriesDrafts();
+	// Before the close, which would otherwise send a running import to a toast.
+	forgetFolderImports();
 	closeImportNetworks();
 	document.documentElement.className = "";
 });

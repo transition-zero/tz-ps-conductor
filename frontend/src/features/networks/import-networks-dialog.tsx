@@ -35,7 +35,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { formatSize } from "#/ui/lib/format-size";
-import { importFiles } from "./folder-import";
+import { startFolderImport } from "./folder-imports";
 import {
 	type FolderFile,
 	NETWORK_FILE_EXTENSIONS,
@@ -44,12 +44,11 @@ import {
 import {
 	chooseFolderToImport,
 	closeImportNetworks,
-	type ImportNetworksOpening,
 	openImportNetworks,
 	registerFolderPicker,
 	useImportNetworksOpening,
 } from "./import-networks-opener";
-import { type FolderImportRow, ProgressList } from "./import-progress-list";
+import { ProgressList } from "./import-progress-list";
 import { preselectFramework } from "./network-import";
 
 // The one host of the Import networks dialog, with the folder input that
@@ -58,7 +57,6 @@ export function ImportNetworksHost() {
 	const opening = useImportNetworksOpening();
 	const input = useRef<HTMLInputElement | null>(null);
 	const choosingFor = useRef<string | undefined>(undefined);
-	const [busy, setBusy] = useState(false);
 
 	useEffect(
 		() =>
@@ -93,19 +91,22 @@ export function ImportNetworksHost() {
 			<Dialog
 				open={opening !== undefined}
 				onOpenChange={(next) => {
-					if (!next && !busy) {
+					if (!next) {
 						closeImportNetworks();
 					}
 				}}
 			>
 				<DialogContent className="sm:max-w-3xl">
-					{opening !== undefined && (
-						<ImportNetworks
-							key={opening.key}
-							opening={opening}
-							onBusyChange={setBusy}
-						/>
-					)}
+					{opening !== undefined &&
+						("run" in opening ? (
+							<ProgressList key={opening.key} id={opening.run} />
+						) : (
+							<ImportNetworks
+								key={opening.key}
+								project={opening.project}
+								source={opening.source}
+							/>
+						))}
 				</DialogContent>
 			</Dialog>
 		</>
@@ -123,16 +124,15 @@ function rootOf(source: FileSource): string | undefined {
 }
 
 function ImportNetworks({
-	opening: { project, source },
-	onBusyChange,
+	project,
+	source,
 }: {
-	opening: ImportNetworksOpening;
-	onBusyChange: (busy: boolean) => void;
+	project: string;
+	source: FileSource;
 }) {
 	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<CollectProgress | undefined>();
 	const [collected, setCollected] = useState<CollectedFiles | undefined>();
-	const [importing, setImporting] = useState<FolderImportRow[] | undefined>();
 
 	useEffect(() => {
 		let current = true;
@@ -147,27 +147,6 @@ function ImportNetworks({
 
 	const listed = useQuery(getListNetworksQueryOptions(project));
 
-	const start = (
-		files: { shown: string; name: string; file: File }[],
-		framework: string,
-	) => {
-		setImporting(
-			files.map((file) => ({ ...file, status: { state: "waiting" } })),
-		);
-		onBusyChange(true);
-		void importFiles(
-			files,
-			{ project, framework, queryClient },
-			(index, status) =>
-				setImporting((rows) =>
-					rows?.map((row, at) => (at === index ? { ...row, status } : row)),
-				),
-		).finally(() => onBusyChange(false));
-	};
-
-	if (importing !== undefined) {
-		return <ProgressList project={project} rows={importing} />;
-	}
 	if (collected === undefined || listed.isPending) {
 		return (
 			<Reading project={project} root={rootOf(source)} progress={progress} />
@@ -181,7 +160,9 @@ function ImportNetworks({
 			project={project}
 			collected={collected}
 			networks={listed.data?.items.map((network) => network.name) ?? []}
-			onImport={start}
+			onImport={(files, framework) =>
+				startFolderImport(queryClient, project, framework, files)
+			}
 		/>
 	);
 }
