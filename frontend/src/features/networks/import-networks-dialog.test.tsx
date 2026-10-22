@@ -224,6 +224,35 @@ test("a file dropped on the review list under a name a listed file holds gets th
 	expect(nameOf("scenarios/a.nc")).toHaveValue("a");
 });
 
+test("two drops on the review list read at once both add their files, selected and named free over each other", async () => {
+	// Arrange
+	await importFolder(directory("scenarios", [fakeFile("a.nc")]));
+
+	// Act
+	dropOnDialog(
+		drop(directory("more", [fakeFile("a.nc"), fakeFile("notes.csv")])),
+	);
+	dropOnDialog(
+		drop(directory("other", [fakeFile("a.nc"), fakeFile("loads.txt")])),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog().getAllByLabelText(/^Network name for /)).toHaveLength(3),
+	);
+	expect(
+		[nameOf("more/a.nc"), nameOf("other/a.nc")]
+			.map((input) => (input as HTMLInputElement).value)
+			.sort(),
+	).toEqual(["a 2", "a 3"]);
+	expect(box("more/a.nc")).toBeChecked();
+	expect(box("other/a.nc")).toBeChecked();
+	expect(importButton()).toHaveAccessibleName("Import 3 networks");
+	expect(
+		dialog().getByText("2 other files left out: 1 .csv, 1 .txt."),
+	).toBeInTheDocument();
+});
+
 test(".csv files and paths that start with a dot are left out and counted by extension", async () => {
 	// Arrange
 	const folder = directory("scenarios", [

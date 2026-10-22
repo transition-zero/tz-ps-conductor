@@ -329,30 +329,38 @@ function ReviewList({
 
 	const nameOf = (row: FolderFile) => typed.get(row.shown) ?? row.name;
 
+	// Drops read concurrently, so each merges into the list as it stands when its
+	// read ends, not as it stood when the drop began.
+	const latest = useRef({ list: { rows, leftOut }, typed });
+
 	const addDrop = async ({ entries }: FileDrop) => {
 		const read = await collectFiles(
 			{ kind: "dropped", entries },
 			{ extensions: NETWORK_FILE_EXTENSIONS },
 		);
+		const { list, typed: typedNow } = latest.current;
 		const next = addToFolder(
-			{ rows, leftOut },
+			list,
 			read,
 			project,
 			networks,
-			rows.map(nameOf),
+			list.rows.map((row) => typedNow.get(row.shown) ?? row.name),
 		);
-		setList({ rows: next.rows, leftOut: next.leftOut });
+		latest.current.list = { rows: next.rows, leftOut: next.leftOut };
+		setList(latest.current.list);
 		setSelected(
-			new Set([
-				...selected,
-				...next.added
-					.filter((row) => row.refusal === undefined)
-					.map((row) => row.shown),
-			]),
+			(current) =>
+				new Set([
+					...current,
+					...next.added
+						.filter((row) => row.refusal === undefined)
+						.map((row) => row.shown),
+				]),
 		);
 	};
 
 	useEffect(() => {
+		latest.current.typed = typed;
 		receive.current = (dropped) => void addDrop(dropped);
 		return () => {
 			receive.current = undefined;
