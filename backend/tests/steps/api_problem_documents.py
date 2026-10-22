@@ -34,13 +34,11 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     ComponentModel,
     HandoverInput,
-    HandoverKeys,
     HandoverTarget,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     NetworkVersion,
-    ObjectKey,
     VersionId,
     VersionInfo,
 )
@@ -53,6 +51,7 @@ from tests.steps.api_client import (
     build_client,
     build_client_on,
     build_config,
+    build_handover_keys,
     components_url,
     create_network,
     create_project,
@@ -328,20 +327,14 @@ def _results_of_a_run_that_writes_a_handover(client: TestClient) -> Response:
         .runs.submit(
             RunRequest(
                 input=HandoverInput(
-                    framework=FRAMEWORK, keys=_build_keys("workflow-run/run-7/load")
+                    framework=FRAMEWORK, keys=build_handover_keys("workflow-run/run-7/load")
                 ),
-                target=HandoverTarget(keys=_build_keys("workflow-run/run-7/solve")),
+                target=HandoverTarget(keys=build_handover_keys("workflow-run/run-7/solve")),
             )
         )
         .run_id
     )
     return get(client, f"/api/runs/{run_id}/results")
-
-
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
 
 
 def _an_objective_no_number_can_hold(client: TestClient) -> Response:

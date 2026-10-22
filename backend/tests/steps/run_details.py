@@ -18,20 +18,20 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStor
 from tz_ps_models import (
     OBJECTIVE,
     SOLVE_TIME,
+    ComponentModel,
     FailureReason,
     HandoverInput,
-    HandoverKeys,
     HandoverTarget,
-    NetworkKey,
-    ObjectKey,
+    NetworkModel,
     Outcome,
+    Parameter,
     SeriesIdentity,
-    VersionId,
 )
 from tz_ps_ports import NetworkHandover
+from tz_ps_testing.input_handover import write_input_handover
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import FRAMEWORK, SNAPSHOT, get
+from tests.steps.api_client import FRAMEWORK, SNAPSHOT, build_handover_keys, get
 from tests.steps.api_lifecycle import (
     LifecycleContext,
     SolvedResult,
@@ -41,7 +41,6 @@ from tests.steps.api_lifecycle import (
     _refusing,
     _start_with_solver,
 )
-from tz_ps_composer.dependencies import get_warehouse
 
 # The last revision before runs kept their times, so a row written at it is one that
 # predates the change.
@@ -155,25 +154,30 @@ def _insert_old_run(
     )
 
 
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+def _build_gas_network() -> NetworkModel:
+    """Written straight into the handover, so the scenario needs no warehouse."""
+    network = NetworkModel(
+        project_name="acme", name="baseline", framework_name=FRAMEWORK, timesteps=(SNAPSHOT,)
     )
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(
+        Parameter(attribute="p_max_pu", values=(0.9,)), capable=frozenset({"p_max_pu"})
+    )
+    return network
 
 
-@when(parsers.parse('"{project}"/"{network}" is solved from a handover into a handover'))
-def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
+@when("a network is solved from a handover into a handover")
+def _(lifecycle_context: LifecycleContext) -> None:
     runner = lifecycle_context.runner
     assert runner is not None, "no runner has been started"
-    input_keys = _build_keys("workflow-run/run-7/load")
-    get_warehouse().networks.write_handover(
-        NetworkKey(project=project, name=network),
-        NetworkHandover.build_from_record(input_keys, _object_store()),
-        VersionId.LATEST,
+    input_keys = build_handover_keys("workflow-run/run-7/load")
+    write_input_handover(
+        NetworkHandover.build_from_record(input_keys, _object_store()), _build_gas_network()
     )
     request = RunRequest(
         input=HandoverInput(framework=FRAMEWORK, keys=input_keys),
-        target=HandoverTarget(keys=_build_keys("workflow-run/run-7/solve")),
+        target=HandoverTarget(keys=build_handover_keys("workflow-run/run-7/solve")),
     )
     lifecycle_context.run_id = runner.solve(request)
 

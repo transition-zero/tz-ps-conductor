@@ -115,9 +115,10 @@ def validate_unreserved_keys(input: RunInput, target: RunTarget) -> None:
 
 
 def _list_handover_keys(input: RunInput, target: RunTarget) -> list[HandoverKeys]:
-    return [
-        kind.keys for kind in (input, target) if isinstance(kind, HandoverInput | HandoverTarget)
-    ]
+    held = [input.keys] if isinstance(input, HandoverInput) else []
+    if isinstance(target, HandoverTarget):
+        held.append(target.keys)
+    return held
 
 
 def _is_under_the_prefix(key: ObjectKey) -> bool:

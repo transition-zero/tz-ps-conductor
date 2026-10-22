@@ -51,8 +51,7 @@ Feature: A run says when it happened, why it failed, and what it found
 
   Scenario: A run from a handover into a handover reports what it found, and stores no result
     Given a running API whose solver reports an objective of "1500.0" in 2.5 seconds
-    And project "acme" holds network "baseline" with the dispatch components
-    When "acme"/"baseline" is solved from a handover into a handover
+    When a network is solved from a handover into a handover
     And the run is polled until it reaches a terminal state
     Then the run succeeded
     And the run reports an objective of 1500.0 and a solve time of 2.5 seconds
