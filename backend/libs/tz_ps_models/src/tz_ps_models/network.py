@@ -1345,7 +1345,7 @@ def _serialize_series_as_length(parameter: Parameter) -> dict[str, Any]:
 def _build_parameter_with_values(
     parameter: object, series_values: Mapping[SeriesIdentity, FloatArray]
 ) -> object:
-    """Anything else passes as it is, for the model to refuse."""
+    """An entry that is not a mapping passes as it is, for the model to refuse."""
     if not isinstance(parameter, Mapping) or _LENGTH not in parameter:
         return parameter
     identity = SeriesIdentity(

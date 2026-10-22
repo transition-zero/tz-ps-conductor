@@ -34,8 +34,8 @@ class MisindexedSeries:
 class MisindexedSeriesError(ValueError):
     """Parquet series whose timestep indexes are not ``0`` to ``count - 1`` once each.
 
-    ``read_lengths`` counts the rows and a read places each value by its index, so a gap or a
-    duplicate would answer a dense series whose values sit at the wrong timesteps. Its own
+    ``read_lengths`` counts the rows and a read puts each value at the place its index names,
+    so a gap or a duplicate would give a series with values at the wrong timesteps. Its own
     type so an adapter can report the parquet as corrupt.
     """
 
