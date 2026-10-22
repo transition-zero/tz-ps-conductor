@@ -40,5 +40,5 @@ def test_the_runtime_suite_runs_on_macos_arm_linux_and_windows() -> None:
     assert "--target sienna" in build
     assert '-sienna"' in build
     tests = _runs(image)[_index_of(image, "tests/test_container_image.py")]
-    assert "TZ_PS_COMPOSER_IMAGE" in str(image) and "TZ_PS_COMPOSER_SIENNA_IMAGE" in str(image)
+    assert "TZ_PS_IMAGE=" in str(image) and "TZ_PS_SIENNA_IMAGE=" in str(image)
     assert "pytest" in tests

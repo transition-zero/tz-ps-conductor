@@ -377,6 +377,11 @@ to every deployment); no image support.
 install, a 1.14 GB sysimage and about 230 MB of packages and binary artefacts. This is an
 estimate from this Mac; no Linux image was built (finding 8).
 
+The `sienna-runtime` workflow builds both images, the `-sienna` image with
+`--target sienna`, tags the Sienna image `<wheel version>-sienna`, and runs the image tests
+against them. No workflow publishes a Composer image yet; publishing both images is a later
+release issue.
+
 **Decided:** by @jed72, 2026-10-20.
 
 ### 18. Limits, phases and time - **Decided**

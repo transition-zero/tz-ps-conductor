@@ -76,10 +76,10 @@ jobs:
         working-directory: .
         run: |
           version="0.0.0.dev$(date -u +%Y%m%d)"
-          docker build --build-arg VERSION="$version" -t "tz-ps-composer:$version" .
-          docker build --build-arg VERSION="$version" --target sienna -t "tz-ps-composer:$version-sienna" .
-          echo "TZ_PS_COMPOSER_IMAGE=tz-ps-composer:$version" >> "$GITHUB_ENV"
-          echo "TZ_PS_COMPOSER_SIENNA_IMAGE=tz-ps-composer:$version-sienna" >> "$GITHUB_ENV"
+          time docker build --build-arg VERSION="$version" -t "tz-ps-composer:$version" .
+          time docker build --build-arg VERSION="$version" --target sienna -t "tz-ps-composer:$version-sienna" .
+          echo "TZ_PS_IMAGE=tz-ps-composer:$version" >> "$GITHUB_ENV"
+          echo "TZ_PS_SIENNA_IMAGE=tz-ps-composer:$version-sienna" >> "$GITHUB_ENV"
 
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
