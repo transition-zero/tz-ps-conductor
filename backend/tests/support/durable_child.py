@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -23,7 +23,7 @@ from tz_ps_durable_runner import (
     build_workflows_url,
     start_durable_runtime,
 )
-from tz_ps_models import NetworkModel, NetworkRef
+from tz_ps_models import NetworkModel, NetworkRef, NewVersionTarget, StoredVersionInput
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
@@ -93,7 +93,9 @@ def main(state_dir: Path) -> None:
     )
 
     reference = _stored()
-    run_id = runner.solve(reference, {})
+    run_id = runner.solve(
+        RunRequest(input=StoredVersionInput(network=reference), target=NewVersionTarget())
+    )
     (state_dir / RUN_ID).write_text(run_id)
     time.sleep(_BLOCK_SECONDS)
 

@@ -27,11 +27,15 @@ from tz_ps_models import (
     NetworkKey,
     NetworkRecord,
     NetworkRef,
+    NewVersionTarget,
     Outcome,
     RecordResult,
     Run,
     RunAttempt,
+    RunInput,
     RunMeasurements,
+    RunTarget,
+    StoredVersionInput,
     VersionId,
     VersionInfo,
 )
@@ -51,6 +55,19 @@ from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
 
 logger = logging.getLogger(__name__)
+
+_HANDOVER_REFUSED = Outcome.build_failure(
+    FailureReason.INVALID,
+    detail="this server cannot yet solve a run that reads or writes a handover",
+)
+
+
+def find_versioned_network(input: RunInput, target: RunTarget) -> NetworkRef | None:
+    """The stored network that the run writes a new version of. None for a run that reads
+    or writes a handover."""
+    if isinstance(input, StoredVersionInput) and isinstance(target, NewVersionTarget):
+        return input.network
+    return None
 
 
 def _build_network_key(network: NetworkRef) -> NetworkKey:
@@ -117,14 +134,14 @@ class _AuthoredVersion:
         )
 
 
-def _build_no_network_outcome(task: SolveTask) -> Outcome:
+def _build_no_network_outcome(network: NetworkRef) -> Outcome:
     """Do not report a deleted network as ``STORAGE_ERROR``: nothing is wrong with the
     disk, and a re-publish would find nothing to publish."""
     return Outcome.build_failure(
         FailureReason.UNKNOWN,
         detail=(
-            f"version {task.network.version_id} of network {task.network.name!r} "
-            f"in project {task.network.project!r} is no longer stored"
+            f"version {network.version_id} of network {network.name!r} "
+            f"in project {network.project!r} is no longer stored"
         ),
     )
 
@@ -220,22 +237,26 @@ class LocalSolveWorker:
             )
 
     def _solve_one_attempt(self, task: SolveTask) -> SolveAttempt:
+        network = find_versioned_network(task.input, task.target)
+        if network is None:
+            logger.warning("job %r reads or writes a handover, which is refused", task.job_id)
+            return SolveAttempt(_HANDOVER_REFUSED)
         try:
-            return self._solve_the_stored_version(task)
+            return self._solve_the_stored_version(task, network)
         except _StorageFailed as failed:
             logger.warning("job %r could not reach its storage", task.job_id)
             return SolveAttempt(_build_storage_failure(failed.reason))
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning("job %r reads a network that is no longer stored", task.job_id)
-            return SolveAttempt(_build_no_network_outcome(task))
+            return SolveAttempt(_build_no_network_outcome(network))
         except SolveError as failure:
             # A SolveError a non-conforming solver malformed is refused by Outcome, and
             # the guard in solve turns that refusal into a solver error.
             return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
 
-    def _solve_the_stored_version(self, task: SolveTask) -> SolveAttempt:
-        key = _build_network_key(task.network)
-        version_id = task.network.version_id or VersionId.LATEST
+    def _solve_the_stored_version(self, task: SolveTask, network: NetworkRef) -> SolveAttempt:
+        key = _build_network_key(network)
+        version_id = network.version_id or VersionId.LATEST
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
         with _report_a_storage_failure():
@@ -273,9 +294,10 @@ class LocalSolveWorker:
             # reaches its record step.
             logger.exception("could not read the run of job %r", job_id)
             return Published(_build_storage_failure(failure), None)
-        if run.network is None or run.network.version_id is None:
+        network = find_versioned_network(run.input, run.target)
+        if network is None or network.version_id is None:
             return Published(attempt.outcome, None)
-        return self._write_the_authored_version(job_id, run, run.network, attempt)
+        return self._write_the_authored_version(job_id, run, network, attempt)
 
     def _write_the_authored_version(
         self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
@@ -356,9 +378,10 @@ class LocalSolveWorker:
             return None
         try:
             run = self._lifecycle.get_run_of_job(job_id)
-            if run.network is None:
+            network = find_versioned_network(run.input, run.target)
+            if network is None:
                 return None
-            key = read_current_key(self._projects, run, run.network)
+            key = read_current_key(self._projects, run, network)
             record = self._networks.get_record(key, version_id=version_id)
             return RunMeasurements.build_from_metadata(record.metadata)
         except Exception:

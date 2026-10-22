@@ -23,7 +23,6 @@ from tz_ps_models import (
     JobStatus,
     LogLine,
     LogSource,
-    NetworkRef,
     Outcome,
     RecordResult,
     Run,
@@ -41,6 +40,12 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, m
 from tz_ps_datawarehouse.adapters.outbound.sqlite._records import (
     parse_model_or_none,
     serialize_model,
+)
+from tz_ps_datawarehouse.adapters.outbound.sqlite._run_kinds import (
+    build_run_input,
+    build_run_target,
+    serialize_run_input,
+    serialize_run_target,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     JOBS,
@@ -79,7 +84,7 @@ class SqliteRunStore(DurableRunStore):
         migrate(self._engine)
 
     def submit(self, request: RunRequest, *, idempotency_key: str | None = None) -> RunSubmission:
-        validate_a_pinned_version(request.network)
+        validate_a_pinned_version(request.input)
         if idempotency_key == "":
             raise_logged(logger, EmptyIdempotencyKeyError())
         if idempotency_key is None:
@@ -484,7 +489,7 @@ def _build_runs_with_their_latest_job_query() -> Select[Any]:
 
 def _build_columns_naming(filter: RunFilter | None) -> list[ColumnElement[bool]]:
     """A field left None is skipped rather than compared: a predicate for None renders as
-    IS NULL, which would match only the runs of a model never saved."""
+    IS NULL, which would match only the runs that read a handover."""
     if filter is None:
         return []
     named = {
@@ -504,7 +509,8 @@ def _create_run_row(
     connection.execute(
         RUNS.insert().values(
             run_id=run_id,
-            **_parse_network_columns(request.network),
+            **serialize_run_input(request.input),
+            **serialize_run_target(request.target),
             solve_params_json=json.dumps(dict(request.solve_params)),
             created_at=_build_now_timestamp(),
             finished_at=None,
@@ -614,20 +620,11 @@ def _report_refused_outcome(job: Job, outcome: Outcome) -> RecordResult:
     return RecordResult.CONFLICT
 
 
-def _parse_network_columns(network: NetworkRef | None) -> dict[str, str | None]:
-    if network is None:
-        return {"network_project": None, "network_name": None, "network_version_id": None}
-    return {
-        "network_project": network.project,
-        "network_name": network.name,
-        "network_version_id": network.version_id,
-    }
-
-
 def _build_run(row: Row[Any]) -> Run:
     return Run(
         run_id=row.run_id,
-        network=_build_network_ref(row),
+        input=build_run_input(row),
+        target=build_run_target(row),
         solve_params=json.loads(row.solve_params_json),
         created_at=row.created_at,
         finished_at=row.finished_at,
@@ -646,17 +643,9 @@ def _build_run_view(row: Row[Any]) -> RunView:
 
 def _build_run_request(row: Row[Any]) -> RunRequest:
     return RunRequest(
-        network=_build_network_ref(row), solve_params=json.loads(row.solve_params_json)
-    )
-
-
-def _build_network_ref(row: Row[Any]) -> NetworkRef | None:
-    if row.network_project is None:
-        return None
-    return NetworkRef(
-        project=row.network_project,
-        name=row.network_name,
-        version_id=VersionId(row.network_version_id),
+        input=build_run_input(row),
+        target=build_run_target(row),
+        solve_params=json.loads(row.solve_params_json),
     )
 
 

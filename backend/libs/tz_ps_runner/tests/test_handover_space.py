@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandoverRecord, ObjectStore
+from tz_ps_models import HandoverKeys, ObjectKey
+from tz_ps_ports import ObjectStore
 from tz_ps_runner import HandoverSpace
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -36,7 +36,7 @@ class TestWhereTheObjectsSit:
     def test_the_input_holds_a_document_and_a_table_of_its_own(self, space: HandoverSpace) -> None:
         record = space.build_input_handover("job-7", 1).as_record()
 
-        assert record == NetworkHandoverRecord(
+        assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/input/topology.json"),
             series=ObjectKey("handover/job-7/1/input/series.parquet"),
         )
@@ -44,7 +44,7 @@ class TestWhereTheObjectsSit:
     def test_the_output_sits_under_its_own_segment(self, space: HandoverSpace) -> None:
         record = space.build_output_handover("job-7", 1).as_record()
 
-        assert record == NetworkHandoverRecord(
+        assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/output/topology.json"),
             series=ObjectKey("handover/job-7/1/output/series.parquet"),
         )

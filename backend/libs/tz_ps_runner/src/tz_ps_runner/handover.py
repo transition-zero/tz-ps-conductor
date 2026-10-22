@@ -4,8 +4,8 @@ import logging
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import RunStore
-from tz_ps_models import ObjectKey
-from tz_ps_ports import NetworkHandover, NetworkHandoverRecord, ObjectStore
+from tz_ps_models import HandoverKeys, ObjectKey
+from tz_ps_ports import NetworkHandover, ObjectStore
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ class HandoverSpace:
     def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/output")
 
-    def build_handover_from_record(self, record: NetworkHandoverRecord) -> NetworkHandover:
+    def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
         return NetworkHandover.build_from_record(record, self.object_store)
 
     def discard_handovers(self, job_id: str) -> None:

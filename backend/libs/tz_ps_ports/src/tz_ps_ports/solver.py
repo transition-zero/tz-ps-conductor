@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
-from tz_ps_models import FailureReason, LogLine, SolveOptions
+from tz_ps_models import FailureReason, HandoverKeys, LogLine, SolveOptions
 
-from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
+from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 
 
@@ -115,8 +115,8 @@ class SolveRequestRecord:
     framework: str
     solve_id: str
     params: dict[str, object]
-    input_handover: NetworkHandoverRecord
-    output_handover: NetworkHandoverRecord
+    input_handover: HandoverKeys
+    output_handover: HandoverKeys
 
 
 @dataclass(frozen=True)

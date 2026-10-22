@@ -1852,8 +1852,8 @@ lost.
 
 ### Runs & durability
 
-- **A run is the solve; a job is one attempt to execute it.** A run records the network
-  and version it solved and its params; a job keeps the DBOS workflow id and outcome. A
+- **A run is the solve; a job is one attempt to execute it.** A run records its input,
+  its target and its params; a job keeps the DBOS workflow id and outcome. A
   retry is a second job against the same run. Results key to the run, which is what
   `/runs/{id}` carries. `Runner.get_status`/`find_outcome` report the latest attempt.
 - **A run is read with the attempt that reports its state.**
@@ -1881,9 +1881,21 @@ lost.
   as `submitted_at`. A run that fails before a solver takes it, such as one whose network
   record cannot be read or whose solver cannot be resolved, never starts. Revision 0004 copied a succeeded run's `finished_at` onto
   its succeeded jobs; every other time recorded before it is null.
-- **A run's network names the version it solved.** `RunStore.submit` refuses a
-  `NetworkRef` with no `version_id`. Params are stored with the run, so `Network.solve`
-  and `Runner.solve` take them typed as JSON.
+- **A run reads one input and writes one target** (`tz_ps_models.run`). `Run.input` is a
+  `StoredVersionInput`, which holds a `NetworkRef`, or a `HandoverInput`, which holds a
+  framework and the `HandoverKeys` of a network in the object store. `Run.target` is a
+  `NewVersionTarget` or a `HandoverTarget`, which holds `HandoverKeys`. `Runner.solve` takes
+  both in a `RunRequest`, and `Executor.submit_solve` and `SolveTask` carry them. The worker
+  fails a run that reads or writes a handover with `FailureReason.INVALID` before any solver
+  takes it, and writes no version for it.
+- **A stored-version input names the version it solves.** `RunStore.submit` refuses a
+  `StoredVersionInput` whose `NetworkRef` has no `version_id`; the type does not check it.
+  Params are stored with the run, so `Network.solve` and `Runner.solve` take them typed as
+  JSON.
+- **The `runs` table keeps each field of an input and a target as its own column,** never
+  JSON, and a kind's columns are null for every other kind. Revision 0010 added them, and
+  deleted each run that named no network, with its jobs, log lines and log restarts,
+  because such a run had no readable result.
 - **Solving stores the network first.** `Network.solve` saves it, filing a network that
   names no project under `UNFILED_PROJECT`. The run's `NetworkRef` is authoritative:
   the worker writes the authored version at that key, not at whatever names the model
@@ -2300,8 +2312,9 @@ DuckDB binds that solver alone.
   key.
 - **A `NetworkHandover` holds one `ObjectStore` and two private keys, and gives out
   neither.** Topology is JSON and series are parquet, whatever the network's size.
-- **A handover crosses a checkpoint as a `NetworkHandoverRecord`.** `as_record` and
-  `build_from_record(record, object_store)` are the only code that reads or builds a key.
+- **A handover crosses a checkpoint as its `HandoverKeys`** (`tz_ps_models`). `as_record`
+  and `build_from_record(record, object_store)` are the only way between the keys and a
+  live `NetworkHandover`.
   Do not pickle a handover: it would carry the dead process's storage root, and the
   store class's import path, so a rename breaks every in-flight workflow.
 - **A handover is a copy, never a reference to where the numbers sit.** Git keeps series

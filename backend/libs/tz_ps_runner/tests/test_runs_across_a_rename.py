@@ -21,7 +21,15 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_renam
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_record_paths,
 )
-from tz_ps_models import OBJECTIVE, NetworkKey, NetworkModel, NetworkRef, ProjectModel
+from tz_ps_models import (
+    OBJECTIVE,
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    ProjectModel,
+    StoredVersionInput,
+)
 from tz_ps_ports import (
     Executor,
     NetworkHandover,
@@ -105,8 +113,12 @@ def _store_the_baseline(warehouse: Warehouse, project: str = "acme") -> NetworkR
 
 
 def _solve(runner: Runner, network: NetworkRef) -> _Solved:
-    submission = runner.runs.submit(RunRequest(network=network))
-    attempt = runner.worker.solve(SolveTask(submission.job_id, network, {}, 1))
+    submission = runner.runs.submit(
+        RunRequest(input=StoredVersionInput(network=network), target=NewVersionTarget())
+    )
+    attempt = runner.worker.solve(
+        SolveTask(submission.job_id, StoredVersionInput(network=network), NewVersionTarget(), {}, 1)
+    )
     assert attempt.outcome.is_success
     return _Solved(submission.run_id, submission.job_id, attempt)
 

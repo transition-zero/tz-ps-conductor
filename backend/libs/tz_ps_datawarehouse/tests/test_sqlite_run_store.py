@@ -35,37 +35,40 @@ from tz_ps_models import (
     LogLine,
     LogSource,
     NetworkRef,
+    NewVersionTarget,
     Outcome,
     RecordResult,
+    StoredVersionInput,
     VersionId,
 )
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+REQUEST = RunRequest(input=StoredVersionInput(network=BASELINE), target=NewVersionTarget())
 RUN = "run-1"
 
 _CONCURRENT_DISPATCHES = 8
 
 
 def test_a_run_survives_reopening_the_database(database_url: str) -> None:
-    request = RunRequest(network=BASELINE, solve_params={"solver": "highs"})
+    request = REQUEST.model_copy(update={"solve_params": {"solver": "highs"}})
     run_id = SqliteRunStore(database_url).submit(request).run_id
 
     run = SqliteRunStore(database_url).get(run_id)
 
-    assert run.network == BASELINE
+    assert (run.input, run.target) == (REQUEST.input, REQUEST.target)
     assert run.solve_params == {"solver": "highs"}
 
 
 def test_a_finished_stamp_survives_reopening(database_url: str) -> None:
     store = SqliteRunStore(database_url)
-    submission = store.submit(RunRequest())
+    submission = store.submit(REQUEST)
     store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert SqliteRunStore(database_url).get(submission.run_id).finished_at is not None
 
 
 def test_an_idempotency_claim_survives_reopening(database_url: str) -> None:
-    request = RunRequest(network=BASELINE)
+    request = REQUEST
     first = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
 
     replayed = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
@@ -87,7 +90,7 @@ def failing_job_insert(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_submission_that_fails_partway_records_no_run(database_url: str) -> None:
     """A run with no job is work no executor can discover, so the two are one write."""
     with pytest.raises(OSError):
-        SqliteRunStore(database_url).submit(RunRequest(), idempotency_key="retry-me")
+        SqliteRunStore(database_url).submit(REQUEST, idempotency_key="retry-me")
 
     store = SqliteRunStore(database_url)
     assert store.list() == []
@@ -103,9 +106,9 @@ def test_a_submission_retried_after_a_failed_one_is_dispatchable(
     with monkeypatch.context() as failing:
         failing.setattr(sqlite_run_store, "_create_job_row", _explode)
         with pytest.raises(OSError):
-            store.submit(RunRequest(), idempotency_key="retry-me")
+            store.submit(REQUEST, idempotency_key="retry-me")
 
-    submission = store.submit(RunRequest(), idempotency_key="retry-me")
+    submission = store.submit(REQUEST, idempotency_key="retry-me")
 
     assert submission.is_new is True
     assert [job.job_id for job in store.list_jobs(submission.run_id)] == [submission.job_id]
@@ -386,7 +389,7 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
 ) -> None:
     # Arrange
     store = SqliteRunStore(database_url)
-    submission = store.submit(RunRequest())
+    submission = store.submit(REQUEST)
     store.append_log(
         submission.job_id,
         1,

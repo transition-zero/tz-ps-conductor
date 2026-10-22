@@ -15,6 +15,7 @@ from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, NamedTuple, cast, overload
 
 from pydantic import JsonValue, ValidationError
+from tz_ps_datawarehouse import RunRequest
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -29,9 +30,11 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRef,
     NetworkStatus,
+    NewVersionTarget,
     Parameter,
     ReferenceStrength,
     Referrer,
+    StoredVersionInput,
     UnknownFrameworkError,
     UnresolvedReference,
     VersionId,
@@ -1133,9 +1136,12 @@ class Network:
         if self.version is None or self._model.model_dump_json() != self._saved_document:
             self._save_before_solving()
         resolved = runner or get_runner()
-        run_id = resolved.solve(
-            self._build_network_ref(), params or {}, idempotency_key=idempotency_key
+        request = RunRequest(
+            input=StoredVersionInput(network=self._build_network_ref()),
+            target=NewVersionTarget(),
+            solve_params=params or {},
         )
+        run_id = resolved.solve(request, idempotency_key=idempotency_key)
         return SolveRun(run_id, resolved)
 
     def _save_before_solving(self) -> None:

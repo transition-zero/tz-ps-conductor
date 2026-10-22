@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
+from pydantic import JsonValue
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     RunFilter,
@@ -21,21 +22,59 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     FailureReason,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
     JobAttempt,
     JobStatus,
     LogLine,
     LogSource,
     NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
     Outcome,
     RecordResult,
     RunLog,
     RunMeasurements,
+    StoredVersionInput,
     UnpinnedNetworkError,
     VersionId,
 )
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v1"))
+
+
+def _build_keys(prefix: str) -> HandoverKeys:
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
+    )
+
+
+HANDOVER_INPUT = HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load"))
+HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
+
+
+def _request_for(
+    network: NetworkRef, solve_params: dict[str, JsonValue] | None = None
+) -> RunRequest:
+    return RunRequest(
+        input=StoredVersionInput(network=network),
+        target=NewVersionTarget(),
+        solve_params=solve_params or {},
+    )
+
+
+REQUEST = _request_for(BASELINE)
+
+EVERY_KIND = {
+    "stored version into a new version": REQUEST,
+    "stored version into a handover": RunRequest(
+        input=StoredVersionInput(network=BASELINE), target=HANDOVER_TARGET
+    ),
+    "handover into a new version": RunRequest(input=HANDOVER_INPUT, target=NewVersionTarget()),
+    "handover into a handover": RunRequest(input=HANDOVER_INPUT, target=HANDOVER_TARGET),
+}
 
 # A job names the run it is an attempt at; no adapter checks that the run exists,
 # because SQLite enforces a foreign key only with a per-connection pragma.
@@ -47,34 +86,33 @@ def _naming(network: NetworkRef) -> RunFilter:
 
 
 def test_a_new_run_has_not_finished(run_store: RunStore) -> None:
-    run = run_store.get(run_store.submit(RunRequest()).run_id)
+    run = run_store.get(run_store.submit(REQUEST).run_id)
 
     assert run.finished_at is None
 
 
-def test_a_run_records_the_network_it_solves(run_store: RunStore) -> None:
-    run = run_store.get(run_store.submit(RunRequest(network=BASELINE)).run_id)
+@pytest.mark.parametrize("asked", EVERY_KIND.values(), ids=EVERY_KIND.keys())
+def test_a_run_records_the_input_and_the_target_it_was_given(
+    run_store: RunStore, asked: RunRequest
+) -> None:
+    run = run_store.get(run_store.submit(asked).run_id)
 
-    assert run.network == BASELINE
+    assert (run.input, run.target) == (asked.input, asked.target)
 
 
 def test_a_run_records_what_the_solve_was_asked_to_do(run_store: RunStore) -> None:
-    request = RunRequest(solve_params={"solver": "highs", "threads": 4})
+    request = _request_for(BASELINE, {"solver": "highs", "threads": 4})
 
     run = run_store.get(run_store.submit(request).run_id)
 
     assert run.solve_params == {"solver": "highs", "threads": 4}
 
 
-def test_a_run_from_an_unsaved_model_has_no_network(run_store: RunStore) -> None:
-    assert run_store.get(run_store.submit(RunRequest()).run_id).network is None
-
-
-def test_a_network_at_no_version_is_refused(run_store: RunStore) -> None:
+def test_a_stored_version_input_at_no_version_is_refused(run_store: RunStore) -> None:
     """A run whose network names no version could never have its results tied back to
     the input they answer for."""
     with pytest.raises(UnpinnedNetworkError):
-        run_store.submit(RunRequest(network=NetworkRef(project="acme", name="baseline")))
+        run_store.submit(_request_for(NetworkRef(project="acme", name="baseline")))
 
 
 def test_get_raises_for_an_unknown_run(run_store: RunStore) -> None:
@@ -83,18 +121,18 @@ def test_get_raises_for_an_unknown_run(run_store: RunStore) -> None:
 
 
 def test_exists_answers_without_raising(run_store: RunStore) -> None:
-    assert run_store.exists(run_store.submit(RunRequest()).run_id)
+    assert run_store.exists(run_store.submit(REQUEST).run_id)
     assert not run_store.exists("nope")
 
 
 def test_a_submission_creates_the_first_attempt_at_the_run(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     assert [job.job_id for job in run_store.list_jobs(submission.run_id)] == [submission.job_id]
 
 
 def test_a_submission_is_new(run_store: RunStore) -> None:
-    assert run_store.submit(RunRequest()).is_new is True
+    assert run_store.submit(REQUEST).is_new is True
 
 
 def test_listing_is_empty_for_a_fresh_store(run_store: RunStore) -> None:
@@ -102,15 +140,15 @@ def test_listing_is_empty_for_a_fresh_store(run_store: RunStore) -> None:
 
 
 def test_listing_is_most_recent_first(run_store: RunStore) -> None:
-    created = [run_store.submit(RunRequest()).run_id for _ in range(5)]
+    created = [run_store.submit(REQUEST).run_id for _ in range(5)]
 
     assert [view.run.run_id for view in run_store.list()] == list(reversed(created))
 
 
 def test_listing_by_network_returns_only_that_network_s_runs(run_store: RunStore) -> None:
-    wanted = run_store.submit(RunRequest(network=BASELINE)).run_id
-    run_store.submit(RunRequest(network=EXPANSION))
-    run_store.submit(RunRequest())
+    wanted = run_store.submit(_request_for(BASELINE)).run_id
+    run_store.submit(_request_for(EXPANSION))
+    run_store.submit(EVERY_KIND["handover into a handover"])
 
     assert [view.run.run_id for view in run_store.list(_naming(BASELINE))] == [wanted]
 
@@ -118,8 +156,8 @@ def test_listing_by_network_returns_only_that_network_s_runs(run_store: RunStore
 def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
     """Two solves of the same network at different versions answer for different
     inputs, so one must not be listed under the other."""
-    wanted = run_store.submit(RunRequest(network=BASELINE)).run_id
-    run_store.submit(RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"})))
+    wanted = run_store.submit(_request_for(BASELINE)).run_id
+    run_store.submit(_request_for(BASELINE.model_copy(update={"version_id": "v2"})))
 
     assert [view.run.run_id for view in run_store.list(_naming(BASELINE))] == [wanted]
 
@@ -127,10 +165,8 @@ def test_listing_by_network_distinguishes_versions(run_store: RunStore) -> None:
 def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunStore) -> None:
     """A filter narrows by what it is given, unlike submit, which must record the one
     version a run's results answer for."""
-    first = run_store.submit(RunRequest(network=BASELINE)).run_id
-    second = run_store.submit(
-        RunRequest(network=BASELINE.model_copy(update={"version_id": "v2"}))
-    ).run_id
+    first = run_store.submit(_request_for(BASELINE)).run_id
+    second = run_store.submit(_request_for(BASELINE.model_copy(update={"version_id": "v2"}))).run_id
 
     listed = run_store.list(RunFilter(project=BASELINE.project, network=BASELINE.name))
 
@@ -138,7 +174,7 @@ def test_listing_by_a_network_at_no_version_spans_every_version(run_store: RunSt
 
 
 def test_a_page_of_runs_is_a_window_onto_the_newest_first_listing(run_store: RunStore) -> None:
-    created = [run_store.submit(RunRequest()).run_id for _ in range(5)]
+    created = [run_store.submit(REQUEST).run_id for _ in range(5)]
 
     listed = run_store.list(offset=1, limit=2)
 
@@ -146,7 +182,7 @@ def test_a_page_of_runs_is_a_window_onto_the_newest_first_listing(run_store: Run
 
 
 def test_a_limit_past_the_runs_left_stops_at_the_last_run(run_store: RunStore) -> None:
-    created = [run_store.submit(RunRequest()).run_id for _ in range(3)]
+    created = [run_store.submit(REQUEST).run_id for _ in range(3)]
 
     listed = run_store.list(offset=2, limit=5)
 
@@ -155,8 +191,8 @@ def test_a_limit_past_the_runs_left_stops_at_the_last_run(run_store: RunStore) -
 
 def test_the_count_is_the_filtered_total_whatever_page_is_listed(run_store: RunStore) -> None:
     for _ in range(3):
-        run_store.submit(RunRequest(network=BASELINE))
-    run_store.submit(RunRequest(network=EXPANSION))
+        run_store.submit(_request_for(BASELINE))
+    run_store.submit(_request_for(EXPANSION))
 
     page = run_store.list(_naming(BASELINE), offset=1, limit=1)
 
@@ -166,7 +202,7 @@ def test_the_count_is_the_filtered_total_whatever_page_is_listed(run_store: RunS
 
 
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:
-    request = RunRequest(network=BASELINE)
+    request = _request_for(BASELINE)
 
     first = run_store.submit(request, idempotency_key="retry-me")
     second = run_store.submit(request, idempotency_key="retry-me")
@@ -177,7 +213,7 @@ def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -
 def test_a_replayed_idempotency_key_returns_the_first_attempt(run_store: RunStore) -> None:
     """The replayed job is what the caller dispatches, so it must be the one already
     recorded rather than a second attempt."""
-    request = RunRequest(network=BASELINE)
+    request = _request_for(BASELINE)
 
     first = run_store.submit(request, idempotency_key="retry-me")
     second = run_store.submit(request, idempotency_key="retry-me")
@@ -187,7 +223,7 @@ def test_a_replayed_idempotency_key_returns_the_first_attempt(run_store: RunStor
 
 
 def test_a_replayed_idempotency_key_does_not_create_a_second_run(run_store: RunStore) -> None:
-    request = RunRequest(network=BASELINE)
+    request = _request_for(BASELINE)
 
     run_store.submit(request, idempotency_key="retry-me")
     run_store.submit(request, idempotency_key="retry-me")
@@ -196,37 +232,63 @@ def test_a_replayed_idempotency_key_does_not_create_a_second_run(run_store: RunS
 
 
 def test_a_first_claim_on_an_idempotency_key_is_new(run_store: RunStore) -> None:
-    assert run_store.submit(RunRequest(), idempotency_key="fresh").is_new is True
+    assert run_store.submit(REQUEST, idempotency_key="fresh").is_new is True
 
 
 def test_a_replayed_claim_on_an_idempotency_key_is_not_new(run_store: RunStore) -> None:
-    run_store.submit(RunRequest(), idempotency_key="retry-me")
+    run_store.submit(REQUEST, idempotency_key="retry-me")
 
-    assert run_store.submit(RunRequest(), idempotency_key="retry-me").is_new is False
+    assert run_store.submit(REQUEST, idempotency_key="retry-me").is_new is False
 
 
 def test_submitting_without_an_idempotency_key_never_dedups(run_store: RunStore) -> None:
-    assert run_store.submit(RunRequest()).run_id != run_store.submit(RunRequest()).run_id
+    assert run_store.submit(REQUEST).run_id != run_store.submit(REQUEST).run_id
 
 
 def test_an_idempotency_key_replayed_for_another_network_raises(run_store: RunStore) -> None:
-    run_store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+    run_store.submit(_request_for(BASELINE), idempotency_key="retry-me")
 
     with pytest.raises(IdempotencyConflictError):
-        run_store.submit(RunRequest(network=EXPANSION), idempotency_key="retry-me")
+        run_store.submit(_request_for(EXPANSION), idempotency_key="retry-me")
 
 
 def test_an_idempotency_key_replayed_for_other_solve_params_raises(run_store: RunStore) -> None:
-    run_store.submit(RunRequest(solve_params={"solver": "highs"}), idempotency_key="retry-me")
+    run_store.submit(_request_for(BASELINE, {"solver": "highs"}), idempotency_key="retry-me")
 
     with pytest.raises(IdempotencyConflictError):
-        run_store.submit(RunRequest(solve_params={"solver": "gurobi"}), idempotency_key="retry-me")
+        run_store.submit(_request_for(BASELINE, {"solver": "gurobi"}), idempotency_key="retry-me")
+
+
+@pytest.mark.parametrize("asked", EVERY_KIND.values(), ids=EVERY_KIND.keys())
+def test_an_idempotency_key_replayed_for_the_same_input_and_target_returns_the_first_run(
+    run_store: RunStore, asked: RunRequest
+) -> None:
+    first = run_store.submit(asked, idempotency_key="retry-me")
+
+    assert run_store.submit(asked, idempotency_key="retry-me").run_id == first.run_id
+
+
+def test_an_idempotency_key_replayed_for_another_target_raises(run_store: RunStore) -> None:
+    run_store.submit(EVERY_KIND["handover into a new version"], idempotency_key="retry-me")
+
+    with pytest.raises(IdempotencyConflictError):
+        run_store.submit(EVERY_KIND["handover into a handover"], idempotency_key="retry-me")
+
+
+def test_an_idempotency_key_replayed_for_another_handover_raises(run_store: RunStore) -> None:
+    run_store.submit(EVERY_KIND["handover into a handover"], idempotency_key="retry-me")
+    elsewhere = HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/raise"))
+
+    with pytest.raises(IdempotencyConflictError):
+        run_store.submit(
+            RunRequest(input=elsewhere, target=HANDOVER_TARGET), idempotency_key="retry-me"
+        )
 
 
 def test_concurrent_claims_on_one_idempotency_key_create_one_run(run_store: RunStore) -> None:
     """The unique index settles this, not a lock: a second writer's insert loses and
     is replayed onto the winner's run."""
-    request = RunRequest(network=BASELINE)
+    request = _request_for(BASELINE)
     start = threading.Barrier(8)
 
     def claim() -> str:
@@ -243,7 +305,7 @@ def test_concurrent_claims_on_one_idempotency_key_create_one_run(run_store: RunS
 
 def test_an_empty_idempotency_key_is_rejected(run_store: RunStore) -> None:
     with pytest.raises(ValueError):
-        run_store.submit(RunRequest(), idempotency_key="")
+        run_store.submit(REQUEST, idempotency_key="")
 
 
 def test_a_new_job_starts_submitted(run_store: RunStore) -> None:
@@ -320,13 +382,13 @@ def test_a_retry_of_a_run_is_a_second_job(run_store: RunStore) -> None:
 
 
 def test_the_latest_job_is_the_run_s_only_attempt(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     assert run_store.get_latest_job(submission.run_id).job_id == submission.job_id
 
 
 def test_the_latest_job_is_the_most_recent_attempt(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     run_store.create_job(submission.run_id)
     retried = run_store.create_job(submission.run_id)
 
@@ -339,7 +401,7 @@ def test_the_latest_job_of_an_unknown_run_raises(run_store: RunStore) -> None:
 
 
 def test_a_listed_run_carries_its_only_attempt(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     assert [view.latest_attempt.job_id for view in run_store.list()] == [submission.job_id]
 
@@ -347,7 +409,7 @@ def test_a_listed_run_carries_its_only_attempt(run_store: RunStore) -> None:
 def test_a_listed_run_carries_its_most_recent_attempt(run_store: RunStore) -> None:
     """A retry is what reports the run's state, so a listing that answered the first
     attempt would report a run as failed after its retry succeeded."""
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     retried = run_store.create_job(submission.run_id)
 
     assert [view.latest_attempt.job_id for view in run_store.list()] == [retried]
@@ -449,7 +511,7 @@ def test_the_run_outlives_a_terminal_write(run_store: RunStore) -> None:
 def test_a_successful_attempt_finishes_its_run(run_store: RunStore) -> None:
     """The stamp and the outcome are one write, so a run whose results are stored can
     never read as unfinished."""
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     run_store.record_outcome(submission.job_id, Outcome.build_success())
 
@@ -457,7 +519,7 @@ def test_a_successful_attempt_finishes_its_run(run_store: RunStore) -> None:
 
 
 def test_a_failed_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     run_store.record_outcome(submission.job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
 
@@ -466,7 +528,7 @@ def test_a_failed_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None
 
 def test_a_run_keeps_the_time_its_first_success_stamped(run_store: RunStore) -> None:
     """A redelivered completion must not move the time the results became readable."""
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     run_store.record_outcome(submission.job_id, Outcome.build_success())
     finished_at = run_store.get(submission.run_id).finished_at
 
@@ -477,13 +539,13 @@ def test_a_run_keeps_the_time_its_first_success_stamped(run_store: RunStore) -> 
 
 
 def test_a_new_run_names_no_output_version(run_store: RunStore) -> None:
-    run = run_store.get(run_store.submit(RunRequest(network=BASELINE)).run_id)
+    run = run_store.get(run_store.submit(_request_for(BASELINE)).run_id)
 
     assert run.output_version_id is None
 
 
 def test_a_successful_outcome_names_the_version_it_authored(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest(network=BASELINE))
+    submission = run_store.submit(_request_for(BASELINE))
 
     run_store.record_outcome(
         submission.job_id, Outcome.build_success(), output_version_id=VersionId("v4")
@@ -499,7 +561,7 @@ def test_a_failed_outcome_still_names_the_version_carrying_its_status(
 ) -> None:
     # A failure writes a version too, so the status has somewhere to land, and
     # finished_at stays None because only a success stamps it.
-    submission = run_store.submit(RunRequest(network=BASELINE))
+    submission = run_store.submit(_request_for(BASELINE))
 
     run_store.record_outcome(
         submission.job_id,
@@ -514,7 +576,7 @@ def test_a_failed_outcome_still_names_the_version_carrying_its_status(
 
 def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest(network=BASELINE))
+    submission = run_store.submit(_request_for(BASELINE))
 
     # Act
     run_store.record_outcome(
@@ -530,7 +592,7 @@ def test_a_failed_outcome_keeps_no_measurements(run_store: RunStore) -> None:
 
 
 def test_a_run_that_authored_nothing_keeps_no_output_version(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     run_store.record_outcome(submission.job_id, Outcome.build_success())
 
@@ -542,7 +604,7 @@ def test_an_attempt_that_authored_nothing_drops_the_earlier_attempts_version(
 ) -> None:
     """The failed attempt's version carries no results. Leaving it named would report
     that empty version as the successful run's results."""
-    submission = run_store.submit(RunRequest(network=BASELINE))
+    submission = run_store.submit(_request_for(BASELINE))
     run_store.record_outcome(
         submission.job_id,
         Outcome.build_failure(FailureReason.INFEASIBLE),
@@ -568,7 +630,7 @@ def _read_texts(log: RunLog) -> list[str]:
 
 def test_a_logged_line_keeps_its_time_source_and_text(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     # Act
     run_store.append_log(
@@ -582,7 +644,7 @@ def test_a_logged_line_keeps_its_time_source_and_text(run_store: RunStore) -> No
 
 def test_a_cursor_read_returns_only_newer_lines_in_order(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     run_store.append_log(submission.job_id, 1, _build_lines("one", "two"))
     cursor = run_store.read_log(submission.run_id, limit=10).lines[-1].seq
     run_store.append_log(submission.job_id, 1, _build_lines("three", "four", "five"))
@@ -596,7 +658,7 @@ def test_a_cursor_read_returns_only_newer_lines_in_order(run_store: RunStore) ->
 
 def test_a_read_without_a_cursor_answers_the_last_lines(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     run_store.append_log(submission.job_id, 1, _build_lines("one", "two", "three", "four"))
 
     # Act
@@ -608,7 +670,7 @@ def test_a_read_without_a_cursor_answers_the_last_lines(run_store: RunStore) -> 
 
 def test_a_read_is_of_the_attempt_that_wrote_last(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     retry = run_store.create_job(submission.run_id)
     run_store.append_log(submission.job_id, 1, _build_lines("first job"))
     run_store.append_log(retry, 1, _build_lines("retry, first attempt"))
@@ -624,7 +686,7 @@ def test_a_read_is_of_the_attempt_that_wrote_last(run_store: RunStore) -> None:
 
 def test_a_read_naming_an_attempt_reads_that_attempt_only(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     run_store.append_log(submission.job_id, 1, _build_lines("first attempt"))
     run_store.append_log(submission.job_id, 2, _build_lines("second attempt"))
     first = JobAttempt(job_id=submission.job_id, attempt=1)
@@ -638,8 +700,8 @@ def test_a_read_naming_an_attempt_reads_that_attempt_only(run_store: RunStore) -
 
 def test_a_read_naming_another_run_s_attempt_reads_no_line(run_store: RunStore) -> None:
     # Arrange
-    ours = run_store.submit(RunRequest())
-    theirs = run_store.submit(RunRequest())
+    ours = run_store.submit(REQUEST)
+    theirs = run_store.submit(REQUEST)
     run_store.append_log(theirs.job_id, 1, _build_lines("theirs"))
 
     # Act
@@ -652,7 +714,7 @@ def test_a_read_naming_another_run_s_attempt_reads_no_line(run_store: RunStore) 
 
 
 def test_a_run_that_has_logged_nothing_reads_no_attempt(run_store: RunStore) -> None:
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     assert run_store.read_log(submission.run_id, limit=10) == RunLog(attempt=None, lines=[])
 
@@ -674,7 +736,7 @@ def test_restarting_an_unknown_job_raises(run_store: RunStore) -> None:
 
 def test_the_cap_keeps_the_head_and_the_tail(capped_run_store: RunStore) -> None:
     # Arrange
-    submission = capped_run_store.submit(RunRequest())
+    submission = capped_run_store.submit(REQUEST)
     texts = [f"line {number}" for number in range(1, 11)]
 
     # Act
@@ -691,7 +753,7 @@ def test_the_cap_keeps_the_head_and_the_tail(capped_run_store: RunStore) -> None
 
 def test_the_cap_counts_the_lines_every_append_dropped(capped_run_store: RunStore) -> None:
     # Arrange
-    submission = capped_run_store.submit(RunRequest())
+    submission = capped_run_store.submit(REQUEST)
 
     # Act
     for number in range(1, 11):
@@ -711,7 +773,7 @@ def test_the_cap_counts_the_lines_every_append_dropped(capped_run_store: RunStor
 
 def test_the_cap_applies_to_each_attempt_alone(capped_run_store: RunStore) -> None:
     # Arrange
-    submission = capped_run_store.submit(RunRequest())
+    submission = capped_run_store.submit(REQUEST)
     capped_run_store.append_log(submission.job_id, 1, _build_lines("a", "b", "c", "d"))
     first = JobAttempt(job_id=submission.job_id, attempt=1)
 
@@ -725,7 +787,7 @@ def test_the_cap_applies_to_each_attempt_alone(capped_run_store: RunStore) -> No
 
 def test_a_restart_clears_one_attempt_only(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     retry = run_store.create_job(submission.run_id)
     run_store.append_log(submission.job_id, 1, _build_lines("partial"))
     run_store.append_log(submission.job_id, 2, _build_lines("second attempt"))
@@ -748,7 +810,7 @@ def test_a_restart_clears_one_attempt_only(run_store: RunStore) -> None:
 
 def test_restarting_an_attempt_that_logged_nothing_writes_nothing(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     # Act
     run_store.restart_log(submission.job_id, 1)
@@ -759,7 +821,7 @@ def test_restarting_an_attempt_that_logged_nothing_writes_nothing(run_store: Run
 
 def test_a_line_written_after_a_restart_is_past_every_earlier_cursor(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     run_store.append_log(submission.job_id, 1, _build_lines("one", "two", "three"))
     cursor = run_store.read_log(submission.run_id, limit=10).lines[-1].seq
     run_store.restart_log(submission.job_id, 1)
@@ -774,7 +836,7 @@ def test_a_line_written_after_a_restart_is_past_every_earlier_cursor(run_store: 
 
 def test_each_restart_of_an_attempt_raises_its_count_by_one(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
     retry = run_store.create_job(submission.run_id)
     run_store.append_log(submission.job_id, 1, _build_lines("one"))
     run_store.append_log(retry, 1, _build_lines("other job"))
@@ -801,7 +863,7 @@ def test_each_restart_of_an_attempt_raises_its_count_by_one(run_store: RunStore)
 
 def test_a_restart_that_drops_nothing_is_not_counted(run_store: RunStore) -> None:
     # Arrange
-    submission = run_store.submit(RunRequest())
+    submission = run_store.submit(REQUEST)
 
     # Act
     run_store.restart_log(submission.job_id, 1)

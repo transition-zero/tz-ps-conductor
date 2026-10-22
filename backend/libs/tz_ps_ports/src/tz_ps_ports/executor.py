@@ -11,14 +11,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from tz_ps_models import NetworkRef
+from tz_ps_models import RunInput, RunTarget
 
 
 class Executor(Protocol):
-    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+    def submit_solve(
+        self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
+    ) -> None:
         """Schedule the solve for this job off the caller's thread and return.
 
-        The implementer reads the version ``network`` names; a whole network must not
+        The implementer reads the network that ``input`` names; a whole network must not
         be written into a durable queue per job.
         """
         ...

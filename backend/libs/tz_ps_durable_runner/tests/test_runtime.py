@@ -15,7 +15,7 @@ from tz_ps_durable_runner import (
     stop_durable_runtime,
 )
 from tz_ps_durable_runner.runtime import QUEUE_NAME, find_solve_queue
-from tz_ps_models import NetworkRef, RecordResult
+from tz_ps_models import NewVersionTarget, RecordResult, StoredVersionInput
 
 _TIMEOUT_SECONDS = 30.0
 
@@ -40,7 +40,10 @@ def test_launching_twice_is_harmless(runtime_for: Any, recording_work: WorkFacto
 
 
 def test_a_second_launch_rebinds_the_worker(
-    runtime_for: Any, network: NetworkRef, recording_work: WorkFactory, jobs_url: str
+    runtime_for: Any,
+    stored_version: StoredVersionInput,
+    recording_work: WorkFactory,
+    jobs_url: str,
 ) -> None:
     stale = recording_work()
     start_durable_runtime(runtime_for(stale))
@@ -52,7 +55,7 @@ def test_a_second_launch_rebinds_the_worker(
             DiscardedDispatches(jobs_url),
             DurableConfig().retry_policy,
             DurableConfig().storage_retry_policy,
-        ).submit_solve("job-rebind", network, {})
+        ).submit_solve("job-rebind", stored_version, NewVersionTarget(), {})
         assert rebuilt.called.wait(timeout=_TIMEOUT_SECONDS)
         assert stale.calls == []
     finally:

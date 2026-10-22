@@ -3,10 +3,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import cast
 
-from tz_ps_models import LogLine, ObjectKey
+from tz_ps_models import HandoverKeys, LogLine, ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
-    NetworkHandoverRecord,
     ObjectStore,
     SolveRequest,
     SolveRequestRecord,
@@ -21,8 +20,8 @@ class _KeptLog:
         pass
 
 
-def _record(name: str) -> NetworkHandoverRecord:
-    return NetworkHandoverRecord(
+def _record(name: str) -> HandoverKeys:
+    return HandoverKeys(
         topology=ObjectKey(f"{name}/topology.json"), series=ObjectKey(f"{name}/series.parquet")
     )
 

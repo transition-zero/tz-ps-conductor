@@ -13,7 +13,7 @@ from tz_ps_ports.errors import (
 from tz_ps_ports.executor import Executor, ImportExecutor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
 from tz_ps_ports.import_steps import ImportSteps
-from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
+from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
 from tz_ps_ports.solver import (
@@ -39,7 +39,6 @@ __all__ = [
     "SeekableBinaryStream",
     "WritableBinaryStream",
     "NetworkHandover",
-    "NetworkHandoverRecord",
     "StoredObject",
     "Solver",
     "SolveOptionsBuilder",
