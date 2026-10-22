@@ -407,11 +407,14 @@ export function ComponentTypeGridPage({
 				onOpenChange={setImporting}
 				project={project}
 				network={network}
+				framework={framework}
 				base={base}
 				type={type}
 				description={description}
+				tokens={tokens}
 				rows={rows}
 				series={series}
+				timesteps={networkRead.timesteps?.length ?? 0}
 			/>
 			<AddComponentSheet
 				open={adding || sourced !== undefined}

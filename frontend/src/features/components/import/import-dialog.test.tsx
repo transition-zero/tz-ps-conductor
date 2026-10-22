@@ -1,6 +1,11 @@
 import { File as NodeFile } from "node:buffer";
 import { fireEvent } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+	readSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/series/series-draft-store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
@@ -10,6 +15,7 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
@@ -29,9 +35,11 @@ import {
 	network,
 	networkPage,
 	portFamily,
+	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { screen, userEvent, waitFor, within } from "#/test/render";
+import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
 import { writeDraft } from "../draft/store";
 
@@ -80,15 +88,22 @@ const SOLAR_SERIES: NetworkSeriesIndexSeries = {
 	generators: { p_max_pu: { "ES1-solar": 8760 } },
 };
 
+const BUSES = [component("Bus", "ES1"), component("Bus", "ES2")];
+
 function arrange({
 	description = GENERATOR,
 	rows = GENERATORS,
+	buses = BUSES,
+	timesteps = LABELS,
 }: {
 	description?: ComponentTypeDescription;
 	rows?: ComponentBody[];
+	buses?: ComponentBody[];
+	timesteps?: string[];
 } = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		component_counts: { [description.url_token]: rows.length },
+		timesteps,
 	});
 	server.use(
 		getGetNetworkMockHandler(iberia),
@@ -96,12 +111,21 @@ function arrange({
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Carrier", "carriers"),
 				componentTypeSummary("Generator", "generators"),
 				componentTypeSummary("Link", "links"),
 			]),
 		),
 		getGetFrameworkComponentTypeMockHandler(description),
-		getListComponentsMockHandler(componentPage(rows)),
+		getListComponentsMockHandler(({ params }) =>
+			componentPage(
+				params.type === description.url_token
+					? rows
+					: params.type === "buses"
+						? buses
+						: [],
+			),
+		),
 		getGetNetworkSeriesIndexMockHandler({
 			version_id: "v-1",
 			series: SOLAR_SERIES,
@@ -650,6 +674,250 @@ test("Undo import after a later edit leaves the draft and says why", async () =>
 		),
 	).toBeInTheDocument();
 	expect(entries()?.map(({ name }: { name: string }) => name)).toEqual(["G7"]);
+});
+
+describe("references", () => {
+	const WITH_CARRIER = componentTypeDescription("Generator", "generators", {
+		fields: [
+			...GENERATOR.fields,
+			field("carrier", {
+				display_name: "Carrier",
+				value_type: "string",
+				references: fieldReference("Carrier", { strength: "advisory" }),
+			}),
+		],
+	});
+
+	test("a required reference to a missing bus is refused, and an advisory one warned", async () => {
+		// Arrange
+		arrange({ description: WITH_CARRIER });
+
+		// Act
+		const dialog = await importFile(
+			textFile(
+				"g.csv",
+				"name,bus,carrier\nG1,ES9,wind\nG2,ES2,wind\nG3,ES1,\n",
+			),
+		);
+		const table = await review(dialog);
+
+		// Assert
+		expect(
+			within(resultOf(table, "G1")).getByText("refused"),
+		).toBeInTheDocument();
+		expect(
+			within(resultOf(table, "G1")).getByText("bus: No bus named ES9."),
+		).toBeInTheDocument();
+		expect(
+			within(resultOf(table, "G2")).getByText(
+				"carrier: No carrier named wind — saving will warn, not refuse.",
+			),
+		).toBeInTheDocument();
+		expect(
+			within(dialog).getByRole("button", {
+				name: "Add 2, leaving out 1 refused",
+			}),
+		).toBeEnabled();
+	});
+
+	test("a bus the draft creates counts as existing, and one it deletes does not", async () => {
+		// Arrange
+		storeDraft(
+			[
+				{ op: "create", type: "buses", name: "ES9", body: {} },
+				{
+					op: "delete",
+					type: "buses",
+					name: "ES2",
+					cascade: false,
+					referrers: [],
+				},
+			],
+			{ baseVersion: "iberia-base-v1" },
+		);
+		arrange();
+
+		// Act
+		const dialog = await importFile(
+			textFile("g.csv", "name,bus\nG1,ES9\nG2,ES2\n"),
+		);
+		const table = await review(dialog);
+
+		// Assert
+		expect(within(resultOf(table, "G1")).getByText("new")).toBeInTheDocument();
+		expect(
+			within(resultOf(table, "G2")).getByText("bus: No bus named ES2."),
+		).toBeInTheDocument();
+	});
+});
+
+describe("curves", () => {
+	const CURVED = componentTypeDescription("Generator", "generators", {
+		fields: [
+			...GENERATOR.fields,
+			field("efficiency", {
+				display_name: "Efficiency",
+				default: 1,
+				curve: { x: "p_pu", scaled_by: "p_nom", one_sign: true },
+			}),
+		],
+	});
+
+	test("a JSON curve is checked and applied, and one from CSV refused", async () => {
+		// Arrange
+		arrange({ description: CURVED });
+		const dialog = await importFile(
+			textFile(
+				"g.json",
+				'[{"name": "ES1-ccgt", "efficiency": {"0": 0.3, "1": 0.5}}, {"name": "ES1-solar", "efficiency": {"0": 0.3}}]',
+			),
+		);
+		const table = await review(dialog);
+		expect(
+			within(resultOf(table, "ES1-solar")).getByText(
+				"efficiency: A curve needs at least two points.",
+			),
+		).toBeInTheDocument();
+
+		// Act
+		await userEvent.click(
+			within(dialog).getByRole("button", {
+				name: "Update 1, leaving out 1 refused",
+			}),
+		);
+
+		// Assert
+		expect(entries()).toEqual([
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { efficiency: { "0": 0.3, "1": 0.5 } },
+				before: { efficiency: null },
+			},
+		]);
+	});
+});
+
+describe("series", () => {
+	const SERIES_FILE =
+		'[{"name": "G9", "bus": "ES1", "p_nom": 5, "p_max_pu": [0.1, 0.2, 0.3]}]';
+
+	test("a JSON series array goes into the series draft, and one Save writes the components then the series", async () => {
+		// Arrange
+		const order: string[] = [];
+		let saved = false;
+		arrange();
+		server.use(
+			getListComponentsMockHandler(({ params }) =>
+				componentPage(
+					params.type === "buses"
+						? BUSES
+						: saved
+							? [...GENERATORS, component("Generator", "G9", { bus: "ES1" })]
+							: GENERATORS,
+				),
+			),
+			http.post(
+				"*/projects/:project/networks/:name/components\\:batch",
+				async ({ request }) => {
+					order.push(`batch ${request.headers.get("If-Match")}`);
+					saved = true;
+					return HttpResponse.json({
+						version_id: "v-9",
+						components: [],
+						warnings: [],
+						removed: [],
+					});
+				},
+			),
+			getListNetworkVersionsMockHandler({
+				items: [
+					version(10, "Edit p_max_pu", { version_id: "v-10" }),
+					version(9, "Add 1 generator", { version_id: "v-9" }),
+				],
+			}),
+		);
+		serveTypeSeries({ "ES1-solar": [1, 1, 1] }, LABELS, "v-9");
+		const patches = capturePatches(() => {
+			order.push("patch");
+			return undefined;
+		});
+		const dialog = await importFile(textFile("g.json", SERIES_FILE));
+		expect(
+			within(resultOf(await review(dialog), "G9")).getByText(
+				"Series for p_max_pu, into your series draft.",
+			),
+		).toBeInTheDocument();
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Add 1" }),
+		);
+		expect(
+			await screen.findByText(
+				"1 series went into your series draft. Save writes it straight after the generators.",
+			),
+		).toBeInTheDocument();
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Save version…" }),
+		);
+		const save = await screen.findByRole("dialog", {
+			name: "Save a new version",
+		});
+		expect(
+			within(save).getByText(
+				"Then 1 series from your series draft is saved as the next version.",
+			),
+		).toBeInTheDocument();
+
+		// Act
+		await userEvent.click(
+			within(save).getByRole("button", { name: "Save version" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByText("Saved 1 series as v10."),
+		).toBeInTheDocument();
+		expect(screen.getByText("Saved v9.")).toBeInTheDocument();
+		expect(order).toEqual(['batch "iberia-base-v1"', "patch"]);
+		expect(patches).toEqual([
+			expect.objectContaining({
+				ifMatch: '"v-9"',
+				body: { generators: { p_max_pu: { G9: [0.1, 0.2, 0.3] } } },
+			}),
+		]);
+		expect(storedDraft()).toBeNull();
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")).toEqual({
+			draft: undefined,
+		});
+	});
+
+	test("Undo import restores the series draft as it was before", async () => {
+		// Arrange
+		const earlier = {
+			baseVersion: "iberia-base-v1",
+			changes: { generators: { p_max_pu: { "ES1-solar": { 0: "0.7" } } } },
+		};
+		writeSeriesDraft("Iberia 2035", "iberia-base", earlier);
+		arrange();
+		const dialog = await importFile(textFile("g.json", SERIES_FILE));
+		await review(dialog);
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Add 1" }),
+		);
+		await screen.findByText("Added 1 generator in your draft.");
+		expect(
+			readSeriesDraft("Iberia 2035", "iberia-base")?.draft?.changes.generators
+				?.p_max_pu?.G9,
+		).toEqual({ 0: "0.1", 1: "0.2", 2: "0.3" });
+
+		// Act
+		fireEvent.click(await screen.findByRole("button", { name: "Undo import" }));
+
+		// Assert
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(earlier);
+		expect(storedDraft()).toBeNull();
+	});
 });
 
 describe("refused files", () => {

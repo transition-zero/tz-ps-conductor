@@ -23,6 +23,7 @@ import {
 	type ImportPlan,
 	type PlannedRow,
 	planImport,
+	type ReferenceNames,
 } from "./plan-import";
 import { readComponents } from "./read-components";
 
@@ -44,6 +45,10 @@ const GENERATORS = componentTypeDescription("Generator", "generators", {
 		field("carrier", { value_type: "string", default: "" }),
 		field("marginal_cost", { display_name: "Marginal cost", default: 0 }),
 		field("p_max_pu", { default: 1, series_support: "optional" }),
+		field("efficiency", {
+			default: 1,
+			curve: { x: "p_pu", scaled_by: "p_nom", one_sign: true },
+		}),
 		field("committable", { value_type: "bool", default: false }),
 		field("min_up_time", { value_type: "int", default: 0 }),
 		field("e_sum_max", { default: "Infinity" }),
@@ -69,6 +74,8 @@ const LINKS = componentTypeDescription("Link", "links", {
 const G1 = component("Generator", "G1", { bus: "B1", p_nom: 10 });
 const G2 = component("Generator", "G2", { bus: "B1", p_nom: 20 });
 
+const NOWHERE: ReferenceNames = { components: new Map(), standard: new Map() };
+
 interface Arrange {
 	saved?: ComponentBody[];
 	draft?: Draft;
@@ -76,6 +83,8 @@ interface Arrange {
 	choice?: ExistingChoice;
 	format?: "csv" | "json";
 	description?: ComponentTypeDescription;
+	timesteps?: number;
+	references?: ReferenceNames;
 }
 
 function plan(
@@ -87,6 +96,8 @@ function plan(
 		choice = "update",
 		format = "csv",
 		description = GENERATORS,
+		timesteps = 3,
+		references = NOWHERE,
 	}: Arrange = {},
 ): ImportPlan {
 	const file = readComponents(text, format);
@@ -99,7 +110,11 @@ function plan(
 		description.component_type,
 		saved,
 	);
-	const planned = planImport(file, { description, rows, series }, choice);
+	const planned = planImport(
+		file,
+		{ description, rows, series, timesteps, references },
+		choice,
+	);
 	if ("problem" in planned) {
 		throw new Error(planned.problem);
 	}
@@ -440,7 +455,13 @@ describe("planImport: columns (decision E)", () => {
 				? file
 				: planImport(
 						file,
-						{ description: GENERATORS, rows: [], series: NO_SERIES },
+						{
+							description: GENERATORS,
+							rows: [],
+							series: NO_SERIES,
+							timesteps: 3,
+							references: NOWHERE,
+						},
 						"update",
 					);
 
@@ -456,7 +477,13 @@ describe("planImport: columns (decision E)", () => {
 				? file
 				: planImport(
 						file,
-						{ description: GENERATORS, rows: [], series: NO_SERIES },
+						{
+							description: GENERATORS,
+							rows: [],
+							series: NO_SERIES,
+							timesteps: 3,
+							references: NOWHERE,
+						},
 						"update",
 					);
 
@@ -658,17 +685,232 @@ describe("planImport: series and curves (decision G)", () => {
 		expect(planned.warnings).toEqual([]);
 	});
 
-	test("refuses a JSON curve or series that differs from what the component holds", () => {
+	test("reads a JSON curve of two or more numeric points", () => {
 		// Act
 		const planned = plan(
-			'{"name": "G1", "marginal_cost": {"0": 1, "10": 2}, "p_max_pu": [1, 0.5]}',
+			'{"name": "G1", "efficiency": {"0": 0.3, "0.5": 0.4, "1": 0.45}}',
 			{ saved: [G1], format: "json" },
 		);
 
 		// Assert
+		expect(rowNamed(planned, "G1")).toMatchObject({
+			state: "changed",
+			values: { efficiency: { "0": 0.3, "0.5": 0.4, "1": 0.45 } },
+		});
+	});
+
+	test("refuses a JSON curve that does not check", () => {
+		// Act
+		const planned = plan(
+			[
+				'{"name": "G1", "efficiency": {"0": 0.3}}',
+				'{"name": "G2", "efficiency": {"0": 0.3, "x": 0.4}}',
+				'{"name": "G3", "bus": "B1", "efficiency": {"0": 0.3, "1": "high"}}',
+				'{"name": "G4", "bus": "B1", "efficiency": {"0": -0.3, "1": 0.4}}',
+				'{"name": "G5", "bus": "B1", "efficiency": {"1": 0.3, "1.0": 0.4}}',
+				'{"name": "G6", "bus": "B1", "marginal_cost": {"0": 1, "10": 2}}',
+			].join("\n"),
+			{ saved: [G1, G2], format: "json" },
+		);
+
+		// Assert
+		expect(planned.rows.map(({ problems }) => problems)).toEqual([
+			["efficiency: A curve needs at least two points."],
+			["efficiency: The curve's point x is not a number."],
+			["efficiency: The curve's value at 1 is not a number."],
+			["efficiency: The curve's values cross zero."],
+			["efficiency: The curve gives the point 1.0 twice."],
+			["marginal_cost: This field takes no curve."],
+		]);
+	});
+
+	test("refuses a curve or a series from CSV", () => {
+		// Act
+		const planned = plan(
+			'name,efficiency,p_max_pu\nG1,"{""0"": 1, ""1"": 2}","[1, 2, 3]"',
+			{ saved: [G1] },
+		);
+
+		// Assert
 		expect(rowNamed(planned, "G1").problems).toEqual([
-			"marginal_cost: a curve or series is not read from a file.",
-			"p_max_pu: a curve or series is not read from a file.",
+			"efficiency: A curve is read only from a JSON file.",
+			"p_max_pu: A series is read only from a JSON file.",
+		]);
+	});
+
+	test("plans a JSON series array as a series of its own, beside the values", () => {
+		// Act
+		const planned = plan(
+			[
+				'{"name": "G1", "p_max_pu": [1, 0.5, "NaN"]}',
+				'{"name": "G3", "bus": "B1", "p_nom": 5, "p_max_pu": [0.2, 0.3, 0.4]}',
+			].join("\n"),
+			{ saved: [G1], format: "json", series: { p_max_pu: { G1: 3 } } },
+		);
+
+		// Assert
+		expect(rowNamed(planned, "G1")).toMatchObject({
+			state: "changed",
+			values: {},
+			series: { p_max_pu: [1, 0.5, "NaN"] },
+			warnings: [],
+		});
+		expect(rowNamed(planned, "G3")).toMatchObject({
+			state: "new",
+			values: { bus: "B1", p_nom: 5 },
+			series: { p_max_pu: [0.2, 0.3, 0.4] },
+		});
+	});
+
+	test("refuses a series array whose length is not the network's timesteps, or that does not read", () => {
+		// Act
+		const planned = plan(
+			[
+				'{"name": "G1", "p_max_pu": [1, 0.5]}',
+				'{"name": "G2", "p_max_pu": [1, "high", 0.5]}',
+				'{"name": "G3", "bus": "B1", "p_nom": [1, 2, 3]}',
+			].join("\n"),
+			{
+				saved: [G1, G2],
+				format: "json",
+				series: { p_max_pu: { G1: 3 } },
+			},
+		);
+
+		// Assert
+		expect(planned.rows.map(({ problems }) => problems)).toEqual([
+			["p_max_pu: The series has 2 values; the network has 3 timesteps."],
+			["p_max_pu: Value 2 of the series is not a number."],
+			["p_nom: This field takes no series."],
+		]);
+	});
+});
+
+describe("planImport: references (decision F)", () => {
+	const BUSES: ReferenceNames = {
+		components: new Map([["Bus", new Set(["B1", "B2"])]]),
+		standard: new Map(),
+	};
+
+	test("refuses a required reference to a missing component", () => {
+		// Act
+		const planned = plan("name,bus,p_nom\nG3,B9,1\nG4,B2,1", {
+			references: BUSES,
+		});
+
+		// Assert
+		expect(states(planned)).toEqual([
+			["G3", "refused"],
+			["G4", "new"],
+		]);
+		expect(rowNamed(planned, "G3").problems).toEqual(["bus: No bus named B9."]);
+	});
+
+	test("warns on an advisory reference to a missing component", () => {
+		// Arrange
+		const description = componentTypeDescription("Generator", "generators", {
+			fields: [
+				field("bus", {
+					value_type: "string",
+					references: fieldReference("Bus", { strength: "advisory" }),
+				}),
+			],
+		});
+
+		// Act
+		const planned = plan("name,bus\nG3,B9", {
+			description,
+			references: BUSES,
+		});
+
+		// Assert
+		expect(rowNamed(planned, "G3")).toMatchObject({
+			state: "new",
+			warnings: ["bus: No bus named B9 — saving will warn, not refuse."],
+		});
+	});
+
+	test("checks a port family member's reference", () => {
+		// Act
+		const planned = plan("name,bus0,bus1,bus2\nL1,B1,B2,B9", {
+			description: LINKS,
+			references: BUSES,
+		});
+
+		// Assert
+		expect(rowNamed(planned, "L1").problems).toEqual([
+			"bus2: No bus named B9.",
+		]);
+	});
+
+	test("counts a name the file creates as existing, until that row is refused", () => {
+		// Arrange
+		const description = componentTypeDescription("Bus", "buses", {
+			fields: [
+				field("v_nom", { default: 1 }),
+				field("parent", {
+					value_type: "string",
+					references: fieldReference("Bus"),
+				}),
+			],
+		});
+		const references: ReferenceNames = {
+			components: new Map([["Bus", new Set(["B1"])]]),
+			standard: new Map(),
+		};
+
+		// Act
+		const planned = plan(
+			"name,v_nom,parent\nB2,1,B1\nB3,1,B2\nB4,abc,B1\nB5,1,B4\nB6,1,B5",
+			{ description, references },
+		);
+
+		// Assert
+		expect(states(planned)).toEqual([
+			["B2", "new"],
+			["B3", "new"],
+			["B4", "refused"],
+			["B5", "refused"],
+			["B6", "refused"],
+		]);
+		expect(rowNamed(planned, "B6").problems).toEqual([
+			"parent: No bus named B5.",
+		]);
+	});
+
+	test("takes a standard type where the reference also names the catalogue, and leaves an unread type unchecked", () => {
+		// Arrange
+		const description = componentTypeDescription("Line", "lines", {
+			fields: [
+				field("type", {
+					value_type: "string",
+					references: fieldReference("LineType", { also_catalogue: true }),
+				}),
+				field("carrier", {
+					value_type: "string",
+					references: fieldReference("Carrier"),
+				}),
+			],
+		});
+		const references: ReferenceNames = {
+			components: new Map([["LineType", new Set(["custom"])]]),
+			standard: new Map([["LineType", new Set(["Al/St 240/40 2-bundle"])]]),
+		};
+
+		// Act
+		const planned = plan(
+			"name,type,carrier\nL1,Al/St 240/40 2-bundle,AC\nL2,custom,AC\nL3,other,AC",
+			{ description, references },
+		);
+
+		// Assert
+		expect(states(planned)).toEqual([
+			["L1", "new"],
+			["L2", "new"],
+			["L3", "refused"],
+		]);
+		expect(rowNamed(planned, "L3").problems).toEqual([
+			"type: No line type named other.",
 		]);
 	});
 });
