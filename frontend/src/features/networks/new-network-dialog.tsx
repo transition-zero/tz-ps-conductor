@@ -2,7 +2,8 @@ import { PlusIcon, SpinnerIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
@@ -34,6 +35,7 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
+import { FileDropZone } from "#/ui/components/file-drop-zone";
 import { Input } from "#/ui/components/input";
 import {
 	Select,
@@ -43,6 +45,11 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
+import {
+	chooseFolderToImport,
+	openImportNetworks,
+} from "./import-networks-opener";
 import { type ImportToast, importToast } from "./import-toasts";
 import {
 	fileProblem,
@@ -74,14 +81,19 @@ interface NewNetworkDialogProps {
 	project: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	// Opens on "Load a model" with this file loaded.
+	file?: File;
 }
 
 export function NewNetworkDialog({
 	project,
 	open,
 	onOpenChange,
+	file,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
+	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
+	const drop = useFileDrop((dropped) => receive.current?.(dropped));
 
 	return (
 		<Dialog
@@ -92,10 +104,13 @@ export function NewNetworkDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent className="sm:max-w-lg" {...drop.targetProps}>
 				{open && (
 					<NewNetworkForm
 						project={project}
+						file={file}
+						over={drop.over}
+						receive={receive}
 						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 					/>
@@ -121,10 +136,16 @@ export function NewNetworkButton({ project }: { project: string }) {
 
 function NewNetworkForm({
 	project,
+	file: loaded,
+	over,
+	receive,
 	onSubmittingChange,
 	onDone,
 }: {
 	project: string;
+	file: File | undefined;
+	over: boolean;
+	receive: RefObject<((drop: FileDrop) => void) | undefined>;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -246,11 +267,11 @@ function NewNetworkForm({
 
 	const form = useAppForm({
 		defaultValues: {
-			mode: "empty" as Mode,
+			mode: (loaded === undefined ? "empty" : "load") as Mode,
 			name: defaultName,
 			framework: preselected ?? "",
 			timeAxis: defaultTimeAxis("none"),
-			file: undefined as File | undefined,
+			file: loaded,
 		},
 		onSubmit: async ({ value }) => {
 			reset();
@@ -293,10 +314,42 @@ function NewNetworkForm({
 
 	const mode = useStore(form.store, (state) => state.values.mode);
 	const file = useStore(form.store, (state) => state.values.file);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
 	const suggestion =
-		mode === "load" && file !== undefined
+		mode === "load" && file !== undefined && fileProblem(file) === undefined
 			? stemName(file, names)
 			: nextNewName("New network", names);
+
+	const switchMode = (next: Mode) => {
+		reset();
+		setFailed(undefined);
+		form.setFieldValue("mode", next);
+	};
+
+	const takeDrop = ({ files, entries }: FileDrop) => {
+		const [dropped] = files;
+		if (form.state.isSubmitting || dropped === undefined) {
+			return;
+		}
+		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {
+			onDone();
+			openImportNetworks(project, { kind: "dropped", entries });
+			return;
+		}
+		if (form.state.values.mode !== "load") {
+			// The file field mounts with the tab, and only a mounted field validates.
+			flushSync(() => switchMode("load"));
+		}
+		clear("file");
+		form.setFieldValue("file", dropped);
+	};
+
+	useEffect(() => {
+		receive.current = takeDrop;
+		return () => {
+			receive.current = undefined;
+		};
+	});
 
 	useEffect(() => {
 		if (!form.getFieldMeta("name")?.isDirty) {
@@ -329,15 +382,7 @@ function NewNetworkForm({
 						: `An empty network in ${projectLabel(project)} on a modelling framework. Components go in afterwards.`}
 				</DialogDescription>
 			</DialogHeader>
-			<Tabs
-				className="gap-4"
-				value={mode}
-				onValueChange={(next: Mode) => {
-					reset();
-					setFailed(undefined);
-					form.setFieldValue("mode", next);
-				}}
-			>
+			<Tabs className="gap-4" value={mode} onValueChange={switchMode}>
 				<form.Subscribe selector={(state) => state.isSubmitting}>
 					{(submitting) => (
 						<TabsList className="w-full">
@@ -463,16 +508,23 @@ function NewNetworkForm({
 											<FieldLabel htmlFor="new-network-file">
 												Model file
 											</FieldLabel>
-											<Input
+											<FileDropZone
 												id="new-network-file"
-												type="file"
-												accept=".nc"
+												accept={[".nc"]}
+												file={field.state.value}
+												over={over}
+												invalid={message !== undefined}
+												disabled={submitting}
+												labels={{ overHint: "Drop anywhere on this dialog." }}
 												onBlur={field.handleBlur}
-												onChange={(event) => {
+												onFiles={(files) => {
 													clear("file");
-													field.handleChange(event.target.files?.[0]);
+													field.handleChange(files[0]);
 												}}
-												aria-invalid={message !== undefined}
+												onFolder={() => {
+													onDone();
+													chooseFolderToImport(project);
+												}}
 											/>
 											<FieldMessage
 												error={message}
