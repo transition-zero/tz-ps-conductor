@@ -123,7 +123,7 @@ Rules:
 - **A name that is in use gets the next free name**, with a warning on the row. The person can edit it.
 - **"Import N networks" is disabled while a selected row has a name problem**, or while no row is selected. The button counts the selected rows.
 - **The footer gives the count of files left out, by extension**, with "Show" to list them. A file is left out when its extension is not `.nc`, or when a part of its path starts with `.` (for example `.git/`, `.ipynb_checkpoints/` or `.DS_Store`).
-- **A folder that holds no `.nc` file shows an empty state:** "scenarios/ holds no .nc files." with the count of files left out.
+- **A folder with no file to import shows an empty state:** "scenarios/ holds no .nc files." with the count of files left out. This includes a folder whose only `.nc` files are under a part of the path that starts with `.`: the count lists them as hidden.
 - **A drop on the review list adds the files or folders it holds to the list.** A file that is already in the list, at the same path, is not added again.
 
 #### 3.3 The progress list
