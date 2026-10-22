@@ -1,4 +1,4 @@
-import { WarningIcon } from "@phosphor-icons/react";
+import { FileCsvIcon, WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQueries } from "@tanstack/react-query";
 import { type RefObject, useCallback, useMemo, useRef } from "react";
@@ -12,6 +12,7 @@ import {
 	writeSeriesDraft,
 } from "#/features/series/series-draft-store";
 import { formatCount, plural } from "#/lib/format-number";
+import { saveFile } from "#/lib/save-file";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
@@ -46,6 +47,7 @@ import {
 } from "./plan-import";
 import { type ComponentFileRead, readComponents } from "./read-components";
 import { referencedTypes, referenceNames } from "./reference-names";
+import { componentTemplate } from "./template";
 
 const MAX_ROWS = 5000;
 
@@ -465,6 +467,20 @@ function ImportForm({
 				{planned !== undefined && <ReviewTable rows={planned.rows} />}
 			</div>
 			<DialogFooter>
+				<Button
+					type="button"
+					variant="ghost"
+					className="sm:me-auto"
+					onClick={() =>
+						saveFile(
+							`${type}-template.csv`,
+							new Blob([componentTemplate(description)], { type: "text/csv" }),
+						)
+					}
+				>
+					<FileCsvIcon data-icon="inline-start" />
+					Download template
+				</Button>
 				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>

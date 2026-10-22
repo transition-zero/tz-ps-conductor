@@ -617,6 +617,82 @@ describe("export", () => {
 	});
 });
 
+describe("template", () => {
+	const downloads = captureDownloads();
+
+	async function downloadTemplate(type?: string) {
+		const dialog = await openImport(type);
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Download template" }),
+		);
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		return { dialog, text: (await downloads[0]?.text) ?? "" };
+	}
+
+	test("the template holds name and the input fields, by attribute name, in grid order", async () => {
+		// Arrange
+		arrange({
+			description: componentTypeDescription("Link", "links", {
+				fields: [
+					field("efficiency", { display_name: "Efficiency" }),
+					field("bus0", {
+						display_name: "Bus0",
+						value_type: "string",
+						default_rank: 0,
+					}),
+					field("bus1", {
+						display_name: "Bus1",
+						value_type: "string",
+						default_rank: 1,
+					}),
+					field("p_nom", {
+						display_name: "P Nom",
+						unit: "MW",
+						default_rank: 2,
+					}),
+					field("p0", { display_name: "P0", is_output: true, default_rank: 3 }),
+				],
+				port_families: [portFamily("bus", "bus1")],
+			}),
+			rows: [
+				component("Link", "chp", { bus0: "gas", bus1: "ES1", bus2: "heat" }),
+			],
+		});
+
+		// Act
+		const { text } = await downloadTemplate("links");
+
+		// Assert
+		expect(downloads[0]?.fileName).toBe("links-template.csv");
+		expect(text).toBe("name,bus0,bus1,p_nom,efficiency\r\n");
+	});
+
+	test("a template filled in and imported back plans its rows as new", async () => {
+		// Arrange
+		arrange();
+		const { dialog, text } = await downloadTemplate();
+		const headers = text.trimEnd().split(",");
+		const filled = (values: Record<string, string>) =>
+			headers.map((header) => values[header] ?? "").join(",");
+		const file = [
+			text.trimEnd(),
+			filled({ name: "G1", bus: "ES1", p_nom: "10" }),
+			filled({ name: "G2", bus: "ES2", marginal_cost: "5" }),
+		].join("\n");
+
+		// Act
+		await userEvent.upload(
+			within(dialog).getByLabelText("File"),
+			textFile("generators-template.csv", file),
+		);
+
+		// Assert
+		const table = await review(dialog);
+		expect(table.getAllByText("new")).toHaveLength(2);
+		expect(within(dialog).getByRole("button", { name: "Add 2" })).toBeEnabled();
+	});
+});
+
 test("Undo import restores the draft as it was before", async () => {
 	// Arrange
 	const before = [
