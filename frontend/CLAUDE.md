@@ -286,6 +286,11 @@ hooks.
   folder import for that project. With no framework to preselect, or on
   "Choose framework", it opens the New network dialog, which takes a `file` to open
   on "Load a model" with it loaded.
+- **A page that takes window drops of its own still passes a `.nc` on to `NetworkDrop`.**
+  The component type page accepts `.csv`, `.json` and `.nc`, calls `passOn()` for one
+  `.nc` file, and opens `ImportComponentsDialog` on any other drop, so several files or
+  a folder are refused there as the dialog refuses them. A drop before the network's
+  series are read is refused with a toast, since its plan would miss them.
 - **A dialog opened from more than one place has one host in `ShellLayout`**, opened
   through a module store read with `useSyncExternalStore`, as the draft stores are.
   The Import networks dialog is one: `ImportNetworksHost` holds it and the folder
@@ -374,7 +379,7 @@ finding.
 | --- | --- | --- |
 | A file input as a drop zone: idle with "Choose file" (and "Choose folder" given `onFolder`), a drag over it, a loaded file's name and size with "Choose another", and refused; the drop target is the caller's, and `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for a drag that holds files: `over` without flicker across children, and the drop's files and entries, read during the event (a folder is an entry with `isDirectory`), and `reset()`, which a target that closes calls, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
-| A drop of files anywhere on the window: one target in `ShellLayout`, cancelling the browser's default for a drag of files, with an overlay naming what the drop does; a page registers `{ label, accept, onDrop }`, the deepest route's handler wins, a drop of one file outside `accept` is refused with a toast, and no drop is taken while a dialog is open | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
+| A drop of files anywhere on the window: one target in `ShellLayout`, cancelling the browser's default for a drag of files, with an overlay naming what the drop does; a page registers `{ label, accept, onDrop }`, the deepest route's handler wins, a drop of one file outside `accept` is refused with a toast, `onDrop`'s `passOn()` hands the drop to the handler it overrides, and no drop is taken while a dialog is open | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
 | The files of a chosen folder (`<input webkitdirectory>`) or a drop (entries read in batches until empty): the given extensions kept, ignoring case, dot-paths and the rest left out and counted by extension, each file's path below the one folder chosen or dropped | `collectFiles`, `countLeftOut` | `lib/collect-files` |
 | A tree of rows with check boxes: a folder's box selects or clears every row below it and shows `[-]` for some, "Select all" with the count selected; each row's content is the caller's | `CheckTree` | `ui/components/check-tree` |
 | A file size in decimal units ("2.4 MB") | `formatSize` | `ui/lib/format-size` |
@@ -407,7 +412,7 @@ finding.
 | The names a type's references may take, for `planImport`: the referenced types' rows as the draft leaves them, and the standard types where a reference takes the catalogue | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |
 | The port-family member a key names, described as the family's base is | `familyMember` | `features/components/grid/grid-fields` |
 | A component file's plan written into the draft in one pass: a create for each new row, a changed row merged into the draft's create, or into its update with each field's `before` the saved value; refused, unchanged and skipped rows left out; and its series arrays written into the series draft over every timestep | `applyImport`, `applySeries` | `features/components/import/apply-import` |
-| Importing a type's components from a file: one `.csv` or `.json` of at most 5,000 rows and 5 MB, dropped or chosen; the review of every row under Update existing, Skip existing or Rename; one `updateDraft` of the rows not refused, and one series draft write of their series arrays, which are left out while the series draft is on another version than the network's; and the toast whose "Undo import" puts both drafts back unless either changed since; "Download template" saves `componentTemplate` as `<type>-template.csv` | `ImportComponentsDialog` | `features/components/import/import-dialog` |
+| Importing a type's components from a file: one `.csv` or `.json` of at most 5,000 rows and 5 MB, dropped or chosen; the review of every row under Update existing, Skip existing or Rename; one `updateDraft` of the rows not refused, and one series draft write of their series arrays, which are left out while the series draft is on another version than the network's; and the toast whose "Undo import" puts both drafts back unless either changed since; "Download template" saves `componentTemplate` as `<type>-template.csv`; given `dropped`, it opens on that drop, taken as a drop on the dialog is | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template: one CSV header line, `name` then the type's input fields by attribute name in grid order (ranked first), with no port-family member, since a family is open-ended | `componentTemplate` | `features/components/import/template` |
 | An uploaded series file: one column of values, or timestep and value pairs, read from the columns given, by default the first one or two | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
 | A CSV wider than its reading needs: a preview of a table's first rows whose column headers are clicked to give each a role | `ColumnPicker` | `features/series/column-picker` |

@@ -23,7 +23,7 @@ import {
 } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
 import { storeDraft, storedDraft } from "#/test/draft";
-import { drop } from "#/test/drop";
+import { drop, fakeFile } from "#/test/drop";
 import {
 	component,
 	componentPage,
@@ -1138,6 +1138,124 @@ describe("storage", () => {
 		).toBeInTheDocument();
 		expect(
 			await screen.findByTestId(gridTestId.rowNode("G1")),
+		).toBeInTheDocument();
+	});
+});
+
+describe("a drop on the type page", () => {
+	async function openPage() {
+		await renderComponentGrid();
+		const button = await screen.findByRole("button", { name: "Import" });
+		await waitFor(() => expect(button).toBeEnabled());
+	}
+
+	function overlay() {
+		return screen.queryByText(/^Drop .* to import/);
+	}
+
+	test("a .csv opens the dialog at its review, and the overlay shows the page's label", async () => {
+		// Arrange
+		arrange();
+		await openPage();
+		const dataTransfer = drop(textFile("new.csv", "name,bus\nG1,ES1\n"));
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+
+		// Assert
+		expect(overlay()).toHaveTextContent(
+			"Drop a .csv or .json file to import generators",
+		);
+
+		// Act
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Import generators",
+		});
+		const table = await review(dialog);
+		expect(resultOf(table, "G1")).toHaveTextContent("new");
+		expect(within(dialog).getByText("new.csv")).toBeVisible();
+		expect(overlay()).not.toBeInTheDocument();
+	});
+
+	test("a .nc still imports a network into the page's project", async () => {
+		// Arrange
+		arrange();
+		const sent: { project: string; name: string | null }[] = [];
+		server.use(
+			http.post(
+				"*/projects/:project/networks:import",
+				({ request, params }) => {
+					sent.push({
+						project: params.project as string,
+						name: new URL(request.url).searchParams.get("name"),
+					});
+					return new HttpResponse(null, { status: 500 });
+				},
+			),
+		);
+		await openPage();
+
+		// Act
+		const dataTransfer = drop(fakeFile("example_3.nc"));
+		fireEvent.dragEnter(document.body, { dataTransfer });
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		await waitFor(() =>
+			expect(sent).toEqual([{ project: "Iberia 2035", name: "example_3" }]),
+		);
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	test("a .csv dropped before the network's series are read is refused, since its plan would miss them", async () => {
+		// Arrange
+		arrange();
+		server.use(
+			http.get(
+				"*/projects/:project/networks/:name/series\\:index",
+				() => new HttpResponse(null, { status: 500 }),
+			),
+		);
+		await renderComponentGrid();
+		await screen.findByText(/Could not read the network's series/);
+		const dataTransfer = drop(textFile("new.csv", "name,bus\nG1,ES1\n"));
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		expect(
+			await screen.findByText("Could not import new.csv."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("The network's series are not read yet. Try again."),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	test("a drop of several files opens the dialog refusing them", async () => {
+		// Arrange
+		arrange();
+		await openPage();
+		const dataTransfer = drop(
+			textFile("a.csv", "name\nA\n"),
+			textFile("b.csv", "name\nB\n"),
+		);
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Import generators",
+		});
+		expect(
+			await within(dialog).findByText("Drop one file at a time."),
 		).toBeInTheDocument();
 	});
 });
