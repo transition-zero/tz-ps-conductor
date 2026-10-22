@@ -58,9 +58,14 @@ def test_the_image_keeps_every_version_under_data() -> None:
 
 
 def _read_runtime_instructions() -> list[str]:
-    lines = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
-    last_stage = max(index for index, line in enumerate(lines) if line.startswith("FROM "))
-    return [line.strip() for line in lines[last_stage:]]
+    """The main image's instructions: the last stage's, after those of each stage it is
+    built from."""
+    stages = _list_stages()
+    base, instructions = stages[""]
+    while base in stages:
+        base, inherited = stages[base]
+        instructions = inherited + instructions
+    return instructions
 
 
 def test_the_image_serves_as_an_unprivileged_user_that_owns_the_data_volume() -> None:
@@ -265,3 +270,133 @@ def test_the_entrypoint_refuses_an_unknown_mode_before_it_checks_the_data_folder
 
     # Assert
     assert run.returncode == 64
+
+
+# Built images are named by these variables, which the sienna-runtime workflow's image leg
+# sets after it builds both targets. Elsewhere the tests that run an image skip.
+_MAIN_IMAGE_VARIABLE = "TZ_PS_COMPOSER_IMAGE"
+_SIENNA_IMAGE_VARIABLE = "TZ_PS_COMPOSER_SIENNA_IMAGE"
+_PROBE = Path(__file__).resolve().parent / "support" / "sienna_image_probe.py"
+_C_SYS5 = Path(__file__).resolve().parent / "fixtures" / "sienna"
+_SOLVING_BOUND_SECONDS = 30.0
+_EXIT_BOUND_SECONDS = 45.0
+_IMAGE_TIMEOUT_SECONDS = 600.0
+
+
+def _list_stages() -> dict[str, tuple[str, list[str]]]:
+    """Each stage by name, the last unnamed, with the image it is built from and its
+    instructions."""
+    stages: dict[str, tuple[str, list[str]]] = {}
+    lines = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    name = ""
+    for line in lines:
+        if line.startswith("FROM "):
+            parts = line.split()
+            name = parts[3] if len(parts) > 3 and parts[2] == "AS" else ""
+            stages[name] = (parts[1], [])
+        elif name in stages:
+            stages[name][1].append(line.strip())
+    return stages
+
+
+def test_a_build_with_no_target_builds_the_main_image() -> None:
+    # Act
+    lines = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    last = [line for line in lines if line.startswith("FROM ")][-1]
+
+    # Assert
+    assert " AS " not in last
+    assert "sienna" not in last
+
+
+def test_the_sienna_target_bakes_in_the_pinned_julia_its_depot_and_sysimage() -> None:
+    # Arrange
+    from tz_ps_solver_sienna.pins import read_pins
+
+    stages = _list_stages()
+
+    # Act
+    julia_image, _ = stages["sienna-instantiate"]
+    _, sienna = stages["sienna"]
+
+    # Assert
+    assert julia_image.startswith(f"julia:{read_pins().julia_version}-")
+    assert "@sha256:" in julia_image
+    assert stages["sienna-sysimage"][0] == "sienna-instantiate"
+    copied = " ".join(line for line in sienna if line.startswith("COPY --from=sienna-"))
+    for part in ("/runtimes/sienna/depot", "/runtimes/sienna/sysimage", "julia-"):
+        assert part in copied
+
+
+def _require_image(variable: str) -> str:
+    image = os.environ.get(variable)
+    if not image:
+        pytest.skip(f"{variable} names no built image; the sienna-runtime workflow sets it")
+    return image
+
+
+def _probe(image: str, *arguments: str) -> dict[str, object]:
+    completed = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--entrypoint",
+            "python",
+            "-v",
+            f"{_PROBE.parent}:/probe:ro",
+            "-v",
+            f"{_C_SYS5}:/fixtures:ro",
+            image,
+            "/probe/sienna_image_probe.py",
+            *arguments,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=_IMAGE_TIMEOUT_SECONDS,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    report: dict[str, object] = json.loads(completed.stdout.splitlines()[-1])
+    return report
+
+
+def test_the_sienna_image_holds_the_julia_depot_and_sysimage() -> None:
+    # Arrange
+    image = _require_image(_SIENNA_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "runtime")
+
+    # Assert
+    assert report["is_provisioned"] is True
+    assert report["sysimage"] is not None
+    assert report["depot"] is not None
+
+
+def test_the_main_image_holds_no_sienna_package_or_julia() -> None:
+    # Arrange
+    image = _require_image(_MAIN_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "packages")
+
+    # Assert
+    assert report == {"sienna_packages": [], "julia_on_path": None, "julia_directories": []}
+
+
+def test_the_sienna_image_reaches_the_solving_phase_within_the_cold_start_bound() -> None:
+    # Arrange
+    image = _require_image(_SIENNA_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "cold-start", "/fixtures/c_sys5.json", "/tmp/run")
+
+    # Assert
+    assert report["exit_code"] == 0, report
+    phases = report["phases"]
+    assert isinstance(phases, dict)
+    assert phases["solving"] < _SOLVING_BOUND_SECONDS, report
+    exit_seconds = report["exit_seconds"]
+    assert isinstance(exit_seconds, float)
+    assert exit_seconds < _EXIT_BOUND_SECONDS, report
