@@ -1,6 +1,6 @@
 import { nameInUse, nextNewName } from "#/features/forms/names";
 import { projectLabel } from "#/features/projects/reserved-project";
-import type { CollectedFiles } from "#/lib/collect-files";
+import type { CollectedFiles, LeftOutFile } from "#/lib/collect-files";
 import { fileProblem } from "./network-import";
 
 export const NETWORK_FILE_EXTENSIONS = [".nc"];
@@ -105,15 +105,21 @@ function comparePaths(a: string, b: string): number {
 	}
 }
 
+function prefixOf(collected: CollectedFiles): string {
+	return collected.root === undefined ? "" : `${collected.root}/`;
+}
+
 // Each file is named "<folders below the root> - <stem>", and the names are made free
-// over the project's networks and the files before it, in the order of the list.
+// over the project's networks, the names of rows already `listed`, and the files
+// before it, in the order of the list.
 export function readFolder(
 	collected: CollectedFiles,
 	project: string,
 	networks: readonly string[],
+	listed: readonly string[] = [],
 ): FolderFile[] {
-	const prefix = collected.root === undefined ? "" : `${collected.root}/`;
-	const used: string[] = [];
+	const prefix = prefixOf(collected);
+	const used = [...listed];
 	return [...collected.files]
 		.sort((a, b) => comparePaths(a.path, b.path))
 		.map(({ file, path }) => {
@@ -160,4 +166,54 @@ export function readFolder(
 				refusal,
 			};
 		});
+}
+
+export interface FolderList {
+	rows: FolderFile[];
+	// Each by its shown path.
+	leftOut: LeftOutFile[];
+}
+
+// A further read joins the list, leaving out each path already in it. `names` are the
+// rows' names as they stand.
+export function addToFolder(
+	list: FolderList,
+	collected: CollectedFiles,
+	project: string,
+	networks: readonly string[],
+	names: readonly string[],
+): FolderList & { added: FolderFile[] } {
+	const prefix = prefixOf(collected);
+	const listed = new Set(list.rows.map((row) => row.shown));
+	const added = readFolder(
+		{
+			...collected,
+			files: collected.files.filter(
+				({ path }) => !listed.has(`${prefix}${path}`),
+			),
+		},
+		project,
+		networks,
+		names,
+	);
+	const leftOut = new Set(list.leftOut.map((left) => left.path));
+	return {
+		rows: [...list.rows, ...added].sort((a, b) =>
+			comparePaths(a.shown, b.shown),
+		),
+		leftOut: [
+			...list.leftOut,
+			...shownLeftOut(collected).filter((left) => !leftOut.has(left.path)),
+		],
+		added,
+	};
+}
+
+// The left-out files, each by its path from the folder chosen or dropped.
+export function shownLeftOut(collected: CollectedFiles): LeftOutFile[] {
+	const prefix = prefixOf(collected);
+	return collected.leftOut.map((left) => ({
+		...left,
+		path: `${prefix}${left.path}`,
+	}));
 }

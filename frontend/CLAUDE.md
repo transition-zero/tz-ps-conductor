@@ -277,11 +277,13 @@ hooks.
   The dialog spreads `useFileDrop`'s `targetProps` on its `DialogContent`, passes `over`
   to the zone, and ignores a drop while the form submits. A drop goes through the same
   field and validator as the picker. A file the validator refuses does not rename the
-  network.
+  network. On the New network dialog, a drop of a folder or of several files, and
+  "Choose folder", close it and open the folder import for its project.
 - **A drop on the window is the default handler `NetworkDrop`**, mounted once in
   `ShellLayout`: one `.nc` file is imported into the route's project, else
   `<No Project>`, under its stem made free, with the preselected framework, behind
-  one toast, and the person stays on the page. With no framework to preselect, or on
+  one toast, and the person stays on the page. A folder or several files open the
+  folder import for that project. With no framework to preselect, or on
   "Choose framework", it opens the New network dialog, which takes a `file` to open
   on "Load a model" with it loaded.
 - **A dialog opened from more than one place has one host in `ShellLayout`**, opened
@@ -293,7 +295,9 @@ hooks.
   (`readFolder` in `features/networks/folder-read.ts`), keeping each top folder's name
   when a drop holds several items. A character `nameProblem` refuses becomes `_`, and a
   name past 100 characters loses its leading folders, then the middle of its stem; each
-  change warns on the row. A name in use gets the next free name. `importFiles` in
+  change warns on the row. A name in use gets the next free name. A drop on the review
+  list (`addToFolder`) adds what it holds, leaving out a path already listed, and names
+  the new rows free over the rows' names as they stand. `importFiles` in
   `folder-import.ts` uploads one file at a time, in list order, while the polls run
   together, and refreshes the networks list after each import that succeeds. A file
   that can no longer be read fails its row before the upload.
