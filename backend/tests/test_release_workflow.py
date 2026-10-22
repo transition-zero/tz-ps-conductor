@@ -1593,11 +1593,18 @@ def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
     for name, written in files.items():
         (release / name).write_text(f"version: {written}\nfiles: []\n", encoding="utf-8")
 
+    github_env = tmp_path / "github_env"
+    github_env.touch()
+
     completed = _run_in(
-        _step_named(_package_job(), _CHANNEL_CHECK)["run"], tmp_path, {"APP_VERSION": version}
+        _step_named(_package_job(), _CHANNEL_CHECK)["run"],
+        tmp_path,
+        {"APP_VERSION": version, "GITHUB_ENV": str(github_env)},
     )
 
     assert (completed.returncode == 0) == passes, completed.stdout + completed.stderr
+    expected = f"CHANNEL={'nightly' if 'nightly' in version else 'latest'}\n" if passes else ""
+    assert github_env.read_text(encoding="utf-8") == expected
 
 
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)

@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import get
+from tests.steps.api_client import build_config, get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tz_ps_composer import update_check
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
@@ -51,7 +51,7 @@ class GitHubRest:
 
 
 @pytest.fixture
-def github_rest(monkeypatch: pytest.MonkeyPatch) -> Generator[GitHubRest, None, None]:
+def github_rest(monkeypatch: pytest.MonkeyPatch) -> Generator[GitHubRest]:
     state = GitHubRest()
 
     class Handler(BaseHTTPRequestHandler):
@@ -175,7 +175,7 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @given("GitHub answers bytes that are not HTTP")
-def _(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+def _(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
     server.listen()
@@ -220,8 +220,9 @@ def _(github_rest: GitHubRest) -> None:
 
 
 @given(parsers.parse('the config sets "updates.check_releases" to {value}'))
-def _(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"updates": {"check_releases": json.loads(value)}}))
+def _(monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, str], value: str) -> None:
+    config = build_config(default_storage, {"updates": {"check_releases": json.loads(value)}})
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
 
 

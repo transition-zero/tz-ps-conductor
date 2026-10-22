@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from tz_ps_models import SolveOption, SolveOptionCondition, SolveOptions, SolveOptionType
 
 HIGHS = "highs"
@@ -36,6 +38,20 @@ HIGHS_SOLVER_OPTIONS = (
 the log, the clock or the process, and none repeats an option declared below. A raw option
 reaches HiGHS unchecked, so an addition must meet the same bar."""
 
+HIGHS_METHODS = {
+    "simplex": "simplex",
+    "ipm": "interior point (ipm)",
+    "hipo": "the HiPO interior point (hipo)",
+    "pdlp": "first-order PDLP (pdlp)",
+}
+
+
+def describe_method(offered: Iterable[str]) -> str:
+    named = [HIGHS_METHODS[method] for method in offered]
+    listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
+    return f"The HiGHS method: {listed}. Left unchosen, HiGHS chooses."
+
+
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 
 
@@ -73,9 +89,8 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         _build_highs_option(
             METHOD,
             SolveOptionType.STRING,
-            "The HiGHS method: simplex, interior point (ipm), the HiPO interior point "
-            "(hipo) or first-order PDLP (pdlp). Left unchosen, HiGHS chooses.",
-            allowed_values=("simplex", "ipm", "hipo", "pdlp"),
+            describe_method(HIGHS_METHODS),
+            allowed_values=tuple(HIGHS_METHODS),
         ),
         _build_highs_option(
             THREADS,

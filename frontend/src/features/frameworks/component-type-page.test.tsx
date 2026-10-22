@@ -434,7 +434,10 @@ test("the fields export with their facts and references as text", async () => {
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "CSV (selected columns)" }),
+	);
 
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));

@@ -15,7 +15,7 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
-from tz_ps_datawarehouse.adapters.outbound.sqlite_run_store import SqliteRunStore
+from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import Job, NetworkRef, RecordResult, VersionId
 from tz_ps_runner import Executor, FailureReason, HandoverSpace, JobStatus, Outcome, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore

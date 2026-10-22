@@ -17,8 +17,8 @@ on:
       - ".github/workflows/backend.yml"
 
 # A PR labelled `macos`, from this repository and not a fork, also runs the tests on the
-# self-hosted Mac. `labeled` fires for
-# every label, so each other job skips a `labeled` run and only the macOS one acts on it.
+# self-hosted Mac. `labeled` fires for every label, so each other job skips a `labeled`
+# run and only the macOS one acts on it.
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
 # actions (e.g. the sticky-comment step below), whose paths stay repo-relative.
@@ -33,22 +33,21 @@ defaults:
 
 jobs:
   # backend/pyproject.toml's requires-python is the only place that names a
-  # Python version: bumping it moves the whole test matrix together.
+  # Python version: bumping it moves every job together.
   versions:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
-      all: ${{ steps.resolve.outputs.all }}
-      latest: ${{ steps.resolve.outputs.latest }}
+      version: ${{ steps.resolve.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
         uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
 
-      - name: Resolve supported Python versions
+      - name: Resolve the Python version
         id: resolve
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
@@ -73,35 +72,17 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-        python-version: ${{ fromJSON(needs.versions.outputs.all) }}
-        # Every leg's suite is split in three (Windows splits test_features.py again,
-        # below), which run side by side and cost the same minutes as one: serially,
-        # Linux on 3.13 outgrew its 30 minutes and Windows runs four times as long.
-        # test_features.py is about half of `tests`' time, so it is a shard of its
-        # own. The last shard must --ignore every file another shard names, or that
-        # file runs twice.
+        # Every leg's suite is split in two, and bdd-git-sqlite runs test_features.py,
+        # which run side by side and cost the same minutes as one: serially, Linux
+        # outgrew its 30 minutes and Windows runs four times as long. `tests` must
+        # --ignore every file another shard or job runs, or that file runs twice.
         suite:
           - libs
-          - tests/test_features.py
           - tests --ignore=tests/test_features.py
-        # A Windows runner minute costs twice a Linux one, so Windows gets one
-        # Python version rather than the full fan-out. `latest`, not a version
-        # literal, so requires-python stays the only place a version is named.
         include:
           - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
             suite: libs
-          # On Windows test_features.py runs in two halves: whole, it takes most of an hour,
-          # because every git call the warehouse makes starts a process and a process
-          # start there costs about 30 ms. --shard is defined in tests/conftest.py.
           - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
-            suite: tests/test_features.py --shard=1/2
-          - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
-            suite: tests/test_features.py --shard=2/2
-          - os: windows-latest
-            python-version: ${{ needs.versions.outputs.latest }}
             suite: tests --ignore=tests/test_features.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,8 +93,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ matrix.python-version }}
-        run: uv python install ${{ matrix.python-version }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
@@ -127,7 +108,7 @@ jobs:
         # `--durations` names the slowest tests, so a slowdown is traced from the log.
         run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
 
-  # One leg on the latest Python, unsharded: the Mac runs one job at a time, so shards
+  # One leg, unsharded: the Mac runs one job at a time, so shards
   # would only queue behind each other.
   test-macos:
     if: >-
@@ -150,14 +131,93 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
 
       - name: Test
         run: uv run pytest -n logical --durations=30
+
+  # The acceptance scenarios, with git as the default and the versioned warehouse, and
+  # SQLite holding the runs.
+  bdd-git-sqlite:
+    if: >-
+      (github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
+    needs: versions
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+        # On Windows the scenarios run in two halves: whole, they take most of an hour,
+        # because every git call the warehouse makes starts a process and a process
+        # start there costs about 30 ms. --shard is defined in tests/conftest.py.
+        include:
+          - os: windows-latest
+            shard: 1/2
+          - os: windows-latest
+            shard: 2/2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+
+      - name: Test
+        run: >-
+          uv run pytest tests/test_features.py -n logical --durations=30
+          ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
+          ${{ runner.os != 'Windows' && '--cov' || '' }}
+
+  # The acceptance scenarios again, with PostgreSQL as the default and the versioned
+  # warehouse. A scenario that fails here only until a later part of the PostgreSQL
+  # warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
+  bdd-postgresql:
+    if: >-
+      (github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+
+      - name: Test
+        run: uv run pytest tests/test_features.py --versioned-warehouse=postgresql -n logical --durations=30
 
   # No `if` on this job, on `versions`, or on the registry-check step, including
   # the draft guard the other jobs carry: tests/test_generate_registry.py pins all
@@ -185,8 +245,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       # The generator reads the pinned version out of pyproject.toml and downloads
       # PyPSA's component CSVs; it never imports PyPSA, so nothing here needs the
@@ -235,8 +295,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       # Unlike the PyPSA generator, both scripts import tz_ps_calliope: the generator
       # parses the maths with its YAML loader and the narrowing check with its parser.
@@ -270,8 +330,8 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Set up Python ${{ needs.versions.outputs.latest }}
-        run: uv python install ${{ needs.versions.outputs.latest }}
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
 
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras

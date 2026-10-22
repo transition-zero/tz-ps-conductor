@@ -1,0 +1,250 @@
+"""The PostgreSQL warehouse's tables, as the adapters query them. Only the revisions in
+``postgresql/_migrations`` create or change them."""
+
+from __future__ import annotations
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    Double,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
+    Index,
+    Integer,
+    MetaData,
+    Table,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+
+METADATA = MetaData(
+    naming_convention={
+        "ix": "ix_%(table_name)s_%(column_0_N_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_N_name)s",
+        "pk": "pk_%(table_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+    }
+)
+
+
+PROJECT = Table(
+    "project",
+    METADATA,
+    Column("project_id", BigInteger, Identity(always=True), primary_key=True),
+    # The empty name is the reserved unassigned project, which the first revision writes.
+    Column("name", Text, nullable=False, unique=True),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
+PROJECT_ALIAS = Table(
+    "project_alias",
+    METADATA,
+    Column("old_name", Text, primary_key=True),
+    Column("renamed_at", DateTime(timezone=True), primary_key=True),
+    Column("new_name", Text, nullable=False),
+)
+
+NETWORK = Table(
+    "network",
+    METADATA,
+    Column("network_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    Column("name", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("current_version_number", Integer, nullable=False),
+    UniqueConstraint("project_id", "name"),
+)
+
+VERSION = Table(
+    "version",
+    METADATA,
+    Column(
+        "network_id",
+        BigInteger,
+        ForeignKey("network.network_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("version_number", Integer, primary_key=True),
+    Column("parent_version_number", Integer, nullable=True),
+    Column("ancestors", ARRAY(Integer), nullable=False),
+    Column("title", Text, nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("last_accessed_at", DateTime(timezone=True), nullable=False),
+    Column("authoring_run_id", Text, nullable=True),
+    Column("authoring_attempt_id", Text, nullable=True, unique=True),
+    Column("restored_from", Text, nullable=True),
+    Column("copied_from_project", Text, nullable=True),
+    Column("copied_from_network", Text, nullable=True),
+    Column("copied_from_version_id", Text, nullable=True),
+    Column("authoring_import_id", Text, nullable=True),
+    Column("status", Text, nullable=False),
+    Column("framework_name", Text, nullable=False),
+    Column("network_description", Text, nullable=False),
+    Column("metadata", JSONB, nullable=False),
+    Column("timesteps", ARRAY(Text), nullable=False),
+    Column("keyframe_snapshot_id", BigInteger, nullable=False),
+    Column("changes_since_keyframe", Integer, nullable=False),
+    ForeignKeyConstraint(
+        ["network_id", "parent_version_number"],
+        ["version.network_id", "version.version_number"],
+        ondelete="RESTRICT",
+    ),
+    # Checked at commit: a network delete drops a snapshot and its pointer together.
+    ForeignKeyConstraint(
+        ["keyframe_snapshot_id", "network_id"],
+        ["snapshot.snapshot_id", "snapshot.network_id"],
+        deferrable=True,
+        initially="DEFERRED",
+        use_alter=True,
+    ),
+    Index(None, "ancestors", postgresql_using="gin"),
+)
+
+
+def _added_in_a_version() -> tuple[Column[int], ForeignKeyConstraint, Index]:
+    return (
+        Column("added_in", Integer, nullable=False),
+        ForeignKeyConstraint(
+            ["network_id", "added_in"],
+            ["version.network_id", "version.version_number"],
+            ondelete="CASCADE",
+        ),
+        Index(None, "network_id", "added_in"),
+    )
+
+
+def _build_same_network_row_key(listed: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["row_id", "network_id"],
+        [f"{listed}.row_id", f"{listed}.network_id"],
+        ondelete="CASCADE",
+    )
+
+
+def _removal(name: str, removed: str) -> Table:
+    """A removal is a row of its own, because two branches can remove one row."""
+    return Table(
+        name,
+        METADATA,
+        Column("row_id", BigInteger, primary_key=True),
+        Column("removed_in", Integer, primary_key=True),
+        Column("network_id", BigInteger, nullable=False),
+        _build_same_network_row_key(removed),
+        ForeignKeyConstraint(
+            ["network_id", "removed_in"],
+            ["version.network_id", "version.version_number"],
+            ondelete="CASCADE",
+        ),
+        Index(None, "network_id", "removed_in"),
+    )
+
+
+COMPONENT = Table(
+    "component",
+    METADATA,
+    Column("row_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("network_id", BigInteger, nullable=False),
+    Column("component_type", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    *_added_in_a_version(),
+    UniqueConstraint("row_id", "network_id"),
+    Index(None, "network_id", "component_type", "name"),
+)
+
+COMPONENT_REMOVAL = _removal("component_removal", "component")
+
+_VALUE_KIND_FILLS_ITS_COLUMNS = (
+    "CASE value_kind"
+    " WHEN 'scalar' THEN num_nonnulls(number_value, text_value, boolean_value) = 1"
+    " AND (integer_value IS NULL OR number_value IS NOT NULL)"
+    ' AND num_nonnulls(curve_x, "values") = 0'
+    " WHEN 'constant' THEN number_value IS NOT NULL"
+    ' AND num_nonnulls(integer_value, text_value, boolean_value, curve_x, "values") = 0'
+    " WHEN 'curve' THEN num_nonnulls(curve_x, \"values\") = 2"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value) = 0"
+    " WHEN 'series' THEN \"values\" IS NOT NULL"
+    " AND num_nonnulls(number_value, integer_value, text_value, boolean_value, curve_x) = 0"
+    " ELSE false END"
+)
+
+VALUE = Table(
+    "value",
+    METADATA,
+    Column("row_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("network_id", BigInteger, nullable=False),
+    Column("component_type", Text, nullable=False),
+    Column("component_name", Text, nullable=False),
+    Column("attribute", Text, nullable=False),
+    # An entry of the component's ``unmapped``, which the framework declares nothing about.
+    Column("is_unmapped", Boolean, nullable=False),
+    Column("is_output", Boolean, nullable=False),
+    Column("value_kind", Text, nullable=False),
+    Column("number_value", Double, nullable=True),
+    # Beside ``number_value`` for an integer, which a float would round past 2**53.
+    Column("integer_value", BigInteger, nullable=True),
+    Column("text_value", Text, nullable=True),
+    Column("boolean_value", Boolean, nullable=True),
+    Column("curve_x", ARRAY(Double), nullable=True),
+    Column("values", ARRAY(Double), nullable=True),
+    *_added_in_a_version(),
+    UniqueConstraint("row_id", "network_id"),
+    Index(None, "network_id", "component_type", "component_name", "attribute"),
+    Index(None, "attribute", "number_value"),
+    Index(None, "attribute", "text_value"),
+    CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name="value_kind"),
+)
+
+VALUE_REMOVAL = _removal("value_removal", "value")
+
+SNAPSHOT = Table(
+    "snapshot",
+    METADATA,
+    Column("snapshot_id", BigInteger, Identity(always=True), primary_key=True),
+    Column(
+        "network_id",
+        BigInteger,
+        ForeignKey("network.network_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("version_number", Integer, nullable=False),
+    UniqueConstraint("snapshot_id", "network_id"),
+    UniqueConstraint("network_id", "version_number"),
+    # Checked at commit: the first version's keyframe is written before its version row.
+    ForeignKeyConstraint(
+        ["network_id", "version_number"],
+        ["version.network_id", "version.version_number"],
+        ondelete="CASCADE",
+        deferrable=True,
+        initially="DEFERRED",
+    ),
+)
+
+
+def _snapshot_rows(name: str, listed: str) -> Table:
+    return Table(
+        name,
+        METADATA,
+        Column("snapshot_id", BigInteger, primary_key=True),
+        Column("row_id", BigInteger, primary_key=True, index=True),
+        Column("network_id", BigInteger, nullable=False),
+        ForeignKeyConstraint(
+            ["snapshot_id", "network_id"],
+            ["snapshot.snapshot_id", "snapshot.network_id"],
+            ondelete="CASCADE",
+        ),
+        _build_same_network_row_key(listed),
+    )
+
+
+SNAPSHOT_COMPONENT = _snapshot_rows("snapshot_component", "component")
+
+SNAPSHOT_VALUE = _snapshot_rows("snapshot_value", "value")

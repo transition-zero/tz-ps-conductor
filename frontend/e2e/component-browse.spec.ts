@@ -104,7 +104,7 @@ test("the columns chosen persist across a reload, and Default columns restores t
 	).toBeVisible();
 });
 
-test("the quick filter, a column sort and Export CSV work on the rows shown", async ({
+test("the quick filter, a column sort and the CSV export work on the rows shown", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -140,7 +140,8 @@ test("the quick filter, a column sort and Export CSV work on the rows shown", as
 
 	// Act
 	const download = page.waitForEvent("download");
-	await main.getByRole("button", { name: "Export CSV" }).click();
+	await main.getByRole("button", { name: "Export" }).click();
+	await page.getByRole("menuitem", { name: "CSV (selected columns)" }).click();
 
 	// Assert
 	const file = await (await download).path();

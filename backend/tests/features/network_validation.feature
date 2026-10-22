@@ -149,6 +149,27 @@ Feature: Network.validate() lists every consistency problem
     And the error holds 3 problems, each located at "Generator.coal.marginal_cost"
     And their messages say, in this order, "start at 0", "reach 1" and "must be fixed"
 
+  Scenario: A conversion curve that crosses zero is reported
+    Given a PyPSA network "n" with no timesteps
+    And it holds Bus "a"
+    And it holds Bus "b"
+    And it holds Link "ccgt" with bus0="a", bus1="b", p_nom=100.0
+    And Link "ccgt" has a efficiency curve through ("0", -0.2) and ("1", 0.6)
+    When validate() runs
+    Then the call raises InvalidNetworkValuesError
+    And the error holds 1 problem
+    And the error holds a problem located at "Link.ccgt.efficiency" whose message names "one sign"
+
+  Scenario: A curve scaled by a capacity of zero is reported
+    Given a PyPSA network "n" with no timesteps
+    And it holds Bus "a"
+    And it holds Generator "coal" with bus="a", p_nom=0.0
+    And Generator "coal" has a marginal_cost curve through ("0", 0.0) and ("1", 50.0)
+    When validate() runs
+    Then the call raises InvalidNetworkValuesError
+    And the error holds 1 problem
+    And the error holds a problem located at "Generator.coal.marginal_cost" whose message names "must be a positive finite number"
+
   # An empty reference is skipped, so such a network saves and the solver then refuses it.
   Scenario: An empty required reference is not checked
     Given a PyPSA network "n" with no timesteps

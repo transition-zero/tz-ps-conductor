@@ -11,8 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound import _git
-from tz_ps_datawarehouse.adapters.outbound.git_json_network_warehouse import GitJsonNetworkWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
+    GitJsonNetworkWarehouse,
+)
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 
 
