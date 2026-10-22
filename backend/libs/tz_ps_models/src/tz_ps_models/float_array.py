@@ -37,7 +37,7 @@ def _validate_float_array(
     """A read-only float64 copy of ``values``. A JSON ``null`` reads as NaN, as the readers of
     a stored series accept it."""
     try:
-        array = np.array(values, dtype=np.float64)
+        array = _convert_real_numbers(values)
     except (TypeError, ValueError):
         # numpy does not say which item it refused, and pydantic does.
         numbers = validate_numbers(np.asarray(values, dtype=object).tolist())
@@ -46,6 +46,13 @@ def _validate_float_array(
         raise ValueError(f"values must be one-dimensional, and these have {array.ndim} dimensions")
     array.flags.writeable = False
     return array
+
+
+def _convert_real_numbers(values: object) -> npt.NDArray[np.float64]:
+    # numpy casts a complex array to float64 by dropping the imaginary part, with only a warning.
+    if getattr(getattr(values, "dtype", None), "kind", None) == "c":
+        raise TypeError("a complex number has no float64 form")
+    return np.array(values, dtype=np.float64)
 
 
 def set_arrays_read_only(values: Iterable[object]) -> None:

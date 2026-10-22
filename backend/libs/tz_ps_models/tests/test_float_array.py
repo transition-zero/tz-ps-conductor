@@ -90,6 +90,10 @@ class TestAParameterHoldsAReadOnlyFloat64Array:
         with pytest.raises(ValidationError, match="high"):
             Parameter(attribute="p_max_pu", values=["high"])
 
+    def test_a_complex_array_is_refused_rather_than_cut_to_its_real_part(self) -> None:
+        with pytest.raises(ValidationError, match="valid number"):
+            Parameter(attribute="p_max_pu", values=np.array([1.0 + 2.0j, 3.0 + 0.0j]))
+
     def test_a_table_of_values_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="one-dimensional"):
             Parameter(attribute="p_max_pu", values=[[1.0, 2.0]])
