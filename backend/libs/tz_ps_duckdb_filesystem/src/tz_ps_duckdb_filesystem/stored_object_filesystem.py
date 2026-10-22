@@ -9,7 +9,7 @@ key nor the store.
 Register one on a connection, then name the object by its fixed path::
 
     connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
-    connection.execute(f"COPY (SELECT * FROM series) TO '{SERIES_URL}' (FORMAT PARQUET)")
+    connection.execute(f"COPY (SELECT * FROM series) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
     connection.execute(f"SELECT count(*) FROM read_parquet('{SERIES_URL}')")
 
 One connection serves one filesystem. Registering a second replaces the first, because

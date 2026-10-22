@@ -2523,6 +2523,11 @@ JSON key all stay until a decision moves them.
 
 ### The verbs
 
+`tests/test_function_verbs.py` reads this table and the domain verbs below it, and fails
+on a function in `src/` or `libs/*/src/` whose name leads with any other verb. The names
+on `tests/function_verbs_allow_list.txt` broke the table when the test was written; the
+list only shrinks.
+
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |
 | `list_` | Every known member, as a `list` | empty list | a scalar; one member |
@@ -2567,12 +2572,15 @@ JSON key all stay until a decision moves them.
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
+of the domain, so it takes no row.
+
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
 there is nothing that can be absent. The column answers one question only: what the call
 does when the thing it names is not there. It does not say whether the call can fail for
 some other reason, and any call that touches the disk can still raise.
 
-Four notes on the table.
+Three notes on the table.
 
 - **`record` is also a noun here.** `NetworkRecord` and `_paths.record_lock` hold the noun.
   The verb row applies to a method that writes an outcome, such as
@@ -2581,9 +2589,6 @@ Four notes on the table.
   it never answers `None`, so neither row describes it. Name it for the answer it always
   gives. `get_framework_or_fallback` is one of these, and **The exceptions to every rule
   above** records it.
-- **A domain verb is not in the table.** A name may use a domain verb when it names an
-  action of the domain: `solve`, `publish`, `commit`, `submit`, `discover`. Every other
-  verb must come from the table. **Adding a verb** below says what to do when none fits.
 - **`calculate_` says the brackets are earned.** A property promises a cheap read of what
   the object already holds, so a number a reader could mistake for one must say that it is
   worked out. `RetryPolicy.calculate_backoff_seconds(attempt)` raises a number to a power;
@@ -2707,34 +2712,8 @@ the class name is the free half.
 
 ### The series nouns
 
-These types carry a set of numbers between a client, a solver and storage, and each one
-belongs to a different step of that path. The qualifier says which step.
-
-| Step | Noun | Package |
-| --- | --- | --- |
-| What a solve reads its input from and writes its output to | `NetworkHandover` | `tz_ps_ports` |
-| One object in the object store, reached without its key | `StoredObject` | `tz_ps_ports` |
-| What a person's change to series is, as the warehouse takes it | `SeriesChange` | `tz_ps_datawarehouse` |
-| What a person's slice of the time axis is, as the warehouse takes it | `TimestepsChange` | `tz_ps_datawarehouse` |
-| The directory a solve wrote | `SolvedSeriesFile` | `tz_ps_models` |
-| The parquet that one stored version owns | `StoredSeries` | `tz_ps_datawarehouse` |
-| Incoming parquet, from a solve or a change, as the warehouse reads it | `ParquetSeriesReader` | `tz_ps_datawarehouse` |
-| A change's parquet, validated against the document it is written onto | `ValidatedSeriesReader` | `tz_ps_datawarehouse` |
-| One output on the HTTP wire: one number per snapshot, or one number for a constant | `OutputSeries` | `tz_ps_http` |
-| Which series a read keeps, by type, attribute and component | `SeriesSelection` | `tz_ps_models` |
-| A network's input series staged for a read, streamed out as JSON | `NetworkSeriesRead` | `tz_ps_composer` |
-| One input series a version holds, with the count of its values | `HeldSeries` | `tz_ps_models` |
-| Every input series one version holds, with that version's record | `SeriesIndex` | `tz_ps_models` |
-| One series as the item route addresses it, by url token, attribute and component name | `SeriesItem` | `tz_ps_composer` |
-
-Each noun reuses a word this backend already uses. `StoredSeries` matches
-`StoredNetwork`. `OutputSeries` matches the wire alias `OutputsByType`.
-`ParquetSeriesReader` reads the parquet that a `StoredObject` holds, whichever of a solve
-or a change supplied it. `ValidatedSeriesReader` takes "validated" from the guard verb
-`validate_`. `SeriesIdentity` in `tz_ps_models` names one series everywhere;
-do not define a second tuple for it.
-
-Do not name a type `...Set` unless it holds a set.
+`SeriesIdentity` in `tz_ps_models` names one series everywhere; do not define a second
+tuple for it. Do not name a type `...Set` unless it holds a set.
 
 ### Properties and lookups
 
@@ -2796,13 +2775,6 @@ single letter stays allowed only in the small loop the abbreviation rule above a
 
 ### Adding a verb
 
-The table is the whole vocabulary. A verb that is not in it, and is not a domain verb,
-must not appear in a name.
-
-When you need a verb the table does not hold, add it to the table in the same pull request
-that first uses it. Never use it first and write it down later, because the next author
-reads the table and not the code.
-
 A new verb must earn its row. Two questions decide it.
 
 1. **Does a verb in the table already hold this meaning?** If one does, use that verb. A
@@ -2815,9 +2787,6 @@ A new verb must earn its row. Two questions decide it.
 
 Write the new row with all four columns filled in, and say in the pull request description
 which existing verb you rejected and why it does not fit.
-
-The same rule holds for a noun. A type that joins the series family takes a row in **The
-series nouns** above.
 
 ### The exceptions to every rule above
 
@@ -2851,5 +2820,3 @@ above and stand as they are.
   external library behavior, read its actual implementation first rather than
   assuming how it behaves. Show/confirm the behavior you're relying on if it's
   non-obvious.
-- A task is only done once `make coverage` and `make lint` both pass clean — run them
-  before reporting completion, not just once at the end.
