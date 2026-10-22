@@ -106,7 +106,7 @@ def _parse_shard(shard: str) -> tuple[int, int]:
 
 
 @pytest.fixture(autouse=True)
-def _release_the_ambient_runner() -> Generator[None, None, None]:
+def _release_the_ambient_runner() -> Generator[None]:
     """DBOS is a process-wide singleton and the ambient runner always launches one, so
     a test that reaches for it would otherwise strand it and break the next suite."""
     yield
@@ -164,7 +164,7 @@ def isolated_dependencies(
 @pytest.fixture(autouse=True)
 def no_release_lookup_reaches_github(
     monkeypatch: pytest.MonkeyPatch,
-) -> Generator[None, None, None]:
+) -> Generator[None]:
     """A scenario that serves a release list points these at its own fakes."""
     monkeypatch.setattr(update_check, "GH_EXECUTABLE", "tz-ps-composer-test-no-such-gh")
     monkeypatch.setattr(update_check, "RELEASES_URL", "http://127.0.0.1:9/releases")
@@ -174,7 +174,7 @@ def no_release_lookup_reaches_github(
 
 
 @pytest.fixture(autouse=True)
-def reset_warehouse_logging() -> Generator[None, None, None]:
+def reset_warehouse_logging() -> Generator[None]:
     """Fresh logging_config state and "tz_ps_datawarehouse" handlers per test."""
     logging_config.clear_logging_handlers()
     yield

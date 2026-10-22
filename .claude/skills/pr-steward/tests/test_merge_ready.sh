@@ -16,7 +16,7 @@ with_owner() { # owner dependabot_owner command…; an empty owner leaves the ke
 green='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"success"}]'
 approved='[{"user":{"login":"carol"},"state":"APPROVED","commit_id":"h1"}]'
 lint_only='[{"name":"lint","status":"completed","conclusion":"success"}]'
-linux_only='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"test (ubuntu-latest, 3.12)","status":"completed","conclusion":"success"}]'
+linux_only='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"test (ubuntu-latest, libs)","status":"completed","conclusion":"success"}]'
 no_lint='[{"name":"test (windows-latest, 3.13)","status":"completed","conclusion":"success"},{"name":"trufflehog","status":"completed","conclusion":"success"}]'
 mr() { bash "$skill/merge-ready.sh"; }
 
