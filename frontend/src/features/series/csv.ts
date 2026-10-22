@@ -35,7 +35,7 @@ function guardFormula(text: string): string {
 	return FORMULA_START.test(text) ? `'${text}` : text;
 }
 
-function unguardFormula(text: string): string {
+export function unguardFormula(text: string): string {
 	return GUARDED.test(text) ? text.slice(1) : text;
 }
 
