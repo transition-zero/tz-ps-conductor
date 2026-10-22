@@ -14,8 +14,10 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from tz_ps_models import ComponentModel, NetworkModel, ValueKind
+from tz_ps_models.values import normalise_series
 
 from tz_ps_calliope.attribute_names import parse_attribute_name
 from tz_ps_calliope.component_types import FREE_TEXT, GLOBAL, NODE, TECH, TECH_NODE
@@ -162,8 +164,14 @@ def _collect_inputs(
                     values[parameter.attribute] = parameter.values[0]
     for (component_type, attribute), frame in series.items():
         for name in frame.columns:
-            held[(component_type, str(name))][attribute] = frame[name].to_numpy(dtype=np.float64)
+            held[(component_type, str(name))][attribute] = _read_column(frame[name])
     return held
+
+
+def _read_column(column: pd.Series) -> npt.NDArray[np.float64]:
+    values = column.to_numpy()
+    # Only a column that is not float64 is checked, so a solve's frames are not copied.
+    return values if values.dtype == np.float64 else normalise_series(values)
 
 
 def _build_rows(
