@@ -58,6 +58,10 @@ jobs:
       - name: Solve c_sys5 under the solve memory limit
         run: uv run pytest -m julia --durations=30 tests/test_sienna_runtime_memory_limit.py
 
+      # The Sienna solve scenarios submit runs through Composer and read the results back.
+      - name: Solve Sienna networks through Composer
+        run: uv run pytest -m julia --durations=30 tests/test_features.py
+
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 120

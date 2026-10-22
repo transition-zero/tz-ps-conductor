@@ -3,6 +3,198 @@ Feature: Solving a Sienna network
   writes a run directory, starts the Sienna solver runtime inside the solve process, and
   reads its results back onto the components.
 
+  # The scenarios tagged @julia start the Sienna solver runtime provisioned on this machine,
+  # one at a time, and skip where none is provisioned; the sienna-runtime workflow runs them.
+
+  @julia
+  Scenario: The reference system solves to the direct Sienna solve
+    Given a Sienna solver runtime provisioned
+    And c_sys5 imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And its objective equals the direct Sienna solve of the same document within 1e-6 relative
+    And every active power and flow value equals the direct solve's within 1e-6 relative or 1e-6 MW
+
+  @julia
+  Scenario: A system with a non-unique optimum is compared on objective and feasibility
+    Given a Sienna solver runtime provisioned
+    And the two-identical-generators fixture imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And its objective equals the direct Sienna solve of the same document within 1e-6 relative
+    And the dispatch meets the demand at every snapshot and keeps within every limit and rating
+
+  @julia
+  Scenario: The solver log names the runtime's package versions
+    Given a Sienna solver runtime provisioned
+    And c_sys5 imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run's log names the PowerSystems.jl and PowerOperationsModels.jl versions
+
+  @julia
+  Scenario: Carried data that takes no part in the dispatch does not refuse the run
+    Given a Sienna solver runtime provisioned
+    And c_sys5 carrying a dynamic inverter and a Deterministic forecast imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+
+  @julia
+  Scenario: A single-snapshot network solves with its resolution as the duration, after a restart
+    Given a Sienna solver runtime provisioned
+    And the single-snapshot storage fixture imported and saved for a Sienna solve
+    When the modeller stops Composer and starts it again
+    And the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And at every snapshot energy_stored equals the previous value, 10 MWh before the first, plus 0.95 times charge_power less discharge_power divided by 0.95, times 1 hours, within 1e-6 relative or 1e-6 MWh
+
+  @julia
+  Scenario Outline: A normalised series scales with the attribute its multiplier names
+    Given a Sienna solver runtime provisioned
+    And a RenewableDispatch rated <capacity> MW whose max_active_power series is normalised and peaks at 0.8, imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And the renewable's active_power_dispatch never exceeds <peak> MW and reaches it in the peak snapshot
+    And the stored series still peaks at 0.8
+
+    Examples:
+      | capacity | peak |
+      | 100      | 80   |
+      | 200      | 160  |
+
+  @julia
+  Scenario Outline: Snapshot duration enters energy and cost correctly
+    Given a Sienna solver runtime provisioned
+    And a constant 100 MW load and one thermal unit at 10 per MWh over 24 hours at <resolution>, imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And the thermal unit's active_power_dispatch is 100 MW in every one of the <snapshots> snapshots
+    And the energy served at <resolution> is 2400 MWh and the objective is 24000, within the parity tolerances
+
+    Examples:
+      | resolution | snapshots |
+      | PT1H       | 24        |
+      | PT30M      | 48        |
+
+  @julia
+  Scenario: System frequency does not change the dispatch
+    Given a Sienna solver runtime provisioned
+    And c_sys5 imported twice for a Sienna solve, once from a document stating 50 Hz and once from one stating 60 Hz
+    When the modeller solves both Sienna networks
+    Then the two solved versions have the same objective and the same output series
+    And writing the 50 Hz network produces a document stating 50 Hz
+
+  @julia
+  Scenario: Excess demand without slacks fails as infeasible
+    Given a Sienna solver runtime provisioned
+    And c_sys5 with its loads at 1.6 times imported and saved for a Sienna solve
+    And solve parameters with use_slacks false
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "infeasible"
+    And the Sienna failure detail names "kHighsModelStatusInfeasible"
+
+  @julia
+  Scenario: Excess demand with slacks succeeds and reports unserved power
+    Given a Sienna solver runtime provisioned
+    And c_sys5 with its loads at 1.6 times imported and saved for a Sienna solve
+    And solve parameters with use_slacks true
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And the reference ACBus "nodeD" reads back an unserved_power series above zero
+    And no other ACBus holds an unserved_power or an excess_power series
+
+  @julia
+  Scenario Outline: Excess generation is infeasible without slacks and reported with them
+    Given a Sienna solver runtime provisioned
+    And the oversupply fixture imported and saved for a Sienna solve
+    And solve parameters with use_slacks <slacks>
+    When the modeller submits a Sienna run and polls it to completion
+    Then <outcome>
+
+    Examples:
+      | slacks | outcome                                                                                 |
+      | false  | the Sienna run fails with failure reason "infeasible"                                   |
+      | true   | the Sienna run succeeds and the reference ACBus "north" reads back an excess_power series above zero |
+
+  @julia
+  Scenario: A solve that exceeds the time limit is reported as timed out
+    Given a Sienna solver runtime provisioned
+    And c_sys5 imported and saved for a Sienna solve
+    And solve parameters with time_limit 0
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "timed_out"
+    And no Sienna runtime of this Composer is still running
+
+  @julia
+  Scenario: Active power and flows read back on components
+    Given a Sienna solver runtime provisioned
+    And the every-type fixture imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And each dispatchable generator has an active_power_dispatch output series in MW
+    And each branch has a flow output series in MW
+    And every input attribute, units attributes included, is as it was before the run
+    And the solved version's metadata holds the objective, the solve time and the runtime's PowerSystems.jl and PowerOperationsModels.jl versions
+
+  @julia
+  Scenario: Per-unit inputs solve, read back in MW and write back unchanged
+    Given a Sienna solver runtime provisioned
+    And c_sys5 with its thermal units on a 200 MVA component base imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And each generator's active_power_dispatch is in MW and equals the direct solve of the original c_sys5 within the parity tolerances
+    When the modeller writes the solved Sienna version and imports the written file
+    Then every input attribute and units attribute of the written file equals the original's
+    And the written document holds no output attribute and no objective
+
+  @julia
+  Scenario Outline: Storage balances energy across the horizon
+    Given a Sienna solver runtime provisioned
+    And the <spacing> storage fixture imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And at every snapshot energy_stored equals the previous value, 10 MWh before the first, plus 0.95 times charge_power less discharge_power divided by 0.95, times <hours> hours, within 1e-6 relative or 1e-6 MWh
+    And charge_power and discharge_power never exceed the battery's power limits
+    And energy_stored never exceeds the battery's capacity
+
+    Examples:
+      | spacing   | hours |
+      | hourly    | 1     |
+      | 30-minute | 0.5   |
+
+  @julia
+  Scenario: Storage ends the horizon at any state
+    Given a Sienna solver runtime provisioned
+    And the terminal-state fixture imported and saved for a Sienna solve
+    And solve parameters with use_slacks false
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And the battery's discharge_power in the second snapshot is 9.5 MW, its charge_power is zero, and its energy_stored at the last snapshot is zero
+    And no unserved power is reported
+
+  @julia
+  Scenario: Unserved power reads back only where slacks were used
+    Given a Sienna solver runtime provisioned
+    And c_sys5 with its loads at 1.6 times imported and saved for a Sienna solve
+    And solve parameters with use_slacks true
+    When the modeller submits a Sienna run and polls it to completion
+    Then the reference ACBus "nodeD" reads back an unserved_power series above zero
+    And no other ACBus holds an unserved_power or an excess_power series
+
+  @julia
+  Scenario: An edit after a solve clears the results
+    Given a Sienna solver runtime provisioned
+    And c_sys5 imported and saved for a Sienna solve
+    When the modeller submits a Sienna run and polls it to completion
+    And the modeller changes a generator's cost and saves
+    Then the new version has no output series and no objective
+    And the solved Sienna version still reads back its results
+
+  Scenario: A julia on PATH with the project instantiated counts as provisioned
+    Given no Composer-provisioned Sienna runtime, and a julia on PATH with the runtime project instantiated
+    And c_sys5 imported and saved as a Sienna network
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+
   Scenario: A run without a provisioned runtime is refused with the remedy
     Given no Sienna solver runtime provisioned
     And c_sys5 imported and saved as a Sienna network
@@ -147,6 +339,57 @@ Feature: Solving a Sienna network
     Given a solve directory holding a Sienna run directory, left by a Composer process killed with SIGKILL
     When Composer starts
     Then that solve directory no longer exists
+
+  Scenario Outline: A resolution Sienna cannot hold is refused when it is set
+    Given a Sienna network built in Composer to solve with hourly snapshots
+    When the modeller sets the Sienna time axis's resolution to "<value>"
+    Then the setter refuses it, naming the value
+
+    Examples:
+      | value |
+      | PT0S  |
+      | -PT1H |
+      | P1M   |
+
+  Scenario: Carried data that would take part in the dispatch refuses the run
+    Given c_sys5 carrying a ThermalMultiStart and an OnlineReserve imported and saved as a Sienna network
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "invalid"
+    And the Sienna failure detail says carried data holds OnlineReserve and ThermalMultiStart, which take part in the dispatch but which this release does not solve
+
+  Scenario: A network with no time axis is refused before the run starts
+    Given c_sys5 as a static document, with no series, imported and saved as a Sienna network
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "invalid"
+    And the Sienna failure detail says the network has no time axis
+    And the Sienna network still saves and writes
+
+  Scenario: An irregular time axis is refused before the run starts
+    Given a Sienna network built in Composer to solve whose time axis has snapshots at 00:00, 01:00 and 03:00
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "invalid"
+    And the Sienna failure detail says the gap from 2030-01-01T01:00:00 to 2030-01-01T03:00:00
+
+  Scenario: A single-snapshot network built in Composer needs a resolution
+    Given a Sienna solver runtime that solves it
+    And a Sienna network built in Composer to solve with one snapshot and no resolution
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "invalid"
+    And the Sienna failure detail says the time axis needs timestamps and a resolution
+    When the modeller sets the time axis's resolution to one hour and submits a Sienna run
+    Then the Sienna run succeeds
+
+  Scenario: An explicit resolution that disagrees with the axis is refused before the run starts
+    Given a Sienna network built in Composer to solve with hourly snapshots and the resolution set to PT30M
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "invalid"
+    And the Sienna failure detail says the gap from 2030-01-01T00:00:00 to 2030-01-01T01:00:00 is PT1H, not the resolution PT30M
+
+  Scenario: A Sienna network whose resolution cannot be inferred needs a resolution
+    Given a Sienna network built in Composer to solve with timesteps "low", "mid" and "high" and no resolution
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "invalid"
+    And the Sienna failure detail says the time axis needs timestamps and a resolution
 
   Scenario: An unknown solve parameter is refused, naming it
     Given c_sys5 imported and saved as a Sienna network

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -23,14 +24,16 @@ from tz_ps_datawarehouse import StorageConfig, build_run_store
 from tz_ps_models import FailureReason, InvalidSolveParamsError, ObjectKey, Outcome
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolverDependencies, SolveRequest
 from tz_ps_solver_sienna import SiennaSolver
+from tz_ps_solver_sienna.pins import read_pins
+from tz_ps_solver_sienna.runtime import RuntimeLayout
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 
 from tests.steps.api_client import build_client, build_config, get
 from tests.steps.api_lifecycle import LifecycleContext
-from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT
+from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT, add_thermal_generator
 from tests.support import sienna_stand_in as stand_in
-from tests.support.sienna_files import C_SYS5
+from tests.support.sienna_files import C_SYS5, read_c_sys5
 from tz_ps_composer import Network, Project
 from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY
 from tz_ps_composer.dependencies import (
@@ -62,6 +65,7 @@ class SiennaSolveContext:
     left: Path | None = None
     cancelled_at: float = 0.0
     ended_at: float = 0.0
+    resolution_tried: str = ""
 
     @property
     def held(self) -> Network:
@@ -79,10 +83,12 @@ def sienna_solve_context(tmp_path: Path) -> SiennaSolveContext:
     return SiennaSolveContext(state=tmp_path / "stand-in")
 
 
-def _configure(
+def configure(
     context: SiennaSolveContext, monkeypatch: pytest.MonkeyPatch, storage: dict[str, str]
 ) -> None:
+    """The storage root is named, so a scenario whose home is the real one keeps its own."""
     sections: dict[str, dict[str, Any]] = {
+        "storage": {"root_path": str(context.state.parent / "composer")},
         "durable": {"log_poll_seconds": _LOG_POLL_SECONDS},
         "compute": {"solve_grace_seconds": _GRACE_SECONDS, **context.compute},
     }
@@ -100,16 +106,16 @@ def _wait_while_running(context: SiennaSolveContext, condition: Callable[[], boo
         time.sleep(_POLL_SECONDS)
 
 
-def _read_outcome(context: SiennaSolveContext) -> Outcome:
+def read_outcome(context: SiennaSolveContext) -> Outcome:
     outcome = get_runner().find_outcome(context.held_run)
     assert outcome is not None, "the Sienna run has no outcome"
     return outcome
 
 
-def _wait_for_the_outcome(context: SiennaSolveContext) -> Outcome:
+def wait_for_the_outcome(context: SiennaSolveContext) -> Outcome:
     runner = get_runner()
     runner.build_attempt_completion(context.held_run).future.result(timeout=TIMEOUT_SECONDS)
-    return _read_outcome(context)
+    return read_outcome(context)
 
 
 def _is_still(path: Path) -> bool:
@@ -137,6 +143,26 @@ def _(
     if sys.platform == "win32":
         pytest.skip("the stand-in runtime is a shell script")
     stand_in.install(Path.home(), sienna_solve_context.state, behaviour)
+    monkeypatch.setenv(stand_in.STATE_VARIABLE, str(sienna_solve_context.state))
+
+
+@given(
+    "no Composer-provisioned Sienna runtime, and a julia on PATH with the runtime project "
+    "instantiated"
+)
+def _(
+    sienna_solve_context: SiennaSolveContext, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The stand-in installed under another directory, which the solver reaches only through
+    PATH and JULIA_DEPOT_PATH."""
+    if sys.platform == "win32":
+        pytest.skip("the stand-in runtime is a shell script")
+    elsewhere = tmp_path / "elsewhere"
+    stand_in.install(elsewhere, sienna_solve_context.state, "solves it")
+    layout = RuntimeLayout.build_for_user_home(elsewhere)
+    julia = layout.build_julia_path(read_pins().julia_version)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(julia.parent), os.environ.get("PATH", "")]))
+    monkeypatch.setenv("JULIA_DEPOT_PATH", str(layout.depot))
     monkeypatch.setenv(stand_in.STATE_VARIABLE, str(sienna_solve_context.state))
 
 
@@ -187,7 +213,7 @@ def _(
     monkeypatch: pytest.MonkeyPatch,
     default_storage: dict[str, str],
 ) -> None:
-    _configure(sienna_solve_context, monkeypatch, default_storage)
+    configure(sienna_solve_context, monkeypatch, default_storage)
     Project.create(PROJECT)
     network = Network.load_network_file(FRAMEWORK, C_SYS5, name=NETWORK)
     network.project_name = PROJECT
@@ -209,7 +235,108 @@ def _(sienna_solve_context: SiennaSolveContext, tmp_path: Path) -> None:
     sienna_solve_context.dependencies = SolverDependencies(InMemoryObjectStore(), limits)
 
 
+def _build_in_composer(
+    context: SiennaSolveContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage: dict[str, str],
+    timesteps: tuple[str, ...],
+    resolution: str | None,
+) -> None:
+    configure(context, monkeypatch, storage)
+    Project.create(PROJECT)
+    network = Network(NETWORK, FRAMEWORK)
+    network.project_name = PROJECT
+    network.set_time_axis(timesteps, resolution=resolution)
+    add_thermal_generator(network, "unit")
+    network.save(title="built")
+    context.network = network
+
+
+_BUILT_AXES = {
+    "whose time axis has snapshots at 00:00, 01:00 and 03:00": (
+        ("2030-01-01T00:00:00", "2030-01-01T01:00:00", "2030-01-01T03:00:00"),
+        None,
+    ),
+    "with one snapshot and no resolution": (("2030-01-01T00:00:00",), None),
+    "with hourly snapshots and the resolution set to PT30M": (
+        ("2030-01-01T00:00:00", "2030-01-01T01:00:00", "2030-01-01T02:00:00"),
+        "PT30M",
+    ),
+    'with timesteps "low", "mid" and "high" and no resolution': (("low", "mid", "high"), None),
+    "with hourly snapshots": (("2030-01-01T00:00:00", "2030-01-01T01:00:00"), "PT1H"),
+}
+
+
+@given(
+    parsers.re(
+        f"a Sienna network built in Composer to solve "
+        f"(?P<axis>{'|'.join(map(re.escape, _BUILT_AXES))})$"
+    )
+)
+def _(
+    sienna_solve_context: SiennaSolveContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, str],
+    axis: str,
+) -> None:
+    timesteps, resolution = _BUILT_AXES[axis]
+    _build_in_composer(sienna_solve_context, monkeypatch, default_storage, timesteps, resolution)
+
+
+@given(
+    parsers.re(
+        r"c_sys5 (?P<carried>carrying a ThermalMultiStart and an OnlineReserve|as a static "
+        r"document, with no series,) imported and saved as a Sienna network$"
+    )
+)
+def _(
+    sienna_solve_context: SiennaSolveContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, str],
+    tmp_path: Path,
+    carried: str,
+) -> None:
+    configure(sienna_solve_context, monkeypatch, default_storage)
+    system = read_c_sys5()
+    if carried.startswith("carrying"):
+        system.list_records("ThermalMultiStart").append(
+            {"id": system.build_with_new_id(), "name": "multi-1", "available": True, "bus": 1}
+        )
+        system.list_records("OnlineReserve").append(
+            {"id": system.build_with_new_id(), "name": "spin-1"}
+        )
+    else:
+        system.document["time_series_associations"] = []
+        system.document["time_series_storage_file"] = None
+        system.arrays.clear()
+    Project.create(PROJECT)
+    network = Network.load_network_file(
+        FRAMEWORK, system.write(tmp_path / "document"), name=NETWORK
+    )
+    network.project_name = PROJECT
+    network.save(title="import")
+    sienna_solve_context.network = network
+
+
 # -- When --------------------------------------------------------------------
+
+
+@when("the modeller sets the time axis's resolution to one hour and submits a Sienna run")
+def _(sienna_solve_context: SiennaSolveContext) -> None:
+    network = sienna_solve_context.held
+    network.set_time_axis(network.timesteps, resolution="PT1H")
+    sienna_solve_context.run_id = network.solve().run_id
+    wait_for_the_outcome(sienna_solve_context)
+
+
+@when(parsers.parse('the modeller sets the Sienna time axis\'s resolution to "{value}"'))
+def _(sienna_solve_context: SiennaSolveContext, value: str) -> None:
+    network = sienna_solve_context.held
+    sienna_solve_context.resolution_tried = value
+    try:
+        network.set_time_axis(network.timesteps, resolution=value)
+    except ValueError as error:
+        sienna_solve_context.refusal = error
 
 
 @when(parsers.parse("a run of the Sienna network is submitted with solve parameters {params}"))
@@ -231,7 +358,7 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 def _(sienna_solve_context: SiennaSolveContext) -> None:
     run = sienna_solve_context.held.solve(params=sienna_solve_context.params or None)
     sienna_solve_context.run_id = run.run_id
-    _wait_for_the_outcome(sienna_solve_context)
+    wait_for_the_outcome(sienna_solve_context)
 
 
 @when("the runtime is solving inside the solve process's group")
@@ -251,7 +378,7 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 def _(sienna_solve_context: SiennaSolveContext) -> None:
     sienna_solve_context.cancelled_at = time.monotonic()
     get_runner().cancel(sienna_solve_context.held_run)
-    _wait_for_the_outcome(sienna_solve_context)
+    wait_for_the_outcome(sienna_solve_context)
     sienna_solve_context.ended_at = time.monotonic()
 
 
@@ -295,25 +422,25 @@ def _(sienna_solve_context: SiennaSolveContext, name: str) -> None:
 
 @then(parsers.parse('the Sienna run fails with failure reason "{reason}"'))
 def _(sienna_solve_context: SiennaSolveContext, reason: str) -> None:
-    outcome = _read_outcome(sienna_solve_context)
+    outcome = read_outcome(sienna_solve_context)
     assert outcome.failure_reason is FailureReason(reason), outcome
 
 
 @then("the Sienna run succeeds")
 def _(sienna_solve_context: SiennaSolveContext) -> None:
-    outcome = _read_outcome(sienna_solve_context)
+    outcome = read_outcome(sienna_solve_context)
     assert outcome.is_success, outcome
 
 
 @then(parsers.parse('the Sienna failure detail names "{text}"'))
 def _(sienna_solve_context: SiennaSolveContext, text: str) -> None:
-    outcome = _read_outcome(sienna_solve_context)
+    outcome = read_outcome(sienna_solve_context)
     assert text in (outcome.detail or ""), outcome
 
 
 @then("the failure detail holds the runtime's exit status and the last lines of its log")
 def _(sienna_solve_context: SiennaSolveContext) -> None:
-    detail = _read_outcome(sienna_solve_context).detail or ""
+    detail = read_outcome(sienna_solve_context).detail or ""
     assert "exit status 1" in detail, detail
     for line in stand_in.LAST_LINES:
         assert line in detail, detail
@@ -360,7 +487,7 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
     assert launch["mode"] == 0o700, oct(launch["mode"])
     assert Path(launch["run_directory"]).is_dir()
     get_runner().cancel(sienna_solve_context.held_run)
-    _wait_for_the_outcome(sienna_solve_context)
+    wait_for_the_outcome(sienna_solve_context)
 
 
 @then(parsers.parse('the Sienna solve fails as "{reason}", naming the spill directory'))
@@ -371,6 +498,24 @@ def _(sienna_solve_context: SiennaSolveContext, reason: str) -> None:
     assert dependencies is not None and dependencies.limits is not None
     assert error.reason is FailureReason(reason), error
     assert str(dependencies.limits.spill_directory) in (error.detail or ""), error.detail
+
+
+@then("the Sienna network still saves and writes")
+def _(sienna_solve_context: SiennaSolveContext, tmp_path: Path) -> None:
+    network = Project.get(PROJECT).get_network(NETWORK)
+    network.description = "saved again"
+    network.save(title="after the refusal")
+    written = tmp_path / "written" / "system.json"
+    written.parent.mkdir()
+    network.write_network_file(written)
+    assert written.is_file()
+
+
+@then("the setter refuses it, naming the value")
+def _(sienna_solve_context: SiennaSolveContext) -> None:
+    refusal = sienna_solve_context.refusal
+    assert refusal is not None, "the setter accepted the resolution"
+    assert sienna_solve_context.resolution_tried in str(refusal), refusal
 
 
 @then("Composer's API answers the next request")
@@ -400,12 +545,12 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
     assert any(line.text == "::phase started" for line in lines), lines
     assert runner.find_outcome(sienna_solve_context.held_run) is None
     (sienna_solve_context.state / stand_in.RELEASE).touch()
-    assert _wait_for_the_outcome(sienna_solve_context).is_success
+    assert wait_for_the_outcome(sienna_solve_context).is_success
 
 
 @then('the Sienna run\'s status is "cancelled"')
 def _(sienna_solve_context: SiennaSolveContext) -> None:
-    outcome = _read_outcome(sienna_solve_context)
+    outcome = read_outcome(sienna_solve_context)
     assert outcome.failure_reason is FailureReason.CANCELLED, outcome
 
 
@@ -459,5 +604,5 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
 
 @then(parsers.parse("the Sienna failure detail says {text}"))
 def _(sienna_solve_context: SiennaSolveContext, text: str) -> None:
-    outcome = _read_outcome(sienna_solve_context)
+    outcome = read_outcome(sienna_solve_context)
     assert text in (outcome.detail or ""), outcome
