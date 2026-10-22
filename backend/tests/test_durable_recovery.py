@@ -93,7 +93,7 @@ def relaunch(tmp_path: Path) -> Iterator[Relaunch]:
             projects=get_warehouse().projects,
             solvers=solvers,
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-            handover=HandoverSpace(store),
+            handover=HandoverSpace(store, storage.duckdb_limits),
         )
         start_durable_runtime(
             DurableRuntime(

@@ -14,6 +14,7 @@ from tz_ps_duckdb_filesystem import (
     SERIES_URL,
     TOPOLOGY_URL,
     StoredObjectFileSystem,
+    build_url,
 )
 from tz_ps_models import ObjectKey
 from tz_ps_ports import (
@@ -244,3 +245,53 @@ def test_a_handover_lists_both_of_its_objects(handover: NetworkHandover) -> None
     listed = StoredObjectFileSystem.build_for_handover(handover).ls(SERIES_URL)
 
     assert [entry["name"] for entry in listed] == ["series", "topology"]
+
+
+def _write_values(parquet: StoredObject, values: tuple[int, ...]) -> None:
+    with duckdb.connect() as connection:
+        connection.register_filesystem(StoredObjectFileSystem(series=parquet))
+        rows = " UNION ALL ".join(f"SELECT {value} AS value" for value in values)
+        connection.execute(f"COPY ({rows}) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
+
+
+def test_one_statement_reads_two_named_objects_into_the_series(store: _Store) -> None:
+    first = StoredObject(store, ObjectKey("workflow-run/run-7/load/series.parquet"))
+    second = StoredObject(store, ObjectKey("handover/job-1/1/output/series.parquet"))
+    merged = StoredObject(store, ObjectKey("workflow-run/run-7/solve/series.parquet"))
+    _write_values(first, (1, 2))
+    _write_values(second, (3,))
+    filesystem = StoredObjectFileSystem(series=merged, named={"first": first, "second": second})
+
+    with duckdb.connect() as connection:
+        connection.register_filesystem(filesystem)
+        connection.execute(
+            f"COPY (SELECT value FROM read_parquet('{build_url('first')}') UNION ALL "
+            f"SELECT value FROM read_parquet('{build_url('second')}')) "
+            f"TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})"
+        )
+        found = connection.execute(
+            f"SELECT value FROM read_parquet('{SERIES_URL}') ORDER BY value"
+        ).fetchall()
+
+    assert found == [(1,), (2,), (3,)]
+
+
+def test_a_name_it_was_not_given_is_still_refused(store: _Store) -> None:
+    named = StoredObject(store, ObjectKey("workflow-run/run-7/load/series.parquet"))
+    filesystem = StoredObjectFileSystem(
+        series=StoredObject(store, ObjectKey("upload/91f3/series.parquet")),
+        named={"first": named},
+    )
+
+    with pytest.raises(ValueError, match="elsewhere"):
+        filesystem._open(build_url("elsewhere"))
+
+
+def test_a_named_object_is_listed_after_the_series(store: _Store) -> None:
+    named = StoredObject(store, ObjectKey("workflow-run/run-7/load/series.parquet"))
+    filesystem = StoredObjectFileSystem(
+        series=StoredObject(store, ObjectKey("upload/91f3/series.parquet")),
+        named={"first": named},
+    )
+
+    assert filesystem.ls(SERIES_URL, detail=False) == ["series", "first"]

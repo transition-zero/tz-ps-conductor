@@ -148,7 +148,7 @@ def _stub_runner(
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(store, get_config(StorageConfig).duckdb_limits),
     )
     executor.bind(runner.worker)
     return runner

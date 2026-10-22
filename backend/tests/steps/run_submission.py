@@ -41,7 +41,7 @@ from tests.steps.api_lifecycle import (
     _stub_runner,
     _with_output,
 )
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import get_config, get_warehouse
 
 
 @dataclass
@@ -110,7 +110,7 @@ def _build_queueing_runner(run_store: DurableRunStore) -> Runner:
         networks=warehouse.networks,
         projects=warehouse.projects,
         executor=_NoopExecutor(),
-        handover=HandoverSpace(InMemoryObjectStore()),
+        handover=HandoverSpace(InMemoryObjectStore(), get_config(StorageConfig).duckdb_limits),
     )
 
 

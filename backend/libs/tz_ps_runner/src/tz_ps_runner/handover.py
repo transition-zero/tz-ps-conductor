@@ -3,9 +3,26 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import RunStore
-from tz_ps_models import HandoverKeys, ObjectKey
+from tz_ps_datawarehouse import (
+    DuckdbLimits,
+    RunStore,
+    read_handover_metadata,
+    write_network_without_results,
+    write_solved_network,
+)
+from tz_ps_models import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    NetworkStatus,
+    ObjectKey,
+    RunInput,
+    RunTarget,
+)
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, ObjectStore
+
+from tz_ps_runner.errors import HandoverKeyReservedError
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +39,8 @@ _SERIES = "series.parquet"
 
 @dataclass(frozen=True)
 class HandoverSpace:
-    """One key prefix per job attempt, under the object store.
+    """One key prefix per job attempt, under the object store, and the DuckDB limits a
+    write into a run's target runs under.
 
     Every key is derived from the job id and the attempt number and from nothing else.
     A uuid or a timestamp would make a replayed publish read an object the solve never
@@ -31,6 +49,7 @@ class HandoverSpace:
     """
 
     object_store: ObjectStore
+    limits: DuckdbLimits
 
     def build_input_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
@@ -40,6 +59,29 @@ class HandoverSpace:
 
     def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
         return NetworkHandover.build_from_record(record, self.object_store)
+
+    def write_solved_network(
+        self, input: HandoverKeys, solved: HandoverKeys, target: HandoverKeys
+    ) -> None:
+        write_solved_network(
+            self.build_handover_from_record(input),
+            self.build_handover_from_record(solved),
+            self.build_handover_from_record(target),
+            self.limits,
+        )
+
+    def write_network_without_results(
+        self, input: HandoverKeys, target: HandoverKeys, status: NetworkStatus
+    ) -> None:
+        write_network_without_results(
+            self.build_handover_from_record(input),
+            self.build_handover_from_record(target),
+            status,
+            self.limits,
+        )
+
+    def read_metadata(self, keys: HandoverKeys) -> dict[str, MetadataValue]:
+        return read_handover_metadata(self.build_handover_from_record(keys))
 
     def discard_handovers(self, job_id: str) -> None:
         # Read the listing whole first: the loop deletes what the iterator walks.
@@ -63,6 +105,24 @@ class HandoverSpace:
 
 def _build_job_prefix(job_id: str) -> str:
     return f"{HANDOVER_PREFIX}{_SEPARATOR}{job_id}"
+
+
+def validate_unreserved_keys(input: RunInput, target: RunTarget) -> None:
+    for keys in _list_handover_keys(input, target):
+        for key in (keys.topology, keys.series):
+            if _is_under_the_prefix(key):
+                raise HandoverKeyReservedError(key, HANDOVER_PREFIX)
+
+
+def _list_handover_keys(input: RunInput, target: RunTarget) -> list[HandoverKeys]:
+    return [
+        kind.keys for kind in (input, target) if isinstance(kind, HandoverInput | HandoverTarget)
+    ]
+
+
+def _is_under_the_prefix(key: ObjectKey) -> bool:
+    # casefold, because a case-insensitive disk keeps Handover/ in the folder the sweep empties.
+    return key.split(_SEPARATOR)[0].casefold() == HANDOVER_PREFIX
 
 
 def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:

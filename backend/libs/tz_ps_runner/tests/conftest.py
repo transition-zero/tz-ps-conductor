@@ -6,9 +6,11 @@ across them picks up a different package's conftest.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     NetworkWarehouse,
     ProjectWarehouse,
     RunRequest,
@@ -92,17 +94,23 @@ def handover_store() -> ObjectStore:
 
 
 @pytest.fixture
+def handover_limits(tmp_path: Path) -> DuckdbLimits:
+    return DuckdbLimits.build_default(tmp_path)
+
+
+@pytest.fixture
 def runner(
     run_store: RunStore,
     runner_executor: Executor,
     networks: NetworkWarehouse,
     projects: ProjectWarehouse,
     handover_store: ObjectStore,
+    handover_limits: DuckdbLimits,
 ) -> Runner:
     return Runner(
         run_store=run_store,
         networks=networks,
         projects=projects,
         executor=runner_executor,
-        handover=HandoverSpace(handover_store),
+        handover=HandoverSpace(handover_store, handover_limits),
     )

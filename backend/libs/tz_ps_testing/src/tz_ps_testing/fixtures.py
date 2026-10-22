@@ -184,7 +184,7 @@ def build_durable_runner(tmp_path: Path) -> Iterator[BuildDurableRunner]:
             executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
             # The port, not an adapter: only tz_ps_composer may name one, and this
             # runtime and its solver share one process, so a store in memory serves.
-            handover=HandoverSpace(InMemoryObjectStore()),
+            handover=HandoverSpace(InMemoryObjectStore(), storage.duckdb_limits),
         )
         start_durable_runtime(
             DurableRuntime(

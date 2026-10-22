@@ -157,7 +157,7 @@ def _runner_storing_in(run_store: RunStore, root: Path) -> Runner:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(store),
+        handover=HandoverSpace(store, StorageConfig(root_path=str(root)).duckdb_limits),
     )
     executor.bind(runner.worker)
     return runner

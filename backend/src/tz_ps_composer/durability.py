@@ -46,7 +46,7 @@ def start_durable_runner(dependencies: DurableRunnerDependencies) -> Runner:
     run them, which is what a bump of the pinned application version leaves behind,
     submits again the imports it stopped before enqueueing, and fails those whose workflow
     ended without an outcome."""
-    handover = HandoverSpace(dependencies.object_store)
+    handover = HandoverSpace(dependencies.object_store, dependencies.storage.duckdb_limits)
     runner = Runner(
         run_store=dependencies.runs,
         networks=dependencies.networks,

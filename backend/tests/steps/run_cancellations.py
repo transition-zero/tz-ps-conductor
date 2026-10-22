@@ -77,7 +77,7 @@ def _build_runner_that_stops_part_way_through_the_publish(run_store: DurableRunS
         networks=get_warehouse().networks,
         projects=get_warehouse().projects,
         executor=_ExecutorThatStopsPartWayThroughThePublish(run_store),
-        handover=HandoverSpace(_object_store()),
+        handover=HandoverSpace(_object_store(), get_config(StorageConfig).duckdb_limits),
     )
 
 

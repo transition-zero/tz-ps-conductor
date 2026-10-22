@@ -1,10 +1,10 @@
-"""An fsspec filesystem over one or two stored objects, so DuckDB reads and writes them
-without ever seeing a key.
+"""An fsspec filesystem over stored objects, so DuckDB reads and writes them without ever
+seeing a key.
 
 A stored object holds its key privately, so no URL carrying a key can address one. This
-filesystem is bound to a series object, and optionally a topology object, and serves
-fixed paths, which is what lets a caller name an object in SQL while holding neither the
-key nor the store.
+filesystem is bound to a series object, optionally a topology object, and any further
+objects under names its caller gives, and serves each at a fixed path. That is what lets
+a caller name an object in SQL while holding neither the key nor the store.
 
 Register one on a connection, then name the object by its fixed path::
 
@@ -18,6 +18,7 @@ fsspec keys a filesystem on its protocol and both answer ``handover``.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, override
 
@@ -28,9 +29,14 @@ from tz_ps_duckdb_filesystem._write_through_stream import _WriteThroughStream
 
 PROTOCOL = "handover"
 
-TOPOLOGY_URL = f"{PROTOCOL}://topology"
 
-SERIES_URL = f"{PROTOCOL}://series"
+def build_url(name: str) -> str:
+    return f"{PROTOCOL}://{name}"
+
+
+TOPOLOGY_URL = build_url("topology")
+
+SERIES_URL = build_url("series")
 
 PARQUET_COPY_OPTIONS = "FORMAT PARQUET, USE_TMP_FILE FALSE"
 """The options every ``COPY ... TO`` through either filesystem here must carry.
@@ -72,18 +78,24 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     cachable = False
 
     def __init__(
-        self, *, series: StoredObject, topology: StoredObject | None = None, **settings: Any
+        self,
+        *,
+        series: StoredObject,
+        topology: StoredObject | None = None,
+        named: Mapping[str, StoredObject] | None = None,
+        **settings: Any,
     ) -> None:
         super().__init__(**settings)
         self._series = series
         self._topology = topology
+        self._named = dict(named or {})
 
     @classmethod
     def build_for_handover(cls, handover: NetworkHandover) -> StoredObjectFileSystem:
         return cls(series=handover.series, topology=handover.topology)
 
     def _open(self, path: str, mode: str = "rb", **settings: Any) -> Any:
-        name = self._strip_protocol(path)
+        name = self._validate_name(path)
         if mode in _WRITE_MODE:
             return _WriteThroughStream(self._open_for_write(name))
         if mode in _READ_MODE:
@@ -96,17 +108,20 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
 
     def _open_for_read(self, name: str) -> Any:
         try:
-            if name == _TOPOLOGY_PATH:
-                return self._get_topology().open_for_read()
-            return self._series.open_for_read()
+            return self._get_object(name).open_for_read()
         except ObjectNotFoundError as missing:
             # fsspec reads only an OSError as an absence, and `info` says the same.
             raise FileNotFoundError(name) from missing
 
     def _open_for_write(self, name: str) -> Any:
+        return self._get_object(name).open_for_write()
+
+    def _get_object(self, name: str) -> StoredObject:
         if name == _TOPOLOGY_PATH:
-            return self._get_topology().open_for_write()
-        return self._series.open_for_write()
+            return self._get_topology()
+        if name == _SERIES_PATH:
+            return self._series
+        return self._named[name]
 
     def _get_topology(self) -> StoredObject:
         """Raises FileNotFoundError when no topology object was given, because that is
@@ -118,27 +133,30 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     @override
     @classmethod
     def _strip_protocol(cls, path: str) -> str:
-        name = str(path).removeprefix(f"{PROTOCOL}://").strip("/")
-        if name not in (_TOPOLOGY_PATH, _SERIES_PATH):
-            raise ValueError(
-                f"this filesystem serves {_TOPOLOGY_PATH!r} and {_SERIES_PATH!r}, not {name!r}"
-            )
+        return str(path).removeprefix(f"{PROTOCOL}://").strip("/")
+
+    def _validate_name(self, path: str) -> str:
+        name = self._strip_protocol(path)
+        served = (_TOPOLOGY_PATH, _SERIES_PATH, *self._named)
+        if name not in served:
+            raise ValueError(f"this filesystem serves {list(served)}, not {name!r}")
         return name
 
     @override
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
         # The port answers no size, so a seek to the end is what measures the object.
-        name = self._strip_protocol(path)
+        name = self._validate_name(path)
         with self._open_for_read(name) as stream:
             return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
 
     @override
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:
         # For the effect of refusing a path this filesystem does not hold.
-        self._strip_protocol(path)
+        self._validate_name(path)
         names = [_SERIES_PATH]
         if self._topology is not None:
             names.append(_TOPOLOGY_PATH)
+        names.extend(self._named)
         if detail:
             return [{"name": name, "size": None, "type": "file"} for name in names]
         return names

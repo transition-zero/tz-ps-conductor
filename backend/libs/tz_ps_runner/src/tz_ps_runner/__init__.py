@@ -15,10 +15,13 @@ from tz_ps_models import (
 from tz_ps_ports import Executor, SolveError, Solver
 
 from tz_ps_runner.errors import (
+    HandoverKeyReservedError,
+    ResultNotStoredError,
     RunCancelledError,
     RunFinishedError,
     RunHasNoResultsError,
     RunNotFinishedError,
+    RunTargetMismatchError,
     RunWritingResultsError,
     UnknownSolverError,
 )
@@ -47,10 +50,13 @@ __all__ = [
     "FailureReason",
     "Outcome",
     "SolveError",
+    "HandoverKeyReservedError",
+    "ResultNotStoredError",
     "RunCancelledError",
     "RunFinishedError",
     "RunHasNoResultsError",
     "RunNotFinishedError",
+    "RunTargetMismatchError",
     "RunWritingResultsError",
     "UnknownSolverError",
     "Solver",

@@ -22,9 +22,11 @@ from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    NetworkKey,
     ObjectKey,
     Outcome,
     SeriesIdentity,
+    VersionId,
 )
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.solved_handover import write_solved_handover
@@ -35,9 +37,11 @@ from tests.steps.api_lifecycle import (
     SolvedResult,
     _body,
     _client,
+    _object_store,
     _refusing,
     _start_with_solver,
 )
+from tz_ps_composer.dependencies import get_warehouse
 
 # The last revision before runs kept their times, so a row written at it is one that
 # predates the change.
@@ -157,12 +161,18 @@ def _build_keys(prefix: str) -> HandoverKeys:
     )
 
 
-@when("a run that reads a handover and writes a handover is submitted")
-def _(lifecycle_context: LifecycleContext) -> None:
+@when(parsers.parse('"{project}"/"{network}" is solved from a handover into a handover'))
+def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     runner = lifecycle_context.runner
     assert runner is not None, "no runner has been started"
+    input_keys = _build_keys("workflow-run/run-7/load")
+    get_warehouse().networks.write_handover(
+        NetworkKey(project=project, name=network),
+        NetworkHandover.build_from_record(input_keys, _object_store()),
+        VersionId.LATEST,
+    )
     request = RunRequest(
-        input=HandoverInput(framework=FRAMEWORK, keys=_build_keys("workflow-run/run-7/load")),
+        input=HandoverInput(framework=FRAMEWORK, keys=input_keys),
         target=HandoverTarget(keys=_build_keys("workflow-run/run-7/solve")),
     )
     lifecycle_context.run_id = runner.solve(request)
@@ -249,10 +259,10 @@ def _(lifecycle_context: LifecycleContext, reason: str, error: str) -> None:
     assert (run["failure_reason"], run["error"]) == (reason, error), run
 
 
-@then("the run names no network")
+@then("the run names no network and no output version")
 def _(lifecycle_context: LifecycleContext) -> None:
     run = _body(lifecycle_context)
-    assert run["network"] is None, run
+    assert (run["network"], run["output_version_id"]) == (None, None), run
 
 
 @then("the run is listed as it reads")

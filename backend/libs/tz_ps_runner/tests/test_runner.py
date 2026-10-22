@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import tempfile
 import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from tz_ps_datawarehouse import (
+    DuckdbLimits,
     DurableRunStore,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -41,6 +44,8 @@ def _build_keys(prefix: str) -> HandoverKeys:
         topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
     )
 
+
+_UNUSED_LIMITS = DuckdbLimits.build_default(Path(tempfile.gettempdir()))
 
 _CONCURRENT_REPLAYS = 8
 _BLOCKED_COMPLETION_SECONDS = 0.2
@@ -100,7 +105,7 @@ def _runner_dispatching_to(
         projects=projects,
         executor=executor,
         # Nothing here solves, so no handover is ever written into it.
-        handover=HandoverSpace(InMemoryObjectStore()),
+        handover=HandoverSpace(InMemoryObjectStore(), _UNUSED_LIMITS),
     )
 
 

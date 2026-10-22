@@ -40,7 +40,7 @@ def _build_cancelling_runner(storage: StorageConfig) -> Runner:
         networks=warehouse.networks,
         projects=warehouse.projects,
         executor=_NoExecutor(),
-        handover=HandoverSpace(build_object_store(storage)),
+        handover=HandoverSpace(build_object_store(storage), storage.duckdb_limits),
     )
 
 

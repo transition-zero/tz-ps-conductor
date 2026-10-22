@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import DurableRunStore
+from tz_ps_datawarehouse import DuckdbLimits, DurableRunStore
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -149,7 +149,7 @@ def test_dispatch_failure_records_a_failed_job(run_store: DurableRunStore, tmp_p
         networks=get_warehouse().networks,
         projects=get_warehouse().projects,
         executor=_RaisingExecutor(),
-        handover=HandoverSpace(_unused_object_store()),
+        handover=HandoverSpace(_unused_object_store(), DuckdbLimits.build_default(tmp_path)),
     )
 
     job = _network().solve(runner=runner)

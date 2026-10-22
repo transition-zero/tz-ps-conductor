@@ -84,7 +84,7 @@ def build_runner(storage: StorageConfig) -> Runner:
         projects=get_warehouse().projects,
         solvers=SolverRegistry(SolverDependencies(object_store)),
         executor=DbosExecutor(runs, config.retry_policy, config.storage_retry_policy),
-        handover=HandoverSpace(object_store),
+        handover=HandoverSpace(object_store, storage.duckdb_limits),
     )
 
 
