@@ -277,11 +277,13 @@ hooks.
   The dialog spreads `useFileDrop`'s `targetProps` on its `DialogContent`, passes `over`
   to the zone, and ignores a drop while the form submits. A drop goes through the same
   field and validator as the picker. A file the validator refuses does not rename the
-  network.
+  network. On the New network dialog, a drop of a folder or of several files, and
+  "Choose folder", close it and open the folder import for its project.
 - **A drop on the window is the default handler `NetworkDrop`**, mounted once in
   `ShellLayout`: one `.nc` file is imported into the route's project, else
   `<No Project>`, under its stem made free, with the preselected framework, behind
-  one toast, and the person stays on the page. With no framework to preselect, or on
+  one toast, and the person stays on the page. A folder or several files open the
+  folder import for that project. With no framework to preselect, or on
   "Choose framework", it opens the New network dialog, which takes a `file` to open
   on "Load a model" with it loaded.
 - **A dialog opened from more than one place has one host in `ShellLayout`**, opened
@@ -293,9 +295,24 @@ hooks.
   (`readFolder` in `features/networks/folder-read.ts`), keeping each top folder's name
   when a drop holds several items. A character `nameProblem` refuses becomes `_`, and a
   name past 100 characters loses its leading folders, then the middle of its stem; each
-  change warns on the row. A name in use gets the next free name. `importFiles` in
+  change warns on the row. A name in use gets the next free name. A drop on the review
+  list (`addToFolder`) adds what it holds, leaving out a path already listed, and names
+  the new rows free over the rows' names as they stand. `importFiles` in
   `folder-import.ts` uploads one file at a time, in list order, while the polls run
-  together, and refreshes the networks list after each import that succeeds.
+  together, and refreshes the networks list after each import that succeeds. A file
+  that can no longer be read fails its row before the upload.
+- **The folder imports live in a module store, `folder-imports.ts`, not the dialog.**
+  `startFolderImport` takes the `QueryClient` from `useQueryClient()`, since there is
+  no global one, and every run shares one upload loop, so two runs never upload at
+  once. The dialog shows a run by its id (`showFolderImport`); closing it, or opening
+  another folder over it, leaves the run going behind one toast whose "Show" opens it
+  again, on any page. That toast does not time out, even once the run ends, so a run's
+  failures and Retry stay in reach. A run the dialog showed to the end is forgotten
+  when it closes.
+  "Stop the rest" marks the rows not started Stopped; an import the server accepted
+  carries on. "Retry" sends a failed row again through the same loop, under the next
+  free name ("Retry as …") when its name was taken. Failed rows sort first once
+  every import ends. A reload loses the runs.
 - **A long job is polled with a plain loop over the generated call, not `useQuery`**:
   `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
@@ -370,7 +387,8 @@ finding.
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (Base UI's preview card) | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
-| One toast that follows a long job, replaced in place: pending, then success or failure, each with an optional description and action | `progressToast` | `lib/progress-toast` |
+| One toast that follows a long job, replaced in place: pending, then success or failure, each with an optional description, action and duration, and dismissed when the job shows elsewhere | `progressToast` | `lib/progress-toast` |
+| A folder import started, stopped, retried or shown again from anywhere, its rows read with `useSyncExternalStore`, and its toast while the dialog does not show it | `startFolderImport`, `stopFolderImport`, `retryFolderImport`, `useFolderImport` | `features/networks/folder-imports` |
 | A network import's toast (Importing, Imported with Open, Could not import with "Import as <next free name>" for a name taken at the upload or while the import waited, and "Choose framework" for a file the framework cannot read when the caller passes `chooseFramework`), and a whole import run in the background behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
 | The framework an import preselects (PyPSA if installed, else the only one), and the `.nc` and size check of an import's file | `preselectFramework`, `fileProblem` | `features/networks/network-import` |
 | Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
@@ -567,7 +585,9 @@ under jsdom, which fails every `renderWithRouter` test.
   in `files` too. `fakeFile` is Node's `File`, and `textDrag()` a drag of text.
   `chosenFolder(directory(...))` gives the files a folder picker hands over, each with
   its `webkitRelativePath`, for `userEvent.upload`; `droppedEntries(...)` gives a drop's
-  entries. `setup.ts` closes the Import networks dialog after each test.
+  entries. `setup.ts` forgets the folder imports, then closes the Import networks
+  dialog, after each test. A test that ends with an import still polling leaks into
+  the next, so answer its last upload with an import that has ended.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.

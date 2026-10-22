@@ -1,8 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { nextNewName } from "#/features/forms/names";
+import { problemSlug, readProblem } from "#/features/forms/problem";
 import { importNetwork } from "#/sdk/generated/imports/imports";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import {
+	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
 	refusedUploadWords,
@@ -14,34 +17,84 @@ export type FolderImportStatus =
 	| { state: "uploading" }
 	| { state: "importing" }
 	| { state: "imported"; imported: NetworkImport }
-	| { state: "failed"; reason: string };
+	// `retryAs` is the next free name, offered when the name was taken.
+	| { state: "failed"; reason: string; retryAs?: string }
+	| { state: "stopped" };
 
-export interface FolderImportFile {
+export interface FolderImportJob {
 	file: File;
 	name: string;
-}
-
-export interface FolderImportTarget {
 	project: string;
 	framework: string;
 	queryClient: QueryClient;
+	report: (status: FolderImportStatus) => void;
 }
 
+const MOVED_WORDS =
+	"The file was moved, changed or deleted after the folder was read.";
+
 export function hasEnded(status: FolderImportStatus): boolean {
-	return status.state === "imported" || status.state === "failed";
+	return (
+		status.state === "imported" ||
+		status.state === "failed" ||
+		status.state === "stopped"
+	);
+}
+
+// A browser refuses to read a chosen file that has since changed or gone, and its
+// upload would otherwise fail as a bare network error.
+async function readable(file: File): Promise<boolean> {
+	try {
+		await file.slice(0, 1).arrayBuffer();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function freeName(job: FolderImportJob): Promise<string | undefined> {
+	try {
+		return nextNewName(
+			job.name,
+			await freshNetworkNames(job.queryClient, job.project),
+		);
+	} catch {
+		return undefined;
+	}
+}
+
+async function refused(
+	error: unknown,
+	job: FolderImportJob,
+): Promise<FolderImportStatus> {
+	const problem = readProblem(error);
+	const taken =
+		problem !== undefined && problemSlug(problem) === "network-exists";
+	return {
+		state: "failed",
+		reason: refusedUploadWords(error),
+		retryAs: taken ? await freeName(job) : undefined,
+	};
 }
 
 async function land(
 	accepted: NetworkImport,
-	{ project, queryClient }: FolderImportTarget,
+	job: FolderImportJob,
 ): Promise<FolderImportStatus> {
 	try {
 		const imported = await settleImport(accepted);
 		if (imported.status !== "succeeded") {
-			return { state: "failed", reason: importFailureWords(imported) };
+			return {
+				state: "failed",
+				reason: importFailureWords(imported),
+				retryAs:
+					imported.failure_reason === "network-exists"
+						? await freeName(job)
+						: undefined,
+			};
 		}
-		await queryClient.invalidateQueries({
-			queryKey: getListNetworksQueryKey(project),
+		await job.queryClient.invalidateQueries({
+			queryKey: getListNetworksQueryKey(job.project),
 		});
 		return { state: "imported", imported };
 	} catch (error) {
@@ -49,31 +102,30 @@ async function land(
 	}
 }
 
-// One upload at a time, in the order given, so the first network is ready soonest;
-// each import's poll runs on while the next file uploads.
+// One upload at a time, each taken from `next` once the one before it is accepted,
+// so the first network is ready soonest; each import's poll runs on while the next
+// file uploads. Resolves when `next` has no more, before the polls end.
 export async function importFiles(
-	files: readonly FolderImportFile[],
-	target: FolderImportTarget,
-	onStatus: (index: number, status: FolderImportStatus) => void,
+	next: () => FolderImportJob | undefined,
 ): Promise<void> {
-	const landing: Promise<void>[] = [];
-	for (const [index, { file, name }] of files.entries()) {
-		onStatus(index, { state: "uploading" });
+	for (let job = next(); job !== undefined; job = next()) {
+		job.report({ state: "uploading" });
+		if (!(await readable(job.file))) {
+			job.report({ state: "failed", reason: MOVED_WORDS });
+			continue;
+		}
 		let accepted: NetworkImport;
 		try {
 			accepted = await importNetwork(
-				target.project,
-				{ file },
-				{ name, framework: target.framework },
+				job.project,
+				{ file: job.file },
+				{ name: job.name, framework: job.framework },
 			);
 		} catch (error) {
-			onStatus(index, { state: "failed", reason: refusedUploadWords(error) });
+			job.report(await refused(error, job));
 			continue;
 		}
-		onStatus(index, { state: "importing" });
-		landing.push(
-			land(accepted, target).then((status) => onStatus(index, status)),
-		);
+		job.report({ state: "importing" });
+		void land(accepted, job).then(job.report);
 	}
-	await Promise.all(landing);
 }
