@@ -14,7 +14,7 @@ export type ColumnMap =
 	| { columns: ReadonlyMap<string, Column>; warnings: string[] }
 	| { problem: string };
 
-type Ignored = "unknown" | "output" | "unmapped";
+type Ignored = "unknown" | "output" | "unmapped" | "unit";
 
 type Match = Exclude<Column, { role: "ignored" }> | { ignored: Ignored };
 
@@ -35,6 +35,10 @@ const IGNORED_WORDS: Record<Ignored, [one: string, many: string]> = {
 	unmapped: [
 		"cannot be written and is ignored.",
 		"cannot be written and are ignored.",
+	],
+	unit: [
+		"names a unit other than its field's and is ignored.",
+		"name units other than their fields' and are ignored.",
 	],
 };
 
@@ -86,14 +90,24 @@ function matcher(
 			return found;
 		}
 		const { name, unit } = readSeriesHeader(text);
-		return unit === undefined ? undefined : (byKey(name) ?? byDisplay(name));
+		if (unit === undefined) {
+			return undefined;
+		}
+		const named = byKey(name) ?? byDisplay(name);
+		return named !== undefined &&
+			"role" in named &&
+			named.role === "field" &&
+			unit !== (named.field.unit ?? "")
+			? { ignored: "unit" }
+			: named;
 	};
 }
 
 /**
  * A header matches an attribute name, then a port family's pattern, then a display
- * name the grid shows, then any of those as `name [unit]`. `rows` and `series` give
- * the port-family members the grid shows, whose display names an export writes.
+ * name the grid shows, then any of those as `name [unit]` in the field's unit. `rows`
+ * and `series` give the port-family members the grid shows, whose display names an
+ * export writes.
  */
 export function mapColumns(
 	description: ComponentTypeDescription,
@@ -109,6 +123,7 @@ export function mapColumns(
 		unknown: [],
 		output: [],
 		unmapped: [],
+		unit: [],
 	};
 	const claimed = new Map<string, string>();
 	for (const header of headers) {

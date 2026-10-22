@@ -32,7 +32,7 @@ Paths are under `frontend/src/` unless given in full. `HTTP` is `backend/libs/tz
 - **Port-family members and Calliope's bracketed attributes are not in the type's field list.** A `bus2` header, or `cost_flow_cap[carriers=power,costs=monetary]`, must be matched against `port_families[].pattern` (`grid/grid-fields.ts:117-131`).
 - **References must be checked against other types' rows, against the draft, and against names created by the same file** (`add/sheet-field.tsx:325-362`).
 - **The draft interacts with an import:**
-  - a row named after a component the draft deletes would become a create of an existing name, which is 409 at save (`draft.ts:303-313`);
+  - a row named after a component the draft deletes would become a create of an existing name, which returns 409 on save (`draft.ts:303-313`);
   - a name a draft rename gave up stays taken (`grid/values.ts:91-97`).
 - **A window-drop handler on the type page replaces the network import there** (#1049 `features/shell/window-drop.tsx:34-88`). A `.nc` dropped on that page would be refused unless the handler passes it on.
 
@@ -106,6 +106,8 @@ Special cases:
 
 **Decided:** E2: the attribute name, then a family pattern, then the display name, then `name [unit]`. Unknown columns, output columns and `unmapped` are ignored with a warning. A `component_type` naming another type refuses the row. by @jdunkerley (in session, 2026-10-22).
 
+**Settled in the build (#1066):** two columns that map to one field refuse the file, naming both. A `name [unit]` header whose unit is not the field's is ignored with a warning, since its values would be read in the wrong unit.
+
 ### F. Reading values — **Decided**
 
 - **Typing:** each CSV cell is read by the field's `value_type`, as `parseValue` reads it (`grid/values.ts:32-73`). It also reads a decimal comma under `;`, and `inf` and `nan` as `readValue` does (`series/csv.ts:183-204`). JSON values are checked against `value_type`.
@@ -116,7 +118,7 @@ Special cases:
   In JSON, `null` clears the field, as a merge patch does.
 - **A cell equal to the default, on a field the component leaves unset,** counts as unchanged. This repairs the export writing defaults as values. The cost: an import cannot pin a value that equals the default.
 - **Bools:** `true`/`false` only, or also `1`/`0`, `yes`/`no` and `TRUE`/`FALSE`, as spreadsheets write them.
-- **References to a component that does not exist:** a required one refuses the row and an advisory one warns, as the add sheet does (`add/sheet-field.tsx:347-362`). Names created by the same file count as existing.
+- **References to a component that does not exist:** a required one refuses the row and an advisory one warns, as the add sheet does (`add/sheet-field.tsx:347-362`). A name the same file creates counts as existing only while the row that creates it is applied: when that row is refused, a required reference to it refuses the referring row too, and an advisory one warns (#1069).
 - **The formula guard:** one leading `'` before `= + - @` is stripped (`series/csv.ts:27-40`).
 
 **Recommendation:** F1; the default rule; the spreadsheet bool spellings; the reference rule; strip the guard.
@@ -203,7 +205,7 @@ This changes #1045's merged export.
   - leave out rows the draft deletes;
   - share one formula guard with `csv.ts`.
 
-  An export then reads back exactly, and the planner needs no display-name and default rules.
+  An export of the type then reads back as all unchanged, and the planner needs no display-name and default rules. A series or a curve is still written as its label, which the import skips, so a CSV carries neither to a new or renamed component; a JSON export does (#1067).
 - **M2: Keep the export.** The import absorbs its quirks through E2 and F's default rule.
 
 **Recommendation:** M1, as its own rung before the dialog. E2's display-name match still reads files exported before the change.
@@ -225,7 +227,7 @@ This changes #1045's merged export.
   - `read-components.ts`: CSV through `parseCsv` with the byte-order mark stripped; JSON as an array or JSON lines.
   - `map-columns.ts`: headers to fields.
   - `plan-import.ts`: a pure planner giving each row's state, messages and warnings.
-  - `apply-import.ts`: the plan to a new draft, in one pass.
+  - `apply-import.ts`: the plan merged into the draft as it stands, keeping its other unsaved edits, in one pass and one `updateDraft` (#1068).
   - `import-dialog.tsx`, and `template.ts`.
 - `features/components/component-type-grid-page.tsx`: the Import action, then the window-drop handler.
 - `features/series/csv.ts`: export `unguardFormula`.

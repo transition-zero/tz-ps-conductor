@@ -162,8 +162,12 @@ function nameOf(raw: unknown): { name: string; warning?: string } {
 		: { name, warning: `The name "${raw}" is saved as "${name}".` };
 }
 
+const NAMED = 5;
+
 function rowsWord(rows: readonly number[]): string {
-	return `Rows ${listed(rows.map(String))}`;
+	const named = rows.slice(0, NAMED).map(String);
+	const more = rows.length - named.length;
+	return `Rows ${listed(more > 0 ? [...named, `${more} more`] : named)}`;
 }
 
 interface Lookups {
@@ -281,7 +285,9 @@ function planValues(
 		}
 		const unchanged = isSetValue(current)
 			? sameValue(value, current)
-			: value === null || sameValue(value, field.default);
+			: value === null ||
+				(sameValue(value, field.default) &&
+					(target !== undefined || field.required !== true));
 		if (!unchanged) {
 			values[field.name] = value;
 		}
@@ -343,11 +349,18 @@ export function planImport(
 	const names = file.rows.map((row) => nameOf(row.cells.get(nameHeader)));
 	const rowsByName = new Map<string, number[]>();
 	for (const [index, { name }] of names.entries()) {
-		rowsByName.set(name, [
-			...(rowsByName.get(name) ?? []),
-			file.rows[index]?.row ?? 0,
-		]);
+		const sharing = rowsByName.get(name) ?? [];
+		sharing.push(file.rows[index]?.row ?? 0);
+		rowsByName.set(name, sharing);
 	}
+	const shared = new Map(
+		[...rowsByName]
+			.filter(([, sharing]) => sharing.length > 1)
+			.map(([name, sharing]) => [
+				name,
+				`${rowsWord(sharing)} share the name ${name}.`,
+			]),
+	);
 	const found = lookups(rows);
 	const taken = namesInUse(rows);
 	for (const name of rowsByName.keys()) {
@@ -358,11 +371,11 @@ export function planImport(
 		const problems: string[] = [];
 		const warnings = warning === undefined ? [] : [warning];
 		const invalid = nameProblem(fileName, fileName, new Set());
-		const sharing = rowsByName.get(fileName) ?? [];
+		const sharing = shared.get(fileName);
 		if (invalid !== undefined) {
 			problems.push(invalid);
-		} else if (sharing.length > 1) {
-			problems.push(`${rowsWord(sharing)} share the name ${fileName}.`);
+		} else if (sharing !== undefined) {
+			problems.push(sharing);
 		}
 		const typed = typeProblem(context, fileRow);
 		if (typed !== undefined) {

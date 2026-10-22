@@ -211,6 +211,18 @@ describe("planImport: names (decision C)", () => {
 		]);
 	});
 
+	test("names at most five of the rows that share a name", () => {
+		// Act
+		const planned = plan(
+			`name,bus\n${Array.from({ length: 7 }, () => "G1,B1").join("\n")}`,
+		);
+
+		// Assert
+		expect(planned.rows[6]?.problems).toEqual([
+			"Rows 2, 3, 4, 5, 6 and 2 more share the name G1.",
+		]);
+	});
+
 	test("refuses a name the draft deletes", () => {
 		// Arrange
 		const draft = deleteComponent(
@@ -324,6 +336,17 @@ describe("planImport: columns (decision E)", () => {
 			marginal_cost: 4,
 			p_nom: 7,
 		});
+	});
+
+	test("ignores a name [unit] column whose unit is not its field's, with a warning", () => {
+		// Act
+		const planned = plan("name,bus,p_nom [kW]\nG3,B1,7000");
+
+		// Assert
+		expect(planned.warnings).toEqual([
+			"p_nom [kW] names a unit other than its field's and is ignored.",
+		]);
+		expect(rowNamed(planned, "G3").values).toEqual({ bus: "B1" });
 	});
 
 	test("matches a port-family member by the family's pattern", () => {
@@ -559,6 +582,28 @@ describe("planImport: values (decision F)", () => {
 		// Assert
 		expect(rowNamed(planned, "G1").state).toBe("unchanged");
 		expect(rowNamed(planned, "G3").values).toEqual({ bus: "B1" });
+	});
+
+	test("a new component keeps a required field's value equal to its default", () => {
+		// Arrange
+		const description = componentTypeDescription("Bus", "buses", {
+			fields: [
+				field("carrier", {
+					value_type: "string",
+					required: true,
+					default: "AC",
+				}),
+			],
+		});
+
+		// Act
+		const planned = plan("name,carrier\nB3,AC", { description });
+
+		// Assert
+		expect(rowNamed(planned, "B3")).toMatchObject({
+			state: "new",
+			values: { carrier: "AC" },
+		});
 	});
 
 	test("a cell equal to the default over a value the component sets is a change", () => {
