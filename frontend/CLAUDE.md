@@ -99,7 +99,7 @@ build users run. What counts as failing, the report and the tracking issue's pla
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
-                   format-number.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts
+                   format-number.ts, save-file.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
                    networks, explorer, download, run-log, series, indexed-db
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
@@ -333,7 +333,7 @@ finding.
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (Base UI's preview card) | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
-| Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
+| Saving a `Blob` as a file | `saveFile(fileName, blob)` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
@@ -376,17 +376,20 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   text filter and drops grouping. Never pass an enterprise option through.
   `pinned`, `hide` and `headerSubtitle` (a second line under the header's name) work
   in either edition, and the grid's `actions` slot puts controls in the toolbar
-  beside Export CSV.
+  beside the Export menu.
 - `first` keeps the rows it holds for above the rest under any sort, as the
   projects grid keeps `<No Project>` first.
 - A long text column sets `wrapText` and `autoHeight`, so its rows grow to fit.
   `fitRows` sizes the grid to its rows instead of filling its parent, for a short
   list on a page that scrolls.
-- `exportFileName` adds an Export CSV button, which downloads the rows the grid shows,
-  in its order, with each column's value (a `valueFormatter`'s if it has one, else a
-  `valueGetter`'s, never a renderer's). A text value that opens with `=`, `+`, `-`,
-  `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run it
-  as a formula. Excel export is enterprise-only and is not offered.
+- `exportName` adds an Export menu: JSON, CSV (selected columns) and CSV (all
+  columns, hidden ones too), each of the rows the grid shows, in its order. A CSV holds
+  each column's value (a `valueFormatter`'s if it has one, else a `valueGetter`'s,
+  never a renderer's), and leaves out a column with `exported: false`, such as a
+  column of row actions. A text value that opens with `=`, `+`, `-`, `@`, a tab or a
+  carriage return gets a leading `'`, so a spreadsheet does not run it as a formula.
+  JSON holds `exportJson(row)` for each row, the row itself by default; the component
+  grids pass the component body. Excel export is enterprise-only and is not offered.
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
 - **A control inside a cell opens that cell's editor with `startEditing(props)`** from
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
@@ -430,6 +433,11 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   any the solved grid holds a series for, and PyPSA's unit-commitment fields once a row
   is `committable: true`. A port-family member takes no rank from its base. The add sheet's
   Common fields are the ranked fields and the columns shown.
+- **A component grid with room to spare opens on more columns.** The grid reports its
+  width once, through `onMeasured`, and `fillToWidth` adds the hidden fields in order
+  while the next one fits. A choice the user made is kept as it is. An editing grid
+  puts an empty `fill` column before its pinned row actions, so the rows' lines reach
+  them however few columns show. A test sets the width with `stubGridWidth`.
 
 ## Copy
 
