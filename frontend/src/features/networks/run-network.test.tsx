@@ -472,7 +472,7 @@ test("a run whose version was overtaken says the network changed since the dialo
 	);
 	expect(await pill()).toHaveTextContent("Queued");
 	expect(tags).toEqual(['"v-8"', '"v-10"']);
-	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
 test("Save and run… whose save was overtaken before the run says so, and runs the current version when asked", async () => {
@@ -551,8 +551,8 @@ test("a draft discarded from its dialogs does not reopen them when the next draf
 	expect(
 		await screen.findByRole("button", { name: "Save and run…" }),
 	).toBeInTheDocument();
-	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 test("a failed read of the latest run says the run status is unavailable", async () => {

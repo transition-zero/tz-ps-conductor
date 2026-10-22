@@ -69,7 +69,7 @@ export function FrameworkPage({ framework }: { framework: string }) {
 				rows={types.items}
 				rowId={typeId}
 				filterPlaceholder="Filter component types…"
-				exportFileName={`${framework}-component-types.csv`}
+				exportName={`${framework}-component-types`}
 			/>
 		</PageBody>
 	);
