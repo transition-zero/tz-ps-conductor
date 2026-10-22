@@ -2104,7 +2104,9 @@ lost.
   `NetworkFileWarningHandler`, through `logging_config.add_log_handler`, which attaches a
   handler to the root
   and to each package logger `configure_logging` stopped propagating; a root-only handler
-  would see nothing from `tz_ps_pypsa`. Each becomes a `WriteWarning` of type
+  would see nothing from `tz_ps_pypsa`. It replaces each logger's handler list under
+  logging's own lock rather than changing it in place, because another import's thread may
+  be walking that list, and an in-place removal skips the handler after it. Each becomes a `WriteWarning` of type
   `network-file-warning`, located as `Type.name.attribute` with the framework's type
   name, on a failed import too. An INFO record, such as an empty unnamed row, is not
   reported. A new reader warning must pass the extra, or the import does not report it.
@@ -2311,7 +2313,10 @@ DuckDB binds that solver alone.
   parquet goes to the handover in one `COPY` and back the same way; only a series held
   inline passes through Python, at most `DEFAULT_MAX_INLINE_SERIES_LENGTH` long.
 - **No `.nc` file passes between packages.** A reader opens one at the edge with
-  `tz_ps_reader_support.open_dataset` and discards it.
+  `tz_ps_reader_support.open_dataset` and discards it. `open_dataset` is a context manager
+  that holds one process-wide lock from the open to the end of its block, because two
+  threads reading NetCDF at once can crash the process and xarray reads lazily. Every read
+  of the dataset goes inside the block.
 
 #### Solvers
 
