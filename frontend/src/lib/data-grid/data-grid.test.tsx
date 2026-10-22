@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
 import {
@@ -7,7 +7,7 @@ import {
 	type DataGridEditorProps,
 	gridEdition,
 } from ".";
-import { gridTestId } from "./testing";
+import { gridTestId, stubGridWidth } from "./testing";
 
 interface Plant {
 	id: string;
@@ -405,6 +405,31 @@ test("no rows shows the empty slot instead of the grid", () => {
 	// Assert
 	expect(screen.getByText("No plants yet")).toBeInTheDocument();
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+});
+
+test("a grid first shown empty reports its width once, when its rows arrive", async () => {
+	// Arrange
+	stubGridWidth(640);
+	const onMeasured = vi.fn();
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			columns={COLUMNS}
+			rows={rows}
+			rowId={plantId}
+			empty={<p>No plants yet</p>}
+			onMeasured={onMeasured}
+		/>
+	);
+	const { rerender } = renderWithQuery(grid([]));
+
+	// Act
+	rerender(grid(PLANTS.slice(0, 1)));
+	await screen.findByTestId(gridTestId.rowNode("p1"));
+	rerender(grid(PLANTS));
+	await screen.findByTestId(gridTestId.rowNode("p2"));
+
+	// Assert
+	expect(onMeasured).toHaveBeenCalledExactlyOnceWith(640);
 });
 
 describe("editing", () => {

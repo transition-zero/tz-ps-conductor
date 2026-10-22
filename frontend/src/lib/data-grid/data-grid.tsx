@@ -228,11 +228,13 @@ export function DataGrid<TRow>({
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const box = useRef<HTMLDivElement>(null);
 	const measured = useRef(onMeasured);
+	const reported = useRef(false);
 	useLayoutEffect(() => {
-		if (box.current !== null) {
+		if (!reported.current && box.current !== null) {
+			reported.current = true;
 			measured.current?.(box.current.clientWidth);
 		}
-	}, []);
+	});
 	const [quickFilter, setQuickFilter] = useState("");
 	const edition = gridEdition();
 	const columnDefs = useMemo(
