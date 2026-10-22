@@ -11,17 +11,13 @@ from __future__ import annotations
 import gc
 import json
 import sys
-import threading
-import time
 from enum import StrEnum
 from pathlib import Path
 
 import numpy as np
-import psutil
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, Parameter, ProjectModel
-
-_SAMPLE_SECONDS = 0.001
+from tz_ps_testing.rss_growth import PeakRssSampler
 
 _WARM_UP = NetworkKey(project="acme", name="warm_up")
 
@@ -35,32 +31,6 @@ measurement, so a cost the process pays once is not counted."""
 class MeasuredCall(StrEnum):
     ADD = "add"
     GET_VERSION = "get_version"
-
-
-class _PeakSampler:
-    """psutil reads the RSS at one moment and not its peak, so a thread reads it often."""
-
-    def __init__(self) -> None:
-        self._process = psutil.Process()
-        self._is_stopped = threading.Event()
-        self.peak = self.read_rss()
-        self._thread = threading.Thread(target=self._sample, daemon=True)
-
-    def read_rss(self) -> int:
-        return int(self._process.memory_info().rss)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def stop(self) -> int:
-        self._is_stopped.set()
-        self._thread.join()
-        return self.peak
-
-    def _sample(self) -> None:
-        while not self._is_stopped.is_set():
-            self.peak = max(self.peak, self.read_rss())
-            time.sleep(_SAMPLE_SECONDS)
 
 
 def _build_network(name: str, series_count: int, timestep_count: int) -> NetworkModel:
@@ -123,7 +93,7 @@ def main(
         else _MeasuredRead(warehouse)
     )
     gc.collect()
-    sampler = _PeakSampler()
+    sampler = PeakRssSampler()
     rss_before = sampler.read_rss()
     sampler.start()
     measured.run()

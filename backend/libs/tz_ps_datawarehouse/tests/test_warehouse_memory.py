@@ -8,15 +8,19 @@ cost of the process does not count.
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import WarehouseKind
+from tz_ps_testing.rss_growth import (
+    GrowthForEachAddedValue,
+    RssGrowth,
+    calculate_growth_for_each_added_value,
+    parse_rss_growth,
+)
 
 pytestmark = pytest.mark.slow
 
@@ -58,13 +62,7 @@ _BYTES_PER_PYTHON_FLOAT = 32
 _CHILD_SECONDS = 600
 
 
-@dataclass(frozen=True)
-class _MeasuredCall:
-    rss_growth: int
-    values_held: int
-
-
-def _measure(root: Path, kind: WarehouseKind, series_count: int, call: str) -> _MeasuredCall:
+def _measure(root: Path, kind: WarehouseKind, series_count: int, call: str) -> RssGrowth:
     finished = subprocess.run(
         [
             sys.executable,
@@ -81,19 +79,12 @@ def _measure(root: Path, kind: WarehouseKind, series_count: int, call: str) -> _
         timeout=_CHILD_SECONDS,
     )
     assert finished.returncode == 0, finished.stderr
-    measured = json.loads(finished.stdout.splitlines()[-1])
-    return _MeasuredCall(measured["rss_peak"] - measured["rss_before"], measured["values_held"])
-
-
-@dataclass(frozen=True)
-class _GrowthForEachAddedValue:
-    bytes: float
-    description: str
+    return parse_rss_growth(finished.stdout)
 
 
 def _measure_the_last_call(
     root: Path, kind: WarehouseKind, series_count: int, calls: Sequence[str]
-) -> _MeasuredCall:
+) -> RssGrowth:
     """Each call runs in a child of its own, on the same root."""
     measured = [_measure(root, kind, series_count, call) for call in calls]
     return measured[-1]
@@ -101,18 +92,12 @@ def _measure_the_last_call(
 
 def _measure_each_added_value(
     root: Path, kind: WarehouseKind, calls: Sequence[str]
-) -> _GrowthForEachAddedValue:
+) -> GrowthForEachAddedValue:
     small = _measure_the_last_call(root / "small", kind, SMALL_SERIES_COUNT, calls)
     large = _measure_the_last_call(root / "large", kind, LARGE_SERIES_COUNT, calls)
     assert small.values_held == SMALL_SERIES_COUNT * TIMESTEP_COUNT
     assert large.values_held == LARGE_SERIES_COUNT * TIMESTEP_COUNT
-    per_value = (large.rss_growth - small.rss_growth) / (large.values_held - small.values_held)
-    return _GrowthForEachAddedValue(
-        per_value,
-        f"{calls[-1]} of {small.values_held} values grew the RSS by {small.rss_growth} bytes and "
-        f"of {large.values_held} by {large.rss_growth}: {per_value:.1f} bytes for each "
-        f"added value",
-    )
+    return calculate_growth_for_each_added_value(calls[-1], small, large)
 
 
 @pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT])
