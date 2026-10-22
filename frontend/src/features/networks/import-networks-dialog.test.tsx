@@ -253,6 +253,38 @@ test("two drops on the review list read at once both add their files, selected a
 	).toBeInTheDocument();
 });
 
+test("Import waits for a drop on the review list to be read", async () => {
+	// Arrange
+	await importFolder(directory("scenarios", [fakeFile("a.nc")]));
+	const held = fakeFile("b.nc");
+	let release = () => {};
+	const transfer = drop(held);
+	const [item] = transfer.items;
+	if (item !== undefined) {
+		item.webkitGetAsEntry = () =>
+			({
+				isFile: true,
+				isDirectory: false,
+				name: held.name,
+				fullPath: `/${held.name}`,
+				file: (success: (file: File) => void) => {
+					release = () => success(held);
+				},
+			}) as unknown as FileSystemEntry;
+	}
+
+	// Act
+	dropOnDialog(transfer);
+
+	// Assert
+	await waitFor(() => expect(importButton()).toBeDisabled());
+	act(() => release());
+	await waitFor(() =>
+		expect(importButton()).toHaveAccessibleName("Import 2 networks"),
+	);
+	expect(importButton()).toBeEnabled();
+});
+
 test(".csv files and paths that start with a dot are left out and counted by extension", async () => {
 	// Arrange
 	const folder = directory("scenarios", [

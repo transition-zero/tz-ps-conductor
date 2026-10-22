@@ -332,8 +332,18 @@ function ReviewList({
 	// Drops read concurrently, so each merges into the list as it stands when its
 	// read ends, not as it stood when the drop began.
 	const latest = useRef({ list: { rows, leftOut }, typed });
+	const [reading, setReading] = useState(0);
 
 	const addDrop = async ({ entries }: FileDrop) => {
+		setReading((count) => count + 1);
+		try {
+			await merge(entries);
+		} finally {
+			setReading((count) => count - 1);
+		}
+	};
+
+	const merge = async (entries: FileDrop["entries"]) => {
 		const read = await collectFiles(
 			{ kind: "dropped", entries },
 			{ extensions: NETWORK_FILE_EXTENSIONS },
@@ -381,6 +391,7 @@ function ReviewList({
 		);
 	};
 	const blocked =
+		reading > 0 ||
 		chosen.length === 0 ||
 		framework === undefined ||
 		chosen.some((row) => problemOf(row) !== undefined);
