@@ -26,6 +26,25 @@ This is a **src layout**: the package lives under `src/`, so tests run against t
 *installed* package (via `--import-mode=importlib`), not the working tree. There is
 no `__init__.py` in `tests/`.
 
+### Package files
+
+A rule that only a change inside one package can break lives in that package's
+`CLAUDE.md`, which loads when a file there is read. A rule a change elsewhere can break
+stays here.
+
+- `libs/tz_ps_datawarehouse/CLAUDE.md`: root exports, a folder per database kind, the
+  wrappers, the locks and their order, git, the JSON mirror, PostgreSQL rows, guarded SQL
+  writes, the log `seq`.
+- `libs/tz_ps_runner/CLAUDE.md`: the solve process's pipe and parent watch, the worker's
+  record read, no handover for a failed solve, `memory_limit` on a Mac.
+- `libs/tz_ps_http/CLAUDE.md`: problem documents and `build_problem_responses`.
+- `libs/tz_ps_models/CLAUDE.md`: the LineType cascade.
+- `libs/tz_ps_pypsa/CLAUDE.md`: registry tokens, the whitespace strip on import.
+- `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
+- `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
+- `src/CLAUDE.md` (`tz_ps_composer`): the component handle's dry run, the by-name
+  `Project`/`Network` shape.
+
 ## Commands
 
 Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
@@ -157,15 +176,6 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   depending on that package, never by re-export through a consumer. The storage contracts
   (`NetworkWarehouse`, `ProjectWarehouse`, `RunStore`) live in `tz_ps_datawarehouse`
   beside their adapters.
-- **The root `tz_ps_datawarehouse` exports contracts, config, errors a caller can act on
-  and the factories, never an adapter or a wrapper.** The factories import their adapters
-  inside the function body; that is the one late import, with no lazy attribute
-  machinery. A test whose subject is a backend imports it at its full path; shipped code
-  does not.
-- **`adapters/outbound/` has one folder for each database kind:** `git_document_store/`,
-  `postgresql/` and `sqlite/`. A SQL kind keeps its Alembic revisions in its own
-  `_migrations/`. A module that more than one kind imports stays in `adapters/outbound/`.
-  A module in a kind folder does not repeat the kind in its name.
 - **Only `tz_ps_composer.telemetry` configures the OpenTelemetry SDK.** A package below the
   composer that emits telemetry takes its tracer, meter or logger from `opentelemetry-api`
   (`trace.get_tracer(__name__)`) and declares `opentelemetry-api` in its own
@@ -226,9 +236,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **The memory limits must fit the machine:** `durable.worker_concurrency` times
   `compute.solve_memory_limit_bytes`, plus what the API uses, stays below the container's
   limit.
-- **CI has no macOS leg, so test a change to `tz_ps_runner.memory_limit` on a Mac.**
 
-### Errors & HTTP
+### Errors
 
 - **Each package raises its own typed errors, never a bare `ValueError`,** so a
   transport can map them. The composer's live in `src/tz_ps_composer/errors.py` under
@@ -240,14 +249,6 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A library turns a third-party error into its own typed error,** as `Network` turns the
   framework's `pydantic.ValidationError` into `InvalidComponentAttributesError`. An error
   no transport maps is a 500.
-- **Error responses are RFC 9457 problem documents.** `Problem` in `tz_ps_http/app.py`
-  builds every one, and `_PROBLEM_BY_ERROR` is where an exception type earns a status
-  code. **Register specific types there, never `ValueError` itself:** `ComposerError`,
-  `ModelsError` and pydantic's `ValidationError` all descend from it. A per-field failure
-  goes in the `errors` extension member, one `LocatedError` each.
-- **A route documents its errors with `build_problem_responses(...)`.** Do not inline
-  `Error.model_json_schema()`: its `#/$defs/...` references resolve nowhere in an OpenAPI
-  document.
 
 ### HTTP resources
 
@@ -300,9 +301,6 @@ section keeps only what none of them states.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
   check a model built without its series, so a framework's `check_constraints` and
   `count_constraint_matches` must read none.
-- **A Line whose `type` names a deleted LineType is a cascade dependent even when the
-  catalogue holds that name;** otherwise the Line would silently take the catalogue's
-  values. `list_dependents` ignores the catalogue on purpose.
 
 ### Domain model
 
@@ -332,9 +330,6 @@ section keeps only what none of them states.
   `location`,** because a component name may hold a `.`. `validate_values` sorts the
   problems by those three fields with a stable sort, so a network gives the same list in
   memory and after a load.
-- **Do not swap a component handle's dry-run copy in.** Every `ComponentHandle` member
-  checks with `is` that the network still holds its component, so a swapped-in copy
-  makes the handle refuse.
 - **A new Python write path that builds a component from a caller's values wraps the
   build in `validate_numeric_attributes`** (`numeric_attributes.py`), and builds before
   it writes, so a refused call changes nothing.
@@ -359,9 +354,6 @@ section keeps only what none of them states.
 
 ### The component registry
 
-- **A new registry `type` or `status` token gets its own `FieldType` or `Status`
-  member, never mapped onto an existing one.** Where two tokens mean the same thing,
-  `SERIES_CAPABLE_TYPES` in `vocabulary.py` says so once.
 - **When a registry description changes, check whether the code changed too.** No drift
   or narrowing check compares descriptions.
 - **Parse Calliope maths with `tz_ps_calliope.math_yaml.load_calliope_yaml`, never plain
@@ -388,16 +380,11 @@ section keeps only what none of them states.
 - **`update` takes its content as one union** (`NetworkModel | SolveResult |
   SeriesChange | TimestepsChange | ConstraintsChange | None`), so each form carries its
   own facts and no call can pass a wrong combination. The `NetworkWarehouse.update`
-  docstring is the contract. A `TimestepsChange` keeps each series in the form it had,
-  so a sliced parquet series can be shorter than the inline limit.
+  docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
   written once, on the sync form.
-  - **A `Threaded…` wrapper runs each call whole in one worker thread,** so the
-    per-record locks, which are held per thread, still hold. Never split a call across
-    threads.
   - **A sync PostgreSQL call past its limit raises `StorageTimeoutError`; the async form
     raises the builtin `TimeoutError`.**
-  - `EventLoopThread.run_until_complete` keeps asyncio's own name.
   - `libs/tz_ps_datawarehouse/tests/test_async_forms.py` fails when a form or a wrapper
     changes a signature, and the contract suites run each backend directly and through
     both wrappers (`json-through-async`, `git-through-async`, `sqlite-through-async`).
@@ -415,60 +402,8 @@ section keeps only what none of them states.
   `GitNotInstalledError`. Only the composition root falls back to `NON_VERSIONED`, when
   the document names no kind and no `git_path` and `is_git_installed()` is False; that is
   the predicate the git adapter's own check uses, so the two cannot disagree.
-  `warehouse_kind` sits beside `kind` rather than extending it: a git warehouse is still
-  a local root, and `jobs_url` still puts the runs database under it.
-
-### Storage: the JSON adapters
-
-- **A version's parquet stays on local disk** (`StoredSeries.location: Path`). The
-  object store is the wire between warehouse and solver, not where a version lives.
-- **Do not add an `ORDER BY` to make stored parquet byte-stable:** it costs the write its
-  parallel speed.
-- **The record lock guards one call, never two.** `_paths.record_lock` makes one call's
-  read-then-write atomic and nothing above that call. It is exclusive: do not swap in
-  filelock's `ReadWriteLock`, which counts its level per instance, so a reader thread
-  makes a writer thread in the same process raise `RuntimeError`.
-- **The lock order: a project before its networks.** A rename takes both project locks
-  sorted by path, then the old project's network locks sorted by path, then the alias
-  lock. Anything that nests locks takes them in this order.
-
-### Storage: the git adapter
-
-- **Start git through `_git._build_git_command`, never as `["git", ...]`,** so every
-  call runs the binary `git --exec-path` names.
-- **A save commits outside the record lock.** `_write_version` takes the lock only
-  around the ref transaction and the mirror publish, because a solve's publish may be
-  committing a year of hourly results.
-
-#### The JSON mirror
-
-`GIT` keeps the current version of every record in the layout `NON_VERSIONED` reads, so
-switching back is a setting, not a conversion. The publish, its marker, the forward scan
-and the reverse pass are documented where they run: `_json_mirror.py`,
-`_git.MirrorPublish`, `_git._migrate_network_file` and
-`GitJsonNetworkWarehouse._reconcile_a_missing_mirror`.
-
-- **A `delete()` that raises `NetworkNotFoundError` or `ProjectNotFoundError` deletes
-  nothing,** not even a mirror file that git holds no ref for.
-
-### Storage: the PostgreSQL warehouse
-
-The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`. The row locks keep
-the lock order under **Storage: the JSON adapters**.
-
-- **Every read of a version's rows goes through `postgresql._lineage.build_live_rows_query`,**
-  a record's component counts included (`VERSION_ROW_LINEAGE`). Do not write a second
-  query for the live rows, or the counts and the rows can disagree.
-- **An integer is stored in `integer_value` as well as `number_value`,** because a float
-  rounds past 2**53.
-
-### Storage: the run store
-
-- **A SQL adapter changes a record with one statement whose WHERE clause carries the
-  precondition,** never a read and then a write, and reads back only to report. In
-  SQLite a SELECT inside `engine.begin()` runs outside the transaction.
-- **`run_log_lines.seq` is one sequence over the whole table, never one per attempt,** so
-  the `after` cursor of `GET /runs/{id}/log` runs on across a restart and a new attempt.
+- **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
+  reads,** so switching back is a setting, not a conversion.
 
 ### Runs & durability
 
@@ -494,12 +429,6 @@ The run and job contracts are the `RunStore` docstrings
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.
-- **Each solve process sends everything through its pipe, never on stdout.** HiGHS
-  writes from C to file descriptor 1, which the child shares with the API's console.
-- **The child's parent-watch thread waits on a handle and reads nothing,** so on Windows
-  it does not block a DLL that loads later. Keep it that way.
-- **The worker picks its solver from `get_record`, never from `get_version`,** so no
-  input number becomes a Python object in the API process.
 
 ### Network file imports
 
@@ -524,11 +453,6 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands. A component that cannot be built without the value fails the import as
   `invalid-network-values`.
-- **A PyPSA import strips the whitespace at the start or end of a component name**
-  (owner, 2026-10-21; `tz_ps_pypsa.component_names`), renaming every reference to it.
-  When two names of one type match once stripped, the name already clean is kept, else
-  the first in the file, and the others are left out. A name inside a custom constraint's
-  expression is not changed.
 
 ### Results
 
@@ -540,9 +464,6 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.
-- **`Project` owns each by-name method; `Network` offers the self-named call over it**
-  (`Network.save` over `Project.save_network`, `get_results`, `has_results`,
-  `list_versions`, `load_current_network`). A new `Network` call follows the same shape.
 
 ### Handover & object store
 
@@ -556,11 +477,6 @@ become a Python object in either direction.** A solver reads the two streams of 
 input handover and writes the two of its output handover; it names no file.
 `tz_ps_models.SERIES_COLUMNS` is the whole agreement on the parquet; the solver's use of
 DuckDB binds that solver alone.
-
-#### Object store
-
-- **`LocalObjectStore.discard` of an absent key removes no directory,** so a repeated
-  discard cannot remove a directory that another write has just made for its object.
 
 #### The DuckDB bridge
 
@@ -584,11 +500,6 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **The runner never writes a handover for a failed solve.** It records the failure as a
-  version with a status and no content, so it never learns the warehouse's document
-  format.
-- **`read_wide_frames` reshapes one `fetchnumpy` array, never a DuckDB `PIVOT`,** which
-  cannot spill.
 - **Add no memory bound for the results read path:** a results read makes a Python object
   per number by design. The input series read has its own bound
   (`tests/test_series_read_memory.py`).
@@ -597,8 +508,6 @@ DuckDB binds that solver alone.
 
 - **Write no new code that splits a series between document and parquet:**
   `_series_codec.build_version_to_write` does it.
-- **A new version copies its parent's parquet series by name (`SeriesToCopy`), never the
-  parent's directory whole,** which holds the parent's results.
 
 ## Naming
 
