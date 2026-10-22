@@ -1987,10 +1987,11 @@ lost.
   before you cancel the workflow:** the start-up sweep fails a job with no outcome whose
   workflow cannot recover, so the other order leaves a run stopped part way as failed.
   - **The kill reaches the solve process through the store.** `LocalProcessSolver` asks
-    `SolveRequest.cancellation` every `poll_seconds`, which reads the job's status, and
-    kills its process and raises `SolveCancelledError` when it reads `CANCELLED`. So a
-    cancel from the API stops a solve that a notebook sharing the stores started. A
-    solver in the calling process may ignore the question, and its solve runs to its end.
+    `SolveRequest.cancellation` every `durable.cancel_poll_seconds`, which reads the job's
+    status, and kills its process and raises `SolveCancelledError` when it reads
+    `CANCELLED`. So a cancel from the API stops a solve that a notebook sharing the stores
+    started. A solver in the calling process may ignore the question, and its solve runs
+    to its end.
   - **The first outcome wins, and a cancel is not a fault.** An outcome recorded over a
     cancel answers `RecordResult.CANCELLED`, never `CONFLICT`, and a cancel that finds
     the job finished or publishing leaves it as it is. The worker does not start a solve
@@ -2288,10 +2289,19 @@ DuckDB binds that solver alone.
   make a replayed publish read what the solve never wrote. `handover` is a constant in
   `tz_ps_runner` that nobody configures; the root is not `<root_path>` itself, or a bad
   key could write over `state/jobs.sqlite`.
-- **It is deleted by an action, never by a clock.** `record_outcome` deletes it once the
-  attempt is recorded, the solve step deletes it when it finds the attempt cancelled,
-  because a cancelled workflow never reaches `record_outcome`, and the start-up sweep
-  (`discard_orphan_handovers`) discards those whose job is gone or ended.
+- **It is deleted by an action, never by a clock.** Each of these deletes every handover
+  of the job:
+  - `record_outcome`, once the attempt is recorded.
+  - `Runner.cancel`, once `Executor.cancel_solve` succeeds, because a cancelled workflow
+    never reaches `record_outcome`. This covers a cancel in the wait before a retry.
+  - The solve step, when it reads the job as cancelled before the solver starts, and
+    again after the solver returns or raises, whatever the solver answered. A solve can
+    write its output handover after the cancel's delete, or fail because its process
+    was killed.
+  - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
+
+  When `cancel_solve` fails, the workflow goes on, and the solve step or
+  `record_outcome` deletes them.
   `discard_handovers` and `list_job_ids` scan a prefix, and `iterate_keys_under` matches
   whole segments, so `handover/job-21` is not under `handover/job-2`.
 - **The runner makes both handovers, and a solver makes no key.** `SolveRequest`

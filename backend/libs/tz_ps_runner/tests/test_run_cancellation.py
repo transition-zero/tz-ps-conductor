@@ -14,6 +14,7 @@ from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
     SolveCancelledError,
+    SolveError,
     SolveRequest,
     SolveTask,
 )
@@ -25,6 +26,7 @@ from tz_ps_runner import (
     RunCancelledError,
     RunFinishedError,
     Runner,
+    RunWritingResultsError,
     SolveRun,
 )
 from tz_ps_testing.solved_handover import write_solved_handover
@@ -136,6 +138,39 @@ class TestRunnerCancel:
 
         assert runner.get_status(run_id) is JobStatus.CANCELLED
 
+    def test_a_cancel_in_the_wait_before_a_retry_discards_the_earlier_handovers(
+        self, runner: Runner, run_id: str, handover_store: ObjectStore
+    ) -> None:
+        # Arrange
+        job_id = _latest_job_id(runner, run_id)
+        space = HandoverSpace(handover_store)
+        write_solved_handover(space.build_input_handover(job_id, 1), metadata={})
+
+        # Act
+        runner.cancel(run_id)
+
+        # Assert
+        assert space.list_job_ids() == []
+
+    def test_a_handover_store_that_fails_leaves_the_run_cancelled(
+        self,
+        runner: Runner,
+        run_id: str,
+        handover_store: ObjectStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        def fail(prefix: object) -> None:
+            raise OSError("the disk did not answer")
+
+        monkeypatch.setattr(handover_store, "iterate_keys_under", fail)
+
+        # Act
+        runner.cancel(run_id)
+
+        # Assert
+        assert runner.get_status(run_id) is JobStatus.CANCELLED
+
     def test_the_results_of_a_cancelled_run_say_that_it_was_cancelled(
         self, runner: Runner, run_id: str
     ) -> None:
@@ -216,6 +251,35 @@ class TestTheWorkerAndACancel:
         assert attempt.outcome == Outcome.build_cancelled()
         assert HandoverSpace(handover_store).list_job_ids() == []
 
+    def test_a_solve_that_answers_after_a_cancel_ends_cancelled_and_leaves_no_handover(
+        self, runner: Runner, run_id: str, stored_network: NetworkRef, handover_store: ObjectStore
+    ) -> None:
+        runner.solvers.add_solver(_Solver(lambda request: runner.cancel(run_id)))
+
+        attempt = runner.worker.solve(
+            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
+        )
+
+        assert attempt.outcome == Outcome.build_cancelled()
+        assert HandoverSpace(handover_store).list_job_ids() == []
+
+    def test_a_solve_that_fails_after_a_cancel_ends_cancelled_and_leaves_no_handover(
+        self, runner: Runner, run_id: str, stored_network: NetworkRef, handover_store: ObjectStore
+    ) -> None:
+        def fail_after_the_cancel(request: SolveRequest) -> None:
+            runner.cancel(run_id)
+            write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.0})
+            raise SolveError(FailureReason.SOLVER_ERROR, "the solve process closed its pipe")
+
+        runner.solvers.add_solver(_Solver(fail_after_the_cancel))
+
+        attempt = runner.worker.solve(
+            SolveTask(_latest_job_id(runner, run_id), stored_network, {}, 1)
+        )
+
+        assert attempt.outcome == Outcome.build_cancelled()
+        assert HandoverSpace(handover_store).list_job_ids() == []
+
     def test_an_attempt_cancelled_before_it_starts_discards_the_earlier_handovers(
         self, runner: Runner, run_id: str, stored_network: NetworkRef, handover_store: ObjectStore
     ) -> None:
@@ -242,7 +306,7 @@ class TestTheWorkerAndACancel:
         published = runner.worker.publish(job_id, attempt)
 
         # Act
-        with pytest.raises(RunFinishedError):
+        with pytest.raises(RunWritingResultsError):
             runner.cancel(run_id)
         runner.worker.record_outcome(job_id, published)
 

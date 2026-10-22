@@ -192,7 +192,9 @@ class RunStore(Protocol):
         ``LogCap``.
 
         Past the cap the lines between the head and the tail are dropped, and one
-        ``COMPOSER`` line where they were counts them. Raises UnknownJobError if absent.
+        ``COMPOSER`` line where they were counts them. Writes nothing, and does not raise,
+        once the job has ended, in the statement that writes, so a line a cancelled solve
+        sends late is not kept. Raises UnknownJobError if absent.
         """
         ...
 

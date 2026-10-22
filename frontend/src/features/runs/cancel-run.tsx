@@ -117,6 +117,12 @@ function CancelRunDialog({
 	);
 }
 
+const REFUSAL: Record<string, string> = {
+	"run-finished": "The run had finished, so it was not cancelled.",
+	"run-writing-results":
+		"The run is writing its results, so it was not cancelled.",
+};
+
 // The callbacks sit on the mutation, not on mutate(), because the button that started
 // it unmounts as soon as the run reads cancelled.
 function useCancelRunAndRefresh() {
@@ -133,10 +139,10 @@ function useCancelRunAndRefresh() {
 			onError: (error, { id }) => {
 				void readRunAgain(queryClient, id);
 				const problem = readProblem(error);
-				if (problem !== undefined && problemSlug(problem) === "run-finished") {
-					toast.error("The run had finished, so it was not cancelled.", {
-						id: runToastId(id),
-					});
+				const refusal =
+					problem === undefined ? undefined : REFUSAL[problemSlug(problem)];
+				if (refusal !== undefined) {
+					toast.error(refusal, { id: runToastId(id) });
 				} else {
 					toastProblem(error, "Could not cancel the run.");
 				}

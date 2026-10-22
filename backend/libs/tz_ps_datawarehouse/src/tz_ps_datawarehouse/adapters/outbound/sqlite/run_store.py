@@ -12,7 +12,18 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Insert,
+    Row,
+    ScalarSelect,
+    Select,
+    func,
+    literal,
+    select,
+    true,
+)
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
@@ -68,6 +79,8 @@ _LATEST_JOB = JOBS.alias("latest_job")
 _UNREADABLE_DETAIL = "the stored outcome could not be read"
 
 _DEFAULT_LOG_CAP = LogCap()
+
+_APPENDED_FIELDS = ("at", "source", "text")
 
 _RESTART_TEXT = "The attempt restarted after a recovery; the lines it wrote before were dropped."
 
@@ -237,11 +250,13 @@ class SqliteRunStore(DurableRunStore):
     def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
         with self._engine.begin() as connection:
             run_id = self._get_job(connection, job_id).run_id
-            if lines:
-                rows = [_serialize_log_line(run_id, job_id, attempt, line) for line in lines]
-                connection.execute(RUN_LOG_LINES.insert(), rows)
+            append = _build_append_to_a_live_job(job_id, attempt, lines)
+            written = connection.execute(append).rowcount
+            if written:
                 _drop_the_lines_past_the_cap(connection, run_id, job_id, attempt, self._log_cap)
-        logger.debug("logged %d lines for job %r attempt %d", len(lines), job_id, attempt)
+        logger.debug(
+            "logged %d of %d lines for job %r attempt %d", written, len(lines), job_id, attempt
+        )
 
     def restart_log(self, job_id: str, attempt: int) -> None:
         with self._engine.begin() as connection:
@@ -370,6 +385,34 @@ def _count_the_restarts(connection: Connection, attempt: JobAttempt) -> int:
         )
     ).scalar()
     return count or 0
+
+
+def _build_append_to_a_live_job(job_id: str, attempt: int, lines: Sequence[LogLine]) -> Insert:
+    """One statement, so a line that arrives after the job ended is not kept."""
+    each = func.json_each(_serialize_appended_lines(lines)).table_valued("key", "value")
+    rows = (
+        select(
+            JOBS.c.run_id,
+            JOBS.c.job_id,
+            literal(attempt),
+            *(func.json_extract(each.c.value, f"$.{name}") for name in _APPENDED_FIELDS),
+        )
+        .select_from(JOBS.join(each, true()))
+        .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
+        .order_by(each.c.key)
+    )
+    return RUN_LOG_LINES.insert().from_select(
+        ["run_id", "job_id", "attempt", *_APPENDED_FIELDS], rows
+    )
+
+
+def _serialize_appended_lines(lines: Sequence[LogLine]) -> str:
+    return json.dumps(
+        [
+            {"at": line.at.isoformat(), "source": line.source.value, "text": line.text}
+            for line in lines
+        ]
+    )
 
 
 def _serialize_log_line(run_id: str, job_id: str, attempt: int, line: LogLine) -> dict[str, Any]:

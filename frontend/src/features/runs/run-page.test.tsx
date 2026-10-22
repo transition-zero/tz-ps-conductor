@@ -1678,7 +1678,7 @@ describe("Cancel run", () => {
 		).not.toBeInTheDocument();
 	});
 
-	test("a cancelled run's timeline ends on Cancelled, marked red as a failure is", async () => {
+	test("a cancelled run's timeline ends on Cancelled, marked as a run that did not succeed", async () => {
 		// Arrange
 		arrangeNetwork();
 		arrangeRun(CANCELLED);
@@ -1687,10 +1687,12 @@ describe("Cancel run", () => {
 		await renderRun();
 
 		// Assert
-		const step = within(
-			screen.getByRole("list", { name: "Timeline" }),
-		).getByText("Cancelled");
-		expect(step.previousElementSibling).toHaveClass("bg-destructive");
+		expect(timeline().at(-1)).toMatch(/^Cancelled/);
+		expect(
+			within(screen.getByRole("list", { name: "Timeline" })).getByRole("img", {
+				name: "Did not succeed",
+			}),
+		).toBeInTheDocument();
 	});
 
 	test("Cancel run… asks first, then cancels the run, which reads cancelled at once", async () => {
@@ -1748,7 +1750,7 @@ describe("Cancel run", () => {
 			problemResponse(
 				409,
 				"run-finished",
-				"run '3f2a91c4' has finished or is writing its results, so it cannot be cancelled",
+				"run '3f2a91c4' has finished, so it cannot be cancelled",
 			),
 		);
 		await renderRun();
@@ -1762,6 +1764,32 @@ describe("Cancel run", () => {
 		).toBeInTheDocument();
 		await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(2));
 		await waitFor(() => expect(statusPill(/^Succeeded/)).toBeInTheDocument());
+	});
+
+	test("a cancel while the run writes its results says so, and the run still reads running", async () => {
+		// Arrange
+		arrangeNetwork();
+		const reads = arrangeRun(RUNNING);
+		arrangeCancel(() =>
+			problemResponse(
+				409,
+				"run-writing-results",
+				"run '3f2a91c4' is writing its results, so it cannot be cancelled",
+			),
+		);
+		await renderRun();
+
+		// Act
+		await confirmCancel();
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"The run is writing its results, so it was not cancelled.",
+			),
+		).toBeInTheDocument();
+		await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(2));
+		expect(statusPill(/^Running/)).toBeInTheDocument();
 	});
 
 	test("any other refusal toasts the problem's detail", async () => {

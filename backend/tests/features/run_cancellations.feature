@@ -50,6 +50,15 @@ Feature: A run is cancelled from the HTTP API
     When the run's results are read
     Then the API answers 200
 
+  Scenario: A run that began to write its results is not cancelled, and still reads as running
+    Given a running API whose runs stop part way through writing their results
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is cancelled
+    Then the API answers 409
+    And the problem is a "run-writing-results"
+    And the run reads as running
+
   Scenario: A cancelled run has no results
     Given a running API whose solves run until they are stopped
     And project "acme" holds network "baseline" with the dispatch components

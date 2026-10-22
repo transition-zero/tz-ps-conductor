@@ -8,16 +8,18 @@ seam, so it stays here. An exception travels with the contract that documents it
 from __future__ import annotations
 
 
-class RunNotFinishedError(ValueError):
-    """Raised when results are read from a run that has not finished."""
-
+class RunHasNoResultsError(ValueError):
     def __init__(self, run_id: str, status: str) -> None:
         super().__init__(f"run {run_id!r} has no results (status {status})")
         self.run_id = run_id
         self.status = status
 
 
-class RunCancelledError(RunNotFinishedError):
+class RunNotFinishedError(RunHasNoResultsError):
+    """Raised when results are read from a run that has not finished."""
+
+
+class RunCancelledError(RunHasNoResultsError):
     def __init__(self, run_id: str) -> None:
         super().__init__(run_id, "cancelled")
 
@@ -25,17 +27,16 @@ class RunCancelledError(RunNotFinishedError):
 class RunFinishedError(ValueError):
     def __init__(self, run_id: str, status: str) -> None:
         super().__init__(
-            f"run {run_id!r} has finished or is writing its results (status {status}), "
-            "so it cannot be cancelled"
+            f"run {run_id!r} has finished (status {status}), so it cannot be cancelled"
         )
         self.run_id = run_id
         self.status = status
 
 
-class NonPositivePollIntervalError(ValueError):
-    def __init__(self, poll_seconds: float) -> None:
-        super().__init__(f"poll_seconds must be greater than 0, not {poll_seconds}")
-        self.poll_seconds = poll_seconds
+class RunWritingResultsError(ValueError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"run {run_id!r} is writing its results, so it cannot be cancelled")
+        self.run_id = run_id
 
 
 class UnknownSolverError(KeyError):

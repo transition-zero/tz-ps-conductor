@@ -266,7 +266,23 @@ class LocalSolveWorker:
         if status is JobStatus.CANCELLED:
             return self._end_the_cancelled_attempt(task.job_id)
         request = self._build_solve_request(task, key, version_id)
-        return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
+        return self._solve_unless_cancelled(task.job_id, solver, request)
+
+    def _solve_unless_cancelled(
+        self, job_id: str, solver: Solver, request: SolveRequest
+    ) -> SolveAttempt:
+        """A cancel can end a solve with any answer, such as a success the solver wrote
+        before its next poll or a ``SolveError`` from a killed process, so the status
+        decides, whatever the solver gave."""
+        try:
+            handover = solver.solve(request)
+        except Exception:
+            if request.cancellation.is_cancelled():
+                return self._end_the_cancelled_attempt(job_id)
+            raise
+        if request.cancellation.is_cancelled():
+            return self._end_the_cancelled_attempt(job_id)
+        return SolveAttempt(Outcome.build_success(), handover.as_record())
 
     def _end_the_cancelled_attempt(self, job_id: str) -> SolveAttempt:
         """A cancelled workflow never reaches ``record_outcome``, the other step that

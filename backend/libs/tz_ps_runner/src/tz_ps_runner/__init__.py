@@ -13,10 +13,11 @@ from tz_ps_models import (
 from tz_ps_ports import Executor, SolveError, Solver
 
 from tz_ps_runner.errors import (
-    NonPositivePollIntervalError,
     RunCancelledError,
     RunFinishedError,
+    RunHasNoResultsError,
     RunNotFinishedError,
+    RunWritingResultsError,
     UnknownSolverError,
 )
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
@@ -41,10 +42,11 @@ __all__ = [
     "FailureReason",
     "Outcome",
     "SolveError",
-    "NonPositivePollIntervalError",
     "RunCancelledError",
     "RunFinishedError",
+    "RunHasNoResultsError",
     "RunNotFinishedError",
+    "RunWritingResultsError",
     "UnknownSolverError",
     "Solver",
     "Executor",

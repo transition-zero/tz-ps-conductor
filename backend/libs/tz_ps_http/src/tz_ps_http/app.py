@@ -40,7 +40,12 @@ from tz_ps_models import (
     ValueCountError,
     ValueShapeError,
 )
-from tz_ps_runner import RunCancelledError, RunFinishedError, RunNotFinishedError
+from tz_ps_runner import (
+    RunCancelledError,
+    RunFinishedError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+)
 
 from tz_ps_composer import (
     ComponentHasReferrersError,
@@ -127,9 +132,9 @@ class _CarriesRunId(Protocol):
 
     An exception handler is only ever handed a plain ``Exception``, so the functions
     below cannot read ``run_id`` off it without help. ``RunNotFoundError``,
-    ``RunNotFinishedError``, ``RunCancelledError`` and ``RunFinishedError`` set ``run_id``
-    in their ``__init__`` and are the only errors routed to those functions, so the cast
-    below is always safe.
+    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError`` and
+    ``RunWritingResultsError`` set ``run_id`` in their ``__init__`` and are the only errors
+    routed to those functions, so the cast below is always safe.
     """
 
     run_id: str
@@ -158,9 +163,12 @@ def _run_was_cancelled(exc: Exception) -> str:
 
 
 def _run_has_finished(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} has finished, so it cannot be cancelled"
+
+
+def _run_is_writing_results(exc: Exception) -> str:
     return (
-        f"run {cast(_CarriesRunId, exc).run_id!r} has finished or is writing its results, "
-        "so it cannot be cancelled"
+        f"run {cast(_CarriesRunId, exc).run_id!r} is writing its results, so it cannot be cancelled"
     )
 
 
@@ -424,6 +432,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
     RunCancelledError: Problem(409, "run-cancelled", "Run was cancelled", _run_was_cancelled),
     RunFinishedError: Problem(409, "run-finished", "Run has finished", _run_has_finished),
+    RunWritingResultsError: Problem(
+        409, "run-writing-results", "Run is writing its results", _run_is_writing_results
+    ),
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),

@@ -2726,8 +2726,9 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     description=(
         "Cancel a queued or running run. The run reads as `cancelled` at once; a solve "
         "that runs now stops within a second or so, which is why the answer is 202. "
-        "Cancelling a cancelled run changes nothing. A run that succeeded, failed or "
-        "began to write its results is refused with 409 `run-finished`."
+        "Cancelling a cancelled run changes nothing. A run that succeeded or failed is "
+        "refused with 409 `run-finished`, and a run that began to write its results with "
+        "409 `run-writing-results`."
     ),
 )
 def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:

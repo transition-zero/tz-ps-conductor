@@ -300,13 +300,14 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 | `log_head_lines` | `1000` | How many of an attempt's first solver log lines are kept. See [The solver log](#the-solver-log). |
 | `log_tail_lines` | `9000` | How many of an attempt's last solver log lines are kept. |
 | `log_poll_seconds` | `1.0` | How often a running solve's log file is read into the run store. |
+| `cancel_poll_seconds` | `1.0` | How often a running solve checks if its run is cancelled. See [Cancelling a run](#cancelling-a-run). |
 
 The three retry fields are read when a job is submitted and travel with it. Changing
 them affects jobs submitted afterwards; a job already in flight keeps the policy it
 started with, including across a restart.
 
-`worker_concurrency` and the three log fields are fixed when the process launches and
-cannot be changed without restarting it.
+`worker_concurrency`, `cancel_poll_seconds` and the three log fields are fixed when the
+process launches and cannot be changed without restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -375,11 +376,12 @@ the run page's Log tab shows them as they arrive.
 `POST /api/runs/{id}/cancel`, or `run.cancel()` on the `SolveRun` that `Network.solve`
 returns, cancels a queued or running run. The run reads as `cancelled` at once and
 starts no further attempt. A solve that runs now stops within about
-`log_poll_seconds`, when its solve process is killed, even when a notebook that shares
+`cancel_poll_seconds`, when its solve process is killed, even when a notebook that shares
 the storage started it. A cancelled run has no results and writes no network version.
 
 A run that succeeded or failed is not cancelled: the API answers 409 `run-finished`, and
-its result stands. A run that has begun to write its results is refused the same way.
+its result stands. A run that began to write its results is not cancelled either: the API
+answers 409 `run-writing-results`, and the run reads as `running` until the write ends.
 
 ### Retrying a transient failure
 

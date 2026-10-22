@@ -667,6 +667,35 @@ def test_appending_to_an_unknown_job_raises(run_store: RunStore) -> None:
         run_store.append_log("no-such-job", 1, _build_lines("lost"))
 
 
+@pytest.mark.parametrize(
+    "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.INFEASIBLE)]
+)
+def test_appending_to_a_finished_job_writes_nothing(run_store: RunStore, outcome: Outcome) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("before the end"))
+    run_store.record_outcome(submission.job_id, outcome)
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("after the end"))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=10)) == ["before the end"]
+
+
+def test_appending_to_a_cancelled_job_writes_nothing(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("before the cancel"))
+    run_store.mark_cancelled(submission.job_id)
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("after the cancel"))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=10)) == ["before the cancel"]
+
+
 def test_restarting_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.restart_log("no-such-job", 1)

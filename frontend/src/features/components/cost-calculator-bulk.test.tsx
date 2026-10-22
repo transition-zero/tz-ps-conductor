@@ -183,7 +183,7 @@ test("Apply writes each selected link its own cost times its length, to six figu
 	);
 	expect(storedDraft()?.entries).toHaveLength(3);
 	expect(screen.queryByRole("dialog", { name: "Cost calculator" })).toBeNull();
-}, 15_000);
+});
 
 test("a link with no length, or a length of 0, is listed and not written", async () => {
 	// Arrange
@@ -208,7 +208,7 @@ test("a link with no length, or a length of 0, is listed and not written", async
 	);
 	expect(within(skipped).queryByText("L1")).toBeNull();
 	expect(patches()).toEqual({ L1: { capital_cost: 13010300 } });
-}, 15_000);
+});
 
 test("a link whose capital cost is a curve or a series is listed and not written", async () => {
 	// Arrange
@@ -231,7 +231,7 @@ test("a link whose capital cost is a curve or a series is listed and not written
 		"series",
 	);
 	expect(patches()).toEqual({ L2: { capital_cost: 130103 } });
-}, 15_000);
+});
 
 test("without per km every selected link gets the same value", async () => {
 	// Arrange
@@ -253,7 +253,7 @@ test("without per km every selected link gets the same value", async () => {
 			L4: { capital_cost: 130103 },
 		}),
 	);
-}, 15_000);
+});
 
 test("the panel warns how many selected links have an overnight cost set", async () => {
 	// Arrange

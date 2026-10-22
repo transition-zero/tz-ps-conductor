@@ -4855,8 +4855,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            The run succeeded, failed, or began to write its results, so its result
-            stands and nothing was cancelled (`/problems/run-finished`).
+            The run succeeded or failed, so its result stands and nothing was
+            cancelled (`/problems/run-finished`). Or the run began to write its
+            results, so nothing was cancelled and it still reads as `running`
+            until the write ends (`/problems/run-writing-results`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

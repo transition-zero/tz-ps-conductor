@@ -873,7 +873,8 @@ class TestTheSolveProcesses:
     def test_a_running_solve_asks_for_a_cancel_at_the_configured_poll(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:
-        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"log_poll_seconds": 0.25}})
+        durable = {"cancel_poll_seconds": 0.25, "log_poll_seconds": 0.5}
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": durable})
 
         settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
 

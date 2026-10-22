@@ -34,7 +34,6 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import (
     LocalProcessSolver,
-    NonPositivePollIntervalError,
     PreparedSolve,
     PreparedSolveFactory,
     SolveProcessSettings,
@@ -49,6 +48,8 @@ _POLL_SECONDS = 0.01
 _WAIT_SECONDS = 10.0
 _TIMEOUT_SECONDS = 60.0
 _QUIET_SECONDS = 1.0
+# Well inside the grace a child that answered gets, so only an immediate kill meets it.
+_KILL_DEADLINE_SECONDS = local_process_solver._EXIT_GRACE_SECONDS / 2
 _LIMIT_BYTES = 4 * 1024**3
 _DUCKDB_OUT_OF_MEMORY = "DuckDB ran out of memory: Out of Memory Error: Allocation failure"
 
@@ -385,34 +386,30 @@ def _wait_until(condition: Callable[[], bool]) -> None:
 class _CancelledOnceStarted:
     def __init__(self, heartbeat: Path) -> None:
         self._heartbeat = heartbeat
+        self.cancelled_at: float | None = None
 
     def is_cancelled(self) -> bool:
-        return self._heartbeat.exists()
+        if self.cancelled_at is None and self._heartbeat.exists():
+            self.cancelled_at = time.monotonic()
+        return self.cancelled_at is not None
 
 
 def test_a_cancelled_solve_kills_its_process_and_raises(tmp_path: Path) -> None:
     # Arrange
     heartbeat = tmp_path / "heartbeat"
-    request = dataclasses.replace(_request(), cancellation=_CancelledOnceStarted(heartbeat))
+    cancellation = _CancelledOnceStarted(heartbeat)
+    request = dataclasses.replace(_request(), cancellation=cancellation)
 
     # Act
     with pytest.raises(SolveCancelledError):
         _solver(tmp_path, functools.partial(stand_ins.beat_into, heartbeat)).solve(request)
 
     # Assert
+    assert cancellation.cancelled_at is not None
+    assert time.monotonic() - cancellation.cancelled_at < _KILL_DEADLINE_SECONDS
     size = heartbeat.stat().st_size
     time.sleep(_QUIET_SECONDS)
     assert heartbeat.stat().st_size == size
-
-
-@pytest.mark.parametrize("poll_seconds", [0.0, -1.0])
-def test_settings_refuse_a_poll_interval_of_zero_or_less(
-    tmp_path: Path, poll_seconds: float
-) -> None:
-    with pytest.raises(NonPositivePollIntervalError, match=str(poll_seconds)):
-        SolveProcessSettings(
-            stand_ins.build_a_success, tmp_path, stand_ins.ROOMY_MEMORY_LIMIT_BYTES, poll_seconds
-        )
 
 
 class _Steps:

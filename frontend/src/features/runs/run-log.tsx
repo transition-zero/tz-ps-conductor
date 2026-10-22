@@ -115,6 +115,7 @@ function Timeline({ run }: { run: Run }) {
 					className="grid grid-cols-[1rem_8rem_1fr] items-center gap-2 border-b py-2"
 				>
 					<StatusDot
+						{...markOutcome(step.state)}
 						tone={TONE[step.state]}
 						pulse={step.state === "current"}
 						className={cn(
@@ -143,6 +144,12 @@ function Timeline({ run }: { run: Run }) {
 			))}
 		</ol>
 	);
+}
+
+function markOutcome(state: StepState) {
+	return TONE[state] === "danger"
+		? { role: "img", "aria-label": "Did not succeed" }
+		: {};
 }
 
 function sentence(text: string): string {

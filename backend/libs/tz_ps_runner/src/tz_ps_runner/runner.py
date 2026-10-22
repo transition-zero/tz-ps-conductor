@@ -40,7 +40,9 @@ from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 from tz_ps_runner.errors import (
     RunCancelledError,
     RunFinishedError,
+    RunHasNoResultsError,
     RunNotFinishedError,
+    RunWritingResultsError,
     UnknownSolverError,
 )
 from tz_ps_runner.fold import build_run_result
@@ -77,6 +79,7 @@ class Runner:
         )
         self._waiters: dict[str, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
+        self._handover = handover
         # Public because the durable runtime takes it as the workflow's SolveSteps.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
@@ -163,14 +166,17 @@ class Runner:
 
     def cancel(self, run_id: str) -> None:
         """A run already cancelled is left as it is. Raises RunNotFoundError for an unknown
-        run, and RunFinishedError for one that succeeded, failed or began to write its
-        results. A solve that runs now stops when its solver next asks
-        ``SolveRequest.cancellation``.
+        run, RunFinishedError for one that succeeded or failed, and RunWritingResultsError
+        for one that began to write its results. A solve that runs now stops when its solver
+        next asks ``SolveRequest.cancellation``.
         """
         job_id = self.get_latest_job(run_id).job_id
         # Recorded first: the start-up sweep fails a job with no outcome whose workflow
         # is gone, so a stop between the two would leave the run failed, not cancelled.
         status = self.runs.mark_cancelled(job_id)
+        # A live job refuses the cancel only once its version write began.
+        if not status.is_terminal:
+            raise RunWritingResultsError(run_id)
         if status is not JobStatus.CANCELLED:
             raise RunFinishedError(run_id, status.value)
         self._set_waiter_result(job_id)
@@ -183,6 +189,15 @@ class Runner:
             self.executor.cancel_solve(job_id)
         except Exception:
             logger.exception("the executor could not stop job %r", job_id)
+        else:
+            self._discard_the_handovers(job_id)
+
+    def _discard_the_handovers(self, job_id: str) -> None:
+        """The start-up sweep deletes what a failure here leaves."""
+        try:
+            self._handover.discard_handovers(job_id)
+        except Exception:
+            logger.exception("could not discard the handovers of cancelled job %r", job_id)
 
     def find_outcome(self, run_id: str) -> Outcome | None:
         return self.get_latest_job(run_id).outcome
@@ -208,7 +223,7 @@ class Runner:
             raise UnknownResultError(run_id) from gone
         return build_run_result(authored.network)
 
-    def _build_no_results_error(self, run_id: str) -> RunNotFinishedError:
+    def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
         status = self.get_status(run_id)
         if status is JobStatus.CANCELLED:
             return RunCancelledError(run_id)

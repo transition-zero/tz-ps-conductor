@@ -10,10 +10,13 @@ from typing import Any
 import pytest
 from dbos import DBOS, WorkflowStatusString
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig
+from tz_ps_http.routes import get_runner_dependency
+from tz_ps_models import NetworkRef
+from tz_ps_runner import HandoverSpace, Runner
 
 from tests.steps.api_client import build_client, get, network_url, post
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _object_store, _start
 from tests.support.solve_process_stand_in import (
     ATTEMPTS,
     HEARTBEATS,
@@ -21,7 +24,7 @@ from tests.support.solve_process_stand_in import (
 )
 from tests.support.waits import stops_growing, wait_until
 from tz_ps_composer import dependencies
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config, get_warehouse
 
 # Longer than a solve process takes to start, so one that was going to start has.
 _NO_START_SECONDS = 3.0
@@ -49,6 +52,28 @@ def _start_with_stand_in(
     build_stand_in_settings = build_stand_in_settings_builder(mode)
     monkeypatch.setattr(dependencies, "build_solve_process_settings", build_stand_in_settings)
     _start(context, build_client(context.stack))
+
+
+class _ExecutorThatStopsPartWayThroughThePublish:
+    def __init__(self, runs: DurableRunStore) -> None:
+        self.runs = runs
+
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
+    def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
+        self.runs.mark_running(job_id)
+        self.runs.mark_publishing(job_id)
+
+
+def _build_runner_that_stops_part_way_through_the_publish(run_store: DurableRunStore) -> Runner:
+    return Runner(
+        run_store=run_store,
+        networks=get_warehouse().networks,
+        projects=get_warehouse().projects,
+        executor=_ExecutorThatStopsPartWayThroughThePublish(run_store),
+        handover=HandoverSpace(_object_store()),
+    )
 
 
 def _root() -> Path:
@@ -103,6 +128,13 @@ def _(
     durable = {"max_attempts": 3, "backoff_seconds": seconds, "backoff_rate": 1.0}
     _start_with_stand_in(lifecycle_context, monkeypatch, "transient", durable)
     cancel_context.retry_wait_seconds = seconds
+
+
+@given("a running API whose runs stop part way through writing their results")
+def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore) -> None:
+    runner = _build_runner_that_stops_part_way_through_the_publish(run_store)
+    overrides = {get_runner_dependency: lambda: runner}
+    _start(lifecycle_context, build_client(lifecycle_context.stack, overrides))
 
 
 @when("the run's solve process has started")
@@ -164,6 +196,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then("the run reads as cancelled")
 def _(lifecycle_context: LifecycleContext) -> None:
     _assert_cancelled(_get_run(lifecycle_context, lifecycle_context.run_id))
+
+
+@then("the run reads as running")
+def _(lifecycle_context: LifecycleContext) -> None:
+    run = _get_run(lifecycle_context, lifecycle_context.run_id)
+    assert run["status"] == "running", run
 
 
 @then("the run's solve process stops")
