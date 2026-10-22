@@ -421,7 +421,9 @@ function ReviewTable({ rows }: { rows: readonly PlannedRow[] }) {
 							<td className="px-3 py-1.5 text-end text-muted-foreground tabular-nums">
 								{row.row}
 							</td>
-							<td className="px-3 py-1.5 font-mono text-xs">{row.fileName}</td>
+							<td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">
+								{row.fileName}
+							</td>
 							<td className={`px-3 py-1.5 ${STATE_CLASSES[row.state]}`}>
 								{row.state}
 							</td>
