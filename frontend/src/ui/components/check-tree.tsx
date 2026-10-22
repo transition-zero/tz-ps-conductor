@@ -150,7 +150,7 @@ export function CheckTree<T>({
 					Select all
 				</span>
 				<span className="text-muted-foreground text-xs">
-					{count} of {items.length} selected
+					{count} of {open.length} selected
 				</span>
 			</div>
 			<div className={cn("overflow-y-auto rounded-lg border", className)}>

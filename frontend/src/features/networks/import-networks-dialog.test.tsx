@@ -282,6 +282,42 @@ test("a name in use in the project gets the next free name and a warning", async
 	expect(importButton()).toBeEnabled();
 });
 
+test("a stem with a space at its end is named as the trimmed stem, so it takes the next free name beside the same stem", async () => {
+	// Act
+	await importFolder(
+		directory("scenarios", [fakeFile("foo .nc"), fakeFile("foo.nc")]),
+	);
+
+	// Assert
+	expect(
+		[nameOf("scenarios/foo .nc"), nameOf("scenarios/foo.nc")]
+			.map((input) => (input as HTMLInputElement).value)
+			.sort(),
+	).toEqual(["foo", "foo 2"]);
+	expect(importButton()).toBeEnabled();
+});
+
+test("a taken name of 100 characters is shortened to make room, so its free name stays within 100", async () => {
+	// Arrange
+	const stem = `${"a".repeat(50)}${"b".repeat(50)}`;
+
+	// Act
+	await importFolder(
+		directory("scenarios", [fakeFile(`${stem}.nc`)]),
+		networkPage([network("Sandbox", stem)]),
+	);
+
+	// Assert
+	const name = (nameOf(`scenarios/${stem}.nc`) as HTMLInputElement).value;
+	expect(name.length).toBeLessThanOrEqual(100);
+	expect(name).toBe(`${"a".repeat(49)}…${"b".repeat(48)}`);
+	expect(
+		dialog().getByText(
+			`Shortened to 100 characters or fewer. ${stem} is taken in Sandbox. ${name} is free.`,
+		),
+	).toBeInTheDocument();
+});
+
 test("a character a name cannot hold is replaced with _, and a long name is shortened, each with a warning", async () => {
 	// Arrange
 	const long = "a_very_long_folder_name_of_scenarios";
@@ -326,6 +362,7 @@ test("a file the app refuses shows why, with its box off and disabled", async ()
 		),
 	).toBeInTheDocument();
 	expect(importButton()).toHaveAccessibleName("Import 1 network");
+	expect(dialog().getByText("1 of 1 selected")).toBeInTheDocument();
 });
 
 test("a folder with no .nc files says so, with the files left out", async () => {

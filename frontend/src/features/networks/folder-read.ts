@@ -55,18 +55,38 @@ function replacedWords(replaced: ReadonlySet<string>): string {
 }
 
 // Leading folders go first, then the middle of the stem.
-function capped(folders: readonly string[], stem: string): string {
+function capped(folders: readonly string[], stem: string, cap: number): string {
 	const join = (parts: readonly string[]) => parts.join(" - ");
 	let name = join([...folders, stem]);
-	for (let dropped = 1; name.length > NAME_CAP; dropped += 1) {
+	for (let dropped = 1; name.length > cap; dropped += 1) {
 		if (dropped > folders.length) {
-			const room = NAME_CAP - 1;
+			const room = cap - 1;
 			const head = Math.ceil(room / 2);
 			return `${stem.slice(0, head)}…${stem.slice(stem.length - (room - head))}`;
 		}
 		name = join(["…", ...folders.slice(dropped), stem]);
 	}
 	return name;
+}
+
+// The number after a taken name counts against the cap, so the name before it is
+// shortened to make room.
+function freeName(
+	folders: readonly string[],
+	stem: string,
+	taken: readonly string[],
+): { base: string; name: string } {
+	for (let room = NAME_CAP; ; ) {
+		const base = capped(folders, stem, room).trim();
+		const name =
+			room < NAME_CAP && nameInUse(base, taken) === undefined
+				? base
+				: nextNewName(base, taken);
+		if (name.length <= NAME_CAP) {
+			return { base, name };
+		}
+		room = NAME_CAP - (name.length - base.length);
+	}
 }
 
 function comparePaths(a: string, b: string): number {
@@ -100,31 +120,35 @@ export function readFolder(
 			const parts = path.split("/");
 			const stem = (parts.at(-1) ?? "").replace(/\.[^.]*$/, "");
 			const replaced = new Set<string>();
-			const built = capped(
-				parts.slice(0, -1).map((part) => cleaned(part, replaced)),
-				cleaned(stem, replaced),
-			);
-			const warnings: string[] = [];
-			if (replaced.size > 0) {
-				warnings.push(replacedWords(replaced));
-			}
-			if (built.length < [...parts.slice(0, -1), stem].join(" - ").length) {
-				warnings.push(`Shortened to ${NAME_CAP} characters or fewer.`);
-			}
+			const folders = parts.slice(0, -1).map((part) => cleaned(part, replaced));
+			const cleanStem = cleaned(stem, replaced);
+			let base = capped(folders, cleanStem, NAME_CAP).trim();
+			let name = base;
+			let taken: string | undefined;
 			const refusal = fileProblem(file);
-			let name = built;
 			if (refusal === undefined) {
-				const taken = [...networks, ...used];
-				const held = nameInUse(name, taken);
+				const names = [...networks, ...used];
+				const held = nameInUse(name, names);
 				if (held !== undefined) {
-					name = nextNewName(name, taken);
+					({ base, name } = freeName(folders, cleanStem, names));
 					const where =
 						nameInUse(held, networks) === undefined
 							? "by another file"
 							: `in ${projectLabel(project)}`;
-					warnings.push(`${held} is taken ${where}. ${name} is free.`);
+					taken = `${held} is taken ${where}. ${name} is free.`;
 				}
 				used.push(name);
+			}
+			const warnings: string[] = [];
+			if (replaced.size > 0) {
+				warnings.push(replacedWords(replaced));
+			}
+			const whole = [...parts.slice(0, -1), stem].join(" - ").trim();
+			if (base.length < whole.length) {
+				warnings.push(`Shortened to ${NAME_CAP} characters or fewer.`);
+			}
+			if (taken !== undefined) {
+				warnings.push(taken);
 			}
 			const shown = `${prefix}${path}`;
 			return {
