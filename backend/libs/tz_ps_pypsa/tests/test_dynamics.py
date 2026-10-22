@@ -638,7 +638,7 @@ class TestImportingACurve:
     generator priced at 0.0 with only a log line to say so.
     """
 
-    def _curve_frame(self, columns: list[tuple[str, str]], rows: list[list[float]]) -> pd.DataFrame:
+    def _curve_frame(self, columns: list[tuple[str, str]], rows: list[list[Any]]) -> pd.DataFrame:
         return pd.DataFrame(
             rows,
             index=pd.Index(range(len(rows)), name="breakpoint"),
@@ -723,6 +723,45 @@ class TestImportingACurve:
         assert model.find_component(_solar()).parameters == ()
         assert "solar" in caplog.text
         assert "marginal_cost" in caplog.text
+
+    def test_text_in_a_padding_row_does_not_cost_the_curve(self) -> None:
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")],
+                [[0.0, 0.0], [1.0, 75.0], ["n/a", float("nan")]],
+            ).astype(object)
+        }
+
+        model = _import(_network([group]))
+
+        curve = model.find_component(_solar()).find_parameter("marginal_cost")
+        assert curve is not None
+        assert _held(curve.x_values) == (0.0, 1.0)
+
+    def test_text_in_a_breakpoint_is_reported_not_fatal(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        group = _gen_group({"solar": {"bus": "z1"}, "wind": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [
+                    ("solar", "p_pu"),
+                    ("solar", "marginal_cost"),
+                    ("wind", "p_pu"),
+                    ("wind", "marginal_cost"),
+                ],
+                [[0.0, 0.0, 0.0, 0.0], [1.0, "n/a", 1.0, 75.0]],
+            ).astype(object)
+        }
+
+        with caplog.at_level("WARNING"):
+            model = _import(_network([group]))
+
+        wind = ComponentKey(name="wind", component_type="Generator")
+        assert model.find_component(wind).find_parameter("marginal_cost") is not None
+        assert model.find_component(_solar()).find_parameter("marginal_cost") is None
+        assert "not a number" in caplog.text
 
     def test_a_curve_the_model_refuses_is_reported_not_fatal(
         self, caplog: pytest.LogCaptureFixture

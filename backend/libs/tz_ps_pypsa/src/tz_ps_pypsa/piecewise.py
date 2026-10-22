@@ -45,7 +45,18 @@ def _list_curves(
         return []
     found = []
     for name in dict.fromkeys(columns.get_level_values("name")):
-        x_values, values = _read_breakpoints(frame, name, attribute)
+        try:
+            x_values, values = _read_breakpoints(frame, name, attribute)
+        except (TypeError, ValueError) as refused:
+            logger.warning(
+                "%r carries a curve for %r with a breakpoint that is not a number; "
+                "it is not imported: %s",
+                str(name),
+                attribute,
+                refused,
+                extra=NetworkFileWarning.build_log_extra(component_type, str(name), attribute),
+            )
+            continue
         if len(values) < 2:
             # One point describes no line, so there is nothing to hold.
             logger.warning(
@@ -70,10 +81,11 @@ def _read_breakpoints(
     x_axis = next((column for column in held.columns if column != attribute), None)
     if x_axis is None or attribute not in held.columns:
         return np.empty(0), np.empty(0)
-    x_values = held[x_axis].to_numpy(dtype=np.float64)
-    values = held[attribute].to_numpy(dtype=np.float64)
-    is_breakpoint = ~(np.isnan(x_values) | np.isnan(values))
-    return x_values[is_breakpoint], values[is_breakpoint]
+    breakpoints = held[held[x_axis].notna() & held[attribute].notna()]
+    return (
+        breakpoints[x_axis].to_numpy(dtype=np.float64),
+        breakpoints[attribute].to_numpy(dtype=np.float64),
+    )
 
 
 def _set_curve(

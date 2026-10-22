@@ -20,7 +20,7 @@ import yaml
 from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
 from tz_ps_models.float_array import are_equal_values
 from tz_ps_models.network import normalise_timesteps
-from tz_ps_models.values import MetadataValue
+from tz_ps_models.values import MetadataValue, normalise_series
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
 from tz_ps_calliope.attribute_names import build_attribute_name
@@ -151,7 +151,7 @@ def _label(dimensions: Sequence[Hashable], index: Any) -> dict[str, str]:
 
 
 def _build_series(values: pd.Series, timesteps: pd.DatetimeIndex) -> npt.NDArray[np.float64]:
-    return values.reindex(timesteps).to_numpy(dtype=np.float64)
+    return normalise_series(values.reindex(timesteps).to_numpy())
 
 
 def _normalise(value: Any) -> MetadataValue:

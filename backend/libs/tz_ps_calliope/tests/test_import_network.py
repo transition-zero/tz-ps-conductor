@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from pydantic import ValidationError
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_models import ComponentModel, NetworkModel
@@ -254,6 +255,20 @@ def test_a_series_with_a_gap_that_every_node_holds_alike_goes_on_the_tech() -> N
         _find(model, "Tech", "ccgt").find_value("source_use_max"), [math.nan, 2.0]
     )
     assert _find(model, "TechNode", "ccgt@region1").find_value("source_use_max") is None
+
+
+def test_a_series_holding_text_is_refused_by_the_float_array_check() -> None:
+    read = _read_model(
+        {
+            "source_use_max": _over(
+                ("timesteps", "techs"),
+                {(_TIMESTEPS[0], "ccgt"): 1.0, (_TIMESTEPS[1], "ccgt"): "invalid"},
+            )
+        }
+    )
+
+    with pytest.raises(ValidationError, match="invalid"):
+        _import(read)
 
 
 def test_a_nan_that_every_node_holds_goes_on_the_tech() -> None:
