@@ -1561,6 +1561,13 @@ def test_the_desktop_build_keeps_its_files_only_once_the_app_passed_its_smoke_te
     assert _index_named(job, _CHANNEL_CHECK) < smoke
 
 
+def test_the_macos_app_is_not_opened_on_the_self_hosted_mac() -> None:
+    job = _package_job()
+    smoke = job["steps"][_step_index(job, "--project app")]
+
+    assert smoke["if"] == "runner.os != 'macOS'"
+
+
 def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:
     config = yaml.safe_load(_ELECTRON_BUILDER.read_text(encoding="utf-8"))
 

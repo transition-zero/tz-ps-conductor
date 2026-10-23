@@ -60,20 +60,22 @@ under `CI`); its Calliope test needs that venv synced with the calliope extra. W
 `DESKTOP_APP_EXECUTABLE` set to a packaged app's executable (under `release/*-unpacked/`
 or `release/mac-arm64/`) it tests that app and the backend it carries.
 
-`.github/workflows/desktop.yml` builds the payload, packages and smoke-tests on Windows,
-Ubuntu 22.04 and macOS arm64, writes the sizes to the job summary, and keeps each OS's
-installer, its blockmap and the update metadata as the workflow artifact
-`desktop-app-<OS>`. It never publishes. `release.yml` and `nightly-release.yml` call it
-after `build-wheel` with the version to stamp, and attach those files to the GitHub
-Release they create; a dry run builds them and attaches nothing. A release builds all
-three OSes; a nightly builds Windows and Linux, and macOS on Tuesdays (UTC) or when
-dispatched by hand. On a push or pull request, the Windows and Linux jobs also build the
-same app again as the next patch's nightly in `release-next/`, and run the `update`
-project: `DESKTOP_UPDATE_FROM` and `DESKTOP_UPDATE_TO` name the two release directories.
-It installs N, serves N and N+1 from `tests/fixtures/fake-github.ts`, lets N update
-itself through the public and the private provider, and writes the bytes each download
-took to the job summary. On Linux it also quits once during a run, through a stand-in
-backend, and checks the update waits for the next quit.
+`.github/workflows/desktop.yml` builds the payload and packages on Windows, Ubuntu 22.04
+and macOS arm64, and smoke-tests on Windows and Linux only: macOS runs on a self-hosted
+Mac whose runner user is switched out, where Electron opens no window. It writes the
+sizes to the job summary, and keeps each OS's installer, its blockmap and the update
+metadata as the workflow artifact `desktop-app-<OS>`. It never publishes. `release.yml`
+and `nightly-release.yml` call it after `build-wheel` with the version to stamp, and
+attach those files to the GitHub Release they create; a dry run builds them and attaches
+nothing. A release builds all three OSes; a nightly builds Windows and Linux, and macOS
+on Tuesdays (UTC) or when dispatched by hand. On a push or pull request, the Windows and
+Linux jobs also build the same app again as the next patch's nightly in `release-next/`,
+and run the `update` project: `DESKTOP_UPDATE_FROM` and `DESKTOP_UPDATE_TO` name the two
+release directories. It installs N, serves N and N+1 from
+`tests/fixtures/fake-github.ts`, lets N update itself through the public and the private
+provider, and writes the bytes each download took to the job summary. On Linux it also
+quits once during a run, through a stand-in backend, and checks the update waits for the
+next quit.
 
 ## Layout
 
