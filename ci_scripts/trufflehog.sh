@@ -19,7 +19,7 @@
 # Override for a one-off with TRUFFLEHOG_VERSION=3.x.y.
 set -euo pipefail
 
-TRUFFLEHOG_VERSION="${TRUFFLEHOG_VERSION:-3.96.0}"
+TRUFFLEHOG_VERSION="${TRUFFLEHOG_VERSION:-3.99.2}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/trufflehog/${TRUFFLEHOG_VERSION}"
 BIN="${CACHE_DIR}/trufflehog"
 
@@ -27,7 +27,7 @@ BIN="${CACHE_DIR}/trufflehog"
 # the pinned version, otherwise it would reintroduce the drift the pin exists to
 # prevent. `trufflehog --version` writes "trufflehog <version>" to stderr, so
 # take the last field of the first line and compare for equality: a substring
-# test would also accept 3.96.0-beta and 3.96.01.
+# test would also accept 3.99.2-beta and 3.99.21.
 path_bin="$(command -v trufflehog 2>/dev/null || true)"
 path_version=""
 if [ -n "$path_bin" ]; then

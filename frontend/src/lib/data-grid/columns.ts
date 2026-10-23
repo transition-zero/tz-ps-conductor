@@ -51,6 +51,10 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	onSpace?: (row: TRow) => boolean;
 	// False leaves the column out of every CSV export, shown or not.
 	exported?: boolean;
+	// The column's CSV header; its headerName otherwise.
+	exportHeader?: string;
+	// The column's CSV cell, in place of its valueFormatter's or valueGetter's.
+	exportValue?: (row: TRow) => string | number | boolean | null;
 };
 
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
@@ -74,6 +78,8 @@ export function toColDef<TRow>(
 		editor,
 		onSpace,
 		exported: _exported,
+		exportHeader: _exportHeader,
+		exportValue: _exportValue,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,

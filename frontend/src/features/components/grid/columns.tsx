@@ -112,6 +112,30 @@ function timestepsOf(
 
 const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
 
+// What the import reads back as the component holds it: an unset field is empty, not
+// its default, and a series or a curve is the label the import skips.
+function exportValue(
+	field: FieldDescription,
+	row: DraftRow,
+	series: TypeSeries,
+) {
+	const timesteps = timestepsOf(field, row.key, series);
+	if (timesteps !== undefined) {
+		return seriesChip(timesteps);
+	}
+	const value = row.body[field.name];
+	if (
+		typeof value === "string" ||
+		typeof value === "number" ||
+		typeof value === "boolean"
+	) {
+		return value;
+	}
+	return value === null || value === undefined ? null : displayValue(value);
+}
+
+export const exportedRow = (row: DraftRow) => row.status !== "deleted";
+
 function targetToken(
 	reference: FieldReference | null,
 	tokens: ReadonlyMap<string, string>,
@@ -388,6 +412,7 @@ function nameColumn(
 	return {
 		colId: "name",
 		headerName: "Name",
+		exportHeader: "name",
 		valueGetter: ({ data }) => data?.body.name,
 		cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
 			row === undefined
@@ -659,6 +684,8 @@ export function componentColumns(
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
+				exportHeader: field.name,
+				exportValue: (row) => exportValue(field, row, context.series),
 				valueGetter: ({ data }) =>
 					timestepsOf(field, data?.key, context.series) === undefined
 						? sortValue(field, data)

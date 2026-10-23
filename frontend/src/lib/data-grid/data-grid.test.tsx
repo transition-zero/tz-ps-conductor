@@ -235,6 +235,7 @@ describe("export", () => {
 		// Arrange
 		const rows: Plant[] = [
 			{ id: "p1", name: "=HYPERLINK(1)", technology: "@solar", capacity: -5 },
+			{ id: "p2", name: "'=quoted", technology: "\nhydro", capacity: 1 },
 		];
 		renderWithQuery(
 			<DataGrid
@@ -251,9 +252,50 @@ describe("export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+		expect((await downloads[0]?.text)?.split("\r\n")).toEqual([
 			'"Name","Technology","Capacity"',
+			`"''=quoted","'\nhydro","1"`,
 			`"'=HYPERLINK(1)","'@solar","-5"`,
+		]);
+	});
+
+	test("a column's export header and value replace its own, and a row exportRow refuses is left out", async () => {
+		// Arrange
+		const columns: DataGridColumn<Plant>[] = [
+			{ field: "name", headerName: "Name", exportHeader: "name" },
+			{
+				field: "technology",
+				headerName: "Technology",
+				exportValue: (plant) =>
+					plant.technology === "wind" ? null : `=${plant.technology}`,
+			},
+			{ field: "capacity", headerName: "Capacity" },
+		];
+		renderWithQuery(
+			<DataGrid
+				columns={columns}
+				rows={PLANTS}
+				rowId={plantId}
+				exportName="plants"
+				exportRow={(plant) => plant.id !== "p2"}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("CSV (selected columns)");
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(2));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","Technology","Capacity"',
+			`"Alqueva","'=hydro","520"`,
+			'"Tarifa","","90"',
+		]);
+		expect(JSON.parse((await downloads[1]?.text) ?? "")).toEqual([
+			PLANTS[0],
+			PLANTS[2],
 		]);
 	});
 

@@ -147,7 +147,7 @@ test("the quick filter, a column sort and the CSV export work on the rows shown"
 	const file = await (await download).path();
 	const lines = (await readFile(file, "utf8")).trim().split(/\r?\n/);
 	expect(lines).toHaveLength(3);
-	expect(lines[0]).toContain("Name");
+	expect(lines[0]).toMatch(/^"?name"?,/);
 	expect(lines[1]).toMatch(/^"?fr-nuclear"?,/);
 	expect(lines[2]).toMatch(/^"?es-nuclear"?,/);
 });
