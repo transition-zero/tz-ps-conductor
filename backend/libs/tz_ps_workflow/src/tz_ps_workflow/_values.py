@@ -8,7 +8,7 @@ from typing import Any, Final
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
 
-from tz_ps_workflow._step import is_step_enum
+from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow._types import build_type_text
 from tz_ps_workflow.errors import TypeMismatchError, UnsupportedValueError
 

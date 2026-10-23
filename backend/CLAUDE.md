@@ -521,6 +521,42 @@ The run and job contracts are the `RunStore` docstrings
 - **A solver in the calling process may ignore `SolveRequest.cancellation`,** and its
   solve then runs to its end. Only `LocalProcessSolver` kills its process on a cancel.
 
+### Workflow runs
+
+The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
+
+- **A run uses only the steps a `tz_ps_workflow.steps` entry point announces.** An entry
+  point names a module, and `tz_ps_workflow._registry.discover_steps` imports each once per
+  process and collects every top-level `@step` function defined there, not one it imports.
+  A module that fails to import is logged and kept as broken. `Workflow.run` refuses, before
+  anything runs, a step of a broken module (`StepPackageBrokenError`, with the cause), a step
+  of a module no entry point announces (`UnknownStepError`), and a step whose name two
+  modules announce (`DuplicateStepNameError`, naming both packages); `list_steps` leaves the
+  last kind out. `add_step` checks none of these, so a workflow can be built and written
+  before its package is installed. `tz_ps_testing` announces `tz_ps_testing.workflow_steps`,
+  and the workflow tests install a package of their own with `install_step_package`.
+- **`@step` wraps the function**, and `functools.wraps` keeps the `__module__` and
+  `__name__` the generated module imports it by. A call with `id=` is a step of the active
+  run, and one outside a run raises `StepOutsideRunError`; a call with no `id` is a plain
+  call, for a test of the step. `@step` refuses a return type that is not a `Network`, a
+  plain value, or a frozen pydantic model whose fields are of these; a type it cannot yet
+  resolve is checked again at `add_step`.
+- **The engine runs the generated module, on a thread and an event loop of its own.**
+  `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with no
+  version, or a saved `Network`, becomes the current version, and a `Network` with
+  unsaved changes is `UnsavedNetworkError`), executes the text `build_module_text` gives,
+  and answers a `WorkflowRun` at once. The entry function runs through `asyncio.to_thread`,
+  and each step call goes back to the loop: an async step through
+  `StepRecorder.run_async_step`, a sync step through `asyncio.to_thread` and
+  `StepRecorder.run_step`, because the DBOS form of a sync step refuses a running loop. The
+  thread starts in a copy of the caller's context, so a context variable reaches each step.
+  `get_current_step` gives a built-in step its run id and step key.
+- **A run keeps its statuses in its own process** (`RunReport`): the run's
+  `WorkflowRunStatus`, and one `StepRecord` for each step, with its error type and message
+  when it failed. `await run` waits for the end whatever the outcome. The step key of a
+  step is its id, and a run refuses a condition or a loop (`UnsupportedWorkflowError`).
+  `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
+
 ### Network file imports
 
 Design: `docs/specs/2026-10-09-network-file-import-design.md`.

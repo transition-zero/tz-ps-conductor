@@ -9,7 +9,11 @@ from typing import Any, Final
 from tz_ps_workflow._graph import StepCall
 from tz_ps_workflow._names import validate_keyword_name, validate_step_id
 from tz_ps_workflow._references import Reference
-from tz_ps_workflow._step import get_step_definition, validate_importable_step
+from tz_ps_workflow._step import (
+    get_step_definition,
+    validate_importable_step,
+    validate_step_return_type,
+)
 from tz_ps_workflow._types import get_annotations
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import MissingArgumentError, UnknownArgumentError
@@ -64,6 +68,7 @@ def _validate_step(step_id: str, function: Callable[..., object]) -> None:
     validate_step_id(step_id)
     get_step_definition(function)
     validate_importable_step(function)
+    validate_step_return_type(function)
 
 
 def _build_arguments_with_input(

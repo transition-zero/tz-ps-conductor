@@ -33,6 +33,11 @@ dependencies = [
 [project.entry-points.pytest11]
 tz_ps_testing = "tz_ps_testing.fixtures"
 
+# A run uses only the steps an entry point announces, so the workflow tests' steps are
+# announced too.
+[project.entry-points."tz_ps_workflow.steps"]
+testing = "tz_ps_testing.workflow_steps"
+
 [tool.uv.sources]
 tz-ps-composer-backend = { workspace = true }
 tz-ps-workflow = { workspace = true }
