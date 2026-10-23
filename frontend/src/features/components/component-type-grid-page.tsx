@@ -340,11 +340,7 @@ export function ComponentTypeGridPage({
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
 				exportColumnar={(shown) =>
-					columnarBodies(
-						shown.map(componentBody),
-						description,
-						networkRead.timesteps?.length ?? 0,
-					)
+					columnarBodies(shown.map(componentBody), description)
 				}
 				exportRow={exportedRow}
 				onMeasured={setGridWidth}

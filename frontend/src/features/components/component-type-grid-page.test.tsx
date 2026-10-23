@@ -584,13 +584,14 @@ describe("export", () => {
 		expect(planned.warnings).toEqual([]);
 	});
 
-	test("a columnar JSON export of as many components as timesteps still reads back as all unchanged", async () => {
+	test("a columnar JSON export writes components that differ on a series field as their own objects", async () => {
 		// Arrange
 		const rows = [
-			component("Generator", "ES1-solar", { bus: "ES1", p_max_pu: 0.2 }),
+			component("Generator", "ES1-solar", { bus: "ES1" }),
 			component("Generator", "ES1-wind", { bus: "ES1", p_max_pu: 0.4 }),
+			component("Generator", "ES1-ccgt", { bus: "ES1" }),
 		];
-		arrange({ rows, series: {}, timesteps: ["t1", "t2"] });
+		arrange({ rows, series: {}, timesteps: ["t1", "t2", "t3"] });
 		await renderComponentGrid();
 		await screen.findByTestId(gridTestId.cell("ES1-wind", "bus"));
 
@@ -599,7 +600,13 @@ describe("export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		const file = readComponents((await downloads[0]?.text) ?? "", "json");
+		const text = (await downloads[0]?.text) ?? "";
+		const objects = JSON.parse(text);
+		expect(objects).toHaveLength(2);
+		expect(objects[0].bus).toBe("ES1");
+		expect(objects[0].name).toEqual(["ES1-solar", "ES1-ccgt"]);
+		expect(objects[1].name).toBe("ES1-wind");
+		const file = readComponents(text, "json");
 		if ("problem" in file) {
 			throw new Error(file.problem);
 		}
@@ -609,7 +616,7 @@ describe("export", () => {
 				description: GENERATOR,
 				rows: overlayRows(emptyDraft("v-8"), "generators", "Generator", rows),
 				series: {},
-				timesteps: 2,
+				timesteps: 3,
 				references: { components: new Map(), standard: new Map() },
 			},
 			"update",
@@ -619,7 +626,7 @@ describe("export", () => {
 		}
 		expect(
 			planned.rows.map(({ state, problems }) => [state, problems]),
-		).toEqual(Array(2).fill(["unchanged", []]));
+		).toEqual(Array(3).fill(["unchanged", []]));
 	});
 
 	test("JSON holds each row's component body", async () => {
