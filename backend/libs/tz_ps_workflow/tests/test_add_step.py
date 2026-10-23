@@ -17,6 +17,7 @@ from tz_ps_testing.workflow_steps import (
     load,
     remove_components,
     set_component_values,
+    save,
     set_description,
     set_marginal_cost,
 )
@@ -444,6 +445,16 @@ def test_add_step_refuses_a_keyword_that_is_not_a_python_name() -> None:
         )
 
 
+def test_a_value_changed_after_add_step_leaves_the_workflow_as_it_was(tmp_path: Path) -> None:
+    descriptions = ["first"]
+    workflow = _start_workflow().add_step("describe", set_description, description=descriptions)
+
+    descriptions.append("second")
+    workflow.write(tmp_path / "cheap_gas.py")
+
+    assert 'description=["first"]' in (tmp_path / "cheap_gas.py").read_text(encoding="utf-8")
+
+
 def test_add_step_refuses_two_steps_that_the_module_would_import_under_one_name(
     build_step_module: Callable[[str, str], types.ModuleType],
 ) -> None:
@@ -498,3 +509,14 @@ class _CopiesToAnInt:
 def test_add_step_refuses_a_value_before_it_copies_it(value: object) -> None:
     with pytest.raises(UnsupportedValueError, match="'describe'"):
         _start_workflow().add_step("describe", set_description, description=value)
+
+
+def test_a_step_function_used_by_two_steps_is_one_import(tmp_path: Path) -> None:
+    (
+        _start_workflow()
+        .add_step("first", save, title="first")
+        .add_step("second", save, Output("load"), title="second")
+        .write(tmp_path / "cheap_gas.py")
+    )
+
+    assert "import load, save\n" in (tmp_path / "cheap_gas.py").read_text(encoding="utf-8")
