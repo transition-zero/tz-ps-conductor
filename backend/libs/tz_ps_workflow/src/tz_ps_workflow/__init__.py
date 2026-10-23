@@ -7,10 +7,14 @@ from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._references import LoopInput, Output, Var
-from tz_ps_workflow._step import Recovery, step
+from tz_ps_workflow._registry import StepDescription, list_steps
+from tz_ps_workflow._run import WorkflowRun
+from tz_ps_workflow._step import step
+from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._workflow import Workflow
 from tz_ps_workflow.errors import (
     DuplicateStepError,
+    DuplicateStepNameError,
     DuplicateStopConditionError,
     DuplicateVariableError,
     InvalidPassLimitError,
@@ -22,15 +26,21 @@ from tz_ps_workflow.errors import (
     NotAStepError,
     ReservedNameError,
     StepNotFoundError,
+    StepOutsideRunError,
+    StepPackageBrokenError,
     TypeMismatchError,
     UnimportableStepError,
     UnknownArgumentError,
     UnknownOutputAttributeError,
+    UnknownStepError,
     UnresolvedAnnotationError,
+    UnsavedNetworkError,
     UnsupportedConditionError,
     UnsupportedLoopTypeError,
+    UnsupportedReturnTypeError,
     UnsupportedValueError,
     UnsupportedVariableTypeError,
+    UnsupportedWorkflowError,
     VariableNotFoundError,
     VariableOrderError,
     WorkflowError,
@@ -43,6 +53,7 @@ __all__ = [
     "Any",
     "Branch",
     "DuplicateStepError",
+    "DuplicateStepNameError",
     "DuplicateStopConditionError",
     "DuplicateVariableError",
     "Equal",
@@ -64,20 +75,29 @@ __all__ = [
     "Output",
     "Recovery",
     "ReservedNameError",
+    "StepDescription",
     "StepNotFoundError",
+    "StepOutsideRunError",
+    "StepPackageBrokenError",
     "TypeMismatchError",
     "UnimportableStepError",
     "UnknownArgumentError",
     "UnknownOutputAttributeError",
+    "UnknownStepError",
     "UnresolvedAnnotationError",
+    "UnsavedNetworkError",
     "UnsupportedConditionError",
     "UnsupportedLoopTypeError",
+    "UnsupportedReturnTypeError",
     "UnsupportedValueError",
     "UnsupportedVariableTypeError",
+    "UnsupportedWorkflowError",
     "Var",
     "VariableNotFoundError",
     "VariableOrderError",
     "Workflow",
     "WorkflowError",
+    "WorkflowRun",
+    "list_steps",
     "step",
 ]

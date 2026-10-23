@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import types
+from collections.abc import Callable, Mapping
+from typing import cast
+from uuid import uuid4
+
+from tz_ps_ports import InProcessStepRecorder
+
+from tz_ps_workflow._engine import EngineRun, start_engine
+from tz_ps_workflow._generator import build_module_text
+from tz_ps_workflow._graph import ConditionStep, LoopStep, StepCall, WorkflowGraph
+from tz_ps_workflow._names import build_python_name
+from tz_ps_workflow._registry import discover_steps
+from tz_ps_workflow._run import WorkflowRun
+from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._run_values import build_run_values
+from tz_ps_workflow.errors import UnsupportedWorkflowError
+
+
+def start_workflow_run(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowRun:
+    """Checks the steps and the values before anything runs, and answers once the run has
+    started."""
+    calls = _list_step_calls(graph)
+    registry = discover_steps()
+    for call in calls:
+        registry.validate_usable_step(call.function)
+    values = build_run_values(graph, given)
+    run_id = uuid4().hex
+    report = RunReport()
+    entry = _load_entry_function(graph)
+    start_engine(EngineRun(run_id, InProcessStepRecorder(), report, entry, values))
+    return WorkflowRun(run_id, values, report)
+
+
+def _list_step_calls(graph: WorkflowGraph) -> list[StepCall]:
+    for step in graph.steps:
+        if isinstance(step, ConditionStep | LoopStep):
+            kind = "condition" if isinstance(step, ConditionStep) else "loop"
+            raise UnsupportedWorkflowError(
+                f"the workflow {graph.name!r} holds the {kind} {step.step_id!r}, and a run "
+                "takes a workflow of steps alone"
+            )
+    return [step for step in graph.steps if isinstance(step, StepCall)]
+
+
+def _load_entry_function(graph: WorkflowGraph) -> Callable[..., object]:
+    """Runs the generated text of ``graph``, which nothing stored or changed, as the module
+    a run executes."""
+    python_name = build_python_name(graph.name)
+    text = build_module_text(graph, f"{python_name}.py")
+    module = types.ModuleType(python_name)
+    exec(compile(text, f"<workflow {graph.name}>", "exec"), module.__dict__)
+    return cast(Callable[..., object], module.__dict__[python_name])

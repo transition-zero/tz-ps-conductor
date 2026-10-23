@@ -8,7 +8,7 @@ from typing import Any, Final, Union, get_args, get_origin, get_type_hints
 from pydantic import BaseModel
 from tz_ps_models import NetworkRef
 
-from tz_ps_workflow._step import is_step_enum
+from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow.errors import UnresolvedAnnotationError, UnsupportedVariableTypeError
 
 _VARIABLE_TYPES: Final = frozenset({bool, int, float, str, NetworkRef})

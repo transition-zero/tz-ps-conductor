@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import importlib
 import subprocess
 import sys
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 import pytest
@@ -61,3 +62,52 @@ def run_ruff() -> Callable[..., subprocess.CompletedProcess[str]]:
         )
 
     return run
+
+
+InstallStepPackage = Callable[[str, Mapping[str, str], Mapping[str, str]], None]
+
+
+@pytest.fixture
+def install_step_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[InstallStepPackage]:
+    """Installs a distribution as pip leaves one, its modules and the
+    ``tz_ps_workflow.steps`` entry points that announce some of them, and makes the next
+    registry read discover the steps again."""
+    site = tmp_path / "site-packages"
+    site.mkdir()
+    monkeypatch.syspath_prepend(str(site))
+    written: list[str] = []
+
+    def install(name: str, modules: Mapping[str, str], entry_points: Mapping[str, str]) -> None:
+        for module, source in modules.items():
+            _write_module(site, module, source)
+            written.append(module)
+        _write_metadata(site, name, entry_points)
+        importlib.invalidate_caches()
+        monkeypatch.setattr("tz_ps_workflow._registry._discovered", None)
+
+    yield install
+    for module in written:
+        sys.modules.pop(module, None)
+
+
+def _write_metadata(site: Path, name: str, entry_points: Mapping[str, str]) -> None:
+    metadata = site / f"{name.replace('-', '_')}-1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n", encoding="utf-8"
+    )
+    lines = [f"{entry} = {module}" for entry, module in entry_points.items()]
+    (metadata / "entry_points.txt").write_text(
+        "\n".join(["[tz_ps_workflow.steps]", *lines, ""]), encoding="utf-8"
+    )
+
+
+def _write_module(site: Path, module: str, source: str) -> None:
+    *packages, leaf = module.split(".")
+    for depth in range(1, len(packages) + 1):
+        folder = site.joinpath(*packages[:depth])
+        folder.mkdir(exist_ok=True)
+        (folder / "__init__.py").touch()
+    site.joinpath(*packages, f"{leaf}.py").write_text(source, encoding="utf-8")
