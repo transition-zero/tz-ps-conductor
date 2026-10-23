@@ -31,8 +31,7 @@ LARGE_SERIES_COUNT = 1_142
 """10,003,920 values."""
 
 _MEASURED_BYTES_FOR_EACH_ADDED_VALUE = 4.3
-"""The highest of six runs on Linux, three for each kind, which measured 2.5 to 4.3 bytes.
-Before the write gave DuckDB the model's own arrays, it measured about 950."""
+"""The highest of six runs on Linux, three for each kind, which measured 2.5 to 4.3 bytes."""
 
 _BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_BYTES_FOR_EACH_ADDED_VALUE``."""
