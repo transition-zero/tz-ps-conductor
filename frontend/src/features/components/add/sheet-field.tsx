@@ -1,7 +1,7 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
-import { type ReactNode, useId, useState } from "react";
+import { type ClipboardEvent, type ReactNode, useId, useState } from "react";
 import {
 	FieldMessage,
 	type FieldMessages,
@@ -166,97 +166,228 @@ function hintOf(
 	return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
+export interface SheetCell {
+	text: string;
+	error: string | undefined;
+	warning: string | undefined;
+	onText: (text: string) => void;
+	onWarning: (warning: string | undefined) => void;
+	onListedError: (error: string | undefined) => void;
+}
+
+export interface NameCell extends SheetCell {
+	id: number;
+	name: string;
+	onPaste: (lines: readonly string[]) => void;
+}
+
+// A comma is a thousands separator in a number, so it never splits a column.
+function pastedColumn(event: ClipboardEvent<HTMLInputElement>) {
+	const text = event.clipboardData.getData("text");
+	if (!/[\r\n\t]/.test(text)) {
+		return undefined;
+	}
+	event.preventDefault();
+	const lines = text.split(/\r\n|\r|\n|\t/).map((line) => line.trim());
+	while (lines.at(-1) === "") {
+		lines.pop();
+	}
+	return lines;
+}
+
+function FieldControl({
+	id,
+	label,
+	scope,
+	field,
+	targets,
+	cell,
+	describedBy,
+	helpers,
+	helperContext,
+	onPaste,
+}: {
+	id: string;
+	label?: string;
+	scope: NetworkScope;
+	field: FieldDescription;
+	targets: readonly ReferenceTarget[];
+	cell: SheetCell;
+	describedBy: string | undefined;
+	helpers: readonly FieldHelper[];
+	helperContext: FieldHelperContext;
+	onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
+}) {
+	const { text, onText } = cell;
+	const invalid = cell.error !== undefined;
+	if (targets.length > 0) {
+		return (
+			<ReferenceInput
+				id={id}
+				label={label}
+				scope={scope}
+				field={field}
+				targets={targets}
+				text={text}
+				invalid={invalid}
+				describedBy={describedBy}
+				onText={onText}
+				onWarning={cell.onWarning}
+				onListedError={cell.onListedError}
+			/>
+		);
+	}
+	if (field.value_type === "bool") {
+		return (
+			<div className="flex min-h-7 items-center">
+				<BoolToggle
+					id={id}
+					name={label ?? field.display_name}
+					value={text === "" ? null : text === "true"}
+					fallback={asBool(field.default)}
+					resettable={field.required !== true}
+					describedBy={describedBy}
+					onChange={(value) => onText(value === null ? "" : String(value))}
+				/>
+			</div>
+		);
+	}
+	return (
+		<InputGroup className="h-7">
+			<InputGroupInput
+				id={id}
+				aria-label={label}
+				value={text}
+				placeholder={defaultPlaceholder(field)}
+				aria-invalid={invalid}
+				aria-describedby={describedBy}
+				className="h-full"
+				onChange={(event) => onText(event.target.value)}
+				onPaste={onPaste}
+			/>
+			{(field.unit !== null || helpers.length > 0) && (
+				<InputGroupAddon align="inline-end">
+					{field.unit !== null && <InputGroupText>{field.unit}</InputGroupText>}
+					{helpers.map((helper) => (
+						<FieldHelperButton
+							key={helper.label}
+							helper={helper}
+							context={helperContext}
+							field={field}
+							current={text}
+							onUse={(value) => onText(String(value))}
+						/>
+					))}
+				</InputGroupAddon>
+			)}
+		</InputGroup>
+	);
+}
+
+// `perName` holds a cell per name once the field takes separate values; `onSeparate`
+// is absent while there is only one name.
 export function SheetField({
 	scope,
 	field,
 	targets,
-	text,
-	error,
-	warning,
+	shared,
+	perName,
 	helpers,
 	helperContext,
-	onText,
-	onWarning,
-	onListedError,
+	onSeparate,
 }: {
 	scope: NetworkScope;
 	field: FieldDescription;
 	targets: readonly ReferenceTarget[];
-	text: string;
-	error: string | undefined;
-	warning: string | undefined;
+	shared: SheetCell;
+	perName: readonly NameCell[] | undefined;
 	helpers: readonly FieldHelper[];
 	helperContext: FieldHelperContext;
-	onText: (text: string) => void;
-	onWarning: (warning: string | undefined) => void;
-	onListedError: (error: string | undefined) => void;
+	onSeparate: ((separate: boolean) => void) | undefined;
 }) {
 	const id = `add-component-${field.name}`;
-	const invalid = error !== undefined;
+	const cellId = (cell: NameCell) => `${id}-${cell.id}`;
+	const separate = perName !== undefined;
+	const first = perName?.[0];
+	const toggle = onSeparate !== undefined && (
+		<Button
+			type="button"
+			variant="link"
+			aria-label={`${separate ? "Single value" : "Separate values"} for ${field.display_name}`}
+			className="h-auto self-end p-0 text-xs"
+			onClick={() => onSeparate(!separate)}
+		>
+			{separate ? "Single value" : "Separate values"}
+		</Button>
+	);
 	return (
 		<SheetRow
 			label={field.display_name}
-			htmlFor={id}
+			htmlFor={first === undefined ? id : cellId(first)}
 			hint={hintOf(field, targets)}
 			help={field.description}
-			invalid={invalid}
-			message={{ error, warning }}
+			// A separate field marks only the names with a problem.
+			invalid={!separate && shared.error !== undefined}
+			message={separate ? { warning: shared.warning } : shared}
+			after={toggle}
 		>
 			{(describedBy) =>
-				targets.length > 0 ? (
-					<ReferenceInput
+				perName === undefined ? (
+					<FieldControl
 						id={id}
 						scope={scope}
 						field={field}
 						targets={targets}
-						text={text}
-						invalid={invalid}
+						cell={shared}
 						describedBy={describedBy}
-						onText={onText}
-						onWarning={onWarning}
-						onListedError={onListedError}
+						helpers={helpers}
+						helperContext={helperContext}
 					/>
-				) : field.value_type === "bool" ? (
-					<div className="flex min-h-7 items-center">
-						<BoolToggle
-							id={id}
-							name={field.display_name}
-							value={text === "" ? null : text === "true"}
-							fallback={asBool(field.default)}
-							resettable={field.required !== true}
-							describedBy={describedBy}
-							onChange={(value) => onText(value === null ? "" : String(value))}
-						/>
-					</div>
 				) : (
-					<InputGroup className="h-7">
-						<InputGroupInput
-							id={id}
-							value={text}
-							placeholder={defaultPlaceholder(field)}
-							aria-invalid={invalid}
-							aria-describedby={describedBy}
-							className="h-full"
-							onChange={(event) => onText(event.target.value)}
-						/>
-						{(field.unit !== null || helpers.length > 0) && (
-							<InputGroupAddon align="inline-end">
-								{field.unit !== null && (
-									<InputGroupText>{field.unit}</InputGroupText>
-								)}
-								{helpers.map((helper) => (
-									<FieldHelperButton
-										key={helper.label}
-										helper={helper}
-										context={helperContext}
-										field={field}
-										current={text}
-										onUse={(value) => onText(String(value))}
-									/>
-								))}
-							</InputGroupAddon>
-						)}
-					</InputGroup>
+					<div className="flex flex-col gap-1">
+						{perName.map((cell) => {
+							const messageId = `${cellId(cell)}-message`;
+							return (
+								<div key={cell.id} className="flex flex-col gap-1">
+									<div className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2">
+										<label
+											htmlFor={cellId(cell)}
+											className="truncate text-muted-foreground text-xs"
+										>
+											{cell.name}
+										</label>
+										<FieldControl
+											id={cellId(cell)}
+											label={`${field.display_name} for ${cell.name}`}
+											scope={scope}
+											field={field}
+											targets={targets}
+											cell={cell}
+											describedBy={
+												[messageId, describedBy].filter(Boolean).join(" ") ||
+												undefined
+											}
+											helpers={[]}
+											helperContext={helperContext}
+											onPaste={(event) => {
+												const lines = pastedColumn(event);
+												if (lines !== undefined && lines.length > 0) {
+													cell.onPaste(lines);
+												}
+											}}
+										/>
+									</div>
+									<div id={messageId} className="empty:hidden">
+										<FieldMessage
+											error={cell.error}
+											warning={cell.warning}
+											compact
+										/>
+									</div>
+								</div>
+							);
+						})}
+					</div>
 				)
 			}
 		</SheetRow>
@@ -269,6 +400,7 @@ function describeTargets(targets: readonly ReferenceTarget[]): string {
 
 function ReferenceInput({
 	id,
+	label,
 	scope,
 	field,
 	targets,
@@ -280,6 +412,7 @@ function ReferenceInput({
 	onListedError,
 }: {
 	id: string;
+	label: string | undefined;
 	scope: NetworkScope;
 	field: FieldDescription;
 	targets: readonly ReferenceTarget[];
@@ -338,6 +471,7 @@ function ReferenceInput({
 			<PopoverTrigger
 				id={id}
 				role="combobox"
+				aria-label={label}
 				aria-invalid={invalid}
 				aria-describedby={describedBy}
 				render={
