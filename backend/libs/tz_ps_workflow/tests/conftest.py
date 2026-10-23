@@ -52,8 +52,6 @@ def build_step_module(monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str], t
 
 @pytest.fixture
 def run_ruff() -> Callable[..., subprocess.CompletedProcess[str]]:
-    """Runs ruff over a folder of generated modules."""
-
     def run(folder: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
         # The working directory and --isolated keep the backend's own ruff settings away.
         command = [sys.executable, "-m", "ruff", *arguments]

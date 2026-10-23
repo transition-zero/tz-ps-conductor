@@ -361,6 +361,59 @@ def test_a_condition_with_no_step_before_it_accepts_branches_that_name_their_inp
     )
 
 
+def _start_with_no_step() -> Workflow:
+    return (
+        Workflow("first")
+        .add_variable("base", NetworkRef)
+        .add_variable("other", NetworkRef)
+        .add_variable("is_strict", bool)
+        .add_variable("is_late", bool)
+    )
+
+
+def test_a_nested_condition_with_no_step_before_it_takes_branches_that_name_their_inputs(
+    tmp_path: Path,
+) -> None:
+    inner = Branch().add_condition(
+        "if-late",
+        Var("is_late"),
+        then=Branch().add_step("load", load, Var("base")),
+        otherwise=Branch().add_step("load-other", load, Var("other")),
+    )
+    (
+        _start_with_no_step()
+        .add_condition(
+            "if-strict",
+            Var("is_strict"),
+            then=inner,
+            otherwise=Branch().add_step("load-third", load, Var("base")),
+        )
+        .add_step("count", count_components, component_type="Generator")
+        .write(tmp_path / "first.py")
+    )
+
+    text = (tmp_path / "first.py").read_text(encoding="utf-8")
+    assert '            if_late_output = load(base, id="load")\n' in text
+    assert "        if_strict_output = if_late_output\n" in text
+
+
+def test_a_nested_condition_with_no_step_before_it_refuses_an_empty_branch() -> None:
+    inner = Branch().add_condition(
+        "if-late",
+        Var("is_late"),
+        then=Branch().add_step("load", load, Var("base")),
+        otherwise=Branch(),
+    )
+
+    with pytest.raises(MissingArgumentError, match="'if-late'"):
+        _start_with_no_step().add_condition(
+            "if-strict",
+            Var("is_strict"),
+            then=inner,
+            otherwise=Branch().add_step("load-third", load, Var("base")),
+        )
+
+
 def test_a_condition_inside_a_branch_reads_the_input_of_the_outer_branch() -> None:
     workflow = _start_workflow().add_step("count", count_components, component_type="Generator")
     inner = Branch().add_condition(

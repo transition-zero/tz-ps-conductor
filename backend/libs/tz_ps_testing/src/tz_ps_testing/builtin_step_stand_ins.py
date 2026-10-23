@@ -1,5 +1,4 @@
-"""Stand-ins with the names and signatures of the built-in steps of ``tz_ps_workflow.steps``,
-so a test can check the modules of the design's samples before those steps exist."""
+"""Stand-ins with the names and signatures of the built-in steps of ``tz_ps_workflow.steps``."""
 
 from __future__ import annotations
 

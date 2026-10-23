@@ -6,7 +6,7 @@ from typing import Final
 
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import validate_condition
-from tz_ps_workflow._graph import ConditionStep, Step, StepCall, iterate_steps
+from tz_ps_workflow._graph import ConditionStep, Step, StepCall
 from tz_ps_workflow._names import validate_step_id
 from tz_ps_workflow._references import Output, Reference
 from tz_ps_workflow.errors import MissingArgumentError
@@ -43,35 +43,43 @@ def build_condition_step(
 def _build_branch_steps(
     condition_id: str, steps: tuple[Step, ...], branch_input: Reference | None
 ) -> tuple[Step, ...]:
-    if branch_input is not None:
-        return tuple(_build_step_with_input(step, branch_input) for step in steps)
-    if not steps or _holds_branch_input(steps):
+    """``branch_input`` takes the place of ``BRANCH_INPUT``, level by level, so a nested
+    condition first in the branch gets it too."""
+    if branch_input is None and not steps:
         raise MissingArgumentError(
-            f"the condition {condition_id!r} has no step before it, so a branch that is empty, "
-            "or whose first step names no input, has nothing to read"
+            f"the condition {condition_id!r} has no step before it, so an empty branch has "
+            "nothing to give"
         )
-    return steps
+    return tuple(_build_step_with_input(condition_id, step, branch_input) for step in steps)
 
 
-def _holds_branch_input(steps: tuple[Step, ...]) -> bool:
-    return any(BRANCH_INPUT in _list_inputs(step) for step in iterate_steps(steps))
-
-
-def _list_inputs(step: Step) -> tuple[object, ...]:
-    return step.arguments if isinstance(step, StepCall) else (step.branch_input,)
-
-
-def _build_step_with_input(step: Step, branch_input: Reference) -> Step:
+def _build_step_with_input(condition_id: str, step: Step, branch_input: Reference | None) -> Step:
     if isinstance(step, StepCall):
-        arguments = (_build_value_with_input(value, branch_input) for value in step.arguments)
+        arguments = (
+            _build_value_with_input(condition_id, value, branch_input) for value in step.arguments
+        )
         return replace(step, arguments=tuple(arguments))
+    nested_input = branch_input if _is_branch_input(step.branch_input) else step.branch_input
     return replace(
         step,
-        branch_input=_build_value_with_input(step.branch_input, branch_input),
-        then=tuple(_build_step_with_input(inner, branch_input) for inner in step.then),
-        otherwise=tuple(_build_step_with_input(inner, branch_input) for inner in step.otherwise),
+        branch_input=nested_input,
+        then=_build_branch_steps(step.step_id, step.then, nested_input),
+        otherwise=_build_branch_steps(step.step_id, step.otherwise, nested_input),
     )
 
 
-def _build_value_with_input[T](value: T, branch_input: Reference) -> T | Reference:
-    return branch_input if isinstance(value, Output) and value == BRANCH_INPUT else value
+def _build_value_with_input[T](
+    condition_id: str, value: T, branch_input: Reference | None
+) -> T | Reference:
+    if not _is_branch_input(value):
+        return value
+    if branch_input is None:
+        raise MissingArgumentError(
+            f"the condition {condition_id!r} has no step before it, so the first step of a "
+            "branch, which names no input, has nothing to read"
+        )
+    return branch_input
+
+
+def _is_branch_input(value: object) -> bool:
+    return isinstance(value, Output) and value == BRANCH_INPUT

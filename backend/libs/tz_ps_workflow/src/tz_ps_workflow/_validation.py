@@ -12,7 +12,6 @@ from tz_ps_workflow.errors import TypeMismatchError
 
 
 def validate_graph(graph: WorkflowGraph) -> None:
-    """Checks each reference against what its place in the workflow can read."""
     _validate_block(Scope(graph), graph.steps, None)
 
 

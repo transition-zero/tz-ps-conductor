@@ -11,8 +11,8 @@ from tz_ps_models import NetworkRef
 from tz_ps_testing.builtin_step_stand_ins import load, solve
 from tz_ps_testing.workflow_steps import (
     Fuel,
+    get_fuel,
     list_component_names,
-    read_fuel,
     set_fuel_cost,
     set_marginal_cost,
 )
@@ -157,7 +157,7 @@ def _build_nested() -> Workflow:
     )
 
 
-def _parse_condition_step(module: Path) -> ast.If:
+def _read_if_statement(module: Path) -> ast.If:
     entry = ast.parse(module.read_text(encoding="utf-8")).body[-1]
     assert isinstance(entry, ast.FunctionDef)
     return next(statement for statement in entry.body if isinstance(statement, ast.If))
@@ -238,7 +238,7 @@ def test_an_empty_branch_gives_the_output_of_the_step_before_the_condition(tmp_p
         .write(tmp_path / "empty_then.py")
     )
 
-    condition = _parse_condition_step(tmp_path / "empty_then.py")
+    condition = _read_if_statement(tmp_path / "empty_then.py")
     assert [ast.unparse(statement) for statement in condition.body] == [
         "if_strict_output = load_output"
     ]
@@ -263,7 +263,7 @@ def test_each_step_of_a_branch_reads_the_step_before_it_and_the_last_gives_the_o
         .write(tmp_path / "two_steps.py")
     )
 
-    condition = _parse_condition_step(tmp_path / "two_steps.py")
+    condition = _read_if_statement(tmp_path / "two_steps.py")
     assert [ast.unparse(statement).split("(")[0] for statement in condition.body] == [
         "cap_gas_output = set_fuel_cost",
         "if_strict_output = set_marginal_cost",
@@ -338,7 +338,7 @@ def test_a_condition_that_no_step_reads_still_gives_its_output_in_both_branches(
         .write(tmp_path / "last.py")
     )
 
-    condition = _parse_condition_step(tmp_path / "last.py")
+    condition = _read_if_statement(tmp_path / "last.py")
     last_statements = (condition.body[-1], condition.orelse[-1])
     targets = [ast.unparse(statement).split(" = ")[0] for statement in last_statements]
     assert targets == ["if_strict_output", "if_strict_output"]
@@ -369,7 +369,7 @@ def test_an_enum_that_only_a_condition_names_is_imported(
         Workflow("coal-only")
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
-        .add_step("fuel", read_fuel, generator="gas")
+        .add_step("fuel", get_fuel, generator="gas")
         .add_condition(
             "if-coal", Equal(Output("fuel"), Fuel.COAL), then=Branch(), otherwise=Branch()
         )
@@ -391,7 +391,7 @@ _LONG_SOLVE = "solve-with-a-long-identifier-for-layout"
 _NAMES = tuple(f"generator-with-a-long-name-{number}" for number in range(1, 4))
 
 
-def _flag(number: int) -> Var:
+def _build_flag(number: int) -> Var:
     return Var(_LONG_FLAGS[number])
 
 
@@ -412,77 +412,103 @@ _SOLVE = Output(_LONG_SOLVE)
 _NAMES_OUTPUT = Output("names")
 
 _LONG_CONDITIONS: dict[str, Condition | Reference] = {
-    "three-flags": All(_flag(0), _flag(1), _flag(2)),
-    "first-group": Any(All(_flag(0), _flag(1)), _flag(2)),
-    "last-group": All(_flag(2), Any(_flag(0), _flag(1))),
-    "two-groups": All(Any(_flag(0), _flag(1)), Any(_flag(2), _flag(3))),
-    "not-of-a-join": Not(Any(_flag(0), _flag(1), _flag(2))),
-    "not-first": All(Not(Any(_flag(0), _flag(1))), _flag(2)),
+    "three-flags": All(_build_flag(0), _build_flag(1), _build_flag(2)),
+    "first-group": Any(All(_build_flag(0), _build_flag(1)), _build_flag(2)),
+    "last-group": All(_build_flag(2), Any(_build_flag(0), _build_flag(1))),
+    "two-groups": All(Any(_build_flag(0), _build_flag(1)), Any(_build_flag(2), _build_flag(3))),
+    "not-of-a-join": Not(Any(_build_flag(0), _build_flag(1), _build_flag(2))),
+    "not-first": All(Not(Any(_build_flag(0), _build_flag(1))), _build_flag(2)),
     "last-tuple": Equal(_NAMES_OUTPUT, _NAMES),
     "first-tuple": Equal(_NAMES, _NAMES_OUTPUT),
-    "flag-and-tuple": All(_flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
+    "flag-and-tuple": All(_build_flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
     "long-head-and-tuple": All(_SOLVE.objective < Var(_LONG_COST), Equal(_NAMES_OUTPUT, _NAMES)),
-    "three-and-a-tuple": All(_flag(3), _flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
+    "three-and-a-tuple": All(_build_flag(3), _build_flag(3), Equal(_NAMES_OUTPUT, _NAMES)),
     "long-comparison": _SOLVE.objective < Var(_LONG_COST),
-    "empty-tuple": All(Equal(_NAMES_OUTPUT, ()), _flag(0)),
-    "deep": Any(_flag(0), All(_flag(1), Any(_flag(2), _flag(3)), _SOLVE.is_feasible)),
+    "empty-tuple": All(Equal(_NAMES_OUTPUT, ()), _build_flag(0)),
+    "deep": Any(
+        _build_flag(0), All(_build_flag(1), Any(_build_flag(2), _build_flag(3)), _SOLVE.is_feasible)
+    ),
     "not-of-a-comparison": Not(_SOLVE.objective >= Var(_LONG_COST)),
     "two-tuples": All(Equal(_NAMES_OUTPUT, _NAMES), Equal(_NAMES_OUTPUT, _NAMES[:2])),
-    "comparison-that-splits": All(_flag(3), _SOLVE.objective < Var(_LONG_COST), _flag(0)),
+    "comparison-that-splits": All(
+        _build_flag(3), _SOLVE.objective < Var(_LONG_COST), _build_flag(0)
+    ),
+    "long-tail-after-a-group": Any(
+        All(_build_flag(3), _build_flag(3)), _SOLVE.objective < Var(_LONG_COST)
+    ),
+    "long-tail-after-a-tuple": Any(
+        NotEqual(("gas", "coal"), _NAMES_OUTPUT), _SOLVE.objective < Var(_LONG_COST)
+    ),
+    "long-tail-after-a-first-tuple": All(
+        NotEqual(_NAMES, _NAMES_OUTPUT), _SOLVE.objective >= Var(_LONG_COST)
+    ),
 }
 
 
+def _add_condition_at_depth(
+    workflow: Workflow, condition: Condition | Reference, depth: int
+) -> Workflow:
+    """``depth`` 1 is the entry function's own ``if``; each level more is one branch deeper."""
+    if depth == 1:
+        return workflow.add_condition("if-long", condition, then=Branch(), otherwise=Branch())
+    branch = Branch().add_condition("if-long", condition, then=Branch(), otherwise=Branch())
+    for level in range(2, depth):
+        branch = Branch().add_condition(
+            f"if-level-{level}", _build_flag(3), then=branch, otherwise=Branch()
+        )
+    return workflow.add_condition("if-top", _build_flag(3), then=branch, otherwise=Branch())
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3, 4])
 def test_each_long_condition_is_laid_out_as_ruff_lays_it_out(
-    tmp_path: Path, run_ruff: _RunRuff
+    tmp_path: Path, run_ruff: _RunRuff, depth: int
 ) -> None:
     for number, condition in enumerate(_LONG_CONDITIONS.values()):
-        (
-            _build_layout_workflow(f"layout-{number}")
-            .add_condition("if-long", condition, then=Branch(), otherwise=Branch())
-            .add_condition(
-                "if-nested",
-                _flag(3),
-                then=Branch().add_condition(
-                    "if-deeper", condition, then=Branch(), otherwise=Branch()
-                ),
-                otherwise=Branch(),
-            )
-            .write(tmp_path / f"layout_{number}.py")
-        )
+        workflow = _build_layout_workflow(f"layout-{number}")
+        _add_condition_at_depth(workflow, condition, depth).write(tmp_path / f"layout_{number}.py")
 
     formatted = run_ruff(tmp_path, "format", "--check", "--diff")
     assert (formatted.returncode, formatted.stdout) == (0, "")
 
 
-def _build_random_condition(chooser: random.Random, depth: int) -> Condition | Reference:
-    kinds = ["flag", "order", "equal", "tuple"] + (["all", "any", "not"] if depth < 3 else [])
-    kind = chooser.choice(kinds)
+def _build_random_leaf(chooser: random.Random) -> Condition | Reference:
+    kind = chooser.choice(["flag", "order", "long-order", "equal", "tuple", "first-tuple"])
     if kind == "flag":
-        flags: list[Reference] = [*map(_flag, range(4)), _SOLVE.is_feasible]
+        flags: list[Reference] = [*map(_build_flag, range(4)), _SOLVE.is_feasible]
         return chooser.choice(flags)
     if kind == "order":
         return chooser.choice([_SOLVE.objective, Var(_LONG_COST)]) < chooser.choice([2.5, 10**12])
+    if kind == "long-order":
+        return _SOLVE.objective < Var(_LONG_COST)
     if kind == "equal":
         return Equal(Var("label"), chooser.choice(["x", "a label long enough to matter here"]))
     if kind == "tuple":
         return Equal(_NAMES_OUTPUT, _NAMES[: chooser.randint(0, 3)])
+    return NotEqual(_NAMES[: chooser.randint(1, 3)], _NAMES_OUTPUT)
+
+
+def _build_random_condition(chooser: random.Random, depth: int) -> Condition | Reference:
+    if depth >= _DEEPEST_RANDOM_JOIN or chooser.random() < 0.3:
+        return _build_random_leaf(chooser)
+    kind = chooser.choice(["all", "any", "not"])
     if kind == "not":
         return Not(_build_random_condition(chooser, depth + 1))
     joined = [_build_random_condition(chooser, depth + 1) for _ in range(chooser.randint(2, 3))]
     return All(*joined) if kind == "all" else Any(*joined)
 
 
+_DEEPEST_RANDOM_JOIN = 6
+
+
 def test_random_conditions_are_laid_out_as_ruff_lays_them_out(
     tmp_path: Path, run_ruff: _RunRuff
 ) -> None:
-    chooser = random.Random(961)
-    for number in range(150):
-        (
-            _build_layout_workflow(f"random-{number}")
-            .add_condition(
-                "if-random", _build_random_condition(chooser, 0), then=Branch(), otherwise=Branch()
-            )
-            .write(tmp_path / f"random_{number}.py")
+    chooser = random.Random(3)
+    for number in range(600):
+        workflow = _build_layout_workflow(f"random-{number}")
+        condition = _build_random_condition(chooser, 0)
+        _add_condition_at_depth(workflow, condition, chooser.randint(1, 4)).write(
+            tmp_path / f"random_{number}.py"
         )
 
     formatted = run_ruff(tmp_path, "format", "--check", "--diff")

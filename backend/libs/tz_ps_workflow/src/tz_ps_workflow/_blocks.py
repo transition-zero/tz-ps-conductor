@@ -26,7 +26,7 @@ class StepBlock(ABC):
         call = build_step_call(
             self._find_previous_output(), step_id, function, StepArguments(args, kwargs)
         )
-        self._append_step(call)
+        self._add_built_step(call)
         return self
 
     def add_condition(
@@ -39,7 +39,7 @@ class StepBlock(ABC):
         otherwise: Branch,
     ) -> Self:
         branches = Branches(then._list_steps(), otherwise._list_steps())
-        self._append_step(
+        self._add_built_step(
             build_condition_step(condition_id, condition, self._find_previous_output(), branches)
         )
         return self
@@ -52,7 +52,7 @@ class StepBlock(ABC):
     def _list_steps(self) -> tuple[Step, ...]: ...
 
     @abstractmethod
-    def _append_step(self, step: Step) -> None: ...
+    def _add_built_step(self, step: Step) -> None: ...
 
 
 class Branch(StepBlock):
@@ -64,7 +64,7 @@ class Branch(StepBlock):
     def _list_steps(self) -> tuple[Step, ...]:
         return self._steps
 
-    def _append_step(self, step: Step) -> None:
+    def _add_built_step(self, step: Step) -> None:
         validate_new_ids("the branch", self._steps, step)
         self._steps = (*self._steps, step)
 

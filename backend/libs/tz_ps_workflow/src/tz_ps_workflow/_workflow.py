@@ -44,7 +44,7 @@ class Workflow(StepBlock):
     def _list_steps(self) -> tuple[Step, ...]:
         return self._graph.steps
 
-    def _append_step(self, step: Step) -> None:
+    def _add_built_step(self, step: Step) -> None:
         validate_new_ids(f"the workflow {self._graph.name!r}", self._graph.steps, step)
         self._set_graph(replace(self._graph, steps=(*self._graph.steps, step)))
 

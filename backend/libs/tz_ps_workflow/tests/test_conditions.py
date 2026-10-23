@@ -37,6 +37,14 @@ def test_a_chained_comparison_has_no_truth_value() -> None:
         0 < Var("cost") < 10  # noqa: B015
 
 
+@pytest.mark.parametrize(
+    "reference", [Var("is_strict"), Output("solve").is_feasible], ids=["variable", "output"]
+)
+def test_a_reference_has_no_truth_value(reference: object) -> None:
+    with pytest.raises(UnsupportedConditionError, match="All"):
+        reference and Var("is_late")  # noqa: B018
+
+
 @pytest.mark.parametrize("join", [All, Any], ids=["all", "any"])
 @pytest.mark.parametrize("count", [0, 1])
 def test_all_and_any_refuse_fewer_than_two_conditions(

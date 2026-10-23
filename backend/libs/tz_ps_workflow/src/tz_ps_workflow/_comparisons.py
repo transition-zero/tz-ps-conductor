@@ -10,16 +10,22 @@ ComparisonOperator: TypeAlias = Literal["<", "<=", ">", ">=", "==", "!="]
 ORDER_OPERATORS: Final = frozenset({"<", "<=", ">", ">="})
 
 
+_NO_TRUTH_VALUE: Final = (
+    "a condition has no truth value in Python: give it to add_condition, and join two "
+    "conditions with All(...) or Any(...) rather than with and, or or a chained comparison"
+)
+
+
 class Condition:
     def __bool__(self) -> NoReturn:
-        raise UnsupportedConditionError(
-            "a condition has no truth value in Python: give it to add_condition, and join two "
-            "comparisons with All(...) rather than chaining them"
-        )
+        raise UnsupportedConditionError(_NO_TRUTH_VALUE)
 
 
 class Comparable:
     """Equality stays Python's, so a reference works as a dict key; ``Equal`` compares."""
+
+    def __bool__(self) -> NoReturn:
+        raise UnsupportedConditionError(_NO_TRUTH_VALUE)
 
     def __lt__(self, other: object) -> Comparison:
         return Comparison(self, "<", other)

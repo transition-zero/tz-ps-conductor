@@ -63,7 +63,8 @@ def build_condition_text(code: ConditionCode) -> str:
 
 def _can_hug(code: ConditionCode, depth: int) -> bool:
     """Whether ruff splits the brackets of the first or last operand in place of wrapping the
-    header: only with one operator, and only when the header fits up to its first bracket."""
+    header: only with one operator, and only when each line outside the brackets fits with
+    every bracket split."""
     if not (isinstance(code, Operation) and len(code.operands) == 2):
         return False
     first: ConditionCode = code
@@ -74,7 +75,21 @@ def _can_hug(code: ConditionCode, depth: int) -> bool:
         last = last.operands[-1]
     if not (_is_hugged_first(first) or _is_group(last)):
         return False
-    return len(f"{INDENT * depth}if {_build_rest_text(_list_segments(code))}") <= LINE_LENGTH
+    lines = _list_lines_outside_groups(_list_segments(code), depth)
+    return all(len(line) <= LINE_LENGTH for line in lines)
+
+
+def _list_lines_outside_groups(segments: Sequence[_Segment], depth: int) -> list[str]:
+    indent = INDENT * depth
+    lines: list[str] = []
+    line = f"{indent}if "
+    for segment in segments:
+        if isinstance(segment, str):
+            line += segment
+            continue
+        lines.append(f"{line}{segment.opening}")
+        line = f"{indent}{segment.closing}"
+    return [*lines, f"{line}:"]
 
 
 def _is_hugged_first(code: ConditionCode) -> bool:
