@@ -148,8 +148,9 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
    - **Stacked on the target:** following each PR's base down leads to `<target>`'s
      branch. Collapse them from the top down, so each is squashed into the rung directly
      below it.
-   - **Siblings:** a PR whose base is `main`, or a branch that does not lead to
-     `<target>`.
+   - **Siblings:** a PR whose base is `main`, as `<target>`'s is. A listed PR whose base
+     is any other branch that does not lead to `<target>` belongs to another stack: stop,
+     and report it rather than fold a stranger's base in.
    - **Children left behind:** every open PR that is not listed but whose base is the
      branch of a listed PR. Only these direct children are re-homed, in step 5. A PR
      stacked on one of them stays on it, and follows it through the cascade that step 5
@@ -171,7 +172,8 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
      ```
 
      GitHub refuses `gh pr merge` and `PUT …/merge` for a PR in a stack. Poll the second
-     call until `status` is no longer `pending`. Anything but `merged` stops the collapse.
+     call every few seconds until `status` is no longer `pending`, for at most 5 minutes;
+     a request still pending then stops the collapse, as does anything but `merged`.
      The pinned `sha` makes a push that landed in between cancel the merge.
    - **Check what the request merged.** GitHub's REST docs say a merge-async request on a
      stacked PR "includes all open downstack pull requests". On this repo, a request
@@ -232,14 +234,18 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
    3. Leave out CodeRabbit's generated summary blocks: it writes a new one for the
       combined PR.
    4. Write the title as `ISSUE <first>–<last>: <summary>` when the parts close issues,
-      or `ISSUE <n>: <summary>` for parts of one issue. The summary covers the whole.
+      `ISSUE <n>: <summary>` for parts of one issue, or `NO-TICKET: <summary>` when no
+      part has an issue. The summary covers the whole.
    5. Set both. The title is data and may hold a quote, so it never goes on the command
       line: write it, on one line, to `$tmp/title.txt` with the Write tool, then
       `jq -n --rawfile t "$tmp/title.txt" --rawfile b "$tmp/combined.md" '{title: ($t | rtrimstr("\n")), body: $b}' > "$tmp/edit.json"`
       and `gh api -X PATCH "$R/pulls/<target>" --input "$tmp/edit.json"`.
-7. **Check.** Run `gh pr view <target> --json mergeable,closingIssuesReferences`. The
-   target must be mergeable and must list every issue. GitHub can take a few seconds to
-   link them, so read it again before concluding that one is missing. Then report:
+7. **Check.** Run `gh pr view <target> --json mergeable,baseRefName,closingIssuesReferences`.
+   The target must be mergeable. GitHub links closing issues only for a PR onto the
+   default branch, so when `baseRefName` is `main`, `closingIssuesReferences` must list
+   every issue; GitHub can take a few seconds to link them, so read it again before
+   concluding that one is missing. When the target is onto another branch, check the
+   body's `Closes` lines instead. Then report:
    - each PR that was squashed, and the commit it became;
    - each conflict, and how it was resolved;
    - each child, with its old and new head and its new base;
