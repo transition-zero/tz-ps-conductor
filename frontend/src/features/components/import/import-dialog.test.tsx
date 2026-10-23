@@ -253,6 +253,66 @@ test("a row merges into the draft's own edits: a create takes its values, and an
 	]);
 });
 
+test("the draft's edits the file does not name survive the import", async () => {
+	// Arrange
+	const untouched = [
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-solar",
+			patch: { p_nom: 4300 },
+			before: { p_nom: 4200 },
+		},
+		{ op: "create", type: "buses", name: "ES9", body: {} },
+		{
+			op: "delete",
+			type: "buses",
+			name: "ES2",
+			cascade: false,
+			referrers: [],
+		},
+	];
+	storeDraft(untouched);
+	arrange();
+	const dialog = await importFile(
+		textFile("other.csv", "name,p_nom\nES1-ccgt,3500\n"),
+	);
+	await review(dialog);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Update 1" }),
+	);
+
+	// Assert
+	expect(entries()).toEqual([
+		...untouched,
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { p_nom: 3500 },
+			before: { p_nom: 3450 },
+		},
+	]);
+});
+
+test("the review's rows scroll in a region the keyboard reaches", async () => {
+	// Arrange
+	arrange();
+	const dialog = await importFile(textFile("g.csv", "name,bus\nG1,ES1\n"));
+	await review(dialog);
+	within(dialog).getByRole("button", { name: "Cancel" }).focus();
+
+	// Act
+	await userEvent.tab({ shift: true });
+
+	// Assert
+	expect(
+		within(dialog).getByRole("region", { name: "Import review" }),
+	).toHaveFocus();
+});
+
 test("an import goes ahead while the draft is stale", async () => {
 	// Arrange
 	storeDraft(

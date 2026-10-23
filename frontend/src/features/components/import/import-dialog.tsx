@@ -405,7 +405,12 @@ function notesOf({ state, name, fileName, values }: PlannedRow): string[] {
 
 function ReviewTable({ rows }: { rows: readonly PlannedRow[] }) {
 	return (
-		<div className="max-h-[28rem] overflow-auto rounded-lg border">
+		<section
+			aria-label="Import review"
+			// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must take focus to scroll by keyboard.
+			tabIndex={0}
+			className="max-h-[28rem] overflow-auto rounded-lg border"
+		>
 			<table aria-label="Rows" className="w-full text-sm">
 				<thead className="sticky top-0 bg-muted text-muted-foreground text-xs">
 					<tr>
@@ -448,6 +453,6 @@ function ReviewTable({ rows }: { rows: readonly PlannedRow[] }) {
 					))}
 				</tbody>
 			</table>
-		</div>
+		</section>
 	);
 }
