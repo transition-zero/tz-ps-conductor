@@ -5,7 +5,15 @@ from typing import Final, TypeAlias
 
 from tz_ps_workflow._graph import StepCall, Variable, WorkflowGraph
 from tz_ps_workflow._imports import list_imports
-from tz_ps_workflow._layout import Bracketed, Code, build_flat_text, build_import_lines, build_lines
+from tz_ps_workflow._layout import (
+    Bracketed,
+    Code,
+    Entry,
+    ValueCode,
+    build_import_lines,
+    build_lines,
+    build_signature_lines,
+)
 from tz_ps_workflow._names import build_output_name, build_python_name
 from tz_ps_workflow._references import Output, Var
 
@@ -32,11 +40,11 @@ def _build_import_block(graph: WorkflowGraph) -> list[str]:
 
 def _build_entry_function_lines(graph: WorkflowGraph) -> list[str]:
     parameters = tuple(_build_parameter_code(variable) for variable in graph.variables)
-    signature = Bracketed(f"def {build_python_name(graph.name)}(", parameters, ") -> None:")
+    signature = build_signature_lines(build_python_name(graph.name), parameters)
     read = _list_read_step_ids(graph)
     statements = [_build_step_statement(call, read) for call in graph.steps] or ["pass"]
     body = [line for statement in statements for line in build_lines(statement, 1)]
-    return [*build_lines(signature, 0), *body]
+    return [*signature, *body]
 
 
 def _list_read_step_ids(graph: WorkflowGraph) -> set[str]:
@@ -44,7 +52,7 @@ def _list_read_step_ids(graph: WorkflowGraph) -> set[str]:
     return {value.step_id for value in values if isinstance(value, Output)}
 
 
-def _build_parameter_code(variable: Variable) -> Code:
+def _build_parameter_code(variable: Variable) -> ValueCode:
     annotation = f"{variable.name}: {variable.value_type.__name__}"
     if not variable.has_default:
         return annotation
@@ -61,7 +69,7 @@ def _build_step_statement(call: StepCall, read: set[str]) -> Code:
     return Bracketed(f"{target}{call.function.__name__}(", items, ")")
 
 
-def _build_value_code(value: object, prefix: str = "") -> Code:
+def _build_value_code(value: object, prefix: str = "") -> ValueCode:
     if isinstance(value, Var):
         return f"{prefix}{value.name}"
     if isinstance(value, Output):
@@ -82,8 +90,7 @@ def _build_collection_code(value: _Collection, prefix: str) -> Bracketed:
 def _build_item_codes(value: _Collection) -> tuple[Code, ...]:
     if isinstance(value, dict):
         return tuple(
-            _build_value_code(item, f"{build_flat_text(_build_value_code(key))}: ")
-            for key, item in value.items()
+            Entry(_build_value_code(key), _build_value_code(item)) for key, item in value.items()
         )
     return tuple(_build_value_code(item) for item in value)
 
