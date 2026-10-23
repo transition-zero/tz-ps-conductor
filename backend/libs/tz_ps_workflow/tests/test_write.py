@@ -4,6 +4,7 @@ import ast
 import os
 import subprocess
 import sys
+import types
 from collections.abc import Callable
 from pathlib import Path
 
@@ -126,6 +127,9 @@ _PLAIN_VALUES: tuple[object, ...] = (
     {"gas": 1.0, "coal": [1, 2]},
     {1: None, ("a", 2): True},
     ("a value long enough that its tuple does not fit on the line of its call, with room",),
+    {("k" * 50, "j" * 50): 1},
+    {("k" * 50, "j" * 50): [f"item-{number:02d}" for number in range(12)]},
+    {("a", 2): [f"item-{number:02d}" for number in range(12)]},
 )
 
 
@@ -174,16 +178,35 @@ def _build_empty() -> Workflow:
     return Workflow("empty")
 
 
+_LONG_NAME = (
+    "a-workflow-with-a-name-so-long-that-its-entry-function-cannot-fit-on-one-line-of-the-module"
+)
+
+
+def _build_long_name() -> Workflow:
+    return Workflow(_LONG_NAME)
+
+
+def _build_long_name_with_a_variable() -> Workflow:
+    return Workflow(_LONG_NAME).add_variable("base", NetworkRef)
+
+
 _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "cheap_gas.py": _build_cheap_gas,
     "retire_coal.py": _build_retire_coal,
     "plain_values.py": _build_plain_values,
     "empty.py": _build_empty,
+    "long_name.py": _build_long_name,
+    "long_name_with_a_variable.py": _build_long_name_with_a_variable,
 }
 
 
 def _list_calls(module: Path) -> dict[str, ast.Call]:
-    calls = (node for node in ast.walk(ast.parse(module.read_text())) if isinstance(node, ast.Call))
+    calls = (
+        node
+        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+    )
     return {
         str(keyword.value.value): call
         for call in calls
@@ -324,7 +347,7 @@ def test_only_an_output_that_a_later_step_reads_gets_a_name(tmp_path: Path) -> N
         .write(tmp_path / "unread.py")
     )
 
-    body = ast.parse((tmp_path / "unread.py").read_text()).body[-1]
+    body = ast.parse((tmp_path / "unread.py").read_text(encoding="utf-8")).body[-1]
     assert isinstance(body, ast.FunctionDef)
     assert [type(statement).__name__ for statement in body.body] == ["Assign", "Expr", "Expr"]
 
@@ -343,3 +366,66 @@ def test_each_plain_value_is_written_as_a_literal_of_the_same_value(
 
     written = ast.literal_eval(_list_calls(tmp_path / "one_value.py")["describe"].keywords[0].value)
     assert (type(written), written) == (type(value), value)
+
+
+_SORTING_STEPS = """\
+from enum import Enum
+
+from tz_ps_composer import Network
+from tz_ps_workflow import step
+
+
+class LEVEL(Enum):
+    HIGH = "high"
+
+
+class Mode(Enum):
+    FAST = "fast"
+
+
+@step(name="alpha.scale2", version=1)
+def scale2(net: Network, mode: Mode) -> Network:
+    return net
+
+
+@step(name="alpha.scale10", version=1)
+def scale10(net: Network) -> Network:
+    return net
+"""
+
+
+def test_the_imports_are_sorted_as_ruff_sorts_them(
+    tmp_path: Path, build_step_module: Callable[[str, str], types.ModuleType]
+) -> None:
+    alpha = build_step_module("alpha_steps", _SORTING_STEPS)
+    (
+        Workflow("sorted-imports")
+        .add_variable("base", NetworkRef)
+        .add_variable("level", alpha.LEVEL, default=alpha.LEVEL.HIGH)
+        .add_step("load", load, Var("base"))
+        .add_step("ten", alpha.scale10)
+        .add_step("two", alpha.scale2, mode=alpha.Mode.FAST)
+        .write(tmp_path / "sorted_imports.py")
+    )
+
+    lines = (tmp_path / "sorted_imports.py").read_text(encoding="utf-8").splitlines()
+    assert lines[1:4] == [
+        "from alpha_steps import LEVEL, Mode, scale2, scale10",
+        "from tz_ps_models import NetworkRef",
+        "from tz_ps_testing.workflow_steps import load",
+    ]
+    assert _run_ruff(tmp_path, "check", "--select", "I").returncode == 0
+
+
+def test_a_dict_entry_splits_its_value_when_its_key_fits(tmp_path: Path) -> None:
+    items = [f"item-{number:02d}" for number in range(12)]
+    (
+        Workflow("entries")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("describe", set_description, description={("a", 2): items})
+        .write(tmp_path / "entries.py")
+    )
+
+    lines = (tmp_path / "entries.py").read_text(encoding="utf-8").splitlines()
+    assert '            ("a", 2): [' in lines
