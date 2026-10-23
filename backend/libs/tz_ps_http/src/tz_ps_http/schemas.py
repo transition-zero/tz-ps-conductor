@@ -634,6 +634,7 @@ class IncomingReference(BaseModel):
     component_type: str
     field: str
     port_family: bool
+    pattern: str | None
 
 
 class ComponentTypeDescription(BaseModel):

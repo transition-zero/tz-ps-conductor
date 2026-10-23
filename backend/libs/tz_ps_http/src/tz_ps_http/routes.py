@@ -2291,6 +2291,7 @@ def _list_incoming_references(
             component_type=incoming.component_type,
             field=incoming.field,
             port_family=incoming.port_family,
+            pattern=incoming.pattern,
         )
         for incoming in list_incoming_references(target, declared)
     ]

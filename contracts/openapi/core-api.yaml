@@ -1644,7 +1644,7 @@ components:
 
     IncomingReference:
       type: object
-      required: [component_type, field, port_family]
+      required: [component_type, field, port_family, pattern]
       properties:
         component_type:
           type: string
@@ -1658,6 +1658,11 @@ components:
         port_family:
           type: boolean
           description: Whether `field` names a port family rather than one field.
+        pattern:
+          type: [string, 'null']
+          description: >-
+            The port family's `pattern`, which a member's whole name matches, as
+            the type's own description gives it. Null when `field` is one field.
 
     PortFamily:
       type: object

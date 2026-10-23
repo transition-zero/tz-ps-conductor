@@ -45,7 +45,12 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				port_family: false,
+				pattern: null,
+			},
 		],
 	}),
 };

@@ -521,6 +521,37 @@ def _(lifecycle_context: LifecycleContext, family: str, first: str, second: str)
     assert families == [first, second], listed
 
 
+@then(
+    parsers.parse(
+        'the "{family}" port family of "{component_type}" is listed among the referrers '
+        "with its pattern"
+    )
+)
+def _(lifecycle_context: LifecycleContext, family: str, component_type: str) -> None:
+    declared = Framework.get("pypsa").get_component_type(component_type).port_families
+    pattern = next(port.pattern for port in declared if port.name == family)
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    expected = {
+        "component_type": component_type,
+        "field": family,
+        "port_family": True,
+        "pattern": pattern,
+    }
+    assert expected in listed, listed
+
+
+@then(parsers.parse('the referrer "{component_type}.{field}" carries no pattern'))
+def _(lifecycle_context: LifecycleContext, component_type: str, field: str) -> None:
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    expected = {
+        "component_type": component_type,
+        "field": field,
+        "port_family": False,
+        "pattern": None,
+    }
+    assert expected in listed, listed
+
+
 @then(parsers.re(r'the type is referenced by (?P<referrers>"[^"]+"(?:, "[^"]+")*)$'))
 def _(lifecycle_context: LifecycleContext, referrers: str) -> None:
     listed = _list_referrers(lifecycle_context)

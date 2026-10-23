@@ -59,4 +59,9 @@ export interface IncomingReference {
   field: string;
   /** Whether `field` names a port family rather than one field. */
   port_family: boolean;
+  /**
+     * The port family's `pattern`, which a member's whole name matches, as the type's own description gives it. Null when `field` is one field.
+     * @nullable
+     */
+  pattern: string | null;
 }
