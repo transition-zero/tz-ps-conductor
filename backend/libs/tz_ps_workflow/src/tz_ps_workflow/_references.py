@@ -1,13 +1,28 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TypeAlias
+
+from tz_ps_workflow._comparisons import Comparable
 
 
 @dataclass(frozen=True)
-class Var:
+class Var(Comparable):
     name: str
 
 
 @dataclass(frozen=True)
-class Output:
+class Output(Comparable):
+    """``Output("solve").is_feasible`` reads a field of the step's output."""
+
     step_id: str
+    attributes: tuple[str, ...] = ()
+
+    def __getattr__(self, name: str) -> Output:
+        # copy and pickle look names up on an instance that may not hold its fields yet.
+        if name.startswith("_") or "step_id" not in vars(self):
+            raise AttributeError(name)
+        return Output(self.step_id, (*self.attributes, name))
+
+
+Reference: TypeAlias = Var | Output

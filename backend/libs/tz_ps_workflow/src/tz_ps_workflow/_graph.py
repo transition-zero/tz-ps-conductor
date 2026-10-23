@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from inspect import Parameter
+from typing import TypeAlias
 
-from tz_ps_workflow.errors import StepNotFoundError, VariableNotFoundError
+from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._references import Reference
+from tz_ps_workflow.errors import VariableNotFoundError
 
 
 @dataclass(frozen=True)
@@ -32,10 +35,25 @@ class StepCall:
 
 
 @dataclass(frozen=True)
+class ConditionStep:
+    """``branch_input`` is what an empty branch gives, and is ``None`` when no step comes before
+    the condition."""
+
+    step_id: str
+    condition: Condition | Reference
+    branch_input: Reference | None
+    then: tuple[Step, ...]
+    otherwise: tuple[Step, ...]
+
+
+Step: TypeAlias = StepCall | ConditionStep
+
+
+@dataclass(frozen=True)
 class WorkflowGraph:
     name: str
     variables: tuple[Variable, ...] = ()
-    steps: tuple[StepCall, ...] = ()
+    steps: tuple[Step, ...] = ()
 
     def find_variable(self, name: str) -> Variable | None:
         return next((variable for variable in self.variables if variable.name == name), None)
@@ -46,11 +64,10 @@ class WorkflowGraph:
             raise VariableNotFoundError(f"the workflow {self.name!r} has no variable {name!r}")
         return variable
 
-    def find_step(self, step_id: str) -> StepCall | None:
-        return next((call for call in self.steps if call.step_id == step_id), None)
 
-    def get_step(self, step_id: str) -> StepCall:
-        call = self.find_step(step_id)
-        if call is None:
-            raise StepNotFoundError(f"the workflow {self.name!r} has no step {step_id!r}")
-        return call
+def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:
+    """Every step at every level, each before the steps inside it."""
+    for step in steps:
+        yield step
+        if isinstance(step, ConditionStep):
+            yield from iterate_steps((*step.then, *step.otherwise))

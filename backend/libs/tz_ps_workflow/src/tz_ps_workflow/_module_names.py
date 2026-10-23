@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._graph import WorkflowGraph, iterate_steps
 from tz_ps_workflow._imports import iterate_imported_names
 from tz_ps_workflow._names import build_output_name, build_python_name
 from tz_ps_workflow.errors import ReservedNameError
@@ -25,5 +25,5 @@ def _iterate_module_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     yield build_python_name(graph.name), f"the workflow {graph.name!r}"
     for variable in graph.variables:
         yield variable.name, f"the variable {variable.name!r}"
-    for call in graph.steps:
-        yield build_output_name(call.step_id), f"the output of the step {call.step_id!r}"
+    for step in iterate_steps(graph.steps):
+        yield build_output_name(step.step_id), f"the output of the step {step.step_id!r}"
