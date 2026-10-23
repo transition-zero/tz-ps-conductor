@@ -39,7 +39,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
-| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out (about 40 minutes). |
+| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |

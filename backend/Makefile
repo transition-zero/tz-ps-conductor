@@ -41,8 +41,8 @@ test-bdd-postgresql:
 coverage:
 	uv run pytest --cov -n auto
 
-# The PyPSA coverage ports, which CI leaves out: about 40 minutes. Run on demand and
-# update docs/examples/pypsa/COVERAGE.md with what they find.
+# The PyPSA coverage ports, which CI leaves out. Run on demand and update
+# docs/examples/pypsa/COVERAGE.md with what they find; its "Run the assessment" says how.
 pypsa-coverage:
 	uv run pytest tests/test_examples_notebooks.py --pypsa-coverage -n auto
 

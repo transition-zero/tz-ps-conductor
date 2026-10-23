@@ -6,15 +6,46 @@ cannot express or answers differently (the gaps), and what works without change.
 below is asserted in a notebook in this directory.
 
 The report is a point-in-time assessment. It was last run on 2026-10-21, with PyPSA 1.4.0
-and HiGHS 1.15.1 on macOS. CI does not run the notebooks, because together they take about
-40 minutes. Run them with `make -C backend pypsa-coverage`. A notebook whose gap has closed
-then fails and names this file, so update the report after each run.
+and HiGHS 1.15.1 on macOS. CI does not run the notebooks, because they added about 40
+minutes to each backend test job. [Run the assessment](#run-the-assessment) says how to run
+them and update this report.
 
 The examples are the 50 notebooks in PyPSA's
 [`docs/examples`](https://github.com/PyPSA/PyPSA/tree/v1.4.0/docs/examples) at v1.4.0, the
 version the backend pins. 40 of them solve one model, or several independent models, and
 are ported here. 10 need a workflow of dependent solves and are listed under
 [Examples left out](#examples-left-out).
+
+## Run the assessment
+
+1. Install the backend environment: `make -C backend install`.
+2. Run every port: `make -C backend pypsa-coverage`. It needs no network access.
+   Each notebook takes between 30 seconds and 5 minutes, and may take up to 900 seconds
+   before it times out. Run it on a quiet machine: under heavy load, solves time out.
+3. To run one port, name its notebook:
+   `cd backend && uv run pytest tests/test_examples_notebooks.py --pypsa-coverage -k <notebook_stem>`.
+
+### Read the result
+
+- **A pass** means every comparison matched and every gap is still there.
+- **A failure in a gap section that says "the gap has closed"** means the composer now does
+  what the section says it cannot. Turn that section into a comparison with PyPSA, and remove or
+  narrow the gap in this report.
+- **Any other failure** means the port broke or the composer regressed. Fix that before you
+  update the report.
+
+### Update the report
+
+- Set the date and the PyPSA and HiGHS versions in the paragraph above.
+- Update the summary, the gap sections and the coverage table for each gap that closed or
+  changed.
+
+### When the pinned PyPSA version changes
+
+Rebuild the fixtures before the run with the builders under `backend/ci_scripts/`
+(`build_pypsa_example_networks.py` and each `build_*_fixture.py`), from `backend/`, with
+`uv run python ci_scripts/<builder>.py`. Then compare the ports with the new upstream
+examples.
 
 ## How each port works
 
