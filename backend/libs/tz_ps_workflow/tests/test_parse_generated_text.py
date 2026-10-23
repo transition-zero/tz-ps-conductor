@@ -91,3 +91,20 @@ def test_the_strict_check_of_recovery_refuses_a_module_outside_the_grammar() -> 
 
     with pytest.raises(NotGeneratedCodeError, match="line 2, column 1"):
         parse_generated_text(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _CHEAP_GAS.replace("def cheap", "\r\r\rdef cheap"),
+        _CHEAP_GAS.replace("def cheap", "\r\r\rdef cheap").replace(
+            "save(cheap_gas_output", "print(cheap_gas_output"
+        ),
+    ],
+    ids=["carriage-returns", "carriage-returns-and-a-call"],
+)
+def test_the_strict_check_of_recovery_refuses_a_carriage_return_at_its_place(text: str) -> None:
+    with pytest.raises(NotGeneratedCodeError) as refusal:
+        parse_generated_text(text)
+
+    assert (refusal.value.line, refusal.value.column) == _find_position(text, "\r\r\rdef")

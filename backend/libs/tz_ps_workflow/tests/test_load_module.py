@@ -29,6 +29,7 @@ from tz_ps_workflow import (
     LoopBody,
     LoopInput,
     MalformedNameError,
+    MissingStopConditionError,
     Not,
     NotEqual,
     NotGeneratedCodeError,
@@ -688,7 +689,30 @@ _OTHERWISE = "    else:\n        if_expensive_output = load_output\n"
 _PASS_DEF = "def raise_loop_pass(loop_input: Network, step_mw: float)"
 _SAVE = '    save(raise_loop_output, as_new_version_of=base, id="save")\n'
 
+_ENTRY_FUNCTION = _RAISE_GAS[
+    _RAISE_GAS.index("def raise_gas(") : _RAISE_GAS.index("def raise_loop_")
+]
+_PASS_FUNCTION = _RAISE_GAS[_RAISE_GAS.index("def raise_loop_pass(") :]
+_SOLVE_AND_STOP = (
+    '    solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")\n'
+    "    if solve_output.is_feasible:\n"
+    "        return Finished(solve_output.network)\n"
+)
+
 _OTHER_PYTHON: dict[str, _Edit] = {
+    "a pass function above the workflow function": _Edit(
+        _RAISE_GAS,
+        f"{_ENTRY_FUNCTION}{_PASS_FUNCTION}",
+        f"{_PASS_FUNCTION}\n\n{_ENTRY_FUNCTION.rstrip()}\n",
+        "def raise_loop_pass",
+    ),
+    "a comparison of two plain values": _Edit(_PRICE_CHECK, _TEST, "    if 3 > 2.0:\n", "3 > 2.0"),
+    "a pass function with no stop test": _Edit(
+        _RAISE_GAS,
+        _SOLVE_AND_STOP,
+        '    solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")\n',
+        "loop_until(",
+    ),
     "no header": _Edit(_CHEAP_GAS, _HEADER, "", _FIRST_IMPORT),
     "another header": _Edit(
         _CHEAP_GAS, _HEADER, "# cheap_gas.py, written by hand\n", "# cheap_gas.py, written"
@@ -1055,6 +1079,10 @@ _CAUSED: dict[str, tuple[_Edit, type[Exception]]] = {
         _OTHER_PYTHON["a dict key that is not hashable"],
         TypeError,
     ),
+    "a pass function with no stop test": (
+        _OTHER_PYTHON["a pass function with no stop test"],
+        MissingStopConditionError,
+    ),
     "a NetworkRef that pydantic refuses": (
         _OTHER_PYTHON["a NetworkRef that pydantic refuses"],
         ValidationError,
@@ -1078,6 +1106,32 @@ def test_a_part_that_the_builder_or_pydantic_refuses_is_refused_at_it_with_that_
 
 
 _TWO_PARTS: dict[str, _Edit] = {
+    "a statement after a loop call before a pass function": _Edit(
+        _RAISE_GAS,
+        "p_nom=Add(step_mw)",
+        "p_nom=Add(step_mw) + 1",
+        'f"x"',
+        more=(('as_new_version_of=base, id="save"', 'as_new_version_of=f"x", id="save"'),),
+    ),
+    "a return type of a pass before a difference in its body": _Edit(
+        _RAISE_GAS,
+        "NextPass[Network]:",
+        "NextPass[str]:",
+        "str]:",
+        more=(
+            (
+                'solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")',
+                'solve(loop_input, id="solve", on_infeasible=OnInfeasible.CONTINUE)',
+            ),
+        ),
+    ),
+    "a return shape of a pass before its body": _Edit(
+        _RAISE_GAS,
+        "-> Finished[Network] | NextPass[Network]:",
+        "-> object:",
+        "object:",
+        more=(("p_nom=Add(step_mw)", "p_nom=Add(step_mw) + 1"),),
+    ),
     "a type parameter before a call": _Edit(
         _CHEAP_GAS,
         "def cheap_gas(",
