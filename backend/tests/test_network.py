@@ -676,6 +676,32 @@ class TestSave:
 
 
 @pytest.mark.usefixtures("acme_framework")
+class TestUnsavedChanges:
+    def test_a_network_never_saved_has_unsaved_changes(self) -> None:
+        assert Network(name="n", framework="acme-fw").has_unsaved_changes is True
+
+    def test_a_network_just_saved_has_none(self) -> None:
+        network = Network(name="n", framework="acme-fw")
+
+        network.save(title="v1")
+
+        assert network.has_unsaved_changes is False
+
+    def test_a_network_just_loaded_has_none(self) -> None:
+        Network(name="n", framework="acme-fw").save(title="v1")
+
+        assert Project.get("").get_network("n").has_unsaved_changes is False
+
+    def test_an_edit_after_a_save_is_an_unsaved_change(self) -> None:
+        network = Network(name="n", framework="acme-fw")
+        network.save(title="v1")
+
+        network.description = "2030 pathways"
+
+        assert network.has_unsaved_changes is True
+
+
+@pytest.mark.usefixtures("acme_framework")
 class TestDescription:
     def test_defaults_to_empty(self) -> None:
         assert Network(name="n", framework="acme-fw").description == ""

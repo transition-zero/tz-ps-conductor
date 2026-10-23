@@ -38,6 +38,7 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
+    AuthoringStep,
     CopiedFrom,
     NetworkKey,
     NetworkModel,
@@ -93,6 +94,12 @@ _RESTORED_FROM_TRAILER = "Restored-From"
 
 _AUTHORING_IMPORT_TRAILER = "Authoring-Import"
 """On the first commit of a network a file import created, and absent on every other."""
+
+_AUTHORING_WORKFLOW_RUN_TRAILER = "Authoring-Workflow-Run"
+"""Written with the one below, on a version a workflow step saved, and absent on every
+other."""
+
+_AUTHORING_STEP_TRAILER = "Authoring-Step"
 
 _STATUS_TRAILER = "Status"
 
@@ -198,6 +205,7 @@ def commit_tree(
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     return _commit_tree(
         root,
@@ -213,6 +221,7 @@ def commit_tree(
         restored_from=restored_from,
         identity=identity,
         authoring_import_id=authoring_import_id,
+        authoring_step=authoring_step,
     )
 
 
@@ -560,6 +569,7 @@ def _build_message(
     copied_from: CopiedFrom | None = None,
     restored_from: str | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     parts = [title]
     if description:
@@ -578,6 +588,9 @@ def _build_message(
         parts.append(f"{_RESTORED_FROM_TRAILER}: {restored_from}")
     if authoring_import_id is not None:
         parts.append(f"{_AUTHORING_IMPORT_TRAILER}: {authoring_import_id}")
+    if authoring_step is not None:
+        parts.append(f"{_AUTHORING_WORKFLOW_RUN_TRAILER}: {authoring_step.workflow_run_id}")
+        parts.append(f"{_AUTHORING_STEP_TRAILER}: {authoring_step.step_key}")
     parts.append(f"{_STATUS_TRAILER}: {status}")
     parts.append(f"{_WRITTEN_AT_TRAILER}: {written_at.isoformat()}")
     parts.append(f"{_VERSION_NUMBER_TRAILER}: {version_number}")
@@ -599,6 +612,7 @@ def _commit_tree(
     restored_from: str | None = None,
     identity: CommitIdentity | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     """Create a commit. `author_date`, when given, pins both the author
     and committer timestamp (used by migration to preserve an imported
@@ -618,6 +632,7 @@ def _commit_tree(
         copied_from,
         restored_from,
         authoring_import_id,
+        authoring_step,
     )
     args = ["commit-tree", tree_sha]
     if parent_sha is not None:
@@ -656,6 +671,7 @@ class CommitMetadata:
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
@@ -683,6 +699,7 @@ def read_commit_metadata(root: Path, commit_sha: str) -> CommitMetadata:
         copied_from=parsed.copied_from,
         restored_from=parsed.restored_from,
         authoring_import_id=parsed.authoring_import_id,
+        authoring_step=parsed.authoring_step,
     )
 
 
@@ -698,6 +715,7 @@ class _ParsedMessage:
     copied_from: CopiedFrom | None = None
     restored_from: str | None = None
     authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 def _parse_message(message: str) -> _ParsedMessage:
@@ -711,6 +729,7 @@ def _parse_message(message: str) -> _ParsedMessage:
     copied_from = _parse_copied_from(trailers)
     restored_from = trailers.get(_RESTORED_FROM_TRAILER)
     authoring_import_id = trailers.get(_AUTHORING_IMPORT_TRAILER)
+    authoring_step = _parse_authoring_step(trailers)
     if body_lines and body_lines[-1] == "":
         body_lines = body_lines[:-1]
     if not body_lines:
@@ -725,6 +744,7 @@ def _parse_message(message: str) -> _ParsedMessage:
             copied_from,
             restored_from,
             authoring_import_id,
+            authoring_step,
         )
     description_lines = body_lines[1:]
     if description_lines and description_lines[0] == "":
@@ -740,6 +760,16 @@ def _parse_message(message: str) -> _ParsedMessage:
         copied_from,
         restored_from,
         authoring_import_id,
+        authoring_step,
+    )
+
+
+def _parse_authoring_step(trailers: Mapping[str, str]) -> AuthoringStep | None:
+    if _AUTHORING_STEP_TRAILER not in trailers:
+        return None
+    return AuthoringStep(
+        workflow_run_id=trailers[_AUTHORING_WORKFLOW_RUN_TRAILER],
+        step_key=trailers[_AUTHORING_STEP_TRAILER],
     )
 
 
@@ -788,6 +818,8 @@ def _parse_trailers(lines: list[str]) -> tuple[list[str], dict[str, str]]:
         _AUTHORING_ATTEMPT_TRAILER,
         _RESTORED_FROM_TRAILER,
         _AUTHORING_IMPORT_TRAILER,
+        _AUTHORING_WORKFLOW_RUN_TRAILER,
+        _AUTHORING_STEP_TRAILER,
         _STATUS_TRAILER,
         _WRITTEN_AT_TRAILER,
         _COPIED_FROM_PROJECT_TRAILER,

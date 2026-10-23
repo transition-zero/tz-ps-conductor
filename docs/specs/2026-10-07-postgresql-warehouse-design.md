@@ -129,6 +129,8 @@ erDiagram
         text copied_from_network
         text copied_from_version_id
         text authoring_import_id "the import that wrote a first version"
+        text authoring_workflow_run_id "with the one below, the workflow step that saved it"
+        text authoring_step_key
         text status
         text framework_name
         text network_description
@@ -232,6 +234,8 @@ CREATE TABLE version (
   copied_from_network          text,
   copied_from_version_id       text,
   authoring_import_id          text,
+  authoring_workflow_run_id    text,
+  authoring_step_key           text,
   status                       text NOT NULL,
   framework_name               text NOT NULL,
   network_description          text NOT NULL,

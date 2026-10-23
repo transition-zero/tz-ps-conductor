@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
@@ -127,7 +128,9 @@ from tz_ps_datawarehouse.warehouse import (
     ConstraintsChange,
     SeriesChange,
     SolveResult,
+    StepSave,
     TimestepsChange,
+    VersionContent,
     list_selected_versions,
     validate_update_arguments,
     validate_version_text,
@@ -199,6 +202,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         validate_version_text(title, description)
         document = network.serialize_with_series_lengths()
@@ -206,6 +210,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             build_fields(document, title, description),
             copied_from=copied_from,
             authoring_import_id=authoring_import_id,
+            authoring_step=authoring_step,
         )
         async with self._engine.begin() as connection:
             project_id = await share_project_row(connection, network.project_name)
@@ -225,12 +230,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | SeriesChange
-        | TimestepsChange
-        | ConstraintsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -586,6 +586,8 @@ async def _write_version(
 ) -> _Written:
     if isinstance(request.content, SolveResult):
         return await _write_run_version(connection, network, parent, request, staged)
+    if isinstance(request.content, StepSave):
+        return await _write_step_version(connection, network, parent, request)
     change, fields = await _build_person_change(connection, parent, request, staged)
     fields = replace(fields, restored_from=request.restored_from)
     written = await create_version(connection, parent, fields, change)
@@ -644,6 +646,33 @@ async def _write_run_version(
     written = await create_version(connection, parent, authored, change)
     await update_current_version(connection, network, written, parent.row.version_number)
     return _Written(written, is_new=True)
+
+
+async def _write_step_version(
+    connection: AsyncConnection, network: HeldNetwork, parent: VersionAt, request: UpdateRequest
+) -> _Written:
+    """Follows the rule of a run's save, with the step in place of the attempt."""
+    assert isinstance(request.content, StepSave)
+    step = request.content.authored_by
+    replayed = await _find_step_version(connection, network.network_id, step)
+    if replayed is not None:
+        return _Written(replayed, is_new=False)
+    change, fields = await build_model_change(connection, parent, request, request.content.network)
+    authored = replace(fields, authoring_step=step, restored_from=request.restored_from)
+    written = await create_version(connection, parent, authored, change)
+    await update_current_version(connection, network, written, parent.row.version_number)
+    return _Written(written, is_new=True)
+
+
+async def _find_step_version(
+    connection: AsyncConnection, network_id: int, step: AuthoringStep
+) -> Row[Any] | None:
+    statement = select(VERSION).where(
+        VERSION.c.network_id == network_id,
+        VERSION.c.authoring_workflow_run_id == step.workflow_run_id,
+        VERSION.c.authoring_step_key == step.step_key,
+    )
+    return (await connection.execute(statement)).first()
 
 
 async def _build_run_change(

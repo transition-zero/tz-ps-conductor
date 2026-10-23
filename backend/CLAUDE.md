@@ -430,9 +430,9 @@ section keeps only what none of them states.
 - **One read per shape.** `NetworkWarehouse` has no plain `get`; an adapter that wants
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
-- **`update` takes its content as one union** (`NetworkModel | SolveResult |
-  SeriesChange | TimestepsChange | ConstraintsChange | None`), so each form carries its
-  own facts and no call can pass a wrong combination. The `NetworkWarehouse.update`
+- **`update` takes its content as one union,** `VersionContent` (`NetworkModel |
+  SolveResult | StepSave | SeriesChange | TimestepsChange | ConstraintsChange | None`), so
+  each form carries its own facts and no call can pass a wrong combination. The `NetworkWarehouse.update`
   docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
   written once, on the sync form.
@@ -448,6 +448,11 @@ section keeps only what none of them states.
   `version.authoring_run_id` is a foreign key to `runs.run_id`, so a run's save that names
   a run the run store does not hold raises `RunNotFoundError` and writes nothing.
   `Runner.solve` submits the run before any save names it.
+- **A workflow step's save follows the rule of a run's save.** `update` with a `StepSave`
+  needs a `parent_version_id`, takes no `expected_version_id`, never raises
+  `VersionConflictError`, and writes one version for each `StepSave.authored_by`. Git
+  claims a replay ref in the attempts namespace, keyed on the run id and the step key.
+  Git's JSON mirror carries no `authoring_step`.
 - **A copy's `copied_from` is never rewritten.** A rename of the source's project or a
   delete of the source leaves it naming a version no read reaches.
 - **On `NON_VERSIONED` a run's results land on whatever is stored when the publish

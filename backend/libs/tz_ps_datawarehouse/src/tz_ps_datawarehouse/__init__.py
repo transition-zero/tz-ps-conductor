@@ -71,6 +71,7 @@ from tz_ps_datawarehouse.warehouse import (
     ProjectWarehouse,
     SeriesChange,
     SolveResult,
+    StepSave,
     TimestepsChange,
     Warehouse,
 )
@@ -113,6 +114,7 @@ __all__ = [
     "ConstraintsChange",
     "SolveResult",
     "Persistence",
+    "StepSave",
     "Warehouse",
     "WorkflowRunStore",
     # errors

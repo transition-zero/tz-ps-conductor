@@ -63,6 +63,7 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesChange,
     SolveResult,
     TimestepsChange,
+    VersionContent,
     build_network_as_written,
 )
 
@@ -70,7 +71,7 @@ from tz_ps_datawarehouse.warehouse import (
 @dataclass(frozen=True)
 class UpdateRequest:
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
+    content: VersionContent
     title: str
     status: NetworkStatus | None
     description: str
@@ -91,7 +92,7 @@ class Staged:
 def write_staged_content(
     attachment: PostgresqlAttachment,
     key: NetworkKey,
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
+    content: VersionContent,
 ) -> Staged | None:
     """Raises before anything is staged when a solve's status or a series' indexes are
     not valid."""

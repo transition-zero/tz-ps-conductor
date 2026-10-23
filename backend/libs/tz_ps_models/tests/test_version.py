@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import VersionId, VersionInfo
+from tz_ps_models import AuthoringStep, VersionId, VersionInfo
 
 
 def _build_version_info(**overrides: Any) -> VersionInfo:
@@ -74,3 +74,20 @@ class TestVersionIdLatest:
 
     def test_schema_is_a_plain_string(self) -> None:
         assert VersionInfo.model_json_schema()["properties"]["version_id"]["type"] == "string"
+
+
+class TestAuthoringStep:
+    @pytest.mark.parametrize("text", ["", "raise-loop/3\nsave", "save\r", "save\x00"])
+    def test_a_step_key_a_commit_trailer_cannot_carry_is_refused(self, text: str) -> None:
+        with pytest.raises(ValidationError, match="step_key"):
+            AuthoringStep(workflow_run_id="run-1", step_key=text)
+
+    @pytest.mark.parametrize("text", ["", "run\n1"])
+    def test_a_run_id_a_commit_trailer_cannot_carry_is_refused(self, text: str) -> None:
+        with pytest.raises(ValidationError, match="workflow_run_id"):
+            AuthoringStep(workflow_run_id=text, step_key="save")
+
+    def test_a_step_key_of_a_loop_pass_is_kept_as_given(self) -> None:
+        step = AuthoringStep(workflow_run_id="run-1", step_key="raise-loop/3/save")
+
+        assert step.step_key == "raise-loop/3/save"

@@ -15,11 +15,12 @@ which ``solved=True``, ``run_id=`` and ``parent_version_id=`` always do here,
 the stored version carrying no authoring run and no parent - and
 ``delete_version`` always raises: either the version given doesn't exist, or it
 does and it's the only one (``LastVersionError``). ``title``, ``description``,
-``parent_version_id`` and a ``SolveResult``'s ``authored_by`` are accepted (the
-Protocol requires them) but never stored or echoed back - ``version_number`` is always 1,
-``parent_version_id`` is always ``None``, and ``title``/``description`` are
-always ``""``. An ``authoring_import_id`` is kept until the next write, so an import
-replayed after its save finds the network it saved.
+``parent_version_id`` and the ``authored_by`` of a ``SolveResult`` or a ``StepSave`` are
+accepted (the Protocol requires them) but never stored or echoed back - ``version_number``
+is always 1, ``parent_version_id`` is always ``None``, and ``title``/``description`` are
+always ``""``. An ``authoring_import_id`` or an ``authoring_step`` that ``add`` is given is
+kept until the next write, so an import or a workflow step replayed after its save finds
+the network it saved.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from typing import Any
 from uuid import uuid4
 
 from tz_ps_models import (
+    AuthoringStep,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -107,6 +109,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
+    AUTHORING_STEP_KEY,
     SERIES_KEY,
     VERSION_KEY,
     SplitRecord,
@@ -130,7 +133,9 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     SeriesChange,
     SolveResult,
+    StepSave,
     TimestepsChange,
+    VersionContent,
     build_network_as_written,
     list_selected_versions,
     validate_network_name,
@@ -146,7 +151,7 @@ class _NewVersion:
     """What one call to update makes the stored version hold."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
+    content: VersionContent
     status: NetworkStatus | None
 
     @property
@@ -162,10 +167,17 @@ class _NewVersion:
         return None
 
     @property
-    def series_values(self) -> dict[SeriesIdentity, FloatArray]:
+    def whole_network(self) -> NetworkModel | None:
+        if isinstance(self.content, StepSave):
+            return self.content.network
         if isinstance(self.content, NetworkModel):
-            return dict(self.content.iterate_series_values())
-        return {}
+            return self.content
+        return None
+
+    @property
+    def series_values(self) -> dict[SeriesIdentity, FloatArray]:
+        network = self.whole_network
+        return {} if network is None else dict(network.iterate_series_values())
 
 
 class JsonNetworkWarehouse(NetworkWarehouse):
@@ -243,6 +255,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             parent_version_id=None,
             status=status,
             authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
+            authoring_step=_parse_authoring_step(payload),
         )
 
     def _read_version_id(self, path: Path) -> VersionId:
@@ -274,10 +287,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         path: Path,
         network: NetworkModel,
         created_at: datetime,
-        authoring_import_id: str | None = None,
+        authors: _FirstVersionAuthors,
     ) -> None:
         record = StoredNetwork(network, created_at).serialize(self._max_inline_length)
-        self._write_record(path, _with_import_id(record, authoring_import_id))
+        self._write_record(path, authors.build_record_with_authors(record))
 
     def _write_document(
         self,
@@ -302,7 +315,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             kept_timesteps,
             series_values,
         )
-        self._write_record(path, _with_import_id(record, authoring_import_id))
+        authors = _FirstVersionAuthors(authoring_import_id)
+        self._write_record(path, authors.build_record_with_authors(record))
 
     def _write_document_onto_held_partitions(
         self, path: Path, document: dict[str, Any], created_at: datetime
@@ -331,7 +345,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         names. The record takes a copy of those files, so it holds the same bytes."""
         fresh = build_fresh_series_name()
         partitions.write_copy(build_series_directory(path, fresh))
-        record = _with_import_id(build_unsplit_record(document, created_at), authoring_import_id)
+        authors = _FirstVersionAuthors(authoring_import_id)
+        record = authors.build_record_with_authors(build_unsplit_record(document, created_at))
         self._publish_series(path, record, fresh)
 
     def _write_record(self, path: Path, record: SplitRecord) -> None:
@@ -359,6 +374,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         description: str = "",
         copied_from: CopiedFrom | None = None,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         validate_version_text(title, description)
         self._finish_any_pending_rename_naming(network.project_name)
@@ -370,7 +386,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 network,
                 title=title,
                 description=description,
-                authoring_import_id=authoring_import_id,
+                authors=_FirstVersionAuthors(authoring_import_id, authoring_step),
             )
 
     def _finish_any_pending_rename_naming(self, project: str) -> None:
@@ -387,7 +403,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         title: str,
         description: str = "",
         created_at: datetime | None = None,
-        authoring_import_id: str | None = None,
+        authors: _FirstVersionAuthors | None = None,
     ) -> VersionInfo:
         """Create the first version of a network record.
 
@@ -399,7 +415,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             if path.exists():
                 raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
             created_at = created_at or datetime.now(UTC)
-            self._write(path, network, created_at, authoring_import_id)
+            self._write(path, network, created_at, authors or _FirstVersionAuthors())
             info = self._build_version_info(path, created_at, network.status)
         logger.info(
             "created network %r (project %r) version %d",
@@ -412,12 +428,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | SeriesChange
-        | TimestepsChange
-        | ConstraintsChange
-        | None,
+        content: VersionContent,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -463,7 +474,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         """The parent's parquet, for a version authored onto it. Read before the write,
         which then discards the directory it names. A whole model holds every number it
         names, so it carries nothing forward."""
-        if isinstance(new.content, NetworkModel):
+        if isinstance(new.content, NetworkModel | StepSave):
             return None
         return self._build_stored_series(payload, path)
 
@@ -480,8 +491,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
         other forms read the parent document and never make one."""
-        if isinstance(new.content, NetworkModel):
-            written = build_network_as_written(new.key, new.content, new.status)
+        network = new.whole_network
+        if network is not None:
+            written = build_network_as_written(new.key, network, new.status)
             return written.serialize_with_series_lengths()
         parent = self._build_document(payload, path)
         content = new.content
@@ -522,13 +534,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self,
         key: NetworkKey,
         info: VersionInfo,
-        content: NetworkModel
-        | SolveResult
-        | SeriesChange
-        | TimestepsChange
-        | ConstraintsChange
-        | None,
+        content: VersionContent,
     ) -> None:
+        if isinstance(content, StepSave):
+            logger.info(
+                "workflow run %s step %r saved network %r (project %r), replacing the stored "
+                "version",
+                content.authored_by.workflow_run_id,
+                content.authored_by.step_key,
+                key.name,
+                key.project,
+            )
+            return
         if not isinstance(content, SolveResult):
             logger.info(
                 "updated network %r (project %r) to version %d",
@@ -805,7 +822,23 @@ def _read_version_id_in(payload: dict[str, Any], path: Path) -> VersionId:
     return VersionId(str(path.stat().st_mtime_ns))
 
 
-def _with_import_id(record: SplitRecord, authoring_import_id: str | None) -> SplitRecord:
-    if authoring_import_id is None:
-        return record
-    return replace(record, payload={**record.payload, AUTHORING_IMPORT_KEY: authoring_import_id})
+@dataclass(frozen=True)
+class _FirstVersionAuthors:
+    """Kept in the record until its next write, so a replayed import or workflow step finds
+    the network it saved."""
+
+    authoring_import_id: str | None = None
+    authoring_step: AuthoringStep | None = None
+
+    def build_record_with_authors(self, record: SplitRecord) -> SplitRecord:
+        payload = dict(record.payload)
+        if self.authoring_import_id is not None:
+            payload[AUTHORING_IMPORT_KEY] = self.authoring_import_id
+        if self.authoring_step is not None:
+            payload[AUTHORING_STEP_KEY] = self.authoring_step.model_dump(mode="json")
+        return replace(record, payload=payload)
+
+
+def _parse_authoring_step(payload: dict[str, Any]) -> AuthoringStep | None:
+    held = payload.get(AUTHORING_STEP_KEY)
+    return None if held is None else AuthoringStep.model_validate(held)

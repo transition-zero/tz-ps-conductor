@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, ClassVar
 
-from pydantic import BaseModel, ConfigDict, GetCoreSchemaHandler
+from pydantic import BaseModel, ConfigDict, GetCoreSchemaHandler, field_validator
 from pydantic_core import core_schema
 
 from tz_ps_models.types import NetworkStatus
@@ -44,6 +44,24 @@ class CopiedFrom(BaseModel):
     version_id: VersionId
 
 
+class AuthoringStep(BaseModel):
+    """``step_key`` names the step within its workflow run, a loop pass included, such as
+    ``raise-loop/3/save``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    workflow_run_id: str
+    step_key: str
+
+    @field_validator("workflow_run_id", "step_key")
+    @classmethod
+    def _validate_one_printable_line(cls, text: str) -> str:
+        # A git commit trailer holds one line, and PostgreSQL cannot store the NUL character.
+        if not text or not text.isprintable():
+            raise ValueError(f"{text!r} is not one line of printable characters")
+        return text
+
+
 class VersionInfo(BaseModel):
     """Metadata for one saved version of a network: identity, a title/description
     (like a commit message), and when it was recorded."""
@@ -70,6 +88,10 @@ class VersionInfo(BaseModel):
     authoring_import_id: str | None = None
     """The file import that created the network, set on its first version alone. A
     backend that keeps no genealogy holds it only until the network's next write."""
+
+    authoring_step: AuthoringStep | None = None
+    """The workflow step that wrote this version. A backend that keeps no genealogy holds
+    it only on a network's first version, until the network's next write."""
 
     status: NetworkStatus = NetworkStatus.NOT_RUN
     """What the solve that wrote this version made of it.

@@ -417,6 +417,10 @@ class Network:
         return self._version_info
 
     @property
+    def has_unsaved_changes(self) -> bool:
+        return self.version is None or self._model.hash_content() != self._saved_digest
+
+    @property
     def model(self) -> NetworkModel:
         return self._model
 
@@ -1134,7 +1138,7 @@ class Network:
         if params:
             options = (runner or get_runner()).build_solve_options(self.framework_name)
             options.validate_params(params)
-        if self.version is None or self._model.hash_content() != self._saved_digest:
+        if self.has_unsaved_changes:
             self._save_before_solving()
         resolved = runner or get_runner()
         request = RunRequest(

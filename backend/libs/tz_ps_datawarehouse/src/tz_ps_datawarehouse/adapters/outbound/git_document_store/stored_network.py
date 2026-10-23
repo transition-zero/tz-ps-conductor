@@ -45,6 +45,8 @@ existed has none."""
 
 AUTHORING_IMPORT_KEY = "authoring_import_id"
 
+AUTHORING_STEP_KEY = "authoring_step"
+
 
 @dataclass(frozen=True)
 class SplitRecord:
