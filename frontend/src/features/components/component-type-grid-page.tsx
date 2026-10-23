@@ -101,14 +101,6 @@ const HELPERS: readonly FieldHelper[] = [costCalculatorHelper];
 
 const rowId = (row: DraftRow) => row.key;
 
-function oneNetworkFile({ files, entries }: FileDrop): boolean {
-	return (
-		files.length === 1 &&
-		!entries.some((entry) => entry.isDirectory) &&
-		files[0]?.name.toLowerCase().endsWith(".nc") === true
-	);
-}
-
 function summaryOf(selected: number, seriesFailed: boolean) {
 	const parts = [
 		...(selected > 0 ? [`${selected} selected`] : []),
@@ -283,11 +275,9 @@ export function ComponentTypeGridPage({
 
 	useWindowDropHandler({
 		label: `Drop a .csv or .json file to import ${typeLabel(type)}`,
-		accept: [".csv", ".json", ".nc"],
-		onDrop: (dropped, passOn) => {
-			if (oneNetworkFile(dropped)) {
-				passOn();
-			} else if (seriesIndex.data === undefined) {
+		accept: [".csv", ".json"],
+		onDrop: (dropped) => {
+			if (seriesIndex.data === undefined) {
 				toast.error(
 					`Could not import ${dropped.files[0]?.name ?? "the drop"}.`,
 					{

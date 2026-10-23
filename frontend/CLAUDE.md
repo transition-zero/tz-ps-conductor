@@ -280,17 +280,22 @@ hooks.
   network. On the New network dialog, a drop of a folder or of several files, and
   "Choose folder", close it and open the folder import for its project.
 - **A drop on the window is the default handler `NetworkDrop`**, mounted once in
-  `ShellLayout`: one `.nc` file is imported into the route's project, else
-  `<No Project>`, under its stem made free, with the preselected framework, behind
-  one toast, and the person stays on the page. A folder or several files open the
-  folder import for that project. With no framework to preselect, or on
-  "Choose framework", it opens the New network dialog, which takes a `file` to open
-  on "Load a model" with it loaded.
-- **A page that takes window drops of its own still passes a `.nc` on to `NetworkDrop`.**
-  The component type page accepts `.csv`, `.json` and `.nc`, calls `passOn()` for one
-  `.nc` file, and opens `ImportComponentsDialog` on any other drop, so several files or
-  a folder are refused there as the dialog refuses them. A drop before the network's
-  series are read is refused with a toast, since its plan would miss them.
+  `ShellLayout`, and a `.nc` becomes a new network only where a project is in view. On
+  a project page, one `.nc` file is imported into that project under its stem made
+  free, with the preselected framework, behind one toast, and the person stays on the
+  page; a folder or several files open the folder import for that project. Above a
+  project (Projects, Frameworks, no project in the route) the same drop first asks
+  which project, `<No Project>` included, in a dialog holding `ProjectPickerList`. On a
+  network page or below (a `name` or a run's `id` in the route) nothing is imported,
+  and a toast says to drop on a project page or on Projects. The overlay says which
+  of the three a drop does. With no framework to preselect, or on "Choose framework",
+  it opens the New network dialog, which takes a `file` to open on "Load a model" with
+  it loaded.
+- **The component type page takes window drops of its own:** it accepts `.csv` and
+  `.json`, so a `.nc` there is refused as any other file, and it opens
+  `ImportComponentsDialog` on a drop, so several files or a folder are refused there as
+  the dialog refuses them. A drop before the network's series are read is refused with
+  a toast, since its plan would miss them.
 - **A dialog opened from more than one place has one host in `ShellLayout`**, opened
   through a module store read with `useSyncExternalStore`, as the draft stores are.
   The Import networks dialog is one: `ImportNetworksHost` holds it and the folder
@@ -379,7 +384,7 @@ finding.
 | --- | --- | --- |
 | A file input as a drop zone: idle with "Choose file" (and "Choose folder" given `onFolder`), a drag over it, a loaded file's name and size with "Choose another", and refused; the drop target is the caller's, and `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for a drag that holds files: `over` without flicker across children, and the drop's files and entries, read during the event (a folder is an entry with `isDirectory`), and `reset()`, which a target that closes calls, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
-| A drop of files anywhere on the window: one target in `ShellLayout`, cancelling the browser's default for a drag of files, with an overlay naming what the drop does; a page registers `{ label, accept, onDrop }`, the deepest route's handler wins, a drop of one file outside `accept` is refused with a toast, `onDrop`'s `passOn()` hands the drop to the handler it overrides, and no drop is taken while a dialog is open | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
+| A drop of files anywhere on the window: one target in `ShellLayout`, cancelling the browser's default for a drag of files, with an overlay naming what the drop does; a page registers `{ label, accept, onDrop }`, the deepest route's handler wins, a drop of one file outside `accept` is refused with a toast, and no drop is taken while a dialog is open | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
 | The files of a chosen folder (`<input webkitdirectory>`) or a drop (entries read in batches until empty): the given extensions kept, ignoring case, dot-paths and the rest left out and counted by extension, each file's path below the one folder chosen or dropped | `collectFiles`, `countLeftOut` | `lib/collect-files` |
 | A tree of rows with check boxes: a folder's box selects or clears every row below it and shows `[-]` for some, "Select all" with the count selected; each row's content is the caller's | `CheckTree` | `ui/components/check-tree` |
 | A file size in decimal units ("2.4 MB") | `formatSize` | `ui/lib/format-size` |

@@ -7,6 +7,7 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworksMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { getGetRunMockHandler } from "#/sdk/generated/runs/runs.msw";
 import { directory, drop, fakeFile } from "#/test/drop";
 import {
 	framework,
@@ -16,7 +17,9 @@ import {
 	networkPage,
 	project,
 	projectPage,
+	run,
 } from "#/test/fixtures";
+import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -208,29 +211,138 @@ test("a drop while a dialog is open imports nothing", async () => {
 	expect(sent).toEqual([]);
 });
 
-test("a drop on a page with no open project imports into <No Project>", async () => {
+test.each([
+	{ where: "the Projects list", location: "/projects" },
+	{ where: "the Frameworks page", location: "/frameworks" },
+])(
+	"a .nc dropped on $where asks for a project, then imports into the one chosen",
+	async ({ location }) => {
+		// Arrange
+		const sent = arrangeUploads(succeeded("Sandbox"));
+		await openShell(location);
+		const dataTransfer = drop(fakeFile("example_3.nc"));
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+
+		// Assert
+		expect(screen.getByText(/^Drop .nc files/)).toHaveTextContent(
+			"Drop .nc files or a folder to import them as new networks in a project you choose",
+		);
+
+		// Act
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		const chooser = await screen.findByRole("dialog", {
+			name: "Import into which project?",
+		});
+		expect(
+			within(chooser).getByText(
+				"example_3.nc becomes a new network in the project you choose.",
+			),
+		).toBeInTheDocument();
+		expect(
+			await within(chooser).findByRole("option", { name: "<No Project>" }),
+		).toBeInTheDocument();
+		await tick();
+		expect(sent).toEqual([]);
+
+		// Act
+		await userEvent.click(
+			within(chooser).getByRole("option", { name: "Sandbox" }),
+		);
+		await tick();
+
+		// Assert
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.project).toBe("Sandbox");
+		expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	},
+);
+
+test("Cancel on the project chooser imports nothing", async () => {
 	// Arrange
-	const sent = arrangeUploads(succeeded("_unassigned"));
+	const sent = arrangeUploads(succeeded("Sandbox"));
 	await openShell("/projects");
-	const dataTransfer = drop(fakeFile("example_3.nc"));
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+	const chooser = await screen.findByRole("dialog", {
+		name: "Import into which project?",
+	});
 
 	// Act
-	fireEvent.dragEnter(document.body, { dataTransfer });
-
-	// Assert
-	expect(screen.getByText(/^Drop .nc files/)).toHaveTextContent(
-		"Drop .nc files or a folder to import them as new networks in <No Project>",
+	await userEvent.click(
+		within(chooser).getByRole("button", { name: "Cancel" }),
 	);
-
-	// Act
-	fireEvent.drop(document.body, { dataTransfer });
 	await tick();
 
 	// Assert
-	await waitFor(() => expect(sent).toHaveLength(1));
-	expect(sent[0]?.project).toBe("_unassigned");
-	expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	expect(screen.queryByText(/^Importing/)).not.toBeInTheDocument();
+	expect(sent).toEqual([]);
 });
+
+const NETWORK_PAGES = [
+	{
+		where: "a network page",
+		location: "/projects/Iberia%202035/networks/iberia-base",
+	},
+	{
+		where: "a network's Versions page",
+		location: "/projects/Iberia%202035/networks/iberia-base/versions",
+	},
+	{ where: "a run page", location: "/runs/r-1" },
+];
+
+const DROPS = [
+	{ what: "a .nc file", data: () => drop(fakeFile("example_3.nc")) },
+	{
+		what: "a folder",
+		data: () => drop(directory("scenarios", [fakeFile("a.nc")])),
+	},
+	{ what: "two files", data: () => drop(fakeFile("a.nc"), fakeFile("b.nc")) },
+];
+
+test.each(
+	NETWORK_PAGES.flatMap((page) =>
+		DROPS.map((dropped) => ({ ...page, ...dropped })),
+	),
+)(
+	"$what dropped on $where imports nothing, and the toast says where to drop it",
+	async ({ location, data }) => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const sent = arrangeUploads(succeeded("Iberia 2035"));
+		serveIberiaWithBase();
+		server.use(getGetRunMockHandler(run("r-1")));
+		await renderWithRouter({ initialLocation: location });
+		await screen.findAllByRole("heading", { level: 1 });
+		const dataTransfer = data();
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+
+		// Assert
+		expect(screen.getByText(/^To import/)).toHaveTextContent(
+			"To import .nc files as new networks, drop them on a project page or on Projects",
+		);
+
+		// Act
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		expect(await screen.findByText(/^Could not import/)).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				"To import a new network, drop it on a project page or on Projects.",
+			),
+		).toBeInTheDocument();
+		await tick();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(sent).toEqual([]);
+	},
+);
 
 test("a name taken while the import waited offers Import as the next free name, which imports again", async () => {
 	// Arrange
@@ -387,21 +499,51 @@ test.each([
 	},
 );
 
-test("a drop of two files with no open project opens the review list for <No Project>", async () => {
-	// Arrange
-	await openShell("/projects");
+test.each([
+	{
+		what: "a folder",
+		data: () => drop(directory("scenarios", [fakeFile("a.nc")])),
+		names: ["a"],
+	},
+	{
+		what: "two files",
+		data: () => drop(fakeFile("a.nc"), fakeFile("b.nc")),
+		names: ["a", "b"],
+	},
+])(
+	"a drop of $what on the Projects list asks for a project, then opens the review list for the one chosen",
+	async ({ data, names }) => {
+		// Arrange
+		await openShell("/projects");
 
-	// Act
-	dropOnWindow(drop(fakeFile("a.nc"), fakeFile("b.nc")));
+		// Act
+		dropOnWindow(data());
 
-	// Assert
-	const dialog = await screen.findByRole("dialog", {
-		name: "Import networks into <No Project>",
-	});
-	expect(
-		await within(dialog).findByLabelText("Network name for a.nc"),
-	).toHaveValue("a");
-	expect(within(dialog).getByLabelText("Network name for b.nc")).toHaveValue(
-		"b",
-	);
-});
+		// Assert
+		const chooser = await screen.findByRole("dialog", {
+			name: "Import into which project?",
+		});
+		expect(
+			within(chooser).getByText(
+				"The .nc files go to the import list of the project you choose.",
+			),
+		).toBeInTheDocument();
+
+		// Act
+		await userEvent.click(
+			await within(chooser).findByRole("option", { name: "<No Project>" }),
+		);
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Import networks into <No Project>",
+		});
+		for (const name of names) {
+			expect(
+				await within(dialog).findByLabelText(
+					new RegExp(`^Network name for (scenarios/)?${name}.nc$`),
+				),
+			).toHaveValue(name);
+		}
+	},
+);

@@ -16,9 +16,7 @@ export interface WindowDropHandler {
 	// Extensions, ignoring case. A drop of one file of another kind is refused before
 	// `onDrop`; a drop of several files or a folder reaches `onDrop` whole.
 	accept: readonly string[];
-	// `passOn` hands the drop to the handler this one overrides, as if it alone were
-	// registered.
-	onDrop: (drop: FileDrop, passOn: () => void) => void;
+	onDrop: (drop: FileDrop) => void;
 }
 
 interface Registration {
@@ -53,10 +51,10 @@ export function useWindowDropHandler(handler: WindowDropHandler) {
 	useEffect(() => () => void registry.delete(key), [registry, key]);
 }
 
-function handlers(registry: Registry): WindowDropHandler[] {
-	return [...registry.values()]
-		.sort((a, b) => b.depth - a.depth || b.order - a.order)
-		.map((registration) => registration.handler);
+function topHandler(registry: Registry): WindowDropHandler | undefined {
+	return [...registry.values()].sort(
+		(a, b) => b.depth - a.depth || b.order - a.order,
+	)[0]?.handler;
 }
 
 // There is no shared dialog state; a dialog takes its own drops.
@@ -66,10 +64,7 @@ function dialogOpen(): boolean {
 	);
 }
 
-function deliver(
-	[handler, ...rest]: readonly WindowDropHandler[],
-	dropped: FileDrop,
-) {
+function deliver(handler: WindowDropHandler | undefined, dropped: FileDrop) {
 	if (handler === undefined) {
 		return;
 	}
@@ -80,7 +75,7 @@ function deliver(
 		});
 		return;
 	}
-	handler.onDrop(dropped, () => deliver(rest, dropped));
+	handler.onDrop(dropped);
 }
 
 function refusal(drop: FileDrop, accept: readonly string[]): File | undefined {
@@ -110,7 +105,7 @@ export function WindowDrop({ children }: { children: ReactNode }) {
 			}
 			depth.current += 1;
 			if (depth.current === 1 && !dialogOpen()) {
-				setLabel(handlers(registry)[0]?.label);
+				setLabel(topHandler(registry)?.label);
 			}
 		};
 		const leave = (event: DragEvent) => {
@@ -136,7 +131,7 @@ export function WindowDrop({ children }: { children: ReactNode }) {
 			depth.current = 0;
 			setLabel(undefined);
 			if (!dialogOpen()) {
-				deliver(handlers(registry), readDrop(event.dataTransfer));
+				deliver(topHandler(registry), readDrop(event.dataTransfer));
 			}
 		};
 		window.addEventListener("dragenter", enter);

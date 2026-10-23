@@ -1180,21 +1180,15 @@ describe("a drop on the type page", () => {
 		expect(overlay()).not.toBeInTheDocument();
 	});
 
-	test("a .nc still imports a network into the page's project", async () => {
+	test("a .nc is refused as not a .csv or .json file, and imports nothing", async () => {
 		// Arrange
 		arrange();
-		const sent: { project: string; name: string | null }[] = [];
+		const sent: string[] = [];
 		server.use(
-			http.post(
-				"*/projects/:project/networks:import",
-				({ request, params }) => {
-					sent.push({
-						project: params.project as string,
-						name: new URL(request.url).searchParams.get("name"),
-					});
-					return new HttpResponse(null, { status: 500 });
-				},
-			),
+			http.post("*/projects/:project/networks:import", ({ request }) => {
+				sent.push(request.url);
+				return new HttpResponse(null, { status: 500 });
+			}),
 		);
 		await openPage();
 
@@ -1204,10 +1198,14 @@ describe("a drop on the type page", () => {
 		fireEvent.drop(document.body, { dataTransfer });
 
 		// Assert
-		await waitFor(() =>
-			expect(sent).toEqual([{ project: "Iberia 2035", name: "example_3" }]),
-		);
+		expect(
+			await screen.findByText("Could not import example_3.nc."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("It is not a .csv or .json file."),
+		).toBeInTheDocument();
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(sent).toEqual([]);
 	});
 
 	test("a .csv dropped before the network's series are read is refused, since its plan would miss them", async () => {
