@@ -999,6 +999,29 @@ describe("several names", () => {
 		expect(nameValues(sheet)).toEqual(["G1", "G3", "G4"]);
 	});
 
+	test("a name ending in a number too long for a double still counts on", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await typeInto(sheet, "Name", "G12345678901234567890");
+
+		// Act
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+		await userEvent.click(
+			sheet.getByRole("button", { name: "Add another name" }),
+		);
+
+		// Assert
+		expect(nameValues(sheet)).toEqual([
+			"G12345678901234567890",
+			"G12345678901234567891",
+			"G12345678901234567892",
+		]);
+	});
+
 	test("three names with shared values put three creates in the draft, counted on the button and named in the footer", async () => {
 		// Arrange
 		arrange();

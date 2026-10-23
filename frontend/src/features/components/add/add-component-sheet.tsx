@@ -99,7 +99,7 @@ function nameAfter(
 		return nextFreeName(above === "" ? base : above, taken);
 	}
 	const [, prefix = "", digits = ""] = numbered;
-	for (let next = Number(digits) + 1; ; next++) {
+	for (let next = BigInt(digits) + 1n; ; next++) {
 		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
 		if (!taken.has(name)) {
 			return name;
