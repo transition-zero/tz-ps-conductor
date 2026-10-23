@@ -10,10 +10,22 @@ from pydantic import ValidationError
 from tz_ps_models import NetworkRef
 
 from tz_ps_workflow._changes import AttributeChange
+from tz_ps_workflow._comparisons import Comparison, ComparisonOperator, Condition, Equal, NotEqual
+from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._references import Output, Reference
 
 _CONSTANT_TYPES: Final = (type(None), bool, int, float, str)
+_ORDER_OPERATORS: Final[dict[type[ast.cmpop], ComparisonOperator]] = {
+    ast.Lt: "<",
+    ast.LtE: "<=",
+    ast.Gt: ">",
+    ast.GtE: ">=",
+}
+_EQUALITIES: Final[dict[type[ast.cmpop], type[Equal] | type[NotEqual]]] = {
+    ast.Eq: Equal,
+    ast.NotEq: NotEqual,
+}
 
 
 def parse_value(node: ast.expr, names: FunctionNames) -> object:
@@ -23,6 +35,43 @@ def parse_value(node: ast.expr, names: FunctionNames) -> object:
             node, f"{names.build_code_quote(node)} is not a value of a generated module"
         )
     return parser(node, names)
+
+
+def parse_condition(node: ast.expr, names: FunctionNames) -> Condition | Reference:
+    if isinstance(node, ast.BoolOp):
+        joined = [parse_condition(value, names) for value in node.values]
+        return All(*joined) if isinstance(node.op, ast.And) else Any(*joined)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return Not(parse_condition(node.operand, names))
+    if isinstance(node, ast.Compare):
+        return _parse_comparison(node, names)
+    return _parse_tested_reference(node, names)
+
+
+def _parse_comparison(node: ast.Compare, names: FunctionNames) -> Condition:
+    operator = type(node.ops[0])
+    if len(node.ops) > 1 or operator not in (*_ORDER_OPERATORS, *_EQUALITIES):
+        raise names.build_refusal(
+            node,
+            f"{names.build_code_quote(node)} is not a comparison of <, <=, >, >=, == or != alone",
+        )
+    left = parse_value(node.left, names)
+    right = parse_value(node.comparators[0], names)
+    if operator in _EQUALITIES:
+        return _EQUALITIES[operator](left, right)
+    return Comparison(left, _ORDER_OPERATORS[operator], right)
+
+
+def _parse_tested_reference(node: ast.expr, names: FunctionNames) -> Reference:
+    value = parse_value(node, names) if isinstance(node, ast.Name | ast.Attribute) else None
+    if not isinstance(value, Reference):
+        raise names.build_refusal(
+            node,
+            f"{names.build_code_quote(node)} is not a condition: a reference, a comparison, or "
+            "these joined "
+            "with and, or and not",
+        )
+    return value
 
 
 def _parse_constant(node: ast.Constant, names: FunctionNames) -> object:

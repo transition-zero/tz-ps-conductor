@@ -2,16 +2,22 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from inspect import Parameter
 from typing import Final
 
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._import_parser import ImportedName
+from tz_ps_workflow._import_parser import NEXT_PASS, ImportedName
 from tz_ps_workflow._module_parts import ModuleParts, build_read_names
-from tz_ps_workflow._parsed import ParsedBody, ParsedVariable, ParsedWorkflow
-from tz_ps_workflow._source import Source
-from tz_ps_workflow._statement_parser import parse_statement
+from tz_ps_workflow._names import LOOP_INPUT_NAME
+from tz_ps_workflow._parsed import ParsedBody, ParsedPass, ParsedVariable, ParsedWorkflow
+from tz_ps_workflow._source import Positioned, Source
+from tz_ps_workflow._statement_parser import (
+    BlockContext,
+    PassNames,
+    find_returned_call,
+    parse_statement,
+)
 from tz_ps_workflow._value_parser import parse_value
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
@@ -49,30 +55,40 @@ class _BodyParse:
             raise NotGeneratedCodeError(1, 1, "the module defines no workflow function")
         entry, *others = parts.body
         self.parsed.workflow = ParsedWorkflow(_get_function(self.source, entry))
-        self._parse_entry(self.parsed.workflow)
-        if others:
-            function = _get_function(self.source, others[0])
-            raise self.source.build_refusal(
-                function, "a generated module of steps holds one function"
-            )
+        passes = PassNames(frozenset(function.name for function in parts.functions[1:]))
+        self._parse_entry(self.parsed.workflow, passes)
+        for statement in others:
+            self._parse_pass(_get_function(self.source, statement), passes)
 
-    def _parse_entry(self, workflow: ParsedWorkflow) -> None:
+    def _parse_entry(self, workflow: ParsedWorkflow, passes: PassNames) -> None:
         function = workflow.node
         _validate_no_decorator(self.source, function)
         parameters = _list_parameters(self.source, function)
         _validate_no_type_parameter(self.source, function)
-        names = self._build_names(function, parameters)
+        names = self._build_names(function, [parameter.node.arg for parameter in parameters])
         for parameter in parameters:
             workflow.variables.append(_parse_variable(parameter, names))
         _validate_returns_none(self.source, function)
         for statement in _list_steps(function):
-            workflow.statements.append(parse_statement(statement, names))
+            workflow.statements.append(parse_statement(statement, BlockContext(names, passes)))
 
-    def _build_names(
-        self, function: ast.FunctionDef, parameters: list[_Parameter]
-    ) -> FunctionNames:
-        variables = frozenset(parameter.node.arg for parameter in parameters)
-        return FunctionNames(self.source, self.imports, variables, build_read_names([function]))
+    def _parse_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
+        """A pass function ends with ``return NextPass(...)``, and its stop test is an ``if``
+        with no ``else`` at its top level."""
+        passes.add_read(function, self.source)
+        _validate_no_decorator(self.source, function)
+        names = self._build_names(function, _list_pass_variables(self.source, function))
+        _validate_no_type_parameter(self.source, function)
+        context = BlockContext(replace(names, is_pass=True), passes, can_hold_stop_test=True)
+        *statements, last = function.body
+        parsed = tuple(parse_statement(statement, context) for statement in statements)
+        if find_returned_call(last, NEXT_PASS, names) is None:
+            raise self.source.build_refusal(last, "a pass function ends with return NextPass(...)")
+        self.parsed.passes[function.name] = ParsedPass(function, parsed)
+
+    def _build_names(self, function: ast.FunctionDef, variables: list[str]) -> FunctionNames:
+        read_names = build_read_names([function])
+        return FunctionNames(self.source, self.imports, frozenset(variables), read_names)
 
 
 def _get_function(source: Source, statement: ast.stmt) -> ast.FunctionDef:
@@ -109,6 +125,14 @@ def _list_parameters(source: Source, function: ast.FunctionDef) -> list[_Paramet
     undefaulted = len(arguments.args) - len(arguments.defaults)
     defaults: list[ast.expr | None] = [*([None] * undefaulted), *arguments.defaults]
     return [_Parameter(*pair) for pair in zip(arguments.args, defaults, strict=True)]
+
+
+def _list_pass_variables(source: Source, function: ast.FunctionDef) -> list[str]:
+    parameters = function.args.args
+    if not parameters or parameters[0].arg != LOOP_INPUT_NAME:
+        place: Positioned = parameters[0] if parameters else function
+        raise source.build_refusal(place, f"a pass function takes {LOOP_INPUT_NAME} first")
+    return [parameter.arg for parameter in parameters[1:]]
 
 
 def _parse_variable(parameter: _Parameter, names: FunctionNames) -> ParsedVariable:

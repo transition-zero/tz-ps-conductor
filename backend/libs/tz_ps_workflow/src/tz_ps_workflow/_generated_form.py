@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import os
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
@@ -38,6 +39,18 @@ def validate_generated_form(source: Source, parts: ModuleParts, generated: str) 
         raise NotGeneratedCodeError(1, 1, NESTED_TOO_DEEP) from error
     if difference is not None:
         raise source.build_refusal(difference.given, difference.build_reason(generated_source))
+
+
+def validate_generated_text(text: str, generated: str) -> None:
+    if text == generated:
+        return
+    end = len(os.path.commonprefix([text, generated]))
+    line_start = text.rfind("\n", 0, end) + 1
+    raise NotGeneratedCodeError(
+        text.count("\n", 0, end) + 1,
+        end - line_start + 1,
+        "the module differs from the text that tz_ps_workflow generates for its workflow",
+    )
 
 
 def _validate_imports(source: Source, given: ModuleParts, expected: ModuleParts) -> None:

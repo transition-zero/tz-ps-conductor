@@ -5,23 +5,27 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from tz_ps_workflow._import_parser import ImportedName
-from tz_ps_workflow._names import find_output_step_id
-from tz_ps_workflow._references import Output, Reference, Var
+from tz_ps_workflow._names import LOOP_INPUT_NAME, find_output_step_id
+from tz_ps_workflow._references import LoopInput, Output, Reference, Var
 from tz_ps_workflow._source import Positioned, Source
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 
 @dataclass(frozen=True)
 class FunctionNames:
-    """What a bare name means in one generated function. A parameter and a step output hide an
-    import, as they do in Python. ``read_names`` holds each name that the function reads."""
+    """What a bare name means in one generated function. A parameter, a step output and the
+    loop input hide an import, as they do in Python. ``read_names`` holds each name that the
+    function reads."""
 
     source: Source
     imports: Mapping[str, ImportedName]
     variables: frozenset[str]
     read_names: frozenset[str]
+    is_pass: bool = False
 
     def find_reference(self, name: str) -> Reference | None:
+        if self.is_pass and name == LOOP_INPUT_NAME:
+            return LoopInput()
         if name in self.variables:
             return Var(name)
         step_id = find_output_step_id(name)

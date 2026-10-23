@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 import sys
 import warnings
 from collections.abc import Callable
@@ -9,19 +10,29 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import NetworkRef, VersionId
-from tz_ps_testing.builtin_step_stand_ins import solve
+from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, solve
 from tz_ps_testing.workflow_steps import (
     Fuel,
-    calculate_component_count,
+    count_components,
+    list_component_names,
     remove_components,
     set_carrier,
-    set_component_values,
     set_description,
     set_fuel_cost,
+    update_component,
 )
 from tz_ps_workflow import (
+    All,
+    Any,
+    Branch,
+    Equal,
+    LoopBody,
+    LoopInput,
     MalformedNameError,
+    Not,
+    NotEqual,
     NotGeneratedCodeError,
+    OnLimit,
     Output,
     StepPackageBrokenError,
     TypeMismatchError,
@@ -29,8 +40,10 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
+from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._module_parser import parse_module_text
-from tz_ps_workflow.steps import Add, Scale, Set, load, save, update_component
+from tz_ps_workflow._references import Reference
+from tz_ps_workflow.steps import Add, Scale, Set, change, check, load, save
 
 _InstallStepPackage = Callable[..., None]
 
@@ -43,6 +56,33 @@ def announced_stand_ins(install_step_package: _InstallStepPackage) -> None:
     )
 
 
+def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
+    return (
+        Workflow("raise-gas")
+        .add_variable("base", NetworkRef)
+        .add_variable("step_mw", float, default=20.0)
+        .add_variable("max_passes", int, default=max_passes)
+        .add_step("load", load, Var("base"))
+        .add_step("check-gas", check, has_component=("Generator", "gas"))
+        .add_loop_until(
+            "raise-loop",
+            max_passes=Var("max_passes"),
+            body=(
+                LoopBody()
+                .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
+                .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+                .add_step(
+                    "raise", change, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+                )
+            ),
+        )
+    )
+
+
+def _build_raise_gas() -> Workflow:
+    return _build_raise_gas_loop().add_step("save", save, as_new_version_of=Var("base"))
+
+
 def _build_cheap_gas() -> Workflow:
     return (
         Workflow("cheap-gas")
@@ -50,6 +90,184 @@ def _build_cheap_gas() -> Workflow:
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_fuel_cost, carrier="gas", cost_per_mwh=35.0)
         .add_step("solve", solve)
+    )
+
+
+def _build_cap_gas() -> Branch:
+    return Branch().add_step("cap-gas", set_fuel_cost, carrier="gas", cost_per_mwh=50.0)
+
+
+def _build_price_check() -> Workflow:
+    return (
+        Workflow("price-check")
+        .add_variable("base", NetworkRef)
+        .add_variable("gas_price", float)
+        .add_step("load", load, Var("base"))
+        .add_condition(
+            "if-expensive", Var("gas_price") > 50.0, then=_build_cap_gas(), otherwise=Branch()
+        )
+        .add_step("solve", solve)
+    )
+
+
+def _build_strict_check() -> Workflow:
+    return (
+        Workflow("strict-check")
+        .add_variable("base", NetworkRef)
+        .add_variable("max_cost", float, default=100.0)
+        .add_variable("fuel", Fuel, default=Fuel.GAS)
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve)
+        .add_condition(
+            "if-dear",
+            All(
+                Output("solve").objective > Var("max_cost"),
+                Any(Not(Output("solve").is_feasible), Equal(Var("fuel"), Fuel.COAL)),
+                NotEqual(Var("max_cost"), 0.0),
+                All(Not(Not(Var("max_cost") <= 2.0)), Var("max_cost") > 0.5),
+            ),
+            then=Branch().add_step(
+                "cheaper", set_fuel_cost, Output("solve").network, carrier="gas", cost_per_mwh=20.0
+            ),
+            otherwise=Branch().add_step(
+                "same", set_fuel_cost, Output("solve").network, carrier="gas", cost_per_mwh=35.0
+            ),
+        )
+    )
+
+
+def _build_nested_conditions() -> Workflow:
+    inner = Branch().add_condition(
+        "if-expensive", Var("gas_price") >= 50.0, then=_build_cap_gas(), otherwise=Branch()
+    )
+    two_steps = (
+        Branch()
+        .add_step("cheap", set_fuel_cost, Output("load"), carrier="gas", cost_per_mwh=1.0)
+        .add_step("last", count_components, component_type="Link")
+    )
+    return (
+        Workflow("nested")
+        .add_variable("base", NetworkRef)
+        .add_variable("gas_price", float)
+        .add_variable("is_strict", bool)
+        .add_step("load", load, Var("base"))
+        .add_condition("if-strict", Var("is_strict"), then=inner, otherwise=Branch())
+        .add_step("solve", solve)
+        .add_condition(
+            "if-loose",
+            Not(Var("is_strict")),
+            then=Branch().add_step("again", solve, Output("load")),
+            otherwise=Branch().add_step("other", solve, Output("if-strict")),
+        )
+        .add_condition(
+            "if-many",
+            Output("if-loose").objective < 3.0,
+            then=Branch().add_step("first", count_components, Output("load"), "Generator"),
+            otherwise=two_steps,
+        )
+    )
+
+
+def _build_raise(p_nom: object) -> LoopBody:
+    return LoopBody().add_step("raise", change, component_type="Generator", name="gas", p_nom=p_nom)
+
+
+def _build_nested_loops() -> Workflow:
+    inner = _build_raise(Add(Var("step_mw"))).set_finished_when(
+        Var("step_mw") > 50.0, value=Output("raise")
+    )
+    outer = (
+        LoopBody()
+        .add_loop_until("inner", max_passes=4, body=inner)
+        .add_step("cheaper", set_fuel_cost, carrier="gas", cost_per_mwh=Var("cost"))
+        .set_finished_when(Var("cost") < 1.0, value=Output("cheaper"))
+    )
+    return (
+        Workflow("nested-loops")
+        .add_variable("base", NetworkRef)
+        .add_variable("step_mw", float, default=20.0)
+        .add_variable("cost", float, default=5.0)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("outer", max_passes=3, body=outer)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_loop_in_a_branch() -> Workflow:
+    body = _build_raise(Set(30.0)).set_finished_when(Var("is_short"), value=Output("raise"))
+    return (
+        Workflow("loop-in-a-branch")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_short", bool)
+        .add_step("load", load, Var("base"))
+        .add_condition(
+            "if-short",
+            Var("is_short"),
+            then=Branch().add_loop_until("raise-loop", max_passes=5, body=body),
+            otherwise=Branch(),
+        )
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_condition_in_a_body() -> Workflow:
+    raise_when_short = Branch().add_step(
+        "raise", change, component_type="Generator", name="gas", p_nom=Add(Var("step_mw"))
+    )
+    body = (
+        LoopBody()
+        .add_condition("if-short", Var("is_short"), then=raise_when_short, otherwise=Branch())
+        .add_step("solve", solve)
+        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step("gas", check, Output("if-short"), has_component=("Generator", "gas"))
+    )
+    return (
+        Workflow("condition-in-a-body")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_short", bool)
+        .add_variable("step_mw", float, default=20.0)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("raise-loop", max_passes=5, body=body)
+    )
+
+
+def _build_keep_going() -> Workflow:
+    body = _build_raise(Scale(Var("factor"))).set_finished_when(
+        Var("factor") > 2.0, value=Output("raise")
+    )
+    wait = LoopBody().set_finished_when(Var("factor") > 1.0, value=LoopInput())
+    return (
+        Workflow("keep-going")
+        .add_variable("base", NetworkRef)
+        .add_variable("factor", float, default=1.5)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("raise-loop", body=body, max_passes=3, on_limit=OnLimit.CONTINUE)
+        .add_condition(
+            "if-converged",
+            Output("raise-loop").is_converged,
+            then=Branch().add_step(
+                "save", save, Output("raise-loop").value, as_new_version_of=Var("base")
+            ),
+            otherwise=Branch().add_step(
+                "save-apart",
+                save,
+                Output("raise-loop").value,
+                as_new_network=NetworkRef(project="Demo", name="not-converged"),
+            ),
+        )
+        .add_loop_until("wait", body=wait, max_passes=2)
+    )
+
+
+def _build_model_loop() -> Workflow:
+    wait = LoopBody().set_finished_when(Var("is_done"), value=LoopInput())
+    return (
+        Workflow("model-loop")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_done", bool, default=True)
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve)
+        .add_loop_until("wait", body=wait, max_passes=2)
     )
 
 
@@ -111,16 +329,16 @@ def _build_retire_coal() -> Workflow:
         .add_step("recarry", set_carrier, generators=("a", "b"), carrier=Fuel.GAS)
         .add_step(
             "raise-gas",
-            set_component_values,
+            update_component,
             component_type="Generator",
             name="gas-plant-1",
             marginal_cost=Var("gas_cost_per_mwh"),
             carrier=Var("fuel"),
         )
-        .add_step("count", calculate_component_count, Output("load"), "Generator")
+        .add_step("count", count_components, Output("load"), "Generator")
         .add_step(
             "change",
-            update_component,
+            change,
             Output("raise-gas"),
             "Generator",
             "gas-plant-2",
@@ -138,7 +356,16 @@ _LONG_NAME = (
 )
 
 _SAMPLES: dict[str, Callable[[], Workflow]] = {
+    "raise_gas.py": _build_raise_gas,
     "cheap_gas.py": _build_cheap_gas,
+    "price_check.py": _build_price_check,
+    "strict_check.py": _build_strict_check,
+    "nested.py": _build_nested_conditions,
+    "nested_loops.py": _build_nested_loops,
+    "loop_in_a_branch.py": _build_loop_in_a_branch,
+    "condition_in_a_body.py": _build_condition_in_a_body,
+    "keep_going.py": _build_keep_going,
+    "model_loop.py": _build_model_loop,
     "plain_values.py": _build_plain_values,
     "retire_coal.py": _build_retire_coal,
     "empty.py": lambda: Workflow("empty"),
@@ -155,7 +382,7 @@ def _write_twice(folder: Path, workflow: Workflow, file_name: str) -> tuple[str,
     return first, (folder / "second" / file_name).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("file_name", ["cheap_gas.py"])
+@pytest.mark.parametrize("file_name", ["raise_gas.py", "cheap_gas.py", "price_check.py"])
 def test_each_design_sample_generates_parses_and_generates_again_to_an_equal_file(
     tmp_path: Path, file_name: str
 ) -> None:
@@ -173,6 +400,87 @@ def test_every_construct_of_the_grammar_reads_back_to_an_equal_file(
     assert second == first
 
 
+_FLAGS = (Var("is_strict"), Var("is_late"), Output("solve").is_feasible)
+
+
+def _build_random_leaf(chooser: random.Random) -> Condition | Reference:
+    leaves: list[Condition | Reference] = [
+        *_FLAGS,
+        Output("solve").objective < chooser.choice([2.5, -1, 10**12]),
+        chooser.choice([1.0, 3]) >= Var("year"),
+        Equal(Var("label"), chooser.choice(["x", "a label long enough to matter in the layout"])),
+        NotEqual(("gas", "coal")[: chooser.randint(0, 2)], Output("names")),
+    ]
+    return chooser.choice(leaves)
+
+
+def _build_random_condition(chooser: random.Random, depth: int) -> Condition | Reference:
+    if depth >= 4 or chooser.random() < 0.3:
+        return _build_random_leaf(chooser)
+    kind = chooser.choice(["all", "any", "not"])
+    if kind == "not":
+        return Not(_build_random_condition(chooser, depth + 1))
+    joined = [_build_random_condition(chooser, depth + 1) for _ in range(chooser.randint(2, 3))]
+    return All(*joined) if kind == "all" else Any(*joined)
+
+
+def _build_random_workflow(chooser: random.Random, number: int) -> Workflow:
+    return (
+        Workflow(f"random-{number}")
+        .add_variable("base", NetworkRef)
+        .add_variable("is_strict", bool, default=False)
+        .add_variable("is_late", bool, default=False)
+        .add_variable("year", int, default=2030)
+        .add_variable("label", str, default="low")
+        .add_step("load", load, Var("base"))
+        .add_step("names", list_component_names, component_type="Generator")
+        .add_step("solve", solve, Output("load"))
+        .add_condition(
+            "if-random", _build_random_condition(chooser, 0), then=Branch(), otherwise=Branch()
+        )
+    )
+
+
+def test_random_conditions_read_back_to_an_equal_file(tmp_path: Path) -> None:
+    chooser = random.Random(5)
+    for number in range(150):
+        workflow = _build_random_workflow(chooser, number)
+
+        first, second = _write_twice(tmp_path / str(number), workflow, "random.py")
+
+        assert second == first
+
+
+_RAISE_GAS = """\
+# raise_gas.py, generated by tz_ps_workflow
+from tz_ps_composer import Network
+from tz_ps_models import NetworkRef
+from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, solve
+from tz_ps_workflow import Finished, NextPass, loop_until
+from tz_ps_workflow.steps import Add, change, check, load, save
+
+
+def raise_gas(base: NetworkRef, step_mw: float = 20.0, max_passes: int = 10) -> None:
+    load_output = load(base, id="load")
+    check_gas_output = check(load_output, has_component=("Generator", "gas"), id="check-gas")
+    raise_loop_output = loop_until(
+        raise_loop_pass,
+        start=check_gas_output,
+        max_passes=max_passes,
+        id="raise-loop",
+        step_mw=step_mw,
+    )
+    save(raise_loop_output, as_new_version_of=base, id="save")
+
+
+def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | NextPass[Network]:
+    solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
+    if solve_output.is_feasible:
+        return Finished(solve_output.network)
+    raise_output = change(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    return NextPass(raise_output)
+"""
+
 _CHEAP_GAS = """\
 # cheap_gas.py, generated by tz_ps_workflow
 from tz_ps_models import NetworkRef
@@ -187,11 +495,35 @@ def cheap_gas(base: NetworkRef) -> None:
     solve(cheap_gas_output, id="solve")
 """
 
+_PRICE_CHECK = """\
+# price_check.py, generated by tz_ps_workflow
+from tz_ps_models import NetworkRef
+from tz_ps_testing.builtin_step_stand_ins import solve
+from tz_ps_testing.workflow_steps import set_fuel_cost
+from tz_ps_workflow.steps import load
+
+
+def price_check(base: NetworkRef, gas_price: float) -> None:
+    load_output = load(base, id="load")
+    if gas_price > 50.0:
+        if_expensive_output = set_fuel_cost(
+            load_output,
+            carrier="gas",
+            cost_per_mwh=50.0,
+            id="cap-gas",
+        )
+    else:
+        if_expensive_output = load_output
+    solve(if_expensive_output, id="solve")
+"""
+
 
 @pytest.mark.parametrize(
     ("build", "file_name", "expected"),
     [
+        (_build_raise_gas, "raise_gas.py", _RAISE_GAS),
         (_build_cheap_gas, "cheap_gas.py", _CHEAP_GAS),
+        (_build_price_check, "price_check.py", _PRICE_CHECK),
     ],
 )
 def test_the_samples_that_these_tests_edit_are_the_generated_modules(
@@ -223,12 +555,12 @@ _HAND_EDITS = (
     (
         "from tz_ps_workflow.steps import load\n",
         "from tz_ps_workflow.steps import load\n"
-        "from tz_ps_testing.workflow_steps import calculate_component_count\n",
+        "from tz_ps_testing.workflow_steps import count_components\n",
     ),
     (
         '    solve(cheap_gas_output, id="solve")\n',
         "    # count the generators before the solve\n"
-        '    calculate_component_count(cheap_gas_output, "Generator", id="count")\n'
+        '    count_components(cheap_gas_output, "Generator", id="count")\n'
         '    solve(cheap_gas_output, id="solve")\n',
     ),
 )
@@ -247,7 +579,7 @@ def test_load_module_reads_a_hand_edit_inside_the_grammar_and_warns_about_each_c
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_fuel_cost, carrier="gas", cost_per_mwh=40.0)
-        .add_step("count", calculate_component_count, Output("cheap-gas"), "Generator")
+        .add_step("count", count_components, Output("cheap-gas"), "Generator")
         .add_step("solve", solve, Output("cheap-gas"))
         .write(tmp_path / "expected" / "cheap_gas.py")
     )
@@ -283,8 +615,38 @@ def cheap_gas(base: NetworkRef)->None:
     solve((cheap_gas_output), id="solve")
 """
 
+_RAISE_GAS_IN_ANOTHER_LAYOUT = """\
+# raise_gas.py, generated by tz_ps_workflow
+from tz_ps_workflow.steps import (
+    save,
+    load,
+)
+from tz_ps_workflow.steps import Add, change, check
+from tz_ps_workflow import loop_until, Finished, NextPass
+from tz_ps_testing.builtin_step_stand_ins import solve, OnInfeasible
+from tz_ps_models import NetworkRef
+from tz_ps_composer import Network
+def raise_gas(base: NetworkRef, step_mw: float=2e1, max_passes: int=10)->None:
+    load_output=load(base, id='load')
+    check_gas_output = check(
+        load_output, has_component=('Generator', "gas"), id="check-gas",
+    )
+    raise_loop_output = loop_until(raise_loop_pass, start=check_gas_output,
+                                   max_passes=max_passes, id="raise-loop", step_mw=step_mw)
+    save(raise_loop_output, as_new_version_of=base, id="save")
+def raise_loop_pass(loop_input: Network,
+                    step_mw: float) -> (Finished[Network] | NextPass[Network]):
+    solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
+    if (solve_output.is_feasible):
+        return Finished((solve_output.network))
+    raise_output = change(loop_input, "Gene" "rator", "gas", p_nom=Add(step_mw), id="raise")
+    return NextPass(raise_output)
+"""
+
+
 _OTHER_LAYOUTS: dict[str, tuple[str, str]] = {
     "cheap_gas.py": (_CHEAP_GAS_IN_ANOTHER_LAYOUT, _CHEAP_GAS),
+    "raise_gas.py": (_RAISE_GAS_IN_ANOTHER_LAYOUT, _RAISE_GAS),
 }
 
 
@@ -321,6 +683,10 @@ _STEPS_IMPORT = "from tz_ps_workflow.steps import load\n"
 _DEF = "def cheap_gas(base: NetworkRef) -> None:\n"
 _LOAD = '    load_output = load(base, id="load")\n'
 _SOLVE = '    solve(cheap_gas_output, id="solve")\n'
+_TEST = "    if gas_price > 50.0:\n"
+_OTHERWISE = "    else:\n        if_expensive_output = load_output\n"
+_PASS_DEF = "def raise_loop_pass(loop_input: Network, step_mw: float)"
+_SAVE = '    save(raise_loop_output, as_new_version_of=base, id="save")\n'
 
 _OTHER_PYTHON: dict[str, _Edit] = {
     "no header": _Edit(_CHEAP_GAS, _HEADER, "", _FIRST_IMPORT),
@@ -473,6 +839,70 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         '    load_output = load(NetworkRef(project="Demo", name=base), id="load")\n',
         "base), id",
     ),
+    "a chained comparison": _Edit(
+        _PRICE_CHECK, _TEST, "    if 10.0 < gas_price > 50.0:\n", "10.0 < gas_price"
+    ),
+    "an identity test": _Edit(_PRICE_CHECK, _TEST, "    if gas_price is None:\n", "gas_price is"),
+    "a constant condition": _Edit(_PRICE_CHECK, _TEST, "    if True:\n", "True:"),
+    "an elif": _Edit(
+        _PRICE_CHECK,
+        _OTHERWISE,
+        f"    elif gas_price < 0.0:\n        if_expensive_output = load_output\n{_OTHERWISE}",
+        "elif",
+    ),
+    "an if with no else": _Edit(_PRICE_CHECK, _OTHERWISE, "", "if gas_price"),
+    "a branch that gives another output": _Edit(
+        _PRICE_CHECK, _OTHERWISE, "    else:\n        other_output = load_output\n", "other_output"
+    ),
+    "a branch that gives a name after a step": _Edit(
+        _PRICE_CHECK,
+        _OTHERWISE,
+        "    else:\n"
+        '        set_fuel_cost(load_output, carrier="coal", cost_per_mwh=1.0, id="cap")\n'
+        "        if_expensive_output = load_output\n",
+        "load_output\n    solve",
+    ),
+    "a loop body that the module does not define": _Edit(
+        _RAISE_GAS, "        raise_loop_pass,\n", "        other_pass,\n", "other_pass"
+    ),
+    "a loop body that is not a name": _Edit(
+        _RAISE_GAS,
+        "        raise_loop_pass,\n",
+        "        raise_loop_pass(),\n",
+        "raise_loop_pass(),",
+    ),
+    "a loop body that another loop names": _Edit(
+        _RAISE_GAS,
+        _SAVE,
+        "    raise_loop_output = loop_until(\n"
+        '        raise_loop_pass, start=raise_loop_output, max_passes=1, id="raise-loop"\n'
+        f"    )\n{_SAVE}",
+        "raise_loop_pass, start=raise_loop_output",
+    ),
+    "a loop with no pass limit": _Edit(
+        _RAISE_GAS, "        max_passes=max_passes,\n", "", "loop_until("
+    ),
+    "a pass whose input has another name": _Edit(
+        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(net: Network, step_mw: float)", "net:"
+    ),
+    "a pass that reads a variable it does not take": _Edit(
+        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw), id"
+    ),
+    "a pass that does not end with NextPass": _Edit(
+        _RAISE_GAS,
+        "    return NextPass(raise_output)\n",
+        "    return raise_output\n",
+        "return raise",
+    ),
+    "a stop test that gives no Finished": _Edit(
+        _RAISE_GAS,
+        "        return Finished(solve_output.network)\n",
+        "        return solve_output.network\n",
+        "return solve_output.network",
+    ),
+    "a member that its Enum does not have, in a pass": _Edit(
+        _RAISE_GAS, "OnInfeasible.CONTINUE", "OnInfeasible.LATER", "OnInfeasible.LATER"
+    ),
     "an output name that no later step reads": _Edit(
         _CHEAP_GAS,
         _SOLVE,
@@ -486,6 +916,25 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     "a return type other than None": _Edit(_CHEAP_GAS, "-> None:", "-> object:", "object:"),
     "an import that the module does not use": _Edit(
         _CHEAP_GAS, _STEPS_IMPORT, "from tz_ps_workflow.steps import load, save\n", "save\n"
+    ),
+    "a loop start other than the step before the loop": _Edit(
+        _RAISE_GAS,
+        "        start=check_gas_output,\n",
+        "        start=load_output,\n",
+        "load_output,\n        max",
+        more=(
+            (
+                _SAVE,
+                '    check(check_gas_output, has_component=("Generator", "gas"), id="again")\n'
+                f"{_SAVE}",
+            ),
+        ),
+    ),
+    "an empty branch that gives another value": _Edit(
+        _PRICE_CHECK,
+        "        if_expensive_output = load_output\n    solve",
+        "        if_expensive_output = base\n    solve",
+        "base\n    solve",
     ),
     "a second entry function": _Edit(
         _CHEAP_GAS, _SOLVE, f"{_SOLVE}\n\ndef other() -> None:\n    pass\n", "def other"
@@ -528,6 +977,27 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     ),
     "a NetworkRef with unpacked fields": _Edit(
         _CHEAP_GAS, _LOAD, '    load_output = load(NetworkRef(**{}), id="load")\n', "**{}"
+    ),
+    "a change of two values, in a pass": _Edit(
+        _RAISE_GAS, "p_nom=Add(step_mw)", "p_nom=Add(step_mw, 1.0)", "Add(step_mw, 1.0)"
+    ),
+    "a condition whose output is not the name of an output": _Edit(
+        _PRICE_CHECK,
+        "        if_expensive_output = set_fuel_cost(\n",
+        "        expensive = set_fuel_cost(\n",
+        "expensive = set",
+    ),
+    "a branch that gives a field": _Edit(
+        _PRICE_CHECK,
+        _OTHERWISE,
+        "    else:\n        if_expensive_output.x = load_output\n",
+        "if_expensive_output.x",
+    ),
+    "a name that the module uses and does not import": _Edit(
+        _RAISE_GAS, "from tz_ps_composer import Network\n", "", "from tz_ps_models"
+    ),
+    "a loop that does not pass a variable that its pass reads": _Edit(
+        _RAISE_GAS, "        step_mw=step_mw,\n", "", "loop_until("
     ),
 }
 

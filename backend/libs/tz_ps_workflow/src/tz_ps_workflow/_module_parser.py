@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
-from tz_ps_workflow._generated_form import validate_generated_form
+from tz_ps_workflow._generated_form import validate_generated_form, validate_generated_text
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._import_parser import parse_imports
@@ -40,6 +40,13 @@ def parse_module_text(text: str) -> ParsedModule:
     validate_generated_form(source, parts, build_module_text(graph, file_name))
     comments = tuple(comment for comment in source.list_comments() if comment.line > 1)
     return ParsedModule(graph, file_name, comments)
+
+
+def parse_generated_text(text: str) -> WorkflowGraph:
+    """Byte for byte the text that the generator writes, as recovery requires."""
+    parsed = parse_module_text(text)
+    validate_generated_text(text, build_module_text(parsed.graph, parsed.file_name))
+    return parsed.graph
 
 
 def build_comment_warning(comments: Sequence[Comment]) -> str:
