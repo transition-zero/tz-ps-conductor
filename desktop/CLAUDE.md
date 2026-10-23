@@ -1,17 +1,13 @@
 # Desktop
 
-An Electron shell that runs `tz-ps-composer serve` from the Python it carries and shows
-the web app that serves. The design, and what was built, is
-`docs/specs/2026-10-19-desktop-app-design.md`. The targets are in `Makefile`.
-
 ## Traps
 
-- **`make smoke` needs `backend/.venv` synced with every package.** `make serve` and the
-  root `make dev` sync only `tz-ps-http` and its extras, which uninstalls `tz-ps-app`
-  and its `tz-ps-composer` script, so `make smoke` then skips every test (and fails
-  under `CI`). A sync of `tz-ps-app` alone leaves out the `calliope` extra, and the
-  Calliope test fails. Sync `uv sync --all-packages --all-extras` in `backend/` before
-  `make smoke`.
+- **`make smoke` needs `backend/.venv` synced with every package.** `make -C backend
+  serve` and the root `make dev` sync only `tz-ps-http` and its extras, which uninstalls
+  `tz-ps-app` and its `tz-ps-composer` script, so `make smoke` then skips every test (and
+  fails under `CI`). A sync of `tz-ps-app` alone leaves out the `calliope` extra, and
+  the Calliope test fails. Sync `uv sync --all-packages --all-extras` in `backend/`
+  before `make smoke`.
 - **`supervisor.ts`, `settings.ts` and `updates.ts` import nothing from Electron,** so
   the `node` project's tests run them in plain Node. `main.ts` passes in what they need,
   such as the `PathCache`.
