@@ -32,6 +32,7 @@ export type ImportValue =
 
 export interface PlannedRow {
 	row: number;
+	label: string;
 	/** The name the row lands under, which differs from `fileName` only under Rename. */
 	name: string;
 	fileName: string;
@@ -80,6 +81,9 @@ const FALSE = new Set(["false", "0", "no"]);
 const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/;
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
+
+const FLAT_SERIES =
+	"A flat list gives each name one value. Write a series as a list for each name: [[…], […]].";
 
 // The x coordinates a curve's keys may be written as, as the server reads them.
 const BREAKPOINT = /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/;
@@ -271,8 +275,8 @@ function nameOf(raw: unknown): { name: string; warning?: string } {
 
 const NAMED = 5;
 
-function rowsWord(rows: readonly number[]): string {
-	const named = rows.slice(0, NAMED).map(String);
+function rowsWord(rows: readonly string[]): string {
+	const named = rows.slice(0, NAMED);
 	const more = rows.length - named.length;
 	return `Rows ${listed(more > 0 ? [...named, `${more} more`] : named)}`;
 }
@@ -409,7 +413,7 @@ interface PlannedValues {
 
 function planValues(
 	context: PlanContext,
-	{ cells }: FileRow,
+	{ cells, columnar }: FileRow,
 	target: DraftRow | undefined,
 	created: ReadonlySet<string>,
 	problems: string[],
@@ -430,6 +434,16 @@ function planValues(
 	for (const [header, field] of fields) {
 		const raw = cells.get(header);
 		if (raw === undefined) {
+			continue;
+		}
+		if (
+			columnar?.perName.has(header) &&
+			columnar.names === timesteps &&
+			isSeriesCapable(field) &&
+			!Array.isArray(raw)
+		) {
+			problems.push(`${header}: ${FLAT_SERIES}`);
+			refused.add(field.name);
 			continue;
 		}
 		const current = target?.body[field.name];
@@ -597,10 +611,10 @@ export function planImport(
 		typeHeader: header("type"),
 	};
 	const names = file.rows.map((row) => nameOf(row.cells.get(nameHeader)));
-	const rowsByName = new Map<string, number[]>();
+	const rowsByName = new Map<string, string[]>();
 	for (const [index, { name }] of names.entries()) {
 		const sharing = rowsByName.get(name) ?? [];
-		sharing.push(file.rows[index]?.row ?? 0);
+		sharing.push(file.rows[index]?.label ?? "");
 		rowsByName.set(name, sharing);
 	}
 	const shared = new Map(
@@ -680,6 +694,7 @@ export function planImport(
 								: "unchanged";
 			return {
 				row: fileRow.row,
+				label: fileRow.label,
 				name: landing.name,
 				fileName,
 				state,

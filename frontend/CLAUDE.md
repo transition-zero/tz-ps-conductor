@@ -215,6 +215,7 @@ them is a review finding. Paths are under `src/`.
 | An uploaded series file | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows | `readComponents` | `features/components/import/read-components` |
+| Many names from one value or one per name each, as the import and the Add sheet both mean it | `expandColumnar` | `features/components/import/read-components` |
 | A component file's headers matched to a type's fields | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row | `planImport` | `features/components/import/plan-import` |
 | The names a type's references may take | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |

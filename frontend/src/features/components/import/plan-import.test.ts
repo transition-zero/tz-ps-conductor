@@ -1012,3 +1012,124 @@ describe("planImport: size", () => {
 		expect(elapsed).toBeLessThan(2000);
 	});
 });
+
+describe("planImport: columnar JSON", () => {
+	test("a list for each name is that name's series, a flat list gives each name a value, and one curve goes to every name", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({
+				name: ["G1", "G2"],
+				bus: "B1",
+				p_nom: [10, 20],
+				p_max_pu: [
+					[0.1, 0.2, 0.3],
+					[0.4, 0.5, 0.6],
+				],
+				efficiency: { "0": 0.3, "1": 0.5 },
+			}),
+			{ format: "json", timesteps: 3 },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ label, name, state, values, series }) => ({
+				label,
+				name,
+				state,
+				values,
+				series,
+			})),
+		).toEqual([
+			{
+				label: "1.1",
+				name: "G1",
+				state: "new",
+				values: { bus: "B1", p_nom: 10, efficiency: { "0": 0.3, "1": 0.5 } },
+				series: { p_max_pu: [0.1, 0.2, 0.3] },
+			},
+			{
+				label: "1.2",
+				name: "G2",
+				state: "new",
+				values: { bus: "B1", p_nom: 20, efficiency: { "0": 0.3, "1": 0.5 } },
+				series: { p_max_pu: [0.4, 0.5, 0.6] },
+			},
+		]);
+	});
+
+	test("an array of curves gives each name its own", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({
+				name: ["G1", "G2"],
+				bus: "B1",
+				efficiency: [
+					{ "0": 0.3, "1": 0.5 },
+					{ "0": 0.4, "1": 0.6 },
+				],
+			}),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(planned.rows.map(({ values }) => values.efficiency)).toEqual([
+			{ "0": 0.3, "1": 0.5 },
+			{ "0": 0.4, "1": 0.6 },
+		]);
+	});
+
+	test("refuses a flat list on a series field as long as the timesteps, saying how to write a series", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({
+				name: ["G1", "G2", "G3"],
+				bus: "B1",
+				p_max_pu: [0.1, 0.2, 0.3],
+			}),
+			{ format: "json", timesteps: 3 },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ state, problems }) => [state, problems]),
+		).toEqual(
+			Array.from({ length: 3 }, () => [
+				"refused",
+				[
+					"p_max_pu: A flat list gives each name one value. Write a series as a list for each name: [[…], […]].",
+				],
+			]),
+		);
+	});
+
+	test("a flat list on a series field gives each name a value when the timesteps differ", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({ name: ["G1", "G2"], bus: "B1", p_max_pu: [0.5, 0.7] }),
+			{ format: "json", timesteps: 3 },
+		);
+
+		// Assert
+		expect(planned.rows.map(({ values }) => values.p_max_pu)).toEqual([
+			0.5, 0.7,
+		]);
+	});
+
+	test("refuses names a columnar object repeats, naming them by label", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({ name: ["G1", "G2", "G1"], bus: "B1" }),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(states(planned)).toEqual([
+			["G1", "refused"],
+			["G2", "new"],
+			["G1", "refused"],
+		]);
+		expect(planned.rows[0]?.problems).toEqual([
+			"Rows 1.1 and 1.3 share the name G1.",
+		]);
+	});
+});
