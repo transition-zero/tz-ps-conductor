@@ -212,6 +212,24 @@ def _(
 
 
 @given(
+    parsers.parse(
+        "a network on a stub framework with no series, an hourly time axis and resolution "
+        '"{resolution}"'
+    )
+)
+def _(
+    resolution_context: ResolutionContext,
+    stub_run_context: StubRunContext,
+    monkeypatch: pytest.MonkeyPatch,
+    resolution: str,
+) -> None:
+    _start_stub(stub_run_context, monkeypatch)
+    network = build_stub_network(stub_run_context, _hourly(3), with_series=False)
+    network.set_time_axis(_hourly(3), resolution=resolution)
+    resolution_context.network = network
+
+
+@given(
     "a saved network on a stub framework with snapshots at 2030-01-01 00:00, 01:00 and 02:00 "
     "and one input series of 10, 20 and 30"
 )

@@ -1082,7 +1082,8 @@ class Network:
 
         While the network holds an input series, any change raises
         TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
-        by position. An output series does not hold it, and a change drops the results.
+        by position. An output series does not hold it, and a change drops the results
+        and the resolution.
         """
         normalised = normalise_timesteps(timesteps)
         if normalised == self._model.timesteps:
@@ -1090,6 +1091,7 @@ class Network:
         if held := self._model.list_input_series():
             raise TimestepsHaveSeriesError(tuple(held))
         self._model.timesteps = normalised
+        self._model.resolution = None
         self._model.clear_results()
 
     def slice_timesteps(self, keep: Sequence[str]) -> None:
