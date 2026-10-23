@@ -73,6 +73,12 @@ class _Solved(BaseModel):
     network: Network
 
 
+class _HoldingNetworks(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    networks: list[Network]
+
+
 class _HoldingAFrame(BaseModel):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
@@ -132,6 +138,11 @@ def test_step_refuses_a_callable_that_is_not_a_function() -> None:
         list,
         list[pd.DataFrame],
         dict[str, object],
+        list[Network],
+        tuple[Network, ...],
+        dict[str, Network],
+        tuple[_Solved, ...],
+        _HoldingNetworks,
     ],
     ids=[
         "dataframe",
@@ -143,6 +154,11 @@ def test_step_refuses_a_callable_that_is_not_a_function() -> None:
         "list-of-anything",
         "list-of-dataframes",
         "dict-of-objects",
+        "list-of-networks",
+        "tuple-of-networks",
+        "dict-of-networks",
+        "tuple-of-models",
+        "model-holding-a-list-of-networks",
     ],
 )
 def test_step_refuses_a_return_type_that_is_not_a_step_output(annotation: object) -> None:

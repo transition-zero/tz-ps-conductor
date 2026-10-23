@@ -72,7 +72,8 @@ class StepRegistry:
         definition = find_step_definition(function)
         named = self._list_named(definition.name) if definition is not None else []
         if len(named) > 1:
-            packages = ", ".join(f"{step.package!r} ({step.module})" for step in named)
+            announced = sorted((step.package, step.module) for step in named)
+            packages = ", ".join(f"{package!r} ({module})" for package, module in announced)
             raise DuplicateStepNameError(
                 f"the step name {named[0].name!r} is announced by {packages}, so neither "
                 "step can be used"
@@ -117,7 +118,9 @@ def _build_registry() -> StepRegistry:
 def _iterate_steps_of(module: types.ModuleType, package: str) -> Iterator[StepDescription]:
     for function_name, value in vars(module).items():
         definition = find_step_definition(value)
-        if definition is not None and is_step_defined_in(value, module.__name__):
+        # An alias, such as add_one_v0 = add_one, is the same step under a second name.
+        is_own_name = function_name == getattr(value, "__name__", None)
+        if definition is not None and is_own_name and is_step_defined_in(value, module.__name__):
             yield StepDescription(
                 name=definition.name,
                 version=definition.version,

@@ -5,7 +5,7 @@ import inspect
 from collections.abc import Callable
 from typing import cast
 
-from tz_ps_workflow._engine import StepInvocation, run_step_call
+from tz_ps_workflow._engine import StepInvocation, run_step_of_active_run
 from tz_ps_workflow._modules import is_module_attribute
 from tz_ps_workflow._outputs import is_step_output_type
 from tz_ps_workflow._step_definition import (
@@ -82,13 +82,13 @@ def _build_step_function(
 ) -> Callable[..., object]:
     # The generated module imports a step by its __module__ and __name__, which wraps keeps.
     @functools.wraps(function)
-    def call_step(*args: object, id: str | None = None, **kwargs: object) -> object:
+    def run_step(*args: object, id: str | None = None, **kwargs: object) -> object:
         if id is None:
             return function(*args, **kwargs)
-        return run_step_call(StepInvocation(function, definition, id, args, kwargs))
+        return run_step_of_active_run(StepInvocation(function, definition, id, args, kwargs))
 
-    set_step_definition(call_step, definition)
-    return call_step
+    set_step_definition(run_step, definition)
+    return run_step
 
 
 def _validate_resolvable_return_type(function: Callable[..., object]) -> None:
