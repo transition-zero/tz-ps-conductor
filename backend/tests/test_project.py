@@ -326,17 +326,20 @@ class TestSaveNetworkAs:
 
         assert (network.name, network.project_name, network.version) == ("baseline", "acme", None)
 
-    def test_a_replay_of_the_step_answers_the_version_it_saved(self) -> None:
+    def test_a_replay_of_the_step_answers_the_first_version_it_saved(self) -> None:
         # Arrange
         project = Project.create("acme")
         first = self._saved_as(project, _network())
+        later = project.get_network("raised")
+        later.description = "a later edit"
+        project.save_network(later, title="v2")
 
         # Act
         again = self._saved_as(project, _network())
 
         # Assert
         assert again == first
-        assert len(project.list_versions("raised")) == 1
+        assert len(project.list_versions("raised")) == 2
 
     def test_a_name_a_person_holds_is_refused(self) -> None:
         project = Project.create("acme")

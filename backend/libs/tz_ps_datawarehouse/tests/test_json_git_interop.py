@@ -50,6 +50,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
+    AuthoringStep,
     ComponentKey,
     ComponentModel,
     FloatArray,
@@ -155,6 +156,21 @@ class TestTheImportLeavesItsSource:
 
         # Assert
         assert git.networks.list_versions(KEY)[0].authoring_import_id == "import-1"
+
+    def test_the_network_it_imported_names_the_workflow_step_that_created_it(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        step = AuthoringStep(workflow_run_id="workflow-run-1", step_key="save")
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "workflow save", authoring_step=step)
+
+        # Act
+        git = _git_pair(tmp_path)
+
+        # Assert
+        assert git.networks.list_versions(KEY)[0].authoring_step == step
 
     @pytest.mark.parametrize(
         ("earlier", "earlier_import_id"),

@@ -117,6 +117,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     build_record,
     build_split_record,
     build_unsplit_record,
+    parse_authoring_step,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
@@ -255,7 +256,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             parent_version_id=None,
             status=status,
             authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
-            authoring_step=_parse_authoring_step(payload),
+            authoring_step=parse_authoring_step(payload),
         )
 
     def _read_version_id(self, path: Path) -> VersionId:
@@ -837,8 +838,3 @@ class _FirstVersionAuthors:
         if self.authoring_step is not None:
             payload[AUTHORING_STEP_KEY] = self.authoring_step.model_dump(mode="json")
         return replace(record, payload=payload)
-
-
-def _parse_authoring_step(payload: dict[str, Any]) -> AuthoringStep | None:
-    held = payload.get(AUTHORING_STEP_KEY)
-    return None if held is None else AuthoringStep.model_validate(held)

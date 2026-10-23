@@ -192,7 +192,6 @@ class _Save:
     """The run that produced this version, or None when a person saved it."""
 
     attempt_id: str | None = None
-    """The attempt that produced this version."""
 
     replay_id: str | None = None
     """What the replay ref names: the attempt of a run's version, or the step of a workflow

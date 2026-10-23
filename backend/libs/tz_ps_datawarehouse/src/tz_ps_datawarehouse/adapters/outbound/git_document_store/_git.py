@@ -70,6 +70,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
+    parse_authoring_step,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
@@ -1350,6 +1351,7 @@ def _migrate_network_file(
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
         import_id = payload.get(AUTHORING_IMPORT_KEY)
+        authoring_step = parse_authoring_step(payload)
         replaced = (
             _list_refs_a_recreated_network_replaces(root, project, name)
             if current_sha is not None and _is_recreated(root, current_sha, import_id)
@@ -1382,6 +1384,7 @@ def _migrate_network_file(
                 version_number=_MIGRATED_VERSION_NUMBER,
                 author_date=stored.created_at,
                 authoring_import_id=import_id,
+                authoring_step=authoring_step,
             )
             logger.info("imported network %r (project %r)", key.name, key.project)
         else:
@@ -1457,6 +1460,7 @@ def _commit_network(
     version_number: int,
     author_date: datetime | None = None,
     authoring_import_id: str | None = None,
+    authoring_step: AuthoringStep | None = None,
 ) -> str:
     """A fresh import (``parent_sha=None``) carries fixed, empty title/description:
     the pre-migration JSON file stores neither, so there is nothing to recover. A
@@ -1485,6 +1489,7 @@ def _commit_network(
         author_date=author_date,
         status=network.status.value,
         authoring_import_id=authoring_import_id,
+        authoring_step=authoring_step,
     )
 
 

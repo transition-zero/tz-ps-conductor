@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from tz_ps_models import (
+    AuthoringStep,
     FloatArray,
     NetworkKey,
     NetworkModel,
@@ -46,6 +47,11 @@ existed has none."""
 AUTHORING_IMPORT_KEY = "authoring_import_id"
 
 AUTHORING_STEP_KEY = "authoring_step"
+
+
+def parse_authoring_step(payload: Mapping[str, Any]) -> AuthoringStep | None:
+    held = payload.get(AUTHORING_STEP_KEY)
+    return None if held is None else AuthoringStep.model_validate(held)
 
 
 @dataclass(frozen=True)
