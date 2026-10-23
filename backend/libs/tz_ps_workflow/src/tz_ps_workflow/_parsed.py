@@ -5,6 +5,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TypeAlias
 
+from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._loops import OnLimit
+from tz_ps_workflow._references import Reference
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
 
@@ -24,7 +27,40 @@ class ParsedStep:
     keywords: tuple[tuple[str, object], ...]
 
 
-ParsedStatement: TypeAlias = ParsedStep
+@dataclass(frozen=True)
+class ParsedLoop:
+    """``pass_name`` names the pass function that holds the loop's body."""
+
+    node: ast.Call
+    loop_id: str
+    pass_name: str
+    max_passes: object
+    on_limit: OnLimit
+
+
+@dataclass(frozen=True)
+class ParsedCondition:
+    node: ast.If
+    condition_id: str
+    condition: Condition | Reference
+    then: tuple[ParsedStatement, ...]
+    otherwise: tuple[ParsedStatement, ...]
+
+
+@dataclass(frozen=True)
+class ParsedStopTest:
+    node: ast.If
+    condition: Condition | Reference
+    value: object
+
+
+ParsedStatement: TypeAlias = ParsedStep | ParsedLoop | ParsedCondition | ParsedStopTest
+
+
+@dataclass(frozen=True)
+class ParsedPass:
+    node: ast.FunctionDef
+    statements: tuple[ParsedStatement, ...]
 
 
 @dataclass
@@ -38,12 +74,22 @@ class ParsedWorkflow:
 
 @dataclass
 class ParsedBody:
-    """``refusal`` is the first part outside the grammar, where the parse stopped."""
+    """``refusal`` is the first part outside the grammar, where the parse stopped. ``passes``
+    holds each pass function that the parse read whole, by name."""
 
     workflow: ParsedWorkflow | None = None
+    passes: dict[str, ParsedPass] = field(default_factory=dict)
     refusal: NotGeneratedCodeError | None = None
 
     def get_refusal(self) -> NotGeneratedCodeError:
         if self.refusal is None:
             raise LookupError("the parse read the whole module")
         return self.refusal
+
+    def get_pass(self, name: str) -> ParsedPass:
+        """A pass function is unread only when the parse stopped first, so its refusal is
+        raised."""
+        found = self.passes.get(name)
+        if found is None:
+            raise self.get_refusal()
+        return found
