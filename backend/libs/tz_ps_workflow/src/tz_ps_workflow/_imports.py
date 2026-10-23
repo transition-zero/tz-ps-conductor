@@ -1,32 +1,27 @@
 from __future__ import annotations
 
 import re
-import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterator
 from enum import Enum
-from typing import TypeAlias
+from typing import Final, TypeAlias
 
-from tz_ps_workflow._conditions import iterate_condition_sides
-from tz_ps_workflow._graph import Step, StepCall, WorkflowGraph, iterate_steps
+from tz_ps_workflow._graph import (
+    LoopStep,
+    Step,
+    StepCall,
+    WorkflowGraph,
+    iterate_step_values,
+    iterate_steps,
+)
+from tz_ps_workflow._loops import OnLimit
+from tz_ps_workflow._modules import find_public_module
+from tz_ps_workflow._type_code import iterate_annotation_imports
+from tz_ps_workflow._validation import build_loop_types
 
-Importable: TypeAlias = type | Callable[..., object]
 _NaturalKey: TypeAlias = tuple[tuple[int, int], ...]
 
-
-def is_module_attribute(target: Importable, module: str) -> bool:
-    return getattr(sys.modules.get(module), target.__name__, None) is target
-
-
-def find_public_module(target: Importable) -> str | None:
-    """The shortest module path that holds ``target`` under its name, as a package's
-    ``__init__`` holds what it re-exports."""
-    parts = target.__module__.split(".")
-    modules = (".".join(parts[:end]) for end in range(1, len(parts) + 1))
-    return next((module for module in modules if is_module_attribute(target, module)), None)
-
-
-def is_importable(target: Importable) -> bool:
-    return target.__module__ != "__main__" and find_public_module(target) is not None
+_WORKFLOW_MODULE: Final = "tz_ps_workflow"
+_LOOP_NAMES: Final = ("Finished", "NextPass", "loop_until")
 
 
 def list_imports(graph: WorkflowGraph) -> list[tuple[str, list[str]]]:
@@ -46,16 +41,24 @@ def iterate_imported_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
         yield from _iterate_value_imports(variable.default)
     for step in iterate_steps(graph.steps):
         yield from _iterate_step_imports(step)
+    yield from _iterate_loop_imports(graph)
 
 
 def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
     if isinstance(step, StepCall):
         yield step.function.__module__, step.function.__name__
-        values: Iterable[object] = step.list_values()
-    else:
-        values = iterate_condition_sides(step.condition)
-    for value in values:
+    elif isinstance(step, LoopStep) and step.on_limit is not OnLimit.STOP:
+        yield from _iterate_value_imports(step.on_limit)
+    for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
+
+
+def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
+    loop_types = build_loop_types(graph)
+    if loop_types:
+        yield from ((_WORKFLOW_MODULE, name) for name in _LOOP_NAMES)
+    for loop_type in loop_types.values():
+        yield from iterate_annotation_imports(loop_type)
 
 
 def _iterate_type_import(value_type: type) -> Iterator[tuple[str, str]]:

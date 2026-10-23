@@ -4,9 +4,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._references import Output, Reference, Var
+from tz_ps_workflow._references import LoopInput, Output, Reference, Var
 from tz_ps_workflow._types import build_type_text, find_field_type
-from tz_ps_workflow.errors import StepNotFoundError, UnknownOutputAttributeError
+from tz_ps_workflow.errors import (
+    LoopInputOutsideLoopError,
+    StepNotFoundError,
+    UnknownOutputAttributeError,
+)
 
 
 @dataclass(frozen=True)
@@ -16,14 +20,30 @@ class Scope:
 
     graph: WorkflowGraph
     outputs: Mapping[str, object] = field(default_factory=dict)
+    # None outside a loop body; a loop of None values has NoneType.
+    loop_input_type: object = None
 
     def build_with_output(self, step_id: str, output_type: object) -> Scope:
-        return Scope(self.graph, {**self.outputs, step_id: output_type})
+        return Scope(self.graph, {**self.outputs, step_id: output_type}, self.loop_input_type)
+
+    def build_body_scope(self, loop_input_type: object) -> Scope:
+        """A pass is its own function, so it reads none of the outputs before its loop."""
+        return Scope(self.graph, {}, loop_input_type)
 
     def get_reference_type(self, reference: Reference, place: str) -> object:
         if isinstance(reference, Var):
             return self.graph.get_variable(reference.name).value_type
+        if isinstance(reference, LoopInput):
+            return self._get_loop_input_type(place)
         return self._get_output_type(reference, place)
+
+    def _get_loop_input_type(self, place: str) -> object:
+        if self.loop_input_type is None:
+            raise LoopInputOutsideLoopError(
+                f"{place} reads LoopInput(), which names the input of a loop body, and it is "
+                "not in one"
+            )
+        return self.loop_input_type
 
     def _get_output_type(self, output: Output, place: str) -> object:
         if output.step_id not in self.outputs:

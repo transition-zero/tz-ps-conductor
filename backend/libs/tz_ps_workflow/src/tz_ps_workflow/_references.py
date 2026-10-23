@@ -25,4 +25,9 @@ class Output(Comparable):
         return Output(self.step_id, (*self.attributes, name))
 
 
-Reference: TypeAlias = Var | Output
+@dataclass(frozen=True)
+class LoopInput(Comparable):
+    """The input of a pass: the loop's start in the first pass, then the last pass's output."""
+
+
+Reference: TypeAlias = Var | Output | LoopInput

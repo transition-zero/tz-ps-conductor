@@ -6,7 +6,7 @@ from typing import Final
 
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import validate_condition
-from tz_ps_workflow._graph import ConditionStep, Step, StepCall
+from tz_ps_workflow._graph import ConditionStep, LoopStep, Step, StepCall
 from tz_ps_workflow._names import validate_step_id
 from tz_ps_workflow._references import Output, Reference
 from tz_ps_workflow.errors import MissingArgumentError
@@ -59,6 +59,9 @@ def _build_step_with_input(condition_id: str, step: Step, branch_input: Referenc
             _build_value_with_input(condition_id, value, branch_input) for value in step.arguments
         )
         return replace(step, arguments=tuple(arguments))
+    if isinstance(step, LoopStep):
+        start = _build_value_with_input(condition_id, step.start, branch_input)
+        return replace(step, start=start)
     nested_input = branch_input if _is_branch_input(step.branch_input) else step.branch_input
     return replace(
         step,

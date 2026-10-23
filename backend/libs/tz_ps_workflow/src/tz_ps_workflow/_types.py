@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import types
 from collections.abc import Callable
 from typing import Any, Final, Union, get_args, get_origin, get_type_hints
@@ -36,10 +37,24 @@ def is_assignable(source: object, target: object) -> bool:
 
 
 def find_field_type(owner: object, name: str) -> object | None:
-    if not (isinstance(owner, type) and issubclass(owner, BaseModel)):
-        return None
-    field = owner.model_fields.get(name)
-    return None if field is None else field.annotation
+    """A field of a pydantic model or a dataclass, with the type arguments of a generic one,
+    such as ``LoopResult[Network]``, put in place of its type parameters."""
+    origin = get_origin(owner) or owner
+    field_type = _list_field_types(origin).get(name)
+    parameters: tuple[object, ...] = getattr(origin, "__type_params__", ())
+    substitution: dict[object, object] = dict(zip(parameters, get_args(owner), strict=False))
+    return substitution.get(field_type, field_type)
+
+
+def _list_field_types(origin: object) -> dict[str, object]:
+    if not isinstance(origin, type):
+        return {}
+    if issubclass(origin, BaseModel):
+        return {name: field.annotation for name, field in origin.model_fields.items()}
+    if dataclasses.is_dataclass(origin):
+        hints = get_type_hints(origin)
+        return {field.name: hints[field.name] for field in dataclasses.fields(origin)}
+    return {}
 
 
 def get_return_type(function: Callable[..., object]) -> object:
