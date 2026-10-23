@@ -9,7 +9,11 @@ import {
 } from "#/features/capabilities/capabilities";
 import { FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { changedSeries } from "#/features/series/series-draft";
+import { saveSeriesDraftAfter } from "#/features/series/series-draft-save";
+import { useSeriesDraft } from "#/features/series/series-draft-store";
 import { findVersion } from "#/features/versions/version-label";
+import { plural } from "#/lib/format-number";
 import { invalidateAll } from "#/lib/invalidate-all";
 import {
 	editComponents,
@@ -55,7 +59,7 @@ import type { RunOptions } from "../draft-dialogs";
 import { useComponentsEditor } from "../editor-context";
 import { readIncomingFields } from "../incoming";
 import { type TypeMaps, typeNameOf } from "../type-label";
-import { removedDifference, toastSaved } from "./saved-toast";
+import { removedDifference, toastFollowing, toastSaved } from "./saved-toast";
 import { suggestTitle } from "./suggest-title";
 
 type Outcome =
@@ -98,6 +102,11 @@ export function SaveVersionDialog({
 	const queryClient = useQueryClient();
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	const { clearRefusal } = useComponentsEditor();
+	const seriesDraft = useSeriesDraft(project, network)?.draft;
+	const followingSeries =
+		seriesDraft?.baseVersion === draft.baseVersion
+			? changedSeries(seriesDraft).length
+			: 0;
 	const [title, setTitle] = useState(() => suggestTitle(draft, typeNames));
 	const [description, setDescription] = useState("");
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -188,28 +197,45 @@ export function SaveVersionDialog({
 				getListComponentsQueryKey(project, network, type),
 			),
 		]);
+		const following = await saveSeriesDraftAfter(
+			queryClient,
+			{ project, name: network, framework },
+			draft.baseVersion,
+			written.version_id,
+			typeNames,
+		);
 		if (andRun && run !== undefined) {
-			await run(written.version_id);
+			await run(
+				following?.kind === "saved" ? following.version : written.version_id,
+			);
 		}
 		writeDraft(project, network, undefined);
-		const number = isHistoryKept
+		const versions = isHistoryKept
 			? await queryClient
 					.fetchQuery(getListNetworkVersionsQueryOptions(project, network))
 					.then(
-						(versions) =>
-							findVersion(versions.items, written.version_id)?.version_number,
+						(listed) => listed.items,
 						() => undefined,
 					)
 			: undefined;
+		const versionName = (id: string) => {
+			if (!isHistoryKept) {
+				return "the current version";
+			}
+			const number = findVersion(versions ?? [], id)?.version_number;
+			return number === undefined ? undefined : `v${number}`;
+		};
 		toastSaved(
-			isHistoryKept
-				? number === undefined
-					? undefined
-					: `v${number}`
-				: "the current version",
+			versionName(written.version_id),
 			written.warnings,
 			removedDifference(draft, written.removed, typeNames),
 		);
+		if (following !== undefined) {
+			toastFollowing(
+				following,
+				following.kind === "saved" ? versionName(following.version) : undefined,
+			);
+		}
 		setSettling(false);
 		onClose();
 	};
@@ -410,6 +436,13 @@ export function SaveVersionDialog({
 							);
 						})}
 					</ChangeList>
+					{followingSeries > 0 && (
+						<p className="text-muted-foreground text-sm">
+							Then {plural(followingSeries, "series", "series")} from your
+							series draft {followingSeries === 1 ? "is" : "are"} saved as the
+							next version.
+						</p>
+					)}
 				</section>
 				<DialogFooter>
 					<Button variant="outline" disabled={busy} onClick={onClose}>

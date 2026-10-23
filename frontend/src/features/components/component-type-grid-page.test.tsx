@@ -495,6 +495,8 @@ describe("export", () => {
 				description: GENERATOR,
 				rows: overlayRows(draft, "generators", "Generator", saved),
 				series: SOLAR_SERIES.generators ?? {},
+				timesteps: 0,
+				references: { components: new Map(), standard: new Map() },
 			},
 			"update",
 		);

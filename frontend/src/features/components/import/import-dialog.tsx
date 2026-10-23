@@ -1,11 +1,20 @@
-import { WarningIcon } from "@phosphor-icons/react";
+import { FileCsvIcon, WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
-import { type RefObject, useMemo, useRef } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
-import { formatCount } from "#/lib/format-number";
+import {
+	type LoadedDraft,
+	readSeriesDraft,
+	useSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/series/series-draft-store";
+import { formatCount, plural } from "#/lib/format-number";
+import { saveFile } from "#/lib/save-file";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -24,16 +33,21 @@ import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import type { DraftRow } from "../draft/draft";
 import { readDraft, updateDraft, writeDraft } from "../draft/store";
 import type { TypeSeries } from "../grid/grid-fields";
+import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular, typeLabel } from "../type-label";
-import { applyImport } from "./apply-import";
+import { useDraft } from "../use-draft";
+import { applyImport, applySeries, writesSeries } from "./apply-import";
 import {
 	type ExistingChoice,
 	type ImportPlan,
 	type PlannedRow,
 	planImport,
+	type ReferenceNames,
 	type RowState,
 } from "./plan-import";
 import { type ComponentFileRead, readComponents } from "./read-components";
+import { referencedTypes, referenceNames } from "./reference-names";
+import { componentTemplate } from "./template";
 
 const MAX_ROWS = 5000;
 
@@ -44,11 +58,14 @@ const ACCEPT = [".csv", ".json"];
 export interface ImportScope {
 	project: string;
 	network: string;
+	framework: string;
 	base: string;
 	type: string;
 	description: ComponentTypeDescription;
+	tokens: ReadonlyMap<string, string>;
 	rows: readonly DraftRow[];
 	series: TypeSeries;
+	timesteps: number;
 }
 
 interface ImportValues {
@@ -106,12 +123,39 @@ async function readFile(file: File): Promise<ComponentFileRead> {
 			};
 }
 
+const NOT_READ = {
+	problem:
+		"Could not read the components this type refers to. Close and try again.",
+};
+
+function readAll<T>(
+	results: readonly { data: T | undefined; isError: boolean }[],
+) {
+	return {
+		data: results.map((result) => result.data),
+		failed: results.some((result) => result.isError),
+	};
+}
+
 function counted(plan: ImportPlan): Record<RowState, number> {
 	const counts = { new: 0, changed: 0, unchanged: 0, skipped: 0, refused: 0 };
 	for (const { state } of plan.rows) {
 		counts[state] += 1;
 	}
 	return counts;
+}
+
+// Against the network's version, not the component draft's base: a component save
+// starts only from that version (a stale draft is re-applied first), and the series
+// draft follows it only from the same one.
+function seriesRefusalOf(
+	loaded: LoadedDraft | undefined,
+	base: string,
+): string | undefined {
+	const held = loaded?.draft?.baseVersion;
+	return held === undefined || held === base
+		? undefined
+		: "not imported, as your series draft is on an older version. Keep or discard its changes on its bar, then import again.";
 }
 
 const capitalised = (text: string) =>
@@ -132,13 +176,16 @@ function applyLabel(counts: Record<RowState, number>): string {
 		: `${label}, leaving out ${formatCount(counts.refused)} refused`;
 }
 
+// `dropped` opens the dialog on that drop, taken as a drop on the dialog is.
 export function ImportComponentsDialog({
 	open,
 	onOpenChange,
+	dropped,
 	...scope
 }: ImportScope & {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	dropped?: FileDrop | undefined;
 }) {
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
 	const drop = useFileDrop((dropped) => receive.current?.(dropped));
@@ -154,6 +201,7 @@ export function ImportComponentsDialog({
 						{...scope}
 						over={drop.over}
 						receive={receive}
+						dropped={dropped}
 						onDone={() => onOpenChange(false)}
 					/>
 				)}
@@ -165,20 +213,75 @@ export function ImportComponentsDialog({
 function ImportForm({
 	project,
 	network,
+	framework,
 	base,
 	type,
 	description,
+	tokens,
 	rows,
 	series,
+	timesteps,
 	over,
 	receive,
+	dropped,
 	onDone,
 }: ImportScope & {
 	over: boolean;
 	receive: RefObject<((drop: FileDrop) => void) | undefined>;
+	dropped: FileDrop | undefined;
 	onDone: () => void;
 }) {
 	const componentType = description.component_type;
+	const draft = useDraft(project, network);
+	const seriesDraft = useSeriesDraft(project, network);
+	const types = useMemo(
+		() => referencedTypes(description, tokens),
+		[description, tokens],
+	);
+	const pages = useQueries({
+		queries: types.components.map((target) =>
+			componentRowsQueryOptions(project, network, target.token),
+		),
+		combine: readAll,
+	});
+	const standard = useQueries({
+		queries: types.standard.map((target) =>
+			getListFrameworkStandardTypesQueryOptions(framework, target.token),
+		),
+		combine: readAll,
+	});
+	const references = useMemo(
+		() =>
+			pages.failed || standard.failed
+				? NOT_READ
+				: referenceNames(draft, types, pages.data, standard.data),
+		[draft, types, pages, standard],
+	);
+	const planOf = useCallback(
+		(
+			read: ComponentFileRead | undefined,
+			choice: ExistingChoice,
+			known: ReferenceNames | typeof NOT_READ | undefined,
+			seriesRefusal: string | undefined,
+		) =>
+			read === undefined || "problem" in read
+				? read
+				: known === undefined || "problem" in known
+					? known
+					: planImport(
+							read,
+							{
+								description,
+								rows,
+								series,
+								timesteps,
+								references: known,
+								seriesRefusal,
+							},
+							choice,
+						),
+		[description, rows, series, timesteps],
+	);
 	const defaultValues: ImportValues = {
 		file: undefined,
 		read: undefined,
@@ -187,38 +290,70 @@ function ImportForm({
 	const form = useAppForm({
 		defaultValues,
 		onSubmit: ({ value }) => {
-			const planned =
-				value.read === undefined || "problem" in value.read
-					? undefined
-					: planImport(value.read, { description, rows, series }, value.choice);
+			const seriesBefore = readSeriesDraft(project, network);
+			const planned = planOf(
+				value.read,
+				value.choice,
+				references,
+				seriesRefusalOf(seriesBefore, base),
+			);
 			if (planned === undefined || "problem" in planned) {
 				return;
 			}
 			const counts = counted(planned);
-			if (counts.new + counts.changed === 0) {
+			const withSeries = writesSeries(planned.rows);
+			if (
+				counts.new + counts.changed === 0 ||
+				(withSeries && seriesBefore === undefined)
+			) {
 				return;
 			}
 			const before = readDraft(project, network);
-			updateDraft(project, network, base, (draft) =>
-				applyImport(draft, type, planned.rows),
+			updateDraft(project, network, base, (current) =>
+				applyImport(current, type, planned.rows),
 			);
 			const after = readDraft(project, network);
+			if (withSeries) {
+				writeSeriesDraft(
+					project,
+					network,
+					applySeries(seriesBefore?.draft, base, type, planned.rows),
+				);
+			}
+			const seriesAfter = readSeriesDraft(project, network)?.draft;
+			const seriesCount = planned.rows.reduce(
+				(count, row) =>
+					row.state === "new" || row.state === "changed"
+						? count + Object.keys(row.series).length
+						: count,
+				0,
+			);
 			const total = counts.new + counts.changed;
 			toast.success(
 				`${capitalised(verbs(counts.new, counts.changed, "added", "updated"))} ${
 					total === 1 ? singular(componentType) : typeLabel(type)
 				} in your draft.`,
 				{
+					...(withSeries && {
+						description: `${plural(seriesCount, "series", "series")} went into your series draft. Save writes ${seriesCount === 1 ? "it" : "them"} straight after the ${typeLabel(type)}.`,
+					}),
 					action: {
 						label: "Undo import",
 						onClick: () => {
-							if (readDraft(project, network) !== after) {
+							if (
+								readDraft(project, network) !== after ||
+								(withSeries &&
+									readSeriesDraft(project, network)?.draft !== seriesAfter)
+							) {
 								toast.error(
 									"Your draft changed after the import, so it was not undone.",
 								);
 								return;
 							}
 							writeDraft(project, network, before);
+							if (withSeries) {
+								writeSeriesDraft(project, network, seriesBefore?.draft);
+							}
 						},
 					},
 				},
@@ -251,19 +386,26 @@ function ImportForm({
 			load(file);
 		}
 	};
+	useEffect(() => {
+		if (dropped !== undefined) {
+			receive.current?.(dropped);
+		}
+	}, [receive, dropped]);
 
 	const { file, read, choice } = useStore(form.store, (state) => state.values);
+	const seriesRefusal = seriesRefusalOf(seriesDraft, base);
 	const plan = useMemo(
-		() =>
-			read === undefined || "problem" in read
-				? read
-				: planImport(read, { description, rows, series }, choice),
-		[read, description, rows, series, choice],
+		() => planOf(read, choice, references, seriesRefusal),
+		[planOf, read, choice, references, seriesRefusal],
 	);
 	const problem =
 		plan !== undefined && "problem" in plan ? plan.problem : undefined;
 	const planned = plan !== undefined && "rows" in plan ? plan : undefined;
 	const counts = planned && counted(planned);
+	const waiting =
+		planned !== undefined &&
+		writesSeries(planned.rows) &&
+		seriesDraft === undefined;
 
 	return (
 		<form
@@ -336,12 +478,28 @@ function ImportForm({
 				{planned !== undefined && <ReviewTable rows={planned.rows} />}
 			</div>
 			<DialogFooter>
+				<Button
+					type="button"
+					variant="ghost"
+					className="sm:me-auto"
+					onClick={() =>
+						saveFile(
+							`${type}-template.csv`,
+							new Blob([componentTemplate(description)], { type: "text/csv" }),
+						)
+					}
+				>
+					<FileCsvIcon data-icon="inline-start" />
+					Download template
+				</Button>
 				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>
 				<Button
 					type="submit"
-					disabled={counts === undefined || counts.new + counts.changed === 0}
+					disabled={
+						counts === undefined || counts.new + counts.changed === 0 || waiting
+					}
 				>
 					{counts === undefined ? "Import" : applyLabel(counts)}
 				</Button>
@@ -393,13 +551,24 @@ const STATE_CLASSES: Record<RowState, string> = {
 	refused: "text-destructive",
 };
 
-function notesOf({ state, name, fileName, values }: PlannedRow): string[] {
+function notesOf({
+	state,
+	name,
+	fileName,
+	values,
+	series,
+}: PlannedRow): string[] {
 	if (state === "refused") {
 		return [];
 	}
+	const changed = Object.keys(values);
+	const seriesNames = Object.keys(series);
 	return [
 		...(name === fileName ? [] : [`Imported as ${name}.`]),
-		...(state === "changed" ? [Object.keys(values).join(", ")] : []),
+		...(state === "changed" && changed.length > 0 ? [changed.join(", ")] : []),
+		...(seriesNames.length > 0
+			? [`Series for ${seriesNames.join(", ")}, into your series draft.`]
+			: []),
 	];
 }
 
