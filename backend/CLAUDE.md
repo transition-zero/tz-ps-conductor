@@ -429,6 +429,11 @@ The run and job contracts are the `RunStore` docstrings
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.
+- **A cancelled run is a `FAILED` job with `FailureReason.CANCELLED` in Python,** and only
+  the HTTP run resource reports it as `cancelled`. Match on the reason, not on a status.
+- **A stop is not a cancel.** `stop_runner()` ends every solve process but records no
+  outcome, so DBOS solves the run again at the next start. No package installs a SIGTERM
+  or SIGINT handler; adding one would turn a stop into a lost run.
 
 ### Network file imports
 
