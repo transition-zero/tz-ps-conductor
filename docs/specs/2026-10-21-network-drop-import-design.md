@@ -12,6 +12,8 @@ A person can bring NetCDF files (`.nc` files) into the app without the file pick
 
 A drop of several files is the same as a folder: the person sees the list first.
 
+**Revised 2026-10-23 (#1096):** a drop imports into the open project or `<No Project>` from any page no longer holds. On a project page, a `.nc` drop imports into that project. Above a project (the Projects page, Frameworks, a run), the person chooses a project. On a network page and below, the drop is refused; merging a `.nc` into a network is #1097. The text below describes the first design.
+
 **Out of scope:** adding a version to an existing network by a drop (decision A); a drop on a rail project row; `FileDropZone` on the three CSV inputs; a filter box above the review list; cards for running imports in the networks grid; cancelling an import the server has accepted; a Playwright journey that drops a folder. Sizes are under "Extra work" below.
 
 ## Why this is not trivial

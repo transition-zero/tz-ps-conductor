@@ -34,7 +34,7 @@ Paths are under `frontend/src/` unless given in full. `HTTP` is `backend/libs/tz
 - **The draft interacts with an import:**
   - a row named after a component the draft deletes would become a create of an existing name, which returns 409 on save (`draft.ts:303-313`);
   - a name a draft rename gave up stays taken (`grid/values.ts:91-97`).
-- **A window-drop handler on the type page replaces the network import there** (#1049 `features/shell/window-drop.tsx:34-88`). A `.nc` dropped on that page would be refused unless the handler passes it on.
+- **A window-drop handler on the type page replaces the network import there** (#1049 `features/shell/window-drop.tsx:34-88`). A `.nc` dropped on that page is refused as not a `.csv` or `.json` file.
 
 ## Decisions
 
@@ -160,12 +160,14 @@ Special cases:
 ### I. Entry points — **Decided**
 
 - **I1: An "Import" button next to Export,** opening a dialog with a `FileDropZone` that accepts `.csv` and `.json`.
-- **I2: A window drop on the type page.** The page registers `useWindowDropHandler` with "Drop a .csv or .json file to import <type>", and opens the dialog at its review. It passes a `.nc` on to the network import. It needs #1049 merged.
+- **I2: A window drop on the type page.** The page registers `useWindowDropHandler` with "Drop a .csv or .json file to import <type>", and opens the dialog at its review. A `.nc` dropped there is refused as not a `.csv` or `.json` file. It needs #1049 merged.
 - **I3: Both.**
 
 **Recommendation:** I3, with the window drop as its own rung.
 
 **Decided:** I3: the Import button and a window drop on the type page; the drop passes a `.nc` on to the network import. by @jdunkerley (in session, 2026-10-22).
+
+**Revised 2026-10-23 by @jdunkerley:** the type page no longer takes a `.nc`. A dropped `.nc` becomes a new network only on a project page or above (#1096, PR #1098). Merging a `.nc` into a network from its page is #1097.
 
 ### J. Size — **Decided**
 
@@ -260,5 +262,5 @@ Frontend, through `renderWithRouter` and MSW, with grids of ten rows or fewer. T
 | "Undo import" restores the earlier draft | the toast action, then `storedDraft()` |
 | The template has `name` and the input fields | `captureDownloads()` |
 | A file over the cap is refused | a faked `size` |
-| A `.csv` dropped on the type page opens the review, and a `.nc` there still imports a network | a window drop |
+| A `.csv` dropped on the type page opens the review, and a `.nc` there is refused as not a `.csv` or `.json` file | a window drop |
 | The planner over 5,000 rows finishes within budget | a direct planner test |
