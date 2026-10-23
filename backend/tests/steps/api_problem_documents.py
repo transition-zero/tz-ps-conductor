@@ -733,6 +733,16 @@ def _count_versions(client: TestClient) -> int:
     return len(get(client, f"{network_url(PROJECT, NETWORK)}/versions").json()["items"])
 
 
+@given("a stored project holding no network")
+def _(problem_context: ProblemContext) -> None:
+    create_project(_client(problem_context))
+
+
+@when("a network that is not stored is read")
+def _(problem_context: ProblemContext) -> None:
+    problem_context.response = get(_client(problem_context), network_url(PROJECT, "ghost"))
+
+
 @given(parsers.parse('a stored network holding bus "{bus}"'))
 def _(problem_context: ProblemContext, bus: str) -> None:
     client = _client(problem_context)
@@ -851,6 +861,41 @@ def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
         logger.setLevel(level)
 
     request.addfinalizer(restore)
+
+
+@given("the server log is captured at DEBUG")
+def _(caplog: pytest.LogCaptureFixture, request: pytest.FixtureRequest) -> None:
+    # See the INFO step above: the packages' loggers do not propagate to caplog's.
+    loggers = [logging.getLogger(name) for name in ("tz_ps_http", "tz_ps_datawarehouse")]
+    levels = [logger.level for logger in loggers]
+    for logger in loggers:
+        logger.addHandler(caplog.handler)
+        logger.setLevel(logging.DEBUG)
+
+    def restore() -> None:
+        for logger, level in zip(loggers, levels, strict=True):
+            logger.removeHandler(caplog.handler)
+            logger.setLevel(level)
+
+    request.addfinalizer(restore)
+
+
+@then(parsers.parse('the server log holds one record above DEBUG, an INFO from "{name}"'))
+def _(caplog: pytest.LogCaptureFixture, name: str) -> None:
+    above = [
+        record
+        for record in caplog.records
+        if record.levelno > logging.DEBUG and record.name.startswith("tz_ps_")
+    ]
+    assert [(record.name, record.levelno) for record in above] == [(name, logging.INFO)]
+
+
+@then(parsers.parse('the server log holds a DEBUG record from "{name}"'))
+def _(caplog: pytest.LogCaptureFixture, name: str) -> None:
+    assert any(
+        record.levelno == logging.DEBUG and record.name.startswith(name)
+        for record in caplog.records
+    )
 
 
 @then(parsers.parse('the server log names "{text}"'))

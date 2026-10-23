@@ -261,6 +261,15 @@ Feature: Every API error is an RFC 9457 problem document
     Then the failure is 422
     And the server log names "ghost"
 
+  Scenario: An absent network makes one record above DEBUG
+    Given an API to send failing requests to
+    And a stored project holding no network
+    And the server log is captured at DEBUG
+    When a network that is not stored is read
+    Then the failure is 404
+    And the server log holds one record above DEBUG, an INFO from "tz_ps_http.app"
+    And the server log holds a DEBUG record from "tz_ps_datawarehouse"
+
   Scenario: Every problem of one HTTP body is listed
     Given an API to send failing requests to
     And a stored network holding bus "zone_1"

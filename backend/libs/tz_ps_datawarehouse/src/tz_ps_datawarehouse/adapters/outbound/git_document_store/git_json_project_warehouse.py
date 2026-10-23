@@ -90,18 +90,18 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         """
         held_refs = _git.read_project_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
+        markers = _git.read_published_mirror_markers(
+            self._root, [((segment,), refs) for segment, refs in held_refs.items()]
+        )
         # See GitJsonNetworkWarehouse: operator signal only, since by the time this
         # runs the network pass may have recreated the root by publishing a record of
         # its own. What each record is judged on is its own directory, below.
-        if held_refs and not mirror_root.is_dir():
+        if markers and not mirror_root.is_dir():
             logger.error(
                 "the NON_VERSIONED mirror root %s is unavailable; keeping every git project "
                 "record that was mirrored before rather than reading its absence as a deletion",
                 mirror_root,
             )
-        markers = _git.read_published_mirror_markers(
-            self._root, [((segment,), refs) for segment, refs in held_refs.items()]
-        )
         for segment, refs in held_refs.items():
             if refs.current is None:
                 continue

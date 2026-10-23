@@ -223,12 +223,13 @@ class LocalSolveWorker:
         try:
             return self._solve_the_stored_version(task)
         except _StorageFailed as failed:
-            logger.warning("job %r could not reach its storage", task.job_id)
+            logger.exception("job %r could not reach its storage", task.job_id)
             return SolveAttempt(_build_storage_failure(failed.reason))
         except (NetworkNotFoundError, VersionNotFoundError):
             logger.warning("job %r reads a network that is no longer stored", task.job_id)
             return SolveAttempt(_build_no_network_outcome(task))
         except SolveError as failure:
+            logger.info("job %r failed: %s: %s", task.job_id, failure.reason.value, failure.detail)
             # A SolveError a non-conforming solver malformed is refused by Outcome, and
             # the guard in solve turns that refusal into a solver error.
             return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))

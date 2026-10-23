@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import pickle
 from collections.abc import Mapping
 from pathlib import Path
@@ -311,6 +312,54 @@ def test_reading_the_run_before_the_solve_through_a_broken_store_is_a_storage_er
     outcome = runner.runs.get_job(job_id).outcome
     assert outcome is not None
     assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+
+def test_a_storage_failure_logs_one_error_with_its_traceback(
+    runner: Runner,
+    run_id: str,
+    stored_network: NetworkRef,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    runner.solvers.add_solver(_Solver("ok"))
+    job_id = runner.runs.create_job(run_id)
+
+    def _refuse(*_args: object, **_kwargs: object) -> NetworkRecord:
+        raise OSError("the disk is gone")
+
+    monkeypatch.setattr(runner.networks, "get_record", _refuse)
+
+    # Act
+    with caplog.at_level(logging.DEBUG, logger="tz_ps_runner.worker"):
+        attempt = runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+
+    # Assert
+    assert attempt.outcome.failure_reason is FailureReason.STORAGE_ERROR
+    errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert [record.name for record in errors] == ["tz_ps_runner.worker"]
+    assert errors[0].exc_info is not None
+
+
+def test_a_solve_error_logs_one_info_with_its_reason_and_detail(
+    runner: Runner,
+    run_id: str,
+    stored_network: NetworkRef,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    runner.solvers.add_solver(_Solver("infeasible"))
+    job_id = runner.runs.create_job(run_id)
+
+    # Act
+    with caplog.at_level(logging.DEBUG, logger="tz_ps_runner.worker"):
+        runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
+
+    # Assert
+    records = [record for record in caplog.records if record.name == "tz_ps_runner.worker"]
+    assert [record.levelno for record in records] == [logging.INFO]
+    message = records[0].getMessage()
+    assert job_id in message
+    assert FailureReason.INFEASIBLE.value in message
+    assert "no feasible dispatch" in message
 
 
 def test_a_lifecycle_read_that_fails_is_recorded_rather_than_stranding_the_job(

@@ -25,6 +25,13 @@ def parse_model_or_none(
         return None
     try:
         return model_type.model_validate_json(raw)
-    except ValidationError:
-        logger.error("%s has an unreadable %s: %s", record, model_type.__name__, raw)
+    except ValidationError as invalid:
+        # The stored text is not logged, and pydantic's own message quotes it.
+        problems = "; ".join(
+            f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
+            for problem in invalid.errors(
+                include_input=False, include_url=False, include_context=False
+            )
+        )
+        logger.error("%s has an unreadable %s: %s", record, model_type.__name__, problems)
         return None

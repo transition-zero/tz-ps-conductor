@@ -201,19 +201,25 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     assert job.outcome is None
 
 
-def test_an_unreadable_outcome_is_logged_with_the_value_that_was_stored(
+def test_an_unreadable_outcome_logs_one_error_naming_the_job_and_not_the_stored_text(
     database_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The log is the only place the stored value survives; the wire gets fixed wording."""
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
     store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
     _overwrite_outcome(database_url, job_id, _NEWER_OUTCOME)
 
+    # Act
     with caplog.at_level(logging.ERROR):
         SqliteRunStore(database_url).get_job(job_id)
 
-    assert any(_NEWER_REASON in record.getMessage() for record in caplog.records)
+    # Assert
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert job_id in message
+    assert "failure_reason" in message
+    assert _NEWER_REASON not in message
+    assert "gave up" not in message
 
 
 def test_the_database_file_is_created_under_a_missing_directory(tmp_path: Path) -> None:
