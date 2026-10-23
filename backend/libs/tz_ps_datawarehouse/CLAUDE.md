@@ -26,6 +26,9 @@ storage rules other packages can break.
   warehouse is still a local root, and `jobs_url` still puts the runs database under it.
 - **A new version copies its parent's parquet series by name (`SeriesToCopy`), never the
   parent's directory whole,** which holds the parent's results.
+- **Every content form but a whole model carries the parent's attachments unread:** git
+  by blob sha, JSON by keeping the `attachments-<hex>` directory the record names. A new
+  content form, the mirror and a project rename must do the same, or a save drops them.
 
 ## The JSON adapters
 
@@ -63,6 +66,8 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   query for the live rows, or the counts and the rows can disagree.
 - **An integer is stored in `integer_value` as well as `number_value`,** because a float
   rounds past 2**53.
+- **The PostgreSQL warehouse stores no attachments and does not refuse them:** a save
+  drops them. A network that needs them, such as a Sienna network, cannot be kept there.
 
 ## The SQL adapters
 
