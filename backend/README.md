@@ -344,6 +344,11 @@ A Sienna solve needs a `solve_memory_limit_bytes` of at least 3 GiB
 (`3221225472`), because the Julia runtime the solve process starts inherits the same limit
 and does not start below it.
 
+A Sienna solve also counts as two processes for this sum: the solve process and the Julia
+runtime it starts. Each is under `solve_memory_limit_bytes`, so one solve can hold up to about
+twice the limit. On `c_sys5` the runtime alone peaks at about 1.3 GB resident. See
+[the Sienna reference](../docs/examples/sienna/reference.md#memory).
+
 The limit counts what the solve adds after it starts, on every platform. Linux counts
 the data address space, macOS the whole address space and Windows the committed memory,
 so what one solve can reach in resident memory depends on the platform.
