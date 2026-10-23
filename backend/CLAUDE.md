@@ -42,6 +42,7 @@ stays here.
 - `libs/tz_ps_pypsa/CLAUDE.md`: registry tokens, the whitespace strip on import.
 - `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
 - `libs/tz_ps_sienna/CLAUDE.md`: what a Sienna reference holds.
+- `libs/tz_ps_solver_sienna/CLAUDE.md`: no retry of a runtime failure.
 - `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
 - `src/CLAUDE.md` (`tz_ps_composer`): the component handle's dry run, the by-name
   `Project`/`Network` shape.
