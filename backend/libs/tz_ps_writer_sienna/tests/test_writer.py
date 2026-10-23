@@ -175,3 +175,17 @@ def test_a_series_on_a_timestamped_axis_is_written(tmp_path: Path) -> None:
         "system.h5",
         "system.json",
     ]
+
+
+def test_an_axis_with_an_offset_is_written_from_its_start_in_utc(tmp_path: Path) -> None:
+    # Arrange
+    model = _model_with_a_series(("2030-01-01T00:00:00+01:00", "2030-01-01T01:00:00+01:00"))
+    target = tmp_path / "out" / "system.json"
+    target.parent.mkdir()
+
+    # Act
+    write_sienna_network(model, target)
+
+    # Assert
+    rows = json.loads(target.read_text(encoding="utf-8"))["time_series_associations"]
+    assert [row["initial_timestamp"] for row in rows] == ["2029-12-31T23:00:00Z"]

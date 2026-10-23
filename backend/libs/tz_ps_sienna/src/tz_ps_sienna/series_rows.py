@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
+from datetime import UTC
 from typing import Any, Final, NamedTuple
 
 from tz_ps_models import ComponentModel, NetworkModel
@@ -120,6 +121,8 @@ def _find_axis(model: NetworkModel) -> _Axis | None:
     resolution = model.resolution or find_resolution(model.timesteps)
     if start is None or resolution is None:
         return None
+    if start.tzinfo is not None:
+        start = start.astimezone(UTC)
     milliseconds = start.microsecond // 1000
     return _Axis(f"{start:%Y-%m-%dT%H:%M:%S}.{milliseconds:03d}Z", resolution)
 
