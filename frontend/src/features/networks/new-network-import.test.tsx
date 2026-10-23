@@ -152,7 +152,10 @@ async function openLoadDialog(listed = networkPage([])) {
 }
 
 async function chooseFile(dialog: HTMLElement, file = ncFile()) {
-	await userEvent.upload(within(dialog).getByLabelText("Model file"), file);
+	await userEvent.upload(
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		file,
+	);
 }
 
 async function submitImport(dialog: HTMLElement) {
@@ -334,10 +337,11 @@ test.each([
 
 		// Assert
 		expect(await within(dialog).findByText(detail)).toBeInTheDocument();
-		expect(within(dialog).getByLabelText(field)).toHaveAttribute(
-			"aria-invalid",
-			"true",
-		);
+		expect(
+			within(dialog).getByLabelText(field, {
+				selector: "input, [role=combobox]",
+			}),
+		).toHaveAttribute("aria-invalid", "true");
 	},
 );
 
@@ -365,10 +369,11 @@ test.each([
 		expect(
 			await within(dialog).findByText("This value is not allowed."),
 		).toBeInTheDocument();
-		expect(within(dialog).getByLabelText(field)).toHaveAttribute(
-			"aria-invalid",
-			"true",
-		);
+		expect(
+			within(dialog).getByLabelText(field, {
+				selector: "input, [role=combobox]",
+			}),
+		).toHaveAttribute("aria-invalid", "true");
 	},
 );
 
@@ -396,7 +401,7 @@ test("a file that is not .nc, chosen past the picker's filter, is refused before
 	const sent = arrangeImport(QUEUED);
 	const dialog = await openLoadDialog();
 	await user.upload(
-		within(dialog).getByLabelText("Model file"),
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
 		ncFile("notes.csv"),
 	);
 
@@ -421,7 +426,7 @@ test("a .NC file in capitals is sent", async () => {
 	);
 	const dialog = await openLoadDialog();
 	await user.upload(
-		within(dialog).getByLabelText("Model file"),
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
 		ncFile("MODEL.NC"),
 	);
 

@@ -103,7 +103,7 @@ test("a file dropped anywhere on the dialog fills the model file and the name", 
 	// Assert
 	expect(within(dialog).getByText("example_3.nc")).toBeVisible();
 	expect(
-		within(dialog).getByRole("button", { name: "Choose another" }),
+		within(dialog).getByRole("button", { name: "Model file Choose another" }),
 	).toBeVisible();
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("example_3 2");
 
@@ -143,10 +143,9 @@ test("a dropped file that is not .nc is refused, and the name stays", async () =
 	expect(
 		await within(dialog).findByText("notes.csv is not a .nc file."),
 	).toBeVisible();
-	expect(within(dialog).getByLabelText("Model file")).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
+	expect(
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
+	).toHaveAttribute("aria-invalid", "true");
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 1");
 });
 
@@ -275,8 +274,59 @@ test("a drag of text over the dialog is not taken for a file", async () => {
 
 	// Assert
 	expect(dialog).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Model file")).toHaveAttribute(
-		"aria-invalid",
-		"false",
+	expect(
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
+	).toHaveAttribute("aria-invalid", "false");
+});
+
+test("a dialog closed during a drag opens again with Choose file", async () => {
+	// Arrange
+	const dialog = await openLoadDialog();
+	fireEvent.dragEnter(dialog, { dataTransfer: drop(fakeFile("example_3.nc")) });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "New network" }),
+		).not.toBeInTheDocument(),
 	);
+
+	// Act
+	await userEvent.click(
+		(
+			await screen.findAllByRole("button", { name: "New network" })
+		)[0] as HTMLElement,
+	);
+	const reopened = await screen.findByRole("dialog", { name: "New network" });
+	await userEvent.click(
+		within(reopened).getByRole("tab", { name: "Load a model" }),
+	);
+
+	// Assert
+	expect(
+		within(reopened).getByRole("button", { name: /Choose file$/ }),
+	).toBeVisible();
+	expect(
+		within(reopened).queryByText("Drop to load it"),
+	).not.toBeInTheDocument();
+});
+
+test("the model file's buttons are named by its label", async () => {
+	// Arrange
+	const dialog = await openLoadDialog();
+
+	// Assert
+	expect(
+		within(dialog).getByRole("button", { name: "Model file Choose file" }),
+	).toBeVisible();
+
+	// Act
+	await userEvent.upload(
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		fakeFile("example_3.nc"),
+	);
+
+	// Assert
+	expect(
+		within(dialog).getByRole("button", { name: "Model file Choose another" }),
+	).toBeVisible();
 });

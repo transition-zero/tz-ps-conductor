@@ -9,6 +9,8 @@ export interface ToastEnd {
 	description?: string;
 	action?: ToastAction;
 	duration?: number;
+	// Sonner lets a swipe close any toast unless this is false.
+	dismissible?: boolean;
 }
 
 export interface ProgressToast {

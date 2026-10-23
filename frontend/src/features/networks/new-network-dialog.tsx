@@ -94,6 +94,13 @@ export function NewNetworkDialog({
 	const [submitting, setSubmitting] = useState(false);
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
 	const drop = useFileDrop((dropped) => receive.current?.(dropped));
+	const { reset } = drop;
+
+	useEffect(() => {
+		if (!open) {
+			reset();
+		}
+	}, [open, reset]);
 
 	return (
 		<Dialog
@@ -505,12 +512,16 @@ function NewNetworkForm({
 									);
 									return (
 										<Field data-invalid={message !== undefined}>
-											<FieldLabel htmlFor="new-network-file">
+											<FieldLabel
+												id="new-network-file-label"
+												htmlFor="new-network-file"
+											>
 												Model file
 											</FieldLabel>
 											<FileDropZone
 												id="new-network-file"
 												accept={[".nc"]}
+												buttonLabelledBy="new-network-file-label"
 												file={field.state.value}
 												over={over}
 												invalid={message !== undefined}

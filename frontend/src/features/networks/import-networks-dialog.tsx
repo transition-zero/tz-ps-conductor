@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { toast } from "sonner";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -21,6 +22,7 @@ import {
 import { plural } from "#/lib/format-number";
 import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
+import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import { CheckTree } from "#/ui/components/check-tree";
 import {
@@ -151,13 +153,16 @@ function ImportNetworks({
 	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<CollectProgress | undefined>();
 	const [collected, setCollected] = useState<CollectedFiles | undefined>();
+	const [failed, setFailed] = useState<Error | undefined>();
 
 	useEffect(() => {
 		let current = true;
 		void collectFiles(source, {
 			extensions: NETWORK_FILE_EXTENSIONS,
 			onProgress: (next) => current && setProgress(next),
-		}).then((read) => current && setCollected(read));
+		})
+			.then((read) => current && setCollected(read))
+			.catch((error: Error) => current && setFailed(error));
 		return () => {
 			current = false;
 		};
@@ -165,6 +170,11 @@ function ImportNetworks({
 
 	const listed = useQuery(getListNetworksQueryOptions(project));
 
+	if (failed !== undefined) {
+		return (
+			<CouldNotRead project={project} root={rootOf(source)} error={failed} />
+		);
+	}
 	if (collected === undefined || listed.isPending) {
 		return (
 			<Reading project={project} root={rootOf(source)} progress={progress} />
@@ -282,12 +292,47 @@ function NoFiles({
 			</div>
 			<Footer>
 				<CancelButton />
-				<Button type="button" onClick={() => chooseFolderToImport(project)}>
-					<FolderOpenIcon aria-hidden />
-					Choose another folder
-				</Button>
+				<ChooseAnotherFolder project={project} />
 			</Footer>
 		</>
+	);
+}
+
+function CouldNotRead({
+	project,
+	root,
+	error,
+}: {
+	project: string;
+	root: string | undefined;
+	error: Error;
+}) {
+	return (
+		<>
+			<DialogHeader>
+				<Title project={project} />
+			</DialogHeader>
+			<Alert variant="destructive">
+				<AlertTitle>
+					Could not read{" "}
+					{root === undefined ? "the files" : <Path>{root}/</Path>}.
+				</AlertTitle>
+				<AlertDescription>{error.message}</AlertDescription>
+			</Alert>
+			<Footer>
+				<CancelButton />
+				<ChooseAnotherFolder project={project} />
+			</Footer>
+		</>
+	);
+}
+
+function ChooseAnotherFolder({ project }: { project: string }) {
+	return (
+		<Button type="button" onClick={() => chooseFolderToImport(project)}>
+			<FolderOpenIcon aria-hidden />
+			Choose another folder
+		</Button>
 	);
 }
 
@@ -338,6 +383,10 @@ function ReviewList({
 		setReading((count) => count + 1);
 		try {
 			await merge(entries);
+		} catch (error) {
+			toast.error(
+				`Could not read the dropped files. ${(error as Error).message}`,
+			);
 		} finally {
 			setReading((count) => count - 1);
 		}

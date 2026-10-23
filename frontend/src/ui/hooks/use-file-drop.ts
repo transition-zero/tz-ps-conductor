@@ -1,4 +1,4 @@
-import { type DragEvent, useRef, useState } from "react";
+import { type DragEvent, useCallback, useRef, useState } from "react";
 
 export interface FileDrop {
 	files: File[];
@@ -58,5 +58,11 @@ export function useFileDrop(onDrop: (drop: FileDrop) => void) {
 		},
 	};
 
-	return { over, targetProps };
+	// A target that unmounts during a drag gets no `dragleave`, so its owner resets it.
+	const reset = useCallback(() => {
+		depth.current = 0;
+		setOver(false);
+	}, []);
+
+	return { over, targetProps, reset };
 }

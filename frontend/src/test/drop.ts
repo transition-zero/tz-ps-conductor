@@ -27,6 +27,16 @@ export function fakeFile(name: string, size?: number): File {
 	return file;
 }
 
+const unreadable = new WeakSet<File>();
+
+// A file whose entry fails its read, as a browser's does for a file deleted after
+// the drop.
+export function unreadableFile(name: string): File {
+	const file = fakeFile(name);
+	unreadable.add(file);
+	return file;
+}
+
 function isDirectory(item: File | FakeDirectory): item is FakeDirectory {
 	return "children" in item;
 }
@@ -39,8 +49,20 @@ function entryOf(item: File | FakeDirectory, parent: string): FileSystemEntry {
 			isDirectory: false,
 			name: item.name,
 			fullPath,
-			file: (success: (file: File) => void) => {
-				void Promise.resolve().then(() => success(item));
+			file: (
+				success: (file: File) => void,
+				failure: (error: DOMException) => void,
+			) => {
+				void Promise.resolve().then(() =>
+					unreadable.has(item)
+						? failure(
+								new DOMException(
+									"A requested file could not be found.",
+									"NotFoundError",
+								),
+							)
+						: success(item),
+				);
 			},
 		} as unknown as FileSystemFileEntry;
 	}

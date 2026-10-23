@@ -13,6 +13,7 @@ import {
 	droppedEntries,
 	type FakeDirectory,
 	fakeFile,
+	unreadableFile,
 } from "#/test/drop";
 import { tree } from "#/test/explorer";
 import {
@@ -282,6 +283,47 @@ test("Import waits for a drop on the review list to be read", async () => {
 	await waitFor(() =>
 		expect(importButton()).toHaveAccessibleName("Import 2 networks"),
 	);
+	expect(importButton()).toBeEnabled();
+});
+
+test("a dropped folder that cannot be read says why and offers another folder", async () => {
+	// Arrange
+	await openShell();
+
+	// Act
+	act(() =>
+		openImportNetworks("Sandbox", {
+			kind: "dropped",
+			entries: droppedEntries(directory("cases", [unreadableFile("a.nc")])),
+		}),
+	);
+
+	// Assert
+	const alert = await dialog().findByRole("alert");
+	expect(alert).toHaveTextContent("Could not read cases/.");
+	expect(alert).toHaveTextContent("A requested file could not be found.");
+	expect(dialog().queryByText(/^Reading/)).not.toBeInTheDocument();
+	expect(
+		dialog().getByRole("button", { name: "Choose another folder" }),
+	).toBeEnabled();
+	expect(dialog().getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
+test("a drop on the review list that cannot be read says so in a toast, and the list stays", async () => {
+	// Arrange
+	await importFolder(directory("scenarios", [fakeFile("a.nc")]));
+
+	// Act
+	dropOnDialog(drop(directory("more", [unreadableFile("b.nc")])));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Could not read the dropped files. A requested file could not be found.",
+		),
+	).toBeInTheDocument();
+	expect(dialog().getAllByLabelText(/^Network name for /)).toHaveLength(1);
+	expect(importButton()).toHaveAccessibleName("Import 1 network");
 	expect(importButton()).toBeEnabled();
 });
 
@@ -954,6 +996,41 @@ test("a folder import that fails in the background says how many failed", async 
 	expect(
 		screen.getByText("Imported 1 of 2 networks into Sandbox. 1 failed."),
 	).toBeInTheDocument();
+});
+
+test("a background folder import's toast stays when swiped away", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const uploads = arrangeUploads((name, n) =>
+		n === 1
+			? { status: "failed", failure_reason: "dispatch-error" }
+			: succeeded(name),
+	);
+	await importFolder(
+		directory("scenarios", [fakeFile("a.nc"), fakeFile("b.nc")]),
+	);
+	await userEvent.click(importButton());
+	await userEvent.keyboard("{Escape}");
+	await uploads.letThrough(1);
+	await uploads.letThrough(2);
+	await tick();
+	const words = "Imported 1 of 2 networks into Sandbox. 1 failed.";
+	const toast = (await screen.findByText(words)).closest(
+		"[data-sonner-toast]",
+	) as HTMLElement;
+	// jsdom has no pointer capture, which Sonner takes as a swipe starts.
+	toast.setPointerCapture = () => {};
+
+	// Act
+	fireEvent.pointerDown(toast, { pointerId: 1, clientX: 0, clientY: 0 });
+	fireEvent.pointerMove(toast, { pointerId: 1, clientX: 0, clientY: 50 });
+	fireEvent.pointerMove(toast, { pointerId: 1, clientX: 0, clientY: 100 });
+	fireEvent.pointerUp(toast, { pointerId: 1, clientX: 0, clientY: 100 });
+	await tick(1_000);
+
+	// Assert
+	expect(screen.getByText(words)).toBeInTheDocument();
+	expect(toasts()).toHaveLength(1);
 });
 
 test("a folder opened while imports run leaves them going in the background, with their toast", async () => {

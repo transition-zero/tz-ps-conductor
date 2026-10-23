@@ -35,6 +35,8 @@ interface FileDropZoneProps
 	onFolder?: () => void;
 	onBlur?: () => void;
 	labels?: Partial<FileDropZoneLabels>;
+	// The id of the field's label, which then names the file button before its own text.
+	buttonLabelledBy?: string;
 }
 
 function defaultLabels(
@@ -65,6 +67,7 @@ export function FileDropZone({
 	onFolder,
 	onBlur,
 	labels,
+	buttonLabelledBy,
 	className,
 	...props
 }: FileDropZoneProps) {
@@ -77,6 +80,11 @@ export function FileDropZone({
 				? "loaded"
 				: "idle";
 	const choose = () => input.current?.click();
+	const buttonId = `${id}-choose`;
+	const labelledBy =
+		buttonLabelledBy === undefined
+			? undefined
+			: `${buttonLabelledBy} ${buttonId}`;
 
 	return (
 		<div
@@ -138,6 +146,8 @@ export function FileDropZone({
 						variant="outline"
 						size="sm"
 						disabled={disabled}
+						id={buttonId}
+						aria-labelledby={labelledBy}
 						onClick={choose}
 					>
 						{words.chooseAnother}
@@ -162,6 +172,8 @@ export function FileDropZone({
 							size="sm"
 							disabled={disabled}
 							className={cn(invalid && "text-destructive")}
+							id={buttonId}
+							aria-labelledby={labelledBy}
 							onClick={choose}
 						>
 							<FileIcon aria-hidden />
