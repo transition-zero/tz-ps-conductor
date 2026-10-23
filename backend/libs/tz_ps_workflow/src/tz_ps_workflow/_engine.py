@@ -132,7 +132,8 @@ def build_step_key(step_id: str) -> str:
 
 
 @contextmanager
-def enter_pass(loop_key: str, pass_number: int) -> Iterator[None]:
+def set_pass_key(loop_key: str, pass_number: int) -> Iterator[None]:
+    """For the ``with`` block alone; the key of the pass around it comes back after."""
     token = _PASS_KEY.set(f"{loop_key}/{pass_number}/")
     try:
         yield

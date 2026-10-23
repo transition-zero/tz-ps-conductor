@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from tz_ps_workflow._engine import (
     PassLimitReachedError,
     build_step_key,
-    enter_pass,
     get_active_report,
+    set_pass_key,
 )
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._run_report import RunReport
@@ -49,7 +49,7 @@ class _Loop[T]:
         """The ``Finished`` of the pass that stopped, or the last pass's ``NextPass``."""
         answer: Finished[T] | NextPass[T] = NextPass(start)
         for pass_number in range(1, max_passes + 1):
-            with enter_pass(self.key, pass_number):
+            with set_pass_key(self.key, pass_number):
                 answer = self.call_pass(answer.value)
             if isinstance(answer, Finished):
                 return answer
