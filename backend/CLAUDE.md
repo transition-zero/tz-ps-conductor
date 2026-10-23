@@ -532,8 +532,14 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `get_current_step` gives a built-in step its run id and step key.
 - **A run keeps its statuses in its own process** (`RunReport`): the run's
   `WorkflowRunStatus`, and one `StepRecord` for each step, with its error type and message
-  when it failed. `await run` waits for the end whatever the outcome. The step key of a
-  step is its id, and a run refuses a condition or a loop (`UnsupportedWorkflowError`).
+  when it failed. `await run` waits for the end whatever the outcome. A step key has one
+  part for each loop around the step, `<loop key>/<pass>/`, then the step id, as
+  `outer/2/inner/3/solve`. Passes count from 1, and a condition adds no part.
+- **`loop_until` runs the passes in the module's own thread, and a loop has a row of its
+  own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
+  `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop
+  around it as `not_converged` and the run as `not_converged`; the rows of the last pass
+  stay. A pass limit below 1 is `InvalidPassLimitError`, checked when the loop starts.
   `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
 - **`solve` is a handover run of the runner, and writes no version.** It calls
   `Network.solve_into_handover`, which checks the network and `params` as `Network.solve`
