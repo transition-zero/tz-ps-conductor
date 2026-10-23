@@ -20,6 +20,8 @@ from pydantic_core import InitErrorDetails
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeCollisionError,
+    AttributeFailure,
+    ValueShapeError,
 )
 from tz_ps_models.parameter import (
     FieldReference,
@@ -298,7 +300,10 @@ class ComponentModel(NamedModel):
         if is_series_value(value):
             self._validate_attribute_spelling(name)
             if not type(self).can_hold_series(name):
-                raise ValueError(f"attribute {name!r} is not series-capable for this component")
+                raise ValueShapeError(
+                    f"attribute {name!r} is not series-capable for this component",
+                    (AttributeFailure(name, "is not series-capable for this component"),),
+                )
             if len(value) == 0:
                 self._clear_field(name)
             else:
