@@ -348,7 +348,7 @@ maintainability_report.md
 /desktop/release/
 !/desktop/build/
 
-# The embedded Python and git `make -C desktop payload` builds, and its downloads
+# The embedded Python `make -C desktop payload` builds, and its downloads
 /desktop/payload/
 /desktop/payload-build/
 

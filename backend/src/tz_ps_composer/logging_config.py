@@ -15,7 +15,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, override
 
 from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models import Config, NetworkFileWarning
@@ -173,6 +173,7 @@ class NetworkFileWarningHandler(logging.Handler):
         # Another import, or a solve, may be logging on another thread at the same time.
         self._thread = threading.get_ident()
 
+    @override
     def emit(self, record: logging.LogRecord) -> None:
         if record.thread != self._thread:
             return
