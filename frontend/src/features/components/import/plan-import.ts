@@ -98,6 +98,7 @@ function numberError(field: FieldDescription): { error: string } {
 
 function readCsvCell(
 	field: FieldDescription,
+	cell: string,
 	text: string,
 	delimiter: string,
 ): Parsed {
@@ -123,7 +124,7 @@ function readCsvCell(
 		case "int":
 			return parseValue(field, text);
 		default:
-			return { value: text };
+			return { value: unguardFormula(cell) };
 	}
 }
 
@@ -228,7 +229,8 @@ function readCell(
 	timesteps: number,
 ): Cell {
 	if (file.format === "csv") {
-		const text = unguardFormula(String(raw).trim());
+		const cell = String(raw);
+		const text = unguardFormula(cell.trim());
 		if (text === "" || EXPORT_LABEL.test(text)) {
 			return SKIP;
 		}
@@ -238,7 +240,7 @@ function readCell(
 		if (isSeriesCapable(field) && text.startsWith("[")) {
 			return { error: "A series is read only from a JSON file." };
 		}
-		return readCsvCell(field, text, file.delimiter);
+		return readCsvCell(field, cell, text, file.delimiter);
 	}
 	if (sameValue(raw, current) || (raw === null && !isSetValue(current))) {
 		return SKIP;

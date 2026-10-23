@@ -615,6 +615,45 @@ describe("export", () => {
 			within(dialog).getByRole("button", { name: /^Nothing to import/ }),
 		).toBeDisabled();
 	});
+
+	test("a text value with spaces at either end reads back unchanged", async () => {
+		// Arrange
+		arrange({
+			description: componentTypeDescription("Generator", "generators", {
+				fields: [
+					...GENERATOR.fields,
+					field("carrier", { value_type: "string", default: "" }),
+				],
+			}),
+			rows: [
+				component("Generator", "ES1-gas", { bus: "ES1", carrier: "gas " }),
+			],
+		});
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-gas", "bus"));
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "CSV (all columns)" }),
+		);
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const text = (await downloads[0]?.text) ?? "";
+		expect(text).toContain('"gas "');
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Import" }));
+		const dialog = await screen.findByRole("dialog", { name: /Import/ });
+		await userEvent.upload(
+			within(dialog).getByLabelText("File"),
+			textFile("generators.csv", text),
+		);
+
+		// Assert
+		const table = await review(dialog);
+		expect(table.getAllByText("unchanged")).toHaveLength(1);
+		expect(
+			within(dialog).getByRole("button", { name: /^Nothing to import/ }),
+		).toBeDisabled();
+	});
 });
 
 describe("template", () => {
@@ -750,6 +789,49 @@ test("Undo import after a later edit leaves the draft and says why", async () =>
 		),
 	).toBeInTheDocument();
 	expect(entries()?.map(({ name }: { name: string }) => name)).toEqual(["G7"]);
+});
+
+test("Undo import after a later write that left the draft empty, as the import did, leaves it empty", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "ES1-ccgt",
+			patch: { marginal_cost: 70 },
+			before: { marginal_cost: 61 },
+		},
+	]);
+	arrange();
+	const dialog = await importFile(
+		textFile("g.csv", "name,marginal_cost\nES1-ccgt,61\n"),
+	);
+	await review(dialog);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Update 1" }),
+	);
+	await screen.findByText("Updated 1 generator in your draft.");
+	expect(storedDraft()).toBeNull();
+	writeDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-8",
+		entries: [
+			{ op: "create", type: "generators", name: "G7", body: { bus: "ES1" } },
+		],
+	});
+	writeDraft("Iberia 2035", "iberia-base", undefined);
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(await screen.findByRole("button", { name: "Undo import" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Your draft changed after the import, so it was not undone.",
+		),
+	).toBeInTheDocument();
+	expect(storedDraft()).toBeNull();
 });
 
 describe("references", () => {
@@ -993,6 +1075,34 @@ describe("series", () => {
 		// Assert
 		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(earlier);
 		expect(storedDraft()).toBeNull();
+	});
+
+	test("Undo import after a later write to the series draft, even one that puts the same draft back, leaves it", async () => {
+		// Arrange
+		arrange();
+		const dialog = await importFile(textFile("g.json", SERIES_FILE));
+		await review(dialog);
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Add 1" }),
+		);
+		await screen.findByText("Added 1 generator in your draft.");
+		const imported = readSeriesDraft("Iberia 2035", "iberia-base")?.draft;
+		writeSeriesDraft("Iberia 2035", "iberia-base", undefined);
+		writeSeriesDraft("Iberia 2035", "iberia-base", imported);
+
+		// Act
+		fireEvent.click(await screen.findByRole("button", { name: "Undo import" }));
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"Your draft changed after the import, so it was not undone.",
+			),
+		).toBeInTheDocument();
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(imported);
+		expect(entries()?.map(({ name }: { name: string }) => name)).toEqual([
+			"G9",
+		]);
 	});
 
 	test("a series draft on an older version takes no series, and the row's other values still import", async () => {

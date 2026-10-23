@@ -14,6 +14,7 @@ export interface LoadedDraft {
 const loaded = new Map<string, LoadedDraft>();
 const loading = new Set<string>();
 const listeners = new Set<() => void>();
+const revisions = new Map<string, number>();
 let opened: Promise<IDBDatabase> | undefined;
 let warned = false;
 // Reads queue behind writes, so a page loaded after an edit reads the edit.
@@ -144,6 +145,7 @@ export function writeSeriesDraft(
 	const key = keyOf(project, network);
 	const kept = changedSeries(draft).length === 0 ? undefined : draft;
 	loaded.set(key, { draft: kept });
+	revisions.set(key, (revisions.get(key) ?? 0) + 1);
 	notify();
 	const saved =
 		kept === undefined
@@ -151,6 +153,11 @@ export function writeSeriesDraft(
 			: run("readwrite", (store) => store.put(kept, key));
 	saved.catch(warnUnstored);
 }
+
+// Changes on every write, even one that leaves the draft as it was, so a caller can
+// tell its own write from a later one.
+export const seriesDraftRevision = (project: string, network: string): number =>
+	revisions.get(keyOf(project, network)) ?? 0;
 
 export function editSeriesDraft(
 	project: string,

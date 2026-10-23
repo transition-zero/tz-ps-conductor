@@ -8,6 +8,7 @@ import { FieldMessage } from "#/features/forms/field-message";
 import {
 	type LoadedDraft,
 	readSeriesDraft,
+	seriesDraftRevision,
 	useSeriesDraft,
 	writeSeriesDraft,
 } from "#/features/series/series-draft-store";
@@ -31,7 +32,12 @@ import { Label } from "#/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "#/ui/components/radio-group";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import type { DraftRow } from "../draft/draft";
-import { readDraft, updateDraft, writeDraft } from "../draft/store";
+import {
+	draftRevision,
+	readDraft,
+	updateDraft,
+	writeDraft,
+} from "../draft/store";
 import type { TypeSeries } from "../grid/grid-fields";
 import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular, typeLabel } from "../type-label";
@@ -312,7 +318,7 @@ function ImportForm({
 			updateDraft(project, network, base, (current) =>
 				applyImport(current, type, planned.rows),
 			);
-			const after = readDraft(project, network);
+			const after = draftRevision(project, network);
 			if (withSeries) {
 				writeSeriesDraft(
 					project,
@@ -320,7 +326,7 @@ function ImportForm({
 					applySeries(seriesBefore?.draft, base, type, planned.rows),
 				);
 			}
-			const seriesAfter = readSeriesDraft(project, network)?.draft;
+			const seriesAfter = seriesDraftRevision(project, network);
 			const seriesCount = planned.rows.reduce(
 				(count, row) =>
 					row.state === "new" || row.state === "changed"
@@ -341,9 +347,9 @@ function ImportForm({
 						label: "Undo import",
 						onClick: () => {
 							if (
-								readDraft(project, network) !== after ||
+								draftRevision(project, network) !== after ||
 								(withSeries &&
-									readSeriesDraft(project, network)?.draft !== seriesAfter)
+									seriesDraftRevision(project, network) !== seriesAfter)
 							) {
 								toast.error(
 									"Your draft changed after the import, so it was not undone.",

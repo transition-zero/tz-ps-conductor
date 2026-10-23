@@ -74,6 +74,14 @@ describe("readComponents", () => {
 		expect(file).toEqual({ problem: "Column 2 has values but no header." });
 	});
 
+	test("refuses a CSV row that holds values past the last header", () => {
+		// Act
+		const file = readComponents("name,p_nom\nG1,1,5\n", "csv");
+
+		// Assert
+		expect(file).toEqual({ problem: "Column 3 has values but no header." });
+	});
+
 	test("reads a JSON array after a byte-order mark, numbering each object from 1", () => {
 		// Act
 		const file = read(

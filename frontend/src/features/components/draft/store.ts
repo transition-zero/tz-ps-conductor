@@ -15,7 +15,15 @@ const listeners = new Set<() => void>();
 const parsed = new Map<string, { raw: string; draft: Draft | undefined }>();
 // Drafts written while storage refused them; they last until the page closes.
 const unstored = new Map<string, Draft | undefined>();
+const revisions = new Map<string, number>();
 let warned = false;
+
+const bump = (key: string) => revisions.set(key, (revisions.get(key) ?? 0) + 1);
+
+// Changes on every write, even one that leaves the draft as it was, so a caller can
+// tell its own write from a later one.
+export const draftRevision = (project: string, network: string): number =>
+	revisions.get(draftKey(project, network)) ?? 0;
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -110,6 +118,7 @@ export function writeDraft(
 		unstored.set(key, kept);
 		warnUnstored();
 	}
+	bump(key);
 	notify();
 }
 
@@ -132,7 +141,13 @@ export function forgetUnstoredDrafts(): void {
 }
 
 function onStorage(event: StorageEvent) {
-	if (event.key === null || event.key.startsWith("composer.draft.")) {
+	if (event.key === null) {
+		for (const key of revisions.keys()) {
+			bump(key);
+		}
+		notify();
+	} else if (event.key.startsWith("composer.draft.")) {
+		bump(event.key);
 		notify();
 	}
 }

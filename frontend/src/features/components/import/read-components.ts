@@ -35,7 +35,12 @@ function readCsv(text: string): ComponentFileRead {
 	}
 	const headers = first.cells.map((cell) => cell.trim());
 	const columns = new Map<string, number>();
-	for (const [index, header] of headers.entries()) {
+	const width = Math.max(
+		headers.length,
+		...rows.map(({ cells }) => cells.length),
+	);
+	for (let index = 0; index < width; index++) {
+		const header = headers[index] ?? "";
 		if (header === "") {
 			if (rows.some(({ cells }) => (cells[index] ?? "").trim() !== "")) {
 				return { problem: `Column ${index + 1} has values but no header.` };
