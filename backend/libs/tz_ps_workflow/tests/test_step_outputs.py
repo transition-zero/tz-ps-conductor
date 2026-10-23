@@ -5,7 +5,7 @@ import types
 from collections.abc import Callable
 
 import pytest
-from tz_ps_models import NetworkRef, ObjectKey, VersionId
+from tz_ps_models import NetworkRef, ObjectKey, StepStatus, VersionId, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import wait_for_run
 from tz_ps_workflow import (
     LoopBody,
@@ -66,6 +66,22 @@ def add_two(value: float) -> float:
 @step(name="kept.add_one", version=1, recovery=Recovery.RECOMPUTE)
 def add_one(value: float) -> float:
     return value + 1.0
+
+
+class Estimate(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    cost: float | None
+
+
+@step(name="kept.no_cost", version=1)
+def no_cost(value: float) -> float:
+    return float("inf")
+
+
+@step(name="kept.estimate", version=1)
+def estimate(value: float) -> Estimate:
+    return Estimate(cost=float("nan"))
 
 
 @step(name="kept.fail", version=1)
@@ -149,3 +165,14 @@ def test_a_step_that_kept_no_output_has_no_recorded_output(
 
     with pytest.raises(StepOutputNotRecordedError, match=repr(step_key)):
         run.get_step_output(step_key)
+
+
+@pytest.mark.parametrize("step_name", ["no_cost", "estimate"], ids=["float", "model-field"])
+def test_a_recorded_step_that_answers_a_number_that_is_not_finite_fails(
+    kept: types.ModuleType, step_name: str
+) -> None:
+    run = _run_steps(("answer", getattr(kept, step_name)))
+
+    (record,) = run.list_step_statuses()
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert (record.status, record.error_type) == (StepStatus.FAILED, "UnsupportedValueError")

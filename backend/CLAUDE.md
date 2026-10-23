@@ -556,7 +556,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   tagged `network`, `model` or `plain`, and `run.get_step_output(step_key)` reads it back
   through the step's return type, so a tuple, an Enum member and a frozen model come back
   as they were. Nothing is pickled. A step that kept no output, a RECOMPUTE step or one that
-  failed, raises `StepOutputNotRecordedError`.
+  failed, raises `StepOutputNotRecordedError`. A plain value holds only finite floats, so an
+  infinity or a NaN in a RECORD step's output fails the step with `UnsupportedValueError`:
+  JSON holds neither, and pydantic would write each as `null`.
 - **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
   warehouse's database (PostgreSQL revision 0004), and in `jobs.sqlite` for every other kind
   (SQLite revisions 0012 to 0015). The `workflow_runs`, `workflow_steps` and

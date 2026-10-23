@@ -35,7 +35,7 @@ def run_workflow(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowR
     run_id = uuid4().hex
     store.create(run_id, _build_request(graph, values, text), executor_id=_PROCESS_EXECUTOR_ID)
     report = RunReport(run_id, _PROCESS_EXECUTOR_ID, store)
-    outputs = StepOutputs(run_id, get_object_store(), _map_output_types(graph))
+    outputs = StepOutputs(run_id, get_object_store(), _build_output_types(graph))
     entry = _load_entry_function(graph, text)
     recorder = InProcessStepRecorder()
     run_in_worker_thread(EngineRun(run_id, recorder, report, outputs, entry, values))
@@ -48,7 +48,7 @@ def _validate_usable_steps(graph: WorkflowGraph) -> None:
         registry.validate_usable_step(step.function)
 
 
-def _map_output_types(graph: WorkflowGraph) -> dict[str, object]:
+def _build_output_types(graph: WorkflowGraph) -> dict[str, object]:
     return {step.step_id: get_return_type(step.function) for step in _list_step_calls(graph)}
 
 
