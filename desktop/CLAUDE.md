@@ -143,7 +143,7 @@ tests/
   free of Electron). The cache is used while its version is the running one and its PATH
   holds an executable `git`, looked for in each directory without running it; the one
   in `/usr/bin` counts only when `xcode-select -p` finds the Command Line Tools, as
-  `backend/CLAUDE.md` says of the stub. Otherwise the shell is read again and the file
+  `is_git_installed` (`tz_ps_datawarehouse/git_installed.py`) says of the stub. Otherwise the shell is read again and the file
   rewritten, so a git installed later is found at the next start. A missing or corrupt
   file is no cache. This is done here rather than with `fix-path` or `shell-env`, which
   would be the app's first runtime dependency. A test that needs a PATH without git on
