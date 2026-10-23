@@ -83,7 +83,7 @@ const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/;
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
 
 const FLAT_SERIES =
-	"A flat list gives each name one value. Write a series as a list for each name: [[…], […]].";
+	"A list on a series field must hold one list per name: [[…], […]]. Write single values per name as separate objects or rows.";
 
 // The x coordinates a curve's keys may be written as, as the server reads them.
 const BREAKPOINT = /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/;
@@ -438,7 +438,6 @@ function planValues(
 		}
 		if (
 			columnar?.perName.has(header) &&
-			columnar.names === timesteps &&
 			isSeriesCapable(field) &&
 			!Array.isArray(raw)
 		) {

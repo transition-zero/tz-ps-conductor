@@ -10,8 +10,8 @@ export interface FileRow {
 	label: string;
 	/** A CSV cell as text, or a JSON value as parsed; a key the row lacks has no entry. */
 	cells: ReadonlyMap<string, unknown>;
-	/** For a columnar object's row: how many names it lists, and the keys it lists a value for each. */
-	columnar?: { names: number; perName: ReadonlySet<string> };
+	/** For a columnar object's row: the keys it lists a value for each name. */
+	columnar?: { perName: ReadonlySet<string> };
 }
 
 export type ComponentFile = {
@@ -189,7 +189,7 @@ function readJson(text: string): ComponentFileRead {
 				row,
 				label: `${row}.${index + 1}`,
 				cells: new Map(Object.entries(record)),
-				columnar: { names: records.length, perName },
+				columnar: { perName },
 			});
 		}
 	}

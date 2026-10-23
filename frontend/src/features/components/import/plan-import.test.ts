@@ -1014,7 +1014,7 @@ describe("planImport: size", () => {
 });
 
 describe("planImport: columnar JSON", () => {
-	test("a list for each name is that name's series, a flat list gives each name a value, and one curve goes to every name", () => {
+	test("a list for each name is that name's series, a flat list on a scalar field gives each name a value, and one curve goes to every name", () => {
 		// Act
 		const planned = plan(
 			JSON.stringify({
@@ -1078,7 +1078,7 @@ describe("planImport: columnar JSON", () => {
 		]);
 	});
 
-	test("refuses a flat list on a series field as long as the timesteps, saying how to write a series", () => {
+	test("refuses a flat list on a series field as long as the timesteps", () => {
 		// Act
 		const planned = plan(
 			JSON.stringify({
@@ -1096,13 +1096,13 @@ describe("planImport: columnar JSON", () => {
 			Array.from({ length: 3 }, () => [
 				"refused",
 				[
-					"p_max_pu: A flat list gives each name one value. Write a series as a list for each name: [[…], […]].",
+					"p_max_pu: A list on a series field must hold one list per name: [[…], […]]. Write single values per name as separate objects or rows.",
 				],
 			]),
 		);
 	});
 
-	test("a flat list on a series field gives each name a value when the timesteps differ", () => {
+	test("refuses a flat list on a series field whatever its length, saying how to write single values", () => {
 		// Act
 		const planned = plan(
 			JSON.stringify({ name: ["G1", "G2"], bus: "B1", p_max_pu: [0.5, 0.7] }),
@@ -1110,9 +1110,16 @@ describe("planImport: columnar JSON", () => {
 		);
 
 		// Assert
-		expect(planned.rows.map(({ values }) => values.p_max_pu)).toEqual([
-			0.5, 0.7,
-		]);
+		expect(
+			planned.rows.map(({ state, problems }) => [state, problems]),
+		).toEqual(
+			Array.from({ length: 2 }, () => [
+				"refused",
+				[
+					"p_max_pu: A list on a series field must hold one list per name: [[…], […]]. Write single values per name as separate objects or rows.",
+				],
+			]),
+		);
 	});
 
 	test("refuses names a columnar object repeats, naming them by label", () => {

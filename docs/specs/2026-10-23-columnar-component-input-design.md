@@ -48,7 +48,7 @@ Paths are under `frontend/src/features/components/` unless given in full. `IMP` 
 
 **Recommendation:** A1.
 
-**Decided:** A1, by @jdunkerley (2026-10-23). A columnar import does carry series, and a series is **always a nested array**: one inner array per name, each the length of the timesteps. A flat array is always one value per name. On a series field, a flat array whose length equals the timesteps is refused with a message saying how to write a series. A series shared by every name is repeated for each name.
+**Decided:** A1, by @jdunkerley (2026-10-23). A columnar import does carry series, and a series is **always a nested array**: one inner array per name, each the length of the timesteps. A flat array is one value per name on a field that cannot hold a series. On a series-capable field a flat array is **always refused**, whatever its length, with a message saying to write one list per name, or to write per-name single values as separate objects or rows. A series shared by every name is repeated for each name. Revised by @jdunkerley (2026-10-23): this first refused a flat array only when its length equalled the timesteps, and otherwise gave each name a static value.
 
 ### B. Length rules — **Decided**
 
@@ -211,7 +211,7 @@ Paths are under `frontend/src/features/components/` unless given in full. `IMP` 
 | --- | --- |
 | The issue's pretty-printed object reads as three rows. `bus` applies to all; `carrier` and `p_nom` are per name. | `readComponents` |
 | A list whose length differs from `name`'s refuses the file, naming the item and the key. An empty `name` list is refused. | `readComponents` |
-| A nested array per name becomes a series, a flat list per name becomes values, and one object becomes a curve for every name. | `readComponents` + `planImport` |
+| A nested array per name becomes a series, a flat list per name becomes values on a scalar field and is refused on a series field, and one object becomes a curve for every name. | `readComponents` + `planImport` |
 | An array of columnar objects reads, and so do JSON lines of them, and a mix with row objects. | `readComponents` |
 | A columnar file imported on the type page adds three creates to the draft. Duplicate names are labelled `1.1 and 1.3`. | `renderComponentGrid`, then `storedDraft()` |
 | The 5,000 cap counts expanded components, and Undo restores the draft. | the import dialog |
