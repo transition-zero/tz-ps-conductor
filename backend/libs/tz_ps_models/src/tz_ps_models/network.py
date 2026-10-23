@@ -52,6 +52,7 @@ from tz_ps_models.errors import (
     InvalidConstraintsError,
     InvalidNetworkValuesError,
     MalformedParameterError,
+    SeriesLengthMismatchError,
     UndeclaredComponentWarning,
 )
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
@@ -517,8 +518,8 @@ class NetworkModel(NamedModel):
         cls, document: Mapping[str, Any], series_values: Mapping[SeriesIdentity, FloatArray]
     ) -> NetworkModel:
         """The model of a document that ``serialize_with_series_lengths`` wrote, whose series
-        take their values from ``series_values``. Raises ValueError for a series whose values
-        are absent or hold another count."""
+        take their values from ``series_values``. Raises SeriesLengthMismatchError for a series
+        whose values are absent or hold another count."""
         parameters = document.get("parameters")
         if not isinstance(parameters, (list, tuple)):
             return cls.model_validate(document)
@@ -1356,7 +1357,7 @@ def _build_parameter_with_values(
     values = series_values.get(identity)
     found = 0 if values is None else values.size
     if values is None or found != parameter[_LENGTH]:
-        raise ValueError(
+        raise SeriesLengthMismatchError(
             f"series {identity.attribute!r} of {identity.component_type} "
             f"{identity.component_name!r} holds {found} value(s), and the document says "
             f"{parameter[_LENGTH]}"

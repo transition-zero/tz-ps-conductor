@@ -12,6 +12,7 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     SeriesIdentity,
+    SeriesLengthMismatchError,
     ValueKind,
 )
 from tz_ps_models.float_array import serialize_json_numbers
@@ -158,12 +159,12 @@ class TestTheModelOfADumpWithSeriesLengths:
         values = dict(network.iterate_series_values())
         del values[_CITY]
 
-        with pytest.raises(ValueError, match="'p_set' of Load 'city' holds 0 value"):
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 0 value"):
             NetworkModel.parse_with_series_values(network.serialize_with_series_lengths(), values)
 
     def test_a_series_whose_values_hold_another_count_is_refused(self) -> None:
         network = _build_network()
         values = {**dict(network.iterate_series_values()), _CITY: np.array([1.0, 2.0])}
 
-        with pytest.raises(ValueError, match="'p_set' of Load 'city' holds 2 value"):
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 2 value"):
             NetworkModel.parse_with_series_values(network.serialize_with_series_lengths(), values)
