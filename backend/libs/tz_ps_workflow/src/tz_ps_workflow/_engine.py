@@ -16,6 +16,7 @@ from tz_ps_ports import StepRecorder
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
+from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import StepOutsideRunError
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ class EngineRun:
     run_id: str
     recorder: StepRecorder
     report: RunReport
+    outputs: StepOutputs
     entry: Callable[..., object]
     values: Mapping[str, object]
 
@@ -58,6 +60,7 @@ class _ActiveRun:
     run_id: str
     recorder: StepRecorder
     report: RunReport
+    outputs: StepOutputs
     loop: asyncio.AbstractEventLoop
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
@@ -69,22 +72,30 @@ class _ActiveRun:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
         _CURRENT_STEP.set(CurrentStep(self.run_id, step_key))
-        is_recorded = invocation.definition.recovery is Recovery.RECORD
-        write_steps = self._write_steps if is_recorded else _write_no_steps
+        keeping = self._build_keeping(invocation.definition)
         self.report.record_step_started(step_key)
         try:
-            await write_steps()
+            await keeping.write_steps()
             output = await self._run_through_recorder(step_key, invocation)
+            await keeping.write_output(step_key, output)
         except Exception as error:
             self.report.record_step_failed(step_key, error)
-            await write_steps()
+            await keeping.write_steps()
             raise
         self._record_step_ended(step_key, output)
-        await write_steps()
+        await keeping.write_steps()
         return output
+
+    def _build_keeping(self, definition: StepDefinition) -> _StepKeeping:
+        if definition.recovery is Recovery.RECORD:
+            return _StepKeeping(self._write_steps, self._write_output)
+        return _StepKeeping(_write_no_steps, _write_no_output)
 
     async def _write_steps(self) -> None:
         await asyncio.to_thread(self.report.write_steps)
+
+    async def _write_output(self, step_key: str, output: object) -> None:
+        await asyncio.to_thread(self.outputs.write_output, step_key, output)
 
     def _record_step_ended(self, step_key: str, output: object) -> None:
         if isinstance(output, FeasibilityReport) and not output.is_feasible:
@@ -107,8 +118,20 @@ class _ActiveRun:
         )
 
 
+@dataclass(frozen=True)
+class _StepKeeping:
+    """What the engine writes for one step, by its recovery."""
+
+    write_steps: Callable[[], Awaitable[None]]
+    write_output: Callable[[str, object], Awaitable[None]]
+
+
 async def _write_no_steps() -> None:
     """A RECOMPUTE step leaves its status in the batch, for the next write."""
+
+
+async def _write_no_output(step_key: str, output: object) -> None:
+    """A RECOMPUTE step runs again on a replay, so it keeps no output."""
 
 
 _ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_run")
@@ -173,7 +196,10 @@ def get_current_step() -> CurrentStep:
 
 
 async def _run_entry(run: EngineRun) -> None:
-    _ACTIVE_RUN.set(_ActiveRun(run.run_id, run.recorder, run.report, asyncio.get_running_loop()))
+    active = _ActiveRun(
+        run.run_id, run.recorder, run.report, run.outputs, asyncio.get_running_loop()
+    )
+    _ACTIVE_RUN.set(active)
     status = WorkflowRunStatus.FAILED
     try:
         status = await _run_module(run)

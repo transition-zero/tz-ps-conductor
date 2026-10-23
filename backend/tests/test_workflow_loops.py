@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 import tz_ps_pypsa
 from tz_ps_models import (
     ComponentKey,
@@ -11,16 +12,25 @@ from tz_ps_models import (
     StepStatus,
     WorkflowRunStatus,
 )
-from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
-from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
+from tz_ps_testing.workflow_runs import list_step_keys_and_statuses, wait_for_run
+from tz_ps_workflow import (
+    LoopBody,
+    LoopInput,
+    Output,
+    StepOutputNotRecordedError,
+    Var,
+    Workflow,
+    WorkflowRun,
+)
 from tz_ps_workflow.steps import (
     Add,
     OnInfeasible,
-    check_predicate,
+    SolveResult,
+    change,
+    check,
     load,
     save,
     solve,
-    update_component,
 )
 
 from tz_ps_composer.network import Network
@@ -55,7 +65,7 @@ def _build_raise_gas() -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
+        .add_step("check-gas", check, has_component=("Generator", "gas"))
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),
@@ -64,12 +74,7 @@ def _build_raise_gas() -> Workflow:
                 .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
                 .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
                 .add_step(
-                    "raise",
-                    update_component,
-                    LoopInput(),
-                    "Generator",
-                    "gas",
-                    p_nom=Add(Var("step_mw")),
+                    "raise", change, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
                 )
             ),
         )
@@ -79,7 +84,7 @@ def _build_raise_gas() -> Workflow:
 
 def _run_raise_gas(**values: object) -> WorkflowRun:
     base = NetworkRef(project="Demo", name="short-of-supply")
-    return get_finished_run(_build_raise_gas().run(base=base, **values), seconds=_LOOP_SECONDS)
+    return wait_for_run(_build_raise_gas().run(base=base, **values), seconds=_LOOP_SECONDS)
 
 
 def _load_solved_pass(run: WorkflowRun, pass_number: int) -> Network:
@@ -158,3 +163,38 @@ def test_each_infeasible_pass_keeps_its_reason() -> None:
 
     reasons = [_get_step(run, f"raise-loop/{number}/solve").detail for number in (1, 2)]
     assert all(reason is not None and "infeasible" in reason for reason in reasons)
+
+
+def test_the_solve_output_of_pass_2_reads_back_as_its_solve_result_with_its_detail() -> None:
+    # Arrange
+    _save_short_of_supply()
+
+    # Act
+    run = _run_raise_gas(max_passes=2)
+
+    # Assert
+    output = run.get_step_output("raise-loop/2/solve")
+    assert isinstance(output, SolveResult)
+    assert output.is_feasible is False
+    assert output.detail is not None
+    assert output.detail == _get_step(run, "raise-loop/2/solve").detail
+    assert _read_gas_and_status(output.network) == (50.0, NetworkStatus.INFEASIBLE)
+
+
+def test_the_output_of_a_load_reads_back_as_the_network_it_loaded() -> None:
+    _save_short_of_supply()
+
+    run = _run_raise_gas(max_passes=1)
+
+    output = run.get_step_output("load")
+    assert isinstance(output, Network)
+    assert _read_gas_and_status(output) == (30.0, NetworkStatus.NOT_RUN)
+
+
+def test_a_recomputed_change_in_a_pass_keeps_no_output() -> None:
+    _save_short_of_supply()
+
+    run = _run_raise_gas(max_passes=1)
+
+    with pytest.raises(StepOutputNotRecordedError, match="'raise-loop/1/raise'"):
+        run.get_step_output("raise-loop/1/raise")

@@ -8,6 +8,8 @@ from typing import Any, Final
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
+from tz_ps_workflow._step_outputs import StepOutputs
+
 DEFAULT_POLL_SECONDS: Final = 1.0
 
 
@@ -20,11 +22,13 @@ class WorkflowRun:
         run_id: str,
         values: Mapping[str, object],
         store: WorkflowRunStore,
+        outputs: StepOutputs,
         ended: Future[None],
     ) -> None:
         self._run_id = run_id
         self._values = dict(values)
         self._store = store
+        self._outputs = outputs
         self._ended = ended
 
     @property
@@ -42,6 +46,11 @@ class WorkflowRun:
 
     def list_step_statuses(self) -> list[StepRecord]:
         return self._store.list_steps(self._run_id)
+
+    def get_step_output(self, step_key: str) -> object:
+        """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
+        keeps none, so it raises StepOutputNotRecordedError."""
+        return self._outputs.read_output(step_key)
 
     def __await__(self) -> Generator[Any, None, WorkflowRun]:
         return self._get_ended_run().__await__()
