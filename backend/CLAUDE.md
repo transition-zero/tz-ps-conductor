@@ -65,6 +65,9 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make calliope-registry` | Regenerate the Calliope registry artefact from the pinned Calliope maths. |
 | `make calliope-registry-check` | Check that the committed Calliope registry matches its pinned source and the runtime pin (CI drift check). |
 | `make calliope-registry-narrowing-check` | Refuse a Calliope bump that removes a parameter, lookup or setting, changes one's kind, changes a lookup's or setting's dtype, or takes series capability away (CI gate). |
+| `make sienna-registry` | Regenerate the Sienna registry artefact from the vendored SiennaSchemas release asset. |
+| `make sienna-registry-check` | Check that the committed Sienna registry matches the vendored asset and the schema version of the installed `power-openapi-models` (CI drift check). |
+| `make sienna-registry-narrowing-check` | Refuse a Sienna bump where an attribute of a modelled type accepts less than before, changes its unit, or a reference accepts fewer target types (CI gate). |
 | `make models` | Project the registry into the generated `tz_ps_pypsa` models. |
 | `make models-check` | Verify the committed models match the registry (CI drift check). |
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
@@ -80,7 +83,8 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 Before committing, opening a PR, or reporting work finished, run the whole gate and show
 the output: `make lint`, `make test`, `make test-bdd`,
 `make registry-check`, `make registry-narrowing-check`, `make calliope-registry-check`,
-`make calliope-registry-narrowing-check`, `make maintainability`. Never
+`make calliope-registry-narrowing-check`, `make sienna-registry-check`,
+`make sienna-registry-narrowing-check`, `make maintainability`. Never
 report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
 nothing else broke, because `src/` and `libs/` are imported widely.
 
@@ -362,6 +366,10 @@ section keeps only what none of them states.
   hand,** so its dimensions take the one canonical order.
 - **A `model.yaml` makes Calliope read every file it names, so load only one you trust.**
   Never route an HTTP upload to the YAML reader.
+- **A Sienna registry bump vendors the new SiennaSchemas release asset and its `.sha256`
+  in `ci_scripts/sienna_schemas/`, from `gh release download` at the tag, and moves the
+  `power-openapi-models==` pin in the same change.** The drift check fails on either
+  alone.
 
 ### Storage: shape of the contracts
 
