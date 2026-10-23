@@ -103,8 +103,8 @@ def test_a_feasible_solve_answers_its_objective_and_the_solved_network(tmp_path:
     # 23 hours at 60 MW and one at 100 MW, at 50 per MWh.
     assert (result["is_feasible"], result["detail"]) == (True, None)
     assert result["objective"] == pytest.approx(50.0 * (23 * 60.0 + 100.0))
-    target = Network.load_handover(_build_keys(f"workflow-run/{run.run_id}/solve/output"))
-    assert target.model.status is NetworkStatus.SUCCEEDED
+    assert result["network"]["status"] == NetworkStatus.SUCCEEDED.value
+    assert result["network"]["objective"] == pytest.approx(result["objective"])
 
 
 def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path: Path) -> None:
@@ -142,8 +142,7 @@ def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(
     assert (result["is_feasible"], result["objective"]) == (False, None)
     assert "infeasible" in result["detail"]
     assert _get_step(run, "solve").detail == result["detail"]
-    target = Network.load_handover(_build_keys(f"workflow-run/{run.run_id}/solve/output"))
-    assert target.model.status is NetworkStatus.INFEASIBLE
+    assert result["network"] == {"status": NetworkStatus.INFEASIBLE.value, "objective": None}
 
 
 def test_an_infeasible_solve_s_result_names_a_run_whose_log_holds_the_solver_output(
@@ -226,6 +225,18 @@ def test_a_solve_with_params_the_framework_does_not_declare_fails_before_it_writ
     failed = _get_step(run, "solve")
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "InvalidSolveParamsError")
     assert _list_keys_under(f"workflow-run/{run.run_id}") == []
+
+
+def test_a_solve_with_declared_params_passes_them_to_its_run(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+
+    # Act
+    _run(_build_one_solve(params={"threads": 1}), kept)
+
+    # Assert
+    assert get_runner().get_run(_read_kept(kept)["run_id"]).solve_params == {"threads": 1}
 
 
 def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) -> None:

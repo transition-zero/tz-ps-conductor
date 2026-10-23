@@ -8,7 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
-from tz_ps_models import NetworkRef
+from tz_ps_models import OBJECTIVE, NetworkModel, NetworkRef
 from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import SolveResult
 
@@ -120,10 +120,16 @@ def estimate(net: Network) -> Estimate:
 
 @step(name="testing.keep_solve_result", version=1)
 def keep_solve_result(result: SolveResult, path: str) -> None:
-    """Appends one JSON line of every field but the network, because a run in this process
-    keeps no step output a test could read."""
+    """Appends one JSON line of every field, the network as its status and objective, because
+    a run in this process keeps no step output a test could read."""
+    line = result.model_dump(mode="json", exclude={"network"})
+    line["network"] = _summarise_network(result.network.model)
     with Path(path).open("a", encoding="utf-8") as kept:
-        kept.write(json.dumps(result.model_dump(mode="json", exclude={"network"})) + "\n")
+        kept.write(json.dumps(line) + "\n")
+
+
+def _summarise_network(model: NetworkModel) -> dict[str, object]:
+    return {"status": model.status.value, "objective": model.metadata.get(OBJECTIVE)}
 
 
 def undecorated(net: Network) -> Network:

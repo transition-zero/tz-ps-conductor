@@ -160,7 +160,7 @@ def _build_solve_result(
 ) -> SolveResult:
     if outcome.is_success:
         solved = Network.load_handover(target)
-        objective = _read_objective(solved)
+        objective = _find_objective(solved)
         return SolveResult(
             is_feasible=True, detail=None, objective=objective, run_id=run_id, network=solved
         )
@@ -180,7 +180,7 @@ def _build_solve_result(
     raise SolveFailedError(f"the solve run {run_id!r} failed as {reason.value}: {outcome.detail}")
 
 
-def _read_objective(solved: Network) -> float | None:
+def _find_objective(solved: Network) -> float | None:
     objective = float(solved.objective)
     return objective if math.isfinite(objective) else None
 
