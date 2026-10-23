@@ -956,6 +956,10 @@ above and stand as they are.
   `NotFound` by the rule above. Known deviation.
 - **`pt` and `ct` survive as comprehension variables** in `tz_ps_models/framework.py`
   and `component.py`. Do not copy them.
+- **`Var` keeps its short name.** It names a variable of a workflow in the fluent API of
+  `tz_ps_workflow`, as in `Var("base")`. Decision 25 of
+  `docs/specs/2026-10-22-workflow-fluent-api-design.md` records it. Do not read it as
+  licence for a second abbreviation.
 
 ## Coding practices
 

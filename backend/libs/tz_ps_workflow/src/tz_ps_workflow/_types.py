@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import types
+from collections.abc import Callable
+from typing import Any, Final, Union, get_args, get_origin, get_type_hints
+
+from tz_ps_models import NetworkRef
+
+from tz_ps_workflow._step import is_step_enum
+from tz_ps_workflow.errors import UnsupportedVariableTypeError
+
+_VARIABLE_TYPES: Final = frozenset({bool, int, float, str, NetworkRef})
+_UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
+
+
+def validate_variable_type(name: str, value_type: type) -> None:
+    if value_type in _VARIABLE_TYPES or is_step_enum(value_type):
+        return
+    raise UnsupportedVariableTypeError(
+        f"the variable {name!r} has the type {build_type_text(value_type)}; a variable holds a "
+        "NetworkRef, bool, int, float, str or an Enum that a step module defines"
+    )
+
+
+def is_assignable(source: object, target: object) -> bool:
+    """Whether a value of the type ``source`` may go where ``target`` is declared, with
+    ``int`` accepted for ``float`` as type checkers accept it."""
+    if Any in (source, target) or target is object or source == target:
+        return True
+    if get_origin(target) in _UNION_ORIGINS:
+        return any(is_assignable(source, member) for member in get_args(target))
+    if not (isinstance(source, type) and isinstance(target, type)):
+        return False
+    return issubclass(source, target) or (target is float and issubclass(source, int))
+
+
+def get_return_type(function: Callable[..., object]) -> object:
+    return get_type_hints(function)["return"]
+
+
+def build_type_text(annotation: object) -> str:
+    return annotation.__name__ if isinstance(annotation, type) else str(annotation)

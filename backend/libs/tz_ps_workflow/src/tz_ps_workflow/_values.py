@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable
+from enum import Enum
+from typing import Any, Final
+
+from pydantic import ConfigDict, TypeAdapter, ValidationError
+
+from tz_ps_workflow._step import is_step_enum
+from tz_ps_workflow._types import build_type_text
+from tz_ps_workflow.errors import TypeMismatchError, UnsupportedValueError
+
+# A model's own config refuses a second one, so the annotation sits inside a tuple.
+_STRICT: Final = ConfigDict(strict=True, arbitrary_types_allowed=True)
+
+
+def validate_plain_value(value: object, place: str) -> None:
+    if not _is_plain_value(value):
+        raise UnsupportedValueError(
+            f"{place} holds {value!r}, which is not a plain value: None, a bool, int, finite "
+            "float or str, a tuple, list or dict of these, or a member of an Enum that a "
+            "step module defines. A network goes from step to step as a reference"
+        )
+
+
+def validate_value_type(value: object, annotation: Any, place: str) -> None:
+    """Strict, and the value must come through unchanged, because the generated module
+    passes the value as it is written."""
+    adapter: TypeAdapter[tuple[object]] = TypeAdapter(tuple[annotation], config=_STRICT)
+    try:
+        (checked,) = adapter.validate_python((value,))
+    except ValidationError as error:
+        raise _build_mismatch(value, annotation, place) from error
+    if checked != value:
+        raise _build_mismatch(value, annotation, place)
+
+
+def _build_mismatch(value: object, annotation: object, place: str) -> TypeMismatchError:
+    return TypeMismatchError(f"{place} holds {value!r}, which is not {build_type_text(annotation)}")
+
+
+def _is_plain_value(value: object) -> bool:
+    if isinstance(value, Enum):
+        return is_step_enum(type(value))
+    is_plain = _IS_PLAIN_BY_TYPE.get(type(value))
+    return is_plain is not None and is_plain(value)
+
+
+def _are_plain_items(items: Iterable[object]) -> bool:
+    return all(_is_plain_value(item) for item in items)
+
+
+def _are_plain_entries(entries: dict[object, object]) -> bool:
+    return _are_plain_items(entries) and _are_plain_items(entries.values())
+
+
+def _is_always_plain(value: object) -> bool:
+    return True
+
+
+# Exact types, because a subclass such as numpy.float64 writes itself as a call.
+_IS_PLAIN_BY_TYPE: Final[dict[type, Callable[[Any], bool]]] = {
+    type(None): _is_always_plain,
+    bool: _is_always_plain,
+    int: _is_always_plain,
+    str: _is_always_plain,
+    float: math.isfinite,
+    tuple: _are_plain_items,
+    list: _are_plain_items,
+    dict: _are_plain_entries,
+}
