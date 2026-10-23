@@ -212,3 +212,25 @@ def test_the_statuses_show_the_solve_of_pass_3_as_running_while_it_runs(
         ("raise-loop/2/raise", StepStatus.SUCCEEDED),
         ("raise-loop/3/solve", StepStatus.RUNNING),
     ]
+
+
+def test_the_end_of_the_run_is_recorded_when_the_last_batch_cannot_be_written(
+    followed: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    store = get_workflow_run_store()
+
+    def refuse_steps(run_id: str, steps: object) -> None:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(store, "record_steps", refuse_steps)
+    workflow = Workflow("followed").add_variable("start", float)
+    workflow.add_step("add", followed.add_one, Var("start"))
+
+    # Act
+    run = workflow.run(start=1.0)
+
+    # Assert
+    with pytest.raises(RuntimeError, match="database is locked"):
+        wait_for_run(run)
+    assert store.get(run.run_id).status is WorkflowRunStatus.SUCCEEDED

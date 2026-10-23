@@ -543,13 +543,16 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
 - **Step statuses go to the store in batches.** `RunReport` holds each change, and the
   engine writes the batch when a RECORD step starts, when it ends, and when the run ends.
   So a running solve shows as `running`, and a stop loses only the statuses of RECOMPUTE
-  steps since the last write, which a replay writes again. The code hash is the SHA-256 of
-  the generated text, in hex, with no `sha256:` prefix, so it can name an object.
+  steps since the last write, which a replay writes again. The run's end is recorded even
+  when the last batch cannot be written, and `await run` then raises the store's error. The
+  code hash is the SHA-256 of the generated text, in hex, with no `sha256:` prefix, so it
+  can name an object.
 - **A workflow run's record is in `jobs.sqlite` on every warehouse kind,** in the
   `workflow_runs` and `workflow_steps` tables (SQLite revision 0012), behind
   `WorkflowRunStore`, built by `build_workflow_run_store(storage)` and reached through
   `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged and left out
-  of `list_steps`.
+  of `list_steps`. `record_steps` writes 100 rows in one statement, because a row binds 8
+  values and an old SQLite takes 999.
 - **`loop_until` runs the passes in the module's own thread, and a loop has a row of its
   own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
   `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop

@@ -30,7 +30,8 @@ class Workflow(WorkflowBuilder):
         return self
 
     def run(self, **values: object) -> WorkflowRun:
-        """Answers once the run has started. A variable with no value takes its default."""
+        """Answers once the store holds the run, which can still be queued. A variable with no
+        value takes its default."""
         return run_workflow(self._graph, values)
 
     def copy(self) -> Workflow:

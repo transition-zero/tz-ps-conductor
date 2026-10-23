@@ -167,17 +167,15 @@ def test_the_steps_read_back_in_the_order_that_the_store_first_held_them(
     # Arrange
     store.create(_RUN, _REQUEST)
     store.record_steps(_RUN, [_build_running("raise-loop"), _build_running("raise-loop/1/solve")])
-    later = [
-        _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible"),
-        _build_ended("raise-loop/1/raise", StepStatus.SUCCEEDED),
-        _build_running("raise-loop/2/solve"),
-    ]
+    solved = _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible")
+    raised = _build_ended("raise-loop/1/raise", StepStatus.SUCCEEDED)
+    loop = _build_ended("raise-loop", StepStatus.NOT_CONVERGED)
 
     # Act
-    store.record_steps(_RUN, later)
+    store.record_steps(_RUN, [raised, solved, loop])
 
     # Assert
-    assert store.list_steps(_RUN) == [_build_running("raise-loop"), *later]
+    assert store.list_steps(_RUN) == [loop, solved, raised]
 
 
 def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> None:
@@ -262,3 +260,18 @@ def test_a_step_that_a_newer_vocabulary_wrote_is_left_out_of_the_listing(
 
     # Assert
     assert steps == [_build_running("load")]
+
+
+def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
+    store: WorkflowRunStore,
+) -> None:
+    """SQLite takes 32766 bound values in one statement, and a step row binds 8."""
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]
+
+    # Act
+    store.record_steps(_RUN, steps)
+
+    # Assert
+    assert store.list_steps(_RUN) == steps

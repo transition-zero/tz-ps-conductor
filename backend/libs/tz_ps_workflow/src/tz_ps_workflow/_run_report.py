@@ -29,22 +29,33 @@ class RunReport:
         self._store.mark_running(self._run_id)
 
     def record_run_ended(self, status: WorkflowRunStatus) -> None:
-        """Never raises: an error of the store reaches the caller of ``ended`` instead."""
+        """Never raises: the first error of the store reaches the caller of ``ended``."""
+        error = self._record_end(status)
+        if error is None:
+            self.ended.set_result(None)
+            return
+        logger.warning("workflow run %s could not record its end: %s", self._run_id, error)
+        self.ended.set_exception(error)
+
+    def _record_end(self, status: WorkflowRunStatus) -> Exception | None:
+        """Records the status even when the last batch fails, or the run reads running."""
+        first_error: Exception | None = None
         try:
             self.write_steps()
+        except Exception as error:
+            first_error = error
+        try:
             self._store.record_outcome(self._run_id, status)
         except Exception as error:
-            logger.warning("workflow run %s could not record its end: %s", self._run_id, error)
-            self.ended.set_exception(error)
-            return
-        self.ended.set_result(None)
+            first_error = first_error or error
+        return first_error
 
     def write_steps(self) -> None:
         with self._write_lock:
             unwritten = self._list_unwritten()
             if unwritten:
                 self._store.record_steps(self._run_id, unwritten)
-                self._forget_written(unwritten)
+                self._remove_written(unwritten)
 
     def record_step_started(self, step_key: str) -> None:
         record = StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=_build_now())
@@ -83,7 +94,7 @@ class RunReport:
         with self._lock:
             return list(self._unwritten.values())
 
-    def _forget_written(self, written: list[StepRecord]) -> None:
+    def _remove_written(self, written: list[StepRecord]) -> None:
         """A step that changed again during the write stays unwritten."""
         with self._lock:
             for record in written:

@@ -32,6 +32,9 @@ _VALUES: Final = TypeAdapter(dict[str, JsonValue])
 
 _STEP_FIELDS: Final = frozenset(StepRecord.model_fields)
 
+# A step row binds 8 values, and SQLite before 3.32 takes 999 in one statement.
+_STEPS_PER_STATEMENT: Final = 100
+
 # Each field of a step but started_at, which keeps the time the step first started.
 _REPLACED_STEP_FIELDS: Final = ("status", "finished_at", "error_type", "error_message", "detail")
 
@@ -68,7 +71,7 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
                 .where(WORKFLOW_STEPS.c.run_id == run_id)
                 .order_by(WORKFLOW_STEPS.c.sequence)
             )
-            steps = [_find_step(row) for row in rows]
+            steps = [_parse_step_or_none(row) for row in rows]
         return [step for step in steps if step is not None]
 
     def mark_running(self, run_id: str) -> WorkflowRunStatus:
@@ -84,8 +87,9 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
     def record_steps(self, run_id: str, steps: Sequence[StepRecord]) -> None:
         with self._engine.begin() as connection:
             _get_run(connection, run_id)
-            if steps:
-                connection.execute(_build_step_upsert(run_id, steps))
+            for start in range(0, len(steps), _STEPS_PER_STATEMENT):
+                chunk = steps[start : start + _STEPS_PER_STATEMENT]
+                connection.execute(_build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
 
     def record_outcome(self, run_id: str, status: WorkflowRunStatus) -> RecordResult:
@@ -171,7 +175,7 @@ def _build_step_row(run_id: str, step: StepRecord) -> dict[str, object]:
     return {"run_id": run_id, **step.model_dump(mode="json")}
 
 
-def _find_step(row: Row[Any]) -> StepRecord | None:
+def _parse_step_or_none(row: Row[Any]) -> StepRecord | None:
     """A step that a newer vocabulary wrote is logged and left out, so it does not fail
     the listing."""
     fields = {field: value for field, value in row._mapping.items() if field in _STEP_FIELDS}
