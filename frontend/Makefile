@@ -90,7 +90,8 @@ e2e-visual:
 e2e-update-snapshots:
 	$(call run_in_image,--update-snapshots)
 
-# Needs the app and API running; CLAUDE.md's Commands section says how it runs.
+# Audits the app already running at A11Y_BASE_URL (default http://localhost:3000), so
+# start the root `make dev` first.
 a11y-audit:
 	pnpm exec playwright install chromium
 	pnpm a11y-audit

@@ -1,7 +1,7 @@
-import { WarningIcon } from "@phosphor-icons/react";
+import { FileCsvIcon, WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQueries } from "@tanstack/react-query";
-import { type RefObject, useCallback, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
@@ -12,6 +12,7 @@ import {
 	writeSeriesDraft,
 } from "#/features/series/series-draft-store";
 import { formatCount, plural } from "#/lib/format-number";
+import { saveFile } from "#/lib/save-file";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
@@ -46,6 +47,7 @@ import {
 } from "./plan-import";
 import { type ComponentFileRead, readComponents } from "./read-components";
 import { referencedTypes, referenceNames } from "./reference-names";
+import { componentTemplate } from "./template";
 
 const MAX_ROWS = 5000;
 
@@ -174,13 +176,16 @@ function applyLabel(counts: Record<RowState, number>): string {
 		: `${label}, leaving out ${formatCount(counts.refused)} refused`;
 }
 
+// `dropped` opens the dialog on that drop, taken as a drop on the dialog is.
 export function ImportComponentsDialog({
 	open,
 	onOpenChange,
+	dropped,
 	...scope
 }: ImportScope & {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	dropped?: FileDrop | undefined;
 }) {
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
 	const drop = useFileDrop((dropped) => receive.current?.(dropped));
@@ -196,6 +201,7 @@ export function ImportComponentsDialog({
 						{...scope}
 						over={drop.over}
 						receive={receive}
+						dropped={dropped}
 						onDone={() => onOpenChange(false)}
 					/>
 				)}
@@ -217,10 +223,12 @@ function ImportForm({
 	timesteps,
 	over,
 	receive,
+	dropped,
 	onDone,
 }: ImportScope & {
 	over: boolean;
 	receive: RefObject<((drop: FileDrop) => void) | undefined>;
+	dropped: FileDrop | undefined;
 	onDone: () => void;
 }) {
 	const componentType = description.component_type;
@@ -378,6 +386,11 @@ function ImportForm({
 			load(file);
 		}
 	};
+	useEffect(() => {
+		if (dropped !== undefined) {
+			receive.current?.(dropped);
+		}
+	}, [receive, dropped]);
 
 	const { file, read, choice } = useStore(form.store, (state) => state.values);
 	const seriesRefusal = seriesRefusalOf(seriesDraft, base);
@@ -465,6 +478,20 @@ function ImportForm({
 				{planned !== undefined && <ReviewTable rows={planned.rows} />}
 			</div>
 			<DialogFooter>
+				<Button
+					type="button"
+					variant="ghost"
+					className="sm:me-auto"
+					onClick={() =>
+						saveFile(
+							`${type}-template.csv`,
+							new Blob([componentTemplate(description)], { type: "text/csv" }),
+						)
+					}
+				>
+					<FileCsvIcon data-icon="inline-start" />
+					Download template
+				</Button>
 				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>

@@ -23,7 +23,7 @@ import {
 } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
 import { storeDraft, storedDraft } from "#/test/draft";
-import { drop } from "#/test/drop";
+import { drop, fakeFile } from "#/test/drop";
 import {
 	component,
 	componentPage,
@@ -617,6 +617,82 @@ describe("export", () => {
 	});
 });
 
+describe("template", () => {
+	const downloads = captureDownloads();
+
+	async function downloadTemplate(type?: string) {
+		const dialog = await openImport(type);
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Download template" }),
+		);
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		return { dialog, text: (await downloads[0]?.text) ?? "" };
+	}
+
+	test("the template holds name and the input fields, by attribute name, in grid order", async () => {
+		// Arrange
+		arrange({
+			description: componentTypeDescription("Link", "links", {
+				fields: [
+					field("efficiency", { display_name: "Efficiency" }),
+					field("bus0", {
+						display_name: "Bus0",
+						value_type: "string",
+						default_rank: 0,
+					}),
+					field("bus1", {
+						display_name: "Bus1",
+						value_type: "string",
+						default_rank: 1,
+					}),
+					field("p_nom", {
+						display_name: "P Nom",
+						unit: "MW",
+						default_rank: 2,
+					}),
+					field("p0", { display_name: "P0", is_output: true, default_rank: 3 }),
+				],
+				port_families: [portFamily("bus", "bus1")],
+			}),
+			rows: [
+				component("Link", "chp", { bus0: "gas", bus1: "ES1", bus2: "heat" }),
+			],
+		});
+
+		// Act
+		const { text } = await downloadTemplate("links");
+
+		// Assert
+		expect(downloads[0]?.fileName).toBe("links-template.csv");
+		expect(text).toBe("name,bus0,bus1,p_nom,efficiency\r\n");
+	});
+
+	test("a template filled in and imported back plans its rows as new", async () => {
+		// Arrange
+		arrange();
+		const { dialog, text } = await downloadTemplate();
+		const headers = text.trimEnd().split(",");
+		const filled = (values: Record<string, string>) =>
+			headers.map((header) => values[header] ?? "").join(",");
+		const file = [
+			text.trimEnd(),
+			filled({ name: "G1", bus: "ES1", p_nom: "10" }),
+			filled({ name: "G2", bus: "ES2", marginal_cost: "5" }),
+		].join("\n");
+
+		// Act
+		await userEvent.upload(
+			within(dialog).getByLabelText("File"),
+			textFile("generators-template.csv", file),
+		);
+
+		// Assert
+		const table = await review(dialog);
+		expect(table.getAllByText("new")).toHaveLength(2);
+		expect(within(dialog).getByRole("button", { name: "Add 2" })).toBeEnabled();
+	});
+});
+
 test("Undo import restores the draft as it was before", async () => {
 	// Arrange
 	const before = [
@@ -1062,6 +1138,122 @@ describe("storage", () => {
 		).toBeInTheDocument();
 		expect(
 			await screen.findByTestId(gridTestId.rowNode("G1")),
+		).toBeInTheDocument();
+	});
+});
+
+describe("a drop on the type page", () => {
+	async function openPage() {
+		await renderComponentGrid();
+		const button = await screen.findByRole("button", { name: "Import" });
+		await waitFor(() => expect(button).toBeEnabled());
+	}
+
+	function overlay() {
+		return screen.queryByText(/^Drop .* to import/);
+	}
+
+	test("a .csv opens the dialog at its review, and the overlay shows the page's label", async () => {
+		// Arrange
+		arrange();
+		await openPage();
+		const dataTransfer = drop(textFile("new.csv", "name,bus\nG1,ES1\n"));
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+
+		// Assert
+		expect(overlay()).toHaveTextContent(
+			"Drop a .csv or .json file to import generators",
+		);
+
+		// Act
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Import generators",
+		});
+		const table = await review(dialog);
+		expect(resultOf(table, "G1")).toHaveTextContent("new");
+		expect(within(dialog).getByText("new.csv")).toBeVisible();
+		expect(overlay()).not.toBeInTheDocument();
+	});
+
+	test("a .nc is refused as not a .csv or .json file, and imports nothing", async () => {
+		// Arrange
+		arrange();
+		const sent: string[] = [];
+		server.use(
+			http.post("*/projects/:project/networks:import", ({ request }) => {
+				sent.push(request.url);
+				return new HttpResponse(null, { status: 500 });
+			}),
+		);
+		await openPage();
+
+		// Act
+		const dataTransfer = drop(fakeFile("example_3.nc"));
+		fireEvent.dragEnter(document.body, { dataTransfer });
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		expect(
+			await screen.findByText("Could not import example_3.nc."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("It is not a .csv or .json file."),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(sent).toEqual([]);
+	});
+
+	test("a .csv dropped before the network's series are read is refused, since its plan would miss them", async () => {
+		// Arrange
+		arrange();
+		server.use(
+			http.get(
+				"*/projects/:project/networks/:name/series\\:index",
+				() => new HttpResponse(null, { status: 500 }),
+			),
+		);
+		await renderComponentGrid();
+		await screen.findByText(/Could not read the network's series/);
+		const dataTransfer = drop(textFile("new.csv", "name,bus\nG1,ES1\n"));
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		expect(
+			await screen.findByText("Could not import new.csv."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("The network's series are not read yet. Try again."),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	test("a drop of several files opens the dialog refusing them", async () => {
+		// Arrange
+		arrange();
+		await openPage();
+		const dataTransfer = drop(
+			textFile("a.csv", "name\nA\n"),
+			textFile("b.csv", "name\nB\n"),
+		);
+
+		// Act
+		fireEvent.dragEnter(document.body, { dataTransfer });
+		fireEvent.drop(document.body, { dataTransfer });
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Import generators",
+		});
+		expect(
+			await within(dialog).findByText("Drop one file at a time."),
 		).toBeInTheDocument();
 	});
 });
