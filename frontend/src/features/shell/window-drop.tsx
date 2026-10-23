@@ -51,18 +51,10 @@ export function useWindowDropHandler(handler: WindowDropHandler) {
 	useEffect(() => () => void registry.delete(key), [registry, key]);
 }
 
-function activeHandler(registry: Registry): WindowDropHandler | undefined {
-	let active: Registration | undefined;
-	for (const registration of registry.values()) {
-		if (
-			active === undefined ||
-			registration.depth > active.depth ||
-			(registration.depth === active.depth && registration.order > active.order)
-		) {
-			active = registration;
-		}
-	}
-	return active?.handler;
+function topHandler(registry: Registry): WindowDropHandler | undefined {
+	return [...registry.values()].sort(
+		(a, b) => b.depth - a.depth || b.order - a.order,
+	)[0]?.handler;
 }
 
 // There is no shared dialog state; a dialog takes its own drops.
@@ -70,6 +62,20 @@ function dialogOpen(): boolean {
 	return (
 		document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
 	);
+}
+
+function deliver(handler: WindowDropHandler | undefined, dropped: FileDrop) {
+	if (handler === undefined) {
+		return;
+	}
+	const refused = refusal(dropped, handler.accept);
+	if (refused !== undefined) {
+		toast.error(`Could not import ${refused.name}.`, {
+			description: `It is not a ${handler.accept.join(" or ")} file.`,
+		});
+		return;
+	}
+	handler.onDrop(dropped);
 }
 
 function refusal(drop: FileDrop, accept: readonly string[]): File | undefined {
@@ -99,7 +105,7 @@ export function WindowDrop({ children }: { children: ReactNode }) {
 			}
 			depth.current += 1;
 			if (depth.current === 1 && !dialogOpen()) {
-				setLabel(activeHandler(registry)?.label);
+				setLabel(topHandler(registry)?.label);
 			}
 		};
 		const leave = (event: DragEvent) => {
@@ -124,19 +130,9 @@ export function WindowDrop({ children }: { children: ReactNode }) {
 			event.preventDefault();
 			depth.current = 0;
 			setLabel(undefined);
-			const handler = activeHandler(registry);
-			if (handler === undefined || dialogOpen()) {
-				return;
+			if (!dialogOpen()) {
+				deliver(topHandler(registry), readDrop(event.dataTransfer));
 			}
-			const dropped = readDrop(event.dataTransfer);
-			const refused = refusal(dropped, handler.accept);
-			if (refused !== undefined) {
-				toast.error(`Could not import ${refused.name}.`, {
-					description: `It is not a ${handler.accept.join(" or ")} file.`,
-				});
-				return;
-			}
-			handler.onDrop(dropped);
 		};
 		window.addEventListener("dragenter", enter);
 		window.addEventListener("dragleave", leave);

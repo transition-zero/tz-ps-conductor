@@ -1,7 +1,7 @@
 import { FileCsvIcon, WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQueries } from "@tanstack/react-query";
-import { type RefObject, useCallback, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
@@ -176,13 +176,16 @@ function applyLabel(counts: Record<RowState, number>): string {
 		: `${label}, leaving out ${formatCount(counts.refused)} refused`;
 }
 
+// `dropped` opens the dialog on that drop, taken as a drop on the dialog is.
 export function ImportComponentsDialog({
 	open,
 	onOpenChange,
+	dropped,
 	...scope
 }: ImportScope & {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	dropped?: FileDrop | undefined;
 }) {
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
 	const drop = useFileDrop((dropped) => receive.current?.(dropped));
@@ -198,6 +201,7 @@ export function ImportComponentsDialog({
 						{...scope}
 						over={drop.over}
 						receive={receive}
+						dropped={dropped}
 						onDone={() => onOpenChange(false)}
 					/>
 				)}
@@ -219,10 +223,12 @@ function ImportForm({
 	timesteps,
 	over,
 	receive,
+	dropped,
 	onDone,
 }: ImportScope & {
 	over: boolean;
 	receive: RefObject<((drop: FileDrop) => void) | undefined>;
+	dropped: FileDrop | undefined;
 	onDone: () => void;
 }) {
 	const componentType = description.component_type;
@@ -380,6 +386,11 @@ function ImportForm({
 			load(file);
 		}
 	};
+	useEffect(() => {
+		if (dropped !== undefined) {
+			receive.current?.(dropped);
+		}
+	}, [receive, dropped]);
 
 	const { file, read, choice } = useStore(form.store, (state) => state.values);
 	const seriesRefusal = seriesRefusalOf(seriesDraft, base);
