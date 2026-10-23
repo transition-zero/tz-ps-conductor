@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import types
 from collections.abc import Callable, Mapping
 from typing import cast
 from uuid import uuid4
 
+from tz_ps_models import WorkflowRunRequest
 from tz_ps_ports import InProcessStepRecorder
 
+from tz_ps_composer.dependencies import get_workflow_run_store
 from tz_ps_workflow._engine import EngineRun, run_in_worker_thread
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import StepCall, WorkflowGraph, iterate_steps
@@ -14,33 +17,42 @@ from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._run_report import RunReport
-from tz_ps_workflow._run_values import build_run_values
+from tz_ps_workflow._run_values import build_run_values, serialize_run_values
 
 
 def run_workflow(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowRun:
-    """Checks the steps and the values before anything runs, and answers once the run has
-    started."""
-    calls = _list_step_calls(graph)
-    registry = discover_steps()
-    for call in calls:
-        registry.validate_usable_step(call.function)
+    """Checks the steps and the values before anything runs, and answers once the store
+    holds the run."""
+    _validate_usable_steps(graph)
     values = build_run_values(graph, given)
+    text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
+    store = get_workflow_run_store()
     run_id = uuid4().hex
-    report = RunReport()
-    entry = _load_entry_function(graph)
+    store.create(run_id, _build_request(graph, values, text))
+    report = RunReport(run_id, store)
+    entry = _load_entry_function(graph, text)
     run_in_worker_thread(EngineRun(run_id, InProcessStepRecorder(), report, entry, values))
-    return WorkflowRun(run_id, values, report)
+    return WorkflowRun(run_id, values, store, report.ended)
 
 
-def _list_step_calls(graph: WorkflowGraph) -> list[StepCall]:
-    return [step for step in iterate_steps(graph.steps) if isinstance(step, StepCall)]
+def _validate_usable_steps(graph: WorkflowGraph) -> None:
+    registry = discover_steps()
+    for step in iterate_steps(graph.steps):
+        if isinstance(step, StepCall):
+            registry.validate_usable_step(step.function)
 
 
-def _load_entry_function(graph: WorkflowGraph) -> Callable[..., object]:
-    """Runs the generated text of ``graph``, which nothing stored or changed, as the module
+def _build_request(
+    graph: WorkflowGraph, values: Mapping[str, object], text: str
+) -> WorkflowRunRequest:
+    code_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return WorkflowRunRequest(code_hash=code_hash, values=serialize_run_values(graph, values))
+
+
+def _load_entry_function(graph: WorkflowGraph, text: str) -> Callable[..., object]:
+    """Runs ``text``, which ``graph`` generated and nothing stored or changed, as the module
     a run executes."""
     python_name = build_python_name(graph.name)
-    text = build_module_text(graph, f"{python_name}.py")
     module = types.ModuleType(python_name)
     exec(compile(text, f"<workflow {graph.name}>", "exec"), module.__dict__)
     return cast(Callable[..., object], module.__dict__[python_name])

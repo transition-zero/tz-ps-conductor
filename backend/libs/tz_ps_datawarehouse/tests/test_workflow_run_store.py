@@ -1,0 +1,264 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, text
+from tz_ps_datawarehouse import (
+    StorageConfig,
+    WorkflowRunAlreadyExistsError,
+    WorkflowRunNotFoundError,
+    WorkflowRunStore,
+    build_workflow_run_store,
+)
+from tz_ps_models import (
+    RecordResult,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
+
+_RUN = "run-1"
+
+_REQUEST = WorkflowRunRequest(
+    code_hash="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    values={
+        "base": {"project": "Demo", "name": "short-of-supply", "version_id": "v1"},
+        "step_mw": 20.0,
+        "max_passes": 3,
+    },
+)
+
+_STARTED = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+
+_ENDED = _STARTED + timedelta(seconds=5)
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> WorkflowRunStore:
+    return build_workflow_run_store(StorageConfig(root_path=str(tmp_path)))
+
+
+def _build_running(step_key: str, started_at: datetime = _STARTED) -> StepRecord:
+    return StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=started_at)
+
+
+def _build_ended(step_key: str, status: StepStatus, **fields: object) -> StepRecord:
+    return _build_running(step_key).model_copy(
+        update={"status": status, "finished_at": _ENDED, **fields}
+    )
+
+
+def test_a_created_run_reads_back_queued_with_its_values_and_its_code_hash(
+    store: WorkflowRunStore,
+) -> None:
+    # Act
+    created = store.create(_RUN, _REQUEST)
+
+    # Assert
+    read = store.get(_RUN)
+    assert read == created
+    assert (read.request, read.status) == (_REQUEST, WorkflowRunStatus.QUEUED)
+    assert (read.started_at, read.finished_at) == (None, None)
+
+
+def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
+    store.create(_RUN, _REQUEST)
+
+    with pytest.raises(WorkflowRunAlreadyExistsError):
+        store.create(_RUN, _REQUEST.model_copy(update={"code_hash": "other"}))
+
+    assert store.get(_RUN).request == _REQUEST
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda store: store.get(_RUN),
+        lambda store: store.list_steps(_RUN),
+        lambda store: store.mark_running(_RUN),
+        lambda store: store.record_steps(_RUN, [_build_running("load")]),
+        lambda store: store.record_outcome(_RUN, WorkflowRunStatus.SUCCEEDED),
+    ],
+    ids=["get", "list_steps", "mark_running", "record_steps", "record_outcome"],
+)
+def test_a_run_that_nobody_created_is_not_found(
+    store: WorkflowRunStore, read: Callable[[WorkflowRunStore], object]
+) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        read(store)
+
+
+def test_a_started_run_reads_running_from_when_it_first_started(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.mark_running(_RUN)
+    first = store.get(_RUN).started_at
+
+    # Act
+    status = store.mark_running(_RUN)
+
+    # Assert
+    run = store.get(_RUN)
+    assert (status, run.status) == (WorkflowRunStatus.RUNNING, WorkflowRunStatus.RUNNING)
+    assert first is not None and run.started_at == first
+
+
+def test_a_late_start_does_not_reopen_an_ended_run(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.record_outcome(_RUN, WorkflowRunStatus.NOT_CONVERGED)
+
+    # Act
+    status = store.mark_running(_RUN)
+
+    # Assert
+    assert status is WorkflowRunStatus.NOT_CONVERGED
+    assert store.get(_RUN).status is WorkflowRunStatus.NOT_CONVERGED
+
+
+def test_an_ended_run_reads_its_status_and_when_it_ended(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.mark_running(_RUN)
+
+    # Act
+    result = store.record_outcome(_RUN, WorkflowRunStatus.NOT_CONVERGED)
+
+    # Assert
+    run = store.get(_RUN)
+    assert result is RecordResult.APPLIED
+    assert run.status is WorkflowRunStatus.NOT_CONVERGED
+    assert run.finished_at is not None
+
+
+@pytest.mark.parametrize(
+    ("second", "expected"),
+    [
+        (WorkflowRunStatus.SUCCEEDED, RecordResult.DUPLICATE),
+        (WorkflowRunStatus.FAILED, RecordResult.CONFLICT),
+    ],
+    ids=["same-status", "other-status"],
+)
+def test_a_recorded_end_is_never_replaced(
+    store: WorkflowRunStore, second: WorkflowRunStatus, expected: RecordResult
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.record_outcome(_RUN, WorkflowRunStatus.SUCCEEDED)
+    first = store.get(_RUN)
+
+    # Act
+    result = store.record_outcome(_RUN, second)
+
+    # Assert
+    assert result is expected
+    assert store.get(_RUN) == first
+
+
+def test_the_steps_read_back_in_the_order_that_the_store_first_held_them(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.record_steps(_RUN, [_build_running("raise-loop"), _build_running("raise-loop/1/solve")])
+    later = [
+        _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible"),
+        _build_ended("raise-loop/1/raise", StepStatus.SUCCEEDED),
+        _build_running("raise-loop/2/solve"),
+    ]
+
+    # Act
+    store.record_steps(_RUN, later)
+
+    # Assert
+    assert store.list_steps(_RUN) == [_build_running("raise-loop"), *later]
+
+
+def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    failed = _build_ended(
+        "raise-loop/3/solve",
+        StepStatus.FAILED,
+        error_type="SolveFailedError",
+        error_message="the solve run 'r' failed as timed_out: limit",
+    )
+    infeasible = _build_ended("raise-loop/2/solve", StepStatus.INFEASIBLE, detail="infeasible")
+
+    # Act
+    store.record_steps(_RUN, [failed, infeasible])
+
+    # Assert
+    assert store.list_steps(_RUN) == [failed, infeasible]
+
+
+def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.record_steps(_RUN, [_build_running("solve")])
+    replayed = _build_ended("solve", StepStatus.SUCCEEDED).model_copy(
+        update={"started_at": _STARTED + timedelta(minutes=1)}
+    )
+
+    # Act
+    store.record_steps(_RUN, [replayed])
+
+    # Assert
+    assert store.list_steps(_RUN) == [replayed.model_copy(update={"started_at": _STARTED})]
+
+
+def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    ended = _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible")
+    store.record_steps(_RUN, [ended])
+
+    # Act
+    store.record_steps(_RUN, [_build_running("raise-loop/1/solve", _ENDED)])
+
+    # Assert
+    assert store.list_steps(_RUN) == [ended]
+
+
+def test_the_steps_of_one_run_are_not_the_steps_of_another(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.create("run-2", _REQUEST)
+    store.record_steps(_RUN, [_build_running("load")])
+
+    # Act
+    store.record_steps("run-2", [_build_ended("load", StepStatus.SUCCEEDED)])
+
+    # Assert
+    assert store.list_steps(_RUN) == [_build_running("load")]
+    assert store.list_steps("run-2") == [_build_ended("load", StepStatus.SUCCEEDED)]
+
+
+def test_a_step_that_a_newer_vocabulary_wrote_is_left_out_of_the_listing(
+    store: WorkflowRunStore, tmp_path: Path
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.record_steps(_RUN, [_build_running("load")])
+    with create_engine(StorageConfig(root_path=str(tmp_path)).jobs_url).begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO workflow_steps (run_id, step_key, status, started_at) "
+                "VALUES (:run_id, 'check', 'paused', :started_at)"
+            ),
+            {"run_id": _RUN, "started_at": _STARTED.isoformat()},
+        )
+
+    # Act
+    steps = store.list_steps(_RUN)
+
+    # Assert
+    assert steps == [_build_running("load")]

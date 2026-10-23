@@ -2,21 +2,30 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Generator, Mapping
-from typing import Any
+from concurrent.futures import Future
+from typing import Any, Final
 
+from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
-from tz_ps_workflow._run_report import RunReport
+DEFAULT_POLL_SECONDS: Final = 1.0
 
 
 class WorkflowRun:
-    """A run in this process. ``await run`` waits for its end, whatever the outcome, and
-    answers the run."""
+    """A run, as the workflow run store holds it. ``await run`` waits for its end, whatever
+    the outcome, and answers the run."""
 
-    def __init__(self, run_id: str, values: Mapping[str, object], report: RunReport) -> None:
+    def __init__(
+        self,
+        run_id: str,
+        values: Mapping[str, object],
+        store: WorkflowRunStore,
+        ended: Future[None],
+    ) -> None:
         self._run_id = run_id
         self._values = dict(values)
-        self._report = report
+        self._store = store
+        self._ended = ended
 
     @property
     def run_id(self) -> str:
@@ -29,14 +38,22 @@ class WorkflowRun:
         return dict(self._values)
 
     def get_status(self) -> WorkflowRunStatus:
-        return self._report.status
+        return self._store.get(self._run_id).status
 
     def list_step_statuses(self) -> list[StepRecord]:
-        return self._report.list_steps()
+        return self._store.list_steps(self._run_id)
 
     def __await__(self) -> Generator[Any, None, WorkflowRun]:
-        return self._get_ended_run().__await__()
+        return self._wait_until_ended().__await__()
 
-    async def _get_ended_run(self) -> WorkflowRun:
-        await asyncio.wrap_future(self._report.ended)
+    async def _wait_until_ended(self) -> WorkflowRun:
+        """Wakes when this process ends the run, and reads the store at an interval, as
+        another process can end it. Raises the store's error when the end was not
+        recorded."""
+        ended = asyncio.wrap_future(self._ended)
+        while not self.get_status().is_terminal:
+            finished, _ = await asyncio.wait({ended}, timeout=DEFAULT_POLL_SECONDS)
+            if finished:
+                ended.result()
+                break
         return self

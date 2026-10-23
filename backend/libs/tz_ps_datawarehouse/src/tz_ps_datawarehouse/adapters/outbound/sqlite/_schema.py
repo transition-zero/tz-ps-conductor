@@ -5,7 +5,17 @@ neither.
 
 from __future__ import annotations
 
-from sqlalchemy import Column, Float, Index, Integer, MetaData, String, Table, Text
+from sqlalchemy import (
+    Column,
+    Float,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
 
 METADATA = MetaData()
 
@@ -124,4 +134,31 @@ IMPORTS = Table(
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
+)
+
+WORKFLOW_RUNS = Table(
+    "workflow_runs",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("code_hash", String, nullable=False),
+    Column("values_json", Text, nullable=False),
+    Column("status", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("started_at", String, nullable=True),
+    Column("finished_at", String, nullable=True),
+)
+
+WORKFLOW_STEPS = Table(
+    "workflow_steps",
+    METADATA,
+    Column("sequence", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", String, nullable=False),
+    Column("step_key", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("finished_at", String, nullable=True),
+    Column("error_type", String, nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("detail", Text, nullable=True),
+    UniqueConstraint("run_id", "step_key"),
 )

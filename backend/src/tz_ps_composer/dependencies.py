@@ -17,7 +17,14 @@ from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import ImportStore, Persistence, StorageConfig, Warehouse, WarehouseKind
+from tz_ps_datawarehouse import (
+    ImportStore,
+    Persistence,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    WorkflowRunStore,
+)
 from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -72,6 +79,7 @@ _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
+_workflow_run_store: WorkflowRunStore | None = None
 _root_lock: RootLock | None = None
 
 
@@ -273,6 +281,14 @@ def get_import_store() -> ImportStore:
     return get_persistence().import_store
 
 
+def get_workflow_run_store() -> WorkflowRunStore:
+    global _workflow_run_store
+    with _lock:
+        if _workflow_run_store is None:
+            _workflow_run_store = datawarehouse.build_workflow_run_store(get_config(StorageConfig))
+        return _workflow_run_store
+
+
 def get_import_staging_space() -> ImportStagingSpace:
     root = get_config(StorageConfig).resolved_root_path
     return ImportStagingSpace(root / IMPORT_STAGING_DIRECTORY)
@@ -286,7 +302,7 @@ def get_import_executor() -> ImportExecutor:
 
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _object_store, _frameworks_discovered
+    global _sections, _object_store, _workflow_run_store, _frameworks_discovered
     with _lock:
         try:
             stop_runner()
@@ -299,6 +315,7 @@ def clear_dependencies() -> None:
                 _frameworks_discovered = False
                 _sections = None
                 _object_store = None
+                _workflow_run_store = None
 
 
 def build_logging_config() -> LoggingConfig:

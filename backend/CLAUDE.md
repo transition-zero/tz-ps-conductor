@@ -530,12 +530,26 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `StepRecorder.run_step`, because the DBOS form of a sync step refuses a running loop. The
   thread starts in a copy of the caller's context, so a context variable reaches each step.
   `get_current_step` gives a built-in step its run id and step key.
-- **A run keeps its statuses in its own process** (`RunReport`): the run's
-  `WorkflowRunStatus`, and one `StepRecord` for each step, with its error type and message
-  when it failed. `await run` waits for the end whatever the outcome. A step key has one
-  part for each loop around the step, `<loop key>/<pass>/`, then the step id, as
-  `outer/2/inner/3/solve`. Passes count from 1, and a condition adds no part.
+- **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
+  `WorkflowRunStatus`, its code hash and the JSON of each variable's value, and one
+  `StepRecord` for each step, with its error type and message when it failed.
+  `Workflow.run` creates the record before it answers, and `get_status` and
+  `list_step_statuses` read the store. `await run` waits for the end whatever the outcome:
+  it wakes on the end in this process, and reads the store each second, as another process
+  can end the run. A step key has one part for each loop around the step,
+  `<loop key>/<pass>/`, then the step id, as `outer/2/inner/3/solve`. Passes count from 1,
+  and a condition adds no part.
   `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
+- **Step statuses go to the store in batches.** `RunReport` holds each change, and the
+  engine writes the batch when a RECORD step starts, when it ends, and when the run ends.
+  So a running solve shows as `running`, and a stop loses only the statuses of RECOMPUTE
+  steps since the last write, which a replay writes again. The code hash is the SHA-256 of
+  the generated text, in hex, with no `sha256:` prefix, so it can name an object.
+- **A workflow run's record is in `jobs.sqlite` on every warehouse kind,** in the
+  `workflow_runs` and `workflow_steps` tables (SQLite revision 0012), behind
+  `WorkflowRunStore`, built by `build_workflow_run_store(storage)` and reached through
+  `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged and left out
+  of `list_steps`.
 - **`loop_until` runs the passes in the module's own thread, and a loop has a row of its
   own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
   `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop

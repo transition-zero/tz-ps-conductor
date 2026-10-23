@@ -13,6 +13,7 @@ from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
 if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import LoopBoundEngine
@@ -113,6 +114,14 @@ def build_async_import_store(storage: StorageConfig) -> AsyncImportStore:
     from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedImportStore
 
     return ThreadedImportStore(build_import_store(storage))
+
+
+def build_workflow_run_store(storage: StorageConfig) -> WorkflowRunStore:
+    from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import (
+        SqliteWorkflowRunStore,
+    )
+
+    return SqliteWorkflowRunStore(storage.jobs_url)
 
 
 def build_async_run_store(

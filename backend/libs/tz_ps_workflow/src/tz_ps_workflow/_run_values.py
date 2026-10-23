@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
+from pydantic import JsonValue, TypeAdapter
 from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network, Project
@@ -21,6 +23,21 @@ def build_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -> dict[
     for name in given:
         graph.get_variable(name)
     return {variable.name: _build_value(variable, given) for variable in graph.variables}
+
+
+def serialize_run_values(
+    graph: WorkflowGraph, values: Mapping[str, object]
+) -> dict[str, JsonValue]:
+    return {
+        variable.name: _serialize_value(variable, values[variable.name])
+        for variable in graph.variables
+    }
+
+
+def _serialize_value(variable: Variable, value: object) -> JsonValue:
+    adapter: TypeAdapter[Any] = TypeAdapter(variable.value_type)
+    serialized: JsonValue = adapter.dump_python(value, mode="json")
+    return serialized
 
 
 def _build_value(variable: Variable, given: Mapping[str, object]) -> object:
