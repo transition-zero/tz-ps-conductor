@@ -1,0 +1,87 @@
+"""The Sienna runtime provisioned on this machine, and the direct solve that checks it.
+
+``PROVISIONED_HOME`` is read when the module is imported, before the autouse isolated_home
+fixture points HOME at an empty directory: the runtime a test starts is the one provisioned
+here.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Final
+
+from tz_ps_solver_sienna.pins import read_pins
+from tz_ps_solver_sienna.runtime import PROJECT as RUNTIME_PROJECT
+from tz_ps_solver_sienna.runtime import Runtime, RuntimeLayout, find_runtime
+
+PROVISIONED_HOME: Final = Path.home()
+RUNTIME_HOME: Final = Path("tz-ps-composer") / "runtimes" / "sienna"
+NOT_PROVISIONED: Final = (
+    "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
+    "sienna`, as the sienna-runtime workflow does"
+)
+_LOCK: Final = Path(tempfile.gettempdir()) / "tz-ps-composer-sienna-runtime.lock"
+_DIRECT_SOLVE: Final = Path(__file__).resolve().parent / "sienna_direct_solve.jl"
+_DIRECT_TIMEOUT_SECONDS: Final = 900.0
+
+
+@contextmanager
+def hold_the_runtime() -> Iterator[None]:
+    """One runtime runs at a time across the test workers, because each holds a Julia process
+    of about 1.5 GB."""
+    if sys.platform == "win32":
+        yield
+        return
+    import fcntl
+
+    with _LOCK.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+
+
+def find_provisioned_runtime() -> Runtime | None:
+    return find_runtime(
+        RuntimeLayout.build_for_user_home(PROVISIONED_HOME),
+        RUNTIME_PROJECT,
+        read_pins().julia_version,
+        path="",
+        user_home=PROVISIONED_HOME,
+    )
+
+
+def solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[str, Any]:
+    runtime = find_provisioned_runtime()
+    assert runtime is not None and runtime.sysimage is not None, NOT_PROVISIONED
+    # Not beside the document, which may be a committed fixture.
+    output = scratch / "direct.json"
+    completed = subprocess.run(
+        [
+            str(runtime.julia),
+            "--startup-file=no",
+            f"--project={RUNTIME_PROJECT}",
+            f"--sysimage={runtime.sysimage}",
+            "--compiled-modules=existing",
+            "--pkgimages=existing",
+            str(_DIRECT_SOLVE),
+            str(document),
+            "true" if use_slacks else "false",
+            str(output),
+        ],
+        env=runtime.build_environment({"HOME": str(PROVISIONED_HOME)}),
+        capture_output=True,
+        text=True,
+        timeout=_DIRECT_TIMEOUT_SECONDS,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    loaded: dict[str, Any] = json.loads(output.read_text(encoding="utf-8"))
+    return loaded

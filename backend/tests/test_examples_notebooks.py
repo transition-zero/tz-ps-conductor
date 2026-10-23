@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,14 @@ import nbformat
 import pandas as pd
 import pytest
 from nbclient import NotebookClient
+
+from tests.support import sienna_example
+from tests.support.sienna_example import report_the_example, skip_without_a_runtime
+from tests.support.sienna_provisioned import (
+    find_provisioned_runtime,
+    hold_the_runtime,
+    solve_directly,
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 _EXAMPLES = _ROOT / "docs" / "examples"
@@ -26,6 +35,16 @@ _EXECUTE_TIMEOUT_SECONDS = 900
 
 def _notebooks() -> list[Path]:
     return sorted(_EXAMPLES.rglob("*.ipynb"))
+
+
+def _list_generic_notebooks() -> list[Path]:
+    """The Sienna notebook runs in its own test, which gives its kernel the home the runtime
+    is provisioned in."""
+    return [notebook for notebook in _notebooks() if _example_of(notebook) != "sienna"]
+
+
+def _example_of(notebook: Path) -> str:
+    return notebook.relative_to(_EXAMPLES).parts[0]
 
 
 def _list_notebook_params(*, is_calliope_installed: bool) -> list[Any]:
@@ -39,12 +58,12 @@ def _list_notebook_params(*, is_calliope_installed: bool) -> list[Any]:
             id=notebook.stem,
             marks=() if is_calliope_installed or not _is_calliope_example(notebook) else skip,
         )
-        for notebook in _notebooks()
+        for notebook in _list_generic_notebooks()
     ]
 
 
 def _is_calliope_example(notebook: Path) -> bool:
-    return notebook.relative_to(_EXAMPLES).parts[0] == "calliope"
+    return _example_of(notebook) == "calliope"
 
 
 def test_there_is_at_least_one_example_to_run() -> None:
@@ -59,12 +78,8 @@ def test_only_the_calliope_notebooks_skip_without_the_calliope_extra(
 ) -> None:
     params = _list_notebook_params(is_calliope_installed=is_calliope_installed)
 
-    skipped = {
-        Path(str(param.values[0])).relative_to(_EXAMPLES).parts[0]
-        for param in params
-        if param.marks
-    }
-    assert [Path(str(param.values[0])) for param in params] == _notebooks()
+    skipped = {_example_of(Path(str(param.values[0]))) for param in params if param.marks}
+    assert [Path(str(param.values[0])) for param in params] == _list_generic_notebooks()
     assert skipped == (set() if is_calliope_installed else {"calliope"})
 
 
@@ -320,3 +335,50 @@ def test_the_calliope_example_imports_no_calliope_and_suppresses_no_type() -> No
     assert cells, "the notebook has no code cells"
     assert problems == []
     assert _CALLIOPE_EXAMPLE.name in _PRE_COMMIT_CONFIG.read_text()
+
+
+_OUTPUT_ATTRIBUTES = frozenset(
+    {
+        "active_power_dispatch",
+        "flow",
+        "unserved_power",
+        "excess_power",
+        "charge_power",
+        "discharge_power",
+        "energy_stored",
+    }
+)
+_EDITED_LOAD = ("Bus2", 3.3)
+
+
+@pytest.mark.julia
+def test_the_sienna_c_sys5_notebook_runs_end_to_end(tmp_path: Path) -> None:
+    # Arrange
+    with hold_the_runtime():
+        if find_provisioned_runtime() is None:
+            skip_without_a_runtime()
+
+        # Act
+        report = report_the_example()
+        written = Path(report["written_document"])
+        direct = solve_directly(written, tmp_path, use_slacks=False)
+
+    # Assert
+    assert math.isclose(report["objective"], direct["objective"], rel_tol=1e-6), (
+        report["objective"],
+        direct["objective"],
+    )
+    document = json.loads(written.read_text(encoding="utf-8"))
+    name, expected = _EDITED_LOAD
+    (edited,) = (r for r in document["components"]["PowerLoad"] if r["name"] == name)
+    assert edited["max_active_power"] == expected
+    held = {key for records in document["components"].values() for r in records for key in r}
+    assert held.isdisjoint(_OUTPUT_ATTRIBUTES)
+    assert {row["name"] for row in document["time_series_associations"]}.isdisjoint(
+        _OUTPUT_ATTRIBUTES
+    )
+    assert "objective" not in written.read_text(encoding="utf-8")
+
+
+def test_the_sienna_notebook_is_listed_in_the_notebook_type_check() -> None:
+    assert sienna_example.NOTEBOOK.name in _PRE_COMMIT_CONFIG.read_text()

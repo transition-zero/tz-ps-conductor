@@ -11,7 +11,6 @@ import math
 import re
 import subprocess
 import sys
-import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,28 +20,22 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import OBJECTIVE, SOLVE_TIME
-from tz_ps_solver_sienna.pins import read_pins
-from tz_ps_solver_sienna.runtime import PROJECT as RUNTIME_PROJECT
-from tz_ps_solver_sienna.runtime import Runtime, RuntimeLayout, find_runtime
 
 from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT
 from tests.steps.sienna_solve import SiennaSolveContext, configure, wait_for_the_outcome
 from tests.support import sienna_fixtures as fixtures
 from tests.support.sienna_files import C_SYS5, SiennaSystem, read_c_sys5
+from tests.support.sienna_provisioned import (
+    NOT_PROVISIONED,
+    PROVISIONED_HOME,
+    RUNTIME_HOME,
+    find_provisioned_runtime,
+    hold_the_runtime,
+    solve_directly,
+)
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import clear_dependencies, get_config, get_runner
 
-# Read when the module is imported, before the autouse isolated_home fixture points HOME at
-# an empty directory: the runtime these scenarios start is the one provisioned here.
-_PROVISIONED_HOME = Path.home()
-_RUNTIME_HOME = Path("tz-ps-composer") / "runtimes" / "sienna"
-_NOT_PROVISIONED = (
-    "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
-    "sienna`, as the sienna-runtime workflow does"
-)
-_LOCK = Path(tempfile.gettempdir()) / "tz-ps-composer-sienna-runtime.lock"
-_DIRECT_SOLVE = Path(__file__).resolve().parents[1] / "support" / "sienna_direct_solve.jl"
-_DIRECT_TIMEOUT_SECONDS = 900.0
 _RELATIVE = 1e-6
 _ABSOLUTE = 1e-6
 _DISPATCH = "active_power_dispatch"
@@ -86,27 +79,8 @@ def sienna_results_context(tmp_path: Path) -> SiennaResultsContext:
 
 @pytest.fixture
 def one_sienna_runtime_at_a_time() -> Iterator[None]:
-    if sys.platform == "win32":
+    with hold_the_runtime():
         yield
-        return
-    import fcntl
-
-    with _LOCK.open("w") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(held, fcntl.LOCK_UN)
-
-
-def _find_provisioned_runtime() -> Runtime | None:
-    return find_runtime(
-        RuntimeLayout.build_for_user_home(_PROVISIONED_HOME),
-        RUNTIME_PROJECT,
-        read_pins().julia_version,
-        path="",
-        user_home=_PROVISIONED_HOME,
-    )
 
 
 def _is_within_parity(value: float, reference: float) -> bool:
@@ -164,35 +138,6 @@ def _read_inputs(network: Network) -> dict[tuple[str, str, str], object]:
     }
 
 
-def _solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[str, Any]:
-    runtime = _find_provisioned_runtime()
-    assert runtime is not None and runtime.sysimage is not None, _NOT_PROVISIONED
-    # Not beside the document, which may be a committed fixture.
-    output = scratch / "direct.json"
-    completed = subprocess.run(
-        [
-            str(runtime.julia),
-            "--startup-file=no",
-            f"--project={RUNTIME_PROJECT}",
-            f"--sysimage={runtime.sysimage}",
-            "--compiled-modules=existing",
-            "--pkgimages=existing",
-            str(_DIRECT_SOLVE),
-            str(document),
-            "true" if use_slacks else "false",
-            str(output),
-        ],
-        env=runtime.build_environment({"HOME": str(_PROVISIONED_HOME)}),
-        capture_output=True,
-        text=True,
-        timeout=_DIRECT_TIMEOUT_SECONDS,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr[-4000:]
-    loaded: dict[str, Any] = json.loads(output.read_text(encoding="utf-8"))
-    return loaded
-
-
 def _read_held_run(context: SiennaSolveContext) -> Network:
     return _read_solved(context.held_run)
 
@@ -225,15 +170,15 @@ def _(one_sienna_runtime_at_a_time: None, monkeypatch: pytest.MonkeyPatch) -> No
     """Linked into this scenario's home, so the solver finds it there as provisioning would
     have put it. Where a link cannot be made, as on Windows without developer mode, the
     scenario's home is the real one, and the storage root stays the scenario's own."""
-    if _find_provisioned_runtime() is None:
-        pytest.skip(_NOT_PROVISIONED)
-    link = Path.home() / _RUNTIME_HOME
+    if find_provisioned_runtime() is None:
+        pytest.skip(NOT_PROVISIONED)
+    link = Path.home() / RUNTIME_HOME
     link.parent.mkdir(parents=True, exist_ok=True)
     try:
-        link.symlink_to(_PROVISIONED_HOME / _RUNTIME_HOME, target_is_directory=True)
+        link.symlink_to(PROVISIONED_HOME / RUNTIME_HOME, target_is_directory=True)
     except OSError:
-        monkeypatch.setenv("HOME", str(_PROVISIONED_HOME))
-        monkeypatch.setenv("USERPROFILE", str(_PROVISIONED_HOME))
+        monkeypatch.setenv("HOME", str(PROVISIONED_HOME))
+        monkeypatch.setenv("USERPROFILE", str(PROVISIONED_HOME))
 
 
 @given(parsers.parse("solve parameters with use_slacks {slacks}"))
@@ -431,7 +376,7 @@ def _direct(context: SiennaResultsContext, document: Path | None = None) -> dict
     if context.direct is None:
         source = document or context.document
         assert source is not None
-        context.direct = _solve_directly(source, context.scratch, use_slacks=context.use_slacks)
+        context.direct = solve_directly(source, context.scratch, use_slacks=context.use_slacks)
     return context.direct
 
 

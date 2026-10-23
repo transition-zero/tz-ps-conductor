@@ -62,6 +62,10 @@ jobs:
       - name: Solve Sienna networks through Composer
         run: uv run pytest -m julia --durations=30 tests/test_features.py
 
+      # The c_sys5 notebook imports, edits, solves and writes a Sienna network.
+      - name: Run the c_sys5 example notebook
+        run: uv run pytest -m julia --durations=30 tests/test_examples_notebooks.py
+
   image:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
