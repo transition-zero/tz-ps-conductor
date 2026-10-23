@@ -241,7 +241,11 @@ print(before, library in sys.modules)
 
 @pytest.mark.parametrize(
     ("framework", "library"),
-    [("pypsa", "pypsa"), pytest.param("calliope", "calliope", marks=_requires_calliope)],
+    [
+        ("pypsa", "pypsa"),
+        pytest.param("calliope", "calliope", marks=_requires_calliope),
+        ("sienna", "h5py"),
+    ],
 )
 def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
     framework: str, library: str
