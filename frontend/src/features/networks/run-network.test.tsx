@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { writeDraft } from "#/features/components/draft/store";
+import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
@@ -42,6 +43,7 @@ import {
 	within,
 } from "#/test/render";
 import { FakeLog } from "#/test/run-log";
+import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
@@ -365,6 +367,55 @@ const EDIT = {
 	patch: { p_nom: 3600 },
 	before: { p_nom: 3300 },
 } as const;
+
+test("Save and run… with a series draft on the same base runs the version the series save returned", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeGenerators();
+	const log: string[] = [];
+	const posted = arrangeCreate(log);
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () => {
+			log.push("batch");
+			return HttpResponse.json({
+				version_id: "v-9",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+	capturePatches(() => {
+		log.push("series");
+		return undefined;
+	});
+	storeDraft([EDIT]);
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-8",
+		changes: {
+			generators: {
+				p_max_pu: { "ES1-ccgt": { 0: "0.5", 1: "0.5", 2: "0.5" } },
+			},
+		},
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(log).toEqual(["batch", "series", "run"]);
+	expect(posted[0]?.ifMatch).toBe('"v-10"');
+});
 
 function arrangeGenerators() {
 	server.use(

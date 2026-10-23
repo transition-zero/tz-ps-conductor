@@ -97,6 +97,32 @@ export function useSeriesDraft(
 	return useSyncExternalStore(subscribe, () => readLoaded(key));
 }
 
+export function readSeriesDraft(
+	project: string,
+	network: string,
+): LoadedDraft | undefined {
+	return readLoaded(keyOf(project, network));
+}
+
+export function loadSeriesDraft(
+	project: string,
+	network: string,
+): Promise<SeriesDraft | undefined> {
+	const key = keyOf(project, network);
+	return new Promise((resolve) => {
+		const settle = () => {
+			const entry = loaded.get(key);
+			if (entry !== undefined) {
+				listeners.delete(settle);
+				resolve(entry.draft);
+			}
+		};
+		listeners.add(settle);
+		readLoaded(key);
+		settle();
+	});
+}
+
 function warnUnstored() {
 	if (warned) {
 		return;

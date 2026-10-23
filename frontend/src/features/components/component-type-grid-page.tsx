@@ -1,4 +1,4 @@
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
+import { PlusIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
@@ -6,10 +6,12 @@ import {
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { useWindowDropHandler } from "#/features/shell/window-drop";
 import { DataGrid } from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
@@ -30,6 +32,7 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
+import type { FileDrop } from "#/ui/hooks/use-file-drop";
 import { AddComponentSheet, type SheetSource } from "./add/add-component-sheet";
 import { bulkRows } from "./bulk-cost-rows";
 import { DeleteComponentsDialog } from "./delete/delete-dialog";
@@ -47,6 +50,7 @@ import {
 } from "./grid/columns";
 import { draftEdits } from "./grid/draft-edits";
 import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
+import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
 import { componentRowsQueryOptions } from "./rows/component-rows";
 import { singular, typeLabel, typeMaps } from "./type-label";
@@ -174,6 +178,9 @@ export function ComponentTypeGridPage({
 	);
 	const [visible, choose] = useColumnChoice(framework, type, defaults);
 	const [adding, setAdding] = useState(add);
+	const [importing, setImporting] = useState<{
+		dropped: FileDrop | undefined;
+	}>();
 	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
 	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
 	const openSeries = useCallback(
@@ -266,6 +273,23 @@ export function ComponentTypeGridPage({
 		],
 	);
 
+	useWindowDropHandler({
+		label: `Drop a .csv or .json file to import ${typeLabel(type)}`,
+		accept: [".csv", ".json"],
+		onDrop: (dropped) => {
+			if (seriesIndex.data === undefined) {
+				toast.error(
+					`Could not import ${dropped.files[0]?.name ?? "the drop"}.`,
+					{
+						description: "The network's series are not read yet. Try again.",
+					},
+				);
+			} else {
+				setImporting({ dropped });
+			}
+		},
+	});
+
 	return (
 		<PageBody>
 			<PageHeader>
@@ -354,6 +378,15 @@ export function ComponentTypeGridPage({
 							visible={visible}
 							onChange={choose}
 						/>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={seriesIndex.data === undefined}
+							onClick={() => setImporting({ dropped: undefined })}
+						>
+							<UploadSimpleIcon data-icon="inline-start" />
+							Import
+						</Button>
 					</>
 				}
 				empty={
@@ -390,6 +423,25 @@ export function ComponentTypeGridPage({
 				typeNames={typeNames}
 				onConfirm={deletes.confirm}
 				onCancel={deletes.cancel}
+			/>
+			<ImportComponentsDialog
+				open={importing !== undefined}
+				onOpenChange={(open) => {
+					if (!open) {
+						setImporting(undefined);
+					}
+				}}
+				dropped={importing?.dropped}
+				project={project}
+				network={network}
+				framework={framework}
+				base={base}
+				type={type}
+				description={description}
+				tokens={tokens}
+				rows={rows}
+				series={series}
+				timesteps={networkRead.timesteps?.length ?? 0}
 			/>
 			<AddComponentSheet
 				open={adding || sourced !== undefined}
