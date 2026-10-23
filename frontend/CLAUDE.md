@@ -5,7 +5,7 @@ proxy, otherwise by `tz_ps_app`, which serves the build `make bundle` copied in.
 authentication, no tenancy, no user concept.
 
 The root `CLAUDE.md` holds what spans the subprojects: pre-commit, secrets, specs,
-comments and docstrings. `.github/CLAUDE.md` holds the rules every workflow follows.
+comments and docstrings, and the CI rules every workflow in `.github/workflows/` follows.
 
 Package-level files, which load only when a file in that directory is read:
 
@@ -140,9 +140,9 @@ Route loaders prefetch; components read from the cache.
 - **A file field is shown with `FileDropZone`, and its dialog takes a drop anywhere,**
   through `useFileDrop` on its `DialogContent`, ignoring a drop while the form submits.
   A drop goes through the same field and validator as the picker.
-- **A `.nc` dropped on the window becomes a new network only where a project is in
-  view** (`NetworkDrop`). The component type page takes window drops of its own,
-  `.csv` and `.json` only, so a `.nc` dropped there is refused.
+- **`NetworkDrop` takes a `.nc` dropped on the window, and its header comment says
+  where.** The component type page takes window drops of its own, `.csv` and `.json`
+  only, so a `.nc` dropped there is refused.
 - **A dialog opened from more than one place has one host in `ShellLayout`,** opened
   through a module store read with `useSyncExternalStore`, as `ImportNetworksHost` is.
   A dialog mounted per rail row cannot be that host.
