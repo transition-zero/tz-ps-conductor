@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # coderabbit-review.sh <pr> <head sha>   resumes CodeRabbit, asks for a full review and waits until
 #                                        it covers <head>, asking again after each limit reply;
-#                                        prints reviewed <sha>, or gave-up and exits 1
+#                                        prints reviewed <sha>, or gave-up and exits 1, or failed
+#                                        and exits 1 when the comments cannot be fetched
 set -euo pipefail
 
 R=repos/transition-zero/tz-ps-composer
@@ -17,7 +18,10 @@ sleep 20
 for _ in 1 2 3 4 5 6; do
 	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	say "@coderabbitai full review"
-	answer=$(bash "$here/coderabbit-wait.sh" "$pr" "$head" "$since")
+	answer=$(bash "$here/coderabbit-wait.sh" "$pr" "$head" "$since") || {
+		echo failed
+		exit 1
+	}
 	case "$answer" in
 	reviewed*)
 		echo "$answer"

@@ -151,14 +151,17 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
    - **Siblings:** a PR whose base is `main`, or a branch that does not lead to
      `<target>`.
    - **Children left behind:** every open PR that is not listed but whose base is the
-     branch of a listed PR, as `order.sh` finds them (Cascade, step 1). They are re-homed
-     in step 5.
+     branch of a listed PR. `order.sh` (Cascade, step 1) follows only the branches above its
+     `start`, and a sibling is not above `<target>`, so run it once for each listed PR,
+     with `start` set to that PR. Every unlisted PR in any of the outputs is a child left
+     behind. They are re-homed in step 5.
 
    Write the plan down, with each PR's number, branch, base and head sha, before
    touching anything.
-2. **Pause CodeRabbit** on every PR that the collapse pushes to: the target, and each
-   sibling, which gets a merge. Do it as the Cascade section does, before the push. A
-   squash into a branch is a push to that branch.
+2. **Pause CodeRabbit** on every ready PR that the collapse pushes to: the target, each
+   stacked PR that a squash lands on before its own (step 3), each sibling, which gets a
+   merge, and each child re-homed in step 5. Do it as the Cascade section does, before the
+   first push. A squash into a branch is a push to that branch.
 3. **Squash each stacked PR into the PR below it, from the top down.**
    - If the PR is a draft, mark it ready (`gh pr ready <n>`). A draft cannot be merged.
    - Merge it through the asynchronous API, pinned to its head:
@@ -171,12 +174,21 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
      GitHub refuses `gh pr merge` and `PUT …/merge` for a PR in a stack. Poll the second
      call until `status` is no longer `pending`. Anything but `merged` stops the collapse.
      The pinned `sha` makes a push that landed in between cancel the merge.
+   - **Check what the request merged.** GitHub's REST docs say a merge-async request on a
+     stacked PR "includes all open downstack pull requests". On this repo, a request
+     pinned with `direct_merge` and `sha` has merged only the named PR, into its own base.
+     If the documented behaviour applied, a request on a rung above `<target>` would also
+     land `<target>` on `main`. So after each request, read every PR in the plan
+     (`gh api "$R/pulls/<n>" --jq '{state, merged, base: .base.ref}'`). Since the last
+     request, only the named PR may have merged, and `<target>` must still be open.
+     Anything else stops the collapse: report each PR that merged and where.
    - The squash commit now sits on the branch below, so that branch's head moves. Read it
      again before the next PR.
 4. **Fold each sibling into the target.** A sibling's branch does not hold the target's
    commits, so bring them in first:
-   1. In the sibling's worktree, run `git merge --no-edit origin/'<target branch>'`. Use
-      a merge and not a rebase: a sibling is usually under review. Do not use `-X`.
+   1. In the sibling's worktree, run `git fetch origin`, because each squash moved the
+      target. Then run `git merge --no-edit origin/'<target branch>'`. Use a merge and not
+      a rebase: a sibling is usually under review. Do not use `-X`.
    2. Resolve each conflict as the Cascade section says: keep both sides. **The
       exception:** where a PR's own description already says which side wins (for
       example, "pointers in files #N also edits: take #N's side at merge"), follow it,
@@ -186,7 +198,9 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
    4. Retarget the sibling onto the target: `gh pr edit <n> --base '<target branch>'`.
    5. Squash it into the target as step 3 does.
 5. **Re-home the children left behind.** A child of a collapsed PR still has the old
-   branch as its base. Move it onto the target's branch:
+   branch as its base. In its worktree, run `git fetch origin` first, so that
+   `origin/'<target branch>'` is the target after every squash. Then move it onto the
+   target's branch:
    - A draft: `git rebase --onto origin/'<target branch>' <its old parent head> '<branch>'`.
    - A PR ready for review: `git merge origin/'<target branch>'`.
 
@@ -194,8 +208,9 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
    all as the Cascade section does. Then retarget the child with
    `gh pr edit <n> --base '<target branch>'`.
 6. **Write the combined title and description.**
-   1. Save each collapsed PR's title and body to `$tmp`:
-      `gh pr view <n> --json title,body`.
+   1. Save the title and body of `<target>` and of each collapsed PR to `$tmp`:
+      `gh pr view <n> --json title,body`. The target's own description is a part like the
+      others, so its decisions, checks and closing lines carry into the new body.
    2. Write one body that holds:
       - **Description:** what the PR now holds. Name each collapsed PR as "#<n> was squashed
         into #<m>". Each merged PR keeps its own description.
@@ -215,7 +230,10 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
       combined PR.
    4. Write the title as `ISSUE <first>–<last>: <summary>` when the parts close issues,
       or `ISSUE <n>: <summary>` for parts of one issue. The summary covers the whole.
-   5. Set both: `gh pr edit <target> --title '<title>' --body-file "$tmp/combined.md"`.
+   5. Set both. The title is data and may hold a quote, so it never goes on the command
+      line: write it, on one line, to `$tmp/title.txt` with the Write tool, then
+      `jq -n --rawfile t "$tmp/title.txt" --rawfile b "$tmp/combined.md" '{title: ($t | rtrimstr("\n")), body: $b}' > "$tmp/edit.json"`
+      and `gh api -X PATCH "$R/pulls/<target>" --input "$tmp/edit.json"`.
 7. **Check.** Run `gh pr view <target> --json mergeable,closingIssuesReferences`. The
    target must be mergeable and must list every issue. GitHub can take a few seconds to
    link them, so read it again before concluding that one is missing. Then report:

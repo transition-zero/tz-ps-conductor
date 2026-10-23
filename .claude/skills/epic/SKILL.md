@@ -158,7 +158,9 @@ CodeRabbit does not review a draft by itself, but `@coderabbitai full review` wo
 one. The script resumes CodeRabbit, asks, and waits until its walkthrough covers
 `<head sha>` (`"coveredCommitId"`). After a "review limit reached" reply it waits out the
 "available in N minutes" and asks again. It prints `reviewed <sha>`, or `gave-up` after six
-tries. Run it again after a `gave-up`.
+tries. Run it again after a `gave-up`. It prints `failed`, with the reason on stderr, when
+the PR's comments cannot be fetched three polls running or cannot be read. That is an error
+to fix (authentication, the API, the script), not a review still to come.
 
 - **Wait on one review at a time.** The plan allows about one review an hour.
 - **Order:** the epic's rungs, lowest first. Other work running alongside, such as another
@@ -185,17 +187,23 @@ When the review covers the head:
      comment.
    - Report the new head, each finding fixed or pushed back, and each choice made with the
      option not taken.
-3. **Cascade the fix** with `/stack cascade <pr>`, onto finished rungs only. A rung still
-   being built belongs to its builder (one writer per branch). Once its builder reports,
-   rebase it onto the new parent head from the old parent head.
+3. **Cascade the fix** with `/stack cascade <pr>`, only onto rungs that have no other
+   writer. A rung still being built belongs to its builder, and a rung whose fix agent is
+   still running belongs to that agent (one writer per branch). Stop the cascade below such
+   a rung. Once its builder or fix agent reports, cascade onto it from the old parent head
+   to the new one.
 
 ### 4. Repeat until Low
 
-While the rating is Moderate, High or Critical:
+While the rating is Moderate, High or Critical, and the fix agent pushed a new head:
 
 1. Run `coderabbit-review.sh` on the new head. It resumes CodeRabbit first.
 2. Answer the findings as step 3 does.
 3. Relabel from the new rating.
+
+If the fix agent pushed back every finding and the head did not move, do not ask again: a
+review of the same head gives the same rating. Log the rating and the push-backs as an item
+for the owner, post `@coderabbitai pause`, and move on to the next rung.
 
 At Low or Minimal, fix any findings as step 3 does, without another review. Then post
 `@coderabbitai pause` and add `coderabbit done`.
