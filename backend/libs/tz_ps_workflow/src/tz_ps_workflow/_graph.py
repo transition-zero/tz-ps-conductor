@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from inspect import Parameter
 from typing import TypeAlias
 
+from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import iterate_condition_sides
 from tz_ps_workflow._loops import OnLimit
@@ -33,7 +34,13 @@ class StepCall:
     keywords: tuple[tuple[str, object], ...]
 
     def list_values(self) -> list[object]:
-        return [*self.arguments, *(value for _, value in self.keywords)]
+        """A change's own value follows the change, so a reference it holds is read."""
+        values = [*self.arguments, *(value for _, value in self.keywords)]
+        return [
+            read
+            for value in values
+            for read in ((value, value.value) if isinstance(value, AttributeChange) else (value,))
+        ]
 
 
 @dataclass(frozen=True)

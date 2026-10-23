@@ -1,0 +1,240 @@
+"""The built-in steps ``load``, ``check``, ``change`` and ``save``, run in the notebook's
+process against a versioned warehouse."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, WorkflowRunStatus
+from tz_ps_testing.workflow_steps import save_another_version
+from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow.steps import Add, Scale, Set, change, check, load, save
+
+from tz_ps_composer.network import Network
+from tz_ps_composer.project import Project
+
+_RUN_SECONDS = 30.0
+
+
+def _wait(run: WorkflowRun) -> WorkflowRun:
+    async def wait() -> WorkflowRun:
+        return await run
+
+    return asyncio.run(asyncio.wait_for(wait(), timeout=_RUN_SECONDS))
+
+
+def _save_short_of_supply(*, has_gas: bool = True) -> VersionInfo:
+    """One bus, one load, and one gas generator of 30 MW, which holds a series too."""
+    Project.create("Demo")
+    network = Network(name="short-of-supply", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = "Demo"
+    network.timesteps = ("t0", "t1")
+    network.add_component("Bus", "bus")
+    network.add_component("Load", "demand", bus="bus", p_set=[100.0, 80.0])
+    generator = "gas" if has_gas else "coal"
+    network.add_component("Generator", generator, bus="bus", p_nom=30.0, p_max_pu=[1.0, 0.9])
+    return network.save(title="v1")
+
+
+def _base() -> NetworkRef:
+    return NetworkRef(project="Demo", name="short-of-supply")
+
+
+def _build_raise_gas(*changes: tuple[str, object]) -> Workflow:
+    return (
+        Workflow("raise-gas")
+        .add_variable("base", NetworkRef)
+        .add_variable("step_mw", float, default=20.0)
+        .add_step("load", load, Var("base"))
+        .add_step("check-gas", check, has_component=("Generator", "gas"))
+        .add_step("raise", change, Output("check-gas"), "Generator", "gas", **dict(changes))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _list_statuses(run: WorkflowRun) -> list[tuple[str, StepStatus]]:
+    return [(record.step_key, record.status) for record in run.list_step_statuses()]
+
+
+def _read_failure(run: WorkflowRun, step_key: str) -> tuple[str | None, str | None]:
+    record = next(record for record in run.list_step_statuses() if record.step_key == step_key)
+    return record.error_type, record.error_message
+
+
+def test_load_check_change_and_save_make_one_new_version() -> None:
+    # Arrange
+    first = _save_short_of_supply()
+
+    # Act
+    run = _wait(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
+
+    # Assert
+    project = Project.get("Demo")
+    versions = project.list_versions("short-of-supply")
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert [version.version_id for version in versions][0] == first.version_id
+    assert len(versions) == 2
+    saved = versions[-1]
+    assert saved.parent_version_id == first.version_id
+    assert saved.authoring_step == AuthoringStep(workflow_run_id=run.run_id, step_key="save")
+    assert project.get_network_record("short-of-supply").version.version_id == saved.version_id
+    gas = project.get_network("short-of-supply").get_component_handle("Generator", "gas")
+    assert gas.find_value("p_nom") == 50.0
+
+
+def test_a_network_with_no_gas_generator_fails_at_the_check() -> None:
+    # Arrange
+    _save_short_of_supply(has_gas=False)
+
+    # Act
+    run = _wait(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert _list_statuses(run) == [("load", StepStatus.SUCCEEDED), ("check-gas", StepStatus.FAILED)]
+    error_type, message = _read_failure(run, "check-gas")
+    assert error_type == "CheckFailedError"
+    assert message is not None and "'gas'" in message
+    assert len(Project.get("Demo").list_versions("short-of-supply")) == 1
+
+
+def test_scale_and_set_change_static_values() -> None:
+    _save_short_of_supply()
+
+    run = _wait(
+        _build_raise_gas(("p_nom", Scale(2.0)), ("marginal_cost", Set(35.0))).run(base=_base())
+    )
+
+    gas = (
+        Project.get("Demo").get_network("short-of-supply").get_component_handle("Generator", "gas")
+    )
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert (gas.find_value("p_nom"), gas.find_value("marginal_cost")) == (60.0, 35.0)
+
+
+@pytest.mark.parametrize("changed", [Set(0.5), Add(0.1), Scale(2.0)], ids=["set", "add", "scale"])
+def test_change_refuses_an_attribute_that_holds_a_time_series(changed: object) -> None:
+    # Arrange
+    _save_short_of_supply()
+
+    # Act
+    run = _wait(_build_raise_gas(("p_max_pu", changed)).run(base=_base()))
+
+    # Assert
+    error_type, message = _read_failure(run, "raise")
+    assert error_type == "AttributeHasSeriesError"
+    assert message is not None and "'p_max_pu'" in message
+    assert len(Project.get("Demo").list_versions("short-of-supply")) == 1
+
+
+@pytest.mark.parametrize("changed", [Add(5.0), Scale(2.0)], ids=["add", "scale"])
+def test_change_refuses_an_add_or_a_scale_of_an_unset_attribute(changed: object) -> None:
+    # Arrange
+    _save_short_of_supply()
+
+    # Act
+    run = _wait(_build_raise_gas(("marginal_cost", changed)).run(base=_base()))
+
+    # Assert
+    error_type, message = _read_failure(run, "raise")
+    assert error_type == "UnsetAttributeError"
+    assert message is not None and "'marginal_cost'" in message
+
+
+def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays_at_the_other() -> (
+    None
+):
+    # Arrange
+    first = _save_short_of_supply()
+    workflow = (
+        Workflow("raise-gas")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("theirs", save_another_version, title="another writer's save")
+        .add_step("raise", change, Output("theirs"), "Generator", "gas", p_nom=Add(20.0))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+    # Act
+    run = _wait(workflow.run(base=_base()))
+
+    # Assert
+    project = Project.get("Demo")
+    versions = project.list_versions("short-of-supply")
+    theirs = next(version for version in versions if version.title == "another writer's save")
+    saved = next(version for version in versions if version.authoring_step is not None)
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert len(versions) == 3
+    assert saved.parent_version_id == first.version_id
+    assert project.get_network_record("short-of-supply").version.version_id == theirs.version_id
+
+
+def _build_save_as_new_network() -> Workflow:
+    return (
+        Workflow("copy-out")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_network=NetworkRef(project="Branch", name="raised"))
+    )
+
+
+def test_save_as_a_new_network_writes_its_first_version_in_any_project() -> None:
+    # Arrange
+    _save_short_of_supply()
+    Project.create("Branch")
+
+    # Act
+    run = _wait(_build_save_as_new_network().run(base=_base()))
+
+    # Assert
+    created = Project.get("Branch").list_versions("raised")
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert [version.authoring_step for version in created] == [
+        AuthoringStep(workflow_run_id=run.run_id, step_key="save")
+    ]
+
+
+def test_save_as_a_new_network_refuses_a_name_that_another_writer_holds() -> None:
+    # Arrange
+    _save_short_of_supply()
+    branch = Project.create("Branch")
+    held = Network(name="raised", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    branch.save_network(held, title="theirs")
+
+    # Act
+    run = _wait(_build_save_as_new_network().run(base=_base()))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert _read_failure(run, "save")[0] == "NetworkAlreadyExistsError"
+    assert len(branch.list_versions("raised")) == 1
+
+
+@pytest.mark.parametrize(
+    "targets",
+    [
+        {},
+        {
+            "as_new_version_of": Var("base"),
+            "as_new_network": NetworkRef(project="Demo", name="raised"),
+        },
+    ],
+    ids=["neither", "both"],
+)
+def test_save_takes_exactly_one_target(targets: dict[str, object]) -> None:
+    # Arrange
+    _save_short_of_supply()
+    workflow = (
+        Workflow("save-twice")
+        .add_variable("base", NetworkRef)
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, **targets)
+    )
+
+    # Act
+    run = _wait(workflow.run(base=_base()))
+
+    # Assert
+    assert _read_failure(run, "save")[0] == "SaveTargetError"

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.builtin_step_stand_ins import load, solve
+from tz_ps_testing.builtin_step_stand_ins import solve
 from tz_ps_testing.workflow_steps import (
     Fuel,
     build_unchanged_network,
@@ -33,6 +33,7 @@ from tz_ps_workflow import (
     VariableNotFoundError,
     Workflow,
 )
+from tz_ps_workflow.steps import load
 
 
 def _start_workflow() -> Workflow:
