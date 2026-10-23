@@ -138,7 +138,11 @@ function parsedItems(text: string): Items | { problem: string } {
 		try {
 			items.push({ row: index + 1, value: JSON.parse(line) });
 		} catch {
-			return { problem: `Line ${index + 1} is not valid JSON.` };
+			const hint =
+				opening === "{" && index === 0
+					? " If the file is one object over several lines, check the whole object."
+					: "";
+			return { problem: `Line ${index + 1} is not valid JSON.${hint}` };
 		}
 	}
 	return { items, lines: true };

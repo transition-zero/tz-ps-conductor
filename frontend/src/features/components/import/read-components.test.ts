@@ -120,6 +120,20 @@ describe("readComponents", () => {
 		expect(file).toEqual({ problem: "Line 2 is not valid JSON." });
 	});
 
+	test("points at the whole object when a pretty-printed object does not parse", () => {
+		// Act
+		const file = readComponents(
+			'{\n  "name": ["G1", "G2"],\n  "p_nom": [1, 2],\n}',
+			"json",
+		);
+
+		// Assert
+		expect(file).toEqual({
+			problem:
+				"Line 1 is not valid JSON. If the file is one object over several lines, check the whole object.",
+		});
+	});
+
 	test("refuses a JSON array that holds something other than objects", () => {
 		// Act
 		const file = readComponents('[{"name": "G1"}, ["G2"]]', "json");
