@@ -10,11 +10,13 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 368
+ALLOW_LIST_LENGTH = 343
 
-# A property, a fixture and a route take their names from elsewhere: a noun by the naming
-# rules, and the route's `operation_id` in the contract.
+# A property, a fixture, a route and an override take their names from elsewhere: a noun
+# by the naming rules, the route's `operation_id` in the contract, and the overridden
+# library method.
 _NOUN_DECORATORS = frozenset({"property", "cached_property", "computed_field", "fixture"})
+_OVERRIDE_DECORATOR = "override"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
 # pytest collects `test_`, pydantic reserves `model_`, and alembic calls a revision's
 # `upgrade` and `downgrade`.
@@ -58,7 +60,7 @@ def _decorator_name(decorator: ast.expr) -> str:
 def _takes_its_name_elsewhere(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     for decorator in function.decorator_list:
         name = _decorator_name(decorator)
-        if name in _NOUN_DECORATORS or name in ("setter", "deleter"):
+        if name in _NOUN_DECORATORS or name in ("setter", "deleter", _OVERRIDE_DECORATOR):
             return True
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
         if (
@@ -221,6 +223,33 @@ def test_an_unknown_verb_is_sent_to_the_table_or_a_rename(tmp_path: Path) -> Non
     # Assert
     assert problems == [
         "pkg.mod:Store.fetch_value: `fetch` is not a verb in the table. Add it to the table "
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+    ]
+
+
+def test_a_method_marked_override_keeps_the_library_s_name(tmp_path: Path) -> None:
+    # Arrange
+    _write_backend(
+        tmp_path,
+        "import logging\n"
+        "import typing\n"
+        "from typing import override\n"
+        "class Handler(logging.Handler):\n"
+        "    @override\n"
+        "    def emit(self, record): ...\n"
+        "    @typing.override\n"
+        "    def flush(self): ...\n"
+        "    def handle(self, record): ...\n",
+    )
+
+    # Act
+    problems = _list_unknown_verb_problems(
+        _list_functions(tmp_path), _read_verbs(tmp_path / "CLAUDE.md"), []
+    )
+
+    # Assert
+    assert problems == [
+        "pkg.mod:Handler.handle: `handle` is not a verb in the table. Add it to the table "
         "under '### The verbs' in backend/CLAUDE.md, or rename the function."
     ]
 

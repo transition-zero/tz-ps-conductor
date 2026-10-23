@@ -2526,7 +2526,8 @@ JSON key all stay until a decision moves them.
 `tests/test_function_verbs.py` reads this table and the domain verbs below it, and fails
 on a function in `src/` or `libs/*/src/` whose name leads with any other verb. The names
 on `tests/function_verbs_allow_list.txt` broke the table when the test was written; the
-list only shrinks.
+list only shrinks. A method that overrides a library's is marked `@typing.override`; the
+test skips it (owner, 2026-10-23).
 
 | Verb | Means | When absent | Do not use for |
 | --- | --- | --- | --- |

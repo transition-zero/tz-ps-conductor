@@ -5,7 +5,7 @@ import os
 import threading
 from contextlib import ExitStack
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal, Self
+from typing import Any, ClassVar, Literal, Self, override
 
 from opentelemetry import metrics, trace
 from opentelemetry._logs import get_logger_provider, set_logger_provider
@@ -119,20 +119,24 @@ class _DelegatingSpanProcessor(SpanProcessor):
 
     # Each method reads the delegate once: a stop on another thread can clear it between
     # a check and a call.
+    @override
     def on_start(self, span: Span, parent_context: Context | None = None) -> None:
         if (delegate := self._delegate) is not None:
             # BatchSpanProcessor's own signature narrows this to the SDK's Span, a
             # subtype of the API's Span this override's contract is declared with.
             delegate.on_start(span, parent_context)  # type: ignore[arg-type]
 
+    @override
     def on_end(self, span: ReadableSpan) -> None:
         if (delegate := self._delegate) is not None:
             delegate.on_end(span)
 
+    @override
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         delegate = self._delegate
         return True if delegate is None else delegate.force_flush(timeout_millis)
 
+    @override
     def shutdown(self) -> None:
         if (delegate := self._delegate) is not None:
             delegate.shutdown()  # type: ignore[no-untyped-call]
@@ -155,14 +159,17 @@ class _DelegatingLogRecordProcessor(LogRecordProcessor):
     def set_delegate(self, processor: BatchLogRecordProcessor | None) -> None:
         self._delegate = processor
 
+    @override
     def on_emit(self, log_record: ReadWriteLogRecord) -> None:
         if (delegate := self._delegate) is not None:
             delegate.on_emit(log_record)
 
+    @override
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         delegate = self._delegate
         return True if delegate is None else delegate.force_flush(timeout_millis)
 
+    @override
     def shutdown(self) -> None:
         if (delegate := self._delegate) is not None:
             delegate.shutdown()  # type: ignore[no-untyped-call]
@@ -195,6 +202,7 @@ class _DelegatingMetricExporter(MetricExporter):
     def set_delegate(self, exporter: OTLPMetricExporter | None) -> None:
         self._delegate = exporter
 
+    @override
     def export(
         self, metrics_data: MetricsData, timeout_millis: float = 10000, **kwargs: Any
     ) -> MetricExportResult:
@@ -203,10 +211,12 @@ class _DelegatingMetricExporter(MetricExporter):
             return MetricExportResult.SUCCESS
         return delegate.export(metrics_data, timeout_millis=timeout_millis, **kwargs)
 
+    @override
     def force_flush(self, timeout_millis: float = 10000) -> bool:
         delegate = self._delegate
         return True if delegate is None else delegate.force_flush(timeout_millis)
 
+    @override
     def shutdown(self, timeout_millis: float = 30000, **kwargs: Any) -> None:
         if (delegate := self._delegate) is not None:
             delegate.shutdown(timeout_millis=timeout_millis, **kwargs)
