@@ -46,8 +46,8 @@ def get_fuel(net: Network, generator: str) -> Fuel:
     return Fuel(str(getattr(net.find_component("Generator", generator), "carrier", None)))
 
 
-@step(name="testing.read_convergence", version=1, recovery=Recovery.RECOMPUTE)
-def read_convergence(result: LoopResult[Network]) -> bool:
+@step(name="testing.is_converged", version=1, recovery=Recovery.RECOMPUTE)
+def is_converged(result: LoopResult[Network]) -> bool:
     return result.is_converged
 
 

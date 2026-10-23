@@ -8,7 +8,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, change, check, load, save, solve
 from tz_ps_testing.workflow_steps import (
     count_components,
-    read_convergence,
+    is_converged,
     set_fuel_cost,
     undecorated,
 )
@@ -96,7 +96,7 @@ def test_on_limit_continue_gives_the_loop_output_the_type_loop_result() -> None:
 
     with pytest.raises(TypeMismatchError, match="'save'.*'net'.*LoopResult"):
         workflow.copy().add_step("save", save, as_new_version_of=Var("base"))
-    workflow.add_step("is-converged", read_convergence, Output("raise-loop"))
+    workflow.add_step("is-converged", is_converged, Output("raise-loop"))
     workflow.add_step("save", save, Output("raise-loop").value, as_new_version_of=Var("base"))
     workflow.add_condition(
         "if-converged", Output("raise-loop").is_converged, then=Branch(), otherwise=Branch()
@@ -107,7 +107,7 @@ def test_on_limit_stop_gives_the_loop_output_the_type_of_its_input() -> None:
     workflow = _add_loop(_start_workflow(), _build_body())
 
     with pytest.raises(TypeMismatchError, match="'is-converged'.*'result'.*Network"):
-        workflow.copy().add_step("is-converged", read_convergence, Output("raise-loop"))
+        workflow.copy().add_step("is-converged", is_converged, Output("raise-loop"))
     workflow.add_step("save", save, as_new_version_of=Var("base"))
 
 
@@ -210,7 +210,7 @@ def test_a_step_in_a_body_cannot_read_a_step_outside_the_loop() -> None:
         "cheaper", set_fuel_cost, Output("load"), carrier="gas", cost_per_mwh=1.0
     )
 
-    with pytest.raises(StepNotFoundError, match="'load'"):
+    with pytest.raises(StepNotFoundError, match="'load'.*only its own steps"):
         _add_loop(_start_workflow(), body)
 
 

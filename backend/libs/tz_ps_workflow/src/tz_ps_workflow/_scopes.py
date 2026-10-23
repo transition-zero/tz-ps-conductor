@@ -16,7 +16,8 @@ from tz_ps_workflow.errors import (
 @dataclass(frozen=True)
 class Scope:
     """What a step at one place in a workflow can read: the variables, and the outputs of the
-    steps before it in its own branch and in each block that holds it."""
+    steps before it in its own branch and in each block that holds it, up to its loop body.
+    A loop body reads only its own steps, ``LoopInput()`` and the variables."""
 
     graph: WorkflowGraph
     outputs: Mapping[str, object] = field(default_factory=dict)
@@ -37,6 +38,12 @@ class Scope:
             return self._get_loop_input_type(place)
         return self._get_output_type(reference, place)
 
+    @property
+    def _reach(self) -> str:
+        if self.loop_input_type is None:
+            return "no step before it has that id at its level or a level that holds it"
+        return "a loop body reads only its own steps, LoopInput() and the variables"
+
     def _get_loop_input_type(self, place: str) -> object:
         if self.loop_input_type is None:
             raise LoopInputOutsideLoopError(
@@ -48,8 +55,7 @@ class Scope:
     def _get_output_type(self, output: Output, place: str) -> object:
         if output.step_id not in self.outputs:
             raise StepNotFoundError(
-                f"{place} reads the output of {output.step_id!r}, but no step before it has that "
-                "id at its level or a level that holds it"
+                f"{place} reads the output of {output.step_id!r}, but {self._reach}"
             )
         output_type = self.outputs[output.step_id]
         for index in range(len(output.attributes)):
