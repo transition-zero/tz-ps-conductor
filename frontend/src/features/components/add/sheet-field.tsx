@@ -11,7 +11,6 @@ import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import { Field, FieldGroup, FieldLabel } from "#/ui/components/field";
-import { Input } from "#/ui/components/input";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -46,13 +45,14 @@ import { useDraft } from "../use-draft";
 // readers, through the input's aria-describedby. It floats over the rows below and
 // lets clicks through: in the flow, its collapse on blur would move the next row
 // between mousedown and mouseup, and a click on a checkbox there would be lost.
-function SheetRow({
+export function SheetRow({
 	label,
 	htmlFor,
 	hint,
 	help,
 	invalid,
 	message,
+	after,
 	children,
 }: {
 	label: string;
@@ -61,6 +61,7 @@ function SheetRow({
 	help?: string;
 	invalid: boolean;
 	message: FieldMessages;
+	after?: ReactNode;
 	children: (describedBy: string | undefined) => ReactNode;
 }) {
 	const [focused, setFocused] = useState(false);
@@ -95,6 +96,7 @@ function SheetRow({
 				<div id={messageId} className="empty:hidden">
 					<FieldMessage {...message} compact />
 				</div>
+				{after}
 				{helped && (
 					<p
 						id={helpId}
@@ -148,37 +150,6 @@ export function HeldNote({
 		<p className="text-muted-foreground text-sm">
 			{label}: {fields.map((field) => field.display_name).join(", ")}.
 		</p>
-	);
-}
-
-export function NameField({
-	value,
-	error,
-	onChange,
-}: {
-	value: string;
-	error: string | undefined;
-	onChange: (value: string) => void;
-}) {
-	return (
-		<SheetRow
-			label="Name"
-			htmlFor="add-component-name"
-			hint="required"
-			invalid={error !== undefined}
-			message={{ error, value }}
-		>
-			{(describedBy) => (
-				<Input
-					id="add-component-name"
-					value={value}
-					onChange={(event) => onChange(event.target.value)}
-					aria-invalid={error !== undefined}
-					aria-describedby={describedBy}
-					className="h-7"
-				/>
-			)}
-		</SheetRow>
 	);
 }
 

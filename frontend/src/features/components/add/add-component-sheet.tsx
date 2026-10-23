@@ -1,4 +1,6 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
+import { toast } from "sonner";
+import { formatCount } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Button } from "#/ui/components/button";
 import { FieldGroup } from "#/ui/components/field";
@@ -12,13 +14,19 @@ import {
 } from "#/ui/components/sheet";
 import {
 	createComponent,
+	type Draft,
 	type DraftRow,
 	editField,
 	type IncomingField,
 	renameComponent,
 	sameValue,
 } from "../draft/draft";
-import { updateDraft } from "../draft/store";
+import {
+	draftRevision,
+	readDraft,
+	updateDraft,
+	writeDraft,
+} from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { type FieldHelper, helpersFor } from "../field-helper";
 import {
@@ -27,10 +35,12 @@ import {
 	nextFreeName,
 	parseValue,
 } from "../grid/values";
+import { expandColumnar } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
-import { singular } from "../type-label";
+import { singular, typeLabel } from "../type-label";
+import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
 import { constraintAdvisories, type Messages } from "./sense-warning";
-import { HeldNote, NameField, SheetField, SheetSection } from "./sheet-field";
+import { HeldNote, SheetField, SheetSection } from "./sheet-field";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
@@ -70,6 +80,47 @@ const offered = (field: FieldDescription) =>
 	field.series_support !== "required";
 
 const isCurve = (value: unknown) => typeof value === "object" && value !== null;
+
+const spliced = <T,>(
+	items: readonly T[],
+	start: number,
+	removed: number,
+	added: readonly T[] = [],
+): T[] => [...items.slice(0, start), ...added, ...items.slice(start + removed)];
+
+// G1 gives G2 and G09 gives G10; a name with no number at its end gives `<name> 2`.
+function nameAfter(
+	above: string,
+	taken: ReadonlySet<string>,
+	base: string,
+): string {
+	const numbered = /^(.*?)(\d+)$/.exec(above);
+	if (numbered === null) {
+		return nextFreeName(above === "" ? base : above, taken);
+	}
+	const [, prefix = "", digits = ""] = numbered;
+	for (let next = Number(digits) + 1; ; next++) {
+		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
+		if (!taken.has(name)) {
+			return name;
+		}
+	}
+}
+
+const LISTED = new Intl.ListFormat("en-GB", { type: "conjunction" });
+const MOST_LISTED = 5;
+
+function listNames(names: readonly string[]): string {
+	const named = names.filter((name) => name !== "");
+	return LISTED.format(
+		named.length <= MOST_LISTED
+			? named
+			: [
+					...named.slice(0, MOST_LISTED - 1),
+					`${formatCount(named.length - MOST_LISTED + 1)} more`,
+				],
+	);
+}
 
 function sourceTexts(
 	fields: readonly FieldDescription[],
@@ -140,14 +191,21 @@ function AddComponentForm({
 			? rows
 			: rows.filter((row) => row.key !== editing.key),
 	);
-	const [name, setName] = useState(() =>
-		editing !== undefined
-			? editing.body.name
-			: nextFreeName(
-					source?.row.body.name ?? `New ${singular(componentType)}`,
-					inUse,
-				),
+	const newBase = `New ${singular(componentType)}`;
+	const [names, setNames] = useState<readonly NameEntry[]>(() => [
+		{
+			id: 0,
+			text:
+				editing !== undefined
+					? editing.body.name
+					: nextFreeName(source?.row.body.name ?? newBase, inUse),
+		},
+	]);
+	const nextNameId = useRef(1);
+	const [touchedNames, setTouchedNames] = useState<ReadonlySet<number>>(
+		new Set(),
 	);
+	const [focusName, setFocusName] = useState<number>();
 	const series = new Set(source?.series);
 	const heldSeries = fields.filter(
 		(field) => editing !== undefined && series.has(field.name),
@@ -174,7 +232,6 @@ function AddComponentForm({
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
-	const [nameTouched, setNameTouched] = useState(false);
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
 
@@ -186,8 +243,52 @@ function AddComponentForm({
 		(field) => field.required !== true && !isUsual(field),
 	);
 
-	const trimmed = name.trim();
-	const nameError = nameProblem(trimmed, "", inUse);
+	const trimmedNames = names.map((entry) => entry.text.trim());
+	const trimmed = trimmedNames[0] ?? "";
+	const nameErrors = trimmedNames.map(
+		(name, index) =>
+			nameProblem(name, "", inUse) ??
+			(trimmedNames.indexOf(name) < index
+				? `${name} is listed twice.`
+				: undefined),
+	);
+	const shownNameErrors = names.map((entry, index) =>
+		attempted || touchedNames.has(entry.id) ? nameErrors[index] : undefined,
+	);
+
+	const newNames = (lines: readonly string[]) =>
+		lines.map((text) => ({ id: nextNameId.current++, text }));
+	const touch = (entries: readonly NameEntry[]) =>
+		setTouchedNames(
+			(current) => new Set([...current, ...entries.map((entry) => entry.id)]),
+		);
+	const changeName = (index: number, text: string) => {
+		const entry = names[index];
+		if (entry === undefined) {
+			return;
+		}
+		setNames(spliced(names, index, 1, [{ ...entry, text }]));
+		touch([entry]);
+	};
+	const addName = (after: number) => {
+		const taken = new Set([...inUse, ...trimmedNames]);
+		const added = newNames([
+			nameAfter(trimmedNames[after] ?? "", taken, newBase),
+		]);
+		setNames(spliced(names, after + 1, 0, added));
+		setFocusName(added[0]?.id);
+	};
+	const removeName = (index: number) => {
+		const kept = spliced(names, index, 1);
+		setNames(kept);
+		setFocusName(kept[Math.max(0, index - 1)]?.id);
+	};
+	const pasteNames = (index: number, lines: readonly string[]) => {
+		const added = newNames(lines.slice(0, MOST_NAMES - names.length + 1));
+		setNames(spliced(names, index, 1, added));
+		touch(added);
+	};
+
 	const parsed = new Map(
 		inputs.map((field) => [
 			field.name,
@@ -240,7 +341,7 @@ function AddComponentForm({
 		event.preventDefault();
 		setAttempted(true);
 		if (
-			nameError !== undefined ||
+			nameErrors.some((error) => error !== undefined) ||
 			inputs.some((field) => errorOf(field) !== undefined)
 		) {
 			return;
@@ -255,13 +356,48 @@ function AddComponentForm({
 			applyEdit(editing, values);
 			return;
 		}
-		const body = Object.fromEntries(
-			values.filter(([, value]) => value !== null),
-		);
+		const records = expandColumnar({
+			...Object.fromEntries(values),
+			name: trimmedNames,
+		});
+		if ("problem" in records) {
+			return;
+		}
+		const bodies = records.map((record) => ({
+			...Object.fromEntries(
+				Object.entries(record).filter(([, value]) => value !== null),
+			),
+			name: String(record.name),
+		}));
+		const before = readDraft(scope.project, scope.network);
 		updateDraft(scope.project, scope.network, baseVersion, (draft) =>
-			createComponent(draft, type, { ...body, name: trimmed }),
+			bodies.reduce((next, body) => createComponent(next, type, body), draft),
 		);
+		if (bodies.length > 1) {
+			toastUndo(bodies.length, before);
+		}
 		onDone();
+	};
+
+	const toastUndo = (count: number, before: Draft | undefined) => {
+		const after = draftRevision(scope.project, scope.network);
+		toast.success(
+			`Added ${formatCount(count)} ${typeLabel(type)} to your draft.`,
+			{
+				action: {
+					label: "Undo",
+					onClick: () => {
+						if (draftRevision(scope.project, scope.network) !== after) {
+							toast.error(
+								"Your draft changed after the add, so it was not undone.",
+							);
+							return;
+						}
+						writeDraft(scope.project, scope.network, before);
+					},
+				},
+			},
+		);
 	};
 
 	const advisories = constraintAdvisories(componentType, fields, texts);
@@ -315,13 +451,16 @@ function AddComponentForm({
 				<HeldNote label="Series are not edited here" fields={heldSeries} />
 				<HeldNote label="Curves are not edited here" fields={heldCurves} />
 				<FieldGroup className="gap-2">
-					<NameField
-						value={name}
-						error={attempted || nameTouched ? nameError : undefined}
-						onChange={(value) => {
-							setName(value);
-							setNameTouched(true);
-						}}
+					<NamesField
+						names={names}
+						errors={shownNameErrors}
+						several={editing === undefined}
+						focus={focusName}
+						onFocused={() => setFocusName(undefined)}
+						onChange={changeName}
+						onAdd={addName}
+						onRemove={removeName}
+						onPaste={pasteNames}
 					/>
 					{required.map(renderField)}
 				</FieldGroup>
@@ -346,12 +485,21 @@ function AddComponentForm({
 						</Button>
 					))}
 			</div>
-			<SheetFooter className="flex-row justify-end border-t">
+			<SheetFooter className="flex-row flex-wrap justify-end border-t">
+				{names.length > 1 && (
+					<p className="basis-full text-muted-foreground text-sm">
+						Adds {listNames(trimmedNames)}.
+					</p>
+				)}
 				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>
 				<Button type="submit">
-					{editing === undefined ? "Add to draft" : "Apply to draft"}
+					{editing !== undefined
+						? "Apply to draft"
+						: names.length > 1
+							? `Add ${formatCount(names.length)} ${typeLabel(type)} to draft`
+							: "Add to draft"}
 				</Button>
 			</SheetFooter>
 		</form>
