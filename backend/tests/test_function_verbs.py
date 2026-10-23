@@ -8,6 +8,9 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
+# A name can be added to the list together with a function that passes the other checks,
+# so only this count refuses it. Lower it as the list shrinks; never raise it.
+ALLOW_LIST_LENGTH = 368
 
 # A property, a fixture and a route take their names from elsewhere: a noun by the naming
 # rules, and the route's `operation_id` in the contract.
@@ -134,6 +137,22 @@ def _list_stale_allow_list_problems(
     return problems
 
 
+def _list_allow_list_length_problems(allowed: list[str], pinned_length: int) -> list[str]:
+    if len(allowed) > pinned_length:
+        return [
+            f"The allow list holds {len(allowed)} names, more than the {pinned_length} pinned, "
+            "and it only shrinks. Delete the new line, then add the verb to the table under "
+            "'### The verbs' in backend/CLAUDE.md, or rename the function."
+        ]
+    if len(allowed) < pinned_length:
+        return [
+            f"The allow list holds {len(allowed)} names, fewer than the {pinned_length} "
+            f"pinned. Set ALLOW_LIST_LENGTH in backend/tests/test_function_verbs.py to "
+            f"{len(allowed)}."
+        ]
+    return []
+
+
 def _write_backend(backend: Path, source: str) -> None:
     (backend / "src" / "pkg").mkdir(parents=True)
     (backend / "src" / "pkg" / "mod.py").write_text(source, encoding="utf-8")
@@ -165,6 +184,17 @@ def test_the_allow_list_holds_only_names_that_exist_and_still_break_the_table() 
     problems = _list_stale_allow_list_problems(
         functions, _read_verbs(VOCABULARY), _read_allow_list(ALLOW_LIST)
     )
+
+    # Assert
+    assert not problems, "\n".join(problems)
+
+
+def test_the_allow_list_is_as_long_as_its_pin() -> None:
+    # Arrange
+    allowed = _read_allow_list(ALLOW_LIST)
+
+    # Act
+    problems = _list_allow_list_length_problems(allowed, ALLOW_LIST_LENGTH)
 
     # Assert
     assert not problems, "\n".join(problems)
@@ -211,4 +241,28 @@ def test_an_allow_list_entry_that_is_gone_or_now_passes_is_refused(tmp_path: Pat
         "pkg.mod:get_value: now leads with a verb in the table. Delete its line from the "
         "allow list.",
         "pkg.mod:renamed_away: no longer exists. Delete its line from the allow list.",
+    ]
+
+
+def test_an_allow_list_longer_or_shorter_than_its_pin_is_refused() -> None:
+    # Arrange
+    allowed = ["pkg.mod:fetch_value", "pkg.mod:lookup_value"]
+
+    # Act
+    problems = [
+        _list_allow_list_length_problems(allowed, pinned_length) for pinned_length in (1, 2, 3)
+    ]
+
+    # Assert
+    assert problems == [
+        [
+            "The allow list holds 2 names, more than the 1 pinned, and it only shrinks. "
+            "Delete the new line, then add the verb to the table under '### The verbs' in "
+            "backend/CLAUDE.md, or rename the function."
+        ],
+        [],
+        [
+            "The allow list holds 2 names, fewer than the 3 pinned. Set "
+            "ALLOW_LIST_LENGTH in backend/tests/test_function_verbs.py to 2."
+        ],
     ]
