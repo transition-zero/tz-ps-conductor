@@ -6,9 +6,9 @@ argument-hint: "cascade <pr> | check <pr>"
 
 # Stack
 
-A stack is a chain of PRs in which each rung's base is the branch of the rung below. The
-recipe is the root `CLAUDE.md`'s ("Cascade a stack with `git rebase --onto`…"). This skill
-runs it the same way every time, for anyone: people, `/epic build`, and the PR steward.
+A stack is a chain of PRs in which each rung's base is the branch of the rung below. This
+skill is the recipe for moving one, and runs it the same way every time, for anyone:
+people, `/epic build`, and the PR steward.
 
 `R` is `repos/transition-zero/tz-ps-composer`.
 
@@ -126,7 +126,10 @@ retargeted to `main`. The child still carries the parent's pre-squash commits.
   commits contain the merged PR's last head. Run
   `git merge-base --is-ancestor <merged head> <child head>`; it exits 0 for that child.
 - The merged PR's last head is `gh api "$R/pulls/<merged>" --jq .head.sha`. It is the
-  child's `<parent's old head>`. `origin/main` is its `<parent's new head>`.
+  child's `<parent's old head>`. `origin/main` is its `<parent's new head>`. Always name
+  it: `git rebase origin/main <child>` replays the parent's pre-squash commits, and
+  `git rebase --onto origin/main` with no old head takes the child's configured upstream
+  as the range and can drop every commit of the child's.
 - Move that child as a rung above, by its draft state. Then cascade from it:
   `/stack cascade <child>`.
 - If GitHub has already restacked the child onto `main`, step 3's ancestor check skips it.
@@ -136,8 +139,8 @@ retargeted to `main`. The child still carries the parent's pre-squash commits.
 `/stack check <n>`: `<n>` is the top rung. In its worktree, and in a fresh one after
 `make install`, run each check with its output sent to a file and only the tail read:
 
-- `make check`, the root target: lint, both test suites, the frontend typecheck and the
-  frontend build, as CI runs them.
+- `make check`, the root target: lint, the backend, frontend and desktop test suites,
+  and the frontend and desktop typecheck and build, as CI runs them.
 - `make -C frontend api`, then `git status --short`, which must print nothing: the
   generated SDK is up to date.
 
