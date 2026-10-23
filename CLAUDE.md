@@ -109,7 +109,8 @@ When the name and signature already say what a function or class does, or the bo
 trivial, it gets no docstring; that is the normal case, not a gap. Where one is earned,
 it holds only what the reader cannot get from the name and the code, in the fewest
 sentences that carry it: no restating the name, no parameter or return blocks that
-repeat the types, no history.
+repeat the types, no raises or `@throws` for an error the code does not guard, no
+history. This holds for JSDoc as for Python docstrings.
 
 Never write, and delete on sight:
 
