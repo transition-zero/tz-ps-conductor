@@ -14,18 +14,21 @@ from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, build_url
-from tz_ps_models import SERIES_COLUMNS, FloatArray, SeriesIdentity
+from tz_ps_models import SERIES_COLUMNS, FloatArray, NetworkModel, SeriesIdentity
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _WANTED_FROM_THE_PREVIOUS_VERSION,
     _WANTED_FROM_THE_UPDATE,
+    ParquetSeriesReader,
     StoredSeries,
     VersionToWrite,
     _build_update_rows_query,
     _create_wanted_table,
     build_version_to_write,
+    list_parquet_series,
     open_series_connection,
+    parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
@@ -58,6 +61,30 @@ def write_both_objects(
     version_to_write = build_version_to_write(document, HANDOVER_INLINE_LIMIT)
     _write_topology(handover, version_to_write.document)
     _write_series(handover, version_to_write.series_values, stored, limits)
+
+
+def write_network_into_handover(
+    network: NetworkModel, handover: NetworkHandover, limits: DuckdbLimits
+) -> None:
+    version = build_version_to_write(
+        network.serialize_with_series_lengths(),
+        HANDOVER_INLINE_LIMIT,
+        dict(network.iterate_series_values()),
+    )
+    try:
+        _write_topology(handover, version.document)
+        _write_series_values(handover, version.series_values, limits)
+    except Exception:
+        # The write commits when its stream closes, so what it left behind reads as a
+        # whole object.
+        handover.discard()
+        raise
+
+
+def read_network_from_handover(handover: NetworkHandover, limits: DuckdbLimits) -> NetworkModel:
+    document = read_topology(handover)
+    reader = ParquetSeriesReader(handover.series, limits)
+    return parse_stored_network(document, reader.read_values(list_parquet_series(document)))
 
 
 def write_version_into_handover(
@@ -138,6 +165,18 @@ def _write_series(
         connection.execute(
             f"COPY ({_build_series_query(stored)}) "
             f"TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
+        )
+
+
+def _write_series_values(
+    handover: NetworkHandover,
+    series_values: Mapping[SeriesIdentity, FloatArray],
+    limits: DuckdbLimits,
+) -> None:
+    with open_series_connection(limits, series_values, handover.series) as connection:
+        connection.execute(
+            f"COPY (SELECT * FROM {SERIES_VIEW}) TO {encode_sql_literal(SERIES_URL)} "
+            f"({PARQUET_COPY_OPTIONS})"
         )
 
 

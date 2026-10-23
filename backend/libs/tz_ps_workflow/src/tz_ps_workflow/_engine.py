@@ -12,6 +12,7 @@ from typing import Final, cast
 from tz_ps_models import WorkflowRunStatus
 from tz_ps_ports import StepRecorder
 
+from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._step_definition import StepDefinition
 from tz_ps_workflow.errors import StepOutsideRunError
@@ -67,8 +68,14 @@ class _ActiveRun:
         except Exception as error:
             self.report.record_step_failed(step_key, error)
             raise
-        self.report.record_step_succeeded(step_key)
+        self._record_step_ended(step_key, output)
         return output
+
+    def _record_step_ended(self, step_key: str, output: object) -> None:
+        if isinstance(output, FeasibilityReport) and not output.is_feasible:
+            self.report.record_step_infeasible(step_key, output.detail)
+        else:
+            self.report.record_step_succeeded(step_key)
 
     async def _run_through_recorder(self, step_key: str, invocation: StepInvocation) -> object:
         function, arguments, keywords = (

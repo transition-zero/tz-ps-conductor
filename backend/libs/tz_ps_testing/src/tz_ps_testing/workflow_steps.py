@@ -3,10 +3,14 @@ in an installed package."""
 
 from __future__ import annotations
 
+import json
 from enum import StrEnum
+from pathlib import Path
 
+from pydantic import BaseModel, ConfigDict
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import LoopResult, Recovery, step
+from tz_ps_workflow.steps import SolveResult
 
 from tz_ps_composer import Network, Project
 
@@ -14,6 +18,17 @@ from tz_ps_composer import Network, Project
 class Fuel(StrEnum):
     GAS = "gas"
     COAL = "coal"
+
+
+class Estimate(BaseModel):
+    """The shape of a solve's result, with a number for its objective, so that a condition can
+    order on it."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    is_feasible: bool
+    objective: float
+    network: Network
 
 
 @step(name="testing.load", version=1)
@@ -59,7 +74,7 @@ def set_carrier(net: Network, generators: tuple[str, ...], carrier: Fuel) -> Net
 
 
 @step(name="testing.update_component", version=1, recovery=Recovery.RECOMPUTE)
-def set_component_values(
+def update_component(
     net: Network, component_type: str, name: str, **attributes: float | str | None
 ) -> Network:
     net.update_component(component_type, name, set=attributes)
@@ -80,7 +95,7 @@ def set_description(net: Network, description: object) -> Network:
 
 
 @step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)
-def calculate_component_count(net: Network, component_type: str) -> int:
+def count_components(net: Network, component_type: str) -> int:
     return len(net.list_components(component_type))
 
 
@@ -98,5 +113,18 @@ def save_another_version(net: Network, title: str) -> Network:
     return net
 
 
-def build_unchanged_network(net: Network) -> Network:
+@step(name="testing.estimate", version=1, recovery=Recovery.RECOMPUTE)
+def estimate(net: Network) -> Estimate:
+    return Estimate(is_feasible=True, objective=0.0, network=net)
+
+
+@step(name="testing.keep_solve_result", version=1)
+def keep_solve_result(result: SolveResult, path: str) -> None:
+    """Appends one JSON line of every field but the network, because a run in this process
+    keeps no step output a test could read."""
+    with Path(path).open("a", encoding="utf-8") as kept:
+        kept.write(json.dumps(result.model_dump(mode="json", exclude={"network"})) + "\n")
+
+
+def undecorated(net: Network) -> Network:
     return net
