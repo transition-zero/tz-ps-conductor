@@ -572,7 +572,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   compares the two syntax trees, so only the layout, the comments and the order of the
   imports can differ. A refusal names the first part outside the grammar. The exception is a
   part that the graph decides, such as the place of `id=` among the keywords: the comparison
-  finds it, and only when nothing else refuses. One `UserWarning` lists each comment but the
+  finds it, and only when nothing else refuses. The builder reads the steps of a pass
+  function at its loop call, so a builder refusal there comes before one later in the
+  workflow function. One `UserWarning` lists each comment but the
   header, because the next `write` removes them. `parse_generated_text` is the strict check
   of recovery: the text must equal the generated text, byte for byte.
 - **The parser imports only the modules that a `tz_ps_workflow.steps` entry point

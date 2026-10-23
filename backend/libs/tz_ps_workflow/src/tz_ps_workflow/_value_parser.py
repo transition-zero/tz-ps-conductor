@@ -55,11 +55,22 @@ def _parse_comparison(node: ast.Compare, names: FunctionNames) -> Condition:
             node,
             f"{names.build_code_quote(node)} is not a comparison of <, <=, >, >=, == or != alone",
         )
-    left = parse_value(node.left, names)
-    right = parse_value(node.comparators[0], names)
+    left, right = _parse_sides(node, names)
     if operator in _EQUALITIES:
         return _EQUALITIES[operator](left, right)
     return Comparison(left, _ORDER_OPERATORS[operator], right)
+
+
+def _parse_sides(node: ast.Compare, names: FunctionNames) -> tuple[object, object]:
+    left = parse_value(node.left, names)
+    right = parse_value(node.comparators[0], names)
+    if not (isinstance(left, Reference) or isinstance(right, Reference)):
+        raise names.build_refusal(
+            node,
+            f"{names.build_code_quote(node)} compares two plain values, and a side of a "
+            "comparison is a reference",
+        )
+    return left, right
 
 
 def _parse_tested_reference(node: ast.expr, names: FunctionNames) -> Reference:

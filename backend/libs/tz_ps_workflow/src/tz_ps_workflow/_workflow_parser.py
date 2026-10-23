@@ -7,7 +7,7 @@ from inspect import Parameter
 from typing import Final
 
 from tz_ps_workflow._function_names import FunctionNames
-from tz_ps_workflow._import_parser import NEXT_PASS, ImportedName
+from tz_ps_workflow._import_parser import FINISHED, NEXT_PASS, ImportedName
 from tz_ps_workflow._module_parts import ModuleParts, build_read_names
 from tz_ps_workflow._names import LOOP_INPUT_NAME
 from tz_ps_workflow._parsed import ParsedBody, ParsedPass, ParsedVariable, ParsedWorkflow
@@ -64,6 +64,7 @@ class _BodyParse:
         function = workflow.node
         _validate_no_decorator(self.source, function)
         parameters = _list_parameters(self.source, function)
+        _validate_no_loop_input(self.source, function, parameters)
         _validate_no_type_parameter(self.source, function)
         names = self._build_names(function, [parameter.node.arg for parameter in parameters])
         for parameter in parameters:
@@ -75,16 +76,22 @@ class _BodyParse:
     def _parse_pass(self, function: ast.FunctionDef, passes: PassNames) -> None:
         """A pass function ends with ``return NextPass(...)``, and its stop test is an ``if``
         with no ``else`` at its top level."""
-        passes.add_read(function, self.source)
-        _validate_no_decorator(self.source, function)
-        names = self._build_names(function, _list_pass_variables(self.source, function))
-        _validate_no_type_parameter(self.source, function)
-        context = BlockContext(replace(names, is_pass=True), passes, can_hold_stop_test=True)
+        names = self._parse_pass_head(function, passes)
+        context = BlockContext(names, passes, can_hold_stop_test=True)
         *statements, last = function.body
         parsed = tuple(parse_statement(statement, context) for statement in statements)
         if find_returned_call(last, NEXT_PASS, names) is None:
             raise self.source.build_refusal(last, "a pass function ends with return NextPass(...)")
         self.parsed.passes[function.name] = ParsedPass(function, parsed)
+
+    def _parse_pass_head(self, function: ast.FunctionDef, passes: PassNames) -> FunctionNames:
+        passes.add_read(function, self.source)
+        _validate_no_decorator(self.source, function)
+        variables = _list_pass_variables(self.source, function)
+        _validate_no_type_parameter(self.source, function)
+        names = replace(self._build_names(function, variables), is_pass=True)
+        _validate_pass_returns(function, names)
+        return names
 
     def _build_names(self, function: ast.FunctionDef, variables: list[str]) -> FunctionNames:
         read_names = build_read_names([function])
@@ -125,6 +132,39 @@ def _list_parameters(source: Source, function: ast.FunctionDef) -> list[_Paramet
     undefaulted = len(arguments.args) - len(arguments.defaults)
     defaults: list[ast.expr | None] = [*([None] * undefaulted), *arguments.defaults]
     return [_Parameter(*pair) for pair in zip(arguments.args, defaults, strict=True)]
+
+
+def _validate_no_loop_input(
+    source: Source, function: ast.FunctionDef, parameters: list[_Parameter]
+) -> None:
+    """A pass function in the place of the workflow function is refused before the builder
+    reads ``loop_input`` as a variable."""
+    if parameters and parameters[0].node.arg == LOOP_INPUT_NAME:
+        raise source.build_refusal(
+            function,
+            f"the first function of a generated module is its workflow function, which takes no "
+            f"{LOOP_INPUT_NAME}",
+        )
+
+
+def _validate_pass_returns(function: ast.FunctionDef, names: FunctionNames) -> None:
+    """The types inside the brackets follow from the graph, so the comparison with the
+    generated module reads them."""
+    returns = function.returns
+    is_pass_type = (
+        isinstance(returns, ast.BinOp)
+        and isinstance(returns.op, ast.BitOr)
+        and _is_subscript_of(returns.left, FINISHED, names)
+        and _is_subscript_of(returns.right, NEXT_PASS, names)
+    )
+    if not is_pass_type:
+        raise names.build_refusal(
+            returns or function, "a pass function returns Finished[...] | NextPass[...]"
+        )
+
+
+def _is_subscript_of(node: ast.expr, called: ImportedName, names: FunctionNames) -> bool:
+    return isinstance(node, ast.Subscript) and names.find_import(node.value) == called
 
 
 def _list_pass_variables(source: Source, function: ast.FunctionDef) -> list[str]:
