@@ -616,11 +616,11 @@ describe("planImport: values (decision F)", () => {
 
 	test("strips one formula guard from a cell", () => {
 		// Act
-		const planned = plan("name,bus,carrier\n'-G3,B1,'=wind");
+		const planned = plan(`name,bus,carrier\n'-G3,"'\nB1",'=wind`);
 
 		// Assert
 		expect(rowNamed(planned, "-G3").values).toEqual({
-			bus: "B1",
+			bus: "\nB1",
 			carrier: "=wind",
 		});
 	});

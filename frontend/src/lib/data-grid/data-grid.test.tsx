@@ -235,7 +235,7 @@ describe("export", () => {
 		// Arrange
 		const rows: Plant[] = [
 			{ id: "p1", name: "=HYPERLINK(1)", technology: "@solar", capacity: -5 },
-			{ id: "p2", name: "'=quoted", technology: "hydro", capacity: 1 },
+			{ id: "p2", name: "'=quoted", technology: "\nhydro", capacity: 1 },
 		];
 		renderWithQuery(
 			<DataGrid
@@ -252,9 +252,9 @@ describe("export", () => {
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+		expect((await downloads[0]?.text)?.split("\r\n")).toEqual([
 			'"Name","Technology","Capacity"',
-			`"''=quoted","hydro","1"`,
+			`"''=quoted","'\nhydro","1"`,
 			`"'=HYPERLINK(1)","'@solar","-5"`,
 		]);
 	});
