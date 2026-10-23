@@ -1,5 +1,5 @@
 """Owns handler attachment for the packages that log: each calls
-logging.getLogger(__name__) and never basicConfig()/addHandler().
+logging.getLogger(__name__) and adds no handler beyond the NullHandler in its __init__.
 
 Every package that logs needs naming here. A package left out still logs, but to
 Python's lastResort handler - bare stderr, no timestamp or level, and unaffected
@@ -28,6 +28,17 @@ _OWN_LOGGER_NAMES = (
     "tz_ps_durable_runner",
     "tz_ps_http",
 )
+_THIRD_PARTY_LOGGER_NAMES = (
+    "uvicorn",
+    "uvicorn.error",
+    "uvicorn.access",
+    "dbos",
+    "alembic",
+    "httpx",
+)
+_SOLVE_LIBRARY_LOGGER_NAMES = ("pypsa", "linopy", "calliope")
+# The solve libraries' detail is the run log's. sqlalchemy's INFO is every SQL statement.
+_WARNING_ONLY_LOGGER_NAMES = (*_SOLVE_LIBRARY_LOGGER_NAMES, "sqlalchemy")
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 SOLVER_ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 
@@ -128,33 +139,78 @@ def configure_logging(config: LoggingConfig) -> None:
             handlers.append(file_handler)
 
         lowest_level = _calculate_lowest_level(effective)
-        for name in _list_logger_names():
-            logger = logging.getLogger(name)
-            for handler in list(logger.handlers):
-                logger.removeHandler(handler)
-                handler.close()
-            logger.propagate = False
-            logger.setLevel(lowest_level)
-            for handler in handlers:
-                logger.addHandler(handler)
+        for name in (*_list_logger_names(), *_THIRD_PARTY_LOGGER_NAMES):
+            _set_handlers(logging.getLogger(name), handlers, lowest_level)
+        for name in _WARNING_ONLY_LOGGER_NAMES:
+            _set_handlers(logging.getLogger(name), handlers, logging.WARNING)
 
         _last_applied = effective
 
 
-def configure_forwarded_logging(config: LoggingConfig) -> None:
-    """For a process whose root logger hands every record to the process that started it:
-    each package logger makes the records ``config`` would write and keeps no handler of its
-    own, so nothing is written twice and no second process rotates the log file."""
+def _set_handlers(logger: logging.Logger, handlers: list[logging.Handler], level: int) -> None:
+    _remove_handlers(logger)
+    logger.propagate = False
+    logger.setLevel(level)
+    for handler in handlers:
+        logger.addHandler(handler)
+
+
+def _remove_handlers(logger: logging.Logger) -> None:
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()
+
+
+def configure_forwarded_logging(
+    config: LoggingConfig, write_log_record: Callable[[logging.LogRecord], None]
+) -> None:
+    """For a process that hands every record to the process that started it, through
+    ``write_log_record`` on its root logger: each package logger makes the records
+    ``config`` would write and keeps no handler of its own, so nothing is written twice and
+    no second process rotates the log file."""
     global _last_applied
     with _lock:
         for name in _list_logger_names():
             logger = logging.getLogger(name)
-            for handler in list(logger.handlers):
-                logger.removeHandler(handler)
-                handler.close()
+            _remove_handlers(logger)
             logger.propagate = True
             logger.setLevel(_calculate_lowest_level(config))
+        root = logging.getLogger()
+        _remove_forwarding_handlers(root)
+        root.addHandler(_ForwardingHandler(write_log_record))
         _last_applied = None
+
+
+class _SolveLibraryFloor(logging.Filter):
+    """The process that started this one handles a forwarded record without checking its
+    logger's level, so only this drops a solve library's records below WARNING."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        return (
+            record.levelno >= logging.WARNING
+            or record.name.partition(".")[0] not in _SOLVE_LIBRARY_LOGGER_NAMES
+        )
+
+
+class _ForwardingHandler(logging.Handler):
+    def __init__(self, write_log_record: Callable[[logging.LogRecord], None]) -> None:
+        super().__init__()
+        self._write_log_record = write_log_record
+        self.addFilter(_SolveLibraryFloor())
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self._write_log_record(record)
+        except Exception:
+            self.handleError(record)
+
+
+def _remove_forwarding_handlers(logger: logging.Logger) -> None:
+    for handler in list(logger.handlers):
+        if isinstance(handler, _ForwardingHandler):
+            logger.removeHandler(handler)
 
 
 def _calculate_lowest_level(config: LoggingConfig) -> int:
@@ -213,24 +269,28 @@ def _replace_handlers(
 
 
 def clear_logging_handlers() -> None:
-    """Clear cached state and restore the logger to its pre-configure_logging
-    default: a single NullHandler, propagation on, level unset.
+    """Clear cached state and restore each package logger to its pre-configure_logging
+    default: a single NullHandler, propagation on, level unset. A third-party logger
+    it routes is left bare, and the root loses a forwarding handler.
 
     Test-only: the autouse fixture in tests/conftest.py calls this before
     and after every test so configure_logging's module-level cache and the
-    "tz_ps_datawarehouse" logger's handlers never leak between tests. It must
-    restore the NullHandler (rather than leaving the logger bare) because
-    tz_ps_datawarehouse/__init__.py only attaches one once, at import time -
-    the whole test suite (composer and datawarehouse tests alike) shares that
-    same logger instance for the life of the process.
+    loggers' handlers never leak between tests. It must restore the NullHandler
+    (rather than leaving the logger bare) because each package's __init__ attaches
+    one only once, at import time - the whole test suite shares those logger
+    instances for the life of the process.
     """
     global _last_applied
     _last_applied = None
     for name in _list_logger_names():
         logger = logging.getLogger(name)
-        for handler in list(logger.handlers):
-            logger.removeHandler(handler)
-            handler.close()
+        _remove_handlers(logger)
         logger.propagate = True
         logger.setLevel(logging.NOTSET)
         logger.addHandler(logging.NullHandler())
+    _remove_forwarding_handlers(logging.getLogger())
+    for name in (*_THIRD_PARTY_LOGGER_NAMES, *_WARNING_ONLY_LOGGER_NAMES):
+        logger = logging.getLogger(name)
+        _remove_handlers(logger)
+        logger.propagate = True
+        logger.setLevel(logging.NOTSET)

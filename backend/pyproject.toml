@@ -107,11 +107,17 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "T20"]
 # These rewrite a `TypeAlias` or `Generic` into a `type` statement or type
 # parameters. A `type` alias is a `TypeAliasType` at runtime, not the union it
 # names, so pydantic and every `isinstance` reading `ExtendedFloat` would change.
 ignore = ["UP040", "UP046", "UP047"]
+
+# No `print` in shipped code. tz_ps_app's command line is the exception: its stdout
+# answers whoever ran it, and `serve`'s lines are the desktop supervisor's protocol.
+[tool.ruff.lint.per-file-ignores]
+"!{src,libs/*/src}/**" = ["T20"]
+"libs/tz_ps_app/src/tz_ps_app/__main__.py" = ["T20"]
 
 [tool.mypy]
 strict = true

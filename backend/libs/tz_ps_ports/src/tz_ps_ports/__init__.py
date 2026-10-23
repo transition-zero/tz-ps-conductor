@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from tz_ps_ports.errors import (
     DuplicateHandoverKeyError,
     LoadFailureReason,
@@ -33,6 +35,8 @@ from tz_ps_ports.solver import (
 )
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "ObjectStore",

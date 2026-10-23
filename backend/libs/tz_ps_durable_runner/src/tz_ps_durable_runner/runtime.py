@@ -6,6 +6,7 @@ something the composition root can hold an instance of.
 from __future__ import annotations
 
 import concurrent.futures
+import logging
 import threading
 import uuid
 from collections.abc import Mapping
@@ -52,6 +53,9 @@ _SUFFIX_LENGTH = 8
 # DBOS.destroy() joins it, so every stop waits up to one interval.
 _NOTIFICATION_POLL_SECONDS = 0.05
 
+# The name dbos._logger.init_logger gives the handler.
+_DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
+
 
 class JobCompletion(Protocol):
     """The runner's inbound completion seam, satisfied structurally by ``Runner``.
@@ -90,6 +94,7 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
             try:
                 DBOS(config=_dbos_config(runtime.system_database_url))
                 DBOS.launch()
+                _remove_the_dbos_console_handler()
                 # register_queue refuses to run on a thread with a running event loop.
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                     pool.submit(_register_queues, runtime.config.worker_concurrency).result()
@@ -105,6 +110,16 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
                 _runtime.system_database_url, runtime.system_database_url
             )
         _runtime = runtime
+
+
+def _remove_the_dbos_console_handler() -> None:
+    """DBOS gives its logger a console handler in its own format, and stops it propagating,
+    whenever the logger has no handler; whoever configures logging decides where it goes."""
+    dbos_logger = logging.getLogger("dbos")
+    for handler in list(dbos_logger.handlers):
+        if handler.name == _DBOS_CONSOLE_HANDLER_NAME:
+            dbos_logger.removeHandler(handler)
+            dbos_logger.propagate = True
 
 
 def stop_durable_runtime() -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +79,25 @@ def test_stopping_allows_a_later_start(runtime_for: Any, recording_work: WorkFac
 
     start_durable_runtime(runtime_for(recording_work()))
     stop_durable_runtime()
+
+
+def test_dbos_keeps_no_console_handler_of_its_own_after_launch(
+    runtime_for: Any, recording_work: WorkFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    dbos_logger = logging.getLogger("dbos")
+    monkeypatch.setattr(dbos_logger, "handlers", [])
+    monkeypatch.setattr(dbos_logger, "propagate", True)
+
+    # Act
+    start_durable_runtime(runtime_for(recording_work()))
+    try:
+        handlers = list(dbos_logger.handlers)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert (handlers, dbos_logger.propagate) == ([], True)
 
 
 def test_shutdown_without_launch_is_harmless() -> None:

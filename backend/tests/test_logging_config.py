@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import re
 from pathlib import Path
 
 import pytest
@@ -169,6 +170,67 @@ class TestConfigureLogging:
         # else: stream was set to None by handler.close()
 
 
+_OUR_TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
+
+
+def _configure_a_file_at_info(tmp_path: Path) -> Path:
+    log_path = tmp_path / "composer.log"
+    configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
+    return log_path
+
+
+class TestThirdPartyRouting:
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "uvicorn.error",
+            "uvicorn.access",
+            "dbos",
+            "alembic.runtime.migration",
+            "sqlalchemy.engine",
+            "httpx",
+            "pypsa",
+            "linopy",
+            "calliope",
+        ],
+    )
+    def test_a_warning_reaches_the_file_in_our_format(self, tmp_path: Path, name: str) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+
+        # Act
+        logging.getLogger(name).warning("a third-party warning")
+
+        # Assert
+        line = f"{_OUR_TIMESTAMP} WARNING {re.escape(name)} a third-party warning"
+        assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
+
+    @pytest.mark.parametrize("name", ["pypsa", "linopy", "calliope", "pypsa.optimization"])
+    def test_an_info_from_a_solve_library_does_not_reach_the_file(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+
+        # Act
+        logging.getLogger(name).info("a solve library's detail")
+
+        # Assert
+        assert log_path.read_text(encoding="utf-8") == ""
+
+    def test_an_info_from_uvicorn_reaches_the_file(self, tmp_path: Path) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+
+        # Act
+        logging.getLogger("uvicorn.error").info("Application startup complete.")
+
+        # Assert
+        assert "INFO uvicorn.error Application startup complete." in log_path.read_text(
+            encoding="utf-8"
+        )
+
+
 class TestForwardedLogging:
     def test_a_package_logger_keeps_no_handler_and_hands_its_records_on(
         self, tmp_path: Path
@@ -177,9 +239,13 @@ class TestForwardedLogging:
         file = FileLoggingConfig(path=str(tmp_path / "composer.log"), level="DEBUG")
         configure_logging(LoggingConfig(file=file))
 
+        forwarded: list[logging.LogRecord] = []
+
         # Act
-        configure_forwarded_logging(LoggingConfig(file=file))
+        configure_forwarded_logging(LoggingConfig(file=file), forwarded.append)
+        logging.getLogger(_LOGGER_NAME).debug("handed on")
 
         # Assert
         logger = logging.getLogger(_LOGGER_NAME)
         assert (logger.handlers, logger.propagate, logger.level) == ([], True, logging.DEBUG)
+        assert [record.getMessage() for record in forwarded] == ["handed on"]
