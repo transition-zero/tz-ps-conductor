@@ -151,10 +151,9 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
    - **Siblings:** a PR whose base is `main`, or a branch that does not lead to
      `<target>`.
    - **Children left behind:** every open PR that is not listed but whose base is the
-     branch of a listed PR. `order.sh` (Cascade, step 1) follows only the branches above its
-     `start`, and a sibling is not above `<target>`, so run it once for each listed PR,
-     with `start` set to that PR. Every unlisted PR in any of the outputs is a child left
-     behind. They are re-homed in step 5.
+     branch of a listed PR. Only these direct children are re-homed, in step 5. A PR
+     stacked on one of them stays on it, and follows it through the cascade that step 5
+     runs. Find them from the open pulls, where `base.ref` is a listed PR's `head.ref`.
 
    Write the plan down, with each PR's number, branch, base and head sha, before
    touching anything.
@@ -176,7 +175,9 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
      The pinned `sha` makes a push that landed in between cancel the merge.
    - **Check what the request merged.** GitHub's REST docs say a merge-async request on a
      stacked PR "includes all open downstack pull requests". On this repo, a request
-     pinned with `direct_merge` and `sha` has merged only the named PR, into its own base.
+     pinned with `direct_merge` and `sha` has merged only the named PR, into its own base:
+     in a collapse of seven rungs and one of three, every lower PR stayed open until it
+     was merged on its own.
      If the documented behaviour applied, a request on a rung above `<target>` would also
      land `<target>` on `main`. So after each request, read every PR in the plan
      (`gh api "$R/pulls/<n>" --jq '{state, merged, base: .base.ref}'`). Since the last
@@ -206,7 +207,9 @@ Work with the same scratch directory and branch-name quoting as the Cascade sect
 
    In both cases, back up the branch first, run the diff check, and push with a lease,
    all as the Cascade section does. Then retarget the child with
-   `gh pr edit <n> --base '<target branch>'`.
+   `gh pr edit <n> --base '<target branch>'`. Then run `/stack cascade <child>` for each
+   re-homed child, with its pre-move head as `<n>`'s old head, so the PRs stacked on it
+   move with it.
 6. **Write the combined title and description.**
    1. Save the title and body of `<target>` and of each collapsed PR to `$tmp`:
       `gh pr view <n> --json title,body`. The target's own description is a part like the
