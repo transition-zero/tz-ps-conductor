@@ -1,0 +1,407 @@
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import type { NetworkImport } from "#/sdk/generated/model/networkImport";
+import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
+import {
+	getGetProjectMockHandler,
+	getListProjectsMockHandler,
+} from "#/sdk/generated/projects/projects.msw";
+import { getListFrameworksMockHandler } from "#/sdk/generated/registry/registry.msw";
+import { directory, drop, fakeFile } from "#/test/drop";
+import {
+	framework,
+	frameworkPage,
+	network,
+	networkImport,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { server } from "#/test/server";
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+interface Sent {
+	project: string;
+	name: string | null;
+	framework: string | null;
+	fileName: string | null;
+}
+
+// A toast's action is clicked with fireEvent: userEvent's pointerdown reaches Sonner,
+// which calls setPointerCapture, and jsdom has none.
+
+// Each upload is accepted as import i-<n>; `ends(n, name)` says how it ends.
+function arrangeUploads(
+	ends: (n: number, name: string) => Partial<NetworkImport>,
+) {
+	const sent: Sent[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks:import",
+			async ({ request, params }) => {
+				const body = await request.text();
+				const query = new URL(request.url).searchParams;
+				sent.push({
+					project: params.project as string,
+					name: query.get("name"),
+					framework: query.get("framework"),
+					fileName: /name="file"; filename="([^"]*)"/.exec(body)?.[1] ?? null,
+				});
+				return HttpResponse.json(
+					networkImport(`i-${sent.length}`, {
+						project: params.project as string,
+						name: query.get("name") ?? "",
+					}),
+					{ status: 202 },
+				);
+			},
+		),
+		http.get("*/imports/:id", ({ params }) => {
+			const n = Number((params.id as string).slice(2));
+			const name = sent[n - 1]?.name ?? "";
+			return HttpResponse.json(
+				networkImport(params.id as string, {
+					project: sent[n - 1]?.project ?? "Sandbox",
+					name,
+					...ends(n, name),
+				}),
+			);
+		}),
+	);
+	return sent;
+}
+
+function succeeded(projectName: string) {
+	return (_n: number, name: string): Partial<NetworkImport> => ({
+		status: "succeeded",
+		network: network(projectName, name),
+	});
+}
+
+async function openShell(location: string, listed = networkPage([])) {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+		getGetProjectMockHandler(project("Sandbox")),
+		getListNetworksMockHandler(listed),
+	);
+	const rendered = await renderWithRouter({ initialLocation: location });
+	await screen.findAllByRole("heading");
+	return rendered;
+}
+
+function dropOnWindow(dataTransfer: object, target: Element = document.body) {
+	fireEvent.dragEnter(target, { dataTransfer });
+	fireEvent.dragOver(target, { dataTransfer });
+	fireEvent.drop(target, { dataTransfer });
+}
+
+async function tick(ms = 2_000) {
+	await act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+function toasts() {
+	return document.querySelectorAll("[data-sonner-toast]");
+}
+
+test("a .nc file dropped on a project page imports into that project with one toast, and the page stays", async () => {
+	// Arrange
+	let listed = networkPage([network("Sandbox", "example_3")]);
+	const sent = arrangeUploads((n, name) => {
+		listed = networkPage([
+			network("Sandbox", "example_3"),
+			network("Sandbox", name),
+		]);
+		return succeeded("Sandbox")(n, name);
+	});
+	const { router } = await openShell("/projects/Sandbox");
+	server.use(getListNetworksMockHandler(() => listed));
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	expect(
+		await screen.findByText("Importing example_3.nc."),
+	).toBeInTheDocument();
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toEqual({
+		project: "Sandbox",
+		name: "example_3 2",
+		framework: "PyPSA",
+		fileName: "example_3.nc",
+	});
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(await screen.findByText("Imported example_3 2.")).toBeInTheDocument();
+	expect(toasts()).toHaveLength(1);
+	expect(router.state.location.pathname).toBe("/projects/Sandbox");
+	expect((await screen.findAllByText("example_3 2")).length).toBeGreaterThan(0);
+});
+
+test.each([
+	{
+		what: "a .csv file",
+		file: () => fakeFile("notes.csv"),
+		reason: "It is not a .nc file.",
+	},
+	{
+		what: "a file larger than 1 GiB",
+		file: () => fakeFile("big_model.nc", 2 ** 30 + 1),
+		reason: "The file is larger than 1 GiB, the most the server takes.",
+	},
+])("a drop of $what sends no request", async ({ file, reason }) => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+	const dropped = file();
+
+	// Act
+	dropOnWindow(drop(dropped));
+
+	// Assert
+	expect(
+		await screen.findByText(`Could not import ${dropped.name}.`),
+	).toBeInTheDocument();
+	expect(screen.getByText(reason)).toBeInTheDocument();
+	await tick();
+	expect(sent).toEqual([]);
+});
+
+test("a drop while a dialog is open imports nothing", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+	await userEvent.click(
+		(
+			await screen.findAllByRole("button", { name: "New network" })
+		)[0] as HTMLElement,
+	);
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+	dropOnWindow(drop(fakeFile("other.nc")), dialog);
+	await tick();
+
+	// Assert
+	expect(within(dialog).getByText("other.nc")).toBeVisible();
+	expect(screen.queryByText(/^Importing/)).not.toBeInTheDocument();
+	expect(sent).toEqual([]);
+});
+
+test("a drop on a page with no open project imports into <No Project>", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("_unassigned"));
+	await openShell("/projects");
+	const dataTransfer = drop(fakeFile("example_3.nc"));
+
+	// Act
+	fireEvent.dragEnter(document.body, { dataTransfer });
+
+	// Assert
+	expect(screen.getByText(/^Drop .nc files/)).toHaveTextContent(
+		"Drop .nc files or a folder to import them as new networks in <No Project>",
+	);
+
+	// Act
+	fireEvent.drop(document.body, { dataTransfer });
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.project).toBe("_unassigned");
+	expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+});
+
+test("a name taken while the import waited offers Import as the next free name, which imports again", async () => {
+	// Arrange
+	let listed = networkPage([]);
+	const sent = arrangeUploads((n, name) => {
+		if (n === 1) {
+			listed = networkPage([network("Sandbox", "example_3")]);
+			return { status: "failed", failure_reason: "network-exists" };
+		}
+		return succeeded("Sandbox")(n, name);
+	});
+	await openShell("/projects/Sandbox");
+	server.use(getListNetworksMockHandler(() => listed));
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await tick();
+
+	// Act
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Import as example_3 2" }),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]).toEqual({
+		project: "Sandbox",
+		name: "example_3 2",
+		framework: "PyPSA",
+		fileName: "example_3.nc",
+	});
+	expect(await screen.findByText("Imported example_3 2.")).toBeInTheDocument();
+});
+
+test("a name the server refuses at the upload offers Import as the next free name", async () => {
+	// Arrange
+	let listed = networkPage([]);
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects/Sandbox");
+	server.use(
+		getListNetworksMockHandler(() => listed),
+		http.post(
+			"*/projects/:project/networks:import",
+			() => {
+				listed = networkPage([network("Sandbox", "example_3")]);
+				return problemResponse(
+					409,
+					"network-exists",
+					"A network named example_3 already exists.",
+				);
+			},
+			{ once: true },
+		),
+	);
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	expect(
+		await screen.findByText("A network named example_3 already exists."),
+	).toBeInTheDocument();
+
+	// Act
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Import as example_3 2" }),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.name).toBe("example_3 2");
+	expect(await screen.findByText("Imported example_3 2.")).toBeInTheDocument();
+});
+
+test("with no framework to preselect, a drop opens the New network dialog with the file loaded", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	server.use(
+		getListFrameworksMockHandler(
+			frameworkPage([framework("Calliope"), framework("Other")]),
+		),
+	);
+	await openShell("/projects/Sandbox");
+
+	// Act
+	dropOnWindow(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	expect(
+		within(dialog).getByRole("tab", { name: "Load a model" }),
+	).toHaveAttribute("aria-selected", "true");
+	expect(within(dialog).getByText("example_3.nc")).toBeVisible();
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("example_3");
+	expect(sent).toEqual([]);
+});
+
+test("a file the framework cannot read offers Choose framework, which opens the dialog with the file loaded", async () => {
+	// Arrange
+	const sent = arrangeUploads(() => ({
+		status: "failed",
+		failure_reason: "network-file-unreadable",
+		load_failure_reason: "unreadable_content",
+	}));
+	await openShell("/projects/Sandbox");
+	dropOnWindow(drop(fakeFile("calliope_model.nc")));
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await tick();
+	expect(
+		await screen.findByText("The file is not a network PyPSA can read."),
+	).toBeInTheDocument();
+
+	// Act
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Choose framework" }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	expect(within(dialog).getByText("calliope_model.nc")).toBeVisible();
+	expect(within(dialog).getByLabelText("Name")).toHaveValue("calliope_model");
+});
+
+test.each([
+	{
+		what: "a folder",
+		data: () => drop(directory("scenarios", [fakeFile("a.nc")])),
+	},
+	{
+		what: "two files",
+		data: () => drop(fakeFile("a.nc"), fakeFile("b.nc")),
+	},
+])(
+	"a drop of $what on the window opens the review list for the open project",
+	async ({ data }) => {
+		// Arrange
+		const sent = arrangeUploads(succeeded("Sandbox"));
+		await openShell("/projects/Sandbox");
+
+		// Act
+		dropOnWindow(data());
+
+		// Assert
+		const dialog = await screen.findByRole("dialog", {
+			name: "Import networks into Sandbox",
+		});
+		expect(
+			await within(dialog).findByRole("button", {
+				name: /^Import \d+ networks?$/,
+			}),
+		).toBeInTheDocument();
+		expect(sent).toEqual([]);
+	},
+);
+
+test("a drop of two files with no open project opens the review list for <No Project>", async () => {
+	// Arrange
+	await openShell("/projects");
+
+	// Act
+	dropOnWindow(drop(fakeFile("a.nc"), fakeFile("b.nc")));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Import networks into <No Project>",
+	});
+	expect(
+		await within(dialog).findByLabelText("Network name for a.nc"),
+	).toHaveValue("a");
+	expect(within(dialog).getByLabelText("Network name for b.nc")).toHaveValue(
+		"b",
+	);
+});

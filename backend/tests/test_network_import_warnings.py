@@ -26,6 +26,7 @@ from tz_ps_composer.dependencies import (
     get_import_staging_space,
 )
 from tz_ps_composer.import_staging import ImportStagingSpace
+from tz_ps_composer.logging_config import add_log_handler
 from tz_ps_composer.network_imports import NetworkImports
 
 _logger = logging.getLogger("tz_ps_pypsa.fake_reader")
@@ -84,6 +85,28 @@ def test_a_warning_logged_on_another_thread_is_not_captured() -> None:
         _log_located_warning("ours")
 
     imports = _build_imports(read_while_another_thread_warns)
+
+    # Act
+    outcome = imports.import_staged_file("import-1")
+
+    # Assert
+    assert [w.message for w in outcome.warnings] == ["ours"]
+
+
+class _EndsAnotherImportOnEmit(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.registration = add_log_handler(self)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.registration.__exit__(None, None, None)
+
+
+def test_a_warning_survives_another_imports_handler_being_removed_while_it_is_handled() -> None:
+    # Arrange
+    other_import = _EndsAnotherImportOnEmit()
+    other_import.registration.__enter__()
+    imports = _build_imports(lambda: _log_located_warning("ours"))
 
     # Act
     outcome = imports.import_staged_file("import-1")
