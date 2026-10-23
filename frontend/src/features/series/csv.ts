@@ -1,4 +1,5 @@
 import Papa from "papaparse";
+import { guardFormula, unguardFormula } from "#/lib/formula-guard";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 
 export interface CsvRow {
@@ -23,21 +24,6 @@ export type LabelsRead =
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?/;
 
 const TIMESTEP_HEADER = /^timesteps?$/i;
-
-// A spreadsheet runs a cell that opens with one of these as a formula. Written text
-// gets a leading `'`, so a label that already opens with quotes before one of them
-// takes another, and reading removes exactly one.
-const FORMULA_START = /^'*[=+\-@\t\r]/;
-
-const GUARDED = /^'+[=+\-@\t\r]/;
-
-function guardFormula(text: string): string {
-	return FORMULA_START.test(text) ? `'${text}` : text;
-}
-
-export function unguardFormula(text: string): string {
-	return GUARDED.test(text) ? text.slice(1) : text;
-}
 
 export function isDateLike(value: string): boolean {
 	return DATE_LIKE.test(value.trim());

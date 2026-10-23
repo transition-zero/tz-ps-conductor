@@ -1,4 +1,5 @@
-import { readSeriesHeader, unguardFormula } from "#/features/series/csv";
+import { readSeriesHeader } from "#/features/series/csv";
+import { unguardFormula } from "#/lib/formula-guard";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
