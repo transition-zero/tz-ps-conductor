@@ -57,10 +57,8 @@ export interface IncomingReference {
   component_type: string;
   /** The field whose value names the component, e.g. `bus`, or the name of the port family whose members do, e.g. `bus` for Link's `bus2`, `bus3` and on. */
   field: string;
-  /** Whether `field` names a port family rather than one field. */
-  port_family: boolean;
   /**
-     * The port family's `pattern`, which a member's whole name matches, as the type's own description gives it. Null when `field` is one field.
+     * The port family's `pattern`, which a member's whole name matches, as the type's own description gives it. Null when `field` is one field, so a non-null `pattern` says `field` names a port family.
      * @nullable
      */
   pattern: string | null;

@@ -2290,7 +2290,6 @@ def _list_incoming_references(
         schemas.IncomingReference(
             component_type=incoming.component_type,
             field=incoming.field,
-            port_family=incoming.port_family,
             pattern=incoming.pattern,
         )
         for incoming in list_incoming_references(target, declared)

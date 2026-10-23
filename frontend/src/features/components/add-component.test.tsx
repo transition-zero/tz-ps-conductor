@@ -67,7 +67,6 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 			{
 				component_type: "Generator",
 				field: "bus",
-				port_family: false,
 				pattern: null,
 			},
 		],

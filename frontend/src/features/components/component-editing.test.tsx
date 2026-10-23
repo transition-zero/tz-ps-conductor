@@ -61,13 +61,11 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 			{
 				component_type: "Generator",
 				field: "bus",
-				port_family: false,
 				pattern: null,
 			},
 			{
 				component_type: "Line",
 				field: "bus0",
-				port_family: false,
 				pattern: null,
 			},
 		],
@@ -546,7 +544,6 @@ test("a rename rewrites each member its referrer's family pattern matches", asyn
 						{
 							component_type: "Link",
 							field: "bus",
-							port_family: true,
 							pattern: String.raw`^bus(?:[2-9]|[1-9]\d+|\[[^\]]+\])(?![\s\S])`,
 						},
 					],

@@ -502,7 +502,7 @@ def _list_referrers(context: LifecycleContext) -> list[str]:
     return [
         f"{referrer['component_type']}.{referrer['field']}"
         for referrer in _response(context).json()["referenced_by"]
-        if not referrer["port_family"]
+        if referrer["pattern"] is None
     ]
 
 
@@ -516,7 +516,7 @@ def _(lifecycle_context: LifecycleContext, family: str, first: str, second: str)
     families = [
         referrer["component_type"]
         for referrer in listed
-        if referrer["port_family"] and referrer["field"] == family
+        if referrer["pattern"] is not None and referrer["field"] == family
     ]
     assert families == [first, second], listed
 
@@ -534,7 +534,6 @@ def _(lifecycle_context: LifecycleContext, family: str, component_type: str) -> 
     expected = {
         "component_type": component_type,
         "field": family,
-        "port_family": True,
         "pattern": pattern,
     }
     assert expected in listed, listed
@@ -546,7 +545,6 @@ def _(lifecycle_context: LifecycleContext, component_type: str, field: str) -> N
     expected = {
         "component_type": component_type,
         "field": field,
-        "port_family": False,
         "pattern": None,
     }
     assert expected in listed, listed
@@ -578,13 +576,13 @@ def _(lifecycle_context: LifecycleContext) -> None:
     def rank(referrer: dict[str, Any]) -> tuple[str, int]:
         declared = framework.get_component_type(referrer["component_type"])
         names = [parameter_type.name for parameter_type in declared.parameter_types]
-        if referrer["port_family"]:
+        if referrer["pattern"] is not None:
             families = [family.name for family in declared.port_families]
             return declared.url_token, len(names) + families.index(referrer["field"])
         return declared.url_token, names.index(referrer["field"])
 
     listed = _response(lifecycle_context).json()["referenced_by"]
-    assert any(referrer["port_family"] for referrer in listed), listed
+    assert any(referrer["pattern"] is not None for referrer in listed), listed
     assert listed == sorted(listed, key=rank)
 
 
