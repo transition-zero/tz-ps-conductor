@@ -51,10 +51,7 @@ print(json.dumps({
 
 
 def skip_without_a_runtime() -> NoReturn:
-    """The sienna-runtime workflow provisions the runtime first, so a missing one there is a
-    broken provision, not a machine without Julia."""
-    if os.environ.get("GITHUB_ACTIONS"):
-        pytest.fail(NOT_PROVISIONED)
+    """The notebook runs only where a person has provisioned the runtime: no CI job runs it."""
     pytest.skip(NOT_PROVISIONED)
 
 

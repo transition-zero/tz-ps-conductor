@@ -26,6 +26,9 @@ NOT_PROVISIONED: Final = (
     "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
     "sienna`, as the sienna-runtime workflow does"
 )
+# Set by the sienna-runtime workflow, which provisions the runtime first, so a missing one
+# there is a broken provision. Every other CI job runs these tests with no runtime.
+RUNTIME_REQUIRED_VARIABLE: Final = "TZ_PS_SIENNA_RUNTIME_REQUIRED"
 _LOCK: Final = Path(tempfile.gettempdir()) / "tz-ps-composer-sienna-runtime.lock"
 _DIRECT_SOLVE: Final = Path(__file__).resolve().parent / "sienna_direct_solve.jl"
 _DIRECT_TIMEOUT_SECONDS: Final = 900.0

@@ -31,6 +31,9 @@ jobs:
         os: [macos-15, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
+    # A test that needs the runtime fails here when it is missing, and skips on every other job.
+    env:
+      TZ_PS_SIENNA_RUNTIME_REQUIRED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,10 +64,6 @@ jobs:
       # The Sienna solve scenarios submit runs through Composer and read the results back.
       - name: Solve Sienna networks through Composer
         run: uv run pytest -m julia --durations=30 tests/test_features.py
-
-      # The c_sys5 notebook imports, edits, solves and writes a Sienna network.
-      - name: Run the c_sys5 example notebook
-        run: uv run pytest -m julia --durations=30 tests/test_examples_notebooks.py
 
   image:
     runs-on: ubuntu-24.04

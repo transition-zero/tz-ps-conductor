@@ -351,6 +351,20 @@ _OUTPUT_ATTRIBUTES = frozenset(
 _EDITED_LOAD = ("Bus2", 3.3)
 
 
+def test_the_sienna_notebook_test_skips_on_ci_with_no_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    # Act
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as reported:
+        skip_without_a_runtime()
+
+    # Assert
+    assert reported.type is pytest.skip.Exception
+
+
 @pytest.mark.julia
 def test_the_sienna_c_sys5_notebook_runs_end_to_end(tmp_path: Path) -> None:
     # Arrange

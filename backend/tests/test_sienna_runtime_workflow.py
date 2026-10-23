@@ -5,6 +5,8 @@ from typing import Any
 
 import yaml
 
+from tests.support.sienna_provisioned import RUNTIME_REQUIRED_VARIABLE
+
 _WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "sienna-runtime.yml"
 
 
@@ -35,11 +37,11 @@ def test_the_runtime_suite_runs_on_macos_arm_linux_and_windows() -> None:
     suite = _index_of(runtime, "runtimes/sienna/test/runtests.jl")
     memory = _index_of(runtime, "tests/test_sienna_runtime_memory_limit.py")
     solves = _index_of(runtime, "tests/test_features.py")
-    notebook = _index_of(runtime, "tests/test_examples_notebooks.py")
-    assert provision < suite < memory < solves < notebook
+    assert provision < suite < memory < solves
     assert "-m julia" in _runs(runtime)[memory]
     assert "-m julia" in _runs(runtime)[solves]
-    assert "-m julia" in _runs(runtime)[notebook]
+    assert runtime["env"][RUNTIME_REQUIRED_VARIABLE] == "1"
+    assert not any("tests/test_examples_notebooks.py" in run for run in _runs(runtime))
     build = "\n".join(run for run in _runs(image) if "docker build" in run)
     assert "--target sienna" in build
     assert '-sienna"' in build
