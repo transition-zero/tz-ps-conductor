@@ -6,7 +6,8 @@ requires-python = ">=3.13,<3.15"
 dependencies = ["pydantic>=2.7", "tz-ps-models"]
 
 [dependency-groups]
-dev = ["tz-ps-testing"]
+# The generator tests check each generated module with ruff, which never ships.
+dev = ["ruff>=0.16.2", "tz-ps-testing"]
 
 [build-system]
 requires = ["hatchling"]
