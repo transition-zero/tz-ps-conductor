@@ -1,7 +1,7 @@
 ---
 name: stack
-description: Move each rung of a PR stack onto its parent after a lower rung changed (backup, rebase --onto or merge, lease push, diff check), and run the checks at the top. /stack cascade <lowest changed PR>, /stack check <top PR>.
-argument-hint: "cascade <pr> | check <pr>"
+description: Move each rung of a PR stack onto its parent after a lower rung changed (backup, rebase --onto or merge, lease push, diff check), collapse several PRs into one with a combined title and description, and run the checks at the top. /stack cascade <lowest changed PR>, /stack collapse <target PR> <PR>..., /stack check <top PR>.
+argument-hint: "cascade <pr> | collapse <target> <pr>... | check <pr>"
 ---
 
 # Stack
@@ -131,6 +131,99 @@ retargeted to `main`. The child still carries the parent's pre-squash commits.
   `/stack cascade <child>`.
 - If GitHub has already restacked the child onto `main`, step 3's ancestor check skips it.
 
+## Collapse
+
+`/stack collapse <target> <pr>...` merges each listed PR into `<target>`. That leaves one PR,
+with one title and one description, that holds them all.
+
+**When to use it:** to land several small PRs as one, after they have been reviewed one by
+one. `<target>` is the PR that survives. Usually it is the lowest rung of a stack, or the one
+onto `main`. The others are squashed into it. Collapse never merges anything into `main`:
+landing `<target>` is a normal merge, done later by the owner or the PR steward.
+
+Work with the same scratch directory and branch-name quoting as the Cascade section.
+
+1. **Plan.** Read each PR: `gh api "$R/pulls/<n>"` gives `base.ref`, `head.ref`,
+   `head.sha` and `draft`. Sort the listed PRs into these groups:
+   - **Stacked on the target:** following each PR's base down leads to `<target>`'s
+     branch. Collapse them from the top down, so each is squashed into the rung directly
+     below it.
+   - **Siblings:** a PR whose base is `main`, or a branch that does not lead to
+     `<target>`.
+   - **Children left behind:** every open PR that is not listed but whose base is the
+     branch of a listed PR, as `order.sh` finds them (Cascade, step 1). They are re-homed
+     in step 5.
+
+   Write the plan down, with each PR's number, branch, base and head sha, before
+   touching anything.
+2. **Pause CodeRabbit** on every PR that the collapse pushes to: the target, and each
+   sibling, which gets a merge. Do it as the Cascade section does, before the push. A
+   squash into a branch is a push to that branch.
+3. **Squash each stacked PR into the PR below it, from the top down.**
+   - If the PR is a draft, mark it ready (`gh pr ready <n>`). A draft cannot be merged.
+   - Merge it through the asynchronous API, pinned to its head:
+
+     ```bash
+     gh api -X PUT "$R/pulls/<n>/merge-async" -f merge_method=squash -f merge_action=direct_merge -f sha=<head sha>
+     gh api "$R/pulls/<n>/merge-async/<uuid>"
+     ```
+
+     GitHub refuses `gh pr merge` and `PUT …/merge` for a PR in a stack. Poll the second
+     call until `status` is no longer `pending`. Anything but `merged` stops the collapse.
+     The pinned `sha` makes a push that landed in between cancel the merge.
+   - The squash commit now sits on the branch below, so that branch's head moves. Read it
+     again before the next PR.
+4. **Fold each sibling into the target.** A sibling's branch does not hold the target's
+   commits, so bring them in first:
+   1. In the sibling's worktree, run `git merge --no-edit origin/'<target branch>'`. Use
+      a merge and not a rebase: a sibling is usually under review. Do not use `-X`.
+   2. Resolve each conflict as the Cascade section says: keep both sides. **The
+      exception:** where a PR's own description already says which side wins (for
+      example, "pointers in files #N also edits: take #N's side at merge"), follow it,
+      and name it in the report.
+   3. Run `make lint`, and the suites for the files you resolved. Commit, then push with
+      no force.
+   4. Retarget the sibling onto the target: `gh pr edit <n> --base '<target branch>'`.
+   5. Squash it into the target as step 3 does.
+5. **Re-home the children left behind.** A child of a collapsed PR still has the old
+   branch as its base. Move it onto the target's branch:
+   - A draft: `git rebase --onto origin/'<target branch>' <its old parent head> '<branch>'`.
+   - A PR ready for review: `git merge origin/'<target branch>'`.
+
+   In both cases, back up the branch first, run the diff check, and push with a lease,
+   all as the Cascade section does. Then retarget the child with
+   `gh pr edit <n> --base '<target branch>'`.
+6. **Write the combined title and description.**
+   1. Save each collapsed PR's title and body to `$tmp`:
+      `gh pr view <n> --json title,body`.
+   2. Write one body that holds:
+      - **Description:** what the PR now holds. Name each collapsed PR as "#<n> was squashed
+        into #<m>". Each merged PR keeps its own description.
+      - **Why.**
+      - **What**, part by part.
+      - **Every table** the parts carried: tests and the breaks that proved them, false
+        claims, and where each deleted rule now lives. A table too large for the 65 KB
+        body limit stays on its merged PR, and the body links to it.
+      - **The decisions:** the ones already settled, with who settled them and when; then
+        every **Needs decision** item from every part, renumbered.
+      - **Notes for other PRs.**
+      - **Checks.**
+      - **Every `Closes #<issue>` line** from the parts, so that landing the target closes
+        them all.
+      - The Claude Code footer.
+   3. Leave out CodeRabbit's generated summary blocks: it writes a new one for the
+      combined PR.
+   4. Write the title as `ISSUE <first>–<last>: <summary>` when the parts close issues,
+      or `ISSUE <n>: <summary>` for parts of one issue. The summary covers the whole.
+   5. Set both: `gh pr edit <target> --title '<title>' --body-file "$tmp/combined.md"`.
+7. **Check.** Run `gh pr view <target> --json mergeable,closingIssuesReferences`. The
+   target must be mergeable and must list every issue. GitHub can take a few seconds to
+   link them, so read it again before concluding that one is missing. Then report:
+   - each PR that was squashed, and the commit it became;
+   - each conflict, and how it was resolved;
+   - each child, with its old and new head and its new base;
+   - the target's new title.
+
 ## Check
 
 `/stack check <n>`: `<n>` is the top rung. In its worktree, and in a fresh one after
@@ -148,6 +241,8 @@ Before a failing test counts as a failure, rerun it on its own. Report both resu
 - One plain command per Bash call: no `&&` chains, and no pipes after `git`.
 - Never force-push without a lease pinned to the exact old sha, and never push to `main`.
 - Never rebase a rung that is ready for review.
+- Collapse squashes only into a feature branch, never into `main`, and only through the
+  asynchronous merge API pinned to the PR's head sha.
 - A refused command is reported, not worked around.
 - Every GitHub comment ends with a blank line, `---`, and
   `_Generated by [Claude Code](https://claude.ai/code)_`.
