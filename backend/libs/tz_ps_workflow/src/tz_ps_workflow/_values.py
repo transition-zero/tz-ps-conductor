@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import keyword
 import math
 from collections.abc import Callable, Iterable
 from enum import Enum
@@ -27,7 +28,7 @@ def validate_plain_value(value: object, place: str) -> None:
 def validate_value_type(value: object, annotation: Any, place: str) -> None:
     """Strict, and the value must come through unchanged, because the generated module
     passes the value as it is written."""
-    adapter: TypeAdapter[tuple[object]] = TypeAdapter(tuple[annotation], config=_STRICT)
+    adapter = _build_adapter(value, annotation, place)
     try:
         (checked,) = adapter.validate_python((value,))
     except ValidationError as error:
@@ -36,15 +37,35 @@ def validate_value_type(value: object, annotation: Any, place: str) -> None:
         raise _build_mismatch(value, annotation, place)
 
 
+def _build_adapter(value: object, annotation: Any, place: str) -> TypeAdapter[tuple[object]]:
+    try:
+        return TypeAdapter(tuple[annotation], config=_STRICT)
+    # pydantic raises a PydanticUserError, or its SchemaError, which it does not export.
+    except Exception as error:
+        raise TypeMismatchError(
+            f"{place} holds {value!r}, which pydantic cannot check against "
+            f"{build_type_text(annotation)}"
+        ) from error
+
+
 def _build_mismatch(value: object, annotation: object, place: str) -> TypeMismatchError:
     return TypeMismatchError(f"{place} holds {value!r}, which is not {build_type_text(annotation)}")
 
 
 def _is_plain_value(value: object) -> bool:
     if isinstance(value, Enum):
-        return is_step_enum(type(value))
+        return is_step_enum(type(value)) and _is_named_member(value)
     is_plain = _IS_PLAIN_BY_TYPE.get(type(value))
     return is_plain is not None and is_plain(value)
+
+
+def _is_named_member(member: Enum) -> bool:
+    """Whether ``Class.NAME`` in the generated module gives the member back. A combination of
+    flags has no such name."""
+    name = member.name
+    if not (isinstance(name, str) and name.isidentifier() and not keyword.iskeyword(name)):
+        return False
+    return getattr(type(member), name, None) is member
 
 
 def _are_plain_items(items: Iterable[object]) -> bool:

@@ -3,13 +3,18 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any, Final, get_type_hints
+from typing import Any, Final
 
 from tz_ps_workflow._graph import StepCall, WorkflowGraph
 from tz_ps_workflow._names import validate_keyword_name, validate_step_id
 from tz_ps_workflow._references import Output, Var
 from tz_ps_workflow._step import get_step_definition, validate_importable_step
-from tz_ps_workflow._types import build_type_text, get_return_type, is_assignable
+from tz_ps_workflow._types import (
+    build_type_text,
+    get_annotations,
+    get_return_type,
+    is_assignable,
+)
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
     DuplicateStepError,
@@ -67,7 +72,7 @@ def _is_first_parameter_unbound(function: Callable[..., object], arguments: Step
 
 def _validate_arguments(graph: WorkflowGraph, call: StepCall) -> None:
     signature = inspect.signature(call.function)
-    annotations = get_type_hints(call.function)
+    annotations = get_annotations(call.function)
     for name, value in _iterate_bound_values(signature, _bind(signature, call)):
         place = f"step {call.step_id!r}, argument {name!r},"
         _validate_argument(graph, value, annotations[name], place)

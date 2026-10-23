@@ -7,7 +7,7 @@ from typing import Any, Final, Union, get_args, get_origin, get_type_hints
 from tz_ps_models import NetworkRef
 
 from tz_ps_workflow._step import is_step_enum
-from tz_ps_workflow.errors import UnsupportedVariableTypeError
+from tz_ps_workflow.errors import UnresolvedAnnotationError, UnsupportedVariableTypeError
 
 _VARIABLE_TYPES: Final = frozenset({bool, int, float, str, NetworkRef})
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
@@ -35,7 +35,17 @@ def is_assignable(source: object, target: object) -> bool:
 
 
 def get_return_type(function: Callable[..., object]) -> object:
-    return get_type_hints(function)["return"]
+    return get_annotations(function)["return"]
+
+
+def get_annotations(function: Callable[..., object]) -> dict[str, Any]:
+    try:
+        return get_type_hints(function)
+    # An annotation is evaluated as an expression, so any error can come out of it.
+    except Exception as error:
+        raise UnresolvedAnnotationError(
+            f"the step {function.__name__!r} has an annotation that Python cannot resolve: {error}"
+        ) from error
 
 
 def build_type_text(annotation: object) -> str:

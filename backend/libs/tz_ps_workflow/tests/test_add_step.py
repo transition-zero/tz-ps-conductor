@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import sys
+import functools
 import types
 from collections.abc import Callable
 from enum import Enum
@@ -30,6 +30,7 @@ from tz_ps_workflow import (
     TypeMismatchError,
     UnimportableStepError,
     UnknownArgumentError,
+    UnresolvedAnnotationError,
     UnsupportedValueError,
     Var,
     VariableNotFoundError,
@@ -48,6 +49,75 @@ from tz_ps_workflow import step
 def load(net: Network) -> Network:
     return net
 """
+
+
+_HIDDEN_STEPS = """\
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from tz_ps_workflow import step
+
+if TYPE_CHECKING:
+    from tz_ps_composer import Network
+
+
+@step(name="hidden.passthrough", version=1)
+def passthrough(net: Network) -> Network:
+    return net
+"""
+
+_PROTOCOL_STEPS = """\
+from typing import Protocol
+
+from tz_ps_composer import Network
+from tz_ps_workflow import step
+
+
+class Priced(Protocol):
+    def read_price(self) -> float: ...
+
+
+@step(name="protocol.set_price", version=1)
+def set_price(net: Network, price: Priced) -> Network:
+    return net
+"""
+
+_ENUM_STEPS = """\
+from enum import Enum, Flag, auto
+
+from tz_ps_composer import Network
+from tz_ps_workflow import step
+
+
+class Season(Flag):
+    SUMMER = auto()
+    WINTER = auto()
+
+
+Odd = Enum("Odd", {"not valid": 1, "class": 2})
+
+
+class Level(Enum):
+    LOW = 1
+
+    @classmethod
+    def _missing_(cls, value):
+        unlisted = object.__new__(cls)
+        unlisted._name_ = "HIGH"
+        unlisted._value_ = value
+        return unlisted
+
+
+@step(name="enums.describe", version=1)
+def describe(net: Network, label: object) -> Network:
+    return net
+"""
+
+
+class _CallableStep:
+    def __call__(self, net: Network) -> Network:
+        return net
 
 
 def _start_workflow() -> Workflow:
@@ -126,6 +196,81 @@ def test_add_step_checks_each_value_of_a_variable_number_of_arguments() -> None:
 def test_add_step_refuses_a_function_with_no_step_decorator() -> None:
     with pytest.raises(NotAStepError, match="'undecorated'"):
         _start_workflow().add_step("plain", undecorated)
+
+
+@pytest.mark.parametrize(
+    "function",
+    [functools.partial(set_marginal_cost, generator="gas"), _CallableStep()],
+    ids=["partial", "callable-object"],
+)
+def test_add_step_refuses_a_callable_that_is_not_a_step_function(
+    function: Callable[..., object],
+) -> None:
+    with pytest.raises(NotAStepError, match="no @step"):
+        _start_workflow().add_step("cost", function)
+
+
+def test_add_step_refuses_a_step_whose_annotation_python_cannot_resolve(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    hidden = build_step_module("hidden_steps", _HIDDEN_STEPS)
+
+    with pytest.raises(UnresolvedAnnotationError, match="'passthrough'.*Network"):
+        _start_workflow().add_step("hidden", hidden.passthrough)
+
+
+def test_add_step_refuses_a_value_for_an_annotation_pydantic_cannot_check(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    priced = build_step_module("protocol_steps", _PROTOCOL_STEPS)
+
+    with pytest.raises(TypeMismatchError, match="'price'.*Priced"):
+        _start_workflow().add_step("price", priced.set_price, price=3.0)
+
+
+def test_add_step_refuses_a_value_only_a_lax_check_would_take() -> None:
+    with pytest.raises(TypeMismatchError, match="'attributes'.*True"):
+        _start_workflow().add_step(
+            "update", update_component, component_type="Generator", name="gas", p_nom=True
+        )
+
+
+def _build_enum_member(enums: types.ModuleType, label: str) -> object:
+    members: dict[str, object] = {
+        "flag-combination": enums.Season.SUMMER | enums.Season.WINTER,
+        "zero-flag": enums.Season(0),
+        "name-with-a-space": enums.Odd["not valid"],
+        "name-that-is-a-keyword": enums.Odd["class"],
+        "unlisted-member": enums.Level(5),
+    }
+    return members[label]
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "flag-combination",
+        "zero-flag",
+        "name-with-a-space",
+        "name-that-is-a-keyword",
+        "unlisted-member",
+    ],
+)
+def test_add_step_refuses_an_enum_member_the_module_cannot_write(
+    build_step_module: Callable[[str, str], types.ModuleType], label: str
+) -> None:
+    member = _build_enum_member(build_step_module("enum_steps", _ENUM_STEPS), label)
+
+    with pytest.raises(UnsupportedValueError, match="'describe'"):
+        _start_workflow().add_step("describe", set_description, description=member)
+
+
+def test_add_step_accepts_one_member_of_a_flag(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    enums = build_step_module("enum_steps", _ENUM_STEPS)
+
+    _start_workflow().add_step("describe", set_description, description=enums.Season.SUMMER)
 
 
 def test_add_step_refuses_a_step_defined_in_main(notebook_cell: dict[str, object]) -> None:
@@ -213,17 +358,10 @@ def test_add_step_refuses_a_keyword_that_is_not_a_python_name() -> None:
         )
 
 
-def _build_other_steps_module(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
-    module = types.ModuleType("other_steps")
-    monkeypatch.setitem(sys.modules, "other_steps", module)
-    exec(_OTHER_STEPS, module.__dict__)
-    return module
-
-
 def test_add_step_refuses_two_steps_that_the_module_would_import_under_one_name(
-    monkeypatch: pytest.MonkeyPatch,
+    build_step_module: Callable[[str, str], types.ModuleType],
 ) -> None:
-    other = _build_other_steps_module(monkeypatch)
+    other = build_step_module("other_steps", _OTHER_STEPS)
 
     with pytest.raises(ReservedNameError, match="'load'.*other_steps"):
         _start_workflow().add_step("other", other.load)

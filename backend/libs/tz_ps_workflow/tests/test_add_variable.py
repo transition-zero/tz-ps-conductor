@@ -80,6 +80,16 @@ def test_add_variable_refuses_a_default_of_the_wrong_type() -> None:
         Workflow("raise-gas").add_variable("step_mw", float, default="20")
 
 
+@pytest.mark.parametrize(
+    ("value_type", "default"), [(int, 2.0), (bool, 1), (float, True)], ids=["int", "bool", "float"]
+)
+def test_add_variable_refuses_a_default_only_a_lax_check_would_take(
+    value_type: type, default: object
+) -> None:
+    with pytest.raises(TypeMismatchError, match="'level'"):
+        Workflow("raise-gas").add_variable("level", value_type, default=default)
+
+
 def test_add_variable_refuses_a_default_that_is_not_a_plain_value() -> None:
     with pytest.raises(UnsupportedValueError, match="'base'"):
         Workflow("raise-gas").add_variable(

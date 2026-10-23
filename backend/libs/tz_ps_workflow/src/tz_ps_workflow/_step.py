@@ -43,6 +43,7 @@ def step[F: Callable[..., object]](
     definition = StepDefinition(name, version, recovery, label, group)
 
     def set_step_definition(function: F) -> F:
+        _validate_function(function)
         _validate_signature(function)
         setattr(function, _DEFINITION_ATTRIBUTE, definition)
         return function
@@ -52,7 +53,7 @@ def step[F: Callable[..., object]](
 
 def get_step_definition(function: Callable[..., object]) -> StepDefinition:
     if not _is_step(function):
-        raise NotAStepError(f"the function {function.__name__!r} has no @step")
+        raise NotAStepError(f"{_build_callable_text(function)} has no @step")
     definition: StepDefinition = getattr(function, _DEFINITION_ATTRIBUTE)
     return definition
 
@@ -89,6 +90,16 @@ def _is_step_defined_in(value: object, module: str) -> bool:
 
 def _is_step(function: Callable[..., object]) -> bool:
     return isinstance(getattr(function, _DEFINITION_ATTRIBUTE, None), StepDefinition)
+
+
+def _build_callable_text(function: object) -> str:
+    name = getattr(function, "__name__", None)
+    return f"the function {name!r}" if isinstance(name, str) else repr(function)
+
+
+def _validate_function(function: object) -> None:
+    if not inspect.isfunction(function):
+        raise NotAStepError(f"@step marks a function, and {function!r} is not one")
 
 
 def _validate_signature(function: Callable[..., object]) -> None:
