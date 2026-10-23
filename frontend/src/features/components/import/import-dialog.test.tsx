@@ -302,10 +302,10 @@ test("the review's rows scroll in a region the keyboard reaches", async () => {
 	arrange();
 	const dialog = await importFile(textFile("g.csv", "name,bus\nG1,ES1\n"));
 	await review(dialog);
-	within(dialog).getByRole("button", { name: "Cancel" }).focus();
+	within(dialog).getByRole("radio", { name: "Update existing" }).focus();
 
 	// Act
-	await userEvent.tab({ shift: true });
+	await userEvent.tab();
 
 	// Assert
 	expect(
