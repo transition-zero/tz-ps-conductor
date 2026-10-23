@@ -1,5 +1,3 @@
-"""The built-in steps, which the ``workflow`` entry point of this package announces."""
-
 from __future__ import annotations
 
 import math

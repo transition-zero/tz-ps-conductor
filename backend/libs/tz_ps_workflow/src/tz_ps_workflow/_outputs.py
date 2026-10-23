@@ -6,6 +6,7 @@ from enum import Enum
 from typing import Final, Literal, Union, get_args, get_origin
 
 from pydantic import BaseModel
+from tz_ps_models import NetworkRef
 
 from tz_ps_composer import Network
 from tz_ps_workflow._step_definition import is_step_enum
@@ -53,8 +54,8 @@ class _OutputTypes:
     def _is_plain_class(self, plain_class: type) -> bool:
         if issubclass(plain_class, Enum):
             return is_step_enum(plain_class) or plain_class.__module__ == self.step_module
-        # A str subclass, such as VersionId, is written and read as a str.
-        return issubclass(plain_class, str)
+        # A str subclass, such as VersionId, is written and read as a str; a NetworkRef is plain.
+        return issubclass(plain_class, str | NetworkRef)
 
     def _is_output_model(self, model: type[BaseModel]) -> bool:
         if model in self.checked_models:

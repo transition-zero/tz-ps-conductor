@@ -1,6 +1,3 @@
-"""``Set``, ``Add`` and ``Scale``, which hold a plain value or a reference, and a
-``NetworkRef`` written as a plain value."""
-
 from __future__ import annotations
 
 import ast

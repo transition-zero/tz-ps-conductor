@@ -180,6 +180,7 @@ def test_step_refuses_a_return_type_that_is_not_a_step_output(annotation: object
         Network | None,
         Fuel,
         Literal["gas", "coal"],
+        list[NetworkRef],
     ],
     ids=[
         "network",
@@ -193,6 +194,7 @@ def test_step_refuses_a_return_type_that_is_not_a_step_output(annotation: object
         "optional-network",
         "enum-of-a-step-module",
         "literal",
+        "list-of-network-refs",
     ],
 )
 def test_step_accepts_each_kind_of_step_output(annotation: object) -> None:

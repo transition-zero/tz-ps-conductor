@@ -1,28 +1,15 @@
-"""The built-in steps ``load``, ``check``, ``change`` and ``save``, run in the notebook's
-process against a versioned warehouse."""
-
 from __future__ import annotations
-
-import asyncio
 
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, WorkflowRunStatus
+from tz_ps_testing.workflow_runs import list_step_keys_and_statuses, wait_for_run
 from tz_ps_testing.workflow_steps import save_another_version
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import Add, Scale, Set, change, check, load, save
 
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
-
-_RUN_SECONDS = 30.0
-
-
-def _wait(run: WorkflowRun) -> WorkflowRun:
-    async def wait() -> WorkflowRun:
-        return await run
-
-    return asyncio.run(asyncio.wait_for(wait(), timeout=_RUN_SECONDS))
 
 
 def _save_short_of_supply(*, has_gas: bool = True) -> VersionInfo:
@@ -54,10 +41,6 @@ def _build_raise_gas(*changes: tuple[str, object]) -> Workflow:
     )
 
 
-def _list_statuses(run: WorkflowRun) -> list[tuple[str, StepStatus]]:
-    return [(record.step_key, record.status) for record in run.list_step_statuses()]
-
-
 def _read_failure(run: WorkflowRun, step_key: str) -> tuple[str | None, str | None]:
     record = next(record for record in run.list_step_statuses() if record.step_key == step_key)
     return record.error_type, record.error_message
@@ -68,7 +51,7 @@ def test_load_check_change_and_save_make_one_new_version() -> None:
     first = _save_short_of_supply()
 
     # Act
-    run = _wait(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
+    run = wait_for_run(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
 
     # Assert
     project = Project.get("Demo")
@@ -89,11 +72,14 @@ def test_a_network_with_no_gas_generator_fails_at_the_check() -> None:
     _save_short_of_supply(has_gas=False)
 
     # Act
-    run = _wait(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
+    run = wait_for_run(_build_raise_gas(("p_nom", Add(Var("step_mw")))).run(base=_base()))
 
     # Assert
     assert run.get_status() is WorkflowRunStatus.FAILED
-    assert _list_statuses(run) == [("load", StepStatus.SUCCEEDED), ("check-gas", StepStatus.FAILED)]
+    assert list_step_keys_and_statuses(run) == [
+        ("load", StepStatus.SUCCEEDED),
+        ("check-gas", StepStatus.FAILED),
+    ]
     error_type, message = _read_failure(run, "check-gas")
     assert error_type == "CheckFailedError"
     assert message is not None and "'gas'" in message
@@ -103,7 +89,7 @@ def test_a_network_with_no_gas_generator_fails_at_the_check() -> None:
 def test_scale_and_set_change_static_values() -> None:
     _save_short_of_supply()
 
-    run = _wait(
+    run = wait_for_run(
         _build_raise_gas(("p_nom", Scale(2.0)), ("marginal_cost", Set(35.0))).run(base=_base())
     )
 
@@ -120,7 +106,7 @@ def test_change_refuses_an_attribute_that_holds_a_time_series(changed: object) -
     _save_short_of_supply()
 
     # Act
-    run = _wait(_build_raise_gas(("p_max_pu", changed)).run(base=_base()))
+    run = wait_for_run(_build_raise_gas(("p_max_pu", changed)).run(base=_base()))
 
     # Assert
     error_type, message = _read_failure(run, "raise")
@@ -135,7 +121,7 @@ def test_change_refuses_an_add_or_a_scale_of_an_unset_attribute(changed: object)
     _save_short_of_supply()
 
     # Act
-    run = _wait(_build_raise_gas(("marginal_cost", changed)).run(base=_base()))
+    run = wait_for_run(_build_raise_gas(("marginal_cost", changed)).run(base=_base()))
 
     # Assert
     error_type, message = _read_failure(run, "raise")
@@ -158,7 +144,7 @@ def test_a_save_after_another_save_of_base_keeps_both_versions_and_current_stays
     )
 
     # Act
-    run = _wait(workflow.run(base=_base()))
+    run = wait_for_run(workflow.run(base=_base()))
 
     # Assert
     project = Project.get("Demo")
@@ -186,7 +172,7 @@ def test_save_as_a_new_network_writes_its_first_version_in_any_project() -> None
     Project.create("Branch")
 
     # Act
-    run = _wait(_build_save_as_new_network().run(base=_base()))
+    run = wait_for_run(_build_save_as_new_network().run(base=_base()))
 
     # Assert
     created = Project.get("Branch").list_versions("raised")
@@ -204,7 +190,7 @@ def test_save_as_a_new_network_refuses_a_name_that_another_writer_holds() -> Non
     branch.save_network(held, title="theirs")
 
     # Act
-    run = _wait(_build_save_as_new_network().run(base=_base()))
+    run = wait_for_run(_build_save_as_new_network().run(base=_base()))
 
     # Assert
     assert run.get_status() is WorkflowRunStatus.FAILED
@@ -234,7 +220,7 @@ def test_save_takes_exactly_one_target(targets: dict[str, object]) -> None:
     )
 
     # Act
-    run = _wait(workflow.run(base=_base()))
+    run = wait_for_run(workflow.run(base=_base()))
 
     # Assert
     assert _read_failure(run, "save")[0] == "SaveTargetError"
