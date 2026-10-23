@@ -41,6 +41,7 @@ import { componentBody, type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
+import { columnarBodies } from "./grid/columnar-export";
 import {
 	componentColumns,
 	DRAFT_ROW_CLASSES,
@@ -338,6 +339,13 @@ export function ComponentTypeGridPage({
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
+				exportColumnar={(shown) =>
+					columnarBodies(
+						shown.map(componentBody),
+						description,
+						networkRead.timesteps?.length ?? 0,
+					)
+				}
 				exportRow={exportedRow}
 				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}
