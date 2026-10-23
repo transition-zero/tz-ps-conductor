@@ -69,6 +69,8 @@ export interface ImportTarget {
 	/** How many timesteps the network has, which a series array must match. */
 	timesteps: number;
 	references: ReferenceNames;
+	/** Why no series array can go into the series draft; each is then left out with it. */
+	seriesRefusal?: string;
 }
 
 const TRUE = new Set(["true", "1", "yes"]);
@@ -361,6 +363,7 @@ interface PlanContext {
 	series: TypeSeries;
 	timesteps: number;
 	references: ReferenceNames;
+	seriesRefusal: string | undefined;
 	allowed: Map<string, Allowed | undefined>;
 	fields: [string, FieldDescription][];
 	required: FieldDescription[];
@@ -410,7 +413,14 @@ function planValues(
 	problems: string[],
 	warnings: string[],
 ): PlannedValues {
-	const { file, series: held, timesteps, fields, required } = context;
+	const {
+		file,
+		series: held,
+		timesteps,
+		fields,
+		required,
+		seriesRefusal,
+	} = context;
 	const values: Record<string, ImportValue> = {};
 	const series: Record<string, ExtendedFloat[]> = {};
 	const leans: Lean[] = [];
@@ -426,7 +436,11 @@ function planValues(
 			continue;
 		}
 		if ("series" in cell) {
-			series[field.name] = cell.series;
+			if (seriesRefusal === undefined) {
+				series[field.name] = cell.series;
+			} else {
+				warnings.push(`${header}: ${seriesRefusal}`);
+			}
 			continue;
 		}
 		if (
@@ -543,7 +557,14 @@ function typeProblem(
  */
 export function planImport(
 	file: ComponentFile,
-	{ description, rows, series, timesteps, references }: ImportTarget,
+	{
+		description,
+		rows,
+		series,
+		timesteps,
+		references,
+		seriesRefusal,
+	}: ImportTarget,
 	choice: ExistingChoice,
 ): ImportPlan | { problem: string } {
 	const mapped = mapColumns(description, file.headers, {
@@ -563,6 +584,7 @@ export function planImport(
 		series,
 		timesteps,
 		references,
+		seriesRefusal,
 		allowed: new Map(),
 		fields: roles.flatMap(([text, column]) =>
 			column.role === "field" ? [[text, column.field]] : [],

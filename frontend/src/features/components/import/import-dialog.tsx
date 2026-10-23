@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import {
+	type LoadedDraft,
 	readSeriesDraft,
 	useSeriesDraft,
 	writeSeriesDraft,
@@ -142,6 +143,19 @@ function counted(plan: ImportPlan): Record<RowState, number> {
 	return counts;
 }
 
+// Against the network's version, not the component draft's base: a component save
+// starts only from that version (a stale draft is re-applied first), and the series
+// draft follows it only from the same one.
+function seriesRefusalOf(
+	loaded: LoadedDraft | undefined,
+	base: string,
+): string | undefined {
+	const held = loaded?.draft?.baseVersion;
+	return held === undefined || held === base
+		? undefined
+		: "not imported, as your series draft is on an older version. Keep or discard its changes on its bar, then import again.";
+}
+
 const capitalised = (text: string) =>
 	text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -240,6 +254,7 @@ function ImportForm({
 			read: ComponentFileRead | undefined,
 			choice: ExistingChoice,
 			known: ReferenceNames | typeof NOT_READ | undefined,
+			seriesRefusal: string | undefined,
 		) =>
 			read === undefined || "problem" in read
 				? read
@@ -247,7 +262,14 @@ function ImportForm({
 					? known
 					: planImport(
 							read,
-							{ description, rows, series, timesteps, references: known },
+							{
+								description,
+								rows,
+								series,
+								timesteps,
+								references: known,
+								seriesRefusal,
+							},
 							choice,
 						),
 		[description, rows, series, timesteps],
@@ -260,13 +282,18 @@ function ImportForm({
 	const form = useAppForm({
 		defaultValues,
 		onSubmit: ({ value }) => {
-			const planned = planOf(value.read, value.choice, references);
+			const seriesBefore = readSeriesDraft(project, network);
+			const planned = planOf(
+				value.read,
+				value.choice,
+				references,
+				seriesRefusalOf(seriesBefore, base),
+			);
 			if (planned === undefined || "problem" in planned) {
 				return;
 			}
 			const counts = counted(planned);
 			const withSeries = writesSeries(planned.rows);
-			const seriesBefore = readSeriesDraft(project, network);
 			if (
 				counts.new + counts.changed === 0 ||
 				(withSeries && seriesBefore === undefined)
@@ -353,9 +380,10 @@ function ImportForm({
 	};
 
 	const { file, read, choice } = useStore(form.store, (state) => state.values);
+	const seriesRefusal = seriesRefusalOf(seriesDraft, base);
 	const plan = useMemo(
-		() => planOf(read, choice, references),
-		[planOf, read, choice, references],
+		() => planOf(read, choice, references, seriesRefusal),
+		[planOf, read, choice, references, seriesRefusal],
 	);
 	const problem =
 		plan !== undefined && "problem" in plan ? plan.problem : undefined;

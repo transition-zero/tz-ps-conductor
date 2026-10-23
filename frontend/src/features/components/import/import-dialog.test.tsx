@@ -918,6 +918,48 @@ describe("series", () => {
 		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(earlier);
 		expect(storedDraft()).toBeNull();
 	});
+
+	test("a series draft on an older version takes no series, and the row's other values still import", async () => {
+		// Arrange
+		const stale = {
+			baseVersion: "iberia-base-v0",
+			changes: { generators: { p_max_pu: { "ES1-solar": { 0: "0.7" } } } },
+		};
+		writeSeriesDraft("Iberia 2035", "iberia-base", stale);
+		arrange();
+		const dialog = await importFile(textFile("g.json", SERIES_FILE));
+		const row = resultOf(await review(dialog), "G9");
+		expect(
+			within(row).getByText(
+				"p_max_pu: not imported, as your series draft is on an older version. Keep or discard its changes on its bar, then import again.",
+			),
+		).toBeInTheDocument();
+		expect(
+			within(row).queryByText("Series for p_max_pu, into your series draft."),
+		).not.toBeInTheDocument();
+
+		// Act
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Add 1" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByText("Added 1 generator in your draft."),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText(/went into your series draft/),
+		).not.toBeInTheDocument();
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(stale);
+		expect(entries()).toEqual([
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "ES1", p_nom: 5 },
+			},
+		]);
+	});
 });
 
 describe("refused files", () => {
