@@ -24,8 +24,9 @@ permissions:
   contents: read
 
 # A PR labelled `macos`, from this repository and not a fork, also runs the check on the
-# self-hosted Mac. `labeled` fires for every label, so each other job skips a `labeled`
-# run and only the macOS one acts on it.
+# self-hosted Mac, but only if it touches the paths above: they filter `labeled` too.
+# `labeled` fires for every label, so each other job skips a `labeled` run and only the
+# macOS one acts on it.
 
 # Every `run` step executes inside frontend/. This does NOT apply to `uses:`
 # actions, whose paths stay repo-relative.
