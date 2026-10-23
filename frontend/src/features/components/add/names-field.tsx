@@ -130,7 +130,8 @@ export function NamesField({
 			label="Names"
 			htmlFor={first === undefined ? "" : inputId(first)}
 			hint="required"
-			invalid={errors.some((error) => error !== undefined)}
+			// An invalid row reddens every name; each name marks only itself.
+			invalid={false}
 			message={{}}
 			after={after}
 		>
