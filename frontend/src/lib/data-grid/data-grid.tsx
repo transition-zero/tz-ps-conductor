@@ -20,6 +20,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { guardFormula } from "#/lib/formula-guard";
 import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import {
@@ -45,6 +46,8 @@ interface DataGridProps<TRow> {
 	exportName?: string;
 	// What JSON export writes for each row shown; the row itself by default.
 	exportJson?: (row: TRow) => unknown;
+	// False leaves a row the grid shows out of every export.
+	exportRow?: (row: TRow) => boolean;
 	fitRows?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
@@ -145,22 +148,26 @@ function focusOn(
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
-// A spreadsheet runs a cell that opens with one of these as a formula.
-const FORMULA_START = /^[=+\-@\t\r]/;
+const columnId = <TRow,>(column: DataGridColumn<TRow>) =>
+	column.colId ?? String(column.field);
 
 // A processCellCallback replaces the export's own use of a column's valueFormatter.
-function exportCell({
-	value,
-	column,
-	formatValue,
-}: ProcessCellForExportParams) {
+function exportCell<TRow>(
+	{ value, column, node, formatValue }: ProcessCellForExportParams<TRow>,
+	own: DataGridColumn<TRow> | undefined,
+) {
+	if (own?.exportValue !== undefined) {
+		const exported =
+			node?.data === undefined ? null : own.exportValue(node.data);
+		return typeof exported === "string"
+			? guardFormula(exported)
+			: String(exported ?? "");
+	}
 	const text =
 		column.getColDef().valueFormatter === undefined
 			? value
 			: formatValue(value);
-	return typeof value === "string" && FORMULA_START.test(text)
-		? `'${text}`
-		: text;
+	return typeof value === "string" ? guardFormula(text) : text;
 }
 
 function exportCsv<TRow>(
@@ -168,21 +175,26 @@ function exportCsv<TRow>(
 	columns: DataGridColumn<TRow>[],
 	fileName: string,
 	allColumns: boolean,
+	exportRow: ((row: TRow) => boolean) | undefined,
 ) {
-	const left = new Set(
-		columns.flatMap((column) =>
-			column.exported === false ? [column.colId ?? String(column.field)] : [],
-		),
-	);
+	const byId = new Map(columns.map((column) => [columnId(column), column]));
 	const columnKeys = (
 		allColumns ? api.getColumns() : api.getAllDisplayedColumns()
 	)
-		?.filter((column) => !left.has(column.getColId()))
+		?.filter((column) => byId.get(column.getColId())?.exported !== false)
 		.map((column) => column.getColId());
 	api.exportDataAsCsv({
 		fileName,
 		columnKeys,
-		processCellCallback: exportCell,
+		shouldRowBeSkipped: ({ node }) =>
+			node.data !== undefined &&
+			exportRow !== undefined &&
+			!exportRow(node.data),
+		processHeaderCallback: ({ column }) =>
+			byId.get(column.getColId())?.exportHeader ??
+			api.getDisplayNameForColumn(column, "csv"),
+		processCellCallback: (params) =>
+			exportCell(params, byId.get(params.column.getColId())),
 	});
 }
 
@@ -190,10 +202,14 @@ function exportJsonOf<TRow>(
 	api: GridApi<TRow>,
 	fileName: string,
 	toJson: (row: TRow) => unknown,
+	exportRow: ((row: TRow) => boolean) | undefined,
 ) {
 	const shown: unknown[] = [];
 	api.forEachNodeAfterFilterAndSort((node) => {
-		if (node.data !== undefined) {
+		if (
+			node.data !== undefined &&
+			(exportRow === undefined || exportRow(node.data))
+		) {
 			shown.push(toJson(node.data));
 		}
 	});
@@ -216,6 +232,7 @@ export function DataGrid<TRow>({
 	actions,
 	exportName,
 	exportJson = (row) => row,
+	exportRow,
 	fitRows = false,
 	rowClasses,
 	first,
@@ -361,7 +378,12 @@ export function DataGrid<TRow>({
 										onClick={() => {
 											const api = grid.current?.api;
 											if (api !== undefined) {
-												exportJsonOf(api, `${exportName}.json`, exportJson);
+												exportJsonOf(
+													api,
+													`${exportName}.json`,
+													exportJson,
+													exportRow,
+												);
 											}
 										}}
 									>
@@ -371,7 +393,13 @@ export function DataGrid<TRow>({
 										onClick={() => {
 											const api = grid.current?.api;
 											if (api !== undefined) {
-												exportCsv(api, columns, `${exportName}.csv`, false);
+												exportCsv(
+													api,
+													columns,
+													`${exportName}.csv`,
+													false,
+													exportRow,
+												);
 											}
 										}}
 									>
@@ -381,7 +409,13 @@ export function DataGrid<TRow>({
 										onClick={() => {
 											const api = grid.current?.api;
 											if (api !== undefined) {
-												exportCsv(api, columns, `${exportName}.csv`, true);
+												exportCsv(
+													api,
+													columns,
+													`${exportName}.csv`,
+													true,
+													exportRow,
+												);
 											}
 										}}
 									>
