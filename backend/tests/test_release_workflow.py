@@ -1479,7 +1479,7 @@ _DESKTOP_FILES = [
     "desktop/release/latest*.yml",
     "desktop/release/nightly*.yml",
 ]
-_EVERY_OS = ["windows-latest", "ubuntu-22.04", "macos-15"]
+_EVERY_OS = ["windows-latest", "ubuntu-22.04", "macos-self-hosted"]
 _CHANNEL_CHECK = "Check the update metadata is for this version's channel"
 
 
@@ -1540,7 +1540,8 @@ def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
 
     assert matrix == _compact(
         "${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request'"
-        ' || inputs.macos) && \'["windows-latest", "ubuntu-22.04", "macos-15"]\''
+        " && github.event.pull_request.head.repo.full_name == github.repository"
+        ' || inputs.macos) && \'["windows-latest", "ubuntu-22.04", "macos-self-hosted"]\''
         ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
     )
 
@@ -1558,6 +1559,13 @@ def test_the_desktop_build_keeps_its_files_only_once_the_app_passed_its_smoke_te
 
     assert job["steps"].index(_desktop_upload()) > smoke
     assert _index_named(job, _CHANNEL_CHECK) < smoke
+
+
+def test_the_macos_app_is_not_opened_on_the_self_hosted_mac() -> None:
+    job = _package_job()
+    smoke = job["steps"][_step_index(job, "--project app")]
+
+    assert smoke["if"] == "runner.os != 'macOS'"
 
 
 def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:

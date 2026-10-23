@@ -9,12 +9,17 @@ on:
       - "contracts/**"
       - ".github/workflows/backend.yml"
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "backend/**"
       - "!backend/**/*.md"
       - "contracts/**"
       - ".github/workflows/backend.yml"
+
+# A PR labelled `macos`, from this repository and not a fork, also runs the tests on the
+# self-hosted Mac, but only if it touches the paths above: they filter `labeled` too.
+# `labeled` fires for every label, so each other job skips a `labeled` run and only the
+# macOS one acts on it.
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
 # actions (e.g. the sticky-comment step below), whose paths stay repo-relative.
@@ -49,9 +54,10 @@ jobs:
 
   test:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
     needs: versions
     runs-on: ${{ matrix.os }}
     # timeout-minutes is job-level, so a per-leg limit needs an expression:
@@ -67,9 +73,6 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          # A macOS runner minute costs ten times a Linux one; put this line
-          # back to test on macOS again.
-          # - macos-latest
         # Every leg's suite is split in two, and bdd-git-sqlite runs test_features.py,
         # which run side by side and cost the same minutes as one: serially, Linux
         # outgrew its 30 minutes and Windows runs four times as long. `tests` must
@@ -106,13 +109,46 @@ jobs:
         # `--durations` names the slowest tests, so a slowdown is traced from the log.
         run: uv run pytest ${{ matrix.suite }} -n logical --durations=30 ${{ runner.os != 'Windows' && '--cov' || '' }}
 
+  # One leg, unsharded: the Mac runs one job at a time, so shards
+  # would only queue behind each other.
+  test-macos:
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && contains(github.event.pull_request.labels.*.name, 'macos')
+      && (github.event.action != 'labeled' || github.event.label.name == 'macos')
+      && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
+    needs: versions
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ needs.versions.outputs.version }}
+        run: uv python install ${{ needs.versions.outputs.version }}
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+
+      - name: Test
+        run: uv run pytest -n logical --durations=30
+
   # The acceptance scenarios, with git as the default and the versioned warehouse, and
   # SQLite holding the runs.
   bdd-git-sqlite:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
     needs: versions
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
@@ -157,9 +193,10 @@ jobs:
   # warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
   bdd-postgresql:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -275,9 +312,10 @@ jobs:
 
   maintainability:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && github.event.action != 'labeled'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30

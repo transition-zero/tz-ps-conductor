@@ -87,6 +87,8 @@ jobs:
       version: ${{ needs.plan.outputs.app_version }}
       wheel_version: ${{ needs.plan.outputs.version }}
       macos: ${{ needs.plan.outputs.macos == 'true' }}
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
   publish:
     needs: [plan, build, desktop]
