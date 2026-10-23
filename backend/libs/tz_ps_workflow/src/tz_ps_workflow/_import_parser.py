@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 import importlib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 from tz_ps_models import NetworkRef
@@ -37,49 +37,61 @@ class _Alias:
 
 
 def parse_imports(
-    source: Source, statements: Sequence[ast.ImportFrom]
+    source: Source, statements: Sequence[ast.ImportFrom], read_names: frozenset[str]
 ) -> Mapping[str, ImportedName]:
     """Checks every line against the modules that the entry points announce before it imports
     any module, and then imports those modules alone."""
-    announced = discover_step_modules()
-    aliases = [
-        alias
-        for statement in statements
-        for alias in _validate_import(source, statement, announced)
-    ]
-    _validate_distinct_names(source, aliases)
+    check = _ImportCheck(source, discover_step_modules(), read_names)
+    aliases = [alias for statement in statements for alias in check.validate_import(statement)]
     registry = discover_steps()
     return {alias.node.name: _parse_name(source, registry, alias) for alias in aliases}
 
 
-def _validate_import(
-    source: Source, statement: ast.ImportFrom, announced: frozenset[str]
-) -> list[_Alias]:
-    module = _validate_module(source, statement, announced)
-    aliases = [_Alias(module, node) for node in statement.names]
-    for alias in aliases:
-        _validate_own_name(source, alias)
-        if module not in announced:
-            _validate_workflow_name(source, alias)
-    return aliases
+@dataclass
+class _ImportCheck:
+    """``imported`` holds each name of the lines checked so far."""
 
+    source: Source
+    announced: frozenset[str]
+    read_names: frozenset[str]
+    imported: set[str] = field(default_factory=set)
 
-def _validate_module(source: Source, statement: ast.ImportFrom, announced: frozenset[str]) -> str:
-    module = statement.module
-    if statement.level or module is None:
-        raise source.build_refusal(statement, "a generated module names each module in full")
-    if module not in announced and module not in _WORKFLOW_NAMES:
-        raise source.build_refusal(
-            statement,
-            f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "
-            "generated module imports steps from an announced module alone",
-        )
-    return module
+    def validate_import(self, statement: ast.ImportFrom) -> list[_Alias]:
+        module = self._validate_module(statement)
+        aliases = [_Alias(module, node) for node in statement.names]
+        for alias in aliases:
+            self._validate_alias(alias)
+        return aliases
 
+    def _validate_module(self, statement: ast.ImportFrom) -> str:
+        module = statement.module
+        if statement.level or module is None:
+            raise self.source.build_refusal(
+                statement, "a generated module names each module in full"
+            )
+        if module not in self.announced and module not in _WORKFLOW_NAMES:
+            raise self.source.build_refusal(
+                statement,
+                f"no {STEP_ENTRY_POINT_GROUP} entry point announces the module {module!r}, and a "
+                "generated module imports steps from an announced module alone",
+            )
+        return module
 
-def _validate_own_name(source: Source, alias: _Alias) -> None:
-    if alias.node.asname is not None or alias.node.name == "*":
-        raise source.build_refusal(alias.node, "a generated module imports each name as itself")
+    def _validate_alias(self, alias: _Alias) -> None:
+        name = alias.node.name
+        if alias.node.asname is not None or name == "*":
+            raise self.source.build_refusal(
+                alias.node, "a generated module imports each name as itself"
+            )
+        if alias.module not in self.announced:
+            _validate_workflow_name(self.source, alias)
+        if name in self.imported:
+            raise self.source.build_refusal(alias.node, f"the module imports {name} twice")
+        if name not in self.read_names:
+            raise self.source.build_refusal(
+                alias.node, f"the module imports {name} and never names it"
+            )
+        self.imported.add(name)
 
 
 def _validate_workflow_name(source: Source, alias: _Alias) -> None:
@@ -89,14 +101,6 @@ def _validate_workflow_name(source: Source, alias: _Alias) -> None:
             alias.node,
             f"a generated module imports only {', '.join(sorted(given))} from {alias.module}",
         )
-
-
-def _validate_distinct_names(source: Source, aliases: Sequence[_Alias]) -> None:
-    imported: set[str] = set()
-    for alias in aliases:
-        if alias.node.name in imported:
-            raise source.build_refusal(alias.node, f"the module imports {alias.node.name} twice")
-        imported.add(alias.node.name)
 
 
 def _parse_name(source: Source, registry: StepRegistry, alias: _Alias) -> ImportedName:

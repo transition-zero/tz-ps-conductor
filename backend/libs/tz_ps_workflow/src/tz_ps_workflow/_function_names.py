@@ -14,11 +14,12 @@ from tz_ps_workflow.errors import NotGeneratedCodeError
 @dataclass(frozen=True)
 class FunctionNames:
     """What a bare name means in one generated function. A parameter and a step output hide an
-    import, as they do in Python."""
+    import, as they do in Python. ``read_names`` holds each name that the function reads."""
 
     source: Source
     imports: Mapping[str, ImportedName]
     variables: frozenset[str]
+    read_names: frozenset[str]
 
     def find_reference(self, name: str) -> Reference | None:
         if name in self.variables:
@@ -31,5 +32,8 @@ class FunctionNames:
             return None
         return self.imports.get(node.id)
 
-    def build_refusal(self, node: Positioned, reason: str) -> NotGeneratedCodeError:
-        return self.source.build_refusal(node, reason)
+    def build_refusal(self, node: Positioned, message: str) -> NotGeneratedCodeError:
+        return self.source.build_refusal(node, message)
+
+    def build_code_quote(self, node: Positioned) -> str:
+        return self.source.build_code_quote(node)

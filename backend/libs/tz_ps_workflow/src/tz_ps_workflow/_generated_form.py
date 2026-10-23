@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from tz_ps_workflow._module_parts import ModuleParts, parse_module_parts
-from tz_ps_workflow._source import POSITIONED_NODES, Positioned, Source, quote_code
+from tz_ps_workflow._source import POSITIONED_NODES, Positioned, Source
 
 
 @dataclass(frozen=True)
@@ -16,23 +16,24 @@ class _Difference:
     given: Positioned
     expected: object
 
-    def build_reason(self) -> str:
-        if not isinstance(self.expected, ast.AST):
+    def build_reason(self, generated: Source) -> str:
+        if not isinstance(self.expected, POSITIONED_NODES):
             return "the module that tz_ps_workflow generates for this workflow has nothing here"
         return (
             "the module that tz_ps_workflow generates for this workflow has "
-            f"{quote_code(self.expected)} here"
+            f"{generated.build_code_quote(self.expected)} here"
         )
 
 
 def validate_generated_form(source: Source, parts: ModuleParts, generated: str) -> None:
     """Refuses a module whose syntax differs from the generated module, so only layout, comments
     and the order of the imports may differ."""
-    expected = parse_module_parts(Source(generated))
+    generated_source = Source(generated)
+    expected = parse_module_parts(generated_source.parse_tree())
     _validate_imports(source, parts, expected)
     difference = _find_function_difference(parts.functions, expected.functions)
     if difference is not None:
-        raise source.build_refusal(difference.given, difference.build_reason())
+        raise source.build_refusal(difference.given, difference.build_reason(generated_source))
 
 
 def _validate_imports(source: Source, given: ModuleParts, expected: ModuleParts) -> None:
@@ -97,8 +98,8 @@ def _find_node_difference(
 def _find_list_difference(
     given: list[object], expected: list[object], anchor: _Difference
 ) -> _Difference | None:
-    for given_item, expected_item in zip(given, expected, strict=False):
-        found = _find_difference(given_item, expected_item, anchor)
+    for given_element, expected_element in zip(given, expected, strict=False):
+        found = _find_difference(given_element, expected_element, anchor)
         if found is not None:
             return found
     if len(given) > len(expected):

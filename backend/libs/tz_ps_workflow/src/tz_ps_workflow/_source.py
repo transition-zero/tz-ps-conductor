@@ -8,9 +8,9 @@ from typing import Final, TypeAlias
 
 from tz_ps_workflow.errors import NotGeneratedCodeError
 
-Positioned: TypeAlias = ast.stmt | ast.expr | ast.alias | ast.keyword | ast.arg
+Positioned: TypeAlias = ast.stmt | ast.expr | ast.alias | ast.keyword | ast.arg | ast.type_param
 
-POSITIONED_NODES: Final = (ast.stmt, ast.expr, ast.alias, ast.keyword, ast.arg)
+POSITIONED_NODES: Final = (ast.stmt, ast.expr, ast.alias, ast.keyword, ast.arg, ast.type_param)
 _LONGEST_QUOTE: Final = 60
 
 
@@ -27,15 +27,33 @@ class Source:
         self.text = text
         self._lines = text.split("\n")
 
+    def validate_line_breaks(self) -> None:
+        """``ast`` also breaks a line at a carriage return, and the generator never writes one."""
+        index = self.text.find("\r")
+        if index >= 0:
+            line_start = self.text.rfind("\n", 0, index) + 1
+            raise NotGeneratedCodeError(
+                self.text.count("\n", 0, index) + 1,
+                index - line_start + 1,
+                "a generated module breaks its lines with a line feed alone",
+            )
+
     def parse_tree(self) -> ast.Module:
         try:
             return ast.parse(self.text)
         except SyntaxError as error:
-            reason = f"the module is not Python: {error.msg}"
-            raise NotGeneratedCodeError(error.lineno or 1, error.offset or 1, reason) from error
+            message = f"the module is not Python: {error.msg}"
+            raise NotGeneratedCodeError(error.lineno or 1, error.offset or 1, message) from error
 
-    def build_refusal(self, node: Positioned, reason: str) -> NotGeneratedCodeError:
-        return NotGeneratedCodeError(node.lineno, self._build_column(node), reason)
+    def build_refusal(self, node: Positioned, message: str) -> NotGeneratedCodeError:
+        return NotGeneratedCodeError(node.lineno, self._build_column(node), message)
+
+    def build_code_quote(self, node: Positioned) -> str:
+        """The node's text on its first line, which needs no walk of a node nested deep."""
+        line = self._lines[node.lineno - 1]
+        end = node.end_col_offset if node.end_lineno == node.lineno else None
+        code = _build_text_between_bytes(line, node.col_offset, end)
+        return repr(code if len(code) <= _LONGEST_QUOTE else f"{code[:_LONGEST_QUOTE]}...")
 
     def list_comments(self) -> list[Comment]:
         tokens = tokenize.generate_tokens(io.StringIO(self.text).readline)
@@ -47,10 +65,8 @@ class Source:
 
     def _build_column(self, node: Positioned) -> int:
         """``ast`` counts a column in bytes of UTF-8, and an editor counts characters."""
-        line = self._lines[node.lineno - 1].encode("utf-8")
-        return len(line[: node.col_offset].decode("utf-8", errors="replace")) + 1
+        return len(_build_text_between_bytes(self._lines[node.lineno - 1], 0, node.col_offset)) + 1
 
 
-def quote_code(node: ast.AST) -> str:
-    code = ast.unparse(node).split("\n")[0]
-    return repr(code if len(code) <= _LONGEST_QUOTE else f"{code[:_LONGEST_QUOTE]}...")
+def _build_text_between_bytes(line: str, start: int, end: int | None) -> str:
+    return line.encode("utf-8")[start:end].decode("utf-8", errors="replace")

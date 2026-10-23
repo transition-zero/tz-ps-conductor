@@ -12,7 +12,6 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._references import Output, Reference
-from tz_ps_workflow._source import quote_code
 
 _CONSTANT_TYPES: Final = (type(None), bool, int, float, str)
 
@@ -20,7 +19,9 @@ _CONSTANT_TYPES: Final = (type(None), bool, int, float, str)
 def parse_value(node: ast.expr, names: FunctionNames) -> object:
     parser = _VALUE_PARSERS.get(type(node))
     if parser is None:
-        raise names.build_refusal(node, f"{quote_code(node)} is not a value of a generated module")
+        raise names.build_refusal(
+            node, f"{names.build_code_quote(node)} is not a value of a generated module"
+        )
     return parser(node, names)
 
 
@@ -30,26 +31,31 @@ def _parse_constant(node: ast.Constant, names: FunctionNames) -> object:
         isinstance(value, float) and not math.isfinite(value)
     ):
         raise names.build_refusal(
-            node, f"{quote_code(node)} is not None, a bool, an int, a finite float or a str"
+            node,
+            f"{names.build_code_quote(node)} is not None, a bool, an int, a finite float or a str",
         )
     return value
 
 
 def _parse_negative(node: ast.UnaryOp, names: FunctionNames) -> object:
     if not (isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant)):
-        raise names.build_refusal(node, f"{quote_code(node)} is not a value of a generated module")
+        raise names.build_refusal(
+            node, f"{names.build_code_quote(node)} is not a value of a generated module"
+        )
     number = _parse_constant(node.operand, names)
     if isinstance(number, bool) or not isinstance(number, int | float):
-        raise names.build_refusal(node, f"{quote_code(node)} negates something other than a number")
+        raise names.build_refusal(
+            node, f"{names.build_code_quote(node)} negates something other than a number"
+        )
     return -number
 
 
 def _parse_tuple(node: ast.Tuple, names: FunctionNames) -> tuple[object, ...]:
-    return tuple(parse_value(item, names) for item in node.elts)
+    return tuple(parse_value(element, names) for element in node.elts)
 
 
 def _parse_list(node: ast.List, names: FunctionNames) -> list[object]:
-    return [parse_value(item, names) for item in node.elts]
+    return [parse_value(element, names) for element in node.elts]
 
 
 def _parse_dict(node: ast.Dict, names: FunctionNames) -> dict[object, object]:
@@ -61,7 +67,7 @@ def _parse_dict(node: ast.Dict, names: FunctionNames) -> dict[object, object]:
         return dict(entries)
     except TypeError as error:
         raise names.build_refusal(
-            node, f"{quote_code(node)} has a key that is not hashable"
+            node, f"{names.build_code_quote(node)} has a key that is not hashable"
         ) from error
 
 
@@ -87,7 +93,9 @@ def _parse_attribute(node: ast.Attribute, names: FunctionNames) -> object:
     base = parse_value(node.value, names)
     if not isinstance(base, Output) or node.attr.startswith("_"):
         raise names.build_refusal(
-            node, f"{quote_code(node)} is not a public field of a step output, nor an Enum member"
+            node,
+            f"{names.build_code_quote(node)} is not a public field of a step output, nor an Enum "
+            "member",
         )
     return Output(base.step_id, (*base.attributes, node.attr))
 
@@ -108,7 +116,8 @@ def _parse_call(node: ast.Call, names: FunctionNames) -> object:
         return _parse_change(node, called, names)
     raise names.build_refusal(
         node,
-        f"{quote_code(node)} is not a value: a value calls NetworkRef, Set, Add or Scale alone",
+        f"{names.build_code_quote(node)} is not a value: a value calls NetworkRef, Set, Add or "
+        "Scale alone",
     )
 
 

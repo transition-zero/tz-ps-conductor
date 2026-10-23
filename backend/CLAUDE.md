@@ -544,11 +544,15 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   cannot, because a run pins it.
 - **`Workflow.load_module` reads a generated module of steps back into its graph.** It takes
   any layout and refuses every other module with `NotGeneratedCodeError`, whose `line` and
-  `column` count from 1. It refuses a condition and a loop. The parser builds the graph with
-  the builder's own calls, so a hand edit that breaks a rule of the builder raises the
-  builder's error. Then it generates the module again and compares the two syntax trees, so
-  only the layout, the comments and the order of the imports can differ. One `UserWarning` lists each comment but the header,
-  because the next `write` removes them.
+  `column` count from 1. It refuses a condition and a loop. The parse reads the module in
+  source order into parsed steps, and then builds the graph with the builder's own calls. A
+  builder error becomes `NotGeneratedCodeError` at the part that the builder call read, with
+  the builder's error as its cause; decision 31 of the design records it. Then it generates the
+  module again and compares the two syntax trees, so only the layout, the comments and the
+  order of the imports can differ. A refusal names the first part outside the grammar. The
+  exception is a part that the graph decides, such as the place of `id=` among the keywords:
+  the comparison finds it, and only when nothing else refuses. One `UserWarning` lists each
+  comment but the header, because the next `write` removes them.
 - **The parser imports only the modules that a `tz_ps_workflow.steps` entry point
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
