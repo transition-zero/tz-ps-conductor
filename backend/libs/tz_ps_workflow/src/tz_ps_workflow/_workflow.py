@@ -9,7 +9,7 @@ from typing import ClassVar
 from tz_ps_workflow._blocks import StepBlock, validate_new_ids
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import Step, Variable, WorkflowGraph
-from tz_ps_workflow._launch import start_workflow_run
+from tz_ps_workflow._launch import run_workflow
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._names import validate_workflow_name
 from tz_ps_workflow._references import Reference
@@ -39,7 +39,7 @@ class Workflow(StepBlock):
 
     def run(self, **values: object) -> WorkflowRun:
         """Answers once the run has started. A variable with no value takes its default."""
-        return start_workflow_run(self._graph, values)
+        return run_workflow(self._graph, values)
 
     def copy(self) -> Workflow:
         copied = Workflow(self._graph.name)

@@ -121,3 +121,30 @@ def test_a_step_name_that_two_packages_announce_is_listed_by_neither(
     )
 
     assert "costs.add_one" not in _list_step_names()
+
+
+_ALIASING_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="aliases.add_one", version=1)
+def add_one(value: float) -> float:
+    return value + 1.0
+
+
+add_one_v0 = add_one
+"""
+
+
+def test_a_step_that_its_module_holds_under_two_names_is_listed_once(
+    install_step_package: Callable[..., None],
+) -> None:
+    install_step_package(
+        "aliasing-steps",
+        {"aliasing_steps.steps": _ALIASING_STEPS},
+        {"aliases": "aliasing_steps.steps"},
+    )
+
+    listed = [step for step in list_steps() if step.name == "aliases.add_one"]
+
+    assert [step.function_name for step in listed] == ["add_one"]

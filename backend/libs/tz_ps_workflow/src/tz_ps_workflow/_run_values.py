@@ -24,14 +24,14 @@ def build_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -> dict[
 
 
 def _build_value(variable: Variable, given: Mapping[str, object]) -> object:
-    value = _find_given_value(variable, given)
+    value = _get_given_value(variable, given)
     if variable.value_type is NetworkRef:
         return _pin(_build_network_ref(variable, value))
     validate_value_type(value, variable.value_type, f"the variable {variable.name!r}")
     return value
 
 
-def _find_given_value(variable: Variable, given: Mapping[str, object]) -> object:
+def _get_given_value(variable: Variable, given: Mapping[str, object]) -> object:
     if variable.name in given:
         return given[variable.name]
     if variable.has_default:

@@ -543,10 +543,10 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   resolve is checked again at `add_step`.
 - **The engine runs the generated module, on a thread and an event loop of its own.**
   `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with no
-  version, or a saved `Network`, becomes the current version, and a `Network` with
-  unsaved changes is `UnsavedNetworkError`), executes the text `build_module_text` gives,
-  and answers a `WorkflowRun` at once. The entry function runs through `asyncio.to_thread`,
-  and each step call goes back to the loop: an async step through
+  version becomes the current version, a saved `Network` becomes the version it holds,
+  and a `Network` with unsaved changes is `UnsavedNetworkError`), executes the text
+  `build_module_text` gives, and answers a `WorkflowRun` at once. The entry function runs
+  through `asyncio.to_thread`, and each step call goes back to the loop: an async step through
   `StepRecorder.run_async_step`, a sync step through `asyncio.to_thread` and
   `StepRecorder.run_step`, because the DBOS form of a sync step refuses a running loop. The
   thread starts in a copy of the caller's context, so a context variable reaches each step.

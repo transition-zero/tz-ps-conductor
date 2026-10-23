@@ -21,8 +21,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class StepInvocation:
-    """One call of a step, as the generated module makes it."""
-
     function: Callable[..., object]
     definition: StepDefinition
     step_id: str
@@ -65,14 +63,14 @@ class _ActiveRun:
         _CURRENT_STEP.set(CurrentStep(self.run_id, step_key))
         self.report.record_step_started(step_key)
         try:
-            output = await self._call_through_recorder(step_key, invocation)
+            output = await self._run_through_recorder(step_key, invocation)
         except Exception as error:
             self.report.record_step_failed(step_key, error)
             raise
         self.report.record_step_succeeded(step_key)
         return output
 
-    async def _call_through_recorder(self, step_key: str, invocation: StepInvocation) -> object:
+    async def _run_through_recorder(self, step_key: str, invocation: StepInvocation) -> object:
         function, arguments, keywords = (
             invocation.function,
             invocation.arguments,
@@ -91,7 +89,7 @@ _ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_r
 _CURRENT_STEP: Final[ContextVar[CurrentStep]] = ContextVar("tz_ps_workflow_current_step")
 
 
-def start_engine(run: EngineRun) -> None:
+def run_in_worker_thread(run: EngineRun) -> None:
     """Runs ``run`` on an event loop of its own, in a thread of its own, and returns at once.
     The thread starts in a copy of the caller's context, so what the caller set reaches every
     step."""
@@ -105,7 +103,7 @@ def start_engine(run: EngineRun) -> None:
     thread.start()
 
 
-def run_step_call(invocation: StepInvocation) -> object:
+def run_step_of_active_run(invocation: StepInvocation) -> object:
     try:
         active = _ACTIVE_RUN.get()
     except LookupError:

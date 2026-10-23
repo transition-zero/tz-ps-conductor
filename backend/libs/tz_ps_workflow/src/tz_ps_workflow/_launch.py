@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from tz_ps_ports import InProcessStepRecorder
 
-from tz_ps_workflow._engine import EngineRun, start_engine
+from tz_ps_workflow._engine import EngineRun, run_in_worker_thread
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import ConditionStep, LoopStep, StepCall, WorkflowGraph
 from tz_ps_workflow._names import build_python_name
@@ -18,7 +18,7 @@ from tz_ps_workflow._run_values import build_run_values
 from tz_ps_workflow.errors import UnsupportedWorkflowError
 
 
-def start_workflow_run(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowRun:
+def run_workflow(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowRun:
     """Checks the steps and the values before anything runs, and answers once the run has
     started."""
     calls = _list_step_calls(graph)
@@ -29,7 +29,7 @@ def start_workflow_run(graph: WorkflowGraph, given: Mapping[str, object]) -> Wor
     run_id = uuid4().hex
     report = RunReport()
     entry = _load_entry_function(graph)
-    start_engine(EngineRun(run_id, InProcessStepRecorder(), report, entry, values))
+    run_in_worker_thread(EngineRun(run_id, InProcessStepRecorder(), report, entry, values))
     return WorkflowRun(run_id, values, report)
 
 
