@@ -455,6 +455,10 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
   `tz_ps_durable_runner.sweep` state the rest.
 - **No sweep removes a staged file whose request was never recorded** (a process killed
   between `write_staged_file` and `ImportStore.submit`).
+- **Read an upload with `Network.load_uploaded_network_file`, never `load_network_file`,**
+  which finds a series file beside the document, where the other uploads wait. Whether an
+  import takes a `series_file` part is `NetworkImports.can_import_series_file`, never a
+  test of the framework's name.
 - **A file reader reports what it could not carry over by logging, never by returning
   it.** It logs at WARNING or above with
   `extra=NetworkFileWarning.build_log_extra(...)`, on the thread that called it: the
