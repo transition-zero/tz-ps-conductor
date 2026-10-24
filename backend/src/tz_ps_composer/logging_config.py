@@ -184,7 +184,7 @@ def configure_log_export(handler: logging.Handler | None) -> None:
             for name in (
                 *_list_logger_names(),
                 *_THIRD_PARTY_LOGGER_NAMES,
-                *_WARNING_ONLY_LOGGER_NAMES,
+                *_list_warning_only_logger_names(),
             )
         ]
         _replace_handlers(
