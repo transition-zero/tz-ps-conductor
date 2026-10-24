@@ -1,4 +1,4 @@
-import { PlusIcon, SpinnerIcon } from "@phosphor-icons/react";
+import { PlusIcon, SpinnerIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -151,6 +151,25 @@ export function NewNetworkButton({ project }: { project: string }) {
 				New network
 			</Button>
 			<NewNetworkDialog project={project} open={open} onOpenChange={setOpen} />
+		</>
+	);
+}
+
+export function ImportNetworkButton({ project }: { project: string }) {
+	const [open, setOpen] = useState(false);
+
+	return (
+		<>
+			<Button size="lg" variant="outline" onClick={() => setOpen(true)}>
+				<UploadSimpleIcon />
+				Import network
+			</Button>
+			<NewNetworkDialog
+				project={project}
+				mode="load"
+				open={open}
+				onOpenChange={setOpen}
+			/>
 		</>
 	);
 }

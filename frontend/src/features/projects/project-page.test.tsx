@@ -518,6 +518,26 @@ test("the networks grid shows each network's framework, version and status", asy
 	);
 });
 
+test("Import network beside the breadcrumbs opens New network on Load a model", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await header().findByRole("button", { name: "Import network" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
 test("a project with no networks says so", async () => {
 	// Arrange
 	projectWith("Sandbox", []);

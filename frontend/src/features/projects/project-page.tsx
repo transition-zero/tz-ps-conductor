@@ -5,7 +5,10 @@ import {
 } from "@tanstack/react-query";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
-import { NewNetworkButton } from "#/features/networks/new-network-dialog";
+import {
+	ImportNetworkButton,
+	NewNetworkButton,
+} from "#/features/networks/new-network-dialog";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	getListNetworksSuspenseQueryOptions,
@@ -92,6 +95,7 @@ export function ProjectPage({ project }: { project: string }) {
 					)}
 				</PageHeaderHeading>
 				<PageHeaderActions>
+					<ImportNetworkButton project={project} />
 					<NewNetworkButton project={project} />
 					{!reserved && (
 						<ProjectActions
