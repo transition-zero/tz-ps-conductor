@@ -126,7 +126,9 @@ Route loaders prefetch; components read from the cache.
   that field is edited. A refusal the client builds itself goes in with
   `useRefusal().show`.
 - **Every field's message goes through `FieldMessage`**, never `FieldError` or
-  `FieldDescription` directly, so a message appearing does not resize the form.
+  `FieldDescription` directly, so a message appearing does not resize the form. A
+  dialog's name field uses `MessageInput` instead, which shows its message on the input
+  itself, and a field with nothing to explain uses `FieldMessage compact`.
 - **Names are trimmed, not refused,** with a warning for spaces at either end. A name in
   use is refused ignoring case, over the names already listed for that scope; the
   checks are in `src/features/forms/names.ts`. A create dialog suggests the next free
@@ -183,6 +185,7 @@ them is a review finding. Paths are under `src/`.
 
 | For | Use | From |
 | --- | --- | --- |
+| A name input showing its error or warning as a coloured border and an icon's tooltip | `MessageInput` | `features/forms/field-message` |
 | A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
 | A drop of files on the window | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |

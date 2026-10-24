@@ -181,6 +181,44 @@ test("a taken network name is shown on the name field", async () => {
 		"aria-invalid",
 		"true",
 	);
+	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
+		"A network named scratch already exists.",
+	);
+});
+
+test("a description typed in New network is sent with the create, and the framework needs no explaining", async () => {
+	// Arrange
+	let sent: unknown;
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return network("Sandbox", "scratch");
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog();
+	expect(
+		within(dialog).queryByText("The framework the network is modelled in."),
+	).not.toBeInTheDocument();
+
+	// Act
+	await typeName(dialog, "scratch");
+	await userEvent.type(
+		within(dialog).getByLabelText("Description"),
+		"Hourly ES+PT",
+	);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		description: "Hourly ES+PT",
+	});
 });
 
 test("a created network is announced and opened, framework PyPSA by default", async () => {
@@ -320,11 +358,9 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	await typeName(dialog, "  scratch ");
 
 	// Assert
-	expect(
-		within(dialog).getByText(
-			"The spaces at the start and end will be removed.",
-		),
-	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
+		"The spaces at the start and end will be removed.",
+	);
 
 	// Act
 	await userEvent.keyboard("{Enter}");

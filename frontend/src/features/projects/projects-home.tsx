@@ -1,5 +1,9 @@
-import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import {
+	useQuery,
+	useSuspenseQueries,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
 	DataGrid,
@@ -22,12 +26,17 @@ import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
-	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { NewProjectButton } from "./new-project-dialog";
 import { FIRST_PROJECTS_PAGE, laterProjectPages } from "./project-pages";
-import { isReservedProject, projectLabel } from "./reserved-project";
+import {
+	isEmptyReservedProject,
+	isReservedProject,
+	projectLabel,
+	RESERVED_PROJECT_DESCRIPTION,
+	reservedNetworksQueryOptions,
+} from "./reserved-project";
 
 function ProjectNameCell({ data }: DataGridCellProps<Project>) {
 	if (data === undefined) {
@@ -60,7 +69,10 @@ const COLUMNS: DataGridColumn<Project>[] = [
 	{
 		colId: "description",
 		headerName: "Description",
-		valueGetter: ({ data }) => data?.description ?? "",
+		valueGetter: ({ data }) =>
+			data && isReservedProject(data.name)
+				? RESERVED_PROJECT_DESCRIPTION
+				: (data?.description ?? ""),
 		valueFormatter: ({ value }) => value || "No description",
 		cellClass: "text-muted-foreground",
 		filter: "text",
@@ -93,14 +105,16 @@ const projectId = (project: Project) => project.name;
 const isReserved = (project: Project) => isReservedProject(project.name);
 
 export function ProjectsHome() {
+	const navigate = useNavigate();
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
-	const projects = useSuspenseQueries(laterProjectPages(first));
-	const hasReserved = projects.some((project) =>
-		isReservedProject(project.name),
-	);
-	const count = hasReserved ? first.total - 1 : first.total;
+	const listed = useSuspenseQueries(laterProjectPages(first));
+	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
+	const projects = isEmptyReservedProject(unassigned)
+		? listed.filter((project) => !isReservedProject(project.name))
+		: listed;
+	const count = projects.length;
 	const empty = count === 0;
 
 	return (
@@ -108,9 +122,6 @@ export function ProjectsHome() {
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>Projects</PageHeaderTitle>
-					<PageHeaderSubtitle>
-						{empty ? "No projects yet" : plural(count, "project")}
-					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
 					<NewProjectButton />
@@ -135,12 +146,14 @@ export function ProjectsHome() {
 					rows={projects}
 					rowId={projectId}
 					first={isReserved}
+					onRowOpen={(project) =>
+						navigate({
+							to: "/projects/$project",
+							params: { project: project.name },
+						})
+					}
 					filterPlaceholder="Filter…"
-					summary={plural(
-						projects.filter((project) => !isReservedProject(project.name))
-							.length,
-						"project",
-					)}
+					summary={plural(count, "project")}
 				/>
 			)}
 		</PageBody>

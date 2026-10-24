@@ -45,7 +45,7 @@ export function CrumbPicker({
 						className={
 							label === undefined
 								? undefined
-								: "h-auto px-2 py-1 font-normal text-sm"
+								: "h-auto px-2 py-1 font-semibold text-base"
 						}
 					/>
 				}

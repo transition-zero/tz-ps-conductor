@@ -7,6 +7,7 @@ import type {
 	PostSortRowsParams,
 	ProcessCellForExportParams,
 	RowClassParams,
+	RowClickedEvent,
 	RowSelectionOptions,
 	SelectionChangedEvent,
 } from "ag-grid-community";
@@ -60,6 +61,8 @@ interface DataGridProps<TRow> {
 	selection?: DataGridSelection;
 	// Rows it holds for stay above the rest under any sort, in the sort's order.
 	first?: (row: TRow) => boolean;
+	// A click on a row, other than on a control inside it, opens the row.
+	onRowOpen?: (row: TRow) => void;
 	onCellFocused?: (cell: GridCell | undefined) => void;
 	// Text pasted while a cell has focus and no editor is open. `rows` holds the ids of
 	// the rows shown from the focused one down, in their order, so a filtered-out row
@@ -149,6 +152,9 @@ function focusOn(
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
+
+// A click on one of these does its own thing, and does not open the row.
+const OWN_CLICK = "a, button, input, label, [role=menuitem], [role=checkbox]";
 
 const columnId = <TRow,>(column: DataGridColumn<TRow>) =>
 	column.colId ?? String(column.field);
@@ -243,6 +249,7 @@ export function DataGrid<TRow>({
 	first,
 	focusCell,
 	selection,
+	onRowOpen,
 	onCellFocused,
 	onPaste,
 	onMeasured,
@@ -364,10 +371,10 @@ export function DataGrid<TRow>({
 							className="h-7 w-56 text-xs"
 						/>
 					)}
-					{summary !== undefined && (
-						<span className="text-muted-foreground text-xs">{summary}</span>
-					)}
 					<div className="ms-auto flex items-center gap-2">
+						{summary !== undefined && (
+							<span className="text-muted-foreground text-xs">{summary}</span>
+						)}
 						{actions}
 						{exportName !== undefined && (
 							<DropdownMenu>
@@ -491,6 +498,22 @@ export function DataGrid<TRow>({
 						selection === undefined ? undefined : SELECTION_COLUMN
 					}
 					onSelectionChanged={onSelectionChanged}
+					rowClass={onRowOpen === undefined ? undefined : "cursor-pointer"}
+					onRowClicked={
+						onRowOpen &&
+						(({ data, event }: RowClickedEvent<TRow>) => {
+							const target = event?.target;
+							if (
+								data !== undefined &&
+								!(
+									target instanceof Element &&
+									target.closest(OWN_CLICK) !== null
+								)
+							) {
+								onRowOpen(data);
+							}
+						})
+					}
 					onModelUpdated={({ api }) => {
 						if (focusAfterFilter.current !== undefined) {
 							focusOn(api, focusAfterFilter.current);

@@ -1,5 +1,4 @@
 import { type QueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useMemo } from "react";
 import { typeMaps } from "#/features/components/type-label";
@@ -20,12 +19,14 @@ import { Badge } from "#/ui/components/badge";
 import {
 	PageBody,
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 	PageSection,
 } from "#/ui/components/page-header";
 import { referencesColumn, WRAPPED } from "./columns";
+import { FrameworkVersion } from "./framework-version";
 import { TypeLink, type TypeTokens } from "./type-link";
 
 export async function loadComponentTypePage(
@@ -76,19 +77,15 @@ export function ComponentTypePage({
 				<PageHeaderHeading>
 					<PageHeaderTitle>{described.component_type}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-						<Link
-							to="/frameworks/$framework"
-							params={{ framework }}
-							className="text-link"
-						>
-							{framework}
-						</Link>
 						<Badge variant="outline" className="font-mono">
 							{described.url_token}
 						</Badge>
 						<span>{described.description}</span>
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
+				<PageHeaderActions>
+					<FrameworkVersion framework={framework} />
+				</PageHeaderActions>
 			</PageHeader>
 
 			{described.port_families.length > 0 && (

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { frameworkName } from "#/features/frameworks/framework-name";
 import { VersionName } from "#/features/versions/version-name";
@@ -123,6 +123,7 @@ export function NetworksGrid({
 	project: string;
 	networks: Network[];
 }) {
+	const navigate = useNavigate();
 	const installed = useQuery(getListFrameworksQueryOptions());
 	const columns = useMemo(
 		() => columnsFor(installed.data?.items),
@@ -133,6 +134,12 @@ export function NetworksGrid({
 			columns={columns}
 			rows={networks}
 			rowId={networkId}
+			onRowOpen={(network) =>
+				navigate({
+					to: "/projects/$project/networks/$name",
+					params: { project: network.project, name: network.name },
+				})
+			}
 			empty={
 				<Empty>
 					<EmptyHeader>

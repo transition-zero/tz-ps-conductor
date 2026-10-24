@@ -49,6 +49,25 @@ test("<No Project> comes first, then the projects in the API's order", async () 
 	expect(tree().queryByText("_unassigned")).not.toBeInTheDocument();
 });
 
+test("<No Project> is left out of the tree while it holds no networks", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getListProjectsMockHandler(
+			projectPage([project("Acme"), project("_unassigned"), project("beta")]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	const names = (await tree().findAllByRole("link")).map(
+		(link) => link.textContent,
+	);
+	expect(names).toEqual(["Acme", "beta"]);
+});
+
 // Each renders a full 200-project page into the tree, which a shared CI runner takes
 // longer than the default five seconds to do.
 const PAGING_TIMEOUT = 20_000;
@@ -202,8 +221,10 @@ test("expanding a project loads its networks once and shows the count", async ()
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
-		getListNetworksMockHandler(() => {
-			requests += 1;
+		getListNetworksMockHandler(({ params }) => {
+			if (params.project === "Sandbox") {
+				requests += 1;
+			}
 			return networkPage([network("Sandbox", "scratch")]);
 		}),
 	);
@@ -330,7 +351,7 @@ test("Try again reloads a listing that failed", async () => {
 	expect(await tree().findByRole("link", { name: "Acme" })).toBeInTheDocument();
 });
 
-test("a project's node menu offers New network, Import folder and Delete, <No Project>'s no Delete", async () => {
+test("a project's node menu offers New network, Import network and Delete, <No Project>'s no Delete", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -357,10 +378,36 @@ test("a project's node menu offers New network, Import folder and Delete, <No Pr
 	// Assert
 	expect(sandboxItems).toEqual([
 		"New network",
-		"Import folder",
+		"Import network",
 		"Delete project",
 	]);
-	expect(reservedItems).toEqual(["New network", "Import folder"]);
+	expect(reservedItems).toEqual(["New network", "Import network"]);
+});
+
+test("Import network in a project's node menu opens New network on Load a model", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Sandbox")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Sandbox actions" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import network" }),
+	);
+
+	// Assert
+	const dialog = within(await screen.findByRole("dialog"));
+	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	expect(dialog.getByText("A NetCDF (.nc) file of up to 1 GiB.")).toBeVisible();
 });
 
 test("deleting the open project with no networks from the tree sends no cascade and goes back to Projects", async () => {

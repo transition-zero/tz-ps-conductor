@@ -32,6 +32,48 @@ async function deleteFromRow(name: string) {
 	);
 }
 
+test("a click anywhere on a network's row opens the network", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.cell("iberia-highvre", "created")),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/Iberia 2035/networks/iberia-highvre",
+		),
+	);
+});
+
+test("a click on a row's actions button opens its menu, not the network", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+	const actions = within(
+		await screen.findByTestId(gridTestId.cell("iberia-highvre", "actions")),
+	);
+
+	// Act
+	await userEvent.click(
+		actions.getByRole("button", { name: "iberia-highvre actions" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Delete network" }),
+	).toBeInTheDocument();
+	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
+});
+
 test("deleting a network from its row takes it out of the grid and the tree", async () => {
 	// Arrange
 	const state = serveIberiaWithBase();

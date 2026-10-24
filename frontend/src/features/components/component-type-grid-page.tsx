@@ -13,6 +13,7 @@ import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
 import { DataGrid } from "#/lib/data-grid";
+import { plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
@@ -102,12 +103,12 @@ const HELPERS: readonly FieldHelper[] = [costCalculatorHelper];
 
 const rowId = (row: DraftRow) => row.key;
 
-function summaryOf(selected: number, seriesFailed: boolean) {
-	const parts = [
+function summaryOf(saved: number, selected: number, seriesFailed: boolean) {
+	return [
+		plural(saved, "component"),
 		...(selected > 0 ? [`${selected} selected`] : []),
 		...(seriesFailed ? ["Could not read the network's series."] : []),
-	];
-	return parts.length === 0 ? undefined : parts.join(" · ");
+	].join(" · ");
 }
 
 export function ComponentTypeGridPage({
@@ -295,20 +296,8 @@ export function ComponentTypeGridPage({
 		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
-					<PageHeaderTitle className="flex items-baseline gap-2">
-						{description.component_type}
-						<span className="font-normal text-base text-muted-foreground tabular-nums">
-							{savedCount}
-						</span>
-					</PageHeaderTitle>
+					<PageHeaderTitle>{description.component_type}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-						<Link
-							to="/projects/$project/networks/$name"
-							params={{ project, name: network }}
-							className="text-link"
-						>
-							{network}
-						</Link>
 						<Badge
 							variant="outline"
 							className="font-mono"
@@ -345,7 +334,7 @@ export function ComponentTypeGridPage({
 				exportRow={exportedRow}
 				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}
-				summary={summaryOf(selected.length, seriesIndex.isError)}
+				summary={summaryOf(savedCount, selected.length, seriesIndex.isError)}
 				actions={
 					<>
 						<Button

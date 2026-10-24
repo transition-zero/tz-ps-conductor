@@ -18,7 +18,6 @@ import { frameworkName } from "#/features/frameworks/framework-name";
 import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { VersionName } from "#/features/versions/version-name";
-import { VersionSummary } from "#/features/versions/version-summary";
 import { invalidateAll } from "#/lib/invalidate-all";
 import type { Run } from "#/sdk/generated/model/run";
 import {
@@ -202,38 +201,6 @@ export function NetworkPage({
 				<PageHeader>
 					<PageHeaderHeading className="grow">
 						<PageHeaderTitle>{network.name}</PageHeaderTitle>
-						<NetworkLineage network={network} />
-						<PageHeaderSubtitle className="flex items-center gap-2">
-							<Badge
-								variant="outline"
-								render={
-									<Link
-										to="/frameworks/$framework"
-										params={{ framework: network.framework }}
-									/>
-								}
-							>
-								{frameworkName(frameworks.data?.items, network.framework)}
-							</Badge>
-							<VersionName network={network} link="versions" />
-							{latestRuns.isPending ? (
-								<Skeleton className="h-6 w-24 rounded-full" />
-							) : latestRuns.isError ? (
-								<RunStatusUnavailablePill />
-							) : (
-								<LatestRunPill
-									run={latest}
-									changed={
-										draft !== undefined ||
-										(latest !== undefined &&
-											ranOnAnotherVersion(latest, network.version_id))
-									}
-								/>
-							)}
-						</PageHeaderSubtitle>
-						<PageHeaderSubtitle>
-							<VersionSummary network={network} />
-						</PageHeaderSubtitle>
 						<PageHeaderSubtitle>
 							<EditableText
 								value={network.description ?? ""}
@@ -247,6 +214,31 @@ export function NetworkPage({
 						</PageHeaderSubtitle>
 					</PageHeaderHeading>
 					<PageHeaderActions>
+						<Badge
+							variant="outline"
+							render={
+								<Link
+									to="/frameworks/$framework"
+									params={{ framework: network.framework }}
+								/>
+							}
+						>
+							{frameworkName(frameworks.data?.items, network.framework)}
+						</Badge>
+						{latestRuns.isPending ? (
+							<Skeleton className="h-6 w-24 rounded-full" />
+						) : latestRuns.isError ? (
+							<RunStatusUnavailablePill />
+						) : (
+							<LatestRunPill
+								run={latest}
+								changed={
+									draft !== undefined ||
+									(latest !== undefined &&
+										ranOnAnotherVersion(latest, network.version_id))
+								}
+							/>
+						)}
 						<RunNetworkButton
 							project={project}
 							network={network}
@@ -268,6 +260,10 @@ export function NetworkPage({
 						/>
 					</PageHeaderActions>
 				</PageHeader>
+				<div className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
+					<VersionName network={network} link="versions" />
+					<NetworkLineage network={network} />
+				</div>
 				<ImportedSummary network={network} />
 				<NetworkComponents network={network} />
 				<NetworkTimeAxis network={network} />

@@ -214,9 +214,9 @@ test("Add puts a create in the draft, shown first in the grid, and the counts st
 	const generators = within(types).getByRole("link", { name: /^Generator/ });
 	expect(generators).toHaveAccessibleName(/2\s*components/);
 	expect(generators).toHaveTextContent("unsaved changes");
-	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-		"Generator2",
-	);
+	expect(
+		within(screen.getByRole("main")).getByText(/^2 components/),
+	).toBeInTheDocument();
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {

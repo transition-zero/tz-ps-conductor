@@ -6,7 +6,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldMessage, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -36,7 +36,6 @@ import {
 	FieldLabel,
 } from "#/ui/components/field";
 import { FileDropZone } from "#/ui/components/file-drop-zone";
-import { Input } from "#/ui/components/input";
 import {
 	Select,
 	SelectContent,
@@ -45,6 +44,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import { Textarea } from "#/ui/components/textarea";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import {
 	chooseFolderToImport,
@@ -66,12 +66,23 @@ import {
 	timeAxisTimesteps,
 } from "./time-axis-fields";
 
-type NetworkField = "name" | "framework" | "timesteps" | "file";
+type NetworkField = "name" | "framework" | "description" | "timesteps" | "file";
 
-const FIELDS: readonly NetworkField[] = ["name", "framework", "timesteps"];
-const IMPORT_FIELDS: readonly NetworkField[] = ["name", "framework", "file"];
+const FIELDS: readonly NetworkField[] = [
+	"name",
+	"framework",
+	"description",
+	"timesteps",
+];
+const IMPORT_FIELDS: readonly NetworkField[] = [
+	"name",
+	"framework",
+	"description",
+	"file",
+];
 
-type Mode = "empty" | "load";
+export type NewNetworkMode = "empty" | "load";
+type Mode = NewNetworkMode;
 
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
@@ -83,6 +94,7 @@ interface NewNetworkDialogProps {
 	onOpenChange: (open: boolean) => void;
 	// Opens on "Load a model" with this file loaded.
 	file?: File;
+	mode?: Mode;
 }
 
 export function NewNetworkDialog({
@@ -90,6 +102,7 @@ export function NewNetworkDialog({
 	open,
 	onOpenChange,
 	file,
+	mode,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
@@ -116,6 +129,7 @@ export function NewNetworkDialog({
 					<NewNetworkForm
 						project={project}
 						file={file}
+						mode={mode ?? (file === undefined ? "empty" : "load")}
 						over={drop.over}
 						receive={receive}
 						onSubmittingChange={setSubmitting}
@@ -144,6 +158,7 @@ export function NewNetworkButton({ project }: { project: string }) {
 function NewNetworkForm({
 	project,
 	file: loaded,
+	mode: startOn,
 	over,
 	receive,
 	onSubmittingChange,
@@ -151,6 +166,7 @@ function NewNetworkForm({
 }: {
 	project: string;
 	file: File | undefined;
+	mode: Mode;
 	over: boolean;
 	receive: RefObject<((drop: FileDrop) => void) | undefined>;
 	onSubmittingChange: (submitting: boolean) => void;
@@ -235,16 +251,22 @@ function NewNetworkForm({
 	const submitImport = async (value: {
 		name: string;
 		framework: string;
+		description: string;
 		file: File | undefined;
 	}) => {
 		const file = value.file as File;
+		const description = value.description.trim();
 		let accepted: NetworkImport;
 		onSubmittingChange(true);
 		try {
 			accepted = await importNetwork.mutateAsync({
 				project,
 				data: { file },
-				params: { name: value.name.trim(), framework: value.framework },
+				params: {
+					name: value.name.trim(),
+					framework: value.framework,
+					...(description !== "" ? { description } : {}),
+				},
 			});
 		} catch (error) {
 			refuse(error, IMPORT_FIELDS);
@@ -274,9 +296,10 @@ function NewNetworkForm({
 
 	const form = useAppForm({
 		defaultValues: {
-			mode: (loaded === undefined ? "empty" : "load") as Mode,
+			mode: startOn,
 			name: defaultName,
 			framework: preselected ?? "",
+			description: "",
 			timeAxis: defaultTimeAxis("none"),
 			file: loaded,
 		},
@@ -288,6 +311,7 @@ function NewNetworkForm({
 				return;
 			}
 			const timesteps = timeAxisTimesteps(value.timeAxis);
+			const description = value.description.trim();
 			onSubmittingChange(true);
 			try {
 				let created: Network;
@@ -297,6 +321,7 @@ function NewNetworkForm({
 						data: {
 							name: value.name.trim(),
 							framework: value.framework,
+							...(description !== "" ? { description } : {}),
 							...(timesteps !== undefined ? { timesteps } : {}),
 						},
 					});
@@ -433,7 +458,7 @@ function NewNetworkForm({
 									return (
 										<Field data-invalid={message !== undefined}>
 											<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
-											<Input
+											<MessageInput
 												id="new-network-name"
 												value={field.state.value}
 												onBlur={field.handleBlur}
@@ -441,9 +466,8 @@ function NewNetworkForm({
 													clear("name");
 													field.handleChange(event.target.value);
 												}}
-												aria-invalid={message !== undefined}
+												error={message}
 											/>
-											<FieldMessage error={message} value={field.state.value} />
 										</Field>
 									);
 								}}
@@ -489,15 +513,31 @@ function NewNetworkForm({
 													))}
 												</SelectContent>
 											</Select>
-											<FieldMessage
-												error={message}
-												description="The framework the network is modelled in."
-											/>
+											<FieldMessage compact error={message} />
 										</Field>
 									);
 								}}
 							</form.Field>
 						</div>
+						<form.Field name="description">
+							{(field) => (
+								<Field data-invalid={refusal.fields.description !== undefined}>
+									<FieldLabel htmlFor="new-network-description">
+										Description
+									</FieldLabel>
+									<Textarea
+										id="new-network-description"
+										rows={2}
+										value={field.state.value}
+										onChange={(event) => {
+											clear("description");
+											field.handleChange(event.target.value);
+										}}
+									/>
+									<FieldMessage compact error={refusal.fields.description} />
+								</Field>
+							)}
+						</form.Field>
 						{loading ? (
 							<form.Field
 								name="file"

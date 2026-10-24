@@ -191,19 +191,24 @@ test("a type's route deep-links to its grid under the network", async () => {
 
 	// Assert
 	expect(
-		screen.getByRole("heading", { level: 1, name: /Generator/ }),
-	).toHaveTextContent("Generator2");
+		screen.getByRole("heading", { level: 1, name: "Generator" }),
+	).toBeInTheDocument();
 	expect(
 		await screen.findByTestId(gridTestId.rowNode("ES1-ccgt")),
 	).toBeInTheDocument();
 	expect(cell("ES1-solar", "name")).toHaveTextContent("ES1-solar");
-	const main = screen.getByRole("main");
 	expect(
-		within(main).getByRole("link", { name: "iberia-base" }),
-	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
-	expect(
-		within(main).getByRole("link", { name: "generators" }),
-	).toHaveAttribute("href", "/frameworks/PyPSA/component-types/generators");
+		within(screen.getByRole("main")).getByText("2 components"),
+	).toBeInTheDocument();
+	const banner = within(screen.getByRole("banner"));
+	expect(banner.getByRole("link", { name: "iberia-base" })).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base",
+	);
+	expect(banner.getByRole("link", { name: "generators" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA/component-types/generators",
+	);
 	expect(
 		within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText(
 			"Generator",
@@ -371,7 +376,9 @@ test("a series index that cannot be read is said, not shown as no series", async
 
 	// Assert
 	expect(
-		await screen.findByText("Could not read the network's series."),
+		await screen.findByText(
+			"2 components · Could not read the network's series.",
+		),
 	).toBeVisible();
 });
 
@@ -384,7 +391,7 @@ test("a selection while the series index cannot be read shows both the count and
 		),
 	);
 	await renderComponentGrid();
-	await screen.findByText("Could not read the network's series.");
+	await screen.findByText(/Could not read the network's series\./);
 
 	// Act
 	for (const row of ["ES1-solar", "ES1-ccgt"]) {
@@ -396,7 +403,7 @@ test("a selection while the series index cannot be read shows both the count and
 	// Assert
 	expect(
 		await screen.findByText(
-			"2 selected · Could not read the network's series.",
+			"2 components · 2 selected · Could not read the network's series.",
 		),
 	).toBeVisible();
 });

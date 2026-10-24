@@ -16,8 +16,10 @@ import {
 	TreeToggle,
 	useOpenWhen,
 } from "#/features/explorer/tree";
-import { chooseFolderToImport } from "#/features/networks/import-networks-opener";
-import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
+import {
+	NewNetworkDialog,
+	type NewNetworkMode,
+} from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
 import { DeleteProjectItem } from "#/features/projects/project-actions";
@@ -26,9 +28,11 @@ import {
 	laterProjectPages,
 } from "#/features/projects/project-pages";
 import {
+	isEmptyReservedProject,
 	isReservedProject,
 	projectLabel,
 	RESERVED_PROJECT,
+	reservedNetworksQueryOptions,
 } from "#/features/projects/reserved-project";
 import { sectionOf } from "#/features/shell/section";
 import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
@@ -91,22 +95,25 @@ function ExplorerTree() {
 		name: currentNetwork,
 		type: currentType,
 	} = useParams({ strict: false });
+	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
 	const others = projects.filter((project) => !isReservedProject(project.name));
+	const names = others.map((project) => project.name);
 
 	return (
 		<>
 			<SidebarMenu>
-				{[RESERVED_PROJECT, ...others.map((project) => project.name)].map(
-					(name) => (
-						<ProjectNode
-							key={name}
-							name={name}
-							current={name === current}
-							currentNetwork={name === current ? currentNetwork : undefined}
-							currentType={name === current ? currentType : undefined}
-						/>
-					),
-				)}
+				{(isEmptyReservedProject(unassigned)
+					? names
+					: [RESERVED_PROJECT, ...names]
+				).map((name) => (
+					<ProjectNode
+						key={name}
+						name={name}
+						current={name === current}
+						currentNetwork={name === current ? currentNetwork : undefined}
+						currentType={name === current ? currentType : undefined}
+					/>
+				))}
 			</SidebarMenu>
 			{others.length === 0 && (
 				<div className="flex flex-col gap-2 px-3 py-2">
@@ -134,6 +141,7 @@ function ProjectNode({
 	const [open, setOpen] = useOpenWhen(current);
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [creating, setCreating] = useState(false);
+	const [creatingMode, setCreatingMode] = useState<NewNetworkMode>("empty");
 	const [deleting, setDeleting] = useState(false);
 	const networks = useQuery({
 		...getListNetworksQueryOptions(name),
@@ -183,11 +191,21 @@ function ProjectNode({
 					<DotsThreeIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" className="min-w-48">
-					<DropdownMenuItem onClick={() => setCreating(true)}>
+					<DropdownMenuItem
+						onClick={() => {
+							setCreatingMode("empty");
+							setCreating(true);
+						}}
+					>
 						New network
 					</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => chooseFolderToImport(name)}>
-						Import folder
+					<DropdownMenuItem
+						onClick={() => {
+							setCreatingMode("load");
+							setCreating(true);
+						}}
+					>
+						Import network
 					</DropdownMenuItem>
 					{!reserved && (
 						<DeleteProjectItem
@@ -200,6 +218,7 @@ function ProjectNode({
 			</DropdownMenu>
 			<NewNetworkDialog
 				project={name}
+				mode={creatingMode}
 				open={creating}
 				onOpenChange={setCreating}
 			/>

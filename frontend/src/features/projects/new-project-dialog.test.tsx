@@ -25,9 +25,9 @@ async function typeName(dialog: HTMLElement, text: string) {
 async function openDialog() {
 	await renderWithRouter({ initialLocation: "/projects" });
 	await userEvent.click(
-		within(screen.getByRole("main")).getAllByRole("button", {
+		await within(screen.getByRole("banner")).findByRole("button", {
 			name: "New project",
-		})[0] as HTMLElement,
+		}),
 	);
 	return screen.findByRole("dialog", { name: "New project" });
 }
@@ -56,6 +56,10 @@ test("a refusal because the name is taken is shown on the name field", async () 
 		"aria-invalid",
 		"true",
 	);
+	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
+		"A project named Sandbox already exists.",
+	);
+	expect(within(dialog).queryByText("Optional.")).not.toBeInTheDocument();
 });
 
 test("a created project is announced, listed and opened", async () => {

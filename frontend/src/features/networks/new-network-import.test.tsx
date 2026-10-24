@@ -185,6 +185,10 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	arrangeLanding();
 	const dialog = await openLoadDialog();
 	await chooseFile(dialog);
+	await userEvent.type(
+		within(dialog).getByLabelText("Description"),
+		"From the PyPSA example",
+	);
 
 	// Act
 	await submitImport(dialog);
@@ -196,6 +200,7 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.query.get("name")).toBe("example_3");
 	expect(sent[0]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[0]?.query.get("description")).toBe("From the PyPSA example");
 	expect(sent[0]?.fileName).toBe("example_3.nc");
 
 	// Act

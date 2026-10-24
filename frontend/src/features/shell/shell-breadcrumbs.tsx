@@ -45,7 +45,7 @@ export function ShellBreadcrumbs() {
 
 	return (
 		<Breadcrumb>
-			<BreadcrumbList className="gap-1 text-sm">
+			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
 					{id !== undefined ? (
 						<>
@@ -206,7 +206,11 @@ function Crumb({ children }: { children: ReactNode }) {
 }
 
 function CrumbPage({ children }: { children: ReactNode }) {
-	return <BreadcrumbPage className="px-2 py-1">{children}</BreadcrumbPage>;
+	return (
+		<BreadcrumbPage className="px-2 py-1 font-semibold">
+			{children}
+		</BreadcrumbPage>
+	);
 }
 
 function PickerCrumb({
