@@ -1675,12 +1675,17 @@ def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> N
         "macos": f"${{{{needs.{plan}.outputs.macos=='true'}}}}",
     }
     assert f"needs.{plan}.outputs.skip!='true'" in _compact(call["if"])
-    for output in ["app_version", "macos"]:
-        assert _compact(jobs[plan]["outputs"][output]) == f"${{{{steps.plan.outputs.{output}}}}}"
+    assert _compact(jobs[plan]["outputs"]["app_version"]) == "${{steps.plan.outputs.app_version}}"
+    assert _compact(jobs[plan]["outputs"]["macos"]) == "${{steps.mac.outputs.macos}}"
 
 
-def test_a_dispatched_nightly_builds_the_desktop_app_on_every_platform() -> None:
+def test_a_nightly_builds_the_macos_app_whenever_the_self_hosted_mac_is_online() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
-    runs = _runs(jobs[_job_running(jobs, "ci_scripts/nightly_release.py")])
+    plan = jobs[_job_running(jobs, "ci_scripts/nightly_release.py")]
+    [check] = [step for step in plan["steps"] if step.get("id") == "mac"]
 
-    assert "${{ github.event_name == 'workflow_dispatch' && '--every-target' || '' }}" in runs
+    assert "if" not in check
+    assert _compact(check["env"]["GH_TOKEN"]) == "${{secrets.RUNNER_STATUS_TOKEN}}"
+    assert 'select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == [])' in check["run"]
+    assert 'echo "macos=true" >> "$GITHUB_OUTPUT"' in check["run"]
+    assert 'echo "macos=false" >> "$GITHUB_OUTPUT"' in check["run"]
