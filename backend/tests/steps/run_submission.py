@@ -15,6 +15,7 @@ from tz_ps_datawarehouse import DurableRunStore, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
+    OBJECTIVE,
     FailureReason,
     Job,
     NetworkRef,
@@ -174,6 +175,18 @@ def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore) -> None:
     _start_with_solver(lifecycle_context, run_store, _solve)
 
 
+@given(
+    parsers.parse(
+        "a running API whose solver reports an objective of {objective:f} and nothing else"
+    )
+)
+def _(lifecycle_context: LifecycleContext, run_store: DurableRunStore, objective: float) -> None:
+    def _solve(handover: NetworkHandover) -> NetworkHandover:
+        return write_solved_handover(handover, metadata={OBJECTIVE: objective})
+
+    _start_with_solver(lifecycle_context, run_store, _solve)
+
+
 @given(parsers.parse('the saved version of network "{network}" of "{project}" is noted'))
 def _(
     lifecycle_context: LifecycleContext,
@@ -256,11 +269,11 @@ def _submit_with_key(
     lifecycle_context.response = response
 
 
-@then("the response is served as application/problem+json")
-def _(lifecycle_context: LifecycleContext) -> None:
+@then(parsers.parse("the response is served as {media_type}"))
+def _(lifecycle_context: LifecycleContext, media_type: str) -> None:
     assert lifecycle_context.response is not None
     content_type = lifecycle_context.response.headers["content-type"]
-    assert content_type.startswith("application/problem+json"), content_type
+    assert content_type.split(";")[0].strip() == media_type, content_type
 
 
 @then(parsers.parse('the problem title reads "{title}"'))
@@ -289,6 +302,22 @@ def _(
     }, _body(lifecycle_context)
 
 
+@then(
+    parsers.parse(
+        "the results name the run and an objective of {objective:f}, "
+        "with no snapshots, outputs or constraints"
+    )
+)
+def _(lifecycle_context: LifecycleContext, objective: float) -> None:
+    assert _body(lifecycle_context) == {
+        "run_id": lifecycle_context.run_id,
+        "objective": objective,
+        "snapshots": [],
+        "outputs": {},
+        "constraints": [],
+    }, _body(lifecycle_context)
+
+
 @then("the run is queued")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert _body(lifecycle_context)["status"] == "queued", _body(lifecycle_context)
@@ -301,7 +330,8 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 @then(parsers.re(r"the run listing holds (?P<count>\d+) runs?"))
 def _(lifecycle_context: LifecycleContext, count: str) -> None:
-    assert len(_body(lifecycle_context)["items"]) == int(count), _body(lifecycle_context)
+    body = _body(lifecycle_context)
+    assert (len(body["items"]), body["total"]) == (int(count), int(count)), body
 
 
 @then("the second submission names the run, network and Location of the first")

@@ -15,19 +15,24 @@ Feature: A run submission carrying an idempotency key is safe to retry
     When a run of "acme"/"baseline" is submitted with idempotency key "retry-me"
     And a run of "acme"/"baseline" is submitted with idempotency key "retry-me"
     Then the API answers 202
+    And the response is served as application/json
     And the second submission names the run, network and Location of the first
 
   Scenario: A replayed key does not queue a second run
     When a run of "acme"/"baseline" is submitted with idempotency key "retry-me"
     And a run of "acme"/"baseline" is submitted with idempotency key "retry-me"
     And the runs are listed
-    Then the run listing holds 1 run
+    Then the API answers 200
+    And the response is served as application/json
+    And the run listing holds 1 run
 
   Scenario: Submissions with no key are never deduplicated
     When a run is submitted for "acme"/"baseline"
     And a run is submitted for "acme"/"baseline"
     And the runs are listed
-    Then the run listing holds 2 runs
+    Then the API answers 200
+    And the response is served as application/json
+    And the run listing holds 2 runs
 
   Scenario: A key reused for another network is refused
     When a run of "acme"/"baseline" is submitted with idempotency key "retry-me"

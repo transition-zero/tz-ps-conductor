@@ -11,9 +11,11 @@ Feature: Submitting a run, reading it back, and what a run that has not finished
     And the saved version of network "baseline" of "acme" is noted
     When a run is submitted for "acme"/"baseline"
     Then the API answers 202
+    And the response is served as application/json
     And the run names network "baseline" of "acme" at the noted version
     When the Location header is followed
     Then the API answers 200
+    And the response is served as application/json
     And the run names network "baseline" of "acme" at the noted version
 
   Scenario: A run submitted for an unknown project is refused
@@ -50,6 +52,16 @@ Feature: Submitting a run, reading it back, and what a run that has not finished
     And the response is served as application/problem+json
     And the problem is a "run-unfinished"
     And the problem detail says the run has no results
+
+  Scenario: The results of a run that reported only an objective hold nothing else
+    Given a running API whose solver reports an objective of 1.23 and nothing else
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the run's results are read
+    Then the API answers 200
+    And the response is served as application/json
+    And the results name the run and an objective of 1.23, with no snapshots, outputs or constraints
 
   # The completion lands between the two reads a poll makes, so one response must hold
   # the run wholly before it or wholly after it.
@@ -115,4 +127,5 @@ Feature: Submitting a run, reading it back, and what a run that has not finished
     Given a running API whose solver reports generator "gas" with a p of "7"
     When the results of the run "does-not-exist" are read
     Then the API answers 404
+    And the response is served as application/problem+json
     And the problem is a "run-not-found"
