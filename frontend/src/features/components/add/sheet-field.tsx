@@ -58,7 +58,7 @@ export function SheetRow({
 	after?: ReactNode;
 	children: (describedBy: string | undefined) => ReactNode;
 }) {
-	const [focused, setFocused] = useState(false);
+	const [hovered, setHovered] = useState(false);
 	const helpId = useId();
 	const helped = help !== undefined && help !== "";
 	const describedBy = helped ? helpId : undefined;
@@ -66,36 +66,38 @@ export function SheetRow({
 		<Field
 			data-invalid={invalid}
 			className="gap-1 @sm:grid @sm:grid-cols-[9rem_minmax(0,1fr)] @sm:items-start @sm:gap-x-3"
-			onFocus={() => setFocused(true)}
-			onBlur={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget)) {
-					setFocused(false);
-				}
-			}}
 		>
-			<div className="flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
-				<FieldLabel htmlFor={htmlFor} className="break-words leading-tight">
+			<div className="relative flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
+				<FieldLabel
+					htmlFor={htmlFor}
+					className={cn(
+						"break-words leading-tight",
+						helped && "cursor-help decoration-dotted hover:underline",
+					)}
+					onMouseEnter={() => setHovered(true)}
+					onMouseLeave={() => setHovered(false)}
+				>
 					{label}
 				</FieldLabel>
 				{hint !== undefined && (
 					<span className="text-muted-foreground text-xs">{hint}</span>
 				)}
-			</div>
-			<div className="relative flex min-w-0 flex-col gap-1">
-				{children(describedBy)}
-				{after}
 				{helped && (
 					<p
 						id={helpId}
 						className={
-							focused
-								? "pointer-events-none absolute inset-x-0 top-full z-10 mt-1 rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
+							hovered
+								? "pointer-events-none absolute start-0 top-full z-10 mt-1 w-72 max-w-[80vw] rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
 								: "sr-only"
 						}
 					>
 						{help}
 					</p>
 				)}
+			</div>
+			<div className="flex min-w-0 flex-col gap-1">
+				{children(describedBy)}
+				{after}
 			</div>
 		</Field>
 	);

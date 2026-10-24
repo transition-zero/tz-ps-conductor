@@ -114,21 +114,22 @@ test.each([
 	["combobox", "Bus", "The bus the generator feeds."],
 	["checkbox", "Committable, default", "Use unit commitment."],
 ] as const)(
-	"a %s's description is its accessible description, shown only while its field has focus",
+	"a %s's description is its accessible description, shown under its name only while the name is hovered",
 	async (role, name, description) => {
 		// Arrange
 		arrange();
 		await renderComponentGrid();
 		const sheet = await openSheet();
 		const input = sheet.getByRole(role, { name });
-		const help = sheet.getByText(description);
-
-		// Assert
+		const label = input
+			.closest("[data-slot=field]")
+			?.querySelector("[data-slot=field-label]") as HTMLElement;
 		expect(input).toHaveAccessibleDescription(description);
-		expect(help).toHaveClass("sr-only");
+		input.focus();
+		expect(sheet.getByText(description)).toHaveClass("sr-only");
 
 		// Act
-		input.focus();
+		await userEvent.hover(label);
 
 		// Assert
 		await waitFor(() =>
@@ -136,7 +137,7 @@ test.each([
 		);
 
 		// Act
-		input.blur();
+		await userEvent.unhover(label);
 
 		// Assert
 		await waitFor(() =>
@@ -172,22 +173,6 @@ test("a refusal shows in the field it belongs to", async () => {
 	const bus = sheet.getByRole("combobox", { name: "Bus" });
 	const message = await sheet.findByText("Bus is required.");
 	expect(bus.closest("[data-slot=field]")).toContainElement(message);
-});
-
-test("a reference field's help stays shown while its picker is open", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	const sheet = await openSheet();
-
-	// Act
-	await userEvent.click(sheet.getByRole("combobox", { name: "Bus" }));
-	await screen.findByRole("option", { name: "ES1" });
-
-	// Assert
-	expect(sheet.getByText("The bus the generator feeds.")).not.toHaveClass(
-		"sr-only",
-	);
 });
 
 test("spaces around the name still warn in the compact sheet", async () => {
