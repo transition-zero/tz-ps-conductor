@@ -6,6 +6,7 @@ The portable behaviour lives in test_run_store_contract.py.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -220,6 +221,26 @@ def test_an_unreadable_outcome_logs_one_error_naming_the_job_and_not_the_stored_
     assert "failure_reason" in message
     assert _NEWER_REASON not in message
     assert "gave up" not in message
+
+
+def test_an_unreadable_outcome_with_many_problems_logs_a_bounded_message(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = SqliteRunStore(database_url)
+    job_id = store.create_job(RUN)
+    store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
+    unexpected = {f"unexpected_field_{number}_" + "x" * 200: number for number in range(100)}
+    _overwrite_outcome(database_url, job_id, json.dumps(unexpected))
+
+    # Act
+    with caplog.at_level(logging.ERROR):
+        SqliteRunStore(database_url).get_job(job_id)
+
+    # Assert
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert job_id in message
+    assert len(message) < 600
 
 
 def test_the_database_file_is_created_under_a_missing_directory(tmp_path: Path) -> None:

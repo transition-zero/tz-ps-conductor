@@ -56,8 +56,8 @@ level, and files keep 14 days.
 sub-issue names is pinned with `caplog` on its logger and level. DEBUG lines are never
 pinned.
 
-**No `print` in shipped code,** except `tz_ps_app`'s two `serve` lines, the supervisor
-protocol (D8).
+**No `print` in shipped code,** except in `tz_ps_app/__main__.py`: `serve`'s two lines, the
+supervisor protocol (D8), and the seed command's answer (D10).
 
 ## Why this is not trivial
 
