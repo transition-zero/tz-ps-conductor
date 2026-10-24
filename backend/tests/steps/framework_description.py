@@ -19,6 +19,7 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     ParameterType,
+    PortFamily,
     ReferenceKind,
     StandardType,
     ValueType,
@@ -292,6 +293,54 @@ def _(
     target_type = ComponentType(name=target, url_token=target_token, framework_name=framework)
     _install_stub(
         framework_read_context, monkeypatch, _StubFramework(framework, (*declared, target_type))
+    )
+
+
+@given(
+    parsers.parse(
+        'a stub framework "{framework}" declaring a "{component_type}" at "{url_token}" '
+        'with a port family "{family}" based on "{base}"'
+    )
+)
+def _(
+    framework_read_context: FrameworkReadContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    family: str,
+    base: str,
+) -> None:
+    declared = ComponentType(
+        name=component_type,
+        url_token=url_token,
+        framework_name=framework,
+        parameter_types=(_build_parameter_type(framework, base, "the base"),),
+        port_families=(
+            PortFamily(name=family, base=base, input=True, pattern=rf"^{family}\d+(?![\s\S])"),
+        ),
+    )
+    _install_stub(framework_read_context, monkeypatch, _StubFramework(framework, (declared,)))
+
+
+@when(
+    parsers.parse('the stub framework\'s port family "{family}" lists its members as "{members}"')
+)
+def _(framework_read_context: FrameworkReadContext, family: str, members: str) -> None:
+    stub = framework_read_context.stub
+    assert stub is not None, "no stub framework was installed"
+    stub.declared = tuple(
+        declared.model_copy(
+            update={
+                "port_families": tuple(
+                    listed.model_copy(update={"members": members})
+                    if listed.name == family
+                    else listed
+                    for listed in declared.port_families
+                )
+            }
+        )
+        for declared in stub.declared
     )
 
 
@@ -653,6 +702,14 @@ def _(
     assert family in families, sorted(families)
     family_pattern_context.pattern = families[family].get("pattern", "")
     assert re.fullmatch(family_pattern_context.pattern, member), families[family]
+
+
+@then(parsers.parse('its family "{family}" lists its members as "{members}"'))
+def _(lifecycle_context: LifecycleContext, family: str, members: str) -> None:
+    assert _response(lifecycle_context).status_code == 200
+    families = {listed["name"]: listed for listed in _port_families(lifecycle_context)}
+    assert family in families, sorted(families)
+    assert families[family].get("members") == members, families[family]
 
 
 @then(parsers.parse('the pattern does not match "{non_member}"'))

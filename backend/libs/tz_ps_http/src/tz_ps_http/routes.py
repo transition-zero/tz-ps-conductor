@@ -2275,6 +2275,7 @@ def _build_component_type_description(
                 base=family.base,
                 input=family.input,
                 pattern=family.pattern,
+                members=family.members,
                 references=_build_field_reference(family.references),
             )
             for family in component_type.port_families

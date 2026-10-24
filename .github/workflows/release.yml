@@ -63,6 +63,8 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
       wheel_version: ${{ needs.version.outputs.version }}
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
   release:
     needs: [version, build, desktop]

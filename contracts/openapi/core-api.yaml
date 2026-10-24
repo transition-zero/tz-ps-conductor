@@ -1664,11 +1664,20 @@ components:
 
     PortFamily:
       type: object
-      required: [name, base, input, pattern, references]
+      required: [name, base, input, pattern, members, references]
       properties:
         name:
           type: string
           description: The prefix each member carries, e.g. `bus`.
+        members:
+          type: string
+          description: >-
+            The members as a person reads them, for display only: `bus2, bus3, …`
+            for Link's `bus`, `flow_out[carriers=…, nodes=…]` for a Calliope
+            output, `cost_flow_cap[dimension=label, …]` for a Calliope input,
+            `none` where the type can hold no member, and `<name>…` from a
+            framework that says nothing more. Test a name with `pattern`, never
+            with this.
         pattern:
           type: string
           description: >-

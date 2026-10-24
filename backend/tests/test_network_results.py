@@ -4,6 +4,7 @@ objective, which read the results a network holds."""
 
 from __future__ import annotations
 
+import json
 import math
 import subprocess
 import sys
@@ -11,20 +12,98 @@ import sys
 import pandas as pd
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import ProjectNotFoundError, SolveResult
+from tz_ps_datawarehouse import ProjectNotFoundError, SolveResult, WarehouseKind
 from tz_ps_models import (
     NetworkModel,
     NetworkStatus,
     RunAttempt,
     UnknownComponentTypeError,
+    VersionInfo,
 )
 from tz_ps_pypsa.models import Generator
 
 from tests.conftest import SolvedGenerators, TwiceSolvedNetwork
 from tz_ps_composer import NetworkNotSolvedError
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
+
+
+@pytest.fixture(
+    params=[WarehouseKind.GIT, WarehouseKind.NON_VERSIONED], ids=lambda kind: kind.value
+)
+def warehouse_kind(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> WarehouseKind:
+    kind: WarehouseKind = request.param
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": kind.value}}))
+    clear_dependencies()
+    return kind
+
+
+def _publish_a_solve_of(parent: VersionInfo) -> VersionInfo:
+    return get_warehouse().networks.update(
+        NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw").network_key,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        "results of run-1",
+        status=NetworkStatus.SUCCEEDED,
+        parent_version_id=parent.version_id,
+    )
+
+
+@pytest.mark.usefixtures("acme_framework")
+def test_the_network_a_solve_ran_against_answers_its_results(
+    warehouse_kind: WarehouseKind,
+) -> None:
+    # Arrange
+    project = Project.create("acme")
+    held = Network(name="baseline", framework="acme-fw")
+    saved = project.save_network(held, title="v1")
+    solved = _publish_a_solve_of(saved)
+
+    # Act
+    results = held.get_results()
+
+    # Assert
+    assert held.has_results()
+    assert results.version == solved.version_id
+    assert results.model.status is NetworkStatus.SUCCEEDED
+
+
+@pytest.mark.usefixtures("acme_framework")
+def test_an_edit_saved_after_the_solve_leaves_no_results(warehouse_kind: WarehouseKind) -> None:
+    # Arrange
+    project = Project.create("acme")
+    saved = project.save_network(Network(name="baseline", framework="acme-fw"), title="v1")
+    _publish_a_solve_of(saved)
+    edited = project.get_network("baseline")
+    edited.description = "an edit after the solve"
+    edited.save(title="an edit after the solve")
+
+    # Act / Assert
+    assert not edited.has_results()
+    with pytest.raises(NetworkNotSolvedError):
+        edited.get_results()
+
+
+@pytest.mark.usefixtures("acme_framework")
+def test_on_git_a_version_before_a_hand_save_does_not_answer_the_solve_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": "GIT"}}))
+    clear_dependencies()
+    project = Project.create("acme")
+    held = Network(name="baseline", framework="acme-fw")
+    project.save_network(held, title="v1")
+    hand_saved = project.get_network("baseline")
+    hand_saved.description = "a hand save off v1"
+    _publish_a_solve_of(hand_saved.save(title="v2"))
+
+    # Act / Assert
+    assert not held.has_results()
+    with pytest.raises(NetworkNotSolvedError):
+        held.get_results()
 
 
 def test_results_are_the_solve_of_the_version_held(
