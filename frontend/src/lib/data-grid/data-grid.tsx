@@ -46,6 +46,8 @@ interface DataGridProps<TRow> {
 	exportName?: string;
 	// What JSON export writes for each row shown; the row itself by default.
 	exportJson?: (row: TRow) => unknown;
+	// Adds a "JSON (columnar)" item, writing what this makes of the rows shown.
+	exportColumnar?: (rows: TRow[]) => unknown;
 	// False leaves a row the grid shows out of every export.
 	exportRow?: (row: TRow) => boolean;
 	fitRows?: boolean;
@@ -201,21 +203,23 @@ function exportCsv<TRow>(
 function exportJsonOf<TRow>(
 	api: GridApi<TRow>,
 	fileName: string,
-	toJson: (row: TRow) => unknown,
+	toJson: (rows: TRow[]) => unknown,
 	exportRow: ((row: TRow) => boolean) | undefined,
 ) {
-	const shown: unknown[] = [];
+	const shown: TRow[] = [];
 	api.forEachNodeAfterFilterAndSort((node) => {
 		if (
 			node.data !== undefined &&
 			(exportRow === undefined || exportRow(node.data))
 		) {
-			shown.push(toJson(node.data));
+			shown.push(node.data);
 		}
 	});
 	saveFile(
 		fileName,
-		new Blob([JSON.stringify(shown, null, 2)], { type: "application/json" }),
+		new Blob([JSON.stringify(toJson(shown), null, 2)], {
+			type: "application/json",
+		}),
 	);
 }
 
@@ -232,6 +236,7 @@ export function DataGrid<TRow>({
 	actions,
 	exportName,
 	exportJson = (row) => row,
+	exportColumnar,
 	exportRow,
 	fitRows = false,
 	rowClasses,
@@ -381,7 +386,7 @@ export function DataGrid<TRow>({
 												exportJsonOf(
 													api,
 													`${exportName}.json`,
-													exportJson,
+													(rows) => rows.map(exportJson),
 													exportRow,
 												);
 											}
@@ -389,6 +394,23 @@ export function DataGrid<TRow>({
 									>
 										JSON
 									</DropdownMenuItem>
+									{exportColumnar !== undefined && (
+										<DropdownMenuItem
+											onClick={() => {
+												const api = grid.current?.api;
+												if (api !== undefined) {
+													exportJsonOf(
+														api,
+														`${exportName}.json`,
+														exportColumnar,
+														exportRow,
+													);
+												}
+											}}
+										>
+											JSON (columnar)
+										</DropdownMenuItem>
+									)}
 									<DropdownMenuItem
 										onClick={() => {
 											const api = grid.current?.api;
