@@ -7,7 +7,7 @@ import json
 import logging
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -21,6 +21,7 @@ from tz_ps_ports import (
     SolveRequest,
     SolveRequestRecord,
     SolverLog,
+    set_log_context,
 )
 from tz_ps_runner import LocalProcessSolver, PreparedSolve, SolveProcessSettings
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
@@ -214,9 +215,12 @@ def _solve_in_a_solve_process(
     tmp_path: Path,
     records: Sequence[tuple[str, int, str]],
     lowered_to_info: Sequence[str] = (),
+    log_context: Mapping[str, str] | None = None,
 ) -> str:
     """Solves through the composer's own preparation under the default config, with the
-    parent's logging configured as the API configures it, and answers the parent's file."""
+    parent's logging configured as the API configures it, and answers the parent's file.
+
+    The parent solves inside a request of its own, which the solve process does not hold."""
     storage = _storage(tmp_path)
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": storage.root_path}}))
     log_config = dependencies.build_logging_config()
@@ -229,9 +233,15 @@ def _solve_in_a_solve_process(
     )
     settings = SolveProcessSettings(build, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES)
     store = InMemoryObjectStore()
-    LocalProcessSolver(_UnsolvedSolver(), settings).solve(
-        SolveRequest("run-1", {}, _build_handover(store, "input"), _build_handover(store, "output"))
+    request = SolveRequest(
+        "run-1",
+        {},
+        _build_handover(store, "input"),
+        _build_handover(store, "output"),
+        log_context=log_context or {},
     )
+    with set_log_context(request="the-parents-request"):
+        LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)
     assert log_config.file is not None
     return Path(log_config.file.path).read_text(encoding="utf-8")
 
@@ -267,6 +277,20 @@ def test_a_solve_process_under_the_default_config_puts_an_info_line_in_the_paren
     )
 
     assert "INFO tz_ps_solver_pypsa.solve solve finished" in text
+
+
+@pytest.mark.slow
+def test_a_record_from_a_solve_process_names_the_attempts_run_and_job_in_the_parents_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    text = _solve_in_a_solve_process(
+        monkeypatch,
+        tmp_path,
+        [("tz_ps_solver_pypsa.solve", logging.INFO, "solve finished")],
+        log_context={"run": "run-1", "job": "job-1"},
+    )
+
+    assert "INFO tz_ps_solver_pypsa.solve [run=run-1 job=job-1] solve finished" in text
 
 
 def _list_entry_point_names(group: str) -> list[str]:

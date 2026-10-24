@@ -43,6 +43,8 @@ from tz_ps_ports import (
     SolveRequest,
     SolveTask,
     TransientSolveError,
+    build_log_context,
+    set_log_context,
 )
 
 from tz_ps_runner.errors import UnknownSolverError
@@ -203,12 +205,22 @@ class LocalSolveWorker:
         self._log = log
 
     def solve(self, task: SolveTask) -> SolveAttempt:
-        """Do not narrow the guard below to the failures a conforming solver raises. Only
+        """Do not narrow the guards below to the failures a conforming solver raises. Only
         ``TransientSolveError`` may leave here; any other escape strands the job in
         RUNNING.
         """
+        with set_log_context(job=task.job_id):
+            try:
+                run_id = self._lifecycle.get_run_of_job(task.job_id).run_id
+            except Exception as failure:
+                logger.exception("job %r could not reach its storage", task.job_id)
+                return SolveAttempt(_build_storage_failure(failure))
+            with set_log_context(run=run_id):
+                return self._solve_as_run(task, run_id)
+
+    def _solve_as_run(self, task: SolveTask, run_id: str) -> SolveAttempt:
         try:
-            return self._solve_one_attempt(task)
+            return self._solve_one_attempt(task, run_id)
         except TransientSolveError:
             raise
         except Exception as failure:
@@ -219,9 +231,9 @@ class LocalSolveWorker:
                 )
             )
 
-    def _solve_one_attempt(self, task: SolveTask) -> SolveAttempt:
+    def _solve_one_attempt(self, task: SolveTask, run_id: str) -> SolveAttempt:
         try:
-            return self._solve_the_stored_version(task)
+            return self._solve_the_stored_version(task, run_id)
         except _StorageFailed as failed:
             logger.exception("job %r could not reach its storage", task.job_id)
             return SolveAttempt(_build_storage_failure(failed.reason))
@@ -231,17 +243,20 @@ class LocalSolveWorker:
         except SolveError as failure:
             logger.info("job %r failed: %s: %s", task.job_id, failure.reason.value, failure.detail)
             # A SolveError a non-conforming solver malformed is refused by Outcome, and
-            # the guard in solve turns that refusal into a solver error.
+            # the guard in _solve_as_run turns that refusal into a solver error.
             return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
 
-    def _solve_the_stored_version(self, task: SolveTask) -> SolveAttempt:
+    def _solve_the_stored_version(self, task: SolveTask, run_id: str) -> SolveAttempt:
         key = _build_network_key(task.network)
         version_id = task.network.version_id or VersionId.LATEST
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
         with _report_a_storage_failure():
             self._lifecycle.mark_running(task.job_id)
-        request = self._build_solve_request(task, key, version_id)
+        logger.info(
+            "job %r attempt %d started on %r", task.job_id, task.attempt, record.framework_name
+        )
+        request = self._build_solve_request(task, run_id, key, version_id)
         return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
 
     def _read_the_record(self, key: NetworkKey, version_id: VersionId) -> NetworkRecord:
@@ -249,34 +264,37 @@ class LocalSolveWorker:
             return self._networks.get_record(key, version_id=version_id)
 
     def _build_solve_request(
-        self, task: SolveTask, key: NetworkKey, version_id: VersionId
+        self, task: SolveTask, run_id: str, key: NetworkKey, version_id: VersionId
     ) -> SolveRequest:
         input_handover = self._handover.build_input_handover(task.job_id, task.attempt)
         with _report_a_storage_failure():
             self._networks.write_handover(key, input_handover, version_id)
-            solve_id = self._lifecycle.get_run_of_job(task.job_id).run_id
         log = _AttemptLog(self._log, task.job_id, task.attempt)
         # A recovered step repeats its attempt, so the lines its first run wrote go.
         log.restart()
         return SolveRequest(
-            solve_id=solve_id,
+            solve_id=run_id,
             params=task.params,
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(task.job_id, task.attempt),
             log=log,
+            log_context=build_log_context(),
         )
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
-        try:
-            run = self._lifecycle.get_run_of_job(job_id)
-        except Exception as failure:
-            # Escaping here would strand the job in RUNNING: the workflow never
-            # reaches its record step.
-            logger.exception("could not read the run of job %r", job_id)
-            return Published(_build_storage_failure(failure), None)
-        if run.network is None or run.network.version_id is None:
-            return Published(attempt.outcome, None)
-        return self._write_the_authored_version(job_id, run, run.network, attempt)
+        with set_log_context(job=job_id):
+            try:
+                run = self._lifecycle.get_run_of_job(job_id)
+            except Exception as failure:
+                # Escaping here would strand the job in RUNNING: the workflow never
+                # reaches its record step.
+                logger.exception("could not read the run of job %r", job_id)
+                return Published(_build_storage_failure(failure), None)
+            with set_log_context(run=run.run_id):
+                if run.network is None or run.network.version_id is None:
+                    logger.info("job %r wrote no version: its run names no stored network", job_id)
+                    return Published(attempt.outcome, None)
+                return self._write_the_authored_version(job_id, run, run.network, attempt)
 
     def _write_the_authored_version(
         self, job_id: str, run: Run, network: NetworkRef, attempt: SolveAttempt
@@ -338,16 +356,24 @@ class LocalSolveWorker:
         )
 
     def record_outcome(self, job_id: str, published: Published) -> None:
+        with set_log_context(job=job_id, run=self._find_run_id(job_id)):
+            try:
+                self._lifecycle.record_outcome(
+                    job_id,
+                    published.outcome,
+                    output_version_id=published.output_version_id,
+                    measurements=self._find_measurements(job_id, published),
+                )
+            except Exception:
+                logger.exception("could not record the outcome for job %r", job_id)
+            self._handover.discard_handovers(job_id)
+
+    def _find_run_id(self, job_id: str) -> str | None:
+        """``None`` when the run cannot be read: the outcome is recorded without it."""
         try:
-            self._lifecycle.record_outcome(
-                job_id,
-                published.outcome,
-                output_version_id=published.output_version_id,
-                measurements=self._find_measurements(job_id, published),
-            )
+            return self._lifecycle.get_run_of_job(job_id).run_id
         except Exception:
-            logger.exception("could not record the outcome for job %r", job_id)
-        self._handover.discard_handovers(job_id)
+            return None
 
     def _find_measurements(self, job_id: str, published: Published) -> RunMeasurements | None:
         """Read off the version's record, never its model, so no output number becomes a

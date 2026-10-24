@@ -22,6 +22,7 @@ from tz_ps_ports import (
     SolveSteps,
     SolveTask,
     TransientSolveError,
+    set_log_context,
 )
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
@@ -31,6 +32,8 @@ from tz_ps_durable_runner.errors import (
     PublishFailedError,
     SystemDatabaseMismatchError,
 )
+
+logger = logging.getLogger(__name__)
 
 APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
@@ -186,11 +189,14 @@ def solve_durably(
 ) -> None:
     """Do not record before publishing: the order is what makes ``finished_at`` mean
     the results are readable."""
-    solved = _solve_until_it_answers(job_id, network, params, retries)
-    published = _publish_until_it_stores(job_id, solved, storage_retries)
-    _record_outcome(job_id, published)
-    if published.is_storage_failure:
-        raise PublishFailedError(job_id, published.outcome.detail or "")
+    with set_log_context(job=job_id):
+        solved = _solve_until_it_answers(job_id, network, params, retries)
+        published = _publish_until_it_stores(job_id, solved, storage_retries)
+        _record_outcome(job_id, published)
+        if published.is_storage_failure:
+            detail = published.outcome.detail or ""
+            logger.error("job %r could not store its results: %s", job_id, detail)
+            raise PublishFailedError(job_id, detail)
 
 
 def _solve_until_it_answers(
@@ -212,7 +218,14 @@ def _publish_until_it_stores(job_id: str, solved: SolveAttempt, retries: RetryPo
         published = _publish_attempt(job_id, solved)
         if not published.is_storage_failure or retries.is_final_attempt(attempt):
             return published
-        DBOS.sleep(retries.calculate_backoff_seconds(attempt))
+        backoff = retries.calculate_backoff_seconds(attempt)
+        logger.warning(
+            "job %r could not store its results on publish attempt %d, retrying in %g seconds",
+            job_id,
+            attempt,
+            backoff,
+        )
+        DBOS.sleep(backoff)
 
 
 @DBOS.step()
@@ -249,7 +262,15 @@ def _wait_or_record_exhausted(
     if retries.is_final_attempt(attempt):
         _record_retries_exhausted(job_id, failure.detail)
         raise failure
-    DBOS.sleep(retries.calculate_backoff_seconds(attempt))
+    backoff = retries.calculate_backoff_seconds(attempt)
+    logger.warning(
+        "job %r attempt %d failed transiently, retrying in %g seconds: %s",
+        job_id,
+        attempt,
+        backoff,
+        failure.detail,
+    )
+    DBOS.sleep(backoff)
 
 
 @DBOS.workflow()
