@@ -33,6 +33,7 @@ import {
 	nameProblem,
 	namesInUse,
 	nextFreeName,
+	type Parsed,
 	parseValue,
 } from "../grid/values";
 import { expandColumnar } from "../import/read-components";
@@ -40,7 +41,12 @@ import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
 import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
 import { constraintAdvisories, type Messages } from "./sense-warning";
-import { HeldNote, SheetField, SheetSection } from "./sheet-field";
+import {
+	HeldNote,
+	type NameCell,
+	SheetField,
+	SheetSection,
+} from "./sheet-field";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
@@ -66,13 +72,43 @@ export interface SheetSource {
 
 type Texts = Readonly<Record<string, string>>;
 
+// A separate field's texts, by field and then by `NameEntry.id`.
+type PerName = Readonly<Record<string, Readonly<Record<number, string>>>>;
+
 function withMessage(
 	messages: Messages,
-	field: string,
+	key: string,
 	message: string | undefined,
 ): Messages {
-	const { [field]: _, ...rest } = messages;
-	return message === undefined ? rest : { ...rest, [field]: message };
+	const { [key]: _, ...rest } = messages;
+	return message === undefined ? rest : { ...rest, [key]: message };
+}
+
+const cellKey = (field: string, id: number) => `${field}:${id}`;
+
+function spreadMessage(
+	messages: Messages,
+	field: string,
+	ids: readonly number[],
+): Messages {
+	const { [field]: message, ...rest } = messages;
+	return message === undefined
+		? rest
+		: {
+				...rest,
+				...Object.fromEntries(ids.map((id) => [cellKey(field, id), message])),
+			};
+}
+
+function gatherMessage(
+	messages: Messages,
+	field: string,
+	id: number,
+): Messages {
+	const rest = Object.fromEntries(
+		Object.entries(messages).filter(([key]) => !key.startsWith(`${field}:`)),
+	);
+	return withMessage(rest, field, messages[cellKey(field, id)]);
 }
 
 // A series-only field takes no single value, so a form cannot set it.
@@ -225,6 +261,7 @@ function AddComponentForm({
 		field.default_rank !== null || shownColumns.has(field.name);
 	const [initial] = useState<Texts>(() => sourceTexts(inputs, source));
 	const [texts, setTexts] = useState<Texts>(initial);
+	const [separate, setSeparate] = useState<PerName>({});
 	const [showAll, setShowAll] = useState(() =>
 		fields.some(
 			(field) =>
@@ -270,38 +307,135 @@ function AddComponentForm({
 		setNames(spliced(names, index, 1, [{ ...entry, text }]));
 		touch([entry]);
 	};
+	const reshapeSeparate = (
+		change: (
+			byId: Readonly<Record<number, string>>,
+		) => Readonly<Record<number, string>>,
+	) =>
+		setSeparate((current) =>
+			Object.fromEntries(
+				Object.entries(current).map(([field, byId]) => [field, change(byId)]),
+			),
+		);
+	const toSeparate = (field: string) => {
+		const ids = names.map((entry) => entry.id);
+		setSeparate((current) => ({
+			...current,
+			[field]: Object.fromEntries(ids.map((id) => [id, texts[field] ?? ""])),
+		}));
+		setWarnings((current) => spreadMessage(current, field, ids));
+		setListedErrors((current) => spreadMessage(current, field, ids));
+	};
+	const toSingle = (fields: readonly string[], id: number) => {
+		setTexts((current) => ({
+			...current,
+			...Object.fromEntries(
+				fields.map((field) => [field, separate[field]?.[id] ?? ""]),
+			),
+		}));
+		setSeparate((current) =>
+			Object.fromEntries(
+				Object.entries(current).filter(([field]) => !fields.includes(field)),
+			),
+		);
+		const gather = (messages: Messages) =>
+			fields.reduce((next, field) => gatherMessage(next, field, id), messages);
+		setWarnings(gather);
+		setListedErrors(gather);
+	};
+
 	const addName = (after: number) => {
 		const taken = new Set([...inUse, ...trimmedNames]);
 		const added = newNames([
 			nameAfter(trimmedNames[after] ?? "", taken, newBase),
 		]);
+		const above = names[after];
 		setNames(spliced(names, after + 1, 0, added));
+		reshapeSeparate((byId) => ({
+			...byId,
+			...Object.fromEntries(
+				added.map((entry) => [
+					entry.id,
+					above === undefined ? "" : (byId[above.id] ?? ""),
+				]),
+			),
+		}));
 		setFocusName(added[0]?.id);
 	};
 	const removeName = (index: number) => {
+		const removed = names[index];
 		const kept = spliced(names, index, 1);
+		const [only] = kept;
 		setNames(kept);
+		if (kept.length === 1 && only !== undefined) {
+			toSingle(Object.keys(separate), only.id);
+		} else if (removed !== undefined) {
+			reshapeSeparate(
+				({ [removed.id]: _, ...byId }: Readonly<Record<number, string>>) =>
+					byId,
+			);
+		}
 		setFocusName(kept[Math.max(0, index - 1)]?.id);
 	};
 	const pasteNames = (index: number, lines: readonly string[]) => {
+		const replaced = names[index];
 		const added = newNames(lines.slice(0, MOST_NAMES - names.length + 1));
 		setNames(spliced(names, index, 1, added));
+		if (replaced !== undefined) {
+			reshapeSeparate(
+				({
+					[replaced.id]: text = "",
+					...byId
+				}: Readonly<Record<number, string>>) => ({
+					...byId,
+					...Object.fromEntries(added.map((entry) => [entry.id, text])),
+				}),
+			);
+		}
 		touch(added);
 	};
+	const pasteColumn = (
+		field: string,
+		index: number,
+		lines: readonly string[],
+	) =>
+		setSeparate((current) => ({
+			...current,
+			[field]: {
+				...current[field],
+				...Object.fromEntries(
+					names
+						.slice(index, index + lines.length)
+						.map((entry, offset) => [entry.id, lines[offset] ?? ""]),
+				),
+			},
+		}));
 
-	const parsed = new Map(
-		inputs.map((field) => [
-			field.name,
-			parseValue(field, texts[field.name] ?? ""),
-		]),
-	);
-	const errorOf = (field: FieldDescription): string | undefined => {
-		const result = parsed.get(field.name);
+	const isSeparate = (field: FieldDescription) =>
+		separate[field.name] !== undefined;
+	const parse = (field: FieldDescription, id?: number): Parsed =>
+		parseValue(
+			field,
+			id === undefined
+				? (texts[field.name] ?? "")
+				: (separate[field.name]?.[id] ?? ""),
+		);
+	const errorOf = (
+		field: FieldDescription,
+		id?: number,
+	): string | undefined => {
+		const result = parse(field, id);
 		return (
-			listedErrors[field.name] ??
-			(result !== undefined && "error" in result ? result.error : undefined)
+			listedErrors[id === undefined ? field.name : cellKey(field.name, id)] ??
+			("error" in result ? result.error : undefined)
 		);
 	};
+	const errorsOf = (field: FieldDescription) =>
+		isSeparate(field)
+			? names.map((entry) => errorOf(field, entry.id))
+			: [errorOf(field)];
+	const parsedValue = (result: Parsed) =>
+		"value" in result ? result.value : null;
 
 	// A field is written only when its text changed, so a value the form cannot show
 	// exactly (an explicit empty string) is left as the draft holds it.
@@ -342,16 +476,21 @@ function AddComponentForm({
 		setAttempted(true);
 		if (
 			nameErrors.some((error) => error !== undefined) ||
-			inputs.some((field) => errorOf(field) !== undefined)
+			inputs.some((field) =>
+				errorsOf(field).some((error) => error !== undefined),
+			)
 		) {
 			return;
 		}
-		const values = inputs.flatMap((field) => {
-			const result = parsed.get(field.name);
-			return result !== undefined && "value" in result
-				? [[field.name, result.value] as const]
-				: [];
-		});
+		const values = inputs.map(
+			(field) =>
+				[
+					field.name,
+					isSeparate(field)
+						? names.map((entry) => parsedValue(parse(field, entry.id)))
+						: parsedValue(parse(field)),
+				] as const,
+		);
 		if (editing !== undefined) {
 			applyEdit(editing, values);
 			return;
@@ -400,41 +539,84 @@ function AddComponentForm({
 		);
 	};
 
-	const advisories = constraintAdvisories(componentType, fields, texts);
+	const advisories: Messages = Object.assign(
+		{},
+		...names.map((entry) =>
+			constraintAdvisories(componentType, fields, {
+				...texts,
+				...Object.fromEntries(
+					Object.entries(separate).map(([field, byId]) => [
+						field,
+						byId[entry.id] ?? "",
+					]),
+				),
+			}),
+		),
+	);
 
 	const helperContext = {
 		...scope,
 		type,
 		fields: inputs,
 		values: Object.fromEntries(
-			[...parsed].flatMap(([field, result]) =>
-				"value" in result && result.value !== null
-					? [[field, result.value]]
-					: [],
-			),
+			inputs.flatMap((field) => {
+				const value = isSeparate(field) ? null : parsedValue(parse(field));
+				return value === null ? [] : [[field.name, value]];
+			}),
 		),
 	};
 
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
+	const setCell = (field: string, id: number, text: string) =>
+		setSeparate((current) => ({
+			...current,
+			[field]: { ...current[field], [id]: text },
+		}));
 
+	const cells = (field: FieldDescription): NameCell[] =>
+		names.map((entry, index) => {
+			const key = cellKey(field.name, entry.id);
+			return {
+				id: entry.id,
+				name: trimmedNames[index] || `Name ${index + 1}`,
+				text: separate[field.name]?.[entry.id] ?? "",
+				error: attempted ? errorOf(field, entry.id) : undefined,
+				warning: warnings[key],
+				onText: (text) => setCell(field.name, entry.id, text),
+				onWarning: (warning) =>
+					setWarnings((current) => withMessage(current, key, warning)),
+				onListedError: (error) =>
+					setListedErrors((current) => withMessage(current, key, error)),
+				onPaste: (lines) => pasteColumn(field.name, index, lines),
+			};
+		});
+
+	const first = names[0];
 	const renderField = (field: FieldDescription) => (
 		<SheetField
 			key={field.name}
 			scope={scope}
 			field={field}
 			targets={targetsOf(field)}
-			text={texts[field.name] ?? ""}
-			error={attempted ? errorOf(field) : undefined}
-			warning={warnings[field.name] ?? advisories[field.name]}
+			shared={{
+				text: texts[field.name] ?? "",
+				error: attempted ? errorOf(field) : undefined,
+				warning: warnings[field.name] ?? advisories[field.name],
+				onText: (text) => setText(field.name, text),
+				onWarning: (warning) =>
+					setWarnings((current) => withMessage(current, field.name, warning)),
+				onListedError: (error) =>
+					setListedErrors((current) => withMessage(current, field.name, error)),
+			}}
+			perName={isSeparate(field) ? cells(field) : undefined}
 			helpers={helpersFor(helpers, field, type)}
 			helperContext={helperContext}
-			onText={(text) => setText(field.name, text)}
-			onWarning={(warning) =>
-				setWarnings((current) => withMessage(current, field.name, warning))
-			}
-			onListedError={(error) =>
-				setListedErrors((current) => withMessage(current, field.name, error))
+			onSeparate={
+				names.length > 1 && first !== undefined
+					? (on) =>
+							on ? toSeparate(field.name) : toSingle([field.name], first.id)
+					: undefined
 			}
 		/>
 	);
