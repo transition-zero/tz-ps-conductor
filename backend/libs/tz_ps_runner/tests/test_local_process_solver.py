@@ -79,6 +79,9 @@ class _KeptLog:
         self.lines.extend(lines)
         self.received.set()
 
+    def write_log_record(self, record: logging.LogRecord) -> None:
+        pass
+
 
 def _solver(
     tmp_path: Path, build_prepared_solve: PreparedSolveFactory, inner: _Inner | None = None

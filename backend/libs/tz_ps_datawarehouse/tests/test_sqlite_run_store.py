@@ -75,6 +75,42 @@ def test_an_idempotency_claim_survives_reopening(database_url: str) -> None:
     assert replayed.is_new is False
 
 
+def test_a_replayed_idempotency_key_logs_one_info_naming_its_run(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    store = SqliteRunStore(database_url)
+    first = store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+
+    # Act
+    with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
+        store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+
+    # Assert
+    records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (logging.INFO, f"run {first.run_id!r} answered a replayed idempotency key")
+    ]
+
+
+def test_a_submission_of_an_unsaved_network_logs_that_it_names_none(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Act
+    with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
+        submission = SqliteRunStore(database_url).submit(RunRequest())
+
+    # Assert
+    records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (
+            logging.INFO,
+            f"submitted run {submission.run_id!r} as job {submission.job_id!r} "
+            "for a network never saved",
+        )
+    ]
+
+
 def _explode(*args: object, **kwargs: object) -> None:
     raise OSError("the disk filled up")
 

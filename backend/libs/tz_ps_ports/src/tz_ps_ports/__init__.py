@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from tz_ps_ports.errors import (
     DuplicateHandoverKeyError,
     LoadFailureReason,
@@ -13,6 +15,8 @@ from tz_ps_ports.errors import (
 from tz_ps_ports.executor import Executor, ImportExecutor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
 from tz_ps_ports.import_steps import ImportSteps
+from tz_ps_ports.library_loggers import LIBRARY_LOGGER_ENTRY_POINT_GROUP
+from tz_ps_ports.log_context import build_log_context, set_log_context
 from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
 from tz_ps_ports.object_store import ObjectStore
 from tz_ps_ports.solve_steps import Published, SolveAttempt, SolveSteps, SolveTask
@@ -33,6 +37,8 @@ from tz_ps_ports.solver import (
 )
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "ObjectStore",
@@ -63,10 +69,13 @@ __all__ = [
     "ImportSteps",
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
+    "LIBRARY_LOGGER_ENTRY_POINT_GROUP",
     "LoadFailureReason",
     "DuplicateHandoverKeyError",
     "NetworkLoadError",
     "ObjectNotFoundError",
     "SolveError",
     "TransientSolveError",
+    "set_log_context",
+    "build_log_context",
 ]
