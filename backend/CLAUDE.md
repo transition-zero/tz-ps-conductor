@@ -151,6 +151,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   of `tz_ps_local_objectstore`.
 - **A framework package advertises itself under the `tz_ps_composer.frameworks` entry
   point,** and nothing imports it by name.
+- **A plug-in package declares each third-party library that logs in its process under
+  `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
+  library's records never reach the file, even at `WARNING`.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, its `framework_name` and `framework` setters, and
   `import_network` and `load_network_file` given a name refuse a framework nothing

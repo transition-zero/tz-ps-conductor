@@ -162,8 +162,9 @@ The PostgreSQL warehouse writes only a network's first version so far. It logs t
 
 The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
 `alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
-its `INFO` is every SQL statement. `pypsa`, `linopy` and `calliope` also reach the console
-and the file at `WARNING` and above only, including those from a solve process. The
+its `INFO` is every SQL statement. The libraries a framework or solver package declares
+(`pypsa`, `linopy` and `calliope` today) also reach the console and the file at `WARNING`
+and above only, including those from a solve process. The
 solver's own detail is in the run log, not here: see [The solver log](#the-solver-log).
 
 To export these records to a collector, see [Sending telemetry](#sending-telemetry).
