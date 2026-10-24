@@ -43,7 +43,8 @@ export function columnarBodies(
 	const together = bodies.filter((body) =>
 		differing.every((key) => JSON.stringify(body[key]) === commonest.get(key)),
 	);
-	const alone = bodies.filter((body) => !together.includes(body));
+	const shared = new Set(together);
+	const alone = bodies.filter((body) => !shared.has(body));
 	return [...(together.length > 0 ? [columnar(together)] : []), ...alone];
 }
 
