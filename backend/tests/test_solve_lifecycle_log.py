@@ -73,7 +73,13 @@ def _solve_to_its_outcome(runner: Runner, network: NetworkRef) -> tuple[str, str
     while runner.find_outcome(run_id) is None:
         assert time.monotonic() < deadline, "the solve did not finish in time"
         time.sleep(0.01)
-    return run_id, runner.get_latest_job(run_id).job_id
+    job_id = runner.get_latest_job(run_id).job_id
+    # The store logs a job's finish after it commits the outcome, so the outcome can be
+    # readable before that line is in the file.
+    while not any(f"job '{job_id}' finished " in line for line in _read_log_lines()):
+        assert time.monotonic() < deadline, "the job's finish was not logged in time"
+        time.sleep(0.01)
+    return run_id, job_id
 
 
 def _read_log_lines() -> list[str]:
