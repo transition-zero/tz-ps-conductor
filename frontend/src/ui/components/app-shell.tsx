@@ -154,7 +154,7 @@ export function AppShell({
 							</div>
 							<div
 								ref={setPageDetails}
-								className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-10 pb-1 empty:hidden [&>:empty]:hidden [&>:not(:empty)~:not(:empty)]:before:text-muted-foreground [&>:not(:empty)~:not(:empty)]:before:content-['·'] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2"
+								className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-10 pb-1 empty:hidden [&>:empty]:hidden [&>:not(:empty)~:not(:empty)]:before:text-muted-foreground [&>:not(:empty)~:not(:empty)]:before:content-['·'] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2 [&>:has(input)]:w-full"
 							/>
 						</header>
 						{banner}
