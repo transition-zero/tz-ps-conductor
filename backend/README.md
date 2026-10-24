@@ -157,7 +157,8 @@ and `job=` for a line made for a run. Only the ids that apply are shown, so
 | `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
 | `CRITICAL` | Not used. A failure at start-up stops the process. | |
 
-The PostgreSQL warehouse writes no versions yet, so it logs no "version written" line.
+The PostgreSQL warehouse writes only a network's first version so far. It logs that as
+"created network", and no "version written" line for a later save or a solve.
 
 The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
 `alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
