@@ -196,7 +196,7 @@ async function rename(to: string) {
 		await screen.findByRole("button", { name: "Project actions" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Rename…" }),
+		await screen.findByRole("menuitem", { name: "Rename project…" }),
 	);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Rename project" }),

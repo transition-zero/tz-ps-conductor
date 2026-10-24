@@ -22,6 +22,7 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "#/ui/components/breadcrumb";
+import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 import { SECTIONS, sectionOf } from "./section";
 import { SectionSwitcher } from "./section-switcher";
@@ -106,20 +107,20 @@ export function ShellBreadcrumbs() {
 				)}
 				{project !== undefined && name !== undefined && (
 					<Crumb>
-						{type === undefined && !versions ? (
-							<CrumbPage>{name}</CrumbPage>
-						) : (
-							<BreadcrumbLink
-								render={
+						<PickerCrumb
+							label={name}
+							link={
+								type === undefined && !versions ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name"
 										params={{ project, name }}
 									/>
-								}
-							>
-								{name}
-							</BreadcrumbLink>
-						)}
+								)
+							}
+							picker={(label) => (
+								<NetworkPicker project={project} current={name} label={label} />
+							)}
+						/>
 					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && versions && (
@@ -160,30 +161,31 @@ export function ShellBreadcrumbs() {
 					)}
 				{project !== undefined && name !== undefined && type !== undefined && (
 					<Crumb>
-						{attribute === undefined ? (
-							<CrumbPage>
+						<PickerCrumb
+							label={
 								<NetworkTypeLabel
 									project={project}
 									network={name}
 									urlToken={type}
 								/>
-							</CrumbPage>
-						) : (
-							<BreadcrumbLink
-								render={
+							}
+							link={
+								attribute === undefined ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name/components/$type"
 										params={{ project, name, type }}
 									/>
-								}
-							>
-								<NetworkTypeLabel
+								)
+							}
+							picker={(label) => (
+								<TypePicker
 									project={project}
 									network={name}
-									urlToken={type}
+									current={type}
+									label={label}
 								/>
-							</BreadcrumbLink>
-						)}
+							)}
+						/>
 					</Crumb>
 				)}
 				{attribute !== undefined && (

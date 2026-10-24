@@ -72,7 +72,7 @@ export function ProjectActions({
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="min-w-48">
 					<DropdownMenuItem onClick={() => setRenaming(true)}>
-						Rename…
+						Rename project…
 					</DropdownMenuItem>
 					<DeleteProjectItem
 						project={project}
