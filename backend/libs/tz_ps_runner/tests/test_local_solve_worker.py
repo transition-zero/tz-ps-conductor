@@ -357,7 +357,11 @@ def test_a_solve_error_logs_one_info_with_its_reason_and_detail(
         runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
 
     # Assert
-    records = [record for record in caplog.records if record.name == "tz_ps_runner.worker"]
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "tz_ps_runner.worker" and " started on " not in record.getMessage()
+    ]
     assert [record.levelno for record in records] == [logging.INFO]
     message = records[0].getMessage()
     assert job_id in message
@@ -400,7 +404,10 @@ def test_a_record_from_a_solve_names_the_run_and_job_of_its_attempt(
     runner.worker.solve(SolveTask(job_id, stored_network, {}, 1))
 
     # Assert
-    assert worker_log_contexts.contexts == [{"run": run_id, "job": job_id}]
+    assert worker_log_contexts.contexts
+    assert all(
+        context == {"run": run_id, "job": job_id} for context in worker_log_contexts.contexts
+    )
 
 
 def test_a_record_from_a_publish_names_the_run_and_job_of_its_attempt(
@@ -412,12 +419,30 @@ def test_a_record_from_a_publish_names_the_run_and_job_of_its_attempt(
     runner.solvers.add_solver(_Solver("ok"))
     job_id = runner.runs.create_job(run_id)
     attempt = runner.worker.solve(SolveTask(job_id, reference, {}, 1))
+    worker_log_contexts.contexts.clear()
 
     # Act
     runner.worker.publish(job_id, attempt)
 
     # Assert
     assert worker_log_contexts.contexts == [{"run": run_id, "job": job_id}]
+
+
+def test_a_publish_for_a_run_of_an_unsaved_network_logs_why_it_writes_no_version(
+    runner: Runner, run_store: RunStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    job_id = run_store.submit(RunRequest()).job_id
+
+    # Act
+    with caplog.at_level(logging.INFO, logger="tz_ps_runner.worker"):
+        runner.worker.publish(job_id, SolveAttempt(Outcome.build_success()))
+
+    # Assert
+    records = [record for record in caplog.records if record.name == "tz_ps_runner.worker"]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (logging.INFO, f"job {job_id!r} wrote no version: its run names no stored network")
+    ]
 
 
 def test_a_record_from_recording_an_outcome_names_the_run_and_job_of_its_attempt(
@@ -438,6 +463,7 @@ def test_a_record_from_recording_an_outcome_names_the_run_and_job_of_its_attempt
         raise OSError("database is locked")
 
     monkeypatch.setattr(runner, "record_outcome", _refuse)
+    worker_log_contexts.contexts.clear()
 
     # Act
     runner.worker.record_outcome(job_id, published)

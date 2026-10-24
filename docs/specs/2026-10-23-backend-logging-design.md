@@ -321,3 +321,9 @@ D4 puts the contextvars in `tz_ps_ports`, which `tz_ps_http` reached only throug
 | A record from an attempt, in the parent or the child, carries run and job | `Runner` with `LocalProcessSolver`; file handler |
 | `grep run=<id>` over the file shows submit, attempt, solve, version, outcome | in-process runner, PyPSA and Calliope |
 | With telemetry on, a stdlib record reaches the OTLP log export with its context | in-memory exporter in a child process (`tests/support/telemetry_child.py`) |
+
+## Left to a later part
+
+- The PostgreSQL warehouse logs no "version written" line for a solve: `PostgresqlNetworkWarehouse.update`
+  raises `NotImplementedError`. The part that builds it adds the line, as the JSON and git
+  warehouses log it, and then states it in the README's `logging` section.

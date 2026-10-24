@@ -253,6 +253,9 @@ class LocalSolveWorker:
         solver = self._get_solver(record.framework_name)
         with _report_a_storage_failure():
             self._lifecycle.mark_running(task.job_id)
+        logger.info(
+            "job %r attempt %d started on %r", task.job_id, task.attempt, record.framework_name
+        )
         request = self._build_solve_request(task, run_id, key, version_id)
         return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
 
@@ -289,6 +292,7 @@ class LocalSolveWorker:
                 return Published(_build_storage_failure(failure), None)
             with set_log_context(run=run.run_id):
                 if run.network is None or run.network.version_id is None:
+                    logger.info("job %r wrote no version: its run names no stored network", job_id)
                     return Published(attempt.outcome, None)
                 return self._write_the_authored_version(job_id, run, run.network, attempt)
 
