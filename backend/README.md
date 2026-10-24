@@ -135,6 +135,13 @@ has no endpoint, or if the endpoint is not an HTTP URL or carries a query string
 fragment, or a user name or password. Collector credentials go in
 `OTEL_EXPORTER_OTLP_HEADERS`.
 
+The logs are the service's own log records: each one the log file gets, at the file's
+level (the console's when `logging.file` is `null`), including those a solve process
+sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
+`job.id`, and one logged with an exception carries `exception.type`,
+`exception.message` and `exception.stacktrace`; a solve process's record holds its
+traceback in the body instead.
+
 Every signal names the service `tz-ps-composer`, with the installed package version. The
 OpenTelemetry SDK's own tuning variables, such as `OTEL_EXPORTER_OTLP_TIMEOUT`, still
 apply, and `OTEL_SDK_DISABLED=true` switches telemetry off even when the section enables

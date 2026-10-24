@@ -115,6 +115,7 @@ class LoggingConfig(Config):
 
 
 _last_applied: LoggingConfig | None = None
+_export_handler: logging.Handler | None = None
 _lock = threading.Lock()
 
 
@@ -153,6 +154,10 @@ def configure_logging(config: LoggingConfig) -> None:
             file_handler.addFilter(context)
             handlers.append(file_handler)
 
+        if _export_handler is not None:
+            _export_handler.setLevel(_calculate_export_level(effective))
+            handlers.append(_export_handler)
+
         lowest_level = _calculate_lowest_level(effective)
         for name in (*_list_logger_names(), *_THIRD_PARTY_LOGGER_NAMES):
             _set_handlers(logging.getLogger(name), handlers, lowest_level)
@@ -160,6 +165,36 @@ def configure_logging(config: LoggingConfig) -> None:
             _set_handlers(logging.getLogger(name), handlers, logging.WARNING)
 
         _last_applied = effective
+
+
+def configure_log_export(handler: logging.Handler | None) -> None:
+    """Puts ``handler`` beside the console and the file on every logger
+    ``configure_logging`` sets up, at the file's level, now and at each later
+    ``configure_logging``. ``None`` takes the previous one off."""
+    global _export_handler
+    with _lock:
+        previous, _export_handler = _export_handler, handler
+        if _last_applied is None:
+            return
+        if handler is not None:
+            handler.setLevel(_calculate_export_level(_last_applied))
+        added = [] if handler is None else [handler]
+        loggers = [
+            logging.getLogger(name)
+            for name in (
+                *_list_logger_names(),
+                *_THIRD_PARTY_LOGGER_NAMES,
+                *_WARNING_ONLY_LOGGER_NAMES,
+            )
+        ]
+        _replace_handlers(
+            loggers, lambda handlers: [h for h in handlers if h is not previous] + added
+        )
+
+
+def _calculate_export_level(config: LoggingConfig) -> str:
+    # With the file off, the console's level, which the loggers' levels already let through.
+    return config.console_level if config.file is None else config.file.level
 
 
 def _set_handlers(logger: logging.Logger, handlers: list[logging.Handler], level: int) -> None:

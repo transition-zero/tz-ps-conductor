@@ -26,6 +26,7 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
+    build_log_context,
     set_log_context,
 )
 
@@ -335,9 +336,10 @@ def _build_record_fields(record: logging.LogRecord) -> dict[str, object]:
     """Plain values only: an ``extra`` or the arguments may not pickle, so the message
     goes as text with its traceback in it.
 
-    ``context`` always goes, empty when the forwarding handler set none, so the process
-    that started this one never puts its own ids on this process's record."""
+    ``context`` and ``log_context`` always go, empty when this process holds no ids, so
+    the process that started this one never puts its own ids on this process's record."""
     fields = {name: getattr(record, name) for name in _SENT_RECORD_FIELDS}
     fields["msg"] = _MESSAGE_AND_TRACEBACK.format(record)
     fields["context"] = getattr(record, "context", "")
+    fields["log_context"] = build_log_context()
     return fields
