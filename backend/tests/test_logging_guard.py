@@ -35,6 +35,13 @@ def _find_bindings(scope: ast.AST, name: str) -> list[ast.expr]:
         for node in ast.walk(scope)
         if isinstance(node, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
+    ] + [
+        node.value
+        for node in ast.walk(scope)
+        if isinstance(node, ast.AnnAssign)
+        and node.value is not None
+        and isinstance(node.target, ast.Name)
+        and node.target.id == name
     ]
 
 
@@ -55,10 +62,22 @@ def _classify_receiver(receiver: ast.expr, scopes: list[ast.AST]) -> _Target | N
     return None
 
 
+def _is_the_package_logger(receiver: ast.expr) -> bool:
+    return (
+        isinstance(receiver, ast.Call)
+        and _classify_logger_call(receiver) is _Target.OURS
+        and len(receiver.args) == 1
+        and isinstance(receiver.args[0], ast.Name)
+        and receiver.args[0].id == "__name__"
+    )
+
+
 def _is_the_init_null_handler(path: Path, call: ast.Call) -> bool:
     return (
         path.name == "__init__.py"
         and path.parent.parent.name == "src"
+        and isinstance(call.func, ast.Attribute)
+        and _is_the_package_logger(call.func.value)
         and len(call.args) == 1
         and isinstance(call.args[0], ast.Call)
         and isinstance(call.args[0].func, ast.Attribute)
@@ -109,3 +128,41 @@ def test_no_library_configures_the_root_or_its_own_logger() -> None:
     a library keeps to the NullHandler its __init__ installs. A library may still capture
     a third-party logger for a run log."""
     assert _list_library_configurations(BACKEND) == []
+
+
+def _library_init(tmp_path: Path, source: str) -> Path:
+    init = tmp_path / "libs" / "tz_ps_fake" / "src" / "tz_ps_fake" / "__init__.py"
+    init.parent.mkdir(parents=True)
+    init.write_text(source, encoding="utf-8")
+    return tmp_path
+
+
+def test_the_guard_catches_a_handler_on_an_annotated_logger(tmp_path: Path) -> None:
+    # Arrange
+    backend = _library_init(
+        tmp_path,
+        "import logging\n"
+        "logger: logging.Logger = logging.getLogger(__name__)\n"
+        "logger.addHandler(logging.StreamHandler())\n",
+    )
+
+    # Act
+    found = _list_library_configurations(backend)
+
+    # Assert
+    assert len(found) == 1
+    assert found[0].endswith(": addHandler")
+
+
+def test_the_guard_catches_a_null_handler_on_the_root_logger(tmp_path: Path) -> None:
+    # Arrange
+    backend = _library_init(
+        tmp_path, "import logging\nlogging.getLogger().addHandler(logging.NullHandler())\n"
+    )
+
+    # Act
+    found = _list_library_configurations(backend)
+
+    # Assert
+    assert len(found) == 1
+    assert found[0].endswith(": addHandler")
