@@ -2821,6 +2821,7 @@ dependencies = [
     { name = "tz-ps-composer-backend" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
+    { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
     { name = "uvicorn" },
 ]
@@ -2836,7 +2837,6 @@ pypsa = [
 [package.dev-dependencies]
 dev = [
     { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
-    { name = "tz-ps-ports" },
     { name = "tz-ps-testing" },
 ]
 
@@ -2849,6 +2849,7 @@ requires-dist = [
     { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
@@ -2857,7 +2858,6 @@ provides-extras = ["pypsa", "calliope"]
 [package.metadata.requires-dev]
 dev = [
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
-    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 

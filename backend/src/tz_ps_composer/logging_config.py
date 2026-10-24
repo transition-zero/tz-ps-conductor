@@ -19,7 +19,11 @@ from typing import ClassVar, override
 
 from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models import Config, NetworkFileWarning
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, LIBRARY_LOGGER_ENTRY_POINT_GROUP
+from tz_ps_ports import (
+    FILE_LOADER_ENTRY_POINT_GROUP,
+    LIBRARY_LOGGER_ENTRY_POINT_GROUP,
+    build_log_context,
+)
 
 _OWN_LOGGER_NAMES = (
     "tz_ps_datawarehouse",
@@ -70,7 +74,7 @@ def _list_warning_only_logger_names() -> tuple[str, ...]:
     return (*_list_library_logger_names(), *_WARNING_ONLY_LOGGER_NAMES)
 
 
-_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+_FORMAT = "%(asctime)s %(levelname)s %(name)s%(context)s %(message)s"
 _LOG_FILE_DAYS_KEPT = 14
 _LEVEL_NAMES = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 
@@ -128,10 +132,12 @@ def configure_logging(config: LoggingConfig) -> None:
             return
 
         formatter = logging.Formatter(_FORMAT)
+        context = _LogContextFilter()
 
         console_handler = logging.StreamHandler()
         console_handler.setLevel(effective.console_level)
         console_handler.setFormatter(formatter)
+        console_handler.addFilter(context)
         handlers: list[logging.Handler] = [console_handler]
 
         if effective.file is not None:
@@ -144,6 +150,7 @@ def configure_logging(config: LoggingConfig) -> None:
             )
             file_handler.setLevel(effective.file.level)
             file_handler.setFormatter(formatter)
+            file_handler.addFilter(context)
             handlers.append(file_handler)
 
         lowest_level = _calculate_lowest_level(effective)
@@ -189,6 +196,18 @@ def configure_forwarded_logging(
         _last_applied = None
 
 
+class _LogContextFilter(logging.Filter):
+    """Puts the ids of ``set_log_context`` on a record as ``context``. A record forwarded
+    from a solve process already holds the context it was made in, and keeps it."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not hasattr(record, "context"):
+            ids = " ".join(f"{name}={value}" for name, value in build_log_context().items())
+            record.context = f" [{ids}]" if ids else ""
+        return True
+
+
 class _SolveLibraryFloor(logging.Filter):
     """The process that started this one handles a forwarded record without checking its
     logger's level, so only this drops a library's records below WARNING."""
@@ -214,6 +233,7 @@ class _ForwardingHandler(logging.Handler):
         super().__init__()
         self._write_log_record = write_log_record
         self.addFilter(_SolveLibraryFloor(library_logger_names))
+        self.addFilter(_LogContextFilter())
 
     @override
     def emit(self, record: logging.LogRecord) -> None:

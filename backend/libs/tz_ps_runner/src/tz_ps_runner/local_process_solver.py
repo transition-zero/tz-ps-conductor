@@ -26,6 +26,7 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
+    set_log_context,
 )
 
 from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
@@ -211,7 +212,8 @@ def _serve_one_solve(
 ) -> None:
     _exit_when_the_parent_ends()
     channel = _PipeChannel(sender)
-    channel.send(_answer_one_solve(settings, request, directory, channel))
+    with set_log_context(**request.log_context):
+        channel.send(_answer_one_solve(settings, request, directory, channel))
 
 
 def _answer_one_solve(
@@ -331,7 +333,11 @@ _MESSAGE_AND_TRACEBACK = logging.Formatter()
 
 def _build_record_fields(record: logging.LogRecord) -> dict[str, object]:
     """Plain values only: an ``extra`` or the arguments may not pickle, so the message
-    goes as text with its traceback in it."""
+    goes as text with its traceback in it.
+
+    ``context`` always goes, empty when the forwarding handler set none, so the process
+    that started this one never puts its own ids on this process's record."""
     fields = {name: getattr(record, name) for name in _SENT_RECORD_FIELDS}
     fields["msg"] = _MESSAGE_AND_TRACEBACK.format(record)
+    fields["context"] = getattr(record, "context", "")
     return fields

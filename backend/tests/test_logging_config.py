@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from tz_ps_ports import LIBRARY_LOGGER_ENTRY_POINT_GROUP
+from tz_ps_ports import LIBRARY_LOGGER_ENTRY_POINT_GROUP, set_log_context
 
 from tz_ps_composer.logging_config import (
     FileLoggingConfig,
@@ -268,6 +268,33 @@ class TestThirdPartyRouting:
         assert "INFO uvicorn.error Application startup complete." in log_path.read_text(
             encoding="utf-8"
         )
+
+
+class TestLogContext:
+    def test_a_record_made_in_a_context_names_the_ids_it_holds(self, tmp_path: Path) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+
+        # Act
+        with set_log_context(run="run-1", job="job-1"):
+            logging.getLogger(_LOGGER_NAME).warning("in an attempt")
+
+        # Assert
+        line = f"{_OUR_TIMESTAMP} WARNING {_LOGGER_NAME} \\[run=run-1 job=job-1\\] in an attempt"
+        assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
+
+    def test_a_record_made_after_a_context_names_no_id(self, tmp_path: Path) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+        with set_log_context(request="request-1", run="run-1", job="job-1"):
+            pass
+
+        # Act
+        logging.getLogger(_LOGGER_NAME).warning("outside every context")
+
+        # Assert
+        line = f"{_OUR_TIMESTAMP} WARNING {_LOGGER_NAME} outside every context"
+        assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
 
 
 class TestForwardedLogging:

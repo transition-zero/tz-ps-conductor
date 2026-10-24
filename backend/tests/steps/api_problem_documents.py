@@ -3,9 +3,11 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import re
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -39,6 +41,7 @@ from tests.steps.api_client import (
     PROJECT,
     build_client,
     build_client_on,
+    build_config,
     components_url,
     create_network,
     create_project,
@@ -54,10 +57,12 @@ from tests.steps.api_client import (
     store_dispatch_network,
 )
 from tz_ps_composer import get_runner, get_warehouse
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 _UNMAPPED = "an unmapped failure"
+_TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
 
 
 @dataclass
@@ -66,6 +71,7 @@ class ProblemContext:
     client: TestClient | None = None
     response: Response | None = None
     versions_before: int | None = None
+    log_file: Path | None = None
 
 
 @pytest.fixture
@@ -901,6 +907,52 @@ def _(caplog: pytest.LogCaptureFixture, name: str) -> None:
 @then(parsers.parse('the server log names "{text}"'))
 def _(caplog: pytest.LogCaptureFixture, text: str) -> None:
     assert any(text in record.getMessage() for record in caplog.records)
+
+
+@given("the server log is written to a file at DEBUG")
+def _(
+    problem_context: ProblemContext,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    default_storage: dict[str, str],
+) -> None:
+    log_file = tmp_path / "server.log"
+    logging_section = {"file": {"path": str(log_file), "level": "DEBUG"}}
+    monkeypatch.setenv(
+        ENV_VAR, json.dumps(build_config(default_storage, {"logging": logging_section}))
+    )
+    clear_dependencies()
+    problem_context.log_file = log_file
+
+
+_SERVER_LOG_LINE = re.compile(
+    rf"{_TIMESTAMP} (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? (?P<message>.*)"
+)
+
+
+def _list_server_log_lines(context: ProblemContext) -> list[str]:
+    assert context.log_file is not None, "the server log is not written to a file"
+    return context.log_file.read_text(encoding="utf-8").splitlines()
+
+
+@then(
+    parsers.parse(
+        'the server log file holds {article} {level} from "{name}" naming the failure\'s request'
+    )
+)
+def _(problem_context: ProblemContext, article: str, level: str, name: str) -> None:
+    request_id = _body(problem_context)["instance"].removeprefix("urn:uuid:")
+    contexts = [
+        match["context"]
+        for match in map(_SERVER_LOG_LINE.fullmatch, _list_server_log_lines(problem_context))
+        if match is not None and match["level"] == level and match["name"].startswith(name)
+    ]
+    assert any(f"request={request_id}" in (context or "").split() for context in contexts)
+
+
+@then(parsers.parse('no server log line holds "{text}"'))
+def _(problem_context: ProblemContext, text: str) -> None:
+    assert [line for line in _list_server_log_lines(problem_context) if text in line] == []
 
 
 @then(parsers.parse('the failure message for "{location}" names "{text}"'))
