@@ -85,13 +85,20 @@ async function tick(ms = 5_000) {
 }
 
 // Answers the listing with each page in turn, then the last one for every later read.
+// `reads` holds the latest-run reads (limit 1), each answered with the next page; a
+// longer listing, such as the history's, is answered with the page last given.
 function arrangeRuns(...pages: Run[][]) {
 	const reads: URL[] = [];
+	const pageAt = (read: number) =>
+		pages[Math.max(0, Math.min(read, pages.length - 1))] ?? [];
 	server.use(
 		http.get("*/runs", ({ request }) => {
-			reads.push(new URL(request.url));
-			const items = pages[Math.min(reads.length - 1, pages.length - 1)] ?? [];
-			return HttpResponse.json(runPage(items));
+			const url = new URL(request.url);
+			if (url.searchParams.get("limit") !== "1") {
+				return HttpResponse.json(runPage(pageAt(reads.length - 1)));
+			}
+			reads.push(url);
+			return HttpResponse.json(runPage(pageAt(reads.length - 1)));
 		}),
 	);
 	return reads;
@@ -736,7 +743,7 @@ test("a failed run's pill shows the reason, links to the run, and an already fin
 	const link = await pill();
 	expect(link).toHaveTextContent("Failed · solver not provisioned");
 	expect(link).toHaveAttribute("href", "/runs/r-1");
-	expect(screen.queryByText(/^Run failed/)).not.toBeInTheDocument();
+	expect(screen.queryByText(/^Run failed ·/)).not.toBeInTheDocument();
 });
 
 test("a non-finite objective is named, not formatted", async () => {

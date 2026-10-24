@@ -6,6 +6,7 @@ import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/n
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { EditTimeAxisButton } from "./edit-time-axis-dialog";
+import { spanOf, stepWords } from "./timesteps";
 
 function seriesCount(index: NetworkSeriesIndex): number {
 	let count = 0;
@@ -15,6 +16,18 @@ function seriesCount(index: NetworkSeriesIndex): number {
 		}
 	}
 	return count;
+}
+
+function stepOf(timesteps: readonly string[]): string {
+	if (timesteps.length < 2) {
+		return "One timestep";
+	}
+	const span = spanOf(timesteps);
+	if (span === undefined) {
+		return "Irregular";
+	}
+	const words = stepWords(span.every, span.unit);
+	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 export function NetworkTimeAxis({ network }: { network: Network }) {
@@ -27,6 +40,7 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 		<PageSection
 			title="Time axis"
 			actions={<EditTimeAxisButton network={network} />}
+			className="rounded-xl border p-4"
 		>
 			{timesteps.length === 0 && (
 				<p className="text-muted-foreground text-sm">
@@ -38,6 +52,8 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 					<>
 						<dt className="text-muted-foreground">Timesteps</dt>
 						<dd className="tabular-nums">{formatCount(timesteps.length)}</dd>
+						<dt className="text-muted-foreground">Step</dt>
+						<dd>{stepOf(timesteps)}</dd>
 						<dt className="text-muted-foreground">First</dt>
 						<dd className="font-mono">{timesteps[0]}</dd>
 						<dt className="text-muted-foreground">Last</dt>

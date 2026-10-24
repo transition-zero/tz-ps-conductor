@@ -192,10 +192,11 @@ test("the network page counts its components by type, each linking to its grid",
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/components/generators",
 	);
-	expect(summary.getAllByRole("link").map((link) => link.textContent)).toEqual([
-		"Bus2",
-		"Generator4",
-	]);
+	expect(
+		summary
+			.getAllByRole("link")
+			.map((link) => link.textContent?.match(/^\D+\d+/)?.[0]),
+	).toEqual(["Bus2", "Generator4"]);
 	expect(summary.queryByRole("link", { name: /^Line/ })).toBeNull();
 });
 
@@ -278,8 +279,11 @@ test("a version listing without the network's version says the version is unknow
 	});
 
 	// Assert
-	expect(await screen.findByText("Unknown version")).toBeInTheDocument();
-	expect(screen.queryByText("Baseline")).not.toBeInTheDocument();
+	const current = within(
+		await screen.findByRole("region", { name: "Current version" }),
+	);
+	expect(await current.findByText("Unknown version")).toBeInTheDocument();
+	expect(current.queryByText("Baseline")).not.toBeInTheDocument();
 });
 
 test("a version listing that fails says the version is unavailable", async () => {

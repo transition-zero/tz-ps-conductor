@@ -2,8 +2,10 @@ import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { heldTypes } from "#/features/components/type-label";
-import { formatCount } from "#/lib/format-number";
+import { formatCount, plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
+import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
+import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
 import {
@@ -15,10 +17,47 @@ import {
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 
+function seriesOf(
+	index: NetworkSeriesIndex | undefined,
+	urlToken: string,
+): number | undefined {
+	if (index === undefined) {
+		return undefined;
+	}
+	return Object.values(index.series[urlToken] ?? {}).reduce(
+		(total, byName) => total + Object.keys(byName).length,
+		0,
+	);
+}
+
+function SeriesCount({
+	count,
+	isPending,
+}: {
+	count: number | undefined;
+	isPending: boolean;
+}) {
+	if (isPending) {
+		return <Skeleton className="h-4 w-16" />;
+	}
+	return (
+		<span className="text-muted-foreground text-xs">
+			{count === undefined
+				? "Series unavailable"
+				: count === 0
+					? "No series"
+					: plural(count, "series", "series")}
+		</span>
+	);
+}
+
 export function NetworkComponents({ network }: { network: Network }) {
 	const navigate = useNavigate();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
+	);
+	const index = useQuery(
+		getGetNetworkSeriesIndexQueryOptions(network.project, network.name),
 	);
 	const counts = network.component_counts ?? {};
 	const held = heldTypes(types.data?.items ?? [], counts);
@@ -65,12 +104,9 @@ export function NetworkComponents({ network }: { network: Network }) {
 			) : held.length === 0 ? (
 				<p className="text-muted-foreground text-sm">No components yet.</p>
 			) : (
-				<ul className="grid w-fit grid-cols-[auto_auto] gap-x-6 gap-y-1 text-sm">
+				<ul className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3 text-sm">
 					{held.map((type) => (
-						<li
-							key={type.url_token}
-							className="col-span-2 grid grid-cols-subgrid"
-						>
+						<li key={type.url_token}>
 							<Link
 								to="/projects/$project/networks/$name/components/$type"
 								params={{
@@ -78,12 +114,16 @@ export function NetworkComponents({ network }: { network: Network }) {
 									name: network.name,
 									type: type.url_token,
 								}}
-								className="col-span-2 grid grid-cols-subgrid text-link"
+								className="flex h-full flex-col gap-0.5 rounded-lg border p-3 transition-colors hover:border-foreground/30 hover:bg-muted/40"
 							>
-								<span>{type.component_type}</span>
-								<span className="text-end text-muted-foreground tabular-nums">
+								<span className="text-foreground">{type.component_type}</span>
+								<span className="font-semibold text-2xl tabular-nums">
 									{formatCount(counts[type.url_token] ?? 0)}
 								</span>
+								<SeriesCount
+									count={seriesOf(index.data, type.url_token)}
+									isPending={index.isPending}
+								/>
 							</Link>
 						</li>
 					))}

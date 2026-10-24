@@ -17,7 +17,6 @@ import {
 import { frameworkName } from "#/features/frameworks/framework-name";
 import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import { VersionName } from "#/features/versions/version-name";
 import { invalidateAll } from "#/lib/invalidate-all";
 import type { Run } from "#/sdk/generated/model/run";
 import {
@@ -57,10 +56,11 @@ import {
 	ranOnAnotherVersion,
 	recordStartedRun,
 } from "./latest-run";
+import { LatestRunCard } from "./latest-run-card";
 import { NetworkActions } from "./network-actions";
 import { NetworkComponents } from "./network-components";
 import { NetworkConstraints } from "./network-constraints";
-import { NetworkLineage } from "./network-lineage";
+import { NetworkHistory } from "./network-history";
 import { NetworkTimeAxis } from "./network-time-axis";
 import { RunNetworkButton } from "./run-network";
 
@@ -260,14 +260,30 @@ export function NetworkPage({
 						/>
 					</PageHeaderActions>
 				</PageHeader>
-				<div className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
-					<VersionName network={network} link="versions" />
-					<NetworkLineage network={network} />
-				</div>
 				<ImportedSummary network={network} />
-				<NetworkComponents network={network} />
-				<NetworkTimeAxis network={network} />
-				<NetworkConstraints network={network} />
+				<div className="flex flex-wrap items-start gap-4">
+					<div className="flex min-w-0 flex-[999_1_36rem] flex-col gap-6">
+						<div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-4">
+							<LatestRunCard
+								latest={latest}
+								isPending={latestRuns.isPending}
+								isError={latestRuns.isError}
+								changed={
+									draft !== undefined ||
+									(latest !== undefined &&
+										ranOnAnotherVersion(latest, network.version_id))
+								}
+							/>
+							<NetworkTimeAxis network={network} />
+						</div>
+						<NetworkComponents network={network} />
+						<NetworkConstraints network={network} />
+					</div>
+					<NetworkHistory
+						network={network}
+						className="min-w-0 flex-[1_1_18rem]"
+					/>
+				</div>
 			</PageBody>
 		</div>
 	);

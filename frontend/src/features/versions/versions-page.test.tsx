@@ -327,7 +327,7 @@ test("the network page's version links to its versions, with no count beside it"
 	expect(
 		await screen.findByRole("link", { name: "v4 results of run 3f2a91c4" }),
 	).toHaveAttribute("href", VERSIONS_PAGE);
-	expect(screen.queryByText(/versions$/)).toBeNull();
+	expect(screen.queryByText(/\d+ versions$/)).toBeNull();
 });
 
 test("a storage that keeps no history shows its one version and says so", async () => {
