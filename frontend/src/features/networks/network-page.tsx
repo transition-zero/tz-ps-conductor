@@ -45,8 +45,8 @@ import {
 import { ImportedSummary } from "./imported-summary";
 import {
 	announceLanding,
+	changedSinceRun,
 	latestRunQueryOptions,
-	ranOnAnotherVersion,
 } from "./latest-run";
 import { LatestRunCard } from "./latest-run-card";
 import { NetworkButtons } from "./network-buttons";
@@ -189,7 +189,7 @@ export function NetworkPage({
 			)}
 			<PageBody>
 				<PageHeader>
-					<PageHeaderHeading className="grow">
+					<PageHeaderHeading>
 						<PageHeaderTitle>{network.name}</PageHeaderTitle>
 						<PageHeaderSubtitle>
 							<EditableText
@@ -215,11 +215,11 @@ export function NetworkPage({
 								latest={latest}
 								isPending={latestRuns.isPending}
 								isError={latestRuns.isError}
-								changed={
-									draft !== undefined ||
-									(latest !== undefined &&
-										ranOnAnotherVersion(latest, network.version_id))
-								}
+								changed={changedSinceRun(
+									latest,
+									network.version_id,
+									draft !== undefined,
+								)}
 							/>
 							<NetworkTimeAxis network={network} />
 						</div>

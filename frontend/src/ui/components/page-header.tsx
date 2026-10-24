@@ -18,7 +18,7 @@ import { createPortal } from "react-dom";
  * subtitles as one line under them. The title is then a heading for assistive
  * technology only, since the breadcrumbs name the page. With no slots, as in a test of
  * one page, the header renders in place as a title row. */
-export interface PageHeaderSlots {
+interface PageHeaderSlots {
 	actions: HTMLElement | null;
 	details: HTMLElement | null;
 }

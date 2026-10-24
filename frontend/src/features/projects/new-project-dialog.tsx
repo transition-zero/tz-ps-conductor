@@ -23,7 +23,6 @@ import { Button } from "#/ui/components/button";
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
@@ -202,11 +201,6 @@ function NewProjectForm({
 				<DialogTitle>
 					{renaming === undefined ? "New project" : "Rename project"}
 				</DialogTitle>
-				<DialogDescription>
-					{renaming === undefined
-						? "A name and, if you like, a description. Networks go in afterwards."
-						: `A new name for ${renaming}. Its networks move with it.`}
-				</DialogDescription>
 			</DialogHeader>
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
 			<FieldGroup>

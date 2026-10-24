@@ -714,6 +714,45 @@ test("a run that finishes refreshes the network's version and toasts with a link
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
 });
 
+test("a started run joins the history, and its landing updates it", async () => {
+	// Arrange
+	pollEveryTick();
+	const posted = arrangeCreate();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	server.use(
+		http.get("*/runs", () =>
+			HttpResponse.json(
+				runPage(landed ? [SUCCEEDED] : posted.length > 0 ? [QUEUED] : []),
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const history = within(
+		await screen.findByRole("region", { name: "History" }),
+	);
+	expect(await history.findByText("v9")).toBeInTheDocument();
+	expect(history.queryByText(/^Run /)).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Assert
+	expect(await history.findByText("Run queued")).toBeInTheDocument();
+
+	// Act
+	landed = true;
+	await tick();
+
+	// Assert
+	expect(await history.findByText("Run succeeded")).toBeInTheDocument();
+});
+
 test("a run that fails toasts the reason in words", async () => {
 	// Arrange
 	pollEveryTick();
@@ -1295,6 +1334,52 @@ test("a solve option the server refuses is shown on its field, and the dialog st
 	]);
 	expect(keys[1]).toMatch(/.+/);
 	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("a checkbox option the server refuses carries the refusal as its own description", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/invalid-solve-params",
+					title: "Invalid solve params",
+					status: 422,
+					detail: "the solve params hold 1 problem(s)",
+					errors: [
+						{
+							location: "body.solve_params.assign_all_duals",
+							message: "not with this solver",
+						},
+					],
+				},
+				{
+					status: 422,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+	await userEvent.click(
+		dialog.getByRole("checkbox", { name: "Assign all duals" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	const checkbox = await dialog.findByRole("checkbox", {
+		name: "Assign all duals",
+		description: "not with this solver",
+	});
+	expect(checkbox).toHaveAttribute("aria-invalid", "true");
 });
 
 test("a threads count below its minimum is refused before posting", async () => {

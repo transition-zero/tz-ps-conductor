@@ -28,7 +28,6 @@ interface FileDropZoneProps
 	file?: File;
 	// A drag that holds files is over the drop target, which the caller owns.
 	over?: boolean;
-	invalid?: boolean;
 	disabled?: boolean;
 	onFiles: (files: File[]) => void;
 	// "Choose folder" shows only with this.
@@ -61,7 +60,6 @@ export function FileDropZone({
 	multiple = false,
 	file,
 	over = false,
-	invalid: invalidProp = false,
 	disabled = false,
 	onFiles,
 	onFolder,
@@ -75,7 +73,7 @@ export function FileDropZone({
 }: FileDropZoneProps) {
 	// The zone's aria props go to the file input and its button, which a screen reader
 	// meets, not to the zone.
-	const invalid = invalidProp || ariaInvalid === true || ariaInvalid === "true";
+	const invalid = ariaInvalid === true || ariaInvalid === "true";
 	const input = useRef<HTMLInputElement>(null);
 	const words = { ...defaultLabels(accept, multiple), ...labels };
 	const state =

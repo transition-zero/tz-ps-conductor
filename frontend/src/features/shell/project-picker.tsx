@@ -13,11 +13,10 @@ import {
 	laterProjectPages,
 } from "#/features/projects/project-pages";
 import {
-	isEmptyReservedProject,
 	isReservedProject,
 	projectLabel,
-	RESERVED_PROJECT,
 	reservedNetworksQueryOptions,
+	shownProjectNames,
 } from "#/features/projects/reserved-project";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
@@ -85,15 +84,10 @@ export function ProjectPickerList({
 		...reservedNetworksQueryOptions(),
 		enabled: browsing,
 	});
-	const others = projects
-		.map((project) => project.name)
-		.filter((name) => !isReservedProject(name));
-	const names =
-		browsing &&
-		!isReservedProject(current) &&
-		isEmptyReservedProject(unassigned)
-			? others
-			: [RESERVED_PROJECT, ...others];
+	const names = shownProjectNames(
+		projects.map((project) => project.name),
+		browsing && !isReservedProject(current) ? unassigned : undefined,
+	);
 
 	return (
 		<Command label="Filter projects">

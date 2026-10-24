@@ -1,22 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { formatCount } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
-import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
 import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { EditTimeAxisButton } from "./edit-time-axis-dialog";
+import { seriesCount } from "./network-components";
 import { spanOf, stepWords } from "./timesteps";
-
-function seriesCount(index: NetworkSeriesIndex): number {
-	let count = 0;
-	for (const attributes of Object.values(index.series)) {
-		for (const components of Object.values(attributes)) {
-			count += Object.keys(components).length;
-		}
-	}
-	return count;
-}
 
 function stepOf(timesteps: readonly string[]): string {
 	if (timesteps.length < 2) {

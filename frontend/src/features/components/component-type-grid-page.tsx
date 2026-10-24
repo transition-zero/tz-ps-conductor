@@ -104,9 +104,9 @@ const HELPERS: readonly FieldHelper[] = [costCalculatorHelper];
 
 const rowId = (row: DraftRow) => row.key;
 
-function summaryOf(saved: number, selected: number, seriesFailed: boolean) {
+function summaryOf(count: number, selected: number, seriesFailed: boolean) {
 	return [
-		plural(saved, "component"),
+		plural(count, "component"),
 		...(selected > 0 ? [`${selected} selected`] : []),
 		...(seriesFailed ? ["Could not read the network's series."] : []),
 	].join(" · ");
@@ -153,7 +153,7 @@ export function ComponentTypeGridPage({
 			),
 		[rows],
 	);
-	const shownCount = rows.filter((row) => row.status !== "deleted").length;
+	const count = rows.filter((row) => row.status !== "deleted").length;
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network),
 	);
@@ -332,7 +332,7 @@ export function ComponentTypeGridPage({
 				exportRow={exportedRow}
 				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}
-				summary={summaryOf(shownCount, selected.length, seriesIndex.isError)}
+				summary={summaryOf(count, selected.length, seriesIndex.isError)}
 				actions={
 					<>
 						<Button

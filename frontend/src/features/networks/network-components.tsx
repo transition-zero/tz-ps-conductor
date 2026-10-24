@@ -17,17 +17,21 @@ import {
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 
-function seriesOf(
-	index: NetworkSeriesIndex | undefined,
-	urlToken: string,
-): number | undefined {
-	if (index === undefined) {
-		return undefined;
+export function seriesCount(
+	index: NetworkSeriesIndex,
+	urlToken?: string,
+): number {
+	const types =
+		urlToken === undefined
+			? Object.values(index.series)
+			: [index.series[urlToken] ?? {}];
+	let count = 0;
+	for (const attributes of types) {
+		for (const components of Object.values(attributes)) {
+			count += Object.keys(components).length;
+		}
 	}
-	return Object.values(index.series[urlToken] ?? {}).reduce(
-		(total, byName) => total + Object.keys(byName).length,
-		0,
-	);
+	return count;
 }
 
 function SeriesCount({
@@ -121,7 +125,11 @@ export function NetworkComponents({ network }: { network: Network }) {
 									{formatCount(counts[type.url_token] ?? 0)}
 								</span>
 								<SeriesCount
-									count={seriesOf(index.data, type.url_token)}
+									count={
+										index.data === undefined
+											? undefined
+											: seriesCount(index.data, type.url_token)
+									}
 									isPending={index.isPending}
 								/>
 							</Link>

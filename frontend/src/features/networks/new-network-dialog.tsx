@@ -81,7 +81,6 @@ const IMPORT_FIELDS: readonly NetworkField[] = [
 ];
 
 export type NewNetworkMode = "empty" | "load";
-type Mode = NewNetworkMode;
 
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
@@ -93,7 +92,7 @@ interface NewNetworkDialogProps {
 	onOpenChange: (open: boolean) => void;
 	// Opens on "Load a model" with this file loaded.
 	file?: File;
-	mode?: Mode;
+	mode?: NewNetworkMode;
 }
 
 export function NewNetworkDialog({
@@ -184,7 +183,7 @@ function NewNetworkForm({
 }: {
 	project: string;
 	file: File | undefined;
-	mode: Mode;
+	mode: NewNetworkMode;
 	over: boolean;
 	receive: RefObject<((drop: FileDrop) => void) | undefined>;
 	onSubmittingChange: (submitting: boolean) => void;
@@ -370,7 +369,7 @@ function NewNetworkForm({
 			? stemName(file, names)
 			: nextNewName("New network", names);
 
-	const switchMode = (next: Mode) => {
+	const switchMode = (next: NewNetworkMode) => {
 		reset();
 		setFailed(undefined);
 		form.setFieldValue("mode", next);

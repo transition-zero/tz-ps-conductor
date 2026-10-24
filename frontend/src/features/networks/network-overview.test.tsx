@@ -148,6 +148,86 @@ test("the history leads with the current version, then lists runs and earlier ve
 	);
 });
 
+test("the history orders runs and versions by when they happened, whatever the offset", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-2", "2026-10-22T09:30:00Z")]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				V1,
+				version(2, "Edit 3 generators", {
+					version_id: "v-2",
+					created_at: "2026-10-22T10:00:00+01:00",
+				}),
+				version(3, "Edit 1 generator", {
+					version_id: "v-3",
+					created_at: "2026-10-22T10:15:00+01:00",
+				}),
+			],
+		}),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-3" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "History" });
+	const earlier = await region("History").findByRole("list", {
+		name: "Earlier",
+	});
+	const entries = within(earlier)
+		.getAllByRole("listitem")
+		.map((item) => item.textContent);
+	expect(entries[0]).toMatch(/^Run succeeded/);
+	expect(entries[1]).toMatch(/^v2 Edit 3 generators/);
+});
+
+test("with no parent recorded, Compare versions compares the version just before the current one", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [V1, V2, version(3, "Edit 1 generator", { version_id: "v-3" })],
+		}),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-3" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "History" });
+	expect(
+		await region("History").findByRole("link", { name: "Compare versions" }),
+	).toHaveAttribute("href", `${PAGE}/versions/compare?from=v-2&to=v-3`);
+});
+
+test("the time axis card names the step between timesteps", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				timesteps: ["2030-01-01T00:00", "2030-01-01T01:00", "2030-01-01T02:00"],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Time axis" });
+	const step = region("Time axis").getByText("Step");
+	expect(step.nextElementSibling).toHaveTextContent("Hourly");
+});
+
 test("on storage that keeps one version, the history names the current version and offers no compare", async () => {
 	// Arrange
 	arrange([], "one version");

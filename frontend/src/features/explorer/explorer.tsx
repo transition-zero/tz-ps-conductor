@@ -28,11 +28,10 @@ import {
 	laterProjectPages,
 } from "#/features/projects/project-pages";
 import {
-	isEmptyReservedProject,
 	isReservedProject,
 	projectLabel,
-	RESERVED_PROJECT,
 	reservedNetworksQueryOptions,
+	shownProjectNames,
 } from "#/features/projects/reserved-project";
 import { sectionOf } from "#/features/shell/section";
 import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
@@ -98,17 +97,16 @@ function ExplorerTree() {
 		type: currentType,
 	} = useParams({ strict: false });
 	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
-	const others = projects.filter((project) => !isReservedProject(project.name));
-	const names = others.map((project) => project.name);
+	const names = shownProjectNames(
+		projects.map((project) => project.name),
+		unassigned,
+	);
 	const [creating, setCreating] = useState(false);
 
 	return (
 		<>
 			<SidebarMenu>
-				{(isEmptyReservedProject(unassigned)
-					? names
-					: [RESERVED_PROJECT, ...names]
-				).map((name) => (
+				{names.map((name) => (
 					<ProjectNode
 						key={name}
 						name={name}
@@ -117,7 +115,7 @@ function ExplorerTree() {
 						currentType={name === current ? currentType : undefined}
 					/>
 				))}
-				{others.length === 0 && (
+				{names.every(isReservedProject) && (
 					<li className="px-3 py-1">
 						<p className="text-muted-foreground text-xs">No projects yet.</p>
 					</li>

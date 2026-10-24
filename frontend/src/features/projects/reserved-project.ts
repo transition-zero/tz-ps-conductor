@@ -16,15 +16,18 @@ export function projectLabel(name: string): string {
 	return isReservedProject(name) ? RESERVED_PROJECT_LABEL : name;
 }
 
-/** The Projects page and the tree leave the reserved project out only once its listing
- * shows it empty, so a slow or failed listing never hides a network; a picker of where
- * to put a network always offers it. */
 export function reservedNetworksQueryOptions() {
 	return getListNetworksQueryOptions(RESERVED_PROJECT);
 }
 
-export function isEmptyReservedProject(
-	networks: NetworkPage | undefined,
-): boolean {
-	return networks?.items.length === 0;
+/** The reserved project first, then the others. It is left out only once its listing
+ * shows it empty, so a slow or failed listing never hides a network. */
+export function shownProjectNames(
+	listed: readonly string[],
+	reservedNetworks: NetworkPage | undefined,
+): string[] {
+	const others = listed.filter((name) => !isReservedProject(name));
+	return reservedNetworks?.items.length === 0
+		? others
+		: [RESERVED_PROJECT, ...others];
 }

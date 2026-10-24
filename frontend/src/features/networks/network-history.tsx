@@ -6,6 +6,7 @@ import {
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
 import { formatObjective } from "#/features/runs/run-format";
+import { RunDot } from "#/features/runs/run-status";
 import { compareLink } from "#/features/versions/compare-sections";
 import { findVersion } from "#/features/versions/version-label";
 import { VersionLink } from "#/features/versions/version-link";
@@ -15,13 +16,15 @@ import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworkVersionsQueryOptions } from "#/sdk/generated/networks/networks";
-import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
-import { RunLink, runFacts } from "./latest-run-card";
+import {
+	RunLink,
+	runFacts,
+	runHistoryQueryOptions,
+	SHOWN_IN_HISTORY,
+} from "./latest-run";
 import { NetworkLineage } from "./network-lineage";
-
-const SHOWN = 8;
 
 const RUN_WORDS: Record<Run["status"], string> = {
 	queued: "Run queued",
@@ -31,17 +34,25 @@ const RUN_WORDS: Record<Run["status"], string> = {
 	cancelled: "Run cancelled",
 };
 
-const RUN_DOT: Record<Run["status"], string> = {
-	queued: "bg-muted-foreground",
-	running: "bg-info",
-	succeeded: "bg-success",
-	failed: "bg-destructive",
-	cancelled: "bg-muted-foreground",
-};
-
 type Entry =
 	| { kind: "run"; at: string; run: Run }
 	| { kind: "version"; at: string; version: NetworkVersion };
+
+function nearestEarlier(
+	versions: readonly NetworkVersion[],
+	current: NetworkVersion,
+): string | undefined {
+	let nearest: NetworkVersion | undefined;
+	for (const version of versions) {
+		if (
+			version.version_number < current.version_number &&
+			(nearest === undefined || version.version_number > nearest.version_number)
+		) {
+			nearest = version;
+		}
+	}
+	return nearest?.version_id;
+}
 
 export function NetworkHistory({
 	network,
@@ -53,22 +64,14 @@ export function NetworkHistory({
 	const versions = useQuery(
 		getListNetworkVersionsQueryOptions(network.project, network.name),
 	);
-	const runs = useQuery(
-		getListRunsQueryOptions({
-			project: network.project,
-			network: network.name,
-			limit: SHOWN,
-		}),
-	);
+	const runs = useQuery(runHistoryQueryOptions(network.project, network.name));
 	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	const current = findVersion(versions.data?.items, network.version_id);
 	const before =
 		current?.parent_version_id ??
-		versions.data?.items.find(
-			(version) =>
-				current !== undefined &&
-				version.version_number < current.version_number,
-		)?.version_id;
+		(current === undefined
+			? undefined
+			: nearestEarlier(versions.data?.items ?? [], current));
 	const entries: Entry[] = [
 		...(runs.data?.items ?? []).map(
 			(run): Entry => ({ kind: "run", at: run.submitted_at, run }),
@@ -83,8 +86,8 @@ export function NetworkHistory({
 				}),
 			),
 	]
-		.sort((a, b) => b.at.localeCompare(a.at))
-		.slice(0, SHOWN);
+		.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+		.slice(0, SHOWN_IN_HISTORY);
 
 	return (
 		<PageSection
@@ -154,10 +157,7 @@ export function NetworkHistory({
 function RunEntry({ run }: { run: Run }) {
 	return (
 		<li className="grid grid-cols-[0.75rem_minmax(0,1fr)] gap-2">
-			<span
-				aria-hidden
-				className={cn("mt-1.5 size-2.5 rounded-full", RUN_DOT[run.status])}
-			/>
+			<RunDot aria-hidden run={run} className="mt-1.5 size-2.5" />
 			<div className="flex flex-col gap-0.5 rounded-lg border p-2.5">
 				<span className="font-medium">{RUN_WORDS[run.status]}</span>
 				<span className="text-muted-foreground">

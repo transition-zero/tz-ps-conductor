@@ -32,11 +32,11 @@ import {
 import { NewProjectButton } from "./new-project-dialog";
 import { FIRST_PROJECTS_PAGE, laterProjectPages } from "./project-pages";
 import {
-	isEmptyReservedProject,
 	isReservedProject,
 	projectLabel,
 	RESERVED_PROJECT_DESCRIPTION,
 	reservedNetworksQueryOptions,
+	shownProjectNames,
 } from "./reserved-project";
 
 function ProjectNameCell({ data }: DataGridCellProps<Project>) {
@@ -112,9 +112,11 @@ export function ProjectsHome() {
 	);
 	const listed = useSuspenseQueries(laterProjectPages(first));
 	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
-	const projects = isEmptyReservedProject(unassigned)
-		? listed.filter((project) => !isReservedProject(project.name))
-		: listed;
+	const shown = shownProjectNames(
+		listed.map((project) => project.name),
+		unassigned,
+	);
+	const projects = listed.filter((project) => shown.includes(project.name));
 	const count = projects.length;
 	const empty = count === 0;
 

@@ -351,9 +351,6 @@ function SaveAsNetworkForm({
 										field.handleChange(event.target.value);
 									}}
 								/>
-								<FieldMessage
-									description={`Not already used in ${projectLabel(target)}.`}
-								/>
 							</Field>
 						);
 					}}
@@ -401,7 +398,6 @@ function SaveAsNetworkForm({
 								<FieldControl error={message} place="top-end">
 									<Textarea
 										id="save-as-description"
-										placeholder="Optional"
 										value={field.state.value}
 										onBlur={field.handleBlur}
 										onChange={(event) => {

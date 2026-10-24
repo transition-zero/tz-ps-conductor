@@ -137,6 +137,52 @@ export const SolveOptionsFields = withFieldGroup({
 	},
 });
 
+function CheckboxField({
+	id,
+	label,
+	message,
+	checked,
+	disabled,
+	onChange,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
+}: {
+	id: string;
+	label: string;
+	message: ReactNode;
+	checked: boolean;
+	disabled: boolean;
+	onChange: (checked: boolean) => void;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
+}) {
+	return (
+		<Field
+			orientation="horizontal"
+			data-invalid={invalid === true}
+			className={className}
+		>
+			<Checkbox
+				id={id}
+				aria-labelledby={`${id}-label`}
+				aria-invalid={invalid}
+				aria-describedby={describedBy}
+				checked={checked}
+				disabled={disabled}
+				onCheckedChange={(next) => onChange(next === true)}
+			/>
+			<FieldContent>
+				<FieldLabel id={`${id}-label`} htmlFor={id}>
+					{label}
+				</FieldLabel>
+				{message}
+			</FieldContent>
+		</Field>
+	);
+}
+
 function OptionField(props: OptionProps) {
 	const { option, value, touched, blocked, refusal, disabled } = props;
 	const id = useId();
@@ -166,21 +212,14 @@ function OptionField(props: OptionProps) {
 		return (
 			<div className="col-span-2">
 				<FieldControl error={error}>
-					<Field orientation="horizontal" data-invalid={error !== undefined}>
-						<Checkbox
-							id={id}
-							aria-labelledby={`${id}-label`}
-							checked={value === true}
-							disabled={off}
-							onCheckedChange={(checked) => props.onChange(checked === true)}
-						/>
-						<FieldContent>
-							<FieldLabel id={`${id}-label`} htmlFor={id}>
-								{label}
-							</FieldLabel>
-							{message}
-						</FieldContent>
-					</Field>
+					<CheckboxField
+						id={id}
+						label={label}
+						message={message}
+						checked={value === true}
+						disabled={off}
+						onChange={props.onChange}
+					/>
 				</FieldControl>
 			</div>
 		);

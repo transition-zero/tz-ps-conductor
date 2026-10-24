@@ -24,9 +24,7 @@ export interface FieldMessages {
 
 const TRIM_WARNING = "The spaces at the start and end will be removed.";
 
-/** The message a field shows, if any: its error, else its warning, else a warning
- * that its text will be trimmed. */
-export function messageText({
+function messageText({
 	error,
 	warning,
 	value,

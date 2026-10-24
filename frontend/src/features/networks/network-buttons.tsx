@@ -8,17 +8,15 @@ import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { Skeleton } from "#/ui/components/skeleton";
 import {
+	changedSinceRun,
 	LatestRunPill,
 	latestRunQueryOptions,
 	RunStatusUnavailablePill,
-	ranOnAnotherVersion,
 	recordStartedRun,
 } from "./latest-run";
 import { NetworkActions } from "./network-actions";
 import { RunNetworkButton } from "./run-network";
 
-/** A network's framework and run status, with Run and its actions, beside the
- * breadcrumbs of every page about the network. */
 export function NetworkButtons({ network }: { network: Network }) {
 	const queryClient = useQueryClient();
 	const { project, name } = network;
@@ -46,11 +44,11 @@ export function NetworkButtons({ network }: { network: Network }) {
 			) : (
 				<LatestRunPill
 					run={latest}
-					changed={
-						draft !== undefined ||
-						(latest !== undefined &&
-							ranOnAnotherVersion(latest, network.version_id))
-					}
+					changed={changedSinceRun(
+						latest,
+						network.version_id,
+						draft !== undefined,
+					)}
 				/>
 			)}
 			<RunNetworkButton

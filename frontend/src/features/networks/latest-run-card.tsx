@@ -1,39 +1,9 @@
-import { ArrowRightIcon } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
-import {
-	formatObjective,
-	formatSolveTime,
-	isInFlight,
-} from "#/features/runs/run-format";
+import { formatObjective, isInFlight } from "#/features/runs/run-format";
 import { RunPill } from "#/features/runs/run-status";
-import { formatDate } from "#/lib/format-date";
 import type { Run } from "#/sdk/generated/model/run";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
-
-export function RunLink({ run }: { run: Run }) {
-	const results = run.status === "succeeded";
-	return (
-		<Link
-			to="/runs/$id"
-			params={{ id: run.id }}
-			search={{ tab: results ? "results" : "log" }}
-			className="inline-flex items-center gap-1 font-medium text-link"
-		>
-			{results ? "View results" : "View log"}
-			<ArrowRightIcon aria-hidden className="size-3.5" />
-		</Link>
-	);
-}
-
-export function runFacts(run: Run): string {
-	const when = formatDate(
-		run.finished_at ?? run.started_at ?? run.submitted_at,
-	);
-	return run.solve_seconds == null
-		? when
-		: `${when} · solved in ${formatSolveTime(run.solve_seconds)}`;
-}
+import { RunLink, runFacts } from "./latest-run";
 
 export function LatestRunCard({
 	latest,
