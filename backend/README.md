@@ -119,6 +119,54 @@ from tz_ps_datawarehouse import StorageConfig
 root = get_config(StorageConfig).resolved_root_path()
 ```
 
+### Logging
+
+The service writes one log, to the console and to a file, in one format. Three settings
+under `logging` control it:
+
+```json
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+```
+
+- `console_level` is the lowest level the console shows. It is `WARNING` by default.
+- `file.path` and `file.level` name the log file and its lowest level. `level` is `INFO`
+  by default.
+- A level is `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. The service
+  refuses to start with any other level or any other key under `logging`.
+
+When the document has no `file` key, the log goes to `logs/tz-ps-composer.log` under the
+storage root, at `INFO`. Set `"file": null` to write no file. The file rotates at
+midnight, and the service keeps 14 days of it.
+
+A line holds the time, the level, the logger, the ids of the work it belongs to, and the
+message:
+
+```text
+2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
+```
+
+The ids are `request=` for a line made while the service answers a request, and `run=`
+and `job=` for a line made for a run. Only the ids that apply are shown, so
+`grep run=<id>` over the file follows one run from its submission to its outcome.
+
+| Level | What you see | Examples |
+| --- | --- | --- |
+| `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
+| `CRITICAL` | Not used. A failure at start-up stops the process. | |
+
+The PostgreSQL warehouse writes no versions yet, so it logs no "version written" line.
+
+The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
+`alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
+its `INFO` is every SQL statement. `pypsa`, `linopy` and `calliope` also reach the console
+and the file at `WARNING` and above only, including those from a solve process. The
+solver's own detail is in the run log, not here: see [The solver log](#the-solver-log).
+
+To export these records to a collector, see [Sending telemetry](#sending-telemetry).
+
 ### Sending telemetry
 
 Telemetry is off unless a `telemetry` section turns it on. When on, the HTTP service
