@@ -6,7 +6,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage, MessageInput } from "#/features/forms/field-message";
+import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -24,7 +24,6 @@ import { Button } from "#/ui/components/button";
 import {
 	Dialog,
 	DialogContent,
-	DialogDescription,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
@@ -426,12 +425,7 @@ function NewNetworkForm({
 			className="grid gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>New network</DialogTitle>
-				<DialogDescription>
-					{loading
-						? `A network in ${projectLabel(project)} read from a model file, which becomes its first version.`
-						: `An empty network in ${projectLabel(project)} on a modelling framework. Components go in afterwards.`}
-				</DialogDescription>
+				<DialogTitle>New network in {projectLabel(project)}</DialogTitle>
 			</DialogHeader>
 			<Tabs className="gap-4" value={mode} onValueChange={switchMode}>
 				<form.Subscribe selector={(state) => state.isSubmitting}>
@@ -516,14 +510,15 @@ function NewNetworkForm({
 													field.handleChange(next ?? "");
 												}}
 											>
-												<SelectTrigger
-													id="new-network-framework"
-													className="w-full"
-													onBlur={field.handleBlur}
-													aria-invalid={message !== undefined}
-												>
-													<SelectValue placeholder="Select a framework" />
-												</SelectTrigger>
+												<FieldControl error={message}>
+													<SelectTrigger
+														id="new-network-framework"
+														className="w-full"
+														onBlur={field.handleBlur}
+													>
+														<SelectValue placeholder="Select a framework" />
+													</SelectTrigger>
+												</FieldControl>
 												<SelectContent>
 													{frameworks.map((framework) => (
 														<SelectItem key={framework} value={framework}>
@@ -532,7 +527,6 @@ function NewNetworkForm({
 													))}
 												</SelectContent>
 											</Select>
-											<FieldMessage compact error={message} />
 										</Field>
 									);
 								}}
@@ -544,16 +538,20 @@ function NewNetworkForm({
 									<FieldLabel htmlFor="new-network-description">
 										Description
 									</FieldLabel>
-									<Textarea
-										id="new-network-description"
-										rows={2}
-										value={field.state.value}
-										onChange={(event) => {
-											clear("description");
-											field.handleChange(event.target.value);
-										}}
-									/>
-									<FieldMessage compact error={refusal.fields.description} />
+									<FieldControl
+										error={refusal.fields.description}
+										place="top-end"
+									>
+										<Textarea
+											id="new-network-description"
+											rows={2}
+											value={field.state.value}
+											onChange={(event) => {
+												clear("description");
+												field.handleChange(event.target.value);
+											}}
+										/>
+									</FieldControl>
 								</Field>
 							)}
 						</form.Field>
@@ -577,29 +575,30 @@ function NewNetworkForm({
 											>
 												Model file
 											</FieldLabel>
-											<FileDropZone
-												id="new-network-file"
-												accept={[".nc"]}
-												buttonLabelledBy="new-network-file-label"
-												file={field.state.value}
-												over={over}
-												invalid={message !== undefined}
-												disabled={submitting}
-												labels={{ overHint: "Drop anywhere on this dialog." }}
-												onBlur={field.handleBlur}
-												onFiles={(files) => {
-													clear("file");
-													field.handleChange(files[0]);
-												}}
-												onFolder={() => {
-													onDone();
-													chooseFolderToImport(project);
-												}}
-											/>
-											<FieldMessage
-												error={message}
-												description="A NetCDF (.nc) file of up to 1 GiB."
-											/>
+											<FieldControl error={message} place="top-end">
+												<FileDropZone
+													id="new-network-file"
+													accept={[".nc"]}
+													buttonLabelledBy="new-network-file-label"
+													file={field.state.value}
+													over={over}
+													disabled={submitting}
+													labels={{
+														prompt:
+															"Drop a NetCDF (.nc) file of up to 1 GiB here, or",
+														overHint: "Drop anywhere on this dialog.",
+													}}
+													onBlur={field.handleBlur}
+													onFiles={(files) => {
+														clear("file");
+														field.handleChange(files[0]);
+													}}
+													onFolder={() => {
+														onDone();
+														chooseFolderToImport(project);
+													}}
+												/>
+											</FieldControl>
 										</Field>
 									);
 								}}

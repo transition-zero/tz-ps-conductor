@@ -271,7 +271,7 @@ test("expanding a project loads its networks once and shows the count", async ()
 	expect(requests).toBe(1);
 });
 
-test("expanding a project with no networks says so", async () => {
+test("expanding a project with no networks offers New network, which opens its dialog", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -281,12 +281,17 @@ test("expanding a project with no networks says so", async () => {
 	);
 	await renderWithRouter({ initialLocation: "/projects" });
 	const item = await projectItem("Sandbox");
-
-	// Act
 	await userEvent.click(tree().getByRole("button", { name: "Expand Sandbox" }));
 
+	// Act
+	await userEvent.click(
+		await item.findByRole("button", { name: "New network" }),
+	);
+
 	// Assert
-	expect(await item.findByText("No networks.")).toBeInTheDocument();
+	expect(
+		await screen.findByRole("dialog", { name: "New network in Sandbox" }),
+	).toBeVisible();
 });
 
 test("expanding a project whose networks cannot be listed says so", async () => {
@@ -434,7 +439,9 @@ test("Import network in a project's node menu opens New network on Load a model"
 		"aria-selected",
 		"true",
 	);
-	expect(dialog.getByText("A NetCDF (.nc) file of up to 1 GiB.")).toBeVisible();
+	expect(
+		dialog.getByText(/^Drop a NetCDF \(\.nc\) file of up to 1 GiB here/),
+	).toBeVisible();
 });
 
 test("deleting the open project with no networks from the tree sends no cascade and goes back to Projects", async () => {

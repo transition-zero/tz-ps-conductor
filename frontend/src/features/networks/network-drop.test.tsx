@@ -198,7 +198,9 @@ test("a drop while a dialog is open imports nothing", async () => {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 
 	// Act
 	dropOnWindow(drop(fakeFile("example_3.nc")));
@@ -432,7 +434,9 @@ test("with no framework to preselect, a drop opens the New network dialog with t
 	dropOnWindow(drop(fakeFile("example_3.nc")));
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	expect(
 		within(dialog).getByRole("tab", { name: "Load a model" }),
 	).toHaveAttribute("aria-selected", "true");
@@ -462,7 +466,9 @@ test("a file the framework cannot read offers Choose framework, which opens the 
 	);
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	expect(within(dialog).getByText("calliope_model.nc")).toBeVisible();
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("calliope_model");
 });

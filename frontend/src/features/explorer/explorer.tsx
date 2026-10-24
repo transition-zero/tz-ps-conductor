@@ -51,6 +51,8 @@ import {
 	SidebarMenuItem,
 	SidebarMenuSkeleton,
 	SidebarMenuSub,
+	SidebarMenuSubButton,
+	SidebarMenuSubItem,
 } from "#/ui/components/sidebar";
 
 export function Explorer() {
@@ -247,7 +249,19 @@ function ProjectNode({
 						<TreeMessage>Networks could not be loaded.</TreeMessage>
 					)}
 					{networks.data?.items.length === 0 && (
-						<TreeMessage>No networks.</TreeMessage>
+						<SidebarMenuSubItem>
+							<SidebarMenuSubButton
+								render={<button type="button" />}
+								className="text-muted-foreground"
+								onClick={() => {
+									setCreatingMode("empty");
+									setCreating(true);
+								}}
+							>
+								<PlusIcon />
+								<span>New network</span>
+							</SidebarMenuSubButton>
+						</SidebarMenuSubItem>
 					)}
 					{networks.data?.items.map((network) => (
 						<NetworkNode

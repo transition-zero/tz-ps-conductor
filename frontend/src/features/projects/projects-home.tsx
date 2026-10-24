@@ -26,6 +26,7 @@ import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderHeading,
+	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { NewProjectButton } from "./new-project-dialog";
@@ -122,6 +123,10 @@ export function ProjectsHome() {
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>Projects</PageHeaderTitle>
+					<PageHeaderSubtitle>
+						Your power system projects, each holding the networks you build and
+						run.
+					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
 					<NewProjectButton />

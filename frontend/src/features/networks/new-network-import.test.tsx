@@ -144,7 +144,9 @@ async function openLoadDialog(listed = networkPage([])) {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	await userEvent.click(
 		within(dialog).getByRole("tab", { name: "Load a model" }),
 	);
@@ -169,6 +171,14 @@ test("loading a model swaps the time axis for a file and suggests the file's ste
 	const dialog = await openLoadDialog(
 		networkPage([network("Sandbox", "Example_3")]),
 	);
+	expect(
+		within(dialog).getByText(
+			/^Drop a NetCDF \(\.nc\) file of up to 1 GiB here, or/,
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).queryByText("A NetCDF (.nc) file of up to 1 GiB."),
+	).not.toBeInTheDocument();
 
 	// Act
 	await chooseFile(dialog);
@@ -491,7 +501,9 @@ test("a failed import is shown in the dialog in plain words, and can be tried ag
 		"The file is not a network PyPSA can read.",
 	);
 	expect(failure).toHaveTextContent("NetCDF: Unknown file format");
-	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
+	expect(screen.getByRole("dialog", { name: "New network in Sandbox" })).toBe(
+		dialog,
+	);
 
 	// Act
 	await submitImport(dialog);

@@ -418,10 +418,7 @@ test("a server refusal of the name clears when another project is chosen", async
 	expect(
 		within(dialog).queryByText("A network named iberia-base 3 already exists."),
 	).not.toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
-		"aria-invalid",
-		"false",
-	);
+	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
 });
 
 test("spaces around the name are warned about and trimmed before it is sent", async () => {

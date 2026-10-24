@@ -16,7 +16,11 @@ import {
 import { useDraft } from "#/features/components/use-draft";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import {
+	FieldControl,
+	FieldMessage,
+	MessageInput,
+} from "#/features/forms/field-message";
 import { nameInUse, nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
@@ -45,7 +49,6 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
-import { Input } from "#/ui/components/input";
 import {
 	Popover,
 	PopoverContent,
@@ -286,21 +289,22 @@ function SaveAsNetworkForm({
 							<Field data-invalid={message !== undefined}>
 								<FieldLabel htmlFor="save-as-project">Project</FieldLabel>
 								<Popover open={picking} onOpenChange={setPicking}>
-									<PopoverTrigger
-										role="combobox"
-										render={
-											<Button
-												id="save-as-project"
-												type="button"
-												variant="outline"
-												className="w-full justify-between font-normal"
-												aria-invalid={message !== undefined}
-											/>
-										}
-									>
-										{projectLabel(field.state.value)}
-										<CaretUpDownIcon className="text-muted-foreground" />
-									</PopoverTrigger>
+									<FieldControl error={message}>
+										<PopoverTrigger
+											role="combobox"
+											render={
+												<Button
+													id="save-as-project"
+													type="button"
+													variant="outline"
+													className="w-full justify-between font-normal"
+												/>
+											}
+										>
+											{projectLabel(field.state.value)}
+											<CaretUpDownIcon className="text-muted-foreground" />
+										</PopoverTrigger>
+									</FieldControl>
 									<PopoverContent
 										align="start"
 										className="w-(--anchor-width) p-0"
@@ -321,10 +325,7 @@ function SaveAsNetworkForm({
 										</ProjectsBoundary>
 									</PopoverContent>
 								</Popover>
-								<FieldMessage
-									error={message}
-									description="The project the new network goes into."
-								/>
+								<FieldMessage description="The project the new network goes into." />
 							</Field>
 						);
 					}}
@@ -340,19 +341,17 @@ function SaveAsNetworkForm({
 						return (
 							<Field data-invalid={message !== undefined}>
 								<FieldLabel htmlFor="save-as-name">Name</FieldLabel>
-								<Input
+								<MessageInput
 									id="save-as-name"
+									error={message}
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => {
 										clear("name");
 										field.handleChange(event.target.value);
 									}}
-									aria-invalid={message !== undefined}
 								/>
 								<FieldMessage
-									error={message}
-									value={field.state.value}
 									description={`Not already used in ${projectLabel(target)}.`}
 								/>
 							</Field>
@@ -373,13 +372,11 @@ function SaveAsNetworkForm({
 									}}
 									items={versionItems}
 								>
-									<SelectTrigger
-										id="save-as-version"
-										className="w-full"
-										aria-invalid={message !== undefined}
-									>
-										<SelectValue placeholder="The current version" />
-									</SelectTrigger>
+									<FieldControl error={message}>
+										<SelectTrigger id="save-as-version" className="w-full">
+											<SelectValue placeholder="The current version" />
+										</SelectTrigger>
+									</FieldControl>
 									<SelectContent>
 										{versionItems.map((item) => (
 											<SelectItem key={item.value} value={item.value}>
@@ -388,10 +385,7 @@ function SaveAsNetworkForm({
 										))}
 									</SelectContent>
 								</Select>
-								<FieldMessage
-									error={message}
-									description="The current version unless you choose another."
-								/>
+								<FieldMessage description="The current version unless you choose another." />
 							</Field>
 						);
 					}}
@@ -404,21 +398,19 @@ function SaveAsNetworkForm({
 								<FieldLabel htmlFor="save-as-description">
 									Description
 								</FieldLabel>
-								<Textarea
-									id="save-as-description"
-									placeholder="Optional"
-									value={field.state.value}
-									onBlur={field.handleBlur}
-									onChange={(event) => {
-										clear("description");
-										field.handleChange(event.target.value);
-									}}
-									aria-invalid={message !== undefined}
-								/>
-								<FieldMessage
-									error={message}
-									description="Saved with the new network's first version."
-								/>
+								<FieldControl error={message} place="top-end">
+									<Textarea
+										id="save-as-description"
+										placeholder="Optional"
+										value={field.state.value}
+										onBlur={field.handleBlur}
+										onChange={(event) => {
+											clear("description");
+											field.handleChange(event.target.value);
+										}}
+									/>
+								</FieldControl>
+								<FieldMessage description="Saved with the new network's first version." />
 							</Field>
 						);
 					}}

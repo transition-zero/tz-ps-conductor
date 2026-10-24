@@ -389,10 +389,7 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 			"The spaces at the start and end will be removed.",
 		),
 	).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
-		"aria-invalid",
-		"false",
-	);
+	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
 
 	// Act
 	await userEvent.click(

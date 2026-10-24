@@ -4,7 +4,7 @@ import { useQueries } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import {
 	type LoadedDraft,
 	readSeriesDraft,
@@ -444,17 +444,17 @@ function ImportForm({
 				<div className="grid gap-4">
 					<Field data-invalid={problem !== undefined}>
 						<FieldLabel htmlFor="import-components-file">File</FieldLabel>
-						<FileDropZone
-							id="import-components-file"
-							accept={ACCEPT}
-							file={file}
-							over={over}
-							invalid={problem !== undefined}
-							labels={{ overHint: "Drop anywhere on this dialog." }}
-							onFiles={(files) => load(files[0])}
-						/>
+						<FieldControl error={problem} place="top-end">
+							<FileDropZone
+								id="import-components-file"
+								accept={ACCEPT}
+								file={file}
+								over={over}
+								labels={{ overHint: "Drop anywhere on this dialog." }}
+								onFiles={(files) => load(files[0])}
+							/>
+						</FieldControl>
 						<FieldMessage
-							error={problem}
 							description={`A name column, then a column per field, headed by its attribute name as an export writes it. A JSON object may list several names, each value then shared or listed for each name: ${COLUMNAR_EXAMPLE}. At most ${formatCount(MAX_ROWS)} components and 5 MB.`}
 						/>
 					</Field>

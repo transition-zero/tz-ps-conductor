@@ -53,7 +53,7 @@ async function openDialog(installed = [framework("PyPSA")]) {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	return screen.findByRole("dialog", { name: "New network" });
+	return screen.findByRole("dialog", { name: "New network in Sandbox" });
 }
 
 test("an unknown framework is shown on the framework field", async () => {
@@ -176,7 +176,7 @@ test("a taken network name is shown on the name field", async () => {
 	expect(
 		await within(dialog).findByText("A network named scratch already exists."),
 	).toBeInTheDocument();
-	expect(dialog).toHaveTextContent("An empty network in Sandbox");
+	expect(dialog).toHaveAccessibleName("New network in Sandbox");
 	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
 		"aria-invalid",
 		"true",
@@ -277,7 +277,9 @@ test("the dialog stays open until a create in flight settles", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
+	expect(screen.getByRole("dialog", { name: "New network in Sandbox" })).toBe(
+		dialog,
+	);
 	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
 	release();
 	expect(
@@ -394,7 +396,9 @@ test("a dialog opened before the listing loads follows it once it arrives", asyn
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "New network" }),
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 
 	// Act
 	release();
@@ -440,7 +444,9 @@ test("the suggested name stays as typed when the listing arrives later", async (
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "New network" }),
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	await typeName(dialog, "scratch");
 
 	// Act

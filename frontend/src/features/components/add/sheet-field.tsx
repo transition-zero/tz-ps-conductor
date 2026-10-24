@@ -2,11 +2,7 @@ import { CaretDownIcon } from "@phosphor-icons/react";
 import { useQueries } from "@tanstack/react-query";
 import { cn } from "cn";
 import { type ClipboardEvent, type ReactNode, useId, useState } from "react";
-import {
-	FieldMessage,
-	type FieldMessages,
-	messageOf,
-} from "#/features/forms/field-message";
+import { FieldControl } from "#/features/forms/field-message";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getListFrameworkStandardTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Button } from "#/ui/components/button";
@@ -51,7 +47,6 @@ export function SheetRow({
 	hint,
 	help,
 	invalid,
-	message,
 	after,
 	children,
 }: {
@@ -60,18 +55,13 @@ export function SheetRow({
 	hint?: string;
 	help?: string;
 	invalid: boolean;
-	message: FieldMessages;
 	after?: ReactNode;
 	children: (describedBy: string | undefined) => ReactNode;
 }) {
 	const [focused, setFocused] = useState(false);
 	const helpId = useId();
-	const messageId = useId();
 	const helped = help !== undefined && help !== "";
-	const shown = messageOf(message) !== null;
-	const describedBy =
-		[...(shown ? [messageId] : []), ...(helped ? [helpId] : [])].join(" ") ||
-		undefined;
+	const describedBy = helped ? helpId : undefined;
 	return (
 		<Field
 			data-invalid={invalid}
@@ -93,9 +83,6 @@ export function SheetRow({
 			</div>
 			<div className="relative flex min-w-0 flex-col gap-1">
 				{children(describedBy)}
-				<div id={messageId} className="empty:hidden">
-					<FieldMessage {...message} compact />
-				</div>
 				{after}
 				{helped && (
 					<p
@@ -195,17 +182,19 @@ function pastedColumn(event: ClipboardEvent<HTMLInputElement>) {
 	return lines;
 }
 
-function FieldControl({
+function CellControl({
 	id,
 	label,
 	scope,
 	field,
 	targets,
 	cell,
-	describedBy,
 	helpers,
 	helperContext,
 	onPaste,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
 }: {
 	id: string;
 	label?: string;
@@ -213,13 +202,14 @@ function FieldControl({
 	field: FieldDescription;
 	targets: readonly ReferenceTarget[];
 	cell: SheetCell;
-	describedBy: string | undefined;
 	helpers: readonly FieldHelper[];
 	helperContext: FieldHelperContext;
 	onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
 }) {
 	const { text, onText } = cell;
-	const invalid = cell.error !== undefined;
 	if (targets.length > 0) {
 		return (
 			<ReferenceInput
@@ -231,6 +221,7 @@ function FieldControl({
 				text={text}
 				invalid={invalid}
 				describedBy={describedBy}
+				className={className}
 				onText={onText}
 				onWarning={cell.onWarning}
 				onListedError={cell.onListedError}
@@ -239,7 +230,7 @@ function FieldControl({
 	}
 	if (field.value_type === "bool") {
 		return (
-			<div className="flex min-h-7 items-center">
+			<div className={cn("flex min-h-7 items-center", className)}>
 				<BoolToggle
 					id={id}
 					name={label ?? field.display_name}
@@ -253,7 +244,7 @@ function FieldControl({
 		);
 	}
 	return (
-		<InputGroup className="h-7">
+		<InputGroup className={cn("h-7", className)}>
 			<InputGroupInput
 				id={id}
 				aria-label={label}
@@ -328,65 +319,59 @@ export function SheetField({
 			help={field.description}
 			// A separate field marks only the names with a problem.
 			invalid={!separate && shared.error !== undefined}
-			message={separate ? { warning: shared.warning } : shared}
 			after={toggle}
 		>
 			{(describedBy) =>
 				perName === undefined ? (
-					<FieldControl
-						id={id}
-						scope={scope}
-						field={field}
-						targets={targets}
-						cell={shared}
-						describedBy={describedBy}
-						helpers={helpers}
-						helperContext={helperContext}
-					/>
+					<FieldControl error={shared.error} warning={shared.warning}>
+						<CellControl
+							id={id}
+							scope={scope}
+							field={field}
+							targets={targets}
+							cell={shared}
+							aria-describedby={describedBy}
+							helpers={helpers}
+							helperContext={helperContext}
+						/>
+					</FieldControl>
 				) : (
 					<div className="flex flex-col gap-1">
-						{perName.map((cell) => {
-							const messageId = `${cellId(cell)}-message`;
-							return (
-								<div key={cell.id} className="flex flex-col gap-1">
-									<div className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2">
-										<label
-											htmlFor={cellId(cell)}
-											className="truncate text-muted-foreground text-xs"
-										>
-											{cell.name}
-										</label>
-										<FieldControl
-											id={cellId(cell)}
-											label={`${field.display_name} for ${cell.name}`}
-											scope={scope}
-											field={field}
-											targets={targets}
-											cell={cell}
-											describedBy={
-												[messageId, describedBy].filter(Boolean).join(" ") ||
-												undefined
+						{perName.map((cell) => (
+							<div
+								key={cell.id}
+								className="grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)] items-center gap-2"
+							>
+								<label
+									htmlFor={cellId(cell)}
+									className="truncate text-muted-foreground text-xs"
+								>
+									{cell.name}
+								</label>
+								<FieldControl
+									error={cell.error}
+									warning={cell.warning ?? shared.warning}
+								>
+									<CellControl
+										id={cellId(cell)}
+										label={`${field.display_name} for ${cell.name}`}
+										scope={scope}
+										field={field}
+										targets={targets}
+										cell={cell}
+										aria-describedby={describedBy}
+										helpers={[]}
+										helperContext={helperContext}
+										onPaste={(event) => {
+											const lines = pastedColumn(event);
+											if (lines !== undefined && lines.length > 0) {
+												cell.onPaste(lines);
 											}
-											helpers={[]}
-											helperContext={helperContext}
-											onPaste={(event) => {
-												const lines = pastedColumn(event);
-												if (lines !== undefined && lines.length > 0) {
-													cell.onPaste(lines);
-												}
-											}}
-										/>
-									</div>
-									<div id={messageId} className="empty:hidden">
-										<FieldMessage
-											error={cell.error}
-											warning={cell.warning}
-											compact
-										/>
-									</div>
-								</div>
-							);
-						})}
+										}}
+									/>
+								</FieldControl>
+							</div>
+						))}
 					</div>
 				)
 			}
@@ -407,6 +392,7 @@ function ReferenceInput({
 	text,
 	invalid,
 	describedBy,
+	className,
 	onText,
 	onWarning,
 	onListedError,
@@ -417,8 +403,9 @@ function ReferenceInput({
 	field: FieldDescription;
 	targets: readonly ReferenceTarget[];
 	text: string;
-	invalid: boolean;
+	invalid: boolean | undefined;
 	describedBy: string | undefined;
+	className: string | undefined;
 	onText: (text: string) => void;
 	onWarning: (warning: string | undefined) => void;
 	onListedError: (error: string | undefined) => void;
@@ -481,6 +468,7 @@ function ReferenceInput({
 						className={cn(
 							"h-7 w-full justify-between font-normal",
 							text === "" && "text-muted-foreground",
+							className,
 						)}
 					/>
 				}

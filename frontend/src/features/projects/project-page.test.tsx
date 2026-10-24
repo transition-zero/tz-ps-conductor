@@ -530,7 +530,7 @@ test("Import network beside the breadcrumbs opens New network on Load a model", 
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New network" }),
+		await screen.findByRole("dialog", { name: "New network in Iberia 2035" }),
 	);
 	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
 		"aria-selected",
@@ -547,9 +547,16 @@ test("a project with no networks says so", async () => {
 
 	// Assert
 	expect(await screen.findByText("No networks yet")).toBeInTheDocument();
-	expect(screen.getAllByRole("button", { name: "New network" })).toHaveLength(
-		2,
-	);
+	expect(
+		within(screen.getByRole("main")).getByRole("button", {
+			name: "New network",
+		}),
+	).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("banner")).getByRole("button", {
+			name: "New network",
+		}),
+	).toBeInTheDocument();
 });
 
 function iberiaWithTwoNetworks() {

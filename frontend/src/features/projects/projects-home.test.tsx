@@ -43,7 +43,12 @@ test("the projects grid lists every project, most recently updated first", async
 	expect(order).toEqual(["2", "3", "4"]);
 	expect(screen.getAllByText("3 projects")).toHaveLength(1);
 	expect(
-		document.querySelector("[data-slot=page-header-subtitle]"),
+		within(screen.getByRole("banner")).getByText(
+			"Your power system projects, each holding the networks you build and run.",
+		),
+	).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("banner")).queryByText(/projects$/),
 	).not.toBeInTheDocument();
 	expect(
 		screen.getByTestId(gridTestId.cell("_unassigned", "name")),

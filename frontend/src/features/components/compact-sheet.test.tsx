@@ -225,11 +225,7 @@ test("a field's error is part of its accessible description", async () => {
 	expect(bus).toHaveAccessibleDescription(
 		expect.stringContaining("Bus is required."),
 	);
-	const nameError = name
-		.closest("[data-slot=field]")
-		?.querySelector("[data-slot=field-error]");
-	expect(nameError).toHaveTextContent(/\S/);
-	expect(name).toHaveAccessibleDescription(nameError?.textContent ?? "");
+	expect(name).toHaveAccessibleDescription("ES1-solar is already in use.");
 });
 
 test("a field's warning is part of its accessible description", async () => {

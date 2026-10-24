@@ -32,6 +32,29 @@ async function deleteFromRow(name: string) {
 	);
 }
 
+test("the networks grid counts its networks and filters them", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await screen.findByTestId(gridTestId.rowNode("iberia-highvre"));
+	expect(
+		within(screen.getByRole("main")).getByText("2 networks"),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.type(screen.getByLabelText("Filter…"), "highvre");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.rowNode("iberia-base")),
+		).not.toBeInTheDocument(),
+	);
+	expect(
+		screen.getByTestId(gridTestId.rowNode("iberia-highvre")),
+	).toBeInTheDocument();
+});
+
 test("a click anywhere on a network's row opens the network", async () => {
 	// Arrange
 	serveIberiaWithBase();

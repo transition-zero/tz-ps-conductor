@@ -9,6 +9,7 @@ import {
 	type DataGridColumn,
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
+import { plural } from "#/lib/format-number";
 import type { Framework } from "#/sdk/generated/model/framework";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
@@ -134,6 +135,8 @@ export function NetworksGrid({
 			columns={columns}
 			rows={networks}
 			rowId={networkId}
+			filterPlaceholder="Filter…"
+			summary={plural(networks.length, "network")}
 			onRowOpen={(network) =>
 				navigate({
 					to: "/projects/$project/networks/$name",

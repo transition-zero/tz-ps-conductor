@@ -61,7 +61,7 @@ export function FileDropZone({
 	multiple = false,
 	file,
 	over = false,
-	invalid = false,
+	invalid: invalidProp = false,
 	disabled = false,
 	onFiles,
 	onFolder,
@@ -69,8 +69,13 @@ export function FileDropZone({
 	labels,
 	buttonLabelledBy,
 	className,
+	"aria-invalid": ariaInvalid,
+	"aria-describedby": describedBy,
 	...props
 }: FileDropZoneProps) {
+	// The zone's aria props go to the file input and its button, which a screen reader
+	// meets, not to the zone.
+	const invalid = invalidProp || ariaInvalid === true || ariaInvalid === "true";
 	const input = useRef<HTMLInputElement>(null);
 	const words = { ...defaultLabels(accept, multiple), ...labels };
 	const state =
@@ -113,6 +118,7 @@ export function FileDropZone({
 				tabIndex={-1}
 				className="sr-only"
 				aria-invalid={invalid}
+				aria-describedby={describedBy}
 				onBlur={onBlur}
 				onChange={(event) => {
 					onFiles(Array.from(event.target.files ?? []));
@@ -148,6 +154,7 @@ export function FileDropZone({
 						disabled={disabled}
 						id={buttonId}
 						aria-labelledby={labelledBy}
+						aria-describedby={describedBy}
 						onClick={choose}
 					>
 						{words.chooseAnother}
@@ -174,6 +181,7 @@ export function FileDropZone({
 							className={cn(invalid && "text-destructive")}
 							id={buttonId}
 							aria-labelledby={labelledBy}
+							aria-describedby={describedBy}
 							onClick={choose}
 						>
 							<FileIcon aria-hidden />

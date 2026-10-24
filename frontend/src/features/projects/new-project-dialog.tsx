@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage, MessageInput } from "#/features/forms/field-message";
+import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import {
 	nameRefusal,
 	nextNewName,
@@ -243,27 +243,31 @@ function NewProjectForm({
 								<FieldLabel htmlFor="new-project-description">
 									Description
 								</FieldLabel>
-								<Textarea
-									id="new-project-description"
-									value={field.state.value}
-									onChange={(event) => {
-										clear("description");
-										field.handleChange(event.target.value);
-									}}
-									onKeyDown={(event) => {
-										if (
-											event.key === "Enter" &&
-											!event.shiftKey &&
-											!event.nativeEvent.isComposing
-										) {
-											event.preventDefault();
-											if (!form.state.isSubmitting) {
-												void form.handleSubmit();
+								<FieldControl
+									error={refusal.fields.description}
+									place="top-end"
+								>
+									<Textarea
+										id="new-project-description"
+										value={field.state.value}
+										onChange={(event) => {
+											clear("description");
+											field.handleChange(event.target.value);
+										}}
+										onKeyDown={(event) => {
+											if (
+												event.key === "Enter" &&
+												!event.shiftKey &&
+												!event.nativeEvent.isComposing
+											) {
+												event.preventDefault();
+												if (!form.state.isSubmitting) {
+													void form.handleSubmit();
+												}
 											}
-										}
-									}}
-								/>
-								<FieldMessage compact error={refusal.fields.description} />
+										}}
+									/>
+								</FieldControl>
 							</Field>
 						)}
 					</form.Field>
