@@ -1672,20 +1672,29 @@ def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> N
     assert {key: _compact(value) for key, value in call["with"].items()} == {
         "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
         "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
-        "macos": f"${{{{needs.{plan}.outputs.macos=='true'}}}}",
+        "macos": "${{needs.mac.outputs.online=='true'}}",
     }
     assert f"needs.{plan}.outputs.skip!='true'" in _compact(call["if"])
     assert _compact(jobs[plan]["outputs"]["app_version"]) == "${{steps.plan.outputs.app_version}}"
-    assert _compact(jobs[plan]["outputs"]["macos"]) == "${{steps.mac.outputs.macos}}"
 
 
 def test_a_nightly_builds_the_macos_app_whenever_the_self_hosted_mac_is_online() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
-    plan = jobs[_job_running(jobs, "ci_scripts/nightly_release.py")]
-    [check] = [step for step in plan["steps"] if step.get("id") == "mac"]
+    mac = jobs["mac"]
+    [check] = mac["steps"]
 
+    assert _compact(mac["outputs"]["online"]) == "${{steps.check.outputs.online}}"
+    assert "mac" in jobs[_desktop_caller(jobs)]["needs"]
     assert "if" not in check
     assert _compact(check["env"]["GH_TOKEN"]) == "${{secrets.RUNNER_STATUS_TOKEN}}"
+    assert 'select(.status == "online")' in check["run"]
     assert 'select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == [])' in check["run"]
-    assert 'echo "macos=true" >> "$GITHUB_OUTPUT"' in check["run"]
-    assert 'echo "macos=false" >> "$GITHUB_OUTPUT"' in check["run"]
+    assert 'echo "online=true" >> "$GITHUB_OUTPUT"' in check["run"]
+    assert 'echo "online=false" >> "$GITHUB_OUTPUT"' in check["run"]
+
+
+def test_a_nightly_checks_the_mac_once_the_wheel_is_built() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    [builder] = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
+
+    assert jobs["mac"]["needs"] == builder

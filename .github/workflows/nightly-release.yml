@@ -44,7 +44,6 @@ jobs:
       previous: ${{ steps.plan.outputs.previous }}
       prune: ${{ steps.plan.outputs.prune }}
       app_version: ${{ steps.plan.outputs.app_version }}
-      macos: ${{ steps.mac.outputs.macos }}
     steps:
       - name: Refuse a nightly from a branch other than main
         if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
@@ -71,9 +70,25 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # GITHUB_TOKEN cannot read runners, hence the secret.
+  build:
+    needs: plan
+    if: ${{ needs.plan.outputs.skip != 'true' }}
+    uses: ./.github/workflows/build-wheel.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  # After the wheel, so the Mac has only seconds to go offline before the desktop build;
+  # desktop.yml's mac-runner fails a nightly whose Mac does. GITHUB_TOKEN cannot read
+  # runners, hence the secret.
+  mac:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      online: ${{ steps.check.outputs.online }}
+    steps:
       - name: Check whether the self-hosted Mac is online
-        id: mac
+        id: check
         env:
           GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
         run: |
@@ -85,27 +100,20 @@ jobs:
             .runners[] | select(.status == "online")
             | select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == []) | .name')
           if [[ -n $online ]]; then
-            echo "macos=true" >> "$GITHUB_OUTPUT"
+            echo "online=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::The self-hosted Mac is offline, so this nightly leaves out the macOS app."
-            echo "macos=false" >> "$GITHUB_OUTPUT"
+            echo "online=false" >> "$GITHUB_OUTPUT"
           fi
 
-  build:
-    needs: plan
-    if: ${{ needs.plan.outputs.skip != 'true' }}
-    uses: ./.github/workflows/build-wheel.yml
-    with:
-      version: ${{ needs.plan.outputs.version }}
-
   desktop:
-    needs: [plan, build]
+    needs: [plan, build, mac]
     if: ${{ needs.plan.outputs.skip != 'true' }}
     uses: ./.github/workflows/desktop.yml
     with:
       version: ${{ needs.plan.outputs.app_version }}
       wheel_version: ${{ needs.plan.outputs.version }}
-      macos: ${{ needs.plan.outputs.macos == 'true' }}
+      macos: ${{ needs.mac.outputs.online == 'true' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
