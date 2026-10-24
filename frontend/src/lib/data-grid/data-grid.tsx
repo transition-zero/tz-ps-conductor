@@ -43,6 +43,8 @@ interface DataGridProps<TRow> {
 	filterPlaceholder?: string;
 	summary?: ReactNode;
 	actions?: ReactNode;
+	// After the Export menu, at the toolbar's end.
+	end?: ReactNode;
 	// The file name, without its extension, of the Export menu's downloads.
 	exportName?: string;
 	// What JSON export writes for each row shown; the row itself by default.
@@ -240,6 +242,7 @@ export function DataGrid<TRow>({
 	filterPlaceholder,
 	summary,
 	actions,
+	end,
 	exportName,
 	exportJson = (row) => row,
 	exportColumnar,
@@ -348,6 +351,7 @@ export function DataGrid<TRow>({
 		filterPlaceholder !== undefined ||
 		summary !== undefined ||
 		actions !== undefined ||
+		end !== undefined ||
 		exportName !== undefined;
 
 	return (
@@ -453,6 +457,7 @@ export function DataGrid<TRow>({
 								</DropdownMenuContent>
 							</DropdownMenu>
 						)}
+						{end}
 					</div>
 				</div>
 			)}

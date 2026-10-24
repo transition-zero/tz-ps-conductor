@@ -9,6 +9,7 @@ import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
+import { NetworkButtons } from "#/features/networks/network-buttons";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
@@ -152,7 +153,7 @@ export function ComponentTypeGridPage({
 			),
 		[rows],
 	);
-	const savedCount = rows.filter((row) => row.status !== "created").length;
+	const shownCount = rows.filter((row) => row.status !== "deleted").length;
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network),
 	);
@@ -313,10 +314,7 @@ export function ComponentTypeGridPage({
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
-					<Button onClick={() => setAdding(true)}>
-						<PlusIcon />
-						Add {singular(description.component_type)}
-					</Button>
+					<NetworkButtons network={networkRead} />
 				</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
@@ -334,7 +332,7 @@ export function ComponentTypeGridPage({
 				exportRow={exportedRow}
 				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}
-				summary={summaryOf(savedCount, selected.length, seriesIndex.isError)}
+				summary={summaryOf(shownCount, selected.length, seriesIndex.isError)}
 				actions={
 					<>
 						<Button
@@ -382,10 +380,11 @@ export function ComponentTypeGridPage({
 						</Button>
 					</>
 				}
-				empty={
-					<p className="text-muted-foreground text-sm">
-						No {typeLabel(type)} yet.
-					</p>
+				end={
+					<Button size="sm" onClick={() => setAdding(true)}>
+						<PlusIcon data-icon="inline-start" />
+						Add {singular(description.component_type)}
+					</Button>
 				}
 			/>
 			<SeriesSheet

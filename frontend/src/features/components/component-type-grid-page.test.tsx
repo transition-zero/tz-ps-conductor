@@ -16,6 +16,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
 import { storeDraft } from "#/test/draft";
 import {
@@ -29,6 +30,7 @@ import {
 	network,
 	networkPage,
 	portFamily,
+	runPage,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
@@ -1580,7 +1582,7 @@ test("a value that rounds to zero shows no sign, and a negative one keeps it", a
 	expect(cell("ES1-ccgt", "p_nom")).toHaveTextContent(/^-5$/);
 });
 
-test("a type with no components says so", async () => {
+test("a type with no components still shows its grid and toolbar, counting none", async () => {
 	// Arrange
 	arrange({ rows: [] });
 
@@ -1588,7 +1590,41 @@ test("a type with no components says so", async () => {
 	await renderComponentGrid();
 
 	// Assert
-	expect(await screen.findByText("No generators yet.")).toBeInTheDocument();
+	const main = within(screen.getByRole("main"));
+	expect(await main.findByLabelText("Filter rows…")).toBeInTheDocument();
+	expect(main.getByText(/^0 components/)).toBeInTheDocument();
+	expect(main.getByRole("button", { name: "Add generator" })).toBeVisible();
+	expect(screen.queryByText("No generators yet.")).not.toBeInTheDocument();
+});
+
+test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions", async () => {
+	// Arrange
+	arrange();
+	server.use(getListRunsMockHandler(runPage([])));
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const main = within(screen.getByRole("main"));
+	const exported = await main.findByRole("button", { name: "Export" });
+	const add = main.getByRole("button", { name: "Add generator" });
+	expect(
+		exported.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	const banner = within(screen.getByRole("banner"));
+	expect(
+		banner.queryByRole("button", { name: "Add generator" }),
+	).not.toBeInTheDocument();
+	expect(
+		await banner.findByRole("button", { name: "Network actions" }),
+	).toBeInTheDocument();
+	expect(banner.getByRole("button", { name: /^Run/ })).toBeInTheDocument();
+	expect(await banner.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA",
+	);
+	expect(await banner.findByText("Not run yet")).toBeInTheDocument();
 });
 
 test("a type the framework does not declare renders the not-found state naming it", async () => {

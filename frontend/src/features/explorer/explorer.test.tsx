@@ -62,10 +62,14 @@ test("<No Project> is left out of the tree while it holds no networks", async ()
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	const names = (await tree().findAllByRole("link")).map(
-		(link) => link.textContent,
+	await tree().findAllByRole("link");
+	await waitFor(() =>
+		expect(
+			tree()
+				.getAllByRole("link")
+				.map((link) => link.textContent),
+		).toEqual(["Acme", "beta"]),
 	);
-	expect(names).toEqual(["Acme", "beta"]);
 });
 
 // Each renders a full 200-project page into the tree, which a shared CI runner takes
