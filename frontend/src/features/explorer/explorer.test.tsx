@@ -162,6 +162,33 @@ test("a warehouse with no projects shows <No Project> and says so", async () => 
 	).toBeInTheDocument();
 });
 
+test("the tree's project list ends with New project, which opens the New project dialog", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("_unassigned"), project("Acme"), project("beta")]),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	const items = within(
+		(await tree().findByRole("link", { name: "beta" })).closest(
+			"ul",
+		) as HTMLElement,
+	).getAllByRole("listitem", { hidden: false });
+	expect(tree().queryByText("No projects yet.")).not.toBeInTheDocument();
+
+	// Act
+	const last = items[items.length - 1] as HTMLElement;
+	await userEvent.click(
+		within(last).getByRole("button", { name: "New project" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "New project" }),
+	).toBeInTheDocument();
+});
+
 test("the current project is selected and expanded to its networks", async () => {
 	// Arrange
 	server.use(

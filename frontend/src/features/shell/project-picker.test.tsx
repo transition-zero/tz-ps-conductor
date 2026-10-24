@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
-import { project, projectPage } from "#/test/fixtures";
+import { networkPage, project, projectPage } from "#/test/fixtures";
 import {
 	renderWithRouter,
 	screen,
@@ -43,6 +44,24 @@ test("typing in the project crumb's picker filters the projects", async () => {
 	).toBeInTheDocument();
 	expect(
 		screen.queryByRole("option", { name: /Iberia 2035/ }),
+	).not.toBeInTheDocument();
+});
+
+test("the project crumb's picker leaves out <No Project> while it holds no networks", async () => {
+	// Arrange
+	threeProjects();
+	server.use(getListNetworksMockHandler(networkPage([])));
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Iberia 2035" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: "Java-Bali dispatch" }),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("option", { name: "<No Project>" }),
 	).not.toBeInTheDocument();
 });
 

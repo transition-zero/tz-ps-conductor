@@ -1,4 +1,4 @@
-import { DotsThreeIcon } from "@phosphor-icons/react";
+import { DotsThreeIcon, PlusIcon } from "@phosphor-icons/react";
 import {
 	useQuery,
 	useSuspenseQueries,
@@ -21,7 +21,7 @@ import {
 	type NewNetworkMode,
 } from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
-import { NewProjectButton } from "#/features/projects/new-project-dialog";
+import { NewProjectDialog } from "#/features/projects/new-project-dialog";
 import { DeleteProjectItem } from "#/features/projects/project-actions";
 import {
 	FIRST_PROJECTS_PAGE,
@@ -98,6 +98,7 @@ function ExplorerTree() {
 	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
 	const others = projects.filter((project) => !isReservedProject(project.name));
 	const names = others.map((project) => project.name);
+	const [creating, setCreating] = useState(false);
 
 	return (
 		<>
@@ -114,13 +115,22 @@ function ExplorerTree() {
 						currentType={name === current ? currentType : undefined}
 					/>
 				))}
+				{others.length === 0 && (
+					<li className="px-3 py-1">
+						<p className="text-muted-foreground text-xs">No projects yet.</p>
+					</li>
+				)}
+				<SidebarMenuItem>
+					<SidebarMenuButton
+						className="text-muted-foreground"
+						onClick={() => setCreating(true)}
+					>
+						<PlusIcon />
+						<span>New project</span>
+					</SidebarMenuButton>
+				</SidebarMenuItem>
 			</SidebarMenu>
-			{others.length === 0 && (
-				<div className="flex flex-col gap-2 px-3 py-2">
-					<p className="text-muted-foreground text-xs">No projects yet.</p>
-					<NewProjectButton size="default" />
-				</div>
-			)}
+			<NewProjectDialog open={creating} onOpenChange={setCreating} />
 		</>
 	);
 }

@@ -1,5 +1,9 @@
 import { PlusIcon } from "@phosphor-icons/react";
-import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
+import {
+	useQuery,
+	useSuspenseQueries,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
@@ -9,9 +13,11 @@ import {
 	laterProjectPages,
 } from "#/features/projects/project-pages";
 import {
+	isEmptyReservedProject,
 	isReservedProject,
 	projectLabel,
 	RESERVED_PROJECT,
+	reservedNetworksQueryOptions,
 } from "#/features/projects/reserved-project";
 import { getListProjectsSuspenseQueryOptions } from "#/sdk/generated/projects/projects";
 import {
@@ -45,6 +51,7 @@ export function ProjectPicker({
 							void navigate({ to: "/projects/$project", params: { project } })
 						}
 						onCreate={() => setCreating(true)}
+						browsing
 					/>
 				</ProjectsBoundary>
 			</CrumbPicker>
@@ -58,6 +65,9 @@ interface ProjectPickerListProps {
 	currentNote?: string;
 	onPick: (project: string) => void;
 	onCreate?: () => void;
+	// For going to a project rather than choosing where a network goes: <No Project>
+	// is then left out while it is empty and not the current one.
+	browsing?: boolean;
 }
 
 export function ProjectPickerList({
@@ -65,17 +75,25 @@ export function ProjectPickerList({
 	currentNote,
 	onPick,
 	onCreate,
+	browsing = false,
 }: ProjectPickerListProps) {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const projects = useSuspenseQueries(laterProjectPages(first));
-	const names = [
-		RESERVED_PROJECT,
-		...projects
-			.map((project) => project.name)
-			.filter((name) => !isReservedProject(name)),
-	];
+	const { data: unassigned } = useQuery({
+		...reservedNetworksQueryOptions(),
+		enabled: browsing,
+	});
+	const others = projects
+		.map((project) => project.name)
+		.filter((name) => !isReservedProject(name));
+	const names =
+		browsing &&
+		!isReservedProject(current) &&
+		isEmptyReservedProject(unassigned)
+			? others
+			: [RESERVED_PROJECT, ...others];
 
 	return (
 		<Command label="Filter projects">
