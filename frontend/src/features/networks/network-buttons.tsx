@@ -1,13 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { useDraft } from "#/features/components/use-draft";
 import { frameworkName } from "#/features/frameworks/framework-name";
+import { isInFlight } from "#/features/runs/run-format";
 import type { Network } from "#/sdk/generated/model/network";
+import type { Run } from "#/sdk/generated/model/run";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { Skeleton } from "#/ui/components/skeleton";
 import {
+	announceLanding,
 	changedSinceRun,
 	LatestRunPill,
 	latestRunQueryOptions,
@@ -24,6 +28,28 @@ export function NetworkButtons({ network }: { network: Network }) {
 	const frameworks = useQuery(getListFrameworksQueryOptions());
 	const draft = useDraft(project, name);
 	const latest = latestRuns.data?.items[0];
+	const navigate = useNavigate();
+	// A toast is for a landing seen happen here, not for a run that had already
+	// finished when the page opened.
+	const seen = useRef<Run | undefined>(undefined);
+	useEffect(() => {
+		const before = seen.current;
+		seen.current = latest;
+		if (
+			latest !== undefined &&
+			before?.id === latest.id &&
+			isInFlight(before) &&
+			!isInFlight(latest)
+		) {
+			announceLanding(
+				queryClient,
+				(id) => void navigate({ to: "/runs/$id", params: { id } }),
+				project,
+				name,
+				latest,
+			);
+		}
+	}, [latest, queryClient, navigate, project, name]);
 	return (
 		<>
 			<Badge

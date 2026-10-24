@@ -5,7 +5,7 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { toast } from "sonner";
 import { DraftBar } from "#/features/components/draft-bar";
 import { useDraft } from "#/features/components/use-draft";
@@ -14,10 +14,8 @@ import {
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
-import { isInFlight } from "#/features/runs/run-format";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { invalidateAll } from "#/lib/invalidate-all";
-import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkQueryKey,
 	getGetNetworkSeriesIndexQueryOptions,
@@ -43,11 +41,7 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { ImportedSummary } from "./imported-summary";
-import {
-	announceLanding,
-	changedSinceRun,
-	latestRunQueryOptions,
-} from "./latest-run";
+import { changedSinceRun, latestRunQueryOptions } from "./latest-run";
 import { LatestRunCard } from "./latest-run-card";
 import { NetworkButtons } from "./network-buttons";
 import { NetworkComponents } from "./network-components";
@@ -99,27 +93,6 @@ export function NetworkPage({
 	const latestRuns = useQuery(latestRunQueryOptions(project, name));
 	const draft = useDraft(project, name);
 	const latest = latestRuns.data?.items[0];
-	// A toast is for a landing seen happen here, not for a run that had already
-	// finished when the page opened.
-	const seen = useRef<Run | undefined>(undefined);
-	useEffect(() => {
-		const before = seen.current;
-		seen.current = latest;
-		if (
-			latest !== undefined &&
-			before?.id === latest.id &&
-			isInFlight(before) &&
-			!isInFlight(latest)
-		) {
-			announceLanding(
-				queryClient,
-				(id) => void navigate({ to: "/runs/$id", params: { id } }),
-				project,
-				name,
-				latest,
-			);
-		}
-	}, [latest, queryClient, navigate, project, name]);
 	// Read when the edit starts: a refresh while the editor is open must not let the
 	// draft overwrite a description the person never saw.
 	const editedVersion = useRef<string | null | undefined>(undefined);

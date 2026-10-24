@@ -292,7 +292,13 @@ function NewNetworkForm({
 			onSubmittingChange(false);
 		}
 		const shown = importToast(
-			{ project, file, name: value.name.trim(), framework: value.framework },
+			{
+				project,
+				file,
+				name: value.name.trim(),
+				framework: value.framework,
+				...(description !== "" ? { description } : {}),
+			},
 			{ queryClient, openNetwork: (imported) => void openImported(imported) },
 		);
 		inFlight.current = shown;

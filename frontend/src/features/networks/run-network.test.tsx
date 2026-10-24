@@ -707,11 +707,48 @@ test("a run that finishes refreshes the network's version and toasts with a link
 
 	// Assert
 	expect(await screen.findByText("Results of run r-1")).toBeInTheDocument();
-	const toast = await screen.findByText(
-		"Run finished · objective 1.234 × 10⁹.",
-	);
-	expect(toast).toBeInTheDocument();
+	expect(
+		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+	).toBeInTheDocument();
+	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
+});
+
+test("a run that lands on the component type page refreshes its components and toasts", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	arrangeGenerators();
+	let componentReads = 0;
+	server.use(
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage(landed ? [SUCCEEDED] : [RUNNING])),
+		),
+		http.get("*/projects/:project/networks/:name/components/:type", () => {
+			componentReads += 1;
+			return HttpResponse.json(
+				componentPage([component("Generator", "ES1-ccgt", { p_nom: 3300 })], {
+					versionId: landed ? "v-10" : "v-8",
+				}),
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${PAGE}/components/generators` });
+	expect(await pill()).toHaveTextContent("Running");
+	await waitFor(() => expect(componentReads).toBeGreaterThan(0));
+	const readsBefore = componentReads;
+
+	// Act
+	landed = true;
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+	).toBeInTheDocument();
+	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
+	await waitFor(() => expect(componentReads).toBeGreaterThan(readsBefore));
 });
 
 test("a started run joins the history, and its landing updates it", async () => {

@@ -49,6 +49,10 @@ export function NetworkPicker({
 	);
 }
 
+function PickerMessage({ children }: { children: ReactNode }) {
+	return <p className="px-3 py-2 text-muted-foreground text-sm">{children}</p>;
+}
+
 // Mounted only while the picker is open, so a page reads its project's networks only
 // when they are asked for.
 function NetworkList({
@@ -63,7 +67,11 @@ function NetworkList({
 	const navigate = useNavigate();
 	const networks = useQuery(getListNetworksQueryOptions(project));
 	if (networks.data === undefined) {
-		return <Skeleton className="m-2 h-8" />;
+		return networks.isError ? (
+			<PickerMessage>Networks could not be loaded.</PickerMessage>
+		) : (
+			<Skeleton className="m-2 h-8" />
+		);
 	}
 	return (
 		<Command label="Filter networks">
@@ -125,7 +133,11 @@ export function TypePicker({
 	return (
 		<CrumbPicker label={label} triggerLabel="Switch component type">
 			{types.data === undefined ? (
-				<Skeleton className="m-2 h-8" />
+				read.isError || types.isError ? (
+					<PickerMessage>Component types could not be loaded.</PickerMessage>
+				) : (
+					<Skeleton className="m-2 h-8" />
+				)
 			) : (
 				<Command label="Filter component types">
 					<CommandInput placeholder="Filter component types" />

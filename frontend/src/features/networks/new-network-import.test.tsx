@@ -656,7 +656,7 @@ test("an import that fails after the dialog is closed says so", async () => {
 	).toBeInTheDocument();
 });
 
-test("a name taken while a closed dialog's import waited offers Import as the next free name, which imports again", async () => {
+test("a name taken while a closed dialog's import waited offers Import as the next free name, which imports again with its description", async () => {
 	// Arrange
 	pollEveryTick();
 	let listed = networkPage([]);
@@ -701,6 +701,10 @@ test("a name taken while a closed dialog's import waited offers Import as the ne
 	const name = within(dialog).getByLabelText("Name");
 	await userEvent.clear(name);
 	await userEvent.type(name, "seville");
+	await userEvent.type(
+		within(dialog).getByLabelText("Description"),
+		"Southern Spain",
+	);
 	await submitImport(dialog);
 	await within(dialog).findByRole("button", { name: /Importing…/ });
 	await userEvent.click(
@@ -729,6 +733,7 @@ test("a name taken while a closed dialog's import waited offers Import as the ne
 	await waitFor(() => expect(sent).toHaveLength(2));
 	expect(sent[1]?.query.get("name")).toBe("seville 2");
 	expect(sent[1]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[1]?.query.get("description")).toBe("Southern Spain");
 	expect(sent[1]?.fileName).toBe("example_3.nc");
 	expect(await screen.findByText("Imported seville 2.")).toBeInTheDocument();
 });

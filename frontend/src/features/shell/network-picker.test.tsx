@@ -1,3 +1,4 @@
+import { http } from "msw";
 import { expect, test } from "vitest";
 import {
 	getGetNetworkMockHandler,
@@ -17,7 +18,14 @@ import {
 	project,
 	projectPage,
 } from "#/test/fixtures";
-import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
+import { problemResponse } from "#/test/problem";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const BASE = network("Iberia 2035", "iberia-base", {
@@ -112,4 +120,55 @@ test("the type crumb's picker lists the framework's types and opens the one pick
 			"/projects/Iberia 2035/networks/iberia-base/components/buses",
 		),
 	);
+});
+
+test("the network crumb's picker says when the networks could not be loaded", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/projects/:project/networks", () =>
+			problemResponse(500, "internal", "The store is unavailable."),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "iberia-base" }),
+	);
+
+	// Assert
+	expect(
+		await within(
+			await screen.findByRole("dialog", { name: "Switch network" }),
+		).findByText("Networks could not be loaded."),
+	).toBeInTheDocument();
+});
+
+test("the type crumb's picker says when the component types could not be loaded", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			problemResponse(500, "internal", "The registry is unavailable."),
+		),
+	);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "generators" }),
+	);
+
+	// Assert
+	expect(
+		await within(
+			await screen.findByRole("dialog", { name: "Switch component type" }),
+		).findByText("Component types could not be loaded."),
+	).toBeInTheDocument();
 });
