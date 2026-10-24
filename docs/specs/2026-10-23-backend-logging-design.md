@@ -41,9 +41,13 @@ shipped `tz_ps_*` package installs one `NullHandler` on its top logger in `__ini
 nothing else. A caller who builds the objects themselves configures logging themselves.
 
 **Third-party loggers go through the same handlers.** `uvicorn`, `uvicorn.error`,
-`uvicorn.access`, `dbos`, `alembic`, `sqlalchemy`, `httpx` take our format. `pypsa`,
-`linopy` (and `calliope`, D13) reach the process file and console at WARNING only; the run
-log holds their detail. Both uvicorn launchers pass `log_config=None`.
+`uvicorn.access`, `dbos`, `alembic`, `sqlalchemy`, `httpx` take our format. A solve
+library's logger reaches the process file and console at WARNING only; the run log holds
+its detail. The composer names no such library: the plug-in package that brings one
+declares its logger under the `tz_ps_composer.library_loggers` entry point
+(`LIBRARY_LOGGER_ENTRY_POINT_GROUP` in `tz_ps_ports`), as `tz_ps_solver_pypsa` declares
+`pypsa` and `linopy`, and `tz_ps_solver_calliope` and `tz_ps_reader_calliope` declare
+`calliope` (D13). Both uvicorn launchers pass `log_config=None`.
 
 **Messages name the subject first and stay bounded.** `%`-style, `%r` for names and ids,
 no f-strings. A collection is logged as a count and its first id. A stored document is
@@ -279,7 +283,10 @@ D4 puts the contextvars in `tz_ps_ports`, which `tz_ps_http` reached only throug
 
 - `tz_ps_composer.logging_config`: route the third-party loggers; install the context
   filter; build the child's forwarding handler in `configure_forwarded_logging`, with the
-  WARNING floor for `pypsa`, `linopy` and `calliope`; the format gains the context.
+  WARNING floor for every logger declared under `tz_ps_composer.library_loggers`; the
+  format gains the context.
+- `tz_ps_solver_pypsa`, `tz_ps_solver_calliope`, `tz_ps_reader_calliope`: declare
+  `pypsa` and `linopy`, or `calliope`, under `tz_ps_composer.library_loggers`.
 - `tz_ps_composer.solve_process`: configure the child from `build_logging_config()`.
 - `tz_ps_composer.telemetry`: the stdlib-to-OTel bridge.
 - `tz_ps_ports`: the `request`, `run` and `job` contextvars; `SolveRequestRecord` carries

@@ -19,7 +19,7 @@ from typing import ClassVar, override
 
 from pydantic import BaseModel, ConfigDict, field_validator
 from tz_ps_models import Config, NetworkFileWarning
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
+from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, LIBRARY_LOGGER_ENTRY_POINT_GROUP
 
 _OWN_LOGGER_NAMES = (
     "tz_ps_datawarehouse",
@@ -36,9 +36,8 @@ _THIRD_PARTY_LOGGER_NAMES = (
     "alembic",
     "httpx",
 )
-_SOLVE_LIBRARY_LOGGER_NAMES = ("pypsa", "linopy", "calliope")
-# The solve libraries' detail is the run log's. sqlalchemy's INFO is every SQL statement.
-_WARNING_ONLY_LOGGER_NAMES = (*_SOLVE_LIBRARY_LOGGER_NAMES, "sqlalchemy")
+# sqlalchemy's INFO is every SQL statement.
+_WARNING_ONLY_LOGGER_NAMES = ("sqlalchemy",)
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
 SOLVER_ENTRY_POINT_GROUP = "tz_ps_runner.solvers"
 
@@ -60,6 +59,15 @@ def _list_logger_names() -> tuple[str, ...]:
         for entry_point in importlib.metadata.entry_points(group=group)
     }
     return (*_OWN_LOGGER_NAMES, *sorted(plugins))
+
+
+def _list_library_logger_names() -> tuple[str, ...]:
+    declared = importlib.metadata.entry_points(group=LIBRARY_LOGGER_ENTRY_POINT_GROUP)
+    return tuple(sorted({entry_point.value for entry_point in declared}))
+
+
+def _list_warning_only_logger_names() -> tuple[str, ...]:
+    return (*_list_library_logger_names(), *_WARNING_ONLY_LOGGER_NAMES)
 
 
 _FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
@@ -141,7 +149,7 @@ def configure_logging(config: LoggingConfig) -> None:
         lowest_level = _calculate_lowest_level(effective)
         for name in (*_list_logger_names(), *_THIRD_PARTY_LOGGER_NAMES):
             _set_handlers(logging.getLogger(name), handlers, lowest_level)
-        for name in _WARNING_ONLY_LOGGER_NAMES:
+        for name in _list_warning_only_logger_names():
             _set_handlers(logging.getLogger(name), handlers, logging.WARNING)
 
         _last_applied = effective
@@ -177,27 +185,35 @@ def configure_forwarded_logging(
             logger.setLevel(_calculate_lowest_level(config))
         root = logging.getLogger()
         _remove_forwarding_handlers(root)
-        root.addHandler(_ForwardingHandler(write_log_record))
+        root.addHandler(_ForwardingHandler(write_log_record, _list_library_logger_names()))
         _last_applied = None
 
 
 class _SolveLibraryFloor(logging.Filter):
     """The process that started this one handles a forwarded record without checking its
-    logger's level, so only this drops a solve library's records below WARNING."""
+    logger's level, so only this drops a library's records below WARNING."""
+
+    def __init__(self, library_logger_names: tuple[str, ...]) -> None:
+        super().__init__()
+        self._library_logger_names = library_logger_names
 
     @override
     def filter(self, record: logging.LogRecord) -> bool:
-        return (
-            record.levelno >= logging.WARNING
-            or record.name.partition(".")[0] not in _SOLVE_LIBRARY_LOGGER_NAMES
+        return record.levelno >= logging.WARNING or not any(
+            record.name == name or record.name.startswith(f"{name}.")
+            for name in self._library_logger_names
         )
 
 
 class _ForwardingHandler(logging.Handler):
-    def __init__(self, write_log_record: Callable[[logging.LogRecord], None]) -> None:
+    def __init__(
+        self,
+        write_log_record: Callable[[logging.LogRecord], None],
+        library_logger_names: tuple[str, ...],
+    ) -> None:
         super().__init__()
         self._write_log_record = write_log_record
-        self.addFilter(_SolveLibraryFloor())
+        self.addFilter(_SolveLibraryFloor(library_logger_names))
 
     @override
     def emit(self, record: logging.LogRecord) -> None:
@@ -289,7 +305,7 @@ def clear_logging_handlers() -> None:
         logger.setLevel(logging.NOTSET)
         logger.addHandler(logging.NullHandler())
     _remove_forwarding_handlers(logging.getLogger())
-    for name in (*_THIRD_PARTY_LOGGER_NAMES, *_WARNING_ONLY_LOGGER_NAMES):
+    for name in (*_THIRD_PARTY_LOGGER_NAMES, *_list_warning_only_logger_names()):
         logger = logging.getLogger(name)
         _remove_handlers(logger)
         logger.propagate = True

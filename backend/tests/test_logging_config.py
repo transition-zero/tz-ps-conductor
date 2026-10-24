@@ -4,13 +4,16 @@ configure_logging()'s handler setup.
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 import logging.handlers
 import re
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from tz_ps_ports import LIBRARY_LOGGER_ENTRY_POINT_GROUP
 
 from tz_ps_composer.logging_config import (
     FileLoggingConfig,
@@ -173,6 +176,28 @@ class TestConfigureLogging:
 _OUR_TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
 
 
+class _DeclaredLibraryLogger:
+    name = "tz_test_declared_library"
+    value = "tz_test_declared_library"
+
+
+@pytest.fixture
+def declared_library() -> Generator[str]:
+    """A library logger only an installed distribution's entry point names."""
+    real = importlib.metadata.entry_points
+
+    def with_the_declared_logger(*, group: str) -> object:
+        if group == LIBRARY_LOGGER_ENTRY_POINT_GROUP:
+            return [*real(group=group), _DeclaredLibraryLogger()]
+        return real(group=group)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(importlib.metadata, "entry_points", with_the_declared_logger)
+        yield _DeclaredLibraryLogger.value
+        # While still patched, so the reset reaches the declared logger.
+        clear_logging_handlers()
+
+
 def _configure_a_file_at_info(tmp_path: Path) -> Path:
     log_path = tmp_path / "composer.log"
     configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
@@ -218,6 +243,20 @@ class TestThirdPartyRouting:
         # Assert
         assert log_path.read_text(encoding="utf-8") == ""
 
+    def test_a_declared_library_reaches_the_file_at_warning_only(
+        self, tmp_path: Path, declared_library: str
+    ) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+
+        # Act
+        logging.getLogger(declared_library).info("a declared library's detail")
+        logging.getLogger(declared_library).warning("a declared library's warning")
+
+        # Assert
+        line = f"{_OUR_TIMESTAMP} WARNING {declared_library} a declared library's warning"
+        assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
+
     def test_an_info_from_uvicorn_reaches_the_file(self, tmp_path: Path) -> None:
         # Arrange
         log_path = _configure_a_file_at_info(tmp_path)
@@ -249,3 +288,17 @@ class TestForwardedLogging:
         logger = logging.getLogger(_LOGGER_NAME)
         assert (logger.handlers, logger.propagate, logger.level) == ([], True, logging.DEBUG)
         assert [record.getMessage() for record in forwarded] == ["handed on"]
+
+    def test_a_declared_library_is_handed_on_at_warning_only(self, declared_library: str) -> None:
+        # Arrange: a solver lowers its library's logger for the span of a solve.
+        forwarded: list[logging.LogRecord] = []
+        configure_forwarded_logging(LoggingConfig(console_level="DEBUG"), forwarded.append)
+        logging.getLogger(declared_library).setLevel(logging.DEBUG)
+        logger = logging.getLogger(f"{declared_library}.optimization")
+
+        # Act
+        logger.info("a declared library's detail")
+        logger.warning("a declared library's warning")
+
+        # Assert
+        assert [record.getMessage() for record in forwarded] == ["a declared library's warning"]
