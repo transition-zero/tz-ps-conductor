@@ -22,6 +22,7 @@ import {
 	projectPage,
 	version,
 } from "#/test/fixtures";
+import { type ReservedListing, serveReservedListing } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
@@ -69,15 +70,18 @@ function warehouse(networks: Record<string, Network[]>): Warehouse {
 	return state;
 }
 
-function iberia(others: Network[] = []) {
+function iberia(others: Network[] = [], loose: Network[] = []) {
 	return warehouse({
 		[SOURCE]: [
 			network(SOURCE, "iberia-base", { version_id: "v-7" }),
 			network(SOURCE, "iberia-base 2"),
 		],
 		[OTHER]: others,
+		_unassigned: loose,
 	});
 }
+
+const LOOSE = [network("_unassigned", "loose-network")];
 
 function captureCopy(state: Warehouse) {
 	const sent: { body?: unknown; params?: Record<string, unknown> } = {};
@@ -146,7 +150,7 @@ test("save as new network opens on the source's project with the next free varia
 
 test("the project picker lists every project and can be searched", async () => {
 	// Arrange
-	iberia();
+	iberia([], LOOSE);
 	const dialog = await openSaveAs();
 	await userEvent.click(within(dialog).getByLabelText("Project"));
 
@@ -167,6 +171,54 @@ test("the project picker lists every project and can be searched", async () => {
 	expect(
 		screen.getAllByRole("option").map((option) => option.textContent),
 	).toEqual(["<No Project>", "Iberia 2035 (selected)", OTHER]);
+});
+
+test.each<{ when: string; reserved: ReservedListing }>([
+	{ when: "while its listing loads", reserved: "loading" },
+	{ when: "while it holds no network", reserved: "no network" },
+	{ when: "when its listing fails", reserved: "failed" },
+])("the project picker leaves out <No Project> $when", async ({ reserved }) => {
+	// Arrange
+	iberia();
+	serveReservedListing(reserved);
+	const dialog = await openSaveAs();
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+
+	// Assert
+	await screen.findByRole("option", { name: OTHER });
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(
+		screen.getAllByRole("option").map((option) => option.textContent),
+	).toEqual(["Iberia 2035 (selected)", OTHER]);
+});
+
+test("from a network in <No Project>, the project picker lists it while its listing loads", async () => {
+	// Arrange
+	warehouse({ _unassigned: [network("_unassigned", "loose-network")] });
+	serveReservedListing("loading");
+	await renderWithRouter({
+		initialLocation: "/projects/_unassigned/networks/loose-network",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Save as new network…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save as new network",
+	});
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+
+	// Assert
+	await screen.findByRole("option", { name: OTHER });
+	expect(
+		screen.getAllByRole("option").map((option) => option.textContent),
+	).toEqual(["<No Project> (selected)", SOURCE, OTHER]);
 });
 
 test("switching project suggests the next free variant among that project's networks", async () => {
@@ -310,7 +362,7 @@ test("a copy at the current version with no description sends neither", async ()
 
 test("<No Project> can be chosen and is sent as the reserved project", async () => {
 	// Arrange
-	const state = iberia();
+	const state = iberia([], LOOSE);
 	const sent = captureCopy(state);
 	const dialog = await openSaveAs();
 

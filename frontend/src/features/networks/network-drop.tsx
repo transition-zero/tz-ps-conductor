@@ -199,7 +199,7 @@ export function NetworkDrop() {
 				open={asking?.step === "create"}
 				onOpenChange={(next) => {
 					if (!next) {
-						setAsking(undefined);
+						setAsking((current) => current && { ...current, step: "pick" });
 					}
 				}}
 				onCreated={pick}

@@ -15,7 +15,6 @@ import {
 import {
 	isReservedProject,
 	projectLabel,
-	RESERVED_PROJECT,
 	reservedNetworksQueryOptions,
 	shownProjectNames,
 } from "#/features/projects/reserved-project";
@@ -51,7 +50,6 @@ export function ProjectPicker({
 							void navigate({ to: "/projects/$project", params: { project } })
 						}
 						onCreate={() => setCreating(true)}
-						browsing
 					/>
 				</ProjectsBoundary>
 			</CrumbPicker>
@@ -65,9 +63,6 @@ interface ProjectPickerListProps {
 	currentNote?: string;
 	onPick: (project: string) => void;
 	onCreate?: () => void;
-	// For going to a project rather than choosing where a network goes: <No Project>
-	// is then listed by `shownProjectNames`; otherwise it is always listed.
-	browsing?: boolean;
 	reservedLast?: boolean;
 }
 
@@ -76,21 +71,18 @@ export function ProjectPickerList({
 	currentNote,
 	onPick,
 	onCreate,
-	browsing = false,
 	reservedLast = false,
 }: ProjectPickerListProps) {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const projects = useSuspenseQueries(laterProjectPages(first));
-	const { data: unassigned } = useQuery({
-		...reservedNetworksQueryOptions(),
-		enabled: browsing,
-	});
-	const listed = projects.map((project) => project.name);
-	const shown = browsing
-		? shownProjectNames(listed, unassigned, current)
-		: [RESERVED_PROJECT, ...listed.filter((name) => !isReservedProject(name))];
+	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
+	const shown = shownProjectNames(
+		projects.map((project) => project.name),
+		unassigned,
+		current,
+	);
 	const names = reservedLast
 		? [
 				...shown.filter((name) => !isReservedProject(name)),
