@@ -401,6 +401,47 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	expect(sent?.name).toBe("Iberia 2035");
 });
 
+test("a field's message shows on hovering its icon or on keyboard focus, not on a click", async () => {
+	// Arrange
+	const message = "The spaces at the start and end will be removed.";
+	const tooltip = () =>
+		screen.queryByText(message, { selector: "[data-slot=tooltip-content]" });
+	const dialog = await openDialog();
+	await typeName(dialog, " Iberia 2035 ");
+	const name = within(dialog).getByLabelText("Name");
+	expect(tooltip()).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.tab();
+	await userEvent.tab({ shift: true });
+
+	// Assert
+	expect(name).toHaveFocus();
+	await waitFor(() => expect(tooltip()).toBeInTheDocument());
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	await waitFor(() => expect(tooltip()).not.toBeInTheDocument());
+
+	// Act
+	await userEvent.click(name);
+
+	// Assert
+	expect(tooltip()).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.hover(
+		name.parentElement?.querySelector(
+			"[data-slot=tooltip-trigger]",
+		) as HTMLElement,
+	);
+
+	// Assert
+	await waitFor(() => expect(tooltip()).toBeInTheDocument());
+});
+
 test("a name already in use in any case is refused before it is sent", async () => {
 	// Arrange
 	let posted = false;

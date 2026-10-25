@@ -19,6 +19,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/ui/components/popover";
+import { useKeyboardFocusWithin } from "#/ui/hooks/use-keyboard-focus";
 import { BoolToggle } from "../bool-toggle";
 import {
 	type FieldHelper,
@@ -37,10 +38,11 @@ import { componentRowsQueryOptions } from "../rows/component-rows";
 import { singular } from "../type-label";
 import { useDraft } from "../use-draft";
 
-// A field's help shows while focus is inside the row and is otherwise left to screen
-// readers, through the input's aria-describedby. It floats over the rows below and
-// lets clicks through: in the flow, its collapse on blur would move the next row
-// between mousedown and mouseup, and a click on a checkbox there would be lost.
+// A field's help shows while its name is hovered or the row has keyboard focus, and is
+// otherwise left to screen readers, through the input's aria-describedby. It floats
+// over the rows below and lets clicks through: in the flow, its collapse on blur would
+// move the next row between mousedown and mouseup, and a click on a checkbox there
+// would be lost.
 export function SheetRow({
 	label,
 	htmlFor,
@@ -59,12 +61,14 @@ export function SheetRow({
 	children: (describedBy: string | undefined) => ReactNode;
 }) {
 	const [hovered, setHovered] = useState(false);
+	const keyboard = useKeyboardFocusWithin();
 	const helpId = useId();
 	const helped = help !== undefined && help !== "";
 	const describedBy = helped ? helpId : undefined;
 	return (
 		<Field
 			data-invalid={invalid}
+			{...keyboard.handlers}
 			className="gap-1 @sm:grid @sm:grid-cols-[9rem_minmax(0,1fr)] @sm:items-start @sm:gap-x-3"
 		>
 			<div className="relative flex min-w-0 flex-col @sm:min-h-7 @sm:justify-center">
@@ -86,7 +90,7 @@ export function SheetRow({
 					<p
 						id={helpId}
 						className={
-							hovered
+							hovered || keyboard.focused
 								? "pointer-events-none absolute start-0 top-full z-10 mt-1 w-72 max-w-[80vw] rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
 								: "sr-only"
 						}
@@ -239,6 +243,7 @@ function CellControl({
 					value={text === "" ? null : text === "true"}
 					fallback={asBool(field.default)}
 					resettable={field.required !== true}
+					invalid={invalid}
 					describedBy={describedBy}
 					onChange={(value) => onText(value === null ? "" : String(value))}
 				/>

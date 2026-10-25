@@ -4,7 +4,9 @@ import {
 	type ComponentProps,
 	cloneElement,
 	type ReactElement,
+	useEffect,
 	useId,
+	useState,
 } from "react";
 import { FieldDescription } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
@@ -13,6 +15,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
+import { useKeyboardFocusWithin } from "#/ui/hooks/use-keyboard-focus";
 import { isUntrimmed } from "./names";
 
 export interface FieldMessages {
@@ -60,7 +63,8 @@ const PLACE: Record<IconPlace, string> = {
 };
 
 /** Shows a field's error or warning on its control, not on a line below: a red or
- * amber border, and an icon whose tooltip holds the message. The message is also the
+ * amber border, and an icon whose tooltip holds the message, shown on hovering the
+ * icon or while the control has keyboard focus. The message is also the
  * control's accessible description, so a screen reader hears it. The one child is the
  * control; it must pass `className` and the `aria-*` props to its element. */
 export function FieldControl({
@@ -74,8 +78,17 @@ export function FieldControl({
 	children: ReactElement<ControlProps>;
 }) {
 	const id = useId();
+	const iconId = useId();
+	const [hovered, setHovered] = useState(false);
+	const keyboard = useKeyboardFocusWithin();
 	const own = children.props;
 	const message = messageText({ error, warning, value });
+	// The icon unmounts under the pointer with no mouse leave.
+	useEffect(() => {
+		if (message === undefined) {
+			setHovered(false);
+		}
+	}, [message]);
 	const isError = error !== undefined;
 	const control = cloneElement(children, {
 		"aria-invalid": isError || own["aria-invalid"] === true || undefined,
@@ -93,15 +106,25 @@ export function FieldControl({
 	});
 	const Icon = isError ? WarningCircleIcon : WarningIcon;
 	return (
-		<div className="relative">
+		<div className="relative" {...keyboard.handlers}>
 			{control}
 			{message !== undefined && (
 				<>
 					<span id={id} className="sr-only">
 						{message}
 					</span>
-					<Tooltip>
+					<Tooltip
+						open={hovered || keyboard.focused}
+						triggerId={iconId}
+						onOpenChange={(open, details) => {
+							setHovered(open);
+							if (details.reason === "escape-key") {
+								keyboard.setFocused(false);
+							}
+						}}
+					>
 						<TooltipTrigger
+							id={iconId}
 							render={<button type="button" aria-hidden tabIndex={-1} />}
 							className={cn(
 								"absolute flex",

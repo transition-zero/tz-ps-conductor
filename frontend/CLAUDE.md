@@ -192,6 +192,7 @@ them is a review finding. Paths are under `src/`.
 | A field's help text | `FieldMessage` | `features/forms/field-message` |
 | A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
+| Whether focus inside an element came from the keyboard, not a click; `:focus-visible` cannot tell them apart in a text input | `useKeyboardFocusWithin` | `ui/hooks/use-keyboard-focus` |
 | A drop of files on the window | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
 | The files of a chosen or dropped folder | `collectFiles`, `countLeftOut` | `lib/collect-files` |
 | A tree of rows with check boxes | `CheckTree` | `ui/components/check-tree` |

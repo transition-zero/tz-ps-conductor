@@ -125,7 +125,6 @@ test.each([
 			.closest("[data-slot=field]")
 			?.querySelector("[data-slot=field-label]") as HTMLElement;
 		expect(input).toHaveAccessibleDescription(description);
-		input.focus();
 		expect(sheet.getByText(description)).toHaveClass("sr-only");
 
 		// Act
@@ -145,6 +144,87 @@ test.each([
 		);
 	},
 );
+
+test.each([
+	["textbox", "P Nom", "Nominal power."],
+	["combobox", "Bus", "The bus the generator feeds."],
+	["checkbox", "Committable, default", "Use unit commitment."],
+] as const)(
+	"a %s's description is shown under its name while it has keyboard focus",
+	async (role, name, description) => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		const input = sheet.getByRole(role, { name });
+		input.focus();
+		await userEvent.tab();
+		expect(sheet.getByText(description)).toHaveClass("sr-only");
+
+		// Act
+		await userEvent.tab({ shift: true });
+
+		// Assert
+		expect(input).toHaveFocus();
+		expect(sheet.getByText(description)).not.toHaveClass("sr-only");
+
+		// Act
+		await userEvent.tab();
+
+		// Assert
+		expect(sheet.getByText(description)).toHaveClass("sr-only");
+	},
+);
+
+test("a click into a field does not show its description", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(sheet.getByRole("textbox", { name: "P Nom" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveFocus();
+	expect(sheet.getByText("Nominal power.")).toHaveClass("sr-only");
+});
+
+test("a required bool field left unset is marked invalid on its checkbox", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			HttpResponse.json(
+				params.type === "generators"
+					? componentTypeDescription("Generator", "generators", {
+							fields: [
+								field("active", {
+									display_name: "Active",
+									value_type: "bool",
+									required: true,
+								}),
+								field("p_nom", { display_name: "P Nom", default: 0 }),
+							],
+						})
+					: DESCRIPTIONS[String(params.type)],
+			),
+		),
+	);
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(name);
+	await userEvent.type(name, "ES2");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	const active = sheet.getByRole("checkbox", { name: "Active, default" });
+	await waitFor(() => expect(active).toBeInvalid());
+	expect(active).toHaveAccessibleDescription("Active is required.");
+});
 
 test("a field with no description has none", async () => {
 	// Arrange

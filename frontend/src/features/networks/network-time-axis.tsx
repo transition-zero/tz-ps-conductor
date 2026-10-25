@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { formatCount } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
 import { getGetNetworkSeriesIndexQueryOptions } from "#/sdk/generated/networks/networks";
@@ -22,6 +23,10 @@ function stepOf(timesteps: readonly string[]): string {
 
 export function NetworkTimeAxis({ network }: { network: Network }) {
 	const timesteps = network.timesteps ?? [];
+	const step = useMemo(
+		() => stepOf(network.timesteps ?? []),
+		[network.timesteps],
+	);
 	const index = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(network.project, network.name),
 	);
@@ -43,7 +48,7 @@ export function NetworkTimeAxis({ network }: { network: Network }) {
 						<dt className="text-muted-foreground">Timesteps</dt>
 						<dd className="tabular-nums">{formatCount(timesteps.length)}</dd>
 						<dt className="text-muted-foreground">Step</dt>
-						<dd>{stepOf(timesteps)}</dd>
+						<dd>{step}</dd>
 						<dt className="text-muted-foreground">First</dt>
 						<dd className="font-mono">{timesteps[0]}</dd>
 						<dt className="text-muted-foreground">Last</dt>
