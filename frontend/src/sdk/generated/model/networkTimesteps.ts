@@ -64,7 +64,8 @@ export interface NetworkTimesteps {
      * How long each timestep lasts, as an ISO 8601 duration of days, hours,
      * minutes and seconds, such as `PT1H` or `P1D`. A zero, negative or calendar
      * duration is refused. Given, every label must be a timestamp and the labels
-     * must ascend. Left out or null, the network's resolution is kept.
+     * must ascend. Left out or null, the network's resolution is kept when the
+     * labels are unchanged, and dropped when they change.
      * @nullable
      */
   resolution?: string | null;

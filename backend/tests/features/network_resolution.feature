@@ -87,11 +87,15 @@ Feature: The resolution of a network's time axis
     Then the network's timesteps are "b", "a" and "c", in that order
     And its resolution is unset
 
-  Scenario: Setting new timesteps with no resolution drops the resolution
-    Given a network on a stub framework with no series, an hourly time axis and resolution "PT1H"
-    When the modeller sets its timesteps to "2030-01-01T00:00:00", "2030-01-02T00:00:00" and "2030-01-03T00:00:00" with no resolution
-    Then the network's timesteps are "2030-01-01T00:00:00", "2030-01-02T00:00:00" and "2030-01-03T00:00:00", in that order
-    And its resolution is unset
+  Scenario Outline: Setting new timesteps with no resolution drops the resolution
+    Given a saved network on a stub framework with no series, an hourly time axis and resolution "PT1H"
+    When <who> sets its timesteps to "2030-01-01T00:00:00", "2030-01-02T00:00:00" and "2030-01-03T00:00:00" with no resolution <through>
+    Then the stored network's timesteps are "2030-01-01T00:00:00", "2030-01-02T00:00:00" and "2030-01-03T00:00:00", in that order, and its resolution is unset
+
+    Examples:
+      | who          | through                        |
+      | the modeller | and saves                      |
+      | a client     | through the time-axis endpoint |
 
   Scenario: Labels that are not timestamps hand over no resolution
     Given a saved network on a stub framework with timesteps "low", "mid" and "high" and no resolution

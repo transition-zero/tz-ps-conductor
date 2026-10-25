@@ -213,7 +213,7 @@ def _(
 
 @given(
     parsers.parse(
-        "a network on a stub framework with no series, an hourly time axis and resolution "
+        "a saved network on a stub framework with no series, an hourly time axis and resolution "
         '"{resolution}"'
     )
 )
@@ -223,10 +223,14 @@ def _(
     monkeypatch: pytest.MonkeyPatch,
     resolution: str,
 ) -> None:
-    _start_stub(stub_run_context, monkeypatch)
-    network = build_stub_network(stub_run_context, _hourly(3), with_series=False)
-    network.set_time_axis(_hourly(3), resolution=resolution)
-    resolution_context.network = network
+    _build_saved(
+        resolution_context,
+        stub_run_context,
+        monkeypatch,
+        _hourly(3),
+        with_series=False,
+        resolution=resolution,
+    )
 
 
 @given(
@@ -330,6 +334,29 @@ def _(resolution_context: ResolutionContext, labels: str) -> None:
     network = resolution_context.network
     assert network is not None
     network.set_time_axis(re.findall(r'"([^"]*)"', labels))
+
+
+@when(
+    parsers.re(
+        r"(?:the modeller|a client) sets its timesteps to (?P<labels>.+) with no resolution "
+        r"(?P<through>and saves|through the time-axis endpoint)$"
+    )
+)
+def _(
+    resolution_context: ResolutionContext,
+    lifecycle_context: LifecycleContext,
+    labels: str,
+    through: str,
+) -> None:
+    network = resolution_context.network
+    assert network is not None
+    timesteps = re.findall(r'"([^"]*)"', labels)
+    if through == "and saves":
+        network.set_time_axis(timesteps)
+        network.save(title="new timesteps")
+        return
+    response = _put_time_axis(resolution_context, lifecycle_context, timesteps, None)
+    assert response.status_code == 200, response.json()
 
 
 # -- Then --------------------------------------------------------------------
@@ -449,6 +476,19 @@ def _(resolution_context: ResolutionContext) -> None:
     assert resolution_context.network.resolution is None
 
 
+@then(
+    parsers.parse(
+        "the stored network's timesteps are {labels}, in that order, and its resolution is unset"
+    )
+)
+def _(resolution_context: ResolutionContext, labels: str) -> None:
+    network = resolution_context.network
+    assert network is not None
+    stored = Project.get(network.project_name).get_network(network.name)
+    assert stored.timesteps == tuple(re.findall(r'"([^"]*)"', labels))
+    assert stored.resolution is None
+
+
 @then("the series reads 10, 20 and 30 on the new snapshots")
 def _(resolution_context: ResolutionContext) -> None:
     assert resolution_context.error is None, repr(resolution_context.error)
@@ -516,14 +556,15 @@ def _put_time_axis(
     context: ResolutionContext,
     lifecycle_context: LifecycleContext,
     labels: list[str],
-    resolution: str,
+    resolution: str | None,
 ) -> Response:
     network = context.network
     assert network is not None
     url = f"{network_url(network.project_name, network.name)}/timesteps"
-    context.response = put(
-        _client(context, lifecycle_context), url, {"timesteps": labels, "resolution": resolution}
-    )
+    body: dict[str, object] = {"timesteps": labels}
+    if resolution is not None:
+        body["resolution"] = resolution
+    context.response = put(_client(context, lifecycle_context), url, body)
     return context.response
 
 
