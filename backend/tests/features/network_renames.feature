@@ -105,6 +105,22 @@ Feature: Renaming a network
       | versioned   |
       | unversioned |
 
+  Scenario Outline: A taken name refuses the description sent with it on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" described as "2030 pathways"
+    And network "central" is created in "acme" on the "pypsa" framework
+    And network "baseline" of "acme" is renamed to "central" and described as "2040 pathways"
+    Then the API answers 409
+    And the problem is a "network-exists"
+    When network "baseline" of "acme" is fetched
+    Then the network reports description "2030 pathways"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
   Scenario Outline: A name a network cannot take is refused
     Given a running API against an empty warehouse
     When project "acme" is created

@@ -446,7 +446,11 @@ function NewNetworkForm({
 
 	const takeDrop = ({ files, entries }: FileDrop) => {
 		const [dropped] = files;
-		if (form.state.isSubmitting || dropped === undefined) {
+		if (
+			renaming !== undefined ||
+			form.state.isSubmitting ||
+			dropped === undefined
+		) {
 			return;
 		}
 		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {

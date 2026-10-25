@@ -1,18 +1,17 @@
 """Imports neither git adapter: construction finishes a pending rename before its mirror
 scan, which would read a half-moved mirror as one network deleted and another new.
 
-Every step before the one ``update-ref --stdin`` transaction is safe to repeat, and that
-transaction deletes the intent ref, so an intent ref names a rename whose refs have not
-moved. ``renamed_at`` is taken under the locks before the mirror moves; a git read takes
-no lock, so a run that reads the old name between then and the transaction resolves to
-it. That window is one file move and one ref transaction long, so unlike a project
-rename, nothing restamps the alias.
+Every step before the ``update-ref --stdin`` transaction that moves the refs is safe to
+repeat. A rename that starts here keeps its intent ref through that transaction and
+restamps the alias after it, as a project rename does, so an intent ref names a rename
+whose refs have not moved or whose restamp is pending.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
@@ -99,6 +98,10 @@ def _rename_or_discard(root: Path, intent: NetworkRenameIntent, intent_sha: str)
     old_current = f"{_build_namespace(intent.old_key)}/current"
     new_current = f"{_build_namespace(intent.new_key)}/current"
     refs = _git.read_refs(root, old_current, new_current)
+    is_moved = refs.find(old_current) is None and refs.find(new_current) is not None
+    if is_moved and intent.build_alias() in read_aliases(root):
+        _update_a_stopped_stamp(root, intent, intent_sha)
+        return
     if refs.find(old_current) is None or refs.find(new_current) is not None:
         _git.update_refs(root, [_build_intent_deletion(intent, intent_sha)])
         logger.warning(
@@ -114,13 +117,16 @@ def _rename_or_discard(root: Path, intent: NetworkRenameIntent, intent_sha: str)
 def rename(root: Path, intent: NetworkRenameIntent, *, intent_sha: str | None = None) -> str:
     """Call under the project lock and ``_json_network_rename.build_rename_lock``, with git
     holding ``intent.old_key`` and not ``intent.new_key``. ``intent_sha`` is an intent ref
-    already written, for a rename being finished; None starts one. Answers the rename's
-    commit, the new current version."""
+    already written, for a rename being finished; None starts one. Only a rename that
+    starts here restamps: one being finished released its locks when it stopped, so a
+    stamp taken now could send to the new name the runs of a network NON_VERSIONED made
+    under the old one since. Answers the rename's commit, the new current version."""
     held = _read_record_refs(root, intent.old_key)
     if held.current is None:
         raise RuntimeError(f"git holds no network {intent.old!r} in project {intent.project!r}")
     commit_sha = _commit_the_rename(_git.CachedReads(root), intent, held.current)
-    written = intent_sha if intent_sha is not None else _write_the_intent_ref(root, intent)
+    starting = intent_sha is None
+    written = _write_the_intent_ref(root, intent) if intent_sha is None else intent_sha
     _json_network_rename.write_intent(root, intent)
     _json_network_rename.rename_network(root, intent)
     _git.update_refs(
@@ -128,10 +134,51 @@ def rename(root: Path, intent: NetworkRenameIntent, *, intent_sha: str | None = 
         [
             *_build_network_ref_updates(root, intent, held, commit_sha),
             _build_alias_ref_update(root, intent),
-            _build_intent_deletion(intent, written),
+            *([] if starting else [_build_intent_deletion(intent, written)]),
         ],
     )
+    if starting:
+        _update_the_alias_stamp(root, *_record_the_restamp(root, intent, written))
     return commit_sha
+
+
+def _update_a_stopped_stamp(root: Path, intent: NetworkRenameIntent, intent_sha: str) -> None:
+    """A stop before the restamp was recorded keeps the first stamp, for the reason
+    ``rename`` gives."""
+    if intent.restamped_at is None:
+        _git.update_refs(root, [_build_intent_deletion(intent, intent_sha)])
+        logger.warning("kept the first stamp of the rename of network %r", intent.old)
+        return
+    _update_the_alias_stamp(root, intent, intent_sha)
+
+
+def _update_the_alias_stamp(root: Path, intent: NetworkRenameIntent, intent_sha: str) -> None:
+    """Call holding the alias lock. A git read takes no lock, so a run can read the old
+    name until the ref transaction commits; restamping after it puts every such run
+    before ``renamed_at``. The mirror's copy goes first, so a stop between the two leaves
+    it for the roll-forward, which writes the recorded ``restamped_at`` to git."""
+    written = intent.build_alias()
+    restamped = intent.build_restamped_alias()
+    _json_network_rename.update_alias(root, written, restamped)
+    held = read_aliases(root)
+    _git.update_refs(
+        root,
+        [
+            _build_aliases_update(
+                root, [restamped if alias == written else alias for alias in held]
+            ),
+            _build_intent_deletion(intent, intent_sha),
+        ],
+    )
+
+
+def _record_the_restamp(
+    root: Path, intent: NetworkRenameIntent, intent_sha: str
+) -> tuple[NetworkRenameIntent, str]:
+    stamped = intent.model_copy(update={"restamped_at": datetime.now(UTC)})
+    sha = _git.write_object(root, (stamped.model_dump_json(indent=2) + "\n").encode("utf-8"))
+    _git.update_refs(root, [_git.RefUpdate(build_intent_ref(intent.old_key), sha, intent_sha)])
+    return stamped, sha
 
 
 def _read_record_refs(root: Path, key: NetworkKey) -> _git.RecordRefs:

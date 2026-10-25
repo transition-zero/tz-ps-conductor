@@ -12,13 +12,20 @@ from tz_ps_datawarehouse import (
     DurableRunStore,
     RunFilter,
     RunRequest,
+    RunSubmission,
     StorageConfig,
     UnknownResultError,
     Warehouse,
     WarehouseKind,
     build_warehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _json_network_rename,
+    _json_rename,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
+    NetworkRenameIntent,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_record_paths,
 )
@@ -562,6 +569,40 @@ class TestARunSubmittedWhileARenameIsUnderWay:
         # Assert
         assert runner.get_run(solved.run_id).output_version_id is not None
         assert _read_objective(runner, solved.run_id) == 1
+
+
+class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
+    """Submitted after the rename took its locks, on a key read before it: a git read
+    takes no lock, so that read could equally have come during the rename."""
+
+    def test_its_solve_reads_the_renamed_network(
+        self,
+        tmp_path: Path,
+        run_store: DurableRunStore,
+        runner_executor: Executor,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
+        warehouse = build_warehouse(config)
+        runner = _build_runner(warehouse, run_store, runner_executor)
+        network = _store_the_baseline(warehouse)
+        write_intent = _json_network_rename.write_intent
+        submitted: list[RunSubmission] = []
+
+        def submit_then_write_intent(root: Path, intent: NetworkRenameIntent) -> None:
+            submitted.append(runner.runs.submit(RunRequest(network=network)))
+            write_intent(root, intent)
+
+        monkeypatch.setattr(_json_network_rename, "write_intent", submit_then_write_intent)
+        warehouse.networks.rename(OLD_KEY, "central")
+        [submission] = submitted
+
+        # Act
+        attempt = runner.worker.solve(SolveTask(submission.job_id, network, {}, 1))
+
+        # Assert
+        assert attempt.outcome.is_success
 
 
 def _refuse(*args: object, **kwargs: object) -> None:

@@ -454,16 +454,20 @@ def update_network(
     if_match: IfMatch = None,
 ) -> schemas.Network:
     holder = projects.get(project)
-    expected = if_match
-    if body.description is not None:
-        expected = _update_network_description(holder, name, body.description, request, if_match)
-    current = name
+    current, expected = name, if_match
+    # The rename goes first: a refused one (taken name, PostgreSQL) leaves the
+    # description unsaved too.
     if body.name is not None and body.name != name:
         with _validate_if_match(if_match):
-            current = holder.rename_network(name, body.name, expected_version_id=expected).key.name
+            renamed = holder.rename_network(name, body.name, expected_version_id=if_match)
+        current = renamed.key.name
+        if if_match is not None:
+            expected = renamed.version.version_id
         response.headers["Content-Location"] = _build_path(
             "projects", serialize_project_name(project), "networks", current
         )
+    if body.description is not None:
+        _update_network_description(holder, current, body.description, request, expected)
     record = holder.get_network_record(current)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
@@ -471,23 +475,20 @@ def update_network(
 
 def _update_network_description(
     holder: Project, name: str, description: str, request: Request, if_match: VersionId | None
-) -> VersionId | None:
-    """The version a following rename must still find current: the one this saved, or
-    ``if_match`` when it saved none."""
+) -> None:
     if holder.get_network_record(name).description == description:
-        return if_match
+        return
     network = holder.get_network(name)
     # Another write may have set this description since the record was read.
     if network.description == description:
-        return if_match
+        return
     network.description = description
     with _validate_if_match(if_match):
-        saved = network.save(
+        network.save(
             title="change description",
             description=_build_request_note(request),
             expected_version_id=if_match,
         )
-    return saved.version_id
 
 
 @router.put(

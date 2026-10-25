@@ -10,10 +10,12 @@ import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
+import { directory, drop, fakeFile } from "#/test/drop";
 import { tree } from "#/test/explorer";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -225,6 +227,40 @@ test("a server that cannot rename a network says so, and the dialog stays open",
 	expect(
 		await dialog.findByText("This server cannot rename a network."),
 	).toBeInTheDocument();
+});
+
+test("a folder dropped on the dialog is ignored, and the rename goes on", async () => {
+	// Arrange
+	const state = serveIberia();
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename network…" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Rename network" });
+	const dataTransfer = drop(directory("scenarios", [fakeFile("a.nc")]));
+
+	// Act
+	fireEvent.dragEnter(dialog, { dataTransfer });
+	fireEvent.dragOver(dialog, { dataTransfer });
+	fireEvent.drop(dialog, { dataTransfer });
+	const name = within(dialog).getByRole("textbox", { name: "Name" });
+	await userEvent.clear(name);
+	await userEvent.type(name, "iberia-central");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Renamed iberia-base to iberia-central."),
+	).toBeInTheDocument();
+	expect(state.sent).toEqual({ name: "iberia-central" });
+	expect(
+		screen.queryByRole("dialog", { name: /^Import networks into/ }),
+	).not.toBeInTheDocument();
 });
 
 test("the dialog stays open, disabled, while the rename is in flight", async () => {

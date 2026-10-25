@@ -660,7 +660,9 @@ class NetworkWarehouse(Protocol):
         ``expected_version_id`` must still name the current version.
 
         Holds the project lock, then both network locks ordered by record path, then the
-        network alias lock, to the end. A stop part way is finished by the next
+        network alias lock, to the end. ``renamed_at`` must fall after the last read that
+        could reach ``key`` and before the locks are released, or a run that read ``key``
+        during the rename resolves to nothing. A stop part way is finished by the next
         construction, or by the next ``add`` or ``rename`` in the project.
 
         Raises NetworkNotFoundError for an absent ``key`` before checking ``new_name``;

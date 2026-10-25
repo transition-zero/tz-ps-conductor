@@ -99,9 +99,12 @@ missing reads the commit's one top-level document instead (`_git._read_document_
 
 `renamed_at` is taken under the locks before the mirror moves. A git read takes no
 lock, so a run that reads the old name in the window up to the ref transaction is
-submitted after the stamp; the project rename restamps for that reason. A network
-rename's window is one file move and one ref transaction, so it does not restamp; see
-**Needs decision** in the pull request.
+submitted after that stamp. As a project rename does, a rename that starts keeps its
+intent ref through the transaction, records a `restamped_at` in it, and then rewrites the
+alias with that stamp, the mirror's copy first, in a second transaction that deletes the
+intent ref. A stop before the restamp was recorded keeps the first stamp; one after it
+is finished with the recorded stamp. JSON reads take the record lock the stamp is taken
+under, so the JSON adapter does not restamp, as a project rename's does not.
 
 A network renamed while the root ran as NON_VERSIONED reaches git on the next
 construction as the mirror scan reads it: the old network deleted and a new one
@@ -116,8 +119,10 @@ still follow it.
 
 - `NetworkUpdate` takes optional `name` (an addressable name, trimmed) and `description`.
 - `update_network` answers `Content-Location` on a rename, and gains `501` for
-  `network-rename-not-supported`. A description and a name in one request save the
-  description first, under `If-Match`, then rename guarded on the version just written.
+  `network-rename-not-supported`. A description and a name in one request rename first,
+  under `If-Match`, then save the description, guarded on the renamed version when
+  `If-Match` was sent, so a
+  refused rename (a taken name, PostgreSQL's 501) saves no description either.
 - `list_runs`' description says a run is listed under its network's current names.
 
 ## What this leaves to a later part

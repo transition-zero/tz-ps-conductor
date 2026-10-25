@@ -192,6 +192,35 @@ class TestGit:
         # Assert
         assert networks.list("acme") == [NEW]
 
+    def test_a_rename_stopped_before_its_restamp_reached_git_keeps_one_stamp_in_both(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        update = _git.update_refs
+        calls: list[int] = []
+
+        def stop_at_the_restamp(*args: object, **kwargs: object) -> None:
+            calls.append(1)
+            # The intent ref, the rename's transaction, the recorded restamp, the restamp.
+            if len(calls) == 4:
+                raise OSError("the process stopped here")
+            update(*args, **kwargs)  # type: ignore[arg-type]
+
+        with monkeypatch.context() as patch:
+            patch.setattr(_git, "update_refs", stop_at_the_restamp)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        in_git = reopened.list_aliases()
+        assert len(in_git) == 1
+        assert in_git == _json_network_rename.read_aliases(tmp_path)
+        assert _git_network_rename.list_intents(tmp_path) == []
+
     def test_the_mirror_reads_the_renamed_network_where_non_versioned_reads_it(
         self, tmp_path: Path
     ) -> None:

@@ -34,12 +34,16 @@ _ALIASES = TypeAdapter(list[NetworkAlias])
 
 
 class NetworkRenameIntent(BaseModel):
+    """``restamped_at`` is the git alias's final stamp, recorded once its ref transaction
+    commits, so a rolled-forward restamp writes the same one."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str
     old: str
     new: str
     renamed_at: datetime
+    restamped_at: datetime | None = None
 
     @property
     def old_key(self) -> NetworkKey:
@@ -53,6 +57,11 @@ class NetworkRenameIntent(BaseModel):
         return NetworkAlias(
             project=self.project, old_name=self.old, new_name=self.new, renamed_at=self.renamed_at
         )
+
+    def build_restamped_alias(self) -> NetworkAlias:
+        if self.restamped_at is None:
+            raise RuntimeError(f"the rename of network {self.old!r} recorded no restamp")
+        return self.build_alias().model_copy(update={"renamed_at": self.restamped_at})
 
 
 @contextmanager
@@ -151,9 +160,20 @@ def write_alias(root: Path, intent: NetworkRenameIntent) -> None:
     aliases = read_aliases(root)
     if alias in aliases:
         return
+    _write_aliases(root, [*aliases, alias])
+
+
+def update_alias(root: Path, written: NetworkAlias, replacement: NetworkAlias) -> None:
+    """Call holding the alias lock."""
+    _write_aliases(
+        root, [replacement if alias == written else alias for alias in read_aliases(root)]
+    )
+
+
+def _write_aliases(root: Path, aliases: list[NetworkAlias]) -> None:
     write_atomically(
         build_network_aliases_path(root),
-        _ALIASES.dump_json([*aliases, alias], indent=2).decode("utf-8") + "\n",
+        _ALIASES.dump_json(aliases, indent=2).decode("utf-8") + "\n",
     )
 
 
