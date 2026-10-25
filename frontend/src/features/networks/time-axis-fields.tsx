@@ -33,6 +33,7 @@ import {
 	everyProblem,
 	generateTimesteps,
 	labelsProblem,
+	MAX_TIMESTEPS,
 	PRESETS,
 	planAxis,
 	STEP_CHOICES,
@@ -427,9 +428,14 @@ export const TimeAxisFields = withFieldGroup({
 											return (
 												<>
 													<Field data-invalid={message !== undefined}>
-														<FieldLabel htmlFor={`${idPrefix}-labels`}>
-															Timestep labels
-														</FieldLabel>
+														<div className="flex items-baseline justify-between gap-2">
+															<FieldLabel htmlFor={`${idPrefix}-labels`}>
+																Timestep labels
+															</FieldLabel>
+															<span className="text-muted-foreground text-xs">
+																Up to {formatCount(MAX_TIMESTEPS)} rows
+															</span>
+														</div>
 														<FieldControl error={message}>
 															<Input
 																id={`${idPrefix}-labels`}

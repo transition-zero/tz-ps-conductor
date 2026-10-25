@@ -1271,6 +1271,17 @@ test("Upload CSV with no file chosen is refused before it is sent", async () => 
 	expect(sent.body).toBeUndefined();
 });
 
+test("Upload CSV states how many rows a file may hold", async () => {
+	// Arrange
+	const dialog = await openDialog();
+
+	// Act
+	await chooseAxis(dialog, "Upload CSV");
+
+	// Assert
+	expect(within(dialog).getByText("Up to 100,000 rows")).toBeVisible();
+});
+
 const WIDE_AXIS =
 	"id,timestep,load,wind,note\n1,winter peak,5,6,a\n2,winter night,4,,b\n3,spring day,3,2,\n";
 
