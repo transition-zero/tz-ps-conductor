@@ -214,7 +214,7 @@ def test_a_shipped_member_depending_on_a_sienna_library_fails_the_build(
     workspace = _copy_workspace(tmp_path)
     member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
     member.write_text(
-        member.read_text("utf-8").replace('"pydantic>=2.7"', f'"pydantic>=2.7", "{dependency}"'),
+        member.read_text("utf-8").replace('"pydantic>=2.10"', f'"pydantic>=2.10", "{dependency}"'),
         encoding="utf-8",
     )
     monkeypatch.setattr(gen, "BACKEND_DIR", workspace)
