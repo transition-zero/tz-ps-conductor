@@ -135,20 +135,29 @@ export function NetworkHistory({
 			</section>
 			{versions.isPending || runs.isPending ? (
 				<Skeleton className="h-24 w-full" />
-			) : entries.length === 0 ? null : (
-				<ol aria-label="Earlier" className="flex flex-col gap-3 text-sm">
-					{entries.map((entry) =>
-						entry.kind === "run" ? (
-							<RunEntry key={`run-${entry.run.id}`} run={entry.run} />
-						) : (
-							<VersionEntry
-								key={`version-${entry.version.version_id}`}
-								network={network}
-								version={entry.version}
-							/>
-						),
+			) : (
+				<>
+					{(versions.isError || runs.isError) && (
+						<p className="text-muted-foreground text-sm">
+							The history could not be read.
+						</p>
 					)}
-				</ol>
+					{entries.length > 0 && (
+						<ol aria-label="Earlier" className="flex flex-col gap-3 text-sm">
+							{entries.map((entry) =>
+								entry.kind === "run" ? (
+									<RunEntry key={`run-${entry.run.id}`} run={entry.run} />
+								) : (
+									<VersionEntry
+										key={`version-${entry.version.version_id}`}
+										network={network}
+										version={entry.version}
+									/>
+								),
+							)}
+						</ol>
+					)}
+				</>
 			)}
 		</PageSection>
 	);

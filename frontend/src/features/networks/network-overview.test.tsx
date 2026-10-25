@@ -1,3 +1,4 @@
+import { http } from "msw";
 import { expect, test } from "vitest";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import {
@@ -16,6 +17,7 @@ import {
 	runPage,
 	version,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, within } from "#/test/render";
 import { server } from "#/test/server";
 
@@ -183,6 +185,31 @@ test("the history orders runs and versions by when they happened, whatever the o
 		.map((item) => item.textContent);
 	expect(entries[0]).toMatch(/^Run succeeded/);
 	expect(entries[1]).toMatch(/^v2 Edit 3 generators/);
+});
+
+test("when the versions cannot be read, the history keeps its runs and says it is incomplete", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
+	server.use(
+		http.get("*/projects/:project/networks/:name/versions", () =>
+			problemResponse(503, "unavailable", "The warehouse is down."),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "History" });
+	const history = region("History");
+	expect(
+		await history.findByText("The history could not be read."),
+	).toBeInTheDocument();
+	const entries = within(history.getByRole("list", { name: "Earlier" }))
+		.getAllByRole("listitem")
+		.map((item) => item.textContent);
+	expect(entries).toHaveLength(1);
+	expect(entries[0]).toMatch(/^Run succeeded/);
 });
 
 test("with no parent recorded, Compare versions compares the version just before the current one", async () => {

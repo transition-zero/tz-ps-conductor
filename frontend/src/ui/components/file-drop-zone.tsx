@@ -71,7 +71,7 @@ export function FileDropZone({
 	"aria-describedby": describedBy,
 	...props
 }: FileDropZoneProps) {
-	// The zone's aria props go to the file input and its button, which a screen reader
+	// The zone's aria props go to the file input and its buttons, which a screen reader
 	// meets, not to the zone.
 	const invalid = ariaInvalid === true || ariaInvalid === "true";
 	const input = useRef<HTMLInputElement>(null);
@@ -180,6 +180,7 @@ export function FileDropZone({
 							id={buttonId}
 							aria-labelledby={labelledBy}
 							aria-describedby={describedBy}
+							aria-invalid={invalid || undefined}
 							onClick={choose}
 						>
 							<FileIcon aria-hidden />
@@ -192,6 +193,8 @@ export function FileDropZone({
 								size="sm"
 								disabled={disabled}
 								className={cn(invalid && "text-destructive")}
+								aria-describedby={describedBy}
+								aria-invalid={invalid || undefined}
 								onClick={onFolder}
 							>
 								<FolderOpenIcon aria-hidden />

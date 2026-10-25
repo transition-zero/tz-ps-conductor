@@ -147,6 +147,11 @@ test("a dropped file that is not .nc is refused, and the name stays", async () =
 		within(dialog).getByLabelText("Model file", { selector: "input" }),
 	).toHaveAttribute("aria-invalid", "true");
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 1");
+	for (const name of [/Choose file/, "Choose folder"]) {
+		const button = within(dialog).getByRole("button", { name });
+		expect(button).toHaveAccessibleDescription("notes.csv is not a .nc file.");
+		expect(button).toHaveAttribute("aria-invalid", "true");
+	}
 });
 
 test.each([

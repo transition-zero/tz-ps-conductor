@@ -1419,6 +1419,53 @@ test("a checkbox option the server refuses carries the refusal as its own descri
 	expect(checkbox).toHaveAttribute("aria-invalid", "true");
 });
 
+test("raw solver options the server refuses carry the refusal on each row's inputs", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/invalid-solve-params",
+					title: "Invalid solve params",
+					status: 422,
+					detail: "the solve params hold 1 problem(s)",
+					errors: [
+						{
+							location: "body.solve_params.solver_options",
+							message: "presolve takes on or off",
+						},
+					],
+				},
+				{
+					status: 422,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
+	await userEvent.type(dialog.getByLabelText("Option name 1"), "presolve");
+	await userEvent.type(dialog.getByLabelText("Option value 1"), "maybe");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	await dialog.findByText("presolve takes on or off");
+	for (const name of ["Option name 1", "Option value 1"]) {
+		const input = dialog.getByLabelText(name);
+		expect(input).toHaveAccessibleDescription("presolve takes on or off");
+		expect(input).toHaveAttribute("aria-invalid", "true");
+	}
+});
+
 test("a threads count below its minimum is refused before posting", async () => {
 	// Arrange
 	arrangeNetwork();

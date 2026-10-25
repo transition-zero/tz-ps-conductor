@@ -1,4 +1,5 @@
 import {
+	type QueryClient,
 	useQuery,
 	useSuspenseQueries,
 	useSuspenseQuery,
@@ -38,6 +39,13 @@ import {
 	reservedNetworksQueryOptions,
 	shownProjectNames,
 } from "./reserved-project";
+
+export function loadProjectsHome(queryClient: QueryClient) {
+	void queryClient.prefetchQuery(reservedNetworksQueryOptions());
+	return queryClient.ensureQueryData(
+		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
+	);
+}
 
 function ProjectNameCell({ data }: DataGridCellProps<Project>) {
 	if (data === undefined) {

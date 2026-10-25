@@ -287,11 +287,7 @@ function RowsField({
 	const edit = (index: number, row: RawRow) =>
 		onChange(rows.map((each, at) => (at === index ? row : each)));
 	return (
-		<FieldSet
-			className={cn("gap-1.5", className)}
-			aria-invalid={invalid}
-			aria-describedby={describedBy}
-		>
+		<FieldSet className={cn("gap-1.5", className)}>
 			<FieldLegend variant="label" className="mb-0">
 				{label}
 			</FieldLegend>
@@ -304,6 +300,8 @@ function RowsField({
 							aria-label={`Option name ${number}`}
 							placeholder="Name"
 							className="font-mono"
+							aria-invalid={invalid}
+							aria-describedby={describedBy}
 							list={keysId}
 							value={row.key}
 							disabled={disabled}
@@ -315,6 +313,8 @@ function RowsField({
 							aria-label={`Option value ${number}`}
 							placeholder="Value"
 							className="font-mono"
+							aria-invalid={invalid}
+							aria-describedby={describedBy}
 							value={row.value}
 							disabled={disabled}
 							onChange={(event) =>
