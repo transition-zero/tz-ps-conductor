@@ -55,7 +55,7 @@ def _read_series(networks: NetworkWarehouse, key: NetworkKey) -> tuple[ExtendedF
         ComponentKey(name="gas", component_type="Generator")
     )
     assert held is not None
-    return {each.attribute: each.values for each in held.parameters}["p"]
+    return {parameter.attribute: parameter.values for parameter in held.parameters}["p"]
 
 
 @pytest.fixture()
@@ -126,11 +126,11 @@ def test_every_earlier_version_keeps_its_id_and_reads_back_under_the_new_name(
 
     # Assert
     after = stored.list_versions(NEW)
-    assert [each.version_id for each in after[: len(before)]] == [
-        each.version_id for each in before
+    assert [version.version_id for version in after[: len(before)]] == [
+        version.version_id for version in before
     ]
     if keeps_every_version:
-        assert [each.title for each in after[len(before) :]] == ["Rename network"]
+        assert [version.title for version in after[len(before) :]] == ["Rename network"]
     else:
         assert len(after) == len(before)
     earliest = before[0].version_id
