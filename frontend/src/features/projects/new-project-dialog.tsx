@@ -46,12 +46,15 @@ interface NewProjectDialogProps {
 	onOpenChange: (open: boolean) => void;
 	// Renames this project instead: the name alone, starting from its own.
 	renaming?: string;
+	// Called with the new project's name in place of going to its page.
+	onCreated?: (project: string) => void;
 }
 
 export function NewProjectDialog({
 	open,
 	onOpenChange,
 	renaming,
+	onCreated,
 }: NewProjectDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 
@@ -68,6 +71,7 @@ export function NewProjectDialog({
 				{open && (
 					<NewProjectForm
 						renaming={renaming}
+						onCreated={onCreated}
 						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 					/>
@@ -99,10 +103,12 @@ export function NewProjectButton({
 
 function NewProjectForm({
 	renaming,
+	onCreated,
 	onSubmittingChange,
 	onDone,
 }: {
 	renaming: string | undefined;
+	onCreated: ((project: string) => void) | undefined;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -171,6 +177,11 @@ function NewProjectForm({
 					queryKey: getListProjectsQueryKey(),
 				});
 				toast.success(`Created ${created.name}.`);
+				if (onCreated !== undefined) {
+					onCreated(created.name);
+					onDone();
+					return;
+				}
 				onDone();
 				await navigate({
 					to: "/projects/$project",

@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import {
+	getCreateProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
@@ -539,6 +540,9 @@ test.each([
 		await userEvent.click(
 			await within(chooser).findByRole("option", { name: "<No Project>" }),
 		);
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Import" }),
+		);
 
 		// Assert
 		const dialog = await screen.findByRole("dialog", {
@@ -553,3 +557,187 @@ test.each([
 		}
 	},
 );
+
+async function chooseProjectFor(dataTransfer: object) {
+	dropOnWindow(dataTransfer);
+	const chooser = await screen.findByRole("dialog", {
+		name: "Import into which project?",
+	});
+	await within(chooser).findByRole("option", { name: "<No Project>" });
+	return chooser;
+}
+
+async function warnAboutNoProject() {
+	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
+	await userEvent.click(
+		within(chooser).getByRole("option", { name: "<No Project>" }),
+	);
+	return screen.findByRole("dialog", { name: "Import into <No Project>?" });
+}
+
+test("the project chooser lists <No Project> after every project", async () => {
+	// Arrange
+	await openShell("/projects");
+
+	// Act
+	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	expect(
+		within(chooser)
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["Sandbox", "<No Project>", "New project"]);
+});
+
+test("picking <No Project> warns and imports nothing yet", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("_unassigned"));
+	await openShell("/projects");
+	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
+
+	// Act
+	await userEvent.click(
+		within(chooser).getByRole("option", { name: "<No Project>" }),
+	);
+	await tick();
+
+	// Assert
+	const warning = await screen.findByRole("dialog", {
+		name: "Import into <No Project>?",
+	});
+	expect(within(warning).getByRole("alert")).toHaveTextContent(
+		"The imported network will not be in a project.",
+	);
+	expect(sent).toEqual([]);
+});
+
+test("Import on the <No Project> warning imports into <No Project>", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("_unassigned"));
+	await openShell("/projects");
+	const warning = await warnAboutNoProject();
+
+	// Act
+	await userEvent.click(
+		within(warning).getByRole("button", { name: "Import" }),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.project).toBe("_unassigned");
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("Back on the <No Project> warning returns to the list, and a project picked there gets the import", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects");
+	const warning = await warnAboutNoProject();
+
+	// Act
+	await userEvent.click(within(warning).getByRole("button", { name: "Back" }));
+
+	// Assert
+	const chooser = await screen.findByRole("dialog", {
+		name: "Import into which project?",
+	});
+	expect(sent).toEqual([]);
+
+	// Act
+	await userEvent.click(
+		await within(chooser).findByRole("option", { name: "Sandbox" }),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.project).toBe("Sandbox");
+});
+
+test("Escape on the <No Project> warning imports nothing", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("_unassigned"));
+	await openShell("/projects");
+	await warnAboutNoProject();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await tick();
+
+	// Assert
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	expect(sent).toEqual([]);
+});
+
+test.each([
+	{
+		from: "the list",
+		open: async () =>
+			within(await chooseProjectFor(drop(fakeFile("example_3.nc")))).getByRole(
+				"option",
+				{ name: "New project" },
+			),
+	},
+	{
+		from: "the <No Project> warning",
+		open: async () =>
+			within(await warnAboutNoProject()).getByRole("button", {
+				name: "New project",
+			}),
+	},
+])(
+	"New project from $from creates the project and imports into it, staying on the page",
+	async ({ open }) => {
+		// Arrange
+		const sent = arrangeUploads(succeeded("Iberia 2035"));
+		const { router } = await openShell("/projects");
+		let listed = [project("_unassigned"), project("Sandbox")];
+		server.use(
+			getListProjectsMockHandler(() => projectPage(listed)),
+			getCreateProjectMockHandler(async ({ request }) => {
+				const created = project(
+					((await request.json()) as { name: string }).name,
+				);
+				listed = [...listed, created];
+				return created;
+			}),
+		);
+		await userEvent.click(await open());
+		const dialog = await screen.findByRole("dialog", { name: "New project" });
+		await userEvent.clear(within(dialog).getByLabelText("Name"));
+		await userEvent.type(within(dialog).getByLabelText("Name"), "Iberia 2035");
+
+		// Act
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Create project" }),
+		);
+		await tick();
+
+		// Assert
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.project).toBe("Iberia 2035");
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/projects");
+	},
+);
+
+test("Cancel on New project from the project chooser imports nothing", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects");
+	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
+	await userEvent.click(
+		within(chooser).getByRole("option", { name: "New project" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "New project" });
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+	await tick();
+
+	// Assert
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	expect(sent).toEqual([]);
+});

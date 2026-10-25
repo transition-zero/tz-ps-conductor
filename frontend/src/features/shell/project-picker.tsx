@@ -67,6 +67,7 @@ interface ProjectPickerListProps {
 	// For going to a project rather than choosing where a network goes: <No Project>
 	// is then left out while it is empty and not the current one.
 	browsing?: boolean;
+	reservedLast?: boolean;
 }
 
 export function ProjectPickerList({
@@ -75,6 +76,7 @@ export function ProjectPickerList({
 	onPick,
 	onCreate,
 	browsing = false,
+	reservedLast = false,
 }: ProjectPickerListProps) {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
@@ -84,10 +86,16 @@ export function ProjectPickerList({
 		...reservedNetworksQueryOptions(),
 		enabled: browsing,
 	});
-	const names = shownProjectNames(
+	const shown = shownProjectNames(
 		projects.map((project) => project.name),
 		browsing && !isReservedProject(current) ? unassigned : undefined,
 	);
+	const names = reservedLast
+		? [
+				...shown.filter((name) => !isReservedProject(name)),
+				...shown.filter(isReservedProject),
+			]
+		: shown;
 
 	return (
 		<Command label="Filter projects">
