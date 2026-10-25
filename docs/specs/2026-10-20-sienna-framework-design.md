@@ -801,7 +801,10 @@ bullets above where they differ:
   removes when the solve ends and `discard_left_solve_directories` removes at start-up, so
   the Sienna solver sweeps nothing when it is created. `SolveRequest` holds no attempt
   number, and the solve's own directory is already unique to the attempt.
-- **Retries and two runs of one network.** As above, without the run directory key.
+- **Retries and two runs of one network.** The Sienna solver never raises
+  `TransientSolveError`, so there is no retry in the process. After a crash, DBOS solves
+  the run again at the next start, and `discard_left_solve_directories` removes the solve
+  directories the crash left. Two runs of one network at once are allowed, as for PyPSA.
 
 ### Solve preflight and the time axis
 
