@@ -54,6 +54,7 @@ import {
 	openImportNetworks,
 } from "./import-networks-opener";
 import { type ImportToast, importToast } from "./import-toasts";
+import { moveDrafts } from "./move-drafts";
 import {
 	fileProblem,
 	freshNetworkNames,
@@ -249,6 +250,7 @@ function NewNetworkForm({
 				queryKey: getListNetworksQueryKey(project),
 			}),
 			queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() }),
+			moveDrafts(queryClient, project, from, renamed),
 		]);
 		onDone();
 		await navigate({
