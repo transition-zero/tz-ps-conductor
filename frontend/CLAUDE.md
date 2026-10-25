@@ -219,7 +219,7 @@ them is a review finding. Paths are under `src/`.
 | A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
-| The project names to list, `<No Project>` left out once its listing shows it empty | `shownProjectNames` | `features/projects/reserved-project` |
+| The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
 | A write's `If-Match`, and the refresh after it | `ifMatch`, `settle` | `features/series/series-write` |
 | A whole series and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | One attribute's series across a type | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |

@@ -100,6 +100,7 @@ function ExplorerTree() {
 	const names = shownProjectNames(
 		projects.map((project) => project.name),
 		unassigned,
+		current,
 	);
 	const [creating, setCreating] = useState(false);
 

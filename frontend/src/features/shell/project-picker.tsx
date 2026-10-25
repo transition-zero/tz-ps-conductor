@@ -15,6 +15,7 @@ import {
 import {
 	isReservedProject,
 	projectLabel,
+	RESERVED_PROJECT,
 	reservedNetworksQueryOptions,
 	shownProjectNames,
 } from "#/features/projects/reserved-project";
@@ -65,7 +66,7 @@ interface ProjectPickerListProps {
 	onPick: (project: string) => void;
 	onCreate?: () => void;
 	// For going to a project rather than choosing where a network goes: <No Project>
-	// is then left out while it is empty and not the current one.
+	// is then listed by `shownProjectNames`; otherwise it is always listed.
 	browsing?: boolean;
 	reservedLast?: boolean;
 }
@@ -86,10 +87,10 @@ export function ProjectPickerList({
 		...reservedNetworksQueryOptions(),
 		enabled: browsing,
 	});
-	const shown = shownProjectNames(
-		projects.map((project) => project.name),
-		browsing && !isReservedProject(current) ? unassigned : undefined,
-	);
+	const listed = projects.map((project) => project.name);
+	const shown = browsing
+		? shownProjectNames(listed, unassigned, current)
+		: [RESERVED_PROJECT, ...listed.filter((name) => !isReservedProject(name))];
 	const names = reservedLast
 		? [
 				...shown.filter((name) => !isReservedProject(name)),

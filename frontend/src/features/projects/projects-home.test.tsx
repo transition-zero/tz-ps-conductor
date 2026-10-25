@@ -1,3 +1,4 @@
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
@@ -35,7 +36,7 @@ test("the projects grid lists every project, most recently updated first", async
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	await screen.findByTestId(gridTestId.rowNode("Sandbox"));
+	await screen.findByTestId(gridTestId.rowNode("_unassigned"));
 	const order = ["_unassigned", "Iberia 2035", "Sandbox"].map((name) =>
 		screen.getByTestId(gridTestId.rowNode(name)).getAttribute("aria-rowindex"),
 	);
@@ -83,7 +84,7 @@ test("<No Project> stays first, as in the tree, whatever the sort", async () => 
 	await renderWithRouter({ initialLocation: "/projects" });
 	const rowIndex = (name: string) =>
 		screen.getByTestId(gridTestId.rowNode(name)).getAttribute("aria-rowindex");
-	await screen.findByTestId(gridTestId.rowNode("Sandbox"));
+	await screen.findByTestId(gridTestId.rowNode("_unassigned"));
 	const byUpdated = rowIndex("_unassigned");
 
 	// Act
@@ -182,6 +183,27 @@ test("<No Project> is left out while it holds no networks", async () => {
 			screen.queryByTestId(gridTestId.rowNode("_unassigned")),
 		).not.toBeInTheDocument(),
 	);
+	expect(screen.getAllByText("2 projects")).toHaveLength(1);
+});
+
+test("<No Project> is left out while its listing loads", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/_unassigned/networks", async () => {
+			await delay("infinite");
+			return HttpResponse.json(networkPage([]));
+		}),
+	);
+	threeProjects();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	await screen.findByTestId(gridTestId.rowNode("Sandbox"));
+	expect(
+		screen.queryByTestId(gridTestId.rowNode("_unassigned")),
+	).not.toBeInTheDocument();
 	expect(screen.getAllByText("2 projects")).toHaveLength(1);
 });
 

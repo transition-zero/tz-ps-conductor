@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import {
 	getListNetworksMockHandler,
@@ -42,10 +42,12 @@ test("<No Project> comes first, then the projects in the API's order", async () 
 	await renderWithRouter({ initialLocation: "/projects" });
 
 	// Assert
-	const names = (await tree().findAllByRole("link")).map(
-		(link) => link.textContent,
-	);
-	expect(names).toEqual(["<No Project>", "Acme", "beta"]);
+	await tree().findByRole("link", { name: "<No Project>" });
+	expect(
+		tree()
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual(["<No Project>", "Acme", "beta"]);
 	expect(tree().queryByText("_unassigned")).not.toBeInTheDocument();
 });
 
@@ -70,6 +72,75 @@ test("<No Project> is left out of the tree while it holds no networks", async ()
 				.map((link) => link.textContent),
 		).toEqual(["Acme", "beta"]),
 	);
+});
+
+function holdTheReservedListing() {
+	server.use(
+		http.get("*/projects/_unassigned/networks", async () => {
+			await delay("infinite");
+			return HttpResponse.json(networkPage([]));
+		}),
+	);
+}
+
+test("<No Project> is left out of the tree while its listing loads", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("Acme"), project("_unassigned"), project("beta")]),
+		),
+	);
+	holdTheReservedListing();
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	await tree().findByRole("link", { name: "beta" });
+	expect(
+		tree()
+			.getAllByRole("link")
+			.map((link) => link.textContent),
+	).toEqual(["Acme", "beta"]);
+});
+
+test("<No Project> is left out of the tree when its listing fails", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler(
+			projectPage([project("Acme"), project("_unassigned")]),
+		),
+		http.get("*/projects/_unassigned/networks", () =>
+			HttpResponse.json({}, { status: 500 }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Assert
+	await tree().findByRole("link", { name: "Acme" });
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(
+		tree().queryByRole("link", { name: "<No Project>" }),
+	).not.toBeInTheDocument();
+});
+
+test("on a network page in <No Project>, the tree shows it while its listing loads", async () => {
+	// Arrange
+	serveIberiaWithBase();
+	server.use(getGetProjectMockHandler(project("_unassigned")));
+	holdTheReservedListing();
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/_unassigned/networks/iberia-base",
+	});
+
+	// Assert
+	expect(
+		await tree().findByRole("link", { name: "<No Project>" }),
+	).toBeInTheDocument();
 });
 
 // Each renders a full 200-project page into the tree, which a shared CI runner takes
@@ -148,9 +219,14 @@ test(
 	PAGING_TIMEOUT,
 );
 
-test("a warehouse with no projects shows <No Project> and says so", async () => {
+test("a warehouse with networks only in <No Project> shows it and says there are no projects", async () => {
 	// Arrange
-	server.use(getListProjectsMockHandler(projectPage([project("_unassigned")])));
+	server.use(
+		getListProjectsMockHandler(projectPage([project("_unassigned")])),
+		getListNetworksMockHandler(
+			networkPage([network("_unassigned", "loose-network")]),
+		),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: "/projects" });

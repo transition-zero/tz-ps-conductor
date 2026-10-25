@@ -20,14 +20,16 @@ export function reservedNetworksQueryOptions() {
 	return getListNetworksQueryOptions(RESERVED_PROJECT);
 }
 
-/** The reserved project first, then the others. It is left out only once its listing
- * shows it empty, so a slow or failed listing never hides a network. */
+/** The reserved project first, then the others. Most people never use it, so it is
+ * listed only once its listing holds a network, or while it is the current project. */
 export function shownProjectNames(
 	listed: readonly string[],
 	reservedNetworks: NetworkPage | undefined,
+	current?: string,
 ): string[] {
 	const others = listed.filter((name) => !isReservedProject(name));
-	return reservedNetworks?.items.length === 0
-		? others
-		: [RESERVED_PROJECT, ...others];
+	const shown =
+		(current !== undefined && isReservedProject(current)) ||
+		(reservedNetworks?.items.length ?? 0) > 0;
+	return shown ? [RESERVED_PROJECT, ...others] : others;
 }

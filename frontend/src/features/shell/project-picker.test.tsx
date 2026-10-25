@@ -1,3 +1,4 @@
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "#/sdk/generated/projects/projects.msw";
@@ -65,6 +66,29 @@ test("the project crumb's picker leaves out <No Project> while it holds no netwo
 	).not.toBeInTheDocument();
 });
 
+test("the project crumb's picker leaves out <No Project> while its listing loads", async () => {
+	// Arrange
+	threeProjects();
+	server.use(
+		http.get("*/projects/_unassigned/networks", async () => {
+			await delay("infinite");
+			return HttpResponse.json(networkPage([]));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Iberia 2035" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("option", { name: "Java-Bali dispatch" }),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("option", { name: "<No Project>" }),
+	).not.toBeInTheDocument();
+});
+
 test("picking a project in the picker opens it", async () => {
 	// Arrange
 	threeProjects();
@@ -117,7 +141,8 @@ test("the picker lists the reserved project as <No Project>", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Acme" }));
 
 	// Assert
-	const options = await screen.findAllByRole("option");
+	await screen.findByRole("option", { name: "<No Project>" });
+	const options = screen.getAllByRole("option");
 	expect(options.map((option) => option.textContent)).toEqual([
 		"<No Project>",
 		"Acme (current)",

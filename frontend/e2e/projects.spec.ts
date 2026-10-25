@@ -54,6 +54,11 @@ test.describe("a warehouse of three projects", () => {
 			description: "Retire coal by 2035.",
 		});
 		await createProject(request, { name: "Scratch" });
+		await createNetwork(request, "_unassigned", {
+			name: "Loose",
+			framework: "PyPSA",
+			timesteps: hourlyTimesteps("2030-01-01T00:00", 24),
+		});
 
 		// Act
 		await page.goto("/projects");
