@@ -435,11 +435,13 @@ def get_network(
     "/projects/{project}/networks/{name}",
     operation_id="update_network",
     response_model=schemas.Network,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
-        "Change the network's description, saving a new version. The description it "
-        "already holds writes nothing."
+        "Rename the network within its project, change its description, or both in one "
+        "write. A description change saves a new version, and the description it already "
+        "holds writes nothing. A rename moves every version and its results, earlier runs "
+        "are then listed under the new name, and the old name answers 404."
     ),
 )
 def update_network(
@@ -452,20 +454,40 @@ def update_network(
     if_match: IfMatch = None,
 ) -> schemas.Network:
     holder = projects.get(project)
-    if holder.get_network_record(name).description != body.description:
-        network = holder.get_network(name)
-        # Another write may have set this description since the record was read.
-        if network.description != body.description:
-            network.description = body.description
-            with _validate_if_match(if_match):
-                network.save(
-                    title="change description",
-                    description=_build_request_note(request),
-                    expected_version_id=if_match,
-                )
-    record = holder.get_network_record(name)
+    expected = if_match
+    if body.description is not None:
+        expected = _update_network_description(holder, name, body.description, request, if_match)
+    current = name
+    if body.name is not None and body.name != name:
+        with _validate_if_match(if_match):
+            current = holder.rename_network(name, body.name, expected_version_id=expected).key.name
+        response.headers["Content-Location"] = _build_path(
+            "projects", serialize_project_name(project), "networks", current
+        )
+    record = holder.get_network_record(current)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
+
+
+def _update_network_description(
+    holder: Project, name: str, description: str, request: Request, if_match: VersionId | None
+) -> VersionId | None:
+    """The version a following rename must still find current: the one this saved, or
+    ``if_match`` when it saved none."""
+    if holder.get_network_record(name).description == description:
+        return if_match
+    network = holder.get_network(name)
+    # Another write may have set this description since the record was read.
+    if network.description == description:
+        return if_match
+    network.description = description
+    with _validate_if_match(if_match):
+        saved = network.save(
+            title="change description",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    return saved.version_id
 
 
 @router.put(
