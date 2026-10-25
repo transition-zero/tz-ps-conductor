@@ -4,5 +4,5 @@ Rules that only a change inside this package can break. The protocol with the ru
 `docs/specs/2026-10-20-sienna-framework-design.md`.
 
 - **Never raise `TransientSolveError` for a runtime failure.** The runner retries a
-  transient error in the process, and the design has none for Sienna: recovery after a
-  crash rests on the start-up sweep.
+  transient error in the process, and the design has none for Sienna: after a crash, DBOS
+  solves the run again at the next start.
