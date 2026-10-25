@@ -1,5 +1,6 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
+import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import {
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
@@ -11,6 +12,7 @@ import {
 } from "#/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import {
+	componentPage,
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	network,
@@ -43,6 +45,7 @@ function arrange() {
 		),
 		getGetNetworkMockHandler(BASE),
 		getListNetworkVersionsMockHandler({ items: [] }),
+		getListComponentsMockHandler(componentPage([])),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Bus", "buses"),
