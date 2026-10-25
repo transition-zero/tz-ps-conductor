@@ -124,6 +124,9 @@ class _Warehouses(NamedTuple):
     """False for a backend that does not yet save a version after the first, which skips
     every test that does."""
 
+    renames_networks: bool = True
+    """False for a backend that refuses a network rename, which the rename tests assert."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -160,6 +163,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         stores_series=False,
         deletes_versions=False,
         saves_versions=False,
+        renames_networks=False,
     )
 
 
@@ -218,6 +222,11 @@ def keeps_every_version(_both_warehouses: _Warehouses) -> bool:
 @pytest.fixture()
 def records_a_rename_version(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.records_a_rename_version
+
+
+@pytest.fixture()
+def renames_networks(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.renames_networks
 
 
 @pytest.fixture()

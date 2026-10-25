@@ -1,0 +1,238 @@
+"""A network rename stopped part way is finished, not lost, on each adapter that renames."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from tz_ps_datawarehouse import NetworkAlreadyExistsError
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    _git_network_rename,
+    _json_network_rename,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
+    GitJsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
+    GitJsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    Parameter,
+    ProjectModel,
+)
+
+OLD = NetworkKey(project="acme", name="baseline")
+NEW = NetworkKey(project="acme", name="central")
+VALUES = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+
+
+@pytest.fixture(autouse=True)
+def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+
+
+def _network(key: NetworkKey) -> NetworkModel:
+    """Its series is long enough to go to a partition."""
+    network = NetworkModel(project_name=key.project, name=key.name, framework_name="pypsa")
+    network.timesteps = tuple(f"t{index}" for index in range(len(VALUES)))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(Parameter(attribute="p", values=VALUES), check_capability=False)
+    return network
+
+
+def _read_values(networks: JsonNetworkWarehouse | GitJsonNetworkWarehouse) -> object:
+    held = networks.get_version(NEW).network.find_component(
+        ComponentKey(name="gas", component_type="Generator")
+    )
+    assert held is not None
+    return {parameter.attribute: parameter.values for parameter in held.parameters}["p"]
+
+
+def _stop(*args: object, **kwargs: object) -> None:
+    raise OSError("the process stopped here")
+
+
+def _seed_json(root: Path) -> JsonNetworkWarehouse:
+    networks = JsonNetworkWarehouse(root)
+    JsonProjectWarehouse(root, networks).create(ProjectModel(name="acme"))
+    networks.add(_network(OLD), "create network")
+    return networks
+
+
+def _seed_git(root: Path) -> GitJsonNetworkWarehouse:
+    networks = GitJsonNetworkWarehouse(root)
+    GitJsonProjectWarehouse(root, networks).create(ProjectModel(name="acme"))
+    networks.add(_network(OLD), "create network")
+    return networks
+
+
+class TestJson:
+    @pytest.mark.parametrize("stopped_in", ["_rename_record", "write_alias"])
+    def test_a_rename_stopped_after_its_intent_is_finished_by_the_next_construction(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stopped_in: str
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(_json_network_rename, stopped_in, _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = JsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        assert reopened.list("acme") == [NEW]
+        assert _read_values(reopened) == VALUES
+        assert [alias.new_name for alias in reopened.list_aliases()] == ["central"]
+        assert _json_network_rename.list_intents(tmp_path) == []
+
+    def test_a_rename_stopped_after_its_intent_is_finished_by_the_next_add(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(_json_network_rename, "_rename_record", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        networks.add(_network(OLD), "create network")
+
+        # Assert
+        assert networks.list("acme") == [OLD, NEW]
+
+
+class TestGit:
+    def test_a_rename_stopped_before_its_ref_transaction_is_finished_by_the_next_construction(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        before = [version.version_id for version in networks.list_versions(OLD)]
+        with monkeypatch.context() as patch:
+            patch.setattr(_git_network_rename, "_build_alias_ref_update", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        assert reopened.list("acme") == [NEW]
+        after = [version.version_id for version in reopened.list_versions(NEW)]
+        assert after[: len(before)] == before
+        assert len(after) == len(before) + 1
+        assert _read_values(reopened) == VALUES
+        assert [alias.new_name for alias in reopened.list_aliases()] == ["central"]
+        assert _git_network_rename.list_intents(tmp_path) == []
+
+    def test_a_rename_stopped_before_its_ref_transaction_is_finished_by_the_next_add(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(_git_network_rename, "_build_alias_ref_update", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        networks.add(_network(OLD), "create network")
+
+        # Assert
+        assert networks.list("acme") == [OLD, NEW]
+        assert [alias.new_name for alias in networks.list_aliases()] == ["central"]
+
+    def test_an_add_of_the_name_a_pending_rename_takes_finds_it_taken(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(_git_network_rename, "_build_alias_ref_update", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        with pytest.raises(NetworkAlreadyExistsError):
+            networks.add(_network(NEW), "create network")
+
+        # Assert
+        assert networks.list("acme") == [NEW]
+
+    def test_a_write_to_the_old_name_while_a_rename_is_pending_finds_it_moved(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(_git_network_rename, "_build_alias_ref_update", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        with pytest.raises(KeyError):
+            networks.update(OLD, _network(OLD), "an edit")
+
+        # Assert
+        assert networks.list("acme") == [NEW]
+
+    def test_the_mirror_reads_the_renamed_network_where_non_versioned_reads_it(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+
+        # Act
+        networks.rename(OLD, NEW.name)
+
+        # Assert
+        mirror = JsonNetworkWarehouse(tmp_path)
+        assert mirror.list("acme") == [NEW]
+        assert _read_values(mirror) == VALUES
+        assert [alias.new_name for alias in mirror.list_aliases()] == ["central"]
+
+    def test_a_reopen_after_a_rename_neither_imports_nor_deletes_anything(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        networks.rename(OLD, NEW.name)
+        versions = [version.version_id for version in networks.list_versions(NEW)]
+
+        # Act
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        assert reopened.list("acme") == [NEW]
+        assert [version.version_id for version in reopened.list_versions(NEW)] == versions
+
+    def test_a_rename_made_where_non_versioned_reads_reaches_git_s_aliases(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _seed_git(tmp_path)
+        JsonNetworkWarehouse(tmp_path).rename(OLD, NEW.name)
+
+        # Act
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        assert reopened.list("acme") == [NEW]
+        assert [alias.new_name for alias in reopened.list_aliases()] == ["central"]
+        assert _git.find_ref_sha(tmp_path, _git_network_rename.ALIASES_REF) is not None

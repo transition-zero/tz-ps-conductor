@@ -1,0 +1,165 @@
+"""Every step here is safe to repeat: a pending intent is rolled forward by the next
+construction, and by the next ``add`` or ``rename`` in its project."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from datetime import datetime
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
+from tz_ps_models import NetworkAlias, NetworkKey
+
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    SERIES_DIRECTORY,
+    build_network_aliases_path,
+    build_network_record_path,
+    build_network_rename_intent_path,
+    build_series_directory,
+    list_network_rename_intent_paths,
+    record_lock,
+    record_lock_if_present,
+    write_atomically,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    SERIES_KEY,
+    StoredNetwork,
+)
+from tz_ps_datawarehouse.errors import CorruptRecordError
+
+_ALIASES = TypeAdapter(list[NetworkAlias])
+
+
+class NetworkRenameIntent(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    old: str
+    new: str
+    renamed_at: datetime
+
+    @property
+    def old_key(self) -> NetworkKey:
+        return NetworkKey(project=self.project, name=self.old)
+
+    @property
+    def new_key(self) -> NetworkKey:
+        return NetworkKey(project=self.project, name=self.new)
+
+    def build_alias(self) -> NetworkAlias:
+        return NetworkAlias(
+            project=self.project, old_name=self.old, new_name=self.new, renamed_at=self.renamed_at
+        )
+
+
+@contextmanager
+def build_rename_lock(root: Path, project: str, old: str, new: str) -> Iterator[None]:
+    """Call under the project lock. Ordered by record path, so a rename the other way
+    cannot deadlock."""
+    paths = sorted(
+        {
+            build_network_record_path(root, project, old),
+            build_network_record_path(root, project, new),
+        }
+    )
+    with ExitStack() as held:
+        for path in paths:
+            held.enter_context(record_lock(path))
+        held.enter_context(record_lock(build_network_aliases_path(root)))
+        yield
+
+
+def write_intent(root: Path, intent: NetworkRenameIntent) -> None:
+    path = build_network_rename_intent_path(root, intent.project, intent.old)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomically(path, intent.model_dump_json(indent=2) + "\n")
+
+
+def find_intent(root: Path, project: str, old: str) -> NetworkRenameIntent | None:
+    path = build_network_rename_intent_path(root, project, old)
+    with record_lock_if_present(path) as found:
+        return _read_intent(path) if found else None
+
+
+def list_intents(root: Path, project: str | None = None) -> list[NetworkRenameIntent]:
+    """Read with no lock held: re-read one with ``find_intent`` under the locks, since
+    another process may have finished it."""
+    intents = [_read_intent(path) for path in list_network_rename_intent_paths(root)]
+    return [intent for intent in intents if project is None or intent.project == project]
+
+
+def _read_intent(path: Path) -> NetworkRenameIntent:
+    with record_lock(path):
+        try:
+            return NetworkRenameIntent.model_validate_json(path.read_text(encoding="utf-8"))
+        except (ValidationError, OSError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
+
+
+def discard_intent(root: Path, intent: NetworkRenameIntent) -> None:
+    path = build_network_rename_intent_path(root, intent.project, intent.old)
+    with record_lock(path):
+        path.unlink(missing_ok=True)
+
+
+def validate_readable(path: Path) -> None:
+    """Called before the intent is written, so an unreadable record refuses the rename
+    rather than stopping it halfway."""
+    network = StoredNetwork.payload_in(path).get("network")
+    if not (isinstance(network, dict) and isinstance(network.get("name"), str)):
+        raise CorruptRecordError(path)
+
+
+def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
+    """Call under ``build_rename_lock``. Does nothing once the old record
+    is gone. Puts the document's mtime back, as a project rename's move does, and leaves
+    the old directory, which holds its lock file."""
+    old_path = build_network_record_path(root, intent.project, intent.old)
+    if not old_path.exists():
+        return
+    payload = StoredNetwork.payload_in(old_path)
+    new_path = build_network_record_path(root, intent.project, intent.new)
+    series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+    source = build_series_directory(old_path, series)
+    new_path.parent.mkdir(parents=True, exist_ok=True)
+    if source.is_dir():
+        os.replace(source, build_series_directory(new_path, series))
+    held = old_path.stat()
+    moved = {**payload, "network": {**payload["network"], "name": intent.new}}
+    write_atomically(new_path, json.dumps(moved, indent=2) + "\n")
+    os.utime(new_path, ns=(held.st_atime_ns, held.st_mtime_ns))
+    old_path.unlink()
+
+
+def read_aliases(root: Path) -> list[NetworkAlias]:
+    path = build_network_aliases_path(root)
+    with record_lock_if_present(path) as found:
+        if not found:
+            return []
+        try:
+            return _ALIASES.validate_json(path.read_text(encoding="utf-8"))
+        except (ValidationError, OSError) as unreadable:
+            raise CorruptRecordError(path) from unreadable
+
+
+def write_alias(root: Path, intent: NetworkRenameIntent) -> None:
+    """Call holding the alias lock."""
+    alias = intent.build_alias()
+    aliases = read_aliases(root)
+    if alias in aliases:
+        return
+    write_atomically(
+        build_network_aliases_path(root),
+        _ALIASES.dump_json([*aliases, alias], indent=2).decode("utf-8") + "\n",
+    )
+
+
+def rename_network(root: Path, intent: NetworkRenameIntent) -> None:
+    """Call under ``build_rename_lock``."""
+    _rename_record(root, intent)
+    if build_network_record_path(root, intent.project, intent.new).exists():
+        write_alias(root, intent)
+    discard_intent(root, intent)
