@@ -2603,8 +2603,11 @@ paths:
         A new name moves the network within its project, with every version, its id
         and its results. A versioned warehouse records the rename as a version of its
         own. Runs solved before the rename still report their results and are listed
-        under the new name; the old name then answers 404. Given both, the description
-        is saved first, and the rename is guarded on the version that save wrote.
+        under the new name; the old name then answers 404. Given both, the rename comes
+        first, guarded on the `If-Match`, and the description is then saved on the new
+        name, guarded on the renamed version when an `If-Match` was sent. A refused
+        rename (a taken name, or a warehouse that cannot rename) saves no description
+        either.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:

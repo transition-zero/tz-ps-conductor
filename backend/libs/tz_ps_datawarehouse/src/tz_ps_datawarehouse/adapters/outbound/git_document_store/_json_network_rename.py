@@ -88,16 +88,23 @@ def write_intent(root: Path, intent: NetworkRenameIntent) -> None:
 
 
 def find_intent(root: Path, project: str, old: str) -> NetworkRenameIntent | None:
-    path = build_network_rename_intent_path(root, project, old)
-    with record_lock_if_present(path) as found:
-        return _read_intent(path) if found else None
+    return _find_intent_in_file(build_network_rename_intent_path(root, project, old))
 
 
 def list_intents(root: Path, project: str | None = None) -> list[NetworkRenameIntent]:
     """Read with no lock held: re-read one with ``find_intent`` under the locks, since
-    another process may have finished it."""
-    intents = [_read_intent(path) for path in list_network_rename_intent_paths(root)]
-    return [intent for intent in intents if project is None or intent.project == project]
+    another process may have finished it. Skips an intent finished since the listing."""
+    found = [_find_intent_in_file(path) for path in list_network_rename_intent_paths(root)]
+    return [
+        intent
+        for intent in found
+        if intent is not None and (project is None or intent.project == project)
+    ]
+
+
+def _find_intent_in_file(path: Path) -> NetworkRenameIntent | None:
+    with record_lock_if_present(path) as found:
+        return _read_intent(path) if found else None
 
 
 def _read_intent(path: Path) -> NetworkRenameIntent:

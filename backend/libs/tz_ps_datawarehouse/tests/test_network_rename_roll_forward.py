@@ -10,6 +10,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     _git_network_rename,
     _json_network_rename,
+    _paths,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
@@ -115,6 +116,34 @@ class TestJson:
 
         # Assert
         assert networks.list("acme") == [OLD, NEW]
+
+    def test_an_intent_finished_between_listing_and_reading_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(_json_network_rename, "_rename_record", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+        list_paths = _paths.list_network_rename_intent_paths
+
+        def list_then_finish(root: Path) -> list[Path]:
+            listed = list(list_paths(root))
+            for path in listed:
+                path.unlink()
+            return listed
+
+        monkeypatch.setattr(
+            _json_network_rename, "list_network_rename_intent_paths", list_then_finish
+        )
+
+        # Act
+        other = NetworkKey(project="acme", name="other")
+        networks.add(_network(other), "create network")
+
+        # Assert
+        assert networks.list("acme") == [OLD, other]
 
 
 class TestGit:
