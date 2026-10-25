@@ -62,18 +62,22 @@ export function RunStatusUnavailablePill() {
 	return <StatusPill tone="muted">Run status unavailable</StatusPill>;
 }
 
-// A draft is a change. Otherwise a finished run is another version's once the network
-// has moved on: it wrote its results onto a version, or was submitted for one, that is
-// no longer current.
+// A run still in flight has not landed, so nothing has changed since it. Otherwise a
+// draft is a change, and a finished run is another version's once the network has moved
+// on: it wrote its results onto a version, or was submitted for one, that is no longer
+// current.
 export function changedSinceRun(
 	run: Run | undefined,
 	versionId: string | null | undefined,
 	hasDraft: boolean,
 ): boolean {
+	if (run !== undefined && isInFlight(run)) {
+		return false;
+	}
 	if (hasDraft) {
 		return true;
 	}
-	if (run === undefined || isInFlight(run)) {
+	if (run === undefined) {
 		return false;
 	}
 	const ran = run.output_version_id ?? run.network?.version_id;
@@ -115,7 +119,7 @@ export function LatestRunPill({
 		return <StatusPill tone="muted">Not run yet</StatusPill>;
 	}
 	const link = <Link to="/runs/$id" params={{ id: run.id }} />;
-	if (changed && !isInFlight(run)) {
+	if (changed) {
 		return (
 			<StatusPill tone="muted" className="hover:bg-muted" render={link}>
 				Changed since the last run

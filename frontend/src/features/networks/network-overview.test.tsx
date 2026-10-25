@@ -8,6 +8,7 @@ import {
 } from "#/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
+import { storeDraft } from "#/test/draft";
 import {
 	capabilities,
 	componentTypeSummary,
@@ -99,6 +100,42 @@ test("the latest run card says when the network has changed since the run", asyn
 			"The network has changed since this run.",
 		),
 	).toBeInTheDocument();
+});
+
+test("the latest run card says nothing has changed while the run is in flight, even with a draft", async () => {
+	// Arrange
+	arrange([
+		run("r-1", {
+			status: "running",
+			network: {
+				project: "Iberia 2035",
+				name: "iberia-base",
+				version_id: "v-2",
+			},
+		}),
+	]);
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "generators",
+				name: "ES1-ccgt",
+				patch: { p_nom: 3600 },
+				before: { p_nom: 3300 },
+			},
+		],
+		{ baseVersion: "v-2" },
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Latest run" });
+	expect(await region("Latest run").findByText(/Running/)).toBeVisible();
+	expect(
+		region("Latest run").queryByText("The network has changed since this run."),
+	).not.toBeInTheDocument();
 });
 
 test("a network never run says so in the latest run card", async () => {
