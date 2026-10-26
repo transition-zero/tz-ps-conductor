@@ -61,6 +61,9 @@ const MAX_BYTES = 5_000_000;
 
 const ACCEPT = [".csv", ".json"];
 
+const COLUMNAR_EXAMPLE =
+	'{"name": ["G1", "G2"], "carrier": "gas", "p_nom": [100, 250]}';
+
 export interface ImportScope {
 	project: string;
 	network: string;
@@ -125,7 +128,7 @@ async function readFile(file: File): Promise<ComponentFileRead> {
 	return "problem" in read || read.rows.length <= MAX_ROWS
 		? read
 		: {
-				problem: `The file holds ${formatCount(read.rows.length)} rows; an import takes at most ${formatCount(MAX_ROWS)}.`,
+				problem: `The file holds ${formatCount(read.rows.length)} components; an import takes at most ${formatCount(MAX_ROWS)}.`,
 			};
 }
 
@@ -452,7 +455,7 @@ function ImportForm({
 						/>
 						<FieldMessage
 							error={problem}
-							description={`A name column, then a column per field, headed by its attribute name as an export writes it. At most ${formatCount(MAX_ROWS)} rows and 5 MB.`}
+							description={`A name column, then a column per field, headed by its attribute name as an export writes it. A JSON object may list several names, each value then shared or listed for each name: ${COLUMNAR_EXAMPLE}. At most ${formatCount(MAX_ROWS)} components and 5 MB.`}
 						/>
 					</Field>
 					{planned !== undefined && counts !== undefined && (
@@ -597,9 +600,9 @@ function ReviewTable({ rows }: { rows: readonly PlannedRow[] }) {
 				</thead>
 				<tbody>
 					{rows.map((row) => (
-						<tr key={row.row} className="border-t align-top">
+						<tr key={row.label} className="border-t align-top">
 							<td className="px-3 py-1.5 text-end text-muted-foreground tabular-nums">
-								{row.row}
+								{row.label}
 							</td>
 							<td className="whitespace-nowrap px-3 py-1.5 font-mono text-xs">
 								{row.fileName}
