@@ -1126,4 +1126,54 @@ describe("planImport: columnar JSON", () => {
 			"Rows 1.1 and 1.3 share the name G1.",
 		]);
 	});
+
+	test("a columnar object keyed Name gives a row per name, as one keyed name does", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({ Name: ["G1", "G2"], bus: "B1", carrier: "gas" }),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ label, name, state, problems }) => ({
+				label,
+				name,
+				state,
+				problems,
+			})),
+		).toEqual([
+			{ label: "1.1", name: "G1", state: "new", problems: [] },
+			{ label: "1.2", name: "G2", state: "new", problems: [] },
+		]);
+	});
+
+	test("refuses a name that is a list or an object, and keeps the rows around it", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({ name: [["G1"], { id: "G2" }, "G3"], bus: "B1" }),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ label, state, problems }) => ({
+				label,
+				state,
+				problems,
+			})),
+		).toEqual([
+			{
+				label: "1.1",
+				state: "refused",
+				problems: ["The name is not text or a number."],
+			},
+			{
+				label: "1.2",
+				state: "refused",
+				problems: ["The name is not text or a number."],
+			},
+			{ label: "1.3", state: "new", problems: [] },
+		]);
+	});
 });

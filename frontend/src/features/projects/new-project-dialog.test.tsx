@@ -62,6 +62,42 @@ test("a refusal because the name is taken is shown on the name field", async () 
 	expect(within(dialog).queryByText("Optional.")).not.toBeInTheDocument();
 });
 
+test("a refusal is announced as an alert when it appears", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			problemResponse(
+				409,
+				"project-exists",
+				"A project named Sandbox already exists.",
+			),
+		),
+	);
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Sandbox{Enter}");
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"A project named Sandbox already exists.",
+	);
+});
+
+test("a warning is announced as a status when it appears", async () => {
+	// Arrange
+	const dialog = await openDialog();
+
+	// Act
+	await typeName(dialog, "Iberia 2035 ");
+
+	// Assert
+	expect(within(dialog).getByRole("status")).toHaveTextContent(
+		"The spaces at the start and end will be removed.",
+	);
+	expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+});
+
 test("a created project is announced, listed and opened", async () => {
 	// Arrange
 	let listed = [project("_unassigned"), project("Sandbox")];

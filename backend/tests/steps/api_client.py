@@ -98,11 +98,13 @@ _POLL_TIMEOUT_SECONDS = 120.0
 
 
 def build_client(
-    stack: ExitStack, overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None
+    stack: ExitStack,
+    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
+    allowed_origins: Sequence[str] = (),
 ) -> TestClient:
     """A client over a fresh app. Server exceptions are returned rather than raised, so a
     scenario can read the problem document the catch-all handler writes."""
-    app = build_app()
+    app = build_app(allowed_origins=allowed_origins)
     for dependency, replacement in (overrides or {}).items():
         app.dependency_overrides[dependency] = replacement
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))

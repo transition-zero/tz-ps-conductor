@@ -636,13 +636,14 @@ class PortFamily(BaseModel):
     base: str
     input: bool
     pattern: str
+    members: str
     references: FieldReference | None
 
 
 class IncomingReference(BaseModel):
     component_type: str
     field: str
-    port_family: bool
+    pattern: str | None
 
 
 class ComponentTypeDescription(BaseModel):

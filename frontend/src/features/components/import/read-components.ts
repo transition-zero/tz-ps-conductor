@@ -1,5 +1,6 @@
 import { parseCsv } from "#/features/series/csv";
 import { plural } from "#/lib/format-number";
+import { isNameKey } from "./map-columns";
 
 export type FileFormat = "csv" | "json";
 
@@ -75,19 +76,17 @@ function readCsv(text: string): ComponentFileRead {
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-export type Columnar = Readonly<Record<string, unknown>> & {
-	name: readonly unknown[];
-};
-
 /**
- * A record per name: a list gives each name the value at its place, and any other
- * value is shared. A list for each name of a series is therefore a list of lists.
+ * A record per name, where `nameKey` holds the list of names: a list gives each name
+ * the value at its place, and any other value is shared. A list for each name of a
+ * series is therefore a list of lists.
  */
 export function expandColumnar(
-	columns: Columnar,
+	columns: Readonly<Record<string, unknown>>,
+	nameKey = "name",
 ): Record<string, unknown>[] | { problem: string } {
-	const { name: names } = columns;
-	if (names.length === 0) {
+	const names = columns[nameKey];
+	if (!Array.isArray(names) || names.length === 0) {
 		return { problem: "name lists no names." };
 	}
 	for (const [key, value] of Object.entries(columns)) {
@@ -165,7 +164,10 @@ function readJson(text: string): ComponentFileRead {
 		for (const key of Object.keys(value)) {
 			headers.add(key);
 		}
-		if (!Array.isArray(value.name)) {
+		const nameKey = Object.keys(value).find(
+			(key) => isNameKey(key) && Array.isArray(value[key]),
+		);
+		if (nameKey === undefined) {
 			rows.push({
 				row,
 				label: String(row),
@@ -173,7 +175,7 @@ function readJson(text: string): ComponentFileRead {
 			});
 			continue;
 		}
-		const records = expandColumnar(value as Columnar);
+		const records = expandColumnar(value, nameKey);
 		if ("problem" in records) {
 			return { problem: `${item}: ${records.problem}` };
 		}
@@ -190,8 +192,8 @@ function readJson(text: string): ComponentFileRead {
 
 /**
  * JSON is an array of objects when it opens with `[`, one object when it opens with
- * `{` and parses whole, and otherwise an object per line. An object whose `name` is a
- * list is columnar, and gives a row per name.
+ * `{` and parses whole, and otherwise an object per line. An object whose name key,
+ * `name` or `Name`, is a list is columnar, and gives a row per name.
  */
 export function readComponents(
 	text: string,

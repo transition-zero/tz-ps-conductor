@@ -2298,6 +2298,7 @@ def _build_component_type_description(
                 base=family.base,
                 input=family.input,
                 pattern=family.pattern,
+                members=family.members,
                 references=_build_field_reference(family.references),
             )
             for family in component_type.port_families
@@ -2313,7 +2314,7 @@ def _list_incoming_references(
         schemas.IncomingReference(
             component_type=incoming.component_type,
             field=incoming.field,
-            port_family=incoming.port_family,
+            pattern=incoming.pattern,
         )
         for incoming in list_incoming_references(target, declared)
     ]
