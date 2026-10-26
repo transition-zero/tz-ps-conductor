@@ -239,7 +239,7 @@ function TypeItems({
 						onClick={() => setUnfolded(false)}
 						className="px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
 					>
-						- hide unused types
+						- hide empty types
 					</button>
 				</SidebarMenuSubItem>
 			)}

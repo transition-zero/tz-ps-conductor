@@ -128,7 +128,7 @@ test("the empty types listed fold away again, keeping the open one", async () =>
 
 	// Act
 	await userEvent.click(
-		tree().getByRole("button", { name: "- hide unused types" }),
+		tree().getByRole("button", { name: "- hide empty types" }),
 	);
 
 	// Assert
@@ -142,7 +142,7 @@ test("the empty types listed fold away again, keeping the open one", async () =>
 		tree().getByRole("button", { name: "+ 1 empty type" }),
 	).toBeInTheDocument();
 	expect(
-		tree().queryByRole("button", { name: "- hide unused types" }),
+		tree().queryByRole("button", { name: "- hide empty types" }),
 	).not.toBeInTheDocument();
 });
 
