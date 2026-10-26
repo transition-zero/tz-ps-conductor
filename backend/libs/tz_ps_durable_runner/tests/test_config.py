@@ -30,6 +30,16 @@ def test_a_count_below_one_is_refused(field: str) -> None:
         DurableConfig.model_validate({field: 0})
 
 
+def test_a_cancel_poll_defaults_to_one_second() -> None:
+    assert DurableConfig().cancel_poll_seconds == 1.0
+
+
+@pytest.mark.parametrize("seconds", [0.0, -1.0])
+def test_a_cancel_poll_of_zero_or_less_is_refused(seconds: float) -> None:
+    with pytest.raises(ValidationError, match="greater than 0"):
+        DurableConfig.model_validate({"cancel_poll_seconds": seconds})
+
+
 def test_the_retry_policy_carries_the_configured_values() -> None:
     config = DurableConfig(max_attempts=5, backoff_seconds=1.5, backoff_rate=3.0)
 

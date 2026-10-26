@@ -865,6 +865,24 @@ def read_blob(root: Path, sha: str) -> bytes:
     return _run_git(["cat-file", "-p", sha], cwd=root)
 
 
+def _read_document_blob(root: Path, commit_sha: str, entry_name: str) -> bytes:
+    """A version written before its network was renamed holds its document under the name
+    it had then, so a missing entry reads the commit's one top-level document instead."""
+    try:
+        return read_blob_at_path(root, commit_sha, entry_name)
+    except GitCommandError:
+        if not entry_name.endswith(".json"):
+            raise
+    documents = [
+        entry.name
+        for entry in list_tree_entries(root, commit_sha)
+        if entry.kind == "blob" and entry.name.endswith(".json")
+    ]
+    if len(documents) != 1:
+        raise_logged(logger, CorruptRecordError(f"{root}@{commit_sha}:{entry_name}"))
+    return read_blob_at_path(root, commit_sha, documents[0])
+
+
 _CACHED_COMMITS = 1024
 """Per kind of read, per warehouse. A commit's metadata is a few hundred bytes, and
 listing a network's versions reads every one."""
@@ -932,7 +950,7 @@ class CachedReads:
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
         self._blobs_at_path = _DocumentCache(
-            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
         )

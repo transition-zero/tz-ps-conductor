@@ -2,7 +2,7 @@ import { CaretRightIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import { cn } from "cn";
 import { type ReactNode, useId } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import type { SolveOption } from "#/sdk/generated/model/solveOption";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
@@ -137,6 +137,52 @@ export const SolveOptionsFields = withFieldGroup({
 	},
 });
 
+function CheckboxField({
+	id,
+	label,
+	message,
+	checked,
+	disabled,
+	onChange,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
+}: {
+	id: string;
+	label: string;
+	message: ReactNode;
+	checked: boolean;
+	disabled: boolean;
+	onChange: (checked: boolean) => void;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
+}) {
+	return (
+		<Field
+			orientation="horizontal"
+			data-invalid={invalid === true}
+			className={className}
+		>
+			<Checkbox
+				id={id}
+				aria-labelledby={`${id}-label`}
+				aria-invalid={invalid}
+				aria-describedby={describedBy}
+				checked={checked}
+				disabled={disabled}
+				onCheckedChange={(next) => onChange(next === true)}
+			/>
+			<FieldContent>
+				<FieldLabel id={`${id}-label`} htmlFor={id}>
+					{label}
+				</FieldLabel>
+				{message}
+			</FieldContent>
+		</Field>
+	);
+}
+
 function OptionField(props: OptionProps) {
 	const { option, value, touched, blocked, refusal, disabled } = props;
 	const id = useId();
@@ -144,38 +190,38 @@ function OptionField(props: OptionProps) {
 	const error =
 		refusal ??
 		(touched && blocked === undefined ? problemOf(option, value) : undefined);
-	const message = (
-		<FieldMessage error={error} description={blocked ?? option.description} />
-	);
+	const message = <FieldMessage description={blocked ?? option.description} />;
 	const kind = controlOf(option);
 	const off = disabled || blocked !== undefined;
 
 	if (kind === "rows") {
 		return (
-			<RowsField {...props} disabled={off} label={label} message={message} />
+			<div className="col-span-2">
+				<FieldControl error={error} place="top-end">
+					<RowsField
+						{...props}
+						disabled={off}
+						label={label}
+						message={message}
+					/>
+				</FieldControl>
+			</div>
 		);
 	}
 	if (kind === "checkbox") {
 		return (
-			<Field
-				orientation="horizontal"
-				data-invalid={error !== undefined}
-				className="col-span-2"
-			>
-				<Checkbox
-					id={id}
-					aria-labelledby={`${id}-label`}
-					checked={value === true}
-					disabled={off}
-					onCheckedChange={(checked) => props.onChange(checked === true)}
-				/>
-				<FieldContent>
-					<FieldLabel id={`${id}-label`} htmlFor={id}>
-						{label}
-					</FieldLabel>
-					{message}
-				</FieldContent>
-			</Field>
+			<div className="col-span-2">
+				<FieldControl error={error}>
+					<CheckboxField
+						id={id}
+						label={label}
+						message={message}
+						checked={value === true}
+						disabled={off}
+						onChange={props.onChange}
+					/>
+				</FieldControl>
+			</div>
 		);
 	}
 	return (
@@ -188,13 +234,11 @@ function OptionField(props: OptionProps) {
 					onValueChange={(next) => props.onChange(String(next ?? ""))}
 					items={selectItems(option)}
 				>
-					<SelectTrigger
-						id={id}
-						className="w-full"
-						aria-invalid={error !== undefined}
-					>
-						<SelectValue />
-					</SelectTrigger>
+					<FieldControl error={error}>
+						<SelectTrigger id={id} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+					</FieldControl>
 					<SelectContent>
 						{selectItems(option).map((item) => (
 							<SelectItem key={item.value} value={item.value}>
@@ -204,16 +248,17 @@ function OptionField(props: OptionProps) {
 					</SelectContent>
 				</Select>
 			) : (
-				<Input
-					id={id}
-					type={kind === "number" ? "number" : "text"}
-					step={option.value_type === "integer" ? 1 : "any"}
-					placeholder="Default"
-					value={String(value)}
-					disabled={off}
-					aria-invalid={error !== undefined}
-					onChange={(event) => props.onChange(event.target.value)}
-				/>
+				<FieldControl error={error}>
+					<Input
+						id={id}
+						type={kind === "number" ? "number" : "text"}
+						step={option.value_type === "integer" ? 1 : "any"}
+						placeholder="Default"
+						value={String(value)}
+						disabled={off}
+						onChange={(event) => props.onChange(event.target.value)}
+					/>
+				</FieldControl>
 			)}
 			{message}
 		</Field>
@@ -227,16 +272,22 @@ function RowsField({
 	onChange,
 	label,
 	message,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
 }: OptionProps & {
 	label: string;
 	message: ReactNode;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
 }) {
 	const rows = Array.isArray(value) ? value : [];
 	const keysId = useId();
 	const edit = (index: number, row: RawRow) =>
 		onChange(rows.map((each, at) => (at === index ? row : each)));
 	return (
-		<FieldSet className="col-span-2 gap-1.5">
+		<FieldSet className={cn("gap-1.5", className)}>
 			<FieldLegend variant="label" className="mb-0">
 				{label}
 			</FieldLegend>
@@ -249,6 +300,8 @@ function RowsField({
 							aria-label={`Option name ${number}`}
 							placeholder="Name"
 							className="font-mono"
+							aria-invalid={invalid}
+							aria-describedby={describedBy}
 							list={keysId}
 							value={row.key}
 							disabled={disabled}
@@ -260,6 +313,8 @@ function RowsField({
 							aria-label={`Option value ${number}`}
 							placeholder="Value"
 							className="font-mono"
+							aria-invalid={invalid}
+							aria-describedby={describedBy}
 							value={row.value}
 							disabled={disabled}
 							onChange={(event) =>

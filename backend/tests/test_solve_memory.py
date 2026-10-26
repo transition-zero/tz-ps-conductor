@@ -109,6 +109,9 @@ class _InlineExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
     def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None
         attempt = self._worker.solve(SolveTask(job_id, network, params, 1))
