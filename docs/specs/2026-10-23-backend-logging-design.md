@@ -49,6 +49,15 @@ declares its logger under the `tz_ps_composer.library_loggers` entry point
 `pypsa` and `linopy`, and `tz_ps_solver_calliope` and `tz_ps_reader_calliope` declare
 `calliope` (D13). Both uvicorn launchers pass `log_config=None`.
 
+**A failure is logged once.** When a library logs again a failure that our code has
+already logged, the package that logged it puts a filter on that library's logger to drop
+the copy (owner, 2026-10-26). `tz_ps_http` drops uvicorn's `Exception in ASGI application`,
+which repeats `internal-error` without the request id. `tz_ps_durable_runner` raises a
+workflow's failure through `_raise_logged`, which logs it with the job id and marks the
+exception, and drops DBOS's `Exception encountered in background workflow` for a marked
+exception, so a new failure the runner logs needs no change to the filter. A filter is not
+a handler or a level, so it holds under a caller's own logging configuration too.
+
 **Messages name the subject first and stay bounded.** `%`-style, `%r` for names and ids,
 no f-strings. A collection is logged as a count and its first id. A stored document is
 never logged; its key is.
@@ -297,11 +306,13 @@ D4 puts the contextvars in `tz_ps_ports`, which `tz_ps_http` reached only throug
 - `tz_ps_runner`: `SolveError` at INFO; `STORAGE_ERROR` at ERROR with traceback; the
   attempt line; context set for an attempt; the forwarding handler moves out; the record
   fields carry the context.
-- `tz_ps_durable_runner`: bounded sweep lines; the publish failure and retry lines; DBOS's
-  own console handler removed after launch.
+- `tz_ps_durable_runner`: bounded sweep lines; the publish failure, retries-exhausted and
+  retry lines; DBOS's own console handler removed after launch; the filter that drops
+  DBOS's copy of a failure the runner logged.
 - `tz_ps_solver_pypsa`, `tz_ps_solver_calliope`: the solve-finished line.
 - `tz_ps_http`: `log_config=None`; the request id set in `CorrelationIdMiddleware`; the
-  id out of the two messages; depends on `tz-ps-ports`.
+  id out of the two messages; depends on `tz-ps-ports`; the filter that drops uvicorn's
+  copy of an unmapped failure.
 - `tz_ps_app`: `log_config=None`; the `print` exception and its test.
 - `backend/README.md`, `backend/CLAUDE.md`: the `logging` section and the traps (#360).
 
@@ -318,6 +329,8 @@ D4 puts the contextvars in `tz_ps_ports`, which `tz_ps_http` reached only throug
 | A taken port still prints uvicorn's bind-error text | `tz-ps-composer serve` on a bound port; stderr matches `supervisor.ts`'s `PORT_TAKEN` |
 | `serve` prints the JSON `listening` line | `tz_ps_app/tests/test_main.py` |
 | A record in a request carries its request id, including the unmapped 500 | API client + file handler |
+| An unmapped 500 under uvicorn is one ERROR; uvicorn's other records still reach the file | scenario: a real `uvicorn.Server` with `log_config=None` + file handler |
+| A failed publish, or retries run out, is one ERROR naming the job and none from DBOS; DBOS still logs a failure the runner did not | the workflow started through DBOS; file handler / a handler on `dbos` |
 | A record from an attempt, in the parent or the child, carries run and job | `Runner` with `LocalProcessSolver`; file handler |
 | `grep run=<id>` over the file shows submit, attempt, solve, version, outcome | in-process runner, PyPSA and Calliope |
 | With telemetry on, a stdlib record reaches the OTLP log export with its context | in-memory exporter in a child process (`tests/support/telemetry_child.py`) |

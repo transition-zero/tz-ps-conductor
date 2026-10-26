@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +16,8 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
 )
-from tz_ps_durable_runner.runtime import QUEUE_NAME, find_solve_queue
+from tz_ps_durable_runner.errors import ImportStepsNotBoundError
+from tz_ps_durable_runner.runtime import QUEUE_NAME, find_solve_queue, import_durably
 from tz_ps_models import NetworkRef, RecordResult
 
 _TIMEOUT_SECONDS = 30.0
@@ -98,6 +100,27 @@ def test_dbos_keeps_no_console_handler_of_its_own_after_launch(
 
     # Assert
     assert (handlers, dbos_logger.propagate) == ([], True)
+
+
+def test_dbos_still_logs_a_workflow_failure_the_runner_did_not_log(
+    runtime_for: Any,
+    recording_work: WorkFactory,
+    dbos_errors: list[logging.LogRecord],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
+    start_durable_runtime(runtime_for(recording_work()))
+
+    # Act
+    try:
+        run_through_dbos(import_durably, "import-1")
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert [type(record.exc_info[1]) for record in dbos_errors if record.exc_info] == [
+        ImportStepsNotBoundError
+    ]
 
 
 def test_shutdown_without_launch_is_harmless() -> None:

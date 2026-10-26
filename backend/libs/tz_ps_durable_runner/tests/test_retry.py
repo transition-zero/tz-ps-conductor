@@ -6,7 +6,7 @@ needs a real process kill and lives in the composer's acceptance suite.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, override
 
 import pytest
@@ -249,3 +249,52 @@ def test_a_publish_that_cannot_store_logs_each_retry_and_one_error_naming_the_jo
         {"job": _JOB_ID},
     )
     assert _summarise(runtime_records) == [*retries, failure]
+
+
+def test_running_out_of_attempts_is_one_error_naming_the_job_and_none_from_dbos(
+    runtime_for: Any,
+    network: NetworkRef,
+    quick_retries: RetryPolicy,
+    runtime_records: _RecordContexts,
+    dbos_errors: list[logging.LogRecord],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
+    _start(runtime_for, FlakyWork(failures=99))
+
+    # Act
+    try:
+        run_through_dbos(solve_durably, _JOB_ID, network, {}, quick_retries, quick_retries)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    errors = [entry for entry in _summarise(runtime_records) if entry[0] >= logging.ERROR]
+    assert errors == [
+        (
+            logging.ERROR,
+            f"job {_JOB_ID!r} failed transiently on all 3 attempts: attempt 3 failed",
+            {"job": _JOB_ID},
+        )
+    ]
+    assert dbos_errors == []
+
+
+def test_a_publish_that_cannot_store_leaves_dbos_nothing_to_log(
+    runtime_for: Any,
+    network: NetworkRef,
+    quick_retries: RetryPolicy,
+    dbos_errors: list[logging.LogRecord],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
+    _start(runtime_for, _UnstorableWork(failures=0))
+
+    # Act
+    try:
+        run_through_dbos(solve_durably, _JOB_ID, network, {}, quick_retries, quick_retries)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert dbos_errors == []

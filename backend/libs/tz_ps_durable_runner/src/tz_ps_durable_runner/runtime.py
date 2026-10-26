@@ -11,7 +11,7 @@ import threading
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import NoReturn, Protocol, override
 
 from dbos import DBOS, DBOSConfig, Queue
 from tz_ps_models import FailureReason, ImportOutcome, NetworkRef, Outcome, RecordResult
@@ -125,6 +125,26 @@ def _remove_the_dbos_console_handler() -> None:
             dbos_logger.propagate = True
 
 
+_LOGGED_MARK = "_tz_ps_durable_runner_logged"
+
+
+def _raise_logged(error: Exception, message: str, *args: object) -> NoReturn:
+    """A workflow raises its failure through this, or DBOS logs it a second time."""
+    logger.error(message, *args)
+    setattr(error, _LOGGED_MARK, True)
+    raise error
+
+
+class _DropDbosCopyOfALoggedError(logging.Filter):
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not getattr(error, _LOGGED_MARK, False)
+
+
+logging.getLogger("dbos").addFilter(_DropDbosCopyOfALoggedError())
+
+
 def stop_durable_runtime() -> None:
     global _runtime
     with _lock:
@@ -195,8 +215,12 @@ def solve_durably(
         _record_outcome(job_id, published)
         if published.is_storage_failure:
             detail = published.outcome.detail or ""
-            logger.error("job %r could not store its results: %s", job_id, detail)
-            raise PublishFailedError(job_id, detail)
+            _raise_logged(
+                PublishFailedError(job_id, detail),
+                "job %r could not store its results: %s",
+                job_id,
+                detail,
+            )
 
 
 def _solve_until_it_answers(
@@ -261,7 +285,13 @@ def _wait_or_record_exhausted(
 ) -> None:
     if retries.is_final_attempt(attempt):
         _record_retries_exhausted(job_id, failure.detail)
-        raise failure
+        _raise_logged(
+            failure,
+            "job %r failed transiently on all %d attempts: %s",
+            job_id,
+            attempt,
+            failure.detail,
+        )
     backoff = retries.calculate_backoff_seconds(attempt)
     logger.warning(
         "job %r attempt %d failed transiently, retrying in %g seconds: %s",
