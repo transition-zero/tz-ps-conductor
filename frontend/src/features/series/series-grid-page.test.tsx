@@ -947,6 +947,68 @@ test("Undo forgets the actions taken on another network", async () => {
 	expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
 
+async function undoButton() {
+	return within(await draftBar()).getByRole("button", { name: "Undo" });
+}
+
+test("Undo in the series draft bar takes back the last 20 actions, and no more", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(await cell(0, "ES1-solar"));
+	for (let value = 1; value <= 21; value += 1) {
+		await userEvent.paste(String(value));
+		await waitFor(async () =>
+			expect(await cell(0, "ES1-solar")).toHaveTextContent(String(value)),
+		);
+	}
+
+	// Act
+	for (let step = 0; step < 20; step += 1) {
+		await userEvent.click(await undoButton());
+	}
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent(/^1$/),
+	);
+	expect(await undoButton()).toBeDisabled();
+});
+
+test("the series history clears when the draft is discarded", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await editCell(2, "ES1-solar", "0.9");
+	await userEvent.click(
+		within(await draftBar()).getByRole("button", { name: "Discard" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Series draft" }),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	act(() =>
+		writeSeriesDraft("Iberia 2035", "iberia-base", {
+			baseVersion: "v-7",
+			changes: { generators: { p_max_pu: { "ES1-solar": { 0: "0.6" } } } },
+		}),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.6"),
+	);
+	expect(await undoButton()).toBeDisabled();
+});
+
 test("an invalid cell is listed above the grid, and Go to focuses it", async () => {
 	// Arrange
 	arrangeSeries();

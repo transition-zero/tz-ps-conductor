@@ -1167,6 +1167,15 @@ describe("several names", () => {
 		).toBeVisible();
 	});
 
+	async function toastUndo() {
+		const added = await screen.findByText("Added 2 generators to your draft.");
+		const toast = added.closest<HTMLElement>("[data-sonner-toast]");
+		if (toast === null) {
+			throw new Error("The add's toast is not shown.");
+		}
+		return within(toast).getByRole("button", { name: "Undo" });
+	}
+
 	test("Undo after a multi-add restores the draft as it was", async () => {
 		// Arrange
 		arrange();
@@ -1189,7 +1198,7 @@ describe("several names", () => {
 		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
 
 		// Act
-		fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+		fireEvent.click(await toastUndo());
 
 		// Assert
 		expect(storedDraft().entries).toEqual([existing]);
@@ -1207,7 +1216,7 @@ describe("several names", () => {
 		await userEvent.click(
 			sheet.getByRole("button", { name: "Add 2 generators to draft" }),
 		);
-		const undo = await screen.findByRole("button", { name: "Undo" });
+		const undo = await toastUndo();
 		sheet = await openSheet();
 		await pick(sheet, "Bus", "ES1");
 		await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));

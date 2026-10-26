@@ -213,7 +213,7 @@ export function ComponentTypeGridPage({
 		[type],
 	);
 	const clearSelection = useCallback(() => select([]), [select]);
-	const { clearRefusal, focus } = useComponentsEditor();
+	const { clearRefusal, focus, undoable } = useComponentsEditor();
 	const focusCell = useMemo(
 		() =>
 			focus?.type === type
@@ -241,8 +241,17 @@ export function ComponentTypeGridPage({
 	}, [rows, selected]);
 
 	const edits = useMemo(
-		() => draftEdits({ project, network, base, type, incoming, clearRefusal }),
-		[project, network, base, type, incoming, clearRefusal],
+		() =>
+			draftEdits({
+				project,
+				network,
+				base,
+				type,
+				incoming,
+				clearRefusal,
+				undoable,
+			}),
+		[project, network, base, type, incoming, clearRefusal, undoable],
 	);
 	const [shownRange, setShownRange] = useState<{
 		type: string;

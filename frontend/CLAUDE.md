@@ -262,6 +262,7 @@ them is a review finding. Paths are under `src/`.
 | A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted | `DataGrid`'s `onPaste`, `PasteTarget`, `pastedCells` | `lib/data-grid` |
 | Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `rangeCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
 | A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |
+| A draft's Undo, 20 whole drafts deep, and its button in the draft bar; a change made around it, another network or an emptied draft clears it | `useUndoHistory`, `UndoHistory`, `UndoButton` | `features/components/undo-history` |
 | A bool field's checkbox | `BoolToggle` | `features/components/bool-toggle` |
 | A pop-out tool beside a field's input | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
