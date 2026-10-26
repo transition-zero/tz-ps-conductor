@@ -18,7 +18,7 @@ const TONE: Record<Tone, string> = {
 	muted: "bg-muted-foreground/50",
 	active: "bg-primary",
 	success: "bg-success",
-	warning: "bg-warning-accent",
+	warning: "bg-warning",
 	danger: "bg-destructive",
 };
 
