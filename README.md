@@ -405,8 +405,7 @@ version.
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
 builds and smoke-tests the wheel and every desktop target, and creates no release, tag,
 Slack post or prune. A nightly dry run runs the backend's tests first and builds only if
-they pass, as a scheduled night does; from a branch other than `main` it leaves the
-`nightly-tests` issue alone. The installers and
+they pass, as a scheduled night does, and never touches the `nightly-tests` issue. The installers and
 metadata stay as workflow artifacts for 14 days.
 
 ```bash

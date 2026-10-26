@@ -38,8 +38,9 @@ defaults:
 # starts counts as a failure. A failure opens or updates the tracking issue, labelled
 # nightly-tests and carrying a hidden marker, and comments on it each night it still fails;
 # backend/ci_scripts/nightly_tests_issue.py plans the change. A passing night closes it.
-# Only a run from main touches the issue, so a dry run from another branch runs the tests
-# and leaves it alone. A night main has not moved runs nothing and leaves the issue alone.
+# Only a real nightly from main touches the issue: a dry run, from any branch, runs the
+# tests and leaves it alone (owner, 2026-10-26). A night main has not moved runs nothing
+# and leaves the issue alone.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -262,7 +263,7 @@ jobs:
 
   tracking-issue:
     needs: [plan, mac, tests-linux, tests-windows, tests-macos]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -76,7 +76,7 @@ jobs:
       calliope_python: ${{ needs.versions.outputs.version }}
 
   # A PR labelled `windows` also runs the tests on Windows, on the floor Python and
-  # without Calliope, as the `macos` label does on the Mac.
+  # without Calliope.
   tests-windows:
     if: >-
       github.event_name == 'pull_request'
@@ -92,9 +92,9 @@ jobs:
       os: windows-latest
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
-  # One leg, unsharded: the Mac runs one job at a time, so shards
-  # would only queue behind each other. Without Calliope, which only the Linux leg runs.
-  test-macos:
+  # A PR labelled `macos` also runs the tests on the self-hosted Mac, on the floor Python
+  # and without Calliope.
+  tests-macos:
     if: >-
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
@@ -102,29 +102,12 @@ jobs:
       && (github.event.action != 'labeled' || github.event.label.name == 'macos')
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
-    runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 60
     permissions:
       contents: read
-    env:
-      UV_PYTHON: ${{ needs.versions.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.version }}
-        run: uv python install ${{ needs.versions.outputs.version }}
-
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras --no-install-package calliope
-
-      - name: Test
-        run: uv run pytest -m "not calliope" -n logical --durations=30
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      os: macos-self-hosted
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
   # No `if` on this job, on `versions`, or on the registry-check step, including
   # the draft guard the other jobs carry: tests/test_generate_registry.py pins all

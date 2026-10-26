@@ -1734,7 +1734,7 @@ def test_nothing_is_built_unless_every_test_leg_passed() -> None:
         assert status not in condition
 
 
-def test_a_failing_night_files_its_issue_only_from_main_and_only_on_a_night_that_ran() -> None:
+def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
     plan = _job_running(jobs, "ci_scripts/nightly_tests_issue.py")
     job = jobs[plan]
@@ -1743,8 +1743,29 @@ def test_a_failing_night_files_its_issue_only_from_main_and_only_on_a_night_that
     assert set(_test_legs(jobs)) | {"mac"} <= set(_needs(job))
     assert condition.startswith("${{!cancelled()&&")
     assert "github.ref=='refs/heads/main'" in condition
+    assert "!inputs.dry_run" in condition
     assert "needs.plan.outputs.skip!='true'" in condition
     assert job["permissions"] == {"contents": "read", "issues": "write"}
     assert all(
         "issues" not in other.get("permissions", {}) for name, other in jobs.items() if name != plan
     )
+
+
+@pytest.mark.parametrize(
+    ("label", "os"), [("windows", "windows-latest"), ("macos", "macos-self-hosted")]
+)
+def test_a_labelled_pr_adds_its_platforms_leg_through_the_one_test_definition(
+    label: str, os: str
+) -> None:
+    jobs = _load("backend.yml")["jobs"]
+    [name] = [name for name, leg_os in _test_legs(jobs).items() if leg_os == os]
+    condition = _compact(jobs[name]["if"])
+
+    assert f"contains(github.event.pull_request.labels.*.name,'{label}')" in condition
+    assert f"(github.event.action!='labeled'||github.event.label.name=='{label}')" in condition
+    assert "github.event.pull_request.head.repo.full_name==github.repository" in condition
+    assert "(!github.event.pull_request.draft||github.event.pull_request.base.ref=='main')" in (
+        condition
+    )
+    assert "calliope_python" not in jobs[name]["with"]
+    assert all("pytest" not in _runs(job) for job in jobs.values())

@@ -16,7 +16,7 @@ with_owner() { # owner dependabot_owner command…; an empty owner leaves the ke
 green='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"}]'
 approved='[{"user":{"login":"carol"},"state":"APPROVED","commit_id":"h1"}]'
 lint_only='[{"name":"lint","status":"completed","conclusion":"success"}]'
-label_legs_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"},{"name":"tests-windows","status":"completed","conclusion":"skipped"},{"name":"test-macos","status":"completed","conclusion":"skipped"}]'
+label_legs_skipped='[{"name":"lint","status":"completed","conclusion":"success"},{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"},{"name":"tests-windows","status":"completed","conclusion":"skipped"},{"name":"tests-macos","status":"completed","conclusion":"skipped"}]'
 no_lint='[{"name":"tests / test (3.13, libs)","status":"completed","conclusion":"success"},{"name":"trufflehog","status":"completed","conclusion":"success"}]'
 mr() { bash "$skill/merge-ready.sh"; }
 
