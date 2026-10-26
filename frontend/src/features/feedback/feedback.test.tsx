@@ -67,7 +67,7 @@ test("Report a bug is the chosen segment when the popover opens", async () => {
 	await openFeedback();
 
 	// Assert
-	expect(screen.getByRole("tab", { name: "Report a bug" })).toHaveAttribute(
+	expect(screen.getByRole("tab", { name: "Bug" })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);
@@ -122,7 +122,7 @@ test("a bug report cannot be opened without a title", async () => {
 test("a feature request opens a discussion in the Ideas category, with page details off by default", async () => {
 	// Arrange
 	await openFeedback();
-	await choose("Request a feature");
+	await choose("Idea");
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Title" }),
 		"Export to Excel",
@@ -152,7 +152,7 @@ test("a feature request opens a discussion in the Ideas category, with page deta
 test("a feature request with page details ticked carries them", async () => {
 	// Arrange
 	await openFeedback();
-	await choose("Request a feature");
+	await choose("Idea");
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Title" }),
 		"Export to Excel",
@@ -171,7 +171,7 @@ test("a feature request with page details ticked carries them", async () => {
 test("a rating opens a prefilled discussion in the Feedback category", async () => {
 	// Arrange
 	await openFeedback();
-	await choose("Thumbs up");
+	await choose("Like");
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Comment" }),
 		"Importing from CSV was easy{Enter}Really.",
@@ -193,7 +193,7 @@ test("a rating opens a prefilled discussion in the Feedback category", async () 
 test("a thumbs down with no comment is titled with the thumb and a default", async () => {
 	// Arrange
 	await openFeedback();
-	await choose("Thumbs down");
+	await choose("Dislike");
 	await userEvent.click(
 		await screen.findByRole("checkbox", { name: "Include page details" }),
 	);
@@ -211,17 +211,18 @@ test("a thumbs down with no comment is titled with the thumb and a default", asy
 test("the arrow keys move between the segments", async () => {
 	// Arrange
 	await openFeedback();
-	screen.getByRole("tab", { name: "Report a bug" }).focus();
+	screen.getByRole("tab", { name: "Bug" }).focus();
 
 	// Act
 	await userEvent.keyboard("{ArrowRight}");
 
 	// Assert
-	expect(
-		screen.getByRole("tab", { name: "Request a feature" }),
-	).toHaveAttribute("aria-selected", "true");
+	expect(screen.getByRole("tab", { name: "Idea" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
 	await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-	expect(screen.getByRole("tab", { name: "Thumbs down" })).toHaveAttribute(
+	expect(screen.getByRole("tab", { name: "Dislike" })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);
@@ -232,7 +233,7 @@ test("the chosen segment's full name is shown under the bar", async () => {
 	await openFeedback();
 
 	// Act
-	await choose("Thumbs down");
+	await choose("Dislike");
 
 	// Assert
 	expect(await screen.findByTestId("feedback-choice")).toHaveTextContent(
@@ -307,34 +308,34 @@ test("switching segments keeps each draft", async () => {
 	await fillBug("Grid is empty", "Nothing shows.");
 
 	// Act
-	await choose("Request a feature");
+	await choose("Idea");
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Title" }),
 		"Export",
 	);
-	await choose("Thumbs up");
+	await choose("Like");
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Comment" }),
 		"Nice",
 	);
-	await choose("Thumbs down");
+	await choose("Dislike");
 	expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveValue(
 		"",
 	);
 
 	// Assert
-	await choose("Report a bug");
+	await choose("Bug");
 	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
 		"Grid is empty",
 	);
 	expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
 		"Nothing shows.",
 	);
-	await choose("Request a feature");
+	await choose("Idea");
 	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
 		"Export",
 	);
-	await choose("Thumbs up");
+	await choose("Like");
 	expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveValue(
 		"Nice",
 	);
@@ -343,7 +344,7 @@ test("switching segments keeps each draft", async () => {
 test("what was typed, and the chosen segment, are still there after the popover is closed and reopened", async () => {
 	// Arrange
 	await openFeedback();
-	await choose("Request a feature");
+	await choose("Idea");
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Title" }),
 		"Export",
@@ -373,7 +374,7 @@ test("Clear empties the current segment only", async () => {
 	await userEvent.click(
 		screen.getByRole("checkbox", { name: "Include page details" }),
 	);
-	await choose("Thumbs up");
+	await choose("Like");
 	await userEvent.type(
 		await screen.findByRole("textbox", { name: "Comment" }),
 		"Nice",
@@ -384,7 +385,7 @@ test("Clear empties the current segment only", async () => {
 
 	// Assert
 	expect(screen.getByRole("textbox", { name: "Comment" })).toHaveValue("");
-	await choose("Report a bug");
+	await choose("Bug");
 	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
 		"Grid is empty",
 	);
@@ -397,4 +398,19 @@ test("Clear empties the current segment only", async () => {
 	expect(
 		screen.getByRole("checkbox", { name: "Include page details" }),
 	).toBeChecked();
+});
+
+test("each segment's accessible name contains the text it shows", async () => {
+	// Arrange
+	await openFeedback();
+
+	// Act
+	const tabs = screen.getAllByRole("tab");
+
+	// Assert
+	expect(tabs).toHaveLength(4);
+	for (const tab of tabs) {
+		const shown = (tab.textContent ?? "").trim();
+		expect(screen.getByRole("tab", { name: new RegExp(shown) })).toBe(tab);
+	}
 });

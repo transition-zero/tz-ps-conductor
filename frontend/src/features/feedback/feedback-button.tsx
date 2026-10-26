@@ -332,7 +332,7 @@ export function FeedbackButton() {
 							<TabsTrigger
 								key={entry.value}
 								value={entry.value}
-								aria-label={entry.name}
+								title={entry.name}
 								className="gap-1 px-1 text-xs"
 							>
 								{entry.icon}
