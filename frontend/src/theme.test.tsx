@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	act,
+	renderWithQuery,
 	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 } from "#/test/render";
+import { ThemeToggle } from "#/ui/components/theme-toggle";
 
 const originalMatchMedia = window.matchMedia;
 let systemDark = false;
@@ -182,6 +184,18 @@ test("a choice made in another tab is followed", async () => {
 
 	// Assert
 	expect(html).toHaveClass("dark");
+});
+
+test("the toggle outside the theme provider fails loudly", () => {
+	// Arrange
+	vi.spyOn(console, "error").mockImplementation(() => {});
+
+	// Act
+	const render = () => renderWithQuery(<ThemeToggle />);
+
+	// Assert
+	expect(render).toThrow("useTheme must be used inside ThemeProvider");
+	vi.restoreAllMocks();
 });
 
 test("transitions are off while the theme changes and back on after", async () => {

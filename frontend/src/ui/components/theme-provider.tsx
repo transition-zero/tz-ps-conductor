@@ -22,14 +22,14 @@ interface ThemeContext {
 	setTheme: (theme: Theme) => void;
 }
 
-const Context = createContext<ThemeContext>({
-	theme: "system",
-	resolvedTheme: "light",
-	setTheme: () => {},
-});
+const Context = createContext<ThemeContext | null>(null);
 
 export function useTheme() {
-	return useContext(Context);
+	const context = useContext(Context);
+	if (!context) {
+		throw new Error("useTheme must be used inside ThemeProvider");
+	}
+	return context;
 }
 
 function isTheme(value: unknown): value is Theme {
