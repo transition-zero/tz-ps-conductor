@@ -199,3 +199,37 @@ test("the Copy a network tab says an open draft on the source is not copied", as
 		),
 	).toBeInTheDocument();
 });
+
+test("a refused name clears when another destination project is chosen", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.post("*/projects/:project/networks/:name\\:copy", () =>
+			problemResponse(
+				409,
+				"network-exists",
+				"A network named Copy of iberia-base already exists.",
+			),
+		),
+	);
+	const dialog = await openCopyTab();
+	await pick(dialog, "From project", SOURCE);
+	await pick(dialog, "From network", "iberia-base");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Copy network" }),
+	);
+	await within(dialog).findByText(
+		"A network named Copy of iberia-base already exists.",
+	);
+
+	// Act
+	await pick(dialog, "Project", OTHER);
+
+	// Assert
+	expect(
+		within(dialog).queryByText(
+			"A network named Copy of iberia-base already exists.",
+		),
+	).not.toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
+});

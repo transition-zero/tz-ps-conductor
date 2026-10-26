@@ -316,6 +316,7 @@ function NewNetworkForm({
 	const chooseProject = (next: string | undefined) => {
 		clear("projectName");
 		clear("project");
+		clear("name");
 		setProject(next);
 	};
 
