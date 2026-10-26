@@ -9,6 +9,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    NetworkAlias,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -17,6 +18,7 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     Outcome,
+    ProjectAlias,
     ProjectModel,
     ProjectRecord,
     RecordResult,
@@ -77,6 +79,9 @@ class SyncProjectWarehouse:
 
     def exists(self, name: str) -> bool:
         return self._loop_thread.run_until_complete(self._projects.exists(name))
+
+    def list_aliases(self) -> list[ProjectAlias]:
+        return self._loop_thread.run_until_complete(self._projects.list_aliases())
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         return self._loop_thread.run_until_complete(self._projects.list_network_records(project))
@@ -216,6 +221,13 @@ class SyncNetworkWarehouse:
             )
         )
 
+    def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        return self._loop_thread.run_until_complete(
+            self._networks.rename(key, new_name, expected_version_id=expected_version_id)
+        )
+
     def delete(self, key: NetworkKey) -> None:
         self._loop_thread.run_until_complete(self._networks.delete(key))
 
@@ -224,6 +236,9 @@ class SyncNetworkWarehouse:
 
     def exists(self, key: NetworkKey) -> bool:
         return self._loop_thread.run_until_complete(self._networks.exists(key))
+
+    def list_aliases(self) -> list[NetworkAlias]:
+        return self._loop_thread.run_until_complete(self._networks.list_aliases())
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         return self._loop_thread.run_until_complete(self._networks.list_records(project))

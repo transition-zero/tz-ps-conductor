@@ -14,6 +14,7 @@ import pytest
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     RunFilter,
+    RunNameSpan,
     RunNotFoundError,
     RunRequest,
     RunStore,
@@ -163,6 +164,89 @@ def test_the_count_is_the_filtered_total_whatever_page_is_listed(run_store: RunS
     assert len(page) == 1
     assert run_store.read_count(_naming(BASELINE)) == 3
     assert run_store.read_count() == 4
+
+
+def _submit_at_created(run_store: RunStore, network: NetworkRef) -> tuple[str, datetime]:
+    run_id = run_store.submit(RunRequest(network=network)).run_id
+    return run_id, run_store.get(run_id).created_at
+
+
+def test_a_span_keeps_the_runs_under_its_names_submitted_before_its_bound(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    before, _ = _submit_at_created(run_store, BASELINE)
+    _, bound = _submit_at_created(run_store, BASELINE)
+    run_store.submit(RunRequest(network=EXPANSION))
+    span = RunNameSpan(project="acme", network="baseline", created_before=bound)
+
+    # Act
+    listed = run_store.list(RunFilter(spans=(span,)))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [before]
+
+
+def test_a_span_leaves_out_the_runs_submitted_before_it_opens(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(RunRequest(network=BASELINE))
+    after, opened = _submit_at_created(run_store, BASELINE)
+    span = RunNameSpan(project="acme", network="baseline", created_from=opened)
+
+    # Act
+    listed = run_store.list(RunFilter(spans=(span,)))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [after]
+
+
+def test_a_span_naming_no_network_keeps_every_network_of_the_project(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    first = run_store.submit(RunRequest(network=BASELINE)).run_id
+    second = run_store.submit(RunRequest(network=EXPANSION)).run_id
+    run_store.submit(RunRequest(network=BASELINE.model_copy(update={"project": "zenith"})))
+
+    # Act
+    listed = run_store.list(RunFilter(spans=(RunNameSpan(project="acme"),)))
+
+    # Assert
+    assert {view.run.run_id for view in listed} == {first, second}
+
+
+def test_spans_keep_the_runs_inside_any_one_of_them_and_the_count_agrees(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    renamed = BASELINE.model_copy(update={"name": "renamed"})
+    first = run_store.submit(RunRequest(network=BASELINE)).run_id
+    second = run_store.submit(RunRequest(network=renamed)).run_id
+    run_store.submit(RunRequest(network=EXPANSION))
+    spans = (
+        RunNameSpan(project="acme", network="baseline"),
+        RunNameSpan(project="acme", network="renamed"),
+    )
+
+    # Act
+    listed = run_store.list(RunFilter(spans=spans))
+    counted = run_store.read_count(RunFilter(spans=spans))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [second, first]
+    assert counted == 2
+
+
+def test_no_spans_keep_no_runs(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(RunRequest(network=BASELINE))
+
+    # Act
+    listed = run_store.list(RunFilter(spans=()))
+
+    # Assert
+    assert listed == []
+    assert run_store.read_count(RunFilter(spans=())) == 0
 
 
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:

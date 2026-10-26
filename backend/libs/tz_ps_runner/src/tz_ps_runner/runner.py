@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.renames import list_name_spans
 from tz_ps_models import (
     FailureReason,
     Framework,
@@ -146,10 +147,23 @@ class Runner:
     def list_runs(
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:
-        return self.runs.list(filter, offset=offset, limit=limit)
+        """A filter naming a project, and a network beside it, also keeps the runs
+        submitted under each earlier name a rename moved to it."""
+        return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
-        return self.runs.read_count(filter)
+        return self.runs.read_count(self._build_filter_across_renames(filter))
+
+    def _build_filter_across_renames(self, filter: RunFilter | None) -> RunFilter | None:
+        if filter is None or filter.project is None or filter.spans is not None:
+            return filter
+        spans = list_name_spans(
+            self.projects.list_aliases(),
+            self.networks.list_aliases(),
+            filter.project,
+            filter.network,
+        )
+        return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
@@ -168,7 +182,7 @@ class Runner:
         if run.network is None:
             # It finished; there was simply no stored network for it to author.
             raise UnknownResultError(run_id)
-        key = read_current_key(self.projects, run, run.network)
+        key = read_current_key(self.projects, self.networks, run, run.network)
         try:
             version = run.output_version_id or self._find_authored_version(key, run_id)
             if version is None:

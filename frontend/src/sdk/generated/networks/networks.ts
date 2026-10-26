@@ -571,10 +571,19 @@ export const getUpdateNetworkUrl = (project: string,
 }
 
 /**
- * Saves a new version holding the new description, so its results are dropped
+ * A new description saves a new version holding it, so its results are dropped
  * and the network reports `not_run`, as for any other edit. The description the
  * network already holds writes nothing, and the body reports the current version.
- * @summary Change a network's description.
+ *
+ * A new name moves the network within its project, with every version, its id
+ * and its results. A versioned warehouse records the rename as a version of its
+ * own. Runs solved before the rename still report their results and are listed
+ * under the new name; the old name then answers 404. Given both, the rename comes
+ * first, guarded on the `If-Match`, and the description is then saved on the new
+ * name, guarded on the renamed version when an `If-Match` was sent. A refused
+ * rename (a taken name, or a warehouse that cannot rename) saves no description
+ * either.
+ * @summary Rename a network, change its description, or both.
  */
 export const updateNetwork = async (project: string,
     name: string,
@@ -642,7 +651,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateNetworkMutationVariables = {project: string;name: string;data: NetworkUpdate}
 
     /**
- * @summary Change a network's description.
+ * @summary Rename a network, change its description, or both.
  */
 export const useUpdateNetwork = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateNetwork>>, TError,UpdateNetworkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

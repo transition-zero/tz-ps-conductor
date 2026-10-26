@@ -432,7 +432,7 @@ export function SeriesGridPage({
 				<PageHeader>
 					<PageHeaderHeading>
 						<PageHeaderTitle className="flex items-baseline gap-2">
-							<Mono>{attribute}</Mono>
+							<Mono>{attribute}</Mono>{" "}
 							<span className="font-normal text-base text-muted-foreground">
 								by timestep,{" "}
 								{plural(

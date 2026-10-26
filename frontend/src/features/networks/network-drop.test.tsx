@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import { getListNetworksMockHandler } from "#/sdk/generated/networks/networks.msw";
 import {
+	getCreateProjectMockHandler,
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
@@ -19,7 +20,11 @@ import {
 	projectPage,
 	run,
 } from "#/test/fixtures";
-import { serveIberiaWithBase } from "#/test/networks";
+import {
+	type ReservedListing,
+	serveIberiaWithBase,
+	serveReservedListing,
+} from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
@@ -94,15 +99,19 @@ function succeeded(projectName: string) {
 	});
 }
 
-async function openShell(location: string, listed = networkPage([])) {
+async function openShell(
+	location: string,
+	reserved: ReservedListing = "a network",
+) {
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	server.use(
 		getListProjectsMockHandler(
 			projectPage([project("_unassigned"), project("Sandbox")]),
 		),
 		getGetProjectMockHandler(project("Sandbox")),
-		getListNetworksMockHandler(listed),
+		getListNetworksMockHandler(networkPage([])),
 	);
+	serveReservedListing(reserved);
 	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findAllByRole("heading");
 	return rendered;
@@ -198,7 +207,9 @@ test("a drop while a dialog is open imports nothing", async () => {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 
 	// Act
 	dropOnWindow(drop(fakeFile("example_3.nc")));
@@ -432,7 +443,9 @@ test("with no framework to preselect, a drop opens the New network dialog with t
 	dropOnWindow(drop(fakeFile("example_3.nc")));
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	expect(
 		within(dialog).getByRole("tab", { name: "Load a model" }),
 	).toHaveAttribute("aria-selected", "true");
@@ -462,7 +475,9 @@ test("a file the framework cannot read offers Choose framework, which opens the 
 	);
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	expect(within(dialog).getByText("calliope_model.nc")).toBeVisible();
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("calliope_model");
 });
@@ -533,6 +548,9 @@ test.each([
 		await userEvent.click(
 			await within(chooser).findByRole("option", { name: "<No Project>" }),
 		);
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Import" }),
+		);
 
 		// Assert
 		const dialog = await screen.findByRole("dialog", {
@@ -545,5 +563,246 @@ test.each([
 				),
 			).toHaveValue(name);
 		}
+	},
+);
+
+async function chooseProjectFor(dataTransfer: object) {
+	dropOnWindow(dataTransfer);
+	const chooser = await screen.findByRole("dialog", {
+		name: "Import into which project?",
+	});
+	await within(chooser).findByRole("option", { name: "<No Project>" });
+	return chooser;
+}
+
+async function warnAboutNoProject() {
+	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
+	await userEvent.click(
+		within(chooser).getByRole("option", { name: "<No Project>" }),
+	);
+	return screen.findByRole("dialog", { name: "Import into <No Project>?" });
+}
+
+test("the project chooser lists <No Project> after every project", async () => {
+	// Arrange
+	await openShell("/projects");
+
+	// Act
+	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
+
+	// Assert
+	expect(
+		within(chooser)
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["Sandbox", "<No Project>", "New project"]);
+});
+
+test.each<{ when: string; reserved: ReservedListing }>([
+	{ when: "while its listing loads", reserved: "loading" },
+	{ when: "while it holds no network", reserved: "no network" },
+	{ when: "when its listing fails", reserved: "failed" },
+])(
+	"the project chooser leaves out <No Project> $when",
+	async ({ reserved }) => {
+		// Arrange
+		await openShell("/projects", reserved);
+
+		// Act
+		dropOnWindow(drop(fakeFile("example_3.nc")));
+
+		// Assert
+		const chooser = await screen.findByRole("dialog", {
+			name: "Import into which project?",
+		});
+		await within(chooser).findByRole("option", { name: "Sandbox" });
+		await tick();
+		expect(
+			within(chooser)
+				.getAllByRole("option")
+				.map((option) => option.textContent),
+		).toEqual(["Sandbox", "New project"]);
+	},
+);
+
+test("picking <No Project> warns and imports nothing yet", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("_unassigned"));
+	await openShell("/projects");
+	const chooser = await chooseProjectFor(drop(fakeFile("example_3.nc")));
+
+	// Act
+	await userEvent.click(
+		within(chooser).getByRole("option", { name: "<No Project>" }),
+	);
+	await tick();
+
+	// Assert
+	const warning = await screen.findByRole("dialog", {
+		name: "Import into <No Project>?",
+	});
+	expect(within(warning).getByRole("alert")).toHaveTextContent(
+		"The imported network will not be in a project.",
+	);
+	expect(sent).toEqual([]);
+});
+
+test("Import on the <No Project> warning imports into <No Project>", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("_unassigned"));
+	await openShell("/projects");
+	const warning = await warnAboutNoProject();
+
+	// Act
+	await userEvent.click(
+		within(warning).getByRole("button", { name: "Import" }),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.project).toBe("_unassigned");
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("Back on the <No Project> warning returns to the list, and a project picked there gets the import", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("Sandbox"));
+	await openShell("/projects");
+	const warning = await warnAboutNoProject();
+
+	// Act
+	await userEvent.click(within(warning).getByRole("button", { name: "Back" }));
+
+	// Assert
+	const chooser = await screen.findByRole("dialog", {
+		name: "Import into which project?",
+	});
+	expect(sent).toEqual([]);
+
+	// Act
+	await userEvent.click(
+		await within(chooser).findByRole("option", { name: "Sandbox" }),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.project).toBe("Sandbox");
+});
+
+test("Escape on the <No Project> warning imports nothing", async () => {
+	// Arrange
+	const sent = arrangeUploads(succeeded("_unassigned"));
+	await openShell("/projects");
+	await warnAboutNoProject();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await tick();
+
+	// Assert
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	expect(sent).toEqual([]);
+});
+
+const NEW_PROJECT_FROM = [
+	{
+		from: "the list",
+		open: async () =>
+			within(await chooseProjectFor(drop(fakeFile("example_3.nc")))).getByRole(
+				"option",
+				{ name: "New project" },
+			),
+	},
+	{
+		from: "the <No Project> warning",
+		open: async () =>
+			within(await warnAboutNoProject()).getByRole("button", {
+				name: "New project",
+			}),
+	},
+];
+
+test.each(NEW_PROJECT_FROM)(
+	"New project from $from creates the project and imports into it, staying on the page",
+	async ({ open }) => {
+		// Arrange
+		const sent = arrangeUploads(succeeded("Iberia 2035"));
+		const { router } = await openShell("/projects");
+		let listed = [project("_unassigned"), project("Sandbox")];
+		server.use(
+			getListProjectsMockHandler(() => projectPage(listed)),
+			getCreateProjectMockHandler(async ({ request }) => {
+				const created = project(
+					((await request.json()) as { name: string }).name,
+				);
+				listed = [...listed, created];
+				return created;
+			}),
+		);
+		await userEvent.click(await open());
+		const dialog = await screen.findByRole("dialog", { name: "New project" });
+		await userEvent.clear(within(dialog).getByLabelText("Name"));
+		await userEvent.type(within(dialog).getByLabelText("Name"), "Iberia 2035");
+
+		// Act
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Create project" }),
+		);
+		await tick();
+
+		// Assert
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.project).toBe("Iberia 2035");
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/projects");
+	},
+);
+
+const CLOSES = [
+	{
+		how: "Cancel",
+		close: (dialog: HTMLElement) =>
+			userEvent.click(within(dialog).getByRole("button", { name: "Cancel" })),
+	},
+	{ how: "Escape", close: () => userEvent.keyboard("{Escape}") },
+];
+
+test.each(
+	NEW_PROJECT_FROM.flatMap((opened) =>
+		CLOSES.map((closed) => ({ ...opened, ...closed })),
+	),
+)(
+	"$how on New project from $from returns to the list, and a project picked there gets the import",
+	async ({ open, close }) => {
+		// Arrange
+		const sent = arrangeUploads(succeeded("Sandbox"));
+		await openShell("/projects");
+		await userEvent.click(await open());
+		const dialog = await screen.findByRole("dialog", { name: "New project" });
+
+		// Act
+		await close(dialog);
+		await tick();
+
+		// Assert
+		const chooser = await screen.findByRole("dialog", {
+			name: "Import into which project?",
+		});
+		expect(
+			screen.queryByRole("dialog", { name: "New project" }),
+		).not.toBeInTheDocument();
+		expect(sent).toEqual([]);
+
+		// Act
+		await userEvent.click(
+			await within(chooser).findByRole("option", { name: "Sandbox" }),
+		);
+		await tick();
+
+		// Assert
+		await waitFor(() => expect(sent).toHaveLength(1));
+		expect(sent[0]?.project).toBe("Sandbox");
 	},
 );

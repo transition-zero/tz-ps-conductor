@@ -58,8 +58,16 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
-			{ component_type: "Line", field: "bus0", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
+			{
+				component_type: "Line",
+				field: "bus0",
+				pattern: null,
+			},
 		],
 	}),
 	lines: componentTypeDescription("Line", "lines", {
@@ -511,6 +519,64 @@ test("a rename rewrites a draft reference to the old name", async () => {
 			"2 unsaved changes",
 		),
 	).toBeInTheDocument();
+});
+
+test("a rename rewrites each member its referrer's family pattern matches", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("Generator", "generators"),
+				componentTypeSummary("Line", "lines"),
+				componentTypeSummary("LineType", "line_types"),
+				componentTypeSummary("Link", "links"),
+			]),
+		),
+		http.get("*/frameworks/:framework/component-types/buses", () =>
+			HttpResponse.json(
+				componentTypeDescription("Bus", "buses", {
+					fields: [
+						field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 }),
+					],
+					referenced_by: [
+						{
+							component_type: "Link",
+							field: "bus",
+							pattern: String.raw`^bus(?:[2-9]|[1-9]\d+|\[[^\]]+\])(?![\s\S])`,
+						},
+					],
+				}),
+			),
+		),
+	);
+	storeDraft([
+		{
+			op: "create",
+			type: "links",
+			name: "ES3-link",
+			body: { bus2: "ES3", "bus[nodes=north]": "ES3", busy: "ES3" },
+		},
+	]);
+	await renderComponentGrid("buses");
+
+	// Act
+	await editCell("ES3", "name", "Name", "ES3-north");
+
+	// Assert
+	await waitFor(() =>
+		expect(storedDraft().entries).toContainEqual({
+			op: "create",
+			type: "links",
+			name: "ES3-link",
+			body: {
+				bus2: "ES3-north",
+				"bus[nodes=north]": "ES3-north",
+				busy: "ES3",
+			},
+		}),
+	);
 });
 
 test("a rename onto a name in use stays in the editor with the reason", async () => {

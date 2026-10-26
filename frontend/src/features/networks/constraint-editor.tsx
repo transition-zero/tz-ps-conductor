@@ -39,8 +39,10 @@ export function ConstraintEditor({
 	value,
 	onChange,
 	onBlur,
-	invalid,
 	problemAt,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
 }: {
 	id: string;
 	network: Network;
@@ -48,9 +50,11 @@ export function ConstraintEditor({
 	value: string;
 	onChange: (value: string) => void;
 	onBlur: () => void;
-	invalid: boolean;
 	/** In code points, as the API counts. */
 	problemAt?: number;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
 }) {
 	const listId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
@@ -132,7 +136,8 @@ export function ConstraintEditor({
 				aria-controls={showing ? listId : undefined}
 				aria-activedescendant={showing ? `${listId}-${active}` : undefined}
 				aria-invalid={invalid}
-				className="relative font-mono"
+				aria-describedby={describedBy}
+				className={cn("relative font-mono", className)}
 				value={value}
 				onChange={(event) => {
 					setCursor(event.target.selectionStart);
