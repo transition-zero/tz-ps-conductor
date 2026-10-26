@@ -1,16 +1,10 @@
-import {
-	CaretUpDownIcon,
-	PlusIcon,
-	SpinnerIcon,
-	UploadSimpleIcon,
-} from "@phosphor-icons/react";
+import { PlusIcon, SpinnerIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
-import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import {
@@ -25,11 +19,7 @@ import {
 	FIRST_PROJECTS_PAGE,
 } from "#/features/projects/project-pages";
 import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
-import {
-	isReservedProject,
-	projectLabel,
-} from "#/features/projects/reserved-project";
-import { ProjectPickerList } from "#/features/shell/project-picker";
+import { isReservedProject } from "#/features/projects/reserved-project";
 import { useImportNetwork } from "#/sdk/generated/imports/imports";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
@@ -65,21 +55,27 @@ import {
 } from "#/ui/components/field";
 import { FileDropZone } from "#/ui/components/file-drop-zone";
 import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "#/ui/components/popover";
-import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import { Skeleton } from "#/ui/components/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
 import { Textarea } from "#/ui/components/textarea";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
+import {
+	COPY_FIELDS,
+	type CopySource,
+	DraftNotCopied,
+	suggestName,
+	useCopyNetworkInto,
+} from "./copy-network";
+import {
+	CopySourceFields,
+	type CopySourceValues,
+	EMPTY_SOURCE,
+} from "./copy-source-fields";
 import {
 	chooseFolderToImport,
 	openImportNetworks,
@@ -95,6 +91,7 @@ import {
 	settleImport,
 	stemName,
 } from "./network-import";
+import { ProjectField } from "./project-field";
 import {
 	defaultTimeAxis,
 	TimeAxisFields,
@@ -107,7 +104,9 @@ type NetworkField =
 	| "framework"
 	| "description"
 	| "timesteps"
-	| "file";
+	| "file"
+	| "project"
+	| "version_id";
 
 const FIELDS: readonly NetworkField[] = [
 	"name",
@@ -122,7 +121,13 @@ const IMPORT_FIELDS: readonly NetworkField[] = [
 	"file",
 ];
 
-export type NewNetworkMode = "empty" | "load";
+export type NewNetworkMode = "empty" | "load" | "copy";
+
+const SUBMIT_WORDS: Record<NewNetworkMode, [string, string]> = {
+	empty: ["Create network", "Creating…"],
+	load: ["Import network", "Importing…"],
+	copy: ["Copy network", "Copying…"],
+};
 
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
@@ -138,6 +143,8 @@ interface NewNetworkDialogProps {
 	mode?: NewNetworkMode;
 	// Renames this network instead: the name alone, starting from its own.
 	renaming?: string;
+	// Opens on "Copy a network" with this network as the source.
+	copying?: CopySource;
 }
 
 export function NewNetworkDialog({
@@ -147,6 +154,7 @@ export function NewNetworkDialog({
 	file,
 	mode,
 	renaming,
+	copying,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
@@ -173,8 +181,16 @@ export function NewNetworkDialog({
 					<NewNetworkForm
 						project={project}
 						renaming={renaming}
+						copying={copying}
 						file={file}
-						mode={mode ?? (file === undefined ? "empty" : "load")}
+						mode={
+							mode ??
+							(copying !== undefined
+								? "copy"
+								: file === undefined
+									? "empty"
+									: "load")
+						}
 						over={drop.over}
 						receive={receive}
 						onSubmittingChange={setSubmitting}
@@ -228,6 +244,7 @@ export function ImportNetworkButton({ project }: { project?: string }) {
 function NewNetworkForm({
 	project: startIn,
 	renaming,
+	copying,
 	file: loaded,
 	mode: startOn,
 	over,
@@ -237,6 +254,7 @@ function NewNetworkForm({
 }: {
 	project: string | undefined;
 	renaming: string | undefined;
+	copying: CopySource | undefined;
 	file: File | undefined;
 	mode: NewNetworkMode;
 	over: boolean;
@@ -250,6 +268,7 @@ function NewNetworkForm({
 	const createNetwork = useCreateNetwork();
 	const updateNetwork = useUpdateNetwork();
 	const importNetwork = useImportNetwork();
+	const { copy, land } = useCopyNetworkInto();
 	const { refusal, reset, refuse, show, clear } = useRefusal<NetworkField>();
 	const [importing, setImporting] = useState<string | undefined>(undefined);
 	const [failed, setFailed] = useState<NetworkImport | undefined>(undefined);
@@ -328,6 +347,7 @@ function NewNetworkForm({
 
 	const chooseProject = (next: string | undefined) => {
 		clear("projectName");
+		clear("project");
 		setProject(next);
 	};
 
@@ -465,6 +485,38 @@ function NewNetworkForm({
 		}
 	};
 
+	const submitCopy = async (value: {
+		name: string;
+		description: string;
+		copy: CopySourceValues;
+	}) => {
+		onSubmittingChange(true);
+		try {
+			const target = await createChosenProject();
+			if (target === undefined) {
+				return;
+			}
+			let created: Network;
+			try {
+				created = await copy(
+					{ project: value.copy.project, name: value.copy.name },
+					{
+						name: value.name,
+						description: value.description,
+						project: target,
+						versionId: value.copy.versionId,
+					},
+				);
+			} catch (error) {
+				refuse(error, COPY_FIELDS);
+				return;
+			}
+			await land(created, value.copy.project, onDone);
+		} finally {
+			onSubmittingChange(false);
+		}
+	};
+
 	const form = useAppForm({
 		defaultValues: {
 			mode: startOn,
@@ -474,6 +526,7 @@ function NewNetworkForm({
 			timeAxis: defaultTimeAxis("none"),
 			file: loaded,
 			projectName: projectSuggestion,
+			copy: { ...EMPTY_SOURCE, ...copying },
 		},
 		onSubmit: async ({ value }) => {
 			reset();
@@ -494,6 +547,10 @@ function NewNetworkForm({
 			}
 			if (value.mode === "load") {
 				await submitImport(value);
+				return;
+			}
+			if (value.mode === "copy") {
+				await submitCopy(value);
 				return;
 			}
 			const timesteps = timeAxisTimesteps(value.timeAxis);
@@ -538,10 +595,17 @@ function NewNetworkForm({
 	const file = useStore(form.store, (state) => state.values.file);
 	const submitting =
 		useStore(form.store, (state) => state.isSubmitting) || creatingProject;
+	const sourceProject = useStore(
+		form.store,
+		(state) => state.values.copy.project,
+	);
+	const sourceName = useStore(form.store, (state) => state.values.copy.name);
 	const suggestion =
 		mode === "load" && file !== undefined && fileProblem(file) === undefined
 			? stemName(file, names)
-			: nextNewName("New network", names);
+			: mode === "copy" && sourceName !== ""
+				? suggestName(`Copy of ${sourceName}`, names)
+				: nextNewName("New network", names);
 
 	const switchMode = (next: NewNetworkMode) => {
 		reset();
@@ -656,6 +720,27 @@ function NewNetworkForm({
 		</form.Field>
 	);
 
+	const descriptionField = (
+		<form.Field name="description">
+			{(field) => (
+				<Field data-invalid={refusal.fields.description !== undefined}>
+					<FieldLabel htmlFor="new-network-description">Description</FieldLabel>
+					<FieldControl error={refusal.fields.description} place="top-end">
+						<Textarea
+							id="new-network-description"
+							rows={2}
+							value={field.state.value}
+							onChange={(event) => {
+								clear("description");
+								field.handleChange(event.target.value);
+							}}
+						/>
+					</FieldControl>
+				</Field>
+			)}
+		</form.Field>
+	);
+
 	if (renaming !== undefined) {
 		return (
 			<form
@@ -704,9 +789,18 @@ function NewNetworkForm({
 			</DialogHeader>
 			<div className="grid grid-cols-2 gap-4">
 				<ProjectField
+					id="new-network-project"
+					label="Project"
 					project={project}
 					disabled={submitting}
+					error={refusal.fields.project}
+					warning={
+						project !== undefined && isReservedProject(project)
+							? "The network will not be in a project."
+							: undefined
+					}
 					onChange={chooseProject}
+					onCreate={() => chooseProject(undefined)}
 				/>
 				{project === undefined && (
 					<form.Field
@@ -758,6 +852,12 @@ function NewNetworkForm({
 							>
 								Load a network
 							</TabsTrigger>
+							<TabsTrigger
+								value="copy"
+								disabled={formSubmitting || creatingProject}
+							>
+								Copy a network
+							</TabsTrigger>
 						</TabsList>
 					)}
 				</form.Subscribe>
@@ -776,137 +876,135 @@ function NewNetworkForm({
 					</Alert>
 				)}
 				<TabsContent value={mode} className="pb-2">
-					<FieldGroup>
-						<div className="grid grid-cols-2 gap-4">
-							{nameField}
-							<form.Field
-								name="framework"
-								validators={{
-									onChange: ({ value }) => frameworkProblem(value),
-								}}
-							>
-								{(field) => {
-									const message = shownError(
-										refusal.fields.framework,
-										field.state.meta,
-									);
-									return (
-										<Field data-invalid={message !== undefined}>
-											<FieldLabel htmlFor="new-network-framework">
-												Framework
-											</FieldLabel>
-											<Select
-												value={
-													field.state.value === "" ? null : field.state.value
-												}
-												onValueChange={(next) => {
-													clear("framework");
-													field.handleChange(next ?? "");
-												}}
-											>
-												<FieldControl error={message}>
-													<SelectTrigger
-														id="new-network-framework"
-														className="w-full"
-														onBlur={field.handleBlur}
-													>
-														<SelectValue placeholder="Select a framework" />
-													</SelectTrigger>
-												</FieldControl>
-												<SelectContent>
-													{frameworks.map((framework) => (
-														<SelectItem key={framework} value={framework}>
-															{framework}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-										</Field>
-									);
-								}}
-							</form.Field>
-						</div>
-						<form.Field name="description">
-							{(field) => (
-								<Field data-invalid={refusal.fields.description !== undefined}>
-									<FieldLabel htmlFor="new-network-description">
-										Description
-									</FieldLabel>
-									<FieldControl
-										error={refusal.fields.description}
-										place="top-end"
-									>
-										<Textarea
-											id="new-network-description"
-											rows={2}
-											value={field.state.value}
-											onChange={(event) => {
-												clear("description");
-												field.handleChange(event.target.value);
-											}}
-										/>
-									</FieldControl>
-								</Field>
+					{mode === "copy" ? (
+						<FieldGroup>
+							{sourceName !== "" && (
+								<DraftNotCopied project={sourceProject} name={sourceName} />
 							)}
-						</form.Field>
-						{loading ? (
-							<form.Field
-								name="file"
-								validators={{
-									onChange: ({ value }) => fileProblem(value),
-								}}
-							>
-								{(field) => {
-									const message = shownError(
-										refusal.fields.file,
-										field.state.meta,
-									);
-									return (
-										<Field data-invalid={message !== undefined}>
-											<FieldLabel
-												id="new-network-file-label"
-												htmlFor="new-network-file"
-											>
-												Network file
-											</FieldLabel>
-											<FieldControl error={message} place="top-end">
-												<FileDropZone
-													id="new-network-file"
-													accept={[".nc"]}
-													buttonLabelledBy="new-network-file-label"
-													file={field.state.value}
-													over={over}
-													disabled={submitting}
-													labels={{
-														prompt:
-															"Drop a NetCDF (.nc) file of up to 1 GiB here, or",
-														overHint: "Drop anywhere on this dialog.",
-													}}
-													onBlur={field.handleBlur}
-													onFiles={(files) => {
-														clear("file");
-														field.handleChange(files[0]);
-													}}
-													onFolder={() =>
-														void toFolderImport(chooseFolderToImport)
-													}
-												/>
-											</FieldControl>
-										</Field>
-									);
-								}}
-							</form.Field>
-						) : (
-							<TimeAxisFields
+							<CopySourceFields
 								form={form}
-								fields="timeAxis"
-								idPrefix="new-network"
-								offerNone
-								refusal={refusal.fields.timesteps}
-								onEdit={() => clear("timesteps")}
+								fields="copy"
+								disabled={submitting}
+								versionRefusal={refusal.fields.version_id}
+								onEdit={() => {
+									clear("version_id");
+									clear("name");
+								}}
 							/>
-						)}
-					</FieldGroup>
+							{nameField}
+							{descriptionField}
+						</FieldGroup>
+					) : (
+						<FieldGroup>
+							<div className="grid grid-cols-2 gap-4">
+								{nameField}
+								<form.Field
+									name="framework"
+									validators={{
+										onChange: ({ value }) => frameworkProblem(value),
+									}}
+								>
+									{(field) => {
+										const message = shownError(
+											refusal.fields.framework,
+											field.state.meta,
+										);
+										return (
+											<Field data-invalid={message !== undefined}>
+												<FieldLabel htmlFor="new-network-framework">
+													Framework
+												</FieldLabel>
+												<Select
+													value={
+														field.state.value === "" ? null : field.state.value
+													}
+													onValueChange={(next) => {
+														clear("framework");
+														field.handleChange(next ?? "");
+													}}
+												>
+													<FieldControl error={message}>
+														<SelectTrigger
+															id="new-network-framework"
+															className="w-full"
+															onBlur={field.handleBlur}
+														>
+															<SelectValue placeholder="Select a framework" />
+														</SelectTrigger>
+													</FieldControl>
+													<SelectContent>
+														{frameworks.map((framework) => (
+															<SelectItem key={framework} value={framework}>
+																{framework}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+											</Field>
+										);
+									}}
+								</form.Field>
+							</div>
+							{descriptionField}
+							{loading ? (
+								<form.Field
+									name="file"
+									validators={{
+										onChange: ({ value }) => fileProblem(value),
+									}}
+								>
+									{(field) => {
+										const message = shownError(
+											refusal.fields.file,
+											field.state.meta,
+										);
+										return (
+											<Field data-invalid={message !== undefined}>
+												<FieldLabel
+													id="new-network-file-label"
+													htmlFor="new-network-file"
+												>
+													Network file
+												</FieldLabel>
+												<FieldControl error={message} place="top-end">
+													<FileDropZone
+														id="new-network-file"
+														accept={[".nc"]}
+														buttonLabelledBy="new-network-file-label"
+														file={field.state.value}
+														over={over}
+														disabled={submitting}
+														labels={{
+															prompt:
+																"Drop a NetCDF (.nc) file of up to 1 GiB here, or",
+															overHint: "Drop anywhere on this dialog.",
+														}}
+														onBlur={field.handleBlur}
+														onFiles={(files) => {
+															clear("file");
+															field.handleChange(files[0]);
+														}}
+														onFolder={() =>
+															void toFolderImport(chooseFolderToImport)
+														}
+													/>
+												</FieldControl>
+											</Field>
+										);
+									}}
+								</form.Field>
+							) : (
+								<TimeAxisFields
+									form={form}
+									fields="timeAxis"
+									idPrefix="new-network"
+									offerNone
+									refusal={refusal.fields.timesteps}
+									onEdit={() => clear("timesteps")}
+								/>
+							)}
+						</FieldGroup>
+					)}
 				</TabsContent>
 			</Tabs>
 			{importing !== undefined && (
@@ -928,82 +1026,15 @@ function NewNetworkForm({
 								{importing === undefined ? "Cancel" : "Continue in background"}
 							</Button>
 							<Button type="submit" disabled={submitting}>
-								{!submitting ? (
-									loading ? (
-										"Import network"
-									) : (
-										"Create network"
-									)
-								) : loading ? (
-									<>
-										<SpinnerIcon className="animate-spin" />
-										Importing…
-									</>
-								) : (
-									"Creating…"
+								{submitting && loading && (
+									<SpinnerIcon className="animate-spin" />
 								)}
+								{SUBMIT_WORDS[mode][submitting ? 1 : 0]}
 							</Button>
 						</DialogFooter>
 					);
 				}}
 			</form.Subscribe>
 		</form>
-	);
-}
-
-function ProjectField({
-	project,
-	disabled,
-	onChange,
-}: {
-	project: string | undefined;
-	disabled: boolean;
-	onChange: (project: string | undefined) => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const choose = (next: string | undefined) => {
-		setOpen(false);
-		onChange(next);
-	};
-
-	return (
-		<Field>
-			<FieldLabel htmlFor="new-network-project">Project</FieldLabel>
-			<Popover open={open} onOpenChange={setOpen}>
-				<FieldControl
-					warning={
-						project !== undefined && isReservedProject(project)
-							? "The network will not be in a project."
-							: undefined
-					}
-				>
-					<PopoverTrigger
-						id="new-network-project"
-						disabled={disabled}
-						render={
-							<Button
-								variant="outline"
-								className="w-full justify-between font-normal"
-							/>
-						}
-					>
-						<span className="truncate">
-							{project === undefined ? "New project" : projectLabel(project)}
-						</span>
-						<CaretUpDownIcon className="text-muted-foreground" />
-					</PopoverTrigger>
-				</FieldControl>
-				<PopoverContent align="start" aria-label="Project" className="w-64 p-0">
-					<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
-						<ProjectPickerList
-							current={project ?? ""}
-							onPick={choose}
-							onCreate={() => choose(undefined)}
-							reservedLast
-						/>
-					</ProjectsBoundary>
-				</PopoverContent>
-			</Popover>
-		</Field>
 	);
 }

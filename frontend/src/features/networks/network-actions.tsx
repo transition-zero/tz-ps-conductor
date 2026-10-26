@@ -23,6 +23,7 @@ export function NetworkActions({
 	align?: "start" | "end";
 }) {
 	const [deleting, setDeleting] = useState(false);
+	const [duplicating, setDuplicating] = useState(false);
 	const [copying, setCopying] = useState(false);
 	const [renaming, setRenaming] = useState(false);
 
@@ -35,6 +36,9 @@ export function NetworkActions({
 				<DropdownMenuContent align={align} className="min-w-48">
 					<DropdownMenuItem onClick={() => setRenaming(true)}>
 						Rename network…
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => setDuplicating(true)}>
+						Duplicate network…
 					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setCopying(true)}>
 						Save as new network…
@@ -53,6 +57,12 @@ export function NetworkActions({
 				renaming={name}
 				open={renaming}
 				onOpenChange={setRenaming}
+			/>
+			<NewNetworkDialog
+				project={project}
+				copying={{ project, name }}
+				open={duplicating}
+				onOpenChange={setDuplicating}
 			/>
 			<SaveAsNetworkDialog
 				project={project}
