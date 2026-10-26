@@ -1,5 +1,14 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
 import { FieldGroup } from "#/ui/components/field";
 import {
@@ -97,12 +106,39 @@ export function AddComponentSheet({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const { source } = props;
+	const [unsaved, setUnsaved] = useState(false);
+	const [asking, setAsking] = useState(false);
 	const title =
 		source === undefined
 			? `Add ${singular(props.componentType)}`
 			: `${source.mode === "edit" ? "Edit" : "Duplicate"} ${source.row.body.name}`;
 	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
+		<Sheet
+			open={open}
+			onOpenChange={(next) => {
+				if (!next && unsaved) {
+					setAsking(true);
+				} else {
+					onOpenChange(next);
+				}
+			}}
+		>
+			<AlertDialog open={asking} onOpenChange={setAsking}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Discard your input?</AlertDialogTitle>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>Keep editing</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							onClick={() => onOpenChange(false)}
+						>
+							Discard
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			<SheetContent className="gap-0 data-[side=right]:sm:max-w-md">
 				<SheetHeader className="border-b">
 					<SheetTitle>{title}</SheetTitle>
@@ -112,7 +148,11 @@ export function AddComponentSheet({
 					</SheetDescription>
 				</SheetHeader>
 				{open && (
-					<AddComponentForm {...props} onDone={() => onOpenChange(false)} />
+					<AddComponentForm
+						{...props}
+						onDone={() => onOpenChange(false)}
+						onUnsaved={setUnsaved}
+					/>
 				)}
 			</SheetContent>
 		</Sheet>
@@ -132,7 +172,11 @@ function AddComponentForm({
 	helpers,
 	source,
 	onDone,
-}: AddComponentProps & { onDone: () => void }) {
+	onUnsaved,
+}: AddComponentProps & {
+	onDone: () => void;
+	onUnsaved: (unsaved: boolean) => void;
+}) {
 	const editing = source?.mode === "edit" ? source.row : undefined;
 	const { clearRefusal } = useComponentsEditor();
 	const inUse = namesInUse(
@@ -140,7 +184,7 @@ function AddComponentForm({
 			? rows
 			: rows.filter((row) => row.key !== editing.key),
 	);
-	const [name, setName] = useState(() =>
+	const [initialName] = useState(() =>
 		editing !== undefined
 			? editing.body.name
 			: nextFreeName(
@@ -148,6 +192,7 @@ function AddComponentForm({
 					inUse,
 				),
 	);
+	const [name, setName] = useState(initialName);
 	const series = new Set(source?.series);
 	const heldSeries = fields.filter(
 		(field) => editing !== undefined && series.has(field.name),
@@ -177,6 +222,16 @@ function AddComponentForm({
 	const [nameTouched, setNameTouched] = useState(false);
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
+
+	const unsaved =
+		name !== initialName ||
+		Object.keys({ ...initial, ...texts }).some(
+			(field) => (texts[field] ?? "") !== (initial[field] ?? ""),
+		);
+	useEffect(() => {
+		onUnsaved(unsaved);
+		return () => onUnsaved(false);
+	}, [unsaved, onUnsaved]);
 
 	const required = inputs.filter((field) => field.required === true);
 	const usual = inputs.filter(
