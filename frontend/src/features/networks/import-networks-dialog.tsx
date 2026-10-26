@@ -8,7 +8,7 @@ import {
 	useState,
 } from "react";
 import { toast } from "sonner";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { projectLabel } from "#/features/projects/reserved-project";
 import {
@@ -509,18 +509,8 @@ function ReviewList({
 								/>
 								<span className="truncate">{row.shown.split("/").at(-1)}</span>
 							</span>
-							<div className="grid w-80 gap-1">
-								<Input
-									aria-label={`Network name for ${row.shown}`}
-									value={name}
-									disabled={!on}
-									aria-invalid={on && problemOf(row) !== undefined}
-									onChange={(event) =>
-										setTyped(new Map(typed).set(row.shown, event.target.value))
-									}
-								/>
-								<FieldMessage
-									compact
+							<div className="w-80">
+								<FieldControl
 									error={row.refusal ?? (on ? problemOf(row) : undefined)}
 									warning={
 										on && !typed.has(row.shown) && row.warnings.length > 0
@@ -528,7 +518,18 @@ function ReviewList({
 											: undefined
 									}
 									value={on ? name : undefined}
-								/>
+								>
+									<Input
+										aria-label={`Network name for ${row.shown}`}
+										value={name}
+										disabled={!on}
+										onChange={(event) =>
+											setTyped(
+												new Map(typed).set(row.shown, event.target.value),
+											)
+										}
+									/>
+								</FieldControl>
 							</div>
 							<span className="w-18 pt-2 text-right text-muted-foreground text-xs">
 								{formatSize(row.file.size)}

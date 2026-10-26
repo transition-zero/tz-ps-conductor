@@ -239,12 +239,7 @@ async function renderRun(location = PAGE) {
 }
 
 function header() {
-	const heading = screen.getByRole("heading", { level: 1 });
-	const header = heading.closest<HTMLElement>("[data-slot=page-header]");
-	if (header === null) {
-		throw new Error("The heading is outside the page header.");
-	}
-	return within(header);
+	return within(screen.getByRole("banner"));
 }
 
 function timeline() {

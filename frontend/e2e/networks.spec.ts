@@ -51,9 +51,8 @@ async function pickTimestep(
 async function openNewNetwork(page: Page, project: string) {
 	await page.goto(projectUrl(project));
 	await page
-		.getByRole("main")
+		.getByRole("banner")
 		.getByRole("button", { name: "New network" })
-		.first()
 		.click();
 	const dialog = page.getByRole("dialog", { name: "New network" });
 	await expect(dialog.getByLabel("Name")).toHaveValue(/^New network \d+$/);
@@ -106,10 +105,9 @@ test.describe("a new network", () => {
 		await expect(
 			main.getByRole("heading", { name: "Winter week", level: 1 }),
 		).toBeVisible();
-		await expect(main.getByRole("link", { name: "PyPSA" })).toHaveAttribute(
-			"href",
-			"/frameworks/pypsa",
-		);
+		await expect(
+			page.getByRole("banner").getByRole("link", { name: "PyPSA" }),
+		).toHaveAttribute("href", "/frameworks/pypsa");
 		await expect(
 			main.getByRole("link", { name: "v1 create network" }),
 		).toBeVisible();
@@ -120,9 +118,7 @@ test.describe("a new network", () => {
 		await expect(definition(timeAxis(page), "Last")).toHaveText(
 			"2030-01-07T23:00",
 		);
-		await expect(definition(main, "Time axis").first()).toHaveText(
-			"168 timesteps, 2030-01-01T00:00 to 2030-01-07T23:00, hourly",
-		);
+		await expect(definition(timeAxis(page), "Step")).toHaveText("Hourly");
 		await expectScreen(page, "network-new");
 	});
 });
@@ -148,7 +144,7 @@ test("New network shows a taken name's 409 at the field", async ({
 
 	// Assert
 	await expect(field).toHaveAttribute("aria-invalid", "true");
-	await expect(dialog.getByRole("alert")).toHaveText(
+	await expect(field).toHaveAccessibleDescription(
 		`network already exists for project '${project}', name 'Taken'`,
 	);
 	await expect(dialog).toBeVisible();
@@ -162,22 +158,22 @@ test("the description is edited in place and survives a reload", async ({
 	const project = uniqueName(testInfo, "Iberia");
 	await emptyNetwork(request, project, "Day");
 	await page.goto(networkUrl(project, "Day"));
-	const main = page.getByRole("main");
+	const header = page.getByRole("banner");
 
 	// Act
-	await main
+	await header
 		.getByRole("button", { name: "Edit description: No description" })
 		.click();
-	await main
+	await header
 		.getByRole("textbox", { name: "Description" })
 		.fill("A day of hourly dispatch.");
-	await main.getByRole("textbox", { name: "Description" }).press("Enter");
+	await header.getByRole("textbox", { name: "Description" }).press("Enter");
 
 	// Assert
 	await expect(page.getByText("Changed the description of Day.")).toBeVisible();
 	await page.reload();
 	await expect(
-		main.getByRole("button", {
+		header.getByRole("button", {
 			name: "Edit description: A day of hourly dispatch.",
 		}),
 	).toBeVisible();
@@ -293,15 +289,12 @@ test("the network page moves on with component and series edits", async ({
 	await expect(
 		main.getByRole("link", { name: "v3 update series" }),
 	).toBeVisible();
-	await expect(definition(main, "Components").first()).toHaveText(
-		"1 bus, 1 generator",
-	);
 	await expect(definition(timeAxis(page), "Input series")).toHaveText("1 held");
-	await expect(
-		main
-			.getByRole("region", { name: "Components" })
-			.getByRole("link", { name: "Generator 1" }),
-	).toBeVisible();
+	const components = main.getByRole("region", { name: "Components" });
+	await expect(components.getByRole("link")).toHaveText([
+		/^Bus\s*1\s*No series$/,
+		/^Generator\s*1\s*1 series$/,
+	]);
 });
 
 test.describe("Edit time axis", () => {
@@ -468,7 +461,10 @@ test.describe("version history", () => {
 		await expect(summary).toContainText("Series: 1 added");
 
 		// Act
-		await main.getByRole("button", { name: "Swap" }).click();
+		await page
+			.getByRole("banner")
+			.getByRole("button", { name: "Swap" })
+			.click();
 
 		// Assert
 		await expect(main.getByRole("article", { name: "From" })).toContainText(
@@ -665,14 +661,15 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	await expect(page.getByRole("button", { name: "Running…" })).toBeDisabled();
 	await pill.click();
 	const main = page.getByRole("main");
+	const header = page.getByRole("banner");
 	await expect(main.getByRole("heading", { name: /^Run / })).toBeVisible();
 	await expect(
-		main.getByRole("link", { name: `${project} / ${network}` }),
+		header.getByRole("link", { name: `${project} / ${network}` }),
 	).toBeVisible();
 	await expect(main.getByRole("list", { name: "Timeline" })).toContainText(
 		"Submitted",
 	);
-	await expect(main.getByText("Succeeded · objective 0")).toBeVisible({
+	await expect(header.getByText("Succeeded · objective 0")).toBeVisible({
 		timeout: 60_000,
 	});
 	await main.getByRole("tab", { name: "Log" }).click();
@@ -691,7 +688,7 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	).toHaveText("series · 24");
 
 	// Act
-	await main.getByRole("link", { name: `${project} / ${network}` }).click();
+	await header.getByRole("link", { name: `${project} / ${network}` }).click();
 
 	// Assert
 	await expect(

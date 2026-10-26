@@ -1,4 +1,6 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { formatCount } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
 	AlertDialog,
@@ -21,25 +23,39 @@ import {
 } from "#/ui/components/sheet";
 import {
 	createComponent,
+	type Draft,
 	type DraftRow,
 	editField,
 	type IncomingField,
 	renameComponent,
 	sameValue,
 } from "../draft/draft";
-import { updateDraft } from "../draft/store";
+import {
+	draftRevision,
+	readDraft,
+	updateDraft,
+	writeDraft,
+} from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { type FieldHelper, helpersFor } from "../field-helper";
 import {
 	nameProblem,
 	namesInUse,
 	nextFreeName,
+	type Parsed,
 	parseValue,
 } from "../grid/values";
+import { expandColumnar } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
-import { singular } from "../type-label";
+import { singular, typeLabel } from "../type-label";
+import { MOST_NAMES, type NameEntry, NamesField } from "./names-field";
 import { constraintAdvisories, type Messages } from "./sense-warning";
-import { HeldNote, NameField, SheetField, SheetSection } from "./sheet-field";
+import {
+	HeldNote,
+	type NameCell,
+	SheetField,
+	SheetSection,
+} from "./sheet-field";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
@@ -65,13 +81,43 @@ export interface SheetSource {
 
 type Texts = Readonly<Record<string, string>>;
 
+// A separate field's texts, by field and then by `NameEntry.id`.
+type PerName = Readonly<Record<string, Readonly<Record<number, string>>>>;
+
 function withMessage(
 	messages: Messages,
-	field: string,
+	key: string,
 	message: string | undefined,
 ): Messages {
-	const { [field]: _, ...rest } = messages;
-	return message === undefined ? rest : { ...rest, [field]: message };
+	const { [key]: _, ...rest } = messages;
+	return message === undefined ? rest : { ...rest, [key]: message };
+}
+
+const cellKey = (field: string, id: number) => `${field}:${id}`;
+
+function spreadMessage(
+	messages: Messages,
+	field: string,
+	ids: readonly number[],
+): Messages {
+	const { [field]: message, ...rest } = messages;
+	return message === undefined
+		? rest
+		: {
+				...rest,
+				...Object.fromEntries(ids.map((id) => [cellKey(field, id), message])),
+			};
+}
+
+function gatherMessage(
+	messages: Messages,
+	field: string,
+	id: number,
+): Messages {
+	const rest = Object.fromEntries(
+		Object.entries(messages).filter(([key]) => !key.startsWith(`${field}:`)),
+	);
+	return withMessage(rest, field, messages[cellKey(field, id)]);
 }
 
 // A series-only field takes no single value, so a form cannot set it.
@@ -79,6 +125,47 @@ const offered = (field: FieldDescription) =>
 	field.series_support !== "required";
 
 const isCurve = (value: unknown) => typeof value === "object" && value !== null;
+
+const spliced = <T,>(
+	items: readonly T[],
+	start: number,
+	removed: number,
+	added: readonly T[] = [],
+): T[] => [...items.slice(0, start), ...added, ...items.slice(start + removed)];
+
+// G1 gives G2 and G09 gives G10; a name with no number at its end gives `<name> 2`.
+function nameAfter(
+	above: string,
+	taken: ReadonlySet<string>,
+	base: string,
+): string {
+	const numbered = /^(.*?)(\d+)$/.exec(above);
+	if (numbered === null) {
+		return nextFreeName(above === "" ? base : above, taken);
+	}
+	const [, prefix = "", digits = ""] = numbered;
+	for (let next = BigInt(digits) + 1n; ; next++) {
+		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
+		if (!taken.has(name)) {
+			return name;
+		}
+	}
+}
+
+const LISTED = new Intl.ListFormat("en-GB", { type: "conjunction" });
+const MOST_LISTED = 5;
+
+function listNames(names: readonly string[]): string {
+	const named = names.filter((name) => name !== "");
+	return LISTED.format(
+		named.length <= MOST_LISTED
+			? named
+			: [
+					...named.slice(0, MOST_LISTED - 1),
+					`${formatCount(named.length - MOST_LISTED + 1)} more`,
+				],
+	);
+}
 
 function sourceTexts(
 	fields: readonly FieldDescription[],
@@ -187,15 +274,20 @@ function AddComponentForm({
 			? rows
 			: rows.filter((row) => row.key !== editing.key),
 	);
+	const newBase = `New ${singular(componentType)}`;
 	const [initialName] = useState(() =>
 		editing !== undefined
 			? editing.body.name
-			: nextFreeName(
-					source?.row.body.name ?? `New ${singular(componentType)}`,
-					inUse,
-				),
+			: nextFreeName(source?.row.body.name ?? newBase, inUse),
 	);
-	const [name, setName] = useState(initialName);
+	const [names, setNames] = useState<readonly NameEntry[]>(() => [
+		{ id: 0, text: initialName },
+	]);
+	const nextNameId = useRef(1);
+	const [touchedNames, setTouchedNames] = useState<ReadonlySet<number>>(
+		new Set(),
+	);
+	const [focusName, setFocusName] = useState<number>();
 	const series = new Set(source?.series);
 	const heldSeries = fields.filter(
 		(field) => editing !== undefined && series.has(field.name),
@@ -215,6 +307,7 @@ function AddComponentForm({
 		field.default_rank !== null || shownColumns.has(field.name);
 	const [initial] = useState<Texts>(() => sourceTexts(inputs, source));
 	const [texts, setTexts] = useState<Texts>(initial);
+	const [separate, setSeparate] = useState<PerName>({});
 	const [showAll, setShowAll] = useState(() =>
 		fields.some(
 			(field) =>
@@ -222,12 +315,15 @@ function AddComponentForm({
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
-	const [nameTouched, setNameTouched] = useState(false);
 	const [warnings, setWarnings] = useState<Messages>({});
 	const [listedErrors, setListedErrors] = useState<Messages>({});
 
 	const unsaved =
-		name !== initialName ||
+		names.length !== 1 ||
+		names[0]?.text !== initialName ||
+		Object.values(separate).some((byId) =>
+			Object.values(byId).some((text) => text !== ""),
+		) ||
 		Object.keys({ ...initial, ...texts }).some(
 			(field) => (texts[field] ?? "") !== (initial[field] ?? ""),
 		);
@@ -244,21 +340,162 @@ function AddComponentForm({
 		(field) => field.required !== true && !isUsual(field),
 	);
 
-	const trimmed = name.trim();
-	const nameError = nameProblem(trimmed, "", inUse);
-	const parsed = new Map(
-		inputs.map((field) => [
-			field.name,
-			parseValue(field, texts[field.name] ?? ""),
-		]),
+	const trimmedNames = names.map((entry) => entry.text.trim());
+	const trimmed = trimmedNames[0] ?? "";
+	const nameErrors = trimmedNames.map(
+		(name, index) =>
+			nameProblem(name, "", inUse) ??
+			(trimmedNames.indexOf(name) < index
+				? `${name} is listed twice.`
+				: undefined),
 	);
-	const errorOf = (field: FieldDescription): string | undefined => {
-		const result = parsed.get(field.name);
+	const shownNameErrors = names.map((entry, index) =>
+		attempted || touchedNames.has(entry.id) ? nameErrors[index] : undefined,
+	);
+
+	const newNames = (lines: readonly string[]) =>
+		lines.map((text) => ({ id: nextNameId.current++, text }));
+	const touch = (entries: readonly NameEntry[]) =>
+		setTouchedNames(
+			(current) => new Set([...current, ...entries.map((entry) => entry.id)]),
+		);
+	const changeName = (index: number, text: string) => {
+		const entry = names[index];
+		if (entry === undefined) {
+			return;
+		}
+		setNames(spliced(names, index, 1, [{ ...entry, text }]));
+		touch([entry]);
+	};
+	const reshapeSeparate = (
+		change: (
+			byId: Readonly<Record<number, string>>,
+		) => Readonly<Record<number, string>>,
+	) =>
+		setSeparate((current) =>
+			Object.fromEntries(
+				Object.entries(current).map(([field, byId]) => [field, change(byId)]),
+			),
+		);
+	const toSeparate = (field: string) => {
+		const ids = names.map((entry) => entry.id);
+		setSeparate((current) => ({
+			...current,
+			[field]: Object.fromEntries(ids.map((id) => [id, texts[field] ?? ""])),
+		}));
+		setWarnings((current) => spreadMessage(current, field, ids));
+		setListedErrors((current) => spreadMessage(current, field, ids));
+	};
+	const toSingle = (fields: readonly string[], id: number) => {
+		setTexts((current) => ({
+			...current,
+			...Object.fromEntries(
+				fields.map((field) => [field, separate[field]?.[id] ?? ""]),
+			),
+		}));
+		setSeparate((current) =>
+			Object.fromEntries(
+				Object.entries(current).filter(([field]) => !fields.includes(field)),
+			),
+		);
+		const gather = (messages: Messages) =>
+			fields.reduce((next, field) => gatherMessage(next, field, id), messages);
+		setWarnings(gather);
+		setListedErrors(gather);
+	};
+
+	const addName = (after: number) => {
+		const taken = new Set([...inUse, ...trimmedNames]);
+		const added = newNames([
+			nameAfter(trimmedNames[after] ?? "", taken, newBase),
+		]);
+		const above = names[after];
+		setNames(spliced(names, after + 1, 0, added));
+		reshapeSeparate((byId) => ({
+			...byId,
+			...Object.fromEntries(
+				added.map((entry) => [
+					entry.id,
+					above === undefined ? "" : (byId[above.id] ?? ""),
+				]),
+			),
+		}));
+		setFocusName(added[0]?.id);
+	};
+	const removeName = (index: number) => {
+		const removed = names[index];
+		const kept = spliced(names, index, 1);
+		const [only] = kept;
+		setNames(kept);
+		if (kept.length === 1 && only !== undefined) {
+			toSingle(Object.keys(separate), only.id);
+		} else if (removed !== undefined) {
+			reshapeSeparate(
+				({ [removed.id]: _, ...byId }: Readonly<Record<number, string>>) =>
+					byId,
+			);
+		}
+		setFocusName(kept[Math.max(0, index - 1)]?.id);
+	};
+	const pasteNames = (index: number, lines: readonly string[]) => {
+		const replaced = names[index];
+		const added = newNames(lines.slice(0, MOST_NAMES - names.length + 1));
+		setNames(spliced(names, index, 1, added));
+		if (replaced !== undefined) {
+			reshapeSeparate(
+				({
+					[replaced.id]: text = "",
+					...byId
+				}: Readonly<Record<number, string>>) => ({
+					...byId,
+					...Object.fromEntries(added.map((entry) => [entry.id, text])),
+				}),
+			);
+		}
+		touch(added);
+	};
+	const pasteColumn = (
+		field: string,
+		index: number,
+		lines: readonly string[],
+	) =>
+		setSeparate((current) => ({
+			...current,
+			[field]: {
+				...current[field],
+				...Object.fromEntries(
+					names
+						.slice(index, index + lines.length)
+						.map((entry, offset) => [entry.id, lines[offset] ?? ""]),
+				),
+			},
+		}));
+
+	const isSeparate = (field: FieldDescription) =>
+		separate[field.name] !== undefined;
+	const parse = (field: FieldDescription, id?: number): Parsed =>
+		parseValue(
+			field,
+			id === undefined
+				? (texts[field.name] ?? "")
+				: (separate[field.name]?.[id] ?? ""),
+		);
+	const errorOf = (
+		field: FieldDescription,
+		id?: number,
+	): string | undefined => {
+		const result = parse(field, id);
 		return (
-			listedErrors[field.name] ??
-			(result !== undefined && "error" in result ? result.error : undefined)
+			listedErrors[id === undefined ? field.name : cellKey(field.name, id)] ??
+			("error" in result ? result.error : undefined)
 		);
 	};
+	const errorsOf = (field: FieldDescription) =>
+		isSeparate(field)
+			? names.map((entry) => errorOf(field, entry.id))
+			: [errorOf(field)];
+	const parsedValue = (result: Parsed) =>
+		"value" in result ? result.value : null;
 
 	// A field is written only when its text changed, so a value the form cannot show
 	// exactly (an explicit empty string) is left as the draft holds it.
@@ -298,65 +535,148 @@ function AddComponentForm({
 		event.preventDefault();
 		setAttempted(true);
 		if (
-			nameError !== undefined ||
-			inputs.some((field) => errorOf(field) !== undefined)
+			nameErrors.some((error) => error !== undefined) ||
+			inputs.some((field) =>
+				errorsOf(field).some((error) => error !== undefined),
+			)
 		) {
 			return;
 		}
-		const values = inputs.flatMap((field) => {
-			const result = parsed.get(field.name);
-			return result !== undefined && "value" in result
-				? [[field.name, result.value] as const]
-				: [];
-		});
+		const values = inputs.map(
+			(field) =>
+				[
+					field.name,
+					isSeparate(field)
+						? names.map((entry) => parsedValue(parse(field, entry.id)))
+						: parsedValue(parse(field)),
+				] as const,
+		);
 		if (editing !== undefined) {
 			applyEdit(editing, values);
 			return;
 		}
-		const body = Object.fromEntries(
-			values.filter(([, value]) => value !== null),
-		);
+		const records = expandColumnar({
+			...Object.fromEntries(values),
+			name: trimmedNames,
+		});
+		if ("problem" in records) {
+			return;
+		}
+		const bodies = records.map((record) => ({
+			...Object.fromEntries(
+				Object.entries(record).filter(([, value]) => value !== null),
+			),
+			name: String(record.name),
+		}));
+		const before = readDraft(scope.project, scope.network);
 		updateDraft(scope.project, scope.network, baseVersion, (draft) =>
-			createComponent(draft, type, { ...body, name: trimmed }),
+			bodies.reduce((next, body) => createComponent(next, type, body), draft),
 		);
+		if (bodies.length > 1) {
+			toastUndo(bodies.length, before);
+		}
 		onDone();
 	};
 
-	const advisories = constraintAdvisories(componentType, fields, texts);
+	const toastUndo = (count: number, before: Draft | undefined) => {
+		const after = draftRevision(scope.project, scope.network);
+		toast.success(
+			`Added ${formatCount(count)} ${typeLabel(type)} to your draft.`,
+			{
+				action: {
+					label: "Undo",
+					onClick: () => {
+						if (draftRevision(scope.project, scope.network) !== after) {
+							toast.error(
+								"Your draft changed after the add, so it was not undone.",
+							);
+							return;
+						}
+						writeDraft(scope.project, scope.network, before);
+					},
+				},
+			},
+		);
+	};
+
+	const advisories: Messages = Object.assign(
+		{},
+		...names.map((entry) =>
+			constraintAdvisories(componentType, fields, {
+				...texts,
+				...Object.fromEntries(
+					Object.entries(separate).map(([field, byId]) => [
+						field,
+						byId[entry.id] ?? "",
+					]),
+				),
+			}),
+		),
+	);
 
 	const helperContext = {
 		...scope,
 		type,
 		fields: inputs,
 		values: Object.fromEntries(
-			[...parsed].flatMap(([field, result]) =>
-				"value" in result && result.value !== null
-					? [[field, result.value]]
-					: [],
-			),
+			inputs.flatMap((field) => {
+				const value = isSeparate(field) ? null : parsedValue(parse(field));
+				return value === null ? [] : [[field.name, value]];
+			}),
 		),
 	};
 
 	const setText = (field: string, text: string) =>
 		setTexts((current) => ({ ...current, [field]: text }));
+	const setCell = (field: string, id: number, text: string) =>
+		setSeparate((current) => ({
+			...current,
+			[field]: { ...current[field], [id]: text },
+		}));
 
+	const cells = (field: FieldDescription): NameCell[] =>
+		names.map((entry, index) => {
+			const key = cellKey(field.name, entry.id);
+			return {
+				id: entry.id,
+				name: trimmedNames[index] || `Name ${index + 1}`,
+				text: separate[field.name]?.[entry.id] ?? "",
+				error: attempted ? errorOf(field, entry.id) : undefined,
+				warning: warnings[key],
+				onText: (text) => setCell(field.name, entry.id, text),
+				onWarning: (warning) =>
+					setWarnings((current) => withMessage(current, key, warning)),
+				onListedError: (error) =>
+					setListedErrors((current) => withMessage(current, key, error)),
+				onPaste: (lines) => pasteColumn(field.name, index, lines),
+			};
+		});
+
+	const first = names[0];
 	const renderField = (field: FieldDescription) => (
 		<SheetField
 			key={field.name}
 			scope={scope}
 			field={field}
 			targets={targetsOf(field)}
-			text={texts[field.name] ?? ""}
-			error={attempted ? errorOf(field) : undefined}
-			warning={warnings[field.name] ?? advisories[field.name]}
+			shared={{
+				text: texts[field.name] ?? "",
+				error: attempted ? errorOf(field) : undefined,
+				warning: warnings[field.name] ?? advisories[field.name],
+				onText: (text) => setText(field.name, text),
+				onWarning: (warning) =>
+					setWarnings((current) => withMessage(current, field.name, warning)),
+				onListedError: (error) =>
+					setListedErrors((current) => withMessage(current, field.name, error)),
+			}}
+			perName={isSeparate(field) ? cells(field) : undefined}
 			helpers={helpersFor(helpers, field, type)}
 			helperContext={helperContext}
-			onText={(text) => setText(field.name, text)}
-			onWarning={(warning) =>
-				setWarnings((current) => withMessage(current, field.name, warning))
-			}
-			onListedError={(error) =>
-				setListedErrors((current) => withMessage(current, field.name, error))
+			onSeparate={
+				names.length > 1 && first !== undefined
+					? (on) =>
+							on ? toSeparate(field.name) : toSingle([field.name], first.id)
+					: undefined
 			}
 		/>
 	);
@@ -373,13 +693,16 @@ function AddComponentForm({
 				<HeldNote label="Series are not edited here" fields={heldSeries} />
 				<HeldNote label="Curves are not edited here" fields={heldCurves} />
 				<FieldGroup className="gap-2">
-					<NameField
-						value={name}
-						error={attempted || nameTouched ? nameError : undefined}
-						onChange={(value) => {
-							setName(value);
-							setNameTouched(true);
-						}}
+					<NamesField
+						names={names}
+						errors={shownNameErrors}
+						several={editing === undefined}
+						focus={focusName}
+						onFocused={() => setFocusName(undefined)}
+						onChange={changeName}
+						onAdd={addName}
+						onRemove={removeName}
+						onPaste={pasteNames}
 					/>
 					{required.map(renderField)}
 				</FieldGroup>
@@ -404,12 +727,21 @@ function AddComponentForm({
 						</Button>
 					))}
 			</div>
-			<SheetFooter className="flex-row justify-end border-t">
+			<SheetFooter className="flex-row flex-wrap justify-end border-t">
+				{names.length > 1 && (
+					<p className="basis-full text-muted-foreground text-sm">
+						Adds {listNames(trimmedNames)}.
+					</p>
+				)}
 				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>
 				<Button type="submit">
-					{editing === undefined ? "Add to draft" : "Apply to draft"}
+					{editing !== undefined
+						? "Apply to draft"
+						: names.length > 1
+							? `Add ${formatCount(names.length)} ${typeLabel(type)} to draft`
+							: "Add to draft"}
 				</Button>
 			</SheetFooter>
 		</form>
