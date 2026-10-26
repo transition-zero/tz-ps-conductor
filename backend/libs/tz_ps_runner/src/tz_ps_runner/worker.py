@@ -39,6 +39,7 @@ from tz_ps_models import (
 from tz_ps_ports import (
     Published,
     SolveAttempt,
+    SolveCancelledError,
     SolveError,
     Solver,
     SolveRequest,
@@ -142,7 +143,11 @@ class JobLifecycle(Protocol):
         """The solve this job is an attempt at, with the network and version it read."""
         ...
 
+    def get_job_status(self, job_id: str) -> JobStatus: ...
+
     def mark_running(self, job_id: str) -> JobStatus: ...
+
+    def mark_publishing(self, job_id: str) -> JobStatus: ...
 
     def record_outcome(
         self,
@@ -160,6 +165,21 @@ class RunLogWriter(Protocol):
     def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None: ...
 
     def restart_log(self, job_id: str, attempt: int) -> None: ...
+
+
+class _JobCancellation:
+    def __init__(self, lifecycle: JobLifecycle, job_id: str) -> None:
+        self._lifecycle = lifecycle
+        self._job_id = job_id
+
+    def is_cancelled(self) -> bool:
+        try:
+            return self._lifecycle.get_job_status(self._job_id) is JobStatus.CANCELLED
+        except Exception:
+            logger.warning(
+                "could not read whether job %r is cancelled", self._job_id, exc_info=True
+            )
+            return False
 
 
 class _AttemptLog:
@@ -238,6 +258,9 @@ class LocalSolveWorker:
             # A SolveError a non-conforming solver malformed is refused by Outcome, and
             # the guard in solve turns that refusal into a solver error.
             return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
+        except SolveCancelledError:
+            logger.info("job %r stopped solving because its run was cancelled", task.job_id)
+            return self._discard_the_cancelled_attempt(task.job_id)
 
     def _solve_the_stored_version(self, task: SolveTask) -> SolveAttempt:
         with _report_a_storage_failure():
@@ -247,9 +270,33 @@ class LocalSolveWorker:
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
         with _report_a_storage_failure():
-            self._lifecycle.mark_running(task.job_id)
+            status = self._lifecycle.mark_running(task.job_id)
+        if status is JobStatus.CANCELLED:
+            return self._discard_the_cancelled_attempt(task.job_id)
         request = self._build_solve_request(task, key, version_id)
-        return SolveAttempt(Outcome.build_success(), solver.solve(request).as_record())
+        return self._solve_unless_cancelled(task.job_id, solver, request)
+
+    def _solve_unless_cancelled(
+        self, job_id: str, solver: Solver, request: SolveRequest
+    ) -> SolveAttempt:
+        """A cancel can end a solve with any answer, such as a success the solver wrote
+        before its next poll or a ``SolveError`` from a killed process, so the status
+        decides, whatever the solver gave."""
+        try:
+            handover = solver.solve(request)
+        except Exception:
+            if request.cancellation.is_cancelled():
+                return self._discard_the_cancelled_attempt(job_id)
+            raise
+        if request.cancellation.is_cancelled():
+            return self._discard_the_cancelled_attempt(job_id)
+        return SolveAttempt(Outcome.build_success(), handover.as_record())
+
+    def _discard_the_cancelled_attempt(self, job_id: str) -> SolveAttempt:
+        """A cancelled workflow never reaches ``record_outcome``, the other step that
+        discards the handovers."""
+        self._handover.discard_handovers(job_id)
+        return SolveAttempt(Outcome.build_cancelled())
 
     def _read_the_record(self, key: NetworkKey, version_id: VersionId) -> NetworkRecord:
         with _report_a_storage_failure():
@@ -271,16 +318,20 @@ class LocalSolveWorker:
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(task.job_id, task.attempt),
             log=log,
+            cancellation=_JobCancellation(self._lifecycle, task.job_id),
         )
 
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         try:
             run = self._lifecycle.get_run_of_job(job_id)
+            status = self._lifecycle.mark_publishing(job_id)
         except Exception as failure:
             # Escaping here would strand the job in RUNNING: the workflow never
             # reaches its record step.
             logger.exception("could not read the run of job %r", job_id)
             return Published(_build_storage_failure(failure), None)
+        if status is JobStatus.CANCELLED:
+            return Published(Outcome.build_cancelled(), None)
         if run.network is None or run.network.version_id is None:
             return Published(attempt.outcome, None)
         return self._write_the_authored_version(job_id, run, run.network, attempt)

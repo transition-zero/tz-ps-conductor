@@ -4873,6 +4873,39 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /runs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: cancel_run
+      summary: Cancel a queued or running run.
+      description: >-
+        The run reads as `cancelled` at once, and starts no further attempt and
+        writes no result version. A solve that runs now stops within a second or
+        so, which is why the answer is 202. Cancelling a cancelled run changes
+        nothing and answers 202 again.
+      responses:
+        '202':
+          description: The run, cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run succeeded or failed, so its result stands and nothing was
+            cancelled (`/problems/run-finished`). Or the run began to write its
+            results, so nothing was cancelled and it still reads as `running`
+            until the write ends (`/problems/run-writing-results`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /runs/{id}/log:
     parameters:
       - $ref: '#/components/parameters/RunId'
@@ -4933,9 +4966,11 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            One of three. The run is not in a terminal state yet, so retry after
-            polling (`/problems/run-unfinished`). It succeeded and the results it
-            produced cannot be read (`/problems/results-expired`), which no retry
+            One of four. The run is not in a terminal state yet, so retry after
+            polling (`/problems/run-unfinished`). It was cancelled, so it has no
+            results and no retry finds any (`/problems/run-cancelled`). It
+            succeeded and the results it produced cannot be read
+            (`/problems/results-expired`), which no retry
             recovers. It succeeded and its objective is not a number this response
             can carry (`/problems/objective-unreportable`), which no retry recovers
             either.
