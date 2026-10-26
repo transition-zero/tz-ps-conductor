@@ -1012,3 +1012,168 @@ describe("planImport: size", () => {
 		expect(elapsed).toBeLessThan(2000);
 	});
 });
+
+describe("planImport: columnar JSON", () => {
+	test("a list for each name is that name's series, a flat list on a scalar field gives each name a value, and one curve goes to every name", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({
+				name: ["G1", "G2"],
+				bus: "B1",
+				p_nom: [10, 20],
+				p_max_pu: [
+					[0.1, 0.2, 0.3],
+					[0.4, 0.5, 0.6],
+				],
+				efficiency: { "0": 0.3, "1": 0.5 },
+			}),
+			{ format: "json", timesteps: 3 },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ label, name, state, values, series }) => ({
+				label,
+				name,
+				state,
+				values,
+				series,
+			})),
+		).toEqual([
+			{
+				label: "1.1",
+				name: "G1",
+				state: "new",
+				values: { bus: "B1", p_nom: 10, efficiency: { "0": 0.3, "1": 0.5 } },
+				series: { p_max_pu: [0.1, 0.2, 0.3] },
+			},
+			{
+				label: "1.2",
+				name: "G2",
+				state: "new",
+				values: { bus: "B1", p_nom: 20, efficiency: { "0": 0.3, "1": 0.5 } },
+				series: { p_max_pu: [0.4, 0.5, 0.6] },
+			},
+		]);
+	});
+
+	test("an array of curves gives each name its own", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({
+				name: ["G1", "G2"],
+				bus: "B1",
+				efficiency: [
+					{ "0": 0.3, "1": 0.5 },
+					{ "0": 0.4, "1": 0.6 },
+				],
+			}),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(planned.rows.map(({ values }) => values.efficiency)).toEqual([
+			{ "0": 0.3, "1": 0.5 },
+			{ "0": 0.4, "1": 0.6 },
+		]);
+	});
+
+	test("a flat list on a series field gives each name the value at its place, though it is as long as the timesteps", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({
+				name: ["G1", "G2", "G3"],
+				bus: "B1",
+				p_max_pu: [0.1, 0.2, 0.3],
+			}),
+			{ format: "json", timesteps: 3 },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ name, state, values, series, problems }) => ({
+				name,
+				state,
+				values,
+				series,
+				problems,
+			})),
+		).toEqual(
+			[0.1, 0.2, 0.3].map((p_max_pu, index) => ({
+				name: `G${index + 1}`,
+				state: "new",
+				values: { bus: "B1", p_max_pu },
+				series: {},
+				problems: [],
+			})),
+		);
+	});
+
+	test("refuses names a columnar object repeats, naming them by label", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({ name: ["G1", "G2", "G1"], bus: "B1" }),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(states(planned)).toEqual([
+			["G1", "refused"],
+			["G2", "new"],
+			["G1", "refused"],
+		]);
+		expect(planned.rows[0]?.problems).toEqual([
+			"Rows 1.1 and 1.3 share the name G1.",
+		]);
+	});
+
+	test("a columnar object keyed Name gives a row per name, as one keyed name does", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({ Name: ["G1", "G2"], bus: "B1", carrier: "gas" }),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ label, name, state, problems }) => ({
+				label,
+				name,
+				state,
+				problems,
+			})),
+		).toEqual([
+			{ label: "1.1", name: "G1", state: "new", problems: [] },
+			{ label: "1.2", name: "G2", state: "new", problems: [] },
+		]);
+	});
+
+	test("refuses a name that is a list or an object, and keeps the rows around it", () => {
+		// Act
+		const planned = plan(
+			JSON.stringify({ name: [["G1"], { id: "G2" }, "G3"], bus: "B1" }),
+			{ format: "json" },
+		);
+
+		// Assert
+		expect(
+			planned.rows.map(({ label, state, problems }) => ({
+				label,
+				state,
+				problems,
+			})),
+		).toEqual([
+			{
+				label: "1.1",
+				state: "refused",
+				problems: ["The name is not text or a number."],
+			},
+			{
+				label: "1.2",
+				state: "refused",
+				problems: ["The name is not text or a number."],
+			},
+			{ label: "1.3", state: "new", problems: [] },
+		]);
+	});
+});

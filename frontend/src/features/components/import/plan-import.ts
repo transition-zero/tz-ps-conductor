@@ -32,6 +32,7 @@ export type ImportValue =
 
 export interface PlannedRow {
 	row: number;
+	label: string;
 	/** The name the row lands under, which differs from `fileName` only under Rename. */
 	name: string;
 	fileName: string;
@@ -259,9 +260,18 @@ function readCell(
 		: checkJsonValue(field, raw);
 }
 
-function nameOf(raw: unknown): { name: string; warning?: string } {
+function nameOf(raw: unknown): {
+	name: string;
+	warning?: string;
+	problem?: string;
+} {
 	if (typeof raw !== "string") {
-		return { name: raw === undefined || raw === null ? "" : String(raw) };
+		if (raw === undefined || raw === null) {
+			return { name: "" };
+		}
+		return typeof raw === "number"
+			? { name: String(raw) }
+			: { name: "", problem: "The name is not text or a number." };
 	}
 	const name = unguardFormula(raw.trim());
 	return raw.trim() === raw || name === ""
@@ -271,8 +281,8 @@ function nameOf(raw: unknown): { name: string; warning?: string } {
 
 const NAMED = 5;
 
-function rowsWord(rows: readonly number[]): string {
-	const named = rows.slice(0, NAMED).map(String);
+function rowsWord(rows: readonly string[]): string {
+	const named = rows.slice(0, NAMED);
 	const more = rows.length - named.length;
 	return `Rows ${listed(more > 0 ? [...named, `${more} more`] : named)}`;
 }
@@ -597,10 +607,10 @@ export function planImport(
 		typeHeader: header("type"),
 	};
 	const names = file.rows.map((row) => nameOf(row.cells.get(nameHeader)));
-	const rowsByName = new Map<string, number[]>();
+	const rowsByName = new Map<string, string[]>();
 	for (const [index, { name }] of names.entries()) {
 		const sharing = rowsByName.get(name) ?? [];
-		sharing.push(file.rows[index]?.row ?? 0);
+		sharing.push(file.rows[index]?.label ?? "");
 		rowsByName.set(name, sharing);
 	}
 	const shared = new Map(
@@ -617,10 +627,14 @@ export function planImport(
 		taken.add(name);
 	}
 	const landed = file.rows.map((fileRow, index) => {
-		const { name: fileName, warning } = names[index] ?? { name: "" };
+		const {
+			name: fileName,
+			warning,
+			problem: unreadable,
+		} = names[index] ?? { name: "" };
 		const problems: string[] = [];
 		const warnings = warning === undefined ? [] : [warning];
-		const invalid = nameProblem(fileName, fileName, new Set());
+		const invalid = unreadable ?? nameProblem(fileName, fileName, new Set());
 		const sharing = shared.get(fileName);
 		if (invalid !== undefined) {
 			problems.push(invalid);
@@ -680,6 +694,7 @@ export function planImport(
 								: "unchanged";
 			return {
 				row: fileRow.row,
+				label: fileRow.label,
 				name: landing.name,
 				fileName,
 				state,

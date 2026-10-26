@@ -18,6 +18,7 @@ export interface ImportRequest {
 	file: File;
 	name: string;
 	framework: string;
+	description?: string;
 }
 
 export interface ImportToastContext {
@@ -113,7 +114,13 @@ export async function importInBackground(
 		accepted = await importNetwork(
 			request.project,
 			{ file: request.file },
-			{ name: request.name, framework: request.framework },
+			{
+				name: request.name,
+				framework: request.framework,
+				...(request.description !== undefined
+					? { description: request.description }
+					: {}),
+			},
 		);
 	} catch (error) {
 		await shown.refused(error);

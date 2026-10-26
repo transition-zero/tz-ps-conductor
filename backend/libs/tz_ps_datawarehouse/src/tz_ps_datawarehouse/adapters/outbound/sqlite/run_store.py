@@ -12,7 +12,18 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Row,
+    ScalarSelect,
+    Select,
+    and_,
+    false,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
@@ -55,7 +66,13 @@ from tz_ps_datawarehouse.errors import (
     UnknownJobError,
 )
 from tz_ps_datawarehouse.log_cap import LogCap
-from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import (
+    DurableRunStore,
+    RunFilter,
+    RunNameSpan,
+    RunRequest,
+    RunSubmission,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -492,7 +509,23 @@ def _build_columns_naming(filter: RunFilter | None) -> list[ColumnElement[bool]]
         RUNS.c.network_name: filter.network,
         RUNS.c.network_version_id: filter.version_id,
     }
-    return [column == value for column, value in named.items() if value is not None]
+    columns = [column == value for column, value in named.items() if value is not None]
+    if filter.spans is not None:
+        columns.append(or_(false(), *(_build_columns_inside(span) for span in filter.spans)))
+    return columns
+
+
+def _build_columns_inside(span: RunNameSpan) -> ColumnElement[bool]:
+    """``created_at`` is compared as text, which orders as time only because every stamp
+    is written by ``_build_now_timestamp``'s UTC ``isoformat``."""
+    columns = [RUNS.c.network_project == span.project]
+    if span.network is not None:
+        columns.append(RUNS.c.network_name == span.network)
+    if span.created_from is not None:
+        columns.append(RUNS.c.created_at >= span.created_from.astimezone(UTC).isoformat())
+    if span.created_before is not None:
+        columns.append(RUNS.c.created_at < span.created_before.astimezone(UTC).isoformat())
+    return and_(*columns)
 
 
 def _create_run_row(

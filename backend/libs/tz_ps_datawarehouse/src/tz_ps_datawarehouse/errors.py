@@ -21,6 +21,14 @@ class NetworkAlreadyExistsError(KeyError):
         self.key = key
 
 
+class NetworkRenameNotSupportedError(RuntimeError):
+    def __init__(self, key: NetworkKey) -> None:
+        super().__init__(
+            f"this warehouse cannot rename network {key.name!r} in project {key.project!r}"
+        )
+        self.key = key
+
+
 class VersionNotFoundError(KeyError):
     def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
         super().__init__(
