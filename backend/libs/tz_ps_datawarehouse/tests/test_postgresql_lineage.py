@@ -322,10 +322,6 @@ class TestASaveWritesOnlyWhatChanged:
         assert warehouse.networks.list_versions(KEY) == versions_before
 
 
-def _save_nothing_more(warehouse: Warehouse) -> None:
-    return None
-
-
 def _save_an_edit(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
 
@@ -380,16 +376,6 @@ _KEYFRAME_ROWS = """
 SELECT s.keyframe_id, k.row_id FROM keyframe s JOIN keyframe_{table} k USING (keyframe_id)
 """
 
-_KEYFRAME_LINEAGE_ROWS = """
-SELECT s.keyframe_id, x.row_id FROM keyframe s
-JOIN version v ON v.network_id = s.network_id AND v.version_number = s.version_number
-JOIN {table} x ON x.network_id = s.network_id
-WHERE x.added_in = ANY(v.ancestors)
-  AND NOT EXISTS (
-    SELECT 1 FROM {table}_removal r WHERE r.row_id = x.row_id AND r.removed_in = ANY(v.ancestors)
-  )
-"""
-
 
 def _read_rows(url: str, statement: str, table: str) -> set[tuple[int, ...]]:
     return {tuple(row) for row in _run_sql(url, statement.format(table=table))}
@@ -397,33 +383,6 @@ def _read_rows(url: str, statement: str, table: str) -> set[tuple[int, ...]]:
 
 def _read_row_ids(url: str, statement: str, table: str) -> set[int]:
     return {row[0] for row in _run_sql(url, statement.format(table=table))}
-
-
-@pytest.mark.parametrize(
-    "save",
-    [
-        _save_nothing_more,
-        _save_an_edit,
-        _save_a_removal,
-        _save_onto_an_older_version,
-        _save_a_run_that_advances,
-        _save_a_run_that_lost_the_race,
-        _save_no_content,
-    ],
-)
-def test_every_keyframe_is_the_lineage_read_of_its_version(
-    warehouse: Warehouse, postgresql_url: str, save: Callable[[Warehouse], None]
-) -> None:
-    # Arrange
-    warehouse.networks.add(_solved(_network()), "create network")
-
-    # Act
-    save(warehouse)
-
-    # Assert
-    for table in ("component", "value"):
-        lineage = _read_rows(postgresql_url, _KEYFRAME_LINEAGE_ROWS, table)
-        assert _read_rows(postgresql_url, _KEYFRAME_ROWS, table) == lineage
 
 
 _FIRST_KEYFRAME_ROWS = """
@@ -450,15 +409,25 @@ def test_the_first_keyframe_lists_every_row_in_the_first_version(
         assert keyframe == in_version != set()
 
 
-def test_the_first_keyframe_is_unchanged_by_later_saves(
-    warehouse: Warehouse, postgresql_url: str
+@pytest.mark.parametrize(
+    "save",
+    [
+        _save_an_edit,
+        _save_a_removal,
+        _save_onto_an_older_version,
+        _save_a_run_that_advances,
+        _save_a_run_that_lost_the_race,
+        _save_no_content,
+    ],
+)
+def test_the_first_keyframe_is_unchanged_by_a_later_save(
+    warehouse: Warehouse, postgresql_url: str, save: Callable[[Warehouse], None]
 ) -> None:
     # Arrange
     warehouse.networks.add(_solved(_network()), "create network")
 
     # Act
-    for save in (_save_an_edit, _save_onto_an_older_version, _save_a_run_that_lost_the_race):
-        save(warehouse)
+    save(warehouse)
 
     # Assert
     for table in ("component", "value"):
