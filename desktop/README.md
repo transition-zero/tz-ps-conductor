@@ -1,8 +1,9 @@
 # TZ Power System Composer desktop app
 
 An Electron app that runs the Composer backend on your machine and shows the web app in a
-window. The installers carry their own Python, Composer and Calliope. The
-[root README](../README.md#desktop-app) says how to install, update and switch channel; this
+window. The installers carry their own Python and Composer, with PyPSA; like the wheel,
+they leave Calliope out. The [root README](../README.md#desktop-app) says how to install,
+update and switch channel; this
 file holds the detail behind it, and how to build the app. For how the code is organised,
 read [`CLAUDE.md`](CLAUDE.md); the design is
 [`docs/specs/2026-10-19-desktop-app-design.md`](../docs/specs/2026-10-19-desktop-app-design.md).

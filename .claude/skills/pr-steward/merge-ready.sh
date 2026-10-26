@@ -7,8 +7,10 @@ set -euo pipefail
 # The ruleset keeps an approval through later pushes, so an approval counts only when it was
 # given on the head commit.
 # Path filters decide which checks a PR gets: only lint always runs. A draft onto a feature
-# branch skips lint and the test legs, so those must succeed, not merely be skipped. The Windows leg's
-# Python version follows requires-python, so it is matched by prefix, not by name.
+# branch skips lint and the test legs, so those must succeed, not merely be skipped. A PR's backend
+# test legs are the jobs backend.yml's `tests` call runs, named `tests / …`, or `tests` alone when
+# the call is skipped; the
+# Windows and macOS legs run on a PR only under a label, so a skipped one is no bar.
 jq -r '
 	.pr as $p | [$p.labels[].name] as $l | $p.user.login as $author | (.owner // "") as $owner
 	| ([.reviews[] | select(.user.login != $author) | select(.user.login | endswith("[bot]") | not)
@@ -26,8 +28,7 @@ jq -r '
 	  elif any($latest[]; .state == "APPROVED" and .commit_id == $p.head.sha) | not then "not-ready: no approval on the head"
 	  elif (.checks | length) == 0 or any(.checks[]; .status != "completed" or ((.conclusion | IN("success", "skipped", "neutral")) | not)) then "not-ready: checks not green"
 	  elif any(.checks[]; .name == "lint") | not then "not-ready: no lint check"
-	  elif any(.checks[]; (.name == "lint" or (.name | startswith("test ("))) and .conclusion != "success") then "not-ready: lint or a test leg did not succeed"
-	  elif any(.checks[]; .name | startswith("test (")) and (any(.checks[]; .name | startswith("test (windows-latest,")) | not) then "not-ready: no Windows test"
+	  elif any(.checks[]; (.name == "lint" or .name == "tests" or (.name | startswith("tests / "))) and .conclusion != "success") then "not-ready: lint or a test leg did not succeed"
 	  elif .open_threads == null then "not-ready: thread count unknown"
 	  elif .open_threads > 0 then "not-ready: open review threads"
 	  elif $p.mergeable_state != "clean" then "not-ready: mergeable_state is \($p.mergeable_state)"

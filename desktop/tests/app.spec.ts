@@ -55,15 +55,6 @@ const LISTENING = /Backend (\d+) listening at (\S+)/g;
 const TOKEN = "gho_fakeTokenForTheAppTests";
 // Nothing listens on the discard port, so a test's update check reaches no GitHub.
 const NO_GITHUB = "http://127.0.0.1:9";
-const CALLIOPE_EXAMPLE = path.join(
-	desktop,
-	"..",
-	"backend",
-	"tests",
-	"fixtures",
-	"calliope",
-	"national_scale.nc",
-);
 
 interface Launched {
 	app: ElectronApplication;
@@ -450,28 +441,6 @@ async function json(
 	return JSON.parse(body);
 }
 
-async function pollUntil(
-	page: Page,
-	route: string,
-	terminal: readonly string[],
-): Promise<{ status: string }> {
-	let latest = { status: "" };
-	await expect
-		.poll(
-			async () => {
-				// A poll can meet a keep-alive connection the server is just closing.
-				latest = await json(
-					page.request.get(apiUrl(page, route), { maxRetries: 2 }),
-					200,
-				);
-				return terminal.includes(latest.status);
-			},
-			{ timeout: 180_000, intervals: [1_000] },
-		)
-		.toBe(true);
-	return latest;
-}
-
 async function timeToListening(
 	extra: NodeJS.ProcessEnv,
 ): Promise<{ launched: Launched; seconds: number }> {
@@ -573,50 +542,28 @@ test("starts with no Python or git on the path, and reports history unavailable"
 	await app.close();
 });
 
-test("solves a Calliope network", async () => {
+// The payload leaves Calliope out, as the wheel does. A run from source serves the
+// backend's own environment, which may hold it.
+test("a packaged app offers PyPSA as its only framework", async () => {
 	// Arrange
 	const { app, page } = await launch();
 	await expectProjectsPage(page);
-	await json(
-		page.request.post(apiUrl(page, "/projects"), { data: { name: "smoke" } }),
-		201,
-	);
-	const imported = await json(
-		page.request.post(
-			apiUrl(
-				page,
-				"/projects/smoke/networks:import?name=national&framework=calliope",
-			),
-			{
-				multipart: {
-					file: {
-						name: path.basename(CALLIOPE_EXAMPLE),
-						mimeType: "application/x-netcdf",
-						buffer: readFileSync(CALLIOPE_EXAMPLE),
-					},
-				},
-			},
-		),
-		202,
-	);
-	expect(
-		await pollUntil(page, `/imports/${imported.id}`, ["succeeded", "failed"]),
-	).toMatchObject({ status: "succeeded" });
 
 	// Act
-	const run = await json(
-		page.request.post(apiUrl(page, "/projects/smoke/networks/national/runs")),
-		202,
+	const frameworks = await json(
+		page.request.get(apiUrl(page, "/frameworks")),
+		200,
 	);
 
 	// Assert
-	expect(
-		await pollUntil(page, `/runs/${run.id}`, [
-			"succeeded",
-			"failed",
-			"cancelled",
-		]),
-	).toMatchObject({ status: "succeeded" });
+	const names = (frameworks.items as { name: string }[]).map(
+		(framework) => framework.name,
+	);
+	if (packaged === undefined) {
+		expect(names).toContain("PyPSA");
+	} else {
+		expect(names).toEqual(["PyPSA"]);
+	}
 	await app.close();
 });
 
