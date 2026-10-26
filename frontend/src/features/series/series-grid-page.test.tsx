@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -626,106 +626,244 @@ test("with the timestep filter on, a paste writes only into the rows shown, in t
 	expect(screen.getByText("2 cells edited")).toBeInTheDocument();
 });
 
-test("Fill down copies the focused cell to every timestep down to the one chosen", async () => {
-	// Arrange
-	arrangeSeries();
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	await renderPage();
-	await userEvent.click(await cell(0, "ES1-solar"));
+type User = ReturnType<typeof userEvent.setup>;
 
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Fill down…" }));
-	const dialog = within(await screen.findByRole("dialog"));
-	const to = dialog.getByLabelText("To");
-	await userEvent.clear(to);
-	await userEvent.type(to, "2030-01-01T01:00");
-	await userEvent.click(dialog.getByRole("button", { name: "Fill" }));
+async function select(
+	user: User,
+	from: [number, string],
+	to: [number, string],
+) {
+	await user.click(await cell(...from));
+	await user.keyboard("{Shift>}");
+	await user.click(await cell(...to));
+	await user.keyboard("{/Shift}");
+}
 
-	// Assert
-	await waitFor(async () =>
-		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.1"),
+async function texts(rows: readonly number[], components: readonly string[]) {
+	return Promise.all(
+		rows.map((row) =>
+			Promise.all(
+				components.map(async (name) => (await cell(row, name)).textContent),
+			),
+		),
 	);
-	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.3");
-	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
-});
+}
 
-test("Fill down refuses a focused cell that is not a number", async () => {
-	// Arrange
-	arrangeSeries();
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	await renderPage();
-	await editCell(0, "ES1-solar", "abc");
-	await userEvent.click(await cell(0, "ES1-solar"));
+const BOTH = ["ES1-solar", "ES1-ccgt"];
 
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Fill down…" }));
-	const dialog = within(await screen.findByRole("dialog"));
-	await userEvent.click(dialog.getByRole("button", { name: "Fill" }));
+describe("the selected range", () => {
+	test("Fill down copies the range's first row into the rows below it, in each selected column", async () => {
+		// Arrange
+		arrangeSeries();
+		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
+		await renderPage();
+		const user = userEvent.setup();
+		await select(user, [0, "ES1-solar"], [1, "ES1-ccgt"]);
 
-	// Assert
-	expect(
-		await dialog.findByText("Not a number, so it cannot be filled down."),
-	).toBeInTheDocument();
-	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2");
-	expect(screen.getByText("1 cell edited")).toBeInTheDocument();
-});
+		// Act
+		await user.click(screen.getByRole("button", { name: "Fill down" }));
 
-test("Fill down from the last timestep is refused, and the dialog stays open", async () => {
-	// Arrange
-	arrangeSeries();
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	await renderPage();
-	await userEvent.click(await cell(2, "ES1-solar"));
+		// Assert
+		expect(await screen.findByText("2 cells edited")).toBeInTheDocument();
+		expect(await texts([0, 1, 2], BOTH)).toEqual([
+			["0.1", "4"],
+			["0.1", "4"],
+			["0.3", "6"],
+		]);
+	});
 
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Fill down…" }));
-	const dialog = within(await screen.findByRole("dialog"));
-	await userEvent.click(dialog.getByRole("button", { name: "Fill" }));
+	test("Fill down is disabled until the range holds more than one row", async () => {
+		// Arrange
+		arrangeSeries();
+		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+		await renderPage();
+		const user = userEvent.setup();
+		const fill = await screen.findByRole("button", { name: "Fill down" });
+		expect(fill).toBeDisabled();
+		await user.click(await cell(0, "ES1-solar"));
+		expect(fill).toBeDisabled();
 
-	// Assert
-	expect(
-		await dialog.findByText("Comes at or before the cell it fills from."),
-	).toBeInTheDocument();
-	expect(screen.getByRole("dialog")).toBeInTheDocument();
-});
+		// Act
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 
-test("Set range writes one value over a span of timesteps", async () => {
-	// Arrange
-	arrangeSeries();
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	await renderPage();
-	await userEvent.click(await cell(1, "ES1-ccgt"));
+		// Assert
+		expect(fill).toBeEnabled();
+	});
 
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Set range…" }));
-	const dialog = within(await screen.findByRole("dialog"));
-	await userEvent.type(dialog.getByLabelText("Value"), "-inf");
-	await userEvent.click(dialog.getByRole("button", { name: "Set" }));
+	test("Set selected cells writes one value into every selected cell, past the timestep column", async () => {
+		// Arrange
+		arrangeSeries();
+		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+		await renderPage();
+		const user = userEvent.setup();
+		await select(user, [1, "timestep"], [2, "ES1-ccgt"]);
 
-	// Assert
-	await waitFor(async () =>
-		expect(await cell(2, "ES1-ccgt")).toHaveTextContent("-Infinity"),
+		// Act
+		await user.click(
+			screen.getByRole("button", { name: "Set selected cells" }),
+		);
+		const box = within(
+			await screen.findByRole("dialog", { name: "Set selected cells" }),
+		);
+		await user.type(box.getByRole("textbox", { name: "Value" }), "-inf");
+		await user.click(box.getByRole("button", { name: "Set" }));
+
+		// Assert
+		expect(await screen.findByText("4 cells edited")).toBeInTheDocument();
+		expect(await texts([0, 1, 2], BOTH)).toEqual([
+			["0.1", "1"],
+			["-Infinity", "-Infinity"],
+			["-Infinity", "-Infinity"],
+		]);
+		expect(
+			screen.getByTestId(gridTestId.cell("1", "timestep")),
+		).toHaveTextContent("2030-01-01T01:00");
+	});
+
+	test("Set selected cells keeps a value that is not a number, and marks it", async () => {
+		// Arrange
+		arrangeSeries();
+		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+		await renderPage();
+		const user = userEvent.setup();
+		await select(user, [0, "ES1-solar"], [1, "ES1-solar"]);
+
+		// Act
+		await user.click(
+			screen.getByRole("button", { name: "Set selected cells" }),
+		);
+		const box = within(
+			await screen.findByRole("dialog", { name: "Set selected cells" }),
+		);
+		await user.type(box.getByRole("textbox", { name: "Value" }), "1,5");
+		await user.click(box.getByRole("button", { name: "Set" }));
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"2 cells are not numbers",
+		);
+	});
+
+	test.each(["Control", "Meta"])(
+		"%s+Enter in a cell's editor writes the typed value into every selected cell",
+		async (modifier) => {
+			// Arrange
+			arrangeSeries();
+			serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+			await renderPage();
+			const user = userEvent.setup();
+			await user.click(await cell(1, "ES1-solar"));
+			await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}{Enter}");
+			const input = await screen.findByRole("textbox", {
+				name: "ES1-solar at 2030-01-01T01:00",
+			});
+			await user.clear(input);
+			await user.type(input, "0.7");
+
+			// Act
+			await user.keyboard(`{${modifier}>}{Enter}{/${modifier}}`);
+
+			// Assert
+			expect(await screen.findByText("4 cells edited")).toBeInTheDocument();
+			expect(await texts([0, 1, 2], BOTH)).toEqual([
+				["0.1", "1"],
+				["0.7", "0.7"],
+				["0.7", "0.7"],
+			]);
+		},
 	);
-	expect(await cell(1, "ES1-ccgt")).toHaveTextContent("-Infinity");
-	expect(await cell(0, "ES1-ccgt")).toHaveTextContent("1");
-});
 
-test("a value that is not a number is refused by Set range", async () => {
-	// Arrange
-	arrangeSeries();
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	await renderPage();
-	await userEvent.click(await cell(1, "ES1-ccgt"));
+	test("with no range, Control+Enter writes only the cell edited", async () => {
+		// Arrange
+		arrangeSeries();
+		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+		await renderPage();
+		const user = userEvent.setup();
+		await user.click(await cell(0, "ES1-solar"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}{ArrowDown}{Enter}");
+		const input = await screen.findByRole("textbox", {
+			name: "ES1-solar at 2030-01-01T01:00",
+		});
+		await user.clear(input);
+		await user.type(input, "0.7");
 
-	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Set range…" }));
-	const dialog = within(await screen.findByRole("dialog"));
-	await userEvent.type(dialog.getByLabelText("Value"), "1,5");
-	await userEvent.click(dialog.getByRole("button", { name: "Set" }));
+		// Act
+		await user.keyboard("{Control>}{Enter}{/Control}");
 
-	// Assert
-	expect(await dialog.findByText("Not a number.")).toBeInTheDocument();
-	expect(screen.queryByText(/cells? edited/)).not.toBeInTheDocument();
+		// Assert
+		expect(await screen.findByText("1 cell edited")).toBeInTheDocument();
+		expect(await texts([0, 1, 2], ["ES1-solar"])).toEqual([
+			["0.1"],
+			["0.7"],
+			["0.3"],
+		]);
+	});
+
+	test.each(["Delete", "Backspace"])(
+		"%s resets each selected cell to the value it takes without a series",
+		async (key) => {
+			// Arrange
+			arrangeSeries();
+			serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
+			await renderPage();
+			const user = userEvent.setup();
+			await select(user, [1, "ES1-solar"], [2, "ES1-ccgt"]);
+
+			// Act
+			await user.keyboard(`{${key}}`);
+
+			// Assert
+			expect(await screen.findByText("4 cells edited")).toBeInTheDocument();
+			expect(await texts([0, 1, 2], BOTH)).toEqual([
+				["0.1", "4"],
+				["1", "1"],
+				["1", "1"],
+			]);
+		},
+	);
+
+	test("a paste starts at the range's top-left, and a smaller block repeats across it", async () => {
+		// Arrange
+		arrangeSeries();
+		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+		await renderPage();
+		const user = userEvent.setup();
+		await select(user, [2, "ES1-ccgt"], [0, "ES1-solar"]);
+
+		// Act
+		await user.paste("7\t8");
+
+		// Assert
+		expect(await screen.findByText("6 cells edited")).toBeInTheDocument();
+		expect(await texts([0, 1, 2], BOTH)).toEqual([
+			["7", "8"],
+			["7", "8"],
+			["7", "8"],
+		]);
+	});
+
+	test("a bulk edit is one draft change, and Undo restores the draft as it was", async () => {
+		// Arrange
+		arrangeSeries();
+		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+		await renderPage();
+		await editCell(0, "ES1-ccgt", "9");
+		const user = userEvent.setup();
+		await select(user, [0, "ES1-solar"], [2, "ES1-ccgt"]);
+		await user.click(screen.getByRole("button", { name: "Fill down" }));
+		expect(await screen.findByText("5 cells edited")).toBeInTheDocument();
+
+		// Act
+		await user.click(screen.getByRole("button", { name: "Undo" }));
+
+		// Assert
+		expect(await screen.findByText("1 cell edited")).toBeInTheDocument();
+		expect(await texts([0, 1, 2], BOTH)).toEqual([
+			["0.1", "9"],
+			["0.2", "1"],
+			["0.3", "1"],
+		]);
+	});
 });
 
 test("Undo takes back the last action", async () => {
@@ -889,15 +1027,14 @@ test("an output's grid at a solved version shows it for every generator, names t
 		"Output of run 3f2a91c4, version 10",
 	);
 	for (const name of [
-		"Fill down…",
-		"Set range…",
+		"Fill down",
+		"Set selected cells",
 		"Undo",
 		/^Upload for all/,
 		"Download template",
 	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}
-	expect(screen.queryByText(/pastes from the focused cell/)).toBeNull();
 	expect(new Set(reads.results)).toEqual(new Set(["v-10"]));
 	expect(new Set(reads.components)).toEqual(new Set(["v-10"]));
 	await userEvent.dblClick(await cell(1, "ES1-solar"));
@@ -973,10 +1110,14 @@ test("an older version of an input series is read-only, pinned to that version",
 	// Assert
 	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2");
 	expect(screen.getByText("Read-only")).toBeInTheDocument();
-	for (const name of ["Fill down…", "Set range…", "Undo", /^Upload for all/]) {
+	for (const name of [
+		"Fill down",
+		"Set selected cells",
+		"Undo",
+		/^Upload for all/,
+	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}
-	expect(screen.queryByText(/pastes from the focused cell/)).toBeNull();
 	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
 	expect(new Set(reads.components)).toEqual(new Set(["v-10"]));
 	expect(new Set(series.map((read) => read.version))).toEqual(
