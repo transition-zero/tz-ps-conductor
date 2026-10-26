@@ -29,6 +29,10 @@ pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 [project.entry-points."tz_ps_composer.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
 
+[project.entry-points."tz_ps_composer.library_loggers"]
+pypsa = "pypsa"
+linopy = "linopy"
+
 [dependency-groups]
 # The in-memory object store and the input handover writer the tests build requests with.
 dev = ["tz-ps-testing"]

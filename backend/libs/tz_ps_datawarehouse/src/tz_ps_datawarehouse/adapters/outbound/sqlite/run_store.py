@@ -49,6 +49,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.run import validate_a_pinned_version
 from tz_ps_models.values import normalise_extended_float
+from tz_ps_ports import set_log_context
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, migrate
@@ -134,6 +135,8 @@ class SqliteRunStore(DurableRunStore):
                 .order_by(JOBS.c.sequence)
                 .limit(1)
             ).scalar_one()
+        with set_log_context(run=row.run_id, job=job_id):
+            logger.info("run %r answered a replayed idempotency key", row.run_id)
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)
 
     def _create_run(self, request: RunRequest, idempotency_key: str | None) -> RunSubmission:
@@ -142,7 +145,8 @@ class SqliteRunStore(DurableRunStore):
         with self._engine.begin() as connection:
             _create_run_row(connection, run_id, request, idempotency_key)
             _create_job_row(connection, run_id, job_id)
-        logger.info("submitted run %r as job %r", run_id, job_id)
+        with set_log_context(run=run_id, job=job_id):
+            _log_the_submission(run_id, job_id, request.network)
         return RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
 
     def get(self, run_id: str) -> Run:
@@ -206,7 +210,7 @@ class SqliteRunStore(DurableRunStore):
             if not _advance(connection, job_id, running):
                 # A late or redelivered 'started' must not resurrect a finished job.
                 return self._get_job(connection, job_id).status
-        logger.info("job %r is running", job_id)
+        logger.debug("job %r is running", job_id)
         return JobStatus.RUNNING
 
     def mark_publishing(self, job_id: str) -> JobStatus:
@@ -370,6 +374,20 @@ class SqliteRunStore(DurableRunStore):
         if row is None:
             raise_logged(logger, UnknownJobError(job_id))
         return _build_job(row)
+
+
+def _log_the_submission(run_id: str, job_id: str, network: NetworkRef | None) -> None:
+    if network is None:
+        logger.info("submitted run %r as job %r for a network never saved", run_id, job_id)
+        return
+    logger.info(
+        "submitted run %r as job %r for network %r (project %r) at version %s",
+        run_id,
+        job_id,
+        network.name,
+        network.project,
+        network.version_id,
+    )
 
 
 def _build_columns_naming_attempt(job_id: str, attempt: int) -> list[ColumnElement[bool]]:

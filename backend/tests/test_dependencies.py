@@ -664,7 +664,20 @@ def test_every_package_that_logs_is_configured() -> None:
 
     backend = Path(__file__).resolve().parents[1]
     found = subprocess.run(
-        ["git", "grep", "-l", "getLogger(__name__)", "--", "src", "libs"],
+        [
+            "git",
+            "grep",
+            "-l",
+            "-e",
+            "getLogger(__name__)",
+            "--and",
+            "--not",
+            "-e",
+            "NullHandler",
+            "--",
+            "src",
+            "libs",
+        ],
         cwd=backend,
         capture_output=True,
         text=True,
@@ -682,6 +695,37 @@ def test_every_package_that_logs_is_configured() -> None:
         f"{', '.join(uncovered)} log through getLogger(__name__) but are not "
         f"configured, so their records go to bare stderr instead of the sink."
     )
+    assert _list_packages_without_a_null_handler(backend) == []
+
+
+# In a process of its own: this one's reset puts a NullHandler back on every configured
+# package after each test, whatever its __init__ does.
+_LIST_PACKAGES_WITHOUT_A_NULL_HANDLER = """
+import importlib, logging, sys
+for name in sys.argv[1:]:
+    importlib.import_module(name)
+    handlers = logging.getLogger(name).handlers
+    if not any(isinstance(handler, logging.NullHandler) for handler in handlers):
+        print(name)
+"""
+
+
+def _list_packages_without_a_null_handler(backend: Path) -> list[str]:
+    import subprocess
+    import sys
+
+    shipped = sorted(
+        path.name
+        for path in [backend / "src" / "tz_ps_composer", *backend.glob("libs/*/src/tz_ps_*")]
+        if path.name != "tz_ps_testing"
+    )
+    assert len(shipped) > 1
+    return subprocess.run(
+        [sys.executable, "-c", _LIST_PACKAGES_WITHOUT_A_NULL_HANDLER, *shipped],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
 
 
 def test_discovering_no_frameworks_at_all_says_so(

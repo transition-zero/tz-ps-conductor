@@ -153,8 +153,8 @@ def _refuse(*args: object, **kwargs: object) -> Any:
     raise AssertionError("a constraints change touched a partition")
 
 
-@pytest.mark.usefixtures("needs_saves", "needs_series")
 class TestAConstraintsChange:
+    @pytest.mark.usefixtures("needs_series")
     def test_the_version_holds_the_constraints_and_every_input(
         self, warehouse: NetworkWarehouse, count: int
     ) -> None:
@@ -177,6 +177,7 @@ class TestAConstraintsChange:
         assert replaced.metadata == {}
         assert _series_of(replaced, "p") is None
 
+    @pytest.mark.usefixtures("needs_series")
     def test_it_reaches_where_non_versioned_reads_the_network(
         self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
     ) -> None:
