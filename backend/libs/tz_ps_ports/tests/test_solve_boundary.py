@@ -113,4 +113,5 @@ def test_a_request_carries_the_handover_the_solver_writes_to() -> None:
         "output_handover",
         "log",
         "log_context",
+        "cancellation",
     }

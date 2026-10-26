@@ -114,6 +114,75 @@ test("on a type's route the network is open to its types, with counts and the em
 	]);
 });
 
+test("the empty types listed fold away again, keeping the open one", async () => {
+	// Arrange
+	arrange();
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/stores",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "+ 1 empty type" }),
+	);
+	expect(typeLinks()).toContain("Line0 components");
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "- hide empty types" }),
+	);
+
+	// Assert
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Store0 components",
+	]);
+	expect(
+		tree().getByRole("button", { name: "+ 1 empty type" }),
+	).toBeInTheDocument();
+	expect(
+		tree().queryByRole("button", { name: "- hide empty types" }),
+	).not.toBeInTheDocument();
+});
+
+test("the empty types fold away again, keeping one the draft changes", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "stores",
+				name: "ES1-battery",
+				patch: { e_nom: 1 },
+				before: { e_nom: 0 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "+ 1 empty type" }),
+	);
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "- hide empty types" }),
+	);
+
+	// Assert
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Store, unsaved changes0 components",
+	]);
+});
+
 test("an empty network's types offer Add component, which asks for a type and opens its Add sheet", async () => {
 	// Arrange
 	arrange({ shown: network("Iberia 2035", "iberia-base") });
@@ -370,4 +439,59 @@ test("a run started from the row reads queued until it starts running", async ()
 	expect(
 		await within(networkRow()).findByRole("img", { name: "Status: queued" }),
 	).toBeVisible();
+});
+
+test("a run in flight in the row offers a stop button, which asks before cancelling, and the row offers Run again", async () => {
+	// Arrange
+	arrange();
+	const running = run("r-1", { status: "running" });
+	const posted: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(run("r-1"), { status: 202 }),
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(
+				runPage([
+					posted.length > 0 ? { ...running, status: "cancelled" } : running,
+				]),
+			),
+		),
+		http.post("*/runs/:id/cancel", ({ params }) => {
+			posted.push(String(params.id));
+			return HttpResponse.json(
+				{ ...running, status: "cancelled" },
+				{ status: 202 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Run iberia-base" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+		).getByRole("button", { name: "Run" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(networkRow()).findByRole("button", {
+			name: "Cancel the run of iberia-base",
+		}),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Cancel this run?" }),
+		).getByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	expect(
+		await within(networkRow()).findByRole("button", {
+			name: "Run iberia-base",
+		}),
+	).toBeInTheDocument();
+	expect(posted).toEqual(["r-1"]);
 });

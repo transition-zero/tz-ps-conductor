@@ -346,6 +346,7 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
         memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
+        poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
     )
 
 

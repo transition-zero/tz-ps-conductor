@@ -6,6 +6,7 @@ import multiprocessing.connection
 import os
 import shutil
 import threading
+import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -15,6 +16,8 @@ from typing import Protocol
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
+    SolveCancellation,
+    SolveCancelledError,
     SolvedResponse,
     SolveError,
     SolveErrorResponse,
@@ -85,6 +88,9 @@ class SolveProcessSettings:
     memory_limit_bytes: int
     """Applies to the solve process once the solve is prepared."""
 
+    poll_seconds: float
+    """How often a running solve asks ``SolveRequest.cancellation``."""
+
 
 class LocalProcessSolver(Solver, SolveOptionsBuilder):
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
@@ -119,7 +125,11 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
             with sender:
                 process = self._start_process(directory, request, sender)
             try:
-                response = _receive_the_response(receiver, request.log)
+                response = self._read_the_response(receiver, request)
+            except SolveCancelledError:
+                # A cancelled child is still solving, so it gets no grace to exit.
+                process.kill()
+                raise
             finally:
                 _stop(process)
         return process.exitcode, response
@@ -133,6 +143,27 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         )
         process.start()
         return process
+
+    def _read_the_response(
+        self, receiver: multiprocessing.connection.Connection, request: SolveRequest
+    ) -> SolveResponse | None:
+        """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
+        and its end of the pipe, open after it has answered."""
+        checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
+        while True:
+            if receiver.poll(checks.calculate_seconds_to_next()):
+                try:
+                    message = receiver.recv()
+                except (EOFError, OSError):
+                    return None
+                if isinstance(message, _LogLines):
+                    request.log.write(message.lines)
+                elif isinstance(message, _LogRecordFields):
+                    message.write()
+                else:
+                    response: SolveResponse = message
+                    return response
+            checks.validate_not_cancelled()
 
 
 @dataclass(frozen=True)
@@ -149,23 +180,24 @@ class _LogRecordFields:
         logging.getLogger(record.name).handle(record)
 
 
-def _receive_the_response(
-    receiver: multiprocessing.connection.Connection, log: SolverLog
-) -> SolveResponse | None:
-    """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
-    and its end of the pipe, open after it has answered."""
-    while True:
-        try:
-            message = receiver.recv()
-        except (EOFError, OSError):
-            return None
-        if isinstance(message, _LogLines):
-            log.write(message.lines)
-        elif isinstance(message, _LogRecordFields):
-            message.write()
-        else:
-            response: SolveResponse = message
-            return response
+class _CancelChecks:
+    """Asks at least every ``poll_seconds``, so a child that logs without a pause is still
+    stopped."""
+
+    def __init__(self, cancellation: SolveCancellation, poll_seconds: float) -> None:
+        self._cancellation = cancellation
+        self._poll_seconds = poll_seconds
+        self._next = time.monotonic() + poll_seconds
+
+    def calculate_seconds_to_next(self) -> float:
+        return max(0.0, self._next - time.monotonic())
+
+    def validate_not_cancelled(self) -> None:
+        if time.monotonic() < self._next:
+            return
+        if self._cancellation.is_cancelled():
+            raise SolveCancelledError
+        self._next = time.monotonic() + self._poll_seconds
 
 
 def _stop(process: multiprocessing.process.BaseProcess) -> None:

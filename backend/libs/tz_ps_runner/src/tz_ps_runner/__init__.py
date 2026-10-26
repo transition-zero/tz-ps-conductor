@@ -14,7 +14,14 @@ from tz_ps_models import (
 )
 from tz_ps_ports import Executor, SolveError, Solver
 
-from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
+from tz_ps_runner.errors import (
+    RunCancelledError,
+    RunFinishedError,
+    RunHasNoResultsError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+    UnknownSolverError,
+)
 from tz_ps_runner.handover import HandoverSpace, discard_orphan_handovers
 from tz_ps_runner.local_process_solver import (
     LocalProcessSolver,
@@ -40,7 +47,11 @@ __all__ = [
     "FailureReason",
     "Outcome",
     "SolveError",
+    "RunCancelledError",
+    "RunFinishedError",
+    "RunHasNoResultsError",
     "RunNotFinishedError",
+    "RunWritingResultsError",
     "UnknownSolverError",
     "Solver",
     "Executor",

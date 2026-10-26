@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import ObjectKey
+from tz_ps_datawarehouse import RunStore
+from tz_ps_models import FailureReason, ObjectKey, Outcome
 from tz_ps_ports import NetworkHandoverRecord, ObjectStore
-from tz_ps_runner import HandoverSpace
+from tz_ps_runner import HandoverSpace, discard_orphan_handovers
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 HANDOVER = ObjectKey("handover")
@@ -114,6 +115,46 @@ class TestDiscard:
         space.discard_handovers("job-2")
 
         assert space.list_job_ids() == ["job-21"]
+
+
+class TestDiscardOrphanHandovers:
+    def test_a_handover_whose_job_is_gone_is_discarded(
+        self, space: HandoverSpace, run_store: RunStore
+    ) -> None:
+        _write(space, "job-7", 1)
+
+        discard_orphan_handovers(space, run_store)
+
+        assert space.list_job_ids() == []
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            Outcome.build_success(),
+            Outcome.build_failure(FailureReason.INFEASIBLE),
+            Outcome.build_cancelled(),
+        ],
+    )
+    def test_a_handover_whose_job_ended_is_discarded(
+        self, space: HandoverSpace, run_store: RunStore, outcome: Outcome
+    ) -> None:
+        job_id = run_store.create_job("run-1")
+        run_store.record_outcome(job_id, outcome)
+        _write(space, job_id, 1)
+
+        discard_orphan_handovers(space, run_store)
+
+        assert space.list_job_ids() == []
+
+    def test_a_handover_whose_job_is_live_is_kept(
+        self, space: HandoverSpace, run_store: RunStore
+    ) -> None:
+        job_id = run_store.create_job("run-1")
+        _write(space, job_id, 1)
+
+        discard_orphan_handovers(space, run_store)
+
+        assert space.list_job_ids() == [job_id]
 
 
 class TestJobIds:

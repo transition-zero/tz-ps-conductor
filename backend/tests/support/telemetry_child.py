@@ -43,6 +43,7 @@ _EXPORT_THREAD_NAMES = frozenset(
 )
 _LOG_EXPORT_LOGGER_NAMES = ("tz_ps_composer", "tz_ps_runner", "uvicorn", "pypsa")
 _FORWARDED_CONTEXT = {"run": "run-1121", "job": "job-1121"}
+_POLL_SECONDS = 0.05
 
 
 def _set_foreign_provider(signal: str) -> None:
@@ -112,7 +113,9 @@ def _solve_in_a_solve_process(work_directory: Path) -> None:
         (),
         [("tz_ps_runner.log_export_check", logging.INFO, "a forwarded line")],
     )
-    settings = SolveProcessSettings(build, work_directory, stand_ins.ROOMY_MEMORY_LIMIT_BYTES)
+    settings = SolveProcessSettings(
+        build, work_directory, stand_ins.ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS
+    )
     store = InMemoryObjectStore()
     request = SolveRequest(
         "run-1121",
