@@ -115,7 +115,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
             with sender:
                 process = self._start_process(directory, request, sender)
             try:
-                response = self._receive_the_response(receiver, request)
+                response = self._read_the_response(receiver, request)
             except SolveCancelledError:
                 # A cancelled child is still solving, so it gets no grace to exit.
                 process.kill()
@@ -134,7 +134,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         process.start()
         return process
 
-    def _receive_the_response(
+    def _read_the_response(
         self, receiver: multiprocessing.connection.Connection, request: SolveRequest
     ) -> SolveResponse | None:
         """Do not read on to the pipe's end: a thread a library leaves running keeps the child,

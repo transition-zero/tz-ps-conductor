@@ -14,8 +14,8 @@ from tz_ps_runner import PreparedSolveFactory, SolveProcessSettings
 from tz_ps_testing.solve_process_stand_ins import (
     ATTEMPTS,
     HEARTBEATS,
-    beat_under_the_storage_root,
-    fail_once_under_the_storage_root,
+    build_endless_solve_under_the_storage_root,
+    build_failing_solve_under_the_storage_root,
 )
 
 from tz_ps_composer import dependencies
@@ -23,8 +23,8 @@ from tz_ps_composer import dependencies
 __all__ = ["ATTEMPTS", "HEARTBEATS", "build_stand_in_settings_builder"]
 
 _FACTORY_BY_MODE: dict[str, PreparedSolveFactory] = {
-    "endless": beat_under_the_storage_root,
-    "transient": fail_once_under_the_storage_root,
+    "endless": build_endless_solve_under_the_storage_root,
+    "transient": build_failing_solve_under_the_storage_root,
 }
 
 

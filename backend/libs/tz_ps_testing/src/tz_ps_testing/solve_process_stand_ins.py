@@ -201,7 +201,7 @@ def _build_line(text: str) -> LogLine:
     return LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text=text)
 
 
-def beat_under_the_storage_root(
+def build_endless_solve_under_the_storage_root(
     request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     """Beats into ``<root>/heartbeats/<solve id>``; the storage root is two levels above the
@@ -211,7 +211,7 @@ def beat_under_the_storage_root(
     )
 
 
-def fail_once_under_the_storage_root(
+def build_failing_solve_under_the_storage_root(
     request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
     """Adds a line to ``<root>/attempts/<solve id>``, then raises a transient error."""

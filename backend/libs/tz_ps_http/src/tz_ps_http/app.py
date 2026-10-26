@@ -158,15 +158,15 @@ def _run_has_no_results(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
 
 
-def _run_was_cancelled(exc: Exception) -> str:
+def _build_run_was_cancelled_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
 
 
-def _run_has_finished(exc: Exception) -> str:
+def _build_run_has_finished_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has finished, so it cannot be cancelled"
 
 
-def _run_is_writing_results(exc: Exception) -> str:
+def _build_run_is_writing_results_detail(exc: Exception) -> str:
     return (
         f"run {cast(_CarriesRunId, exc).run_id!r} is writing its results, so it cannot be cancelled"
     )
@@ -430,10 +430,17 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
-    RunCancelledError: Problem(409, "run-cancelled", "Run was cancelled", _run_was_cancelled),
-    RunFinishedError: Problem(409, "run-finished", "Run has finished", _run_has_finished),
+    RunCancelledError: Problem(
+        409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
+    ),
+    RunFinishedError: Problem(
+        409, "run-finished", "Run has finished", _build_run_has_finished_detail
+    ),
     RunWritingResultsError: Problem(
-        409, "run-writing-results", "Run is writing its results", _run_is_writing_results
+        409,
+        "run-writing-results",
+        "Run is writing its results",
+        _build_run_is_writing_results_detail,
     ),
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
