@@ -8,6 +8,7 @@ import {
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
 import { DeleteNetworkDialog } from "./delete-network-dialog";
+import { NewNetworkDialog } from "./new-network-dialog";
 import { SaveAsNetworkDialog } from "./save-as-network-dialog";
 
 export function NetworkActions({
@@ -23,6 +24,7 @@ export function NetworkActions({
 }) {
 	const [deleting, setDeleting] = useState(false);
 	const [copying, setCopying] = useState(false);
+	const [renaming, setRenaming] = useState(false);
 
 	return (
 		<>
@@ -31,6 +33,9 @@ export function NetworkActions({
 					<DotsThreeIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align={align} className="min-w-48">
+					<DropdownMenuItem onClick={() => setRenaming(true)}>
+						Rename network…
+					</DropdownMenuItem>
 					<DropdownMenuItem onClick={() => setCopying(true)}>
 						Save as new network…
 					</DropdownMenuItem>
@@ -43,6 +48,12 @@ export function NetworkActions({
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
+			<NewNetworkDialog
+				project={project}
+				renaming={name}
+				open={renaming}
+				onOpenChange={setRenaming}
+			/>
 			<SaveAsNetworkDialog
 				project={project}
 				name={name}

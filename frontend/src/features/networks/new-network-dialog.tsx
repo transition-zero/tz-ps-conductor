@@ -24,6 +24,7 @@ import {
 	allProjectNames,
 	FIRST_PROJECTS_PAGE,
 } from "#/features/projects/project-pages";
+import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
 import {
 	isReservedProject,
 	projectLabel,
@@ -34,9 +35,11 @@ import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import type { Project } from "#/sdk/generated/model/project";
 import {
+	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	useCreateNetwork,
+	useUpdateNetwork,
 } from "#/sdk/generated/networks/networks";
 import {
 	getListProjectsQueryKey,
@@ -44,6 +47,7 @@ import {
 	useCreateProject,
 } from "#/sdk/generated/projects/projects";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
+import { getListRunsQueryKey } from "#/sdk/generated/runs/runs";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
@@ -81,6 +85,7 @@ import {
 	openImportNetworks,
 } from "./import-networks-opener";
 import { type ImportToast, importToast } from "./import-toasts";
+import { moveDrafts } from "./move-drafts";
 import {
 	fileProblem,
 	freshNetworkNames,
@@ -131,6 +136,8 @@ interface NewNetworkDialogProps {
 	// Opens on "Load a network" with this file loaded.
 	file?: File;
 	mode?: NewNetworkMode;
+	// Renames this network instead: the name alone, starting from its own.
+	renaming?: string;
 }
 
 export function NewNetworkDialog({
@@ -139,6 +146,7 @@ export function NewNetworkDialog({
 	onOpenChange,
 	file,
 	mode,
+	renaming,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
@@ -164,6 +172,7 @@ export function NewNetworkDialog({
 				{open && (
 					<NewNetworkForm
 						project={project}
+						renaming={renaming}
 						file={file}
 						mode={mode ?? (file === undefined ? "empty" : "load")}
 						over={drop.over}
@@ -218,6 +227,7 @@ export function ImportNetworkButton({ project }: { project?: string }) {
 
 function NewNetworkForm({
 	project: startIn,
+	renaming,
 	file: loaded,
 	mode: startOn,
 	over,
@@ -226,6 +236,7 @@ function NewNetworkForm({
 	onDone,
 }: {
 	project: string | undefined;
+	renaming: string | undefined;
 	file: File | undefined;
 	mode: NewNetworkMode;
 	over: boolean;
@@ -237,6 +248,7 @@ function NewNetworkForm({
 	const navigate = useNavigate();
 	const createProject = useCreateProject();
 	const createNetwork = useCreateNetwork();
+	const updateNetwork = useUpdateNetwork();
 	const importNetwork = useImportNetwork();
 	const { refusal, reset, refuse, show, clear } = useRefusal<NetworkField>();
 	const [importing, setImporting] = useState<string | undefined>(undefined);
@@ -259,8 +271,47 @@ function NewNetworkForm({
 			query: { enabled: project !== undefined },
 		}),
 	);
-	const names = listed.data?.items.map((network) => network.name) ?? [];
-	const [defaultName] = useState(() => nextNewName("New network", names));
+	const names = (
+		listed.data?.items.map((network) => network.name) ?? []
+	).filter((name) => name !== renaming);
+	const [defaultName] = useState(
+		() => renaming ?? nextNewName("New network", names),
+	);
+
+	const rename = async (project: string, from: string, name: string) => {
+		let renamed: Network;
+		try {
+			renamed = await updateNetwork.mutateAsync({
+				project,
+				name: from,
+				data: { name },
+			});
+		} catch (error) {
+			refuse(error, FIELDS);
+			return;
+		}
+		// The old name's queries go only after leaving: the still-mounted page would
+		// refetch them and throw to the not-found state.
+		queryClient.setQueryData(
+			getGetNetworkQueryKey(project, renamed.name),
+			renamed,
+		);
+		await Promise.all([
+			queryClient.invalidateQueries({
+				queryKey: getListNetworksQueryKey(project),
+			}),
+			queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() }),
+			moveDrafts(queryClient, project, from, renamed),
+		]);
+		onDone();
+		await navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project, name: renamed.name },
+			replace: true,
+		});
+		removeQueriesUnder(queryClient, getGetNetworkQueryKey(project, from)[0]);
+		toast.success(`Renamed ${from} to ${renamed.name}.`);
+	};
 
 	const firstProjects = useQuery(
 		getListProjectsQueryOptions(FIRST_PROJECTS_PAGE),
@@ -425,6 +476,20 @@ function NewNetworkForm({
 		onSubmit: async ({ value }) => {
 			reset();
 			setFailed(undefined);
+			if (renaming !== undefined && project !== undefined) {
+				const name = value.name.trim();
+				onSubmittingChange(true);
+				try {
+					if (name === renaming) {
+						onDone();
+					} else {
+						await rename(project, renaming, name);
+					}
+				} finally {
+					onSubmittingChange(false);
+				}
+				return;
+			}
 			if (value.mode === "load") {
 				await submitImport(value);
 				return;
@@ -497,7 +562,11 @@ function NewNetworkForm({
 
 	const takeDrop = ({ files, entries }: FileDrop) => {
 		const [dropped] = files;
-		if (form.state.isSubmitting || dropped === undefined) {
+		if (
+			renaming !== undefined ||
+			form.state.isSubmitting ||
+			dropped === undefined
+		) {
 			return;
 		}
 		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {
@@ -522,10 +591,10 @@ function NewNetworkForm({
 	});
 
 	useEffect(() => {
-		if (!form.getFieldMeta("name")?.isDirty) {
+		if (renaming === undefined && !form.getFieldMeta("name")?.isDirty) {
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
 		}
-	}, [form, suggestion]);
+	}, [form, suggestion, renaming]);
 
 	useEffect(() => {
 		if (preselected !== undefined && !form.getFieldMeta("framework")?.isDirty) {
@@ -540,6 +609,66 @@ function NewNetworkForm({
 			});
 		}
 	}, [form, projectSuggestion]);
+
+	const nameField = (
+		<form.Field
+			name="name"
+			validators={{
+				onChange: ({ value }) => nameRefusal(value, names, "network"),
+			}}
+		>
+			{(field) => {
+				const message = shownError(refusal.fields.name, field.state.meta);
+				return (
+					<Field data-invalid={message !== undefined}>
+						<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
+						<MessageInput
+							id="new-network-name"
+							value={field.state.value}
+							onBlur={field.handleBlur}
+							onChange={(event) => {
+								clear("name");
+								field.handleChange(event.target.value);
+							}}
+							error={message}
+						/>
+					</Field>
+				);
+			}}
+		</form.Field>
+	);
+
+	if (renaming !== undefined) {
+		return (
+			<form
+				noValidate
+				onSubmit={(event) => {
+					event.preventDefault();
+					void form.handleSubmit();
+				}}
+				className="grid gap-4"
+			>
+				<DialogHeader>
+					<DialogTitle>Rename network</DialogTitle>
+				</DialogHeader>
+				{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
+				<FieldGroup>{nameField}</FieldGroup>
+				<DialogFooter>
+					<Button
+						type="button"
+						variant="outline"
+						disabled={submitting}
+						onClick={onDone}
+					>
+						Cancel
+					</Button>
+					<Button type="submit" disabled={submitting}>
+						{submitting ? "Renaming…" : "Rename"}
+					</Button>
+				</DialogFooter>
+			</form>
+		);
+	}
 
 	const loading = mode === "load";
 
@@ -625,34 +754,7 @@ function NewNetworkForm({
 				<TabsContent value={mode} className="pb-2">
 					<FieldGroup>
 						<div className="grid grid-cols-2 gap-4">
-							<form.Field
-								name="name"
-								validators={{
-									onChange: ({ value }) => nameRefusal(value, names, "network"),
-								}}
-							>
-								{(field) => {
-									const message = shownError(
-										refusal.fields.name,
-										field.state.meta,
-									);
-									return (
-										<Field data-invalid={message !== undefined}>
-											<FieldLabel htmlFor="new-network-name">Name</FieldLabel>
-											<MessageInput
-												id="new-network-name"
-												value={field.state.value}
-												onBlur={field.handleBlur}
-												onChange={(event) => {
-													clear("name");
-													field.handleChange(event.target.value);
-												}}
-												error={message}
-											/>
-										</Field>
-									);
-								}}
-							</form.Field>
+							{nameField}
 							<form.Field
 								name="framework"
 								validators={{
