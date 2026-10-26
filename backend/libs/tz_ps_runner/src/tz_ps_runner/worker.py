@@ -20,6 +20,7 @@ from tz_ps_datawarehouse import (
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.renames import find_current_key
 from tz_ps_models import (
     FailureReason,
     JobStatus,
@@ -59,9 +60,14 @@ def _build_network_key(network: NetworkRef) -> NetworkKey:
     return NetworkKey(project=network.project, name=network.name)
 
 
-def read_current_key(projects: ProjectWarehouse, run: Run, network: NetworkRef) -> NetworkKey:
-    renamed = projects.find_renamed_project(network.project, as_of=run.created_at)
-    return NetworkKey(project=renamed or network.project, name=network.name)
+def read_current_key(
+    projects: ProjectWarehouse, networks: NetworkWarehouse, run: Run, network: NetworkRef
+) -> NetworkKey:
+    key = _build_network_key(network)
+    found = find_current_key(
+        projects.list_aliases(), networks.list_aliases(), key, as_of=run.created_at
+    )
+    return found or key
 
 
 def _build_storage_failure(error: Exception) -> Outcome:
@@ -247,7 +253,9 @@ class LocalSolveWorker:
             return SolveAttempt(Outcome.build_failure(failure.reason, failure.detail))
 
     def _solve_the_stored_version(self, task: SolveTask, run_id: str) -> SolveAttempt:
-        key = _build_network_key(task.network)
+        with _report_a_storage_failure():
+            run = self._lifecycle.get_run_of_job(task.job_id)
+            key = read_current_key(self._projects, self._networks, run, task.network)
         version_id = task.network.version_id or VersionId.LATEST
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
@@ -319,14 +327,14 @@ class LocalSolveWorker:
     ) -> VersionInfo:
         """Retried once under a fresh lookup: a rename committing between the lookup and
         the save moves the network."""
-        key = read_current_key(self._projects, run, network)
+        key = read_current_key(self._projects, self._networks, run, network)
         try:
             return self._update_the_network(
                 _AuthoredVersion.build_for_attempt(job_id, run, network, key), attempt
             )
         except NetworkNotFoundError:
             reread = self._lifecycle.get_run_of_job(job_id)
-            moved = read_current_key(self._projects, reread, network)
+            moved = read_current_key(self._projects, self._networks, reread, network)
             if moved == key:
                 raise
             return self._update_the_network(
@@ -385,7 +393,7 @@ class LocalSolveWorker:
             run = self._lifecycle.get_run_of_job(job_id)
             if run.network is None:
                 return None
-            key = read_current_key(self._projects, run, run.network)
+            key = read_current_key(self._projects, self._networks, run, run.network)
             record = self._networks.get_record(key, version_id=version_id)
             return RunMeasurements.build_from_metadata(record.metadata)
         except Exception:

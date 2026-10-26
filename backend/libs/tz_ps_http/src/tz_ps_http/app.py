@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ReservedProjectError,
@@ -496,6 +497,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
+    ),
+    NetworkRenameNotSupportedError: Problem(
+        501, "network-rename-not-supported", "This server cannot rename a network"
     ),
 }
 

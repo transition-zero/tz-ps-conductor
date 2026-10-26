@@ -53,7 +53,7 @@ async function openDialog(installed = [framework("PyPSA")]) {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	return screen.findByRole("dialog", { name: "New network" });
+	return screen.findByRole("dialog", { name: "New network in Sandbox" });
 }
 
 test("an unknown framework is shown on the framework field", async () => {
@@ -176,11 +176,49 @@ test("a taken network name is shown on the name field", async () => {
 	expect(
 		await within(dialog).findByText("A network named scratch already exists."),
 	).toBeInTheDocument();
-	expect(dialog).toHaveTextContent("An empty network in Sandbox");
+	expect(dialog).toHaveAccessibleName("New network in Sandbox");
 	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
 		"aria-invalid",
 		"true",
 	);
+	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
+		"A network named scratch already exists.",
+	);
+});
+
+test("a description typed in New network is sent with the create, and the framework needs no explaining", async () => {
+	// Arrange
+	let sent: unknown;
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return network("Sandbox", "scratch");
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog();
+	expect(
+		within(dialog).queryByText("The framework the network is modelled in."),
+	).not.toBeInTheDocument();
+
+	// Act
+	await typeName(dialog, "scratch");
+	await userEvent.type(
+		within(dialog).getByLabelText("Description"),
+		"Hourly ES+PT",
+	);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Create network" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	expect(sent).toEqual({
+		name: "scratch",
+		framework: "PyPSA",
+		description: "Hourly ES+PT",
+	});
 });
 
 test("a created network is announced and opened, framework PyPSA by default", async () => {
@@ -239,7 +277,9 @@ test("the dialog stays open until a create in flight settles", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
+	expect(screen.getByRole("dialog", { name: "New network in Sandbox" })).toBe(
+		dialog,
+	);
 	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
 	release();
 	expect(
@@ -320,11 +360,9 @@ test("spaces around the name are warned about and trimmed before it is sent", as
 	await typeName(dialog, "  scratch ");
 
 	// Assert
-	expect(
-		within(dialog).getByText(
-			"The spaces at the start and end will be removed.",
-		),
-	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
+		"The spaces at the start and end will be removed.",
+	);
 
 	// Act
 	await userEvent.keyboard("{Enter}");
@@ -358,7 +396,9 @@ test("a dialog opened before the listing loads follows it once it arrives", asyn
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "New network" }),
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 
 	// Act
 	release();
@@ -404,7 +444,9 @@ test("the suggested name stays as typed when the listing arrives later", async (
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "New network" }),
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	await typeName(dialog, "scratch");
 
 	// Act
@@ -1227,6 +1269,17 @@ test("Upload CSV with no file chosen is refused before it is sent", async () => 
 		await within(dialog).findByText("Choose a CSV file of timestep labels."),
 	).toBeInTheDocument();
 	expect(sent.body).toBeUndefined();
+});
+
+test("Upload CSV states how many rows a file may hold", async () => {
+	// Arrange
+	const dialog = await openDialog();
+
+	// Act
+	await chooseAxis(dialog, "Upload CSV");
+
+	// Assert
+	expect(within(dialog).getByText("Up to 100,000 rows")).toBeVisible();
 });
 
 const WIDE_AXIS =

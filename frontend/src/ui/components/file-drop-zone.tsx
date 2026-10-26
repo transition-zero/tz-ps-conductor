@@ -28,7 +28,6 @@ interface FileDropZoneProps
 	file?: File;
 	// A drag that holds files is over the drop target, which the caller owns.
 	over?: boolean;
-	invalid?: boolean;
 	disabled?: boolean;
 	onFiles: (files: File[]) => void;
 	// "Choose folder" shows only with this.
@@ -61,7 +60,6 @@ export function FileDropZone({
 	multiple = false,
 	file,
 	over = false,
-	invalid = false,
 	disabled = false,
 	onFiles,
 	onFolder,
@@ -69,8 +67,13 @@ export function FileDropZone({
 	labels,
 	buttonLabelledBy,
 	className,
+	"aria-invalid": ariaInvalid,
+	"aria-describedby": describedBy,
 	...props
 }: FileDropZoneProps) {
+	// The zone's aria props go to the file input and its buttons, which a screen reader
+	// meets, not to the zone.
+	const invalid = ariaInvalid === true || ariaInvalid === "true";
 	const input = useRef<HTMLInputElement>(null);
 	const words = { ...defaultLabels(accept, multiple), ...labels };
 	const state =
@@ -113,6 +116,7 @@ export function FileDropZone({
 				tabIndex={-1}
 				className="sr-only"
 				aria-invalid={invalid}
+				aria-describedby={describedBy}
 				onBlur={onBlur}
 				onChange={(event) => {
 					onFiles(Array.from(event.target.files ?? []));
@@ -148,6 +152,7 @@ export function FileDropZone({
 						disabled={disabled}
 						id={buttonId}
 						aria-labelledby={labelledBy}
+						aria-describedby={describedBy}
 						onClick={choose}
 					>
 						{words.chooseAnother}
@@ -174,6 +179,8 @@ export function FileDropZone({
 							className={cn(invalid && "text-destructive")}
 							id={buttonId}
 							aria-labelledby={labelledBy}
+							aria-describedby={describedBy}
+							aria-invalid={invalid || undefined}
 							onClick={choose}
 						>
 							<FileIcon aria-hidden />
@@ -186,6 +193,8 @@ export function FileDropZone({
 								size="sm"
 								disabled={disabled}
 								className={cn(invalid && "text-destructive")}
+								aria-describedby={describedBy}
+								aria-invalid={invalid || undefined}
 								onClick={onFolder}
 							>
 								<FolderOpenIcon aria-hidden />

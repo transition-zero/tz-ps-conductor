@@ -848,6 +848,9 @@ class PortFamily(BaseModel):
     and ``bus3`` from ``bus1``. An output family (``input`` false) is a solved flow.
     ``pattern`` must read the same in Python ``re`` and ECMAScript, so it ends with
     ``(?![\\s\\S])`` rather than ``$``, which Python lets match before a final newline.
+
+    ``members`` says the same as ``pattern`` for a person, such as ``bus2, bus3, …``.
+    A framework that gives none gets ``<name>…``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -856,6 +859,7 @@ class PortFamily(BaseModel):
     base: str
     input: bool
     pattern: str
+    members: str = Field(default_factory=lambda data: f"{data['name']}…")
     references: FieldReference | None = None
 
 

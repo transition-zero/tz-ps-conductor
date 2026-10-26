@@ -86,6 +86,7 @@ from tz_ps_models.parameter import (
 )
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
+    NetworkAlias,
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
@@ -158,6 +159,7 @@ __all__ = [
     "list_component_keys",
     "list_output_parameters",
     "parse_network_without_series",
+    "NetworkAlias",
     "ProjectAlias",
     "ProjectModel",
     "ProjectRecord",

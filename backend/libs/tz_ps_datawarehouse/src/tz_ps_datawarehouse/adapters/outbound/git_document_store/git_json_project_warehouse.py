@@ -19,11 +19,12 @@ import logging
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tz_ps_models import NetworkRecord, ProjectModel, ProjectRecord
+from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
+    _git_network_rename,
     _git_rename,
     _json_rename,
     _project_gate,
@@ -279,6 +280,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         # After the pending renames, which can create `old`; before any lock, whose file
         # would create an absent project's directory.
         self._finish_every_pending_rename(old, new_name)
+        _git_network_rename.rename_every_pending_network(self._root, old)
         if not self.exists(old):
             raise_logged(logger, ProjectNotFoundError(old))
         validate_renameable(logger, old, new_name, description)
@@ -302,6 +304,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_git_rename.read_aliases(self._root), name, as_of=as_of)
+
+    def list_aliases(self) -> list[ProjectAlias]:
+        return _git_rename.read_aliases(self._root)
 
     def get(self, name: str) -> ProjectRecord:
         segment = encode_project_segment(name)

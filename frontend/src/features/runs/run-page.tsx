@@ -197,7 +197,9 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 						<span aria-hidden>·</span>
 						<span>submitted {formatMoment(run.submitted_at)}</span>
 					</PageHeaderSubtitle>
-					<SolveParams params={run.solve_params} />
+					<PageHeaderSubtitle>
+						<SolveParams params={run.solve_params} />
+					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				{offered !== undefined && (
 					<PageHeaderActions>
