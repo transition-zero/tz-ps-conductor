@@ -48,7 +48,11 @@ Paths are under `frontend/src/features/components/` unless given in full. `IMP` 
 
 **Recommendation:** A1.
 
-**Decided:** A1, by @jdunkerley (2026-10-23). A columnar import does carry series, and a series is **always a nested array**: one inner array per name, each the length of the timesteps. A flat array is one value per name on a field that cannot hold a series. On a series-capable field a flat array is **always refused**, whatever its length, with a message saying to write one list per name, or to write per-name single values as separate objects or rows. A series shared by every name is repeated for each name. Revised by @jdunkerley (2026-10-23): this first refused a flat array only when its length equalled the timesteps, and otherwise gave each name a static value.
+**Decided:** A1, by @jdunkerley (2026-10-23). A columnar import does carry series, and a series is **always a nested array**: one inner array per name, each the length of the timesteps. A flat array is **always one value per name**, on any field: on a series-capable field each name gets the single value at its place, whatever the array's length. A series shared by every name is repeated for each name.
+
+Revised by @jdunkerley (2026-10-23): this first refused a flat array only when its length equalled the timesteps, and otherwise gave each name a static value. It then refused a flat array on a series-capable field whatever its length.
+
+Revised by @jdunkerley (2026-10-26): a flat array on a series-capable field is no longer refused; it gives each name its single value, as on a scalar field. The refusal made the columnar export split off every component whose value on a series-capable field (such as `marginal_cost`) differed, so the export was not one object.
 
 ### B. Length rules — **Decided**
 
@@ -177,6 +181,8 @@ Paths are under `frontend/src/features/components/` unless given in full. `IMP` 
 
 
 **Decided:** H2, built now as the optional last rung (sub-issue 4): a "JSON (columnar)" Export item that writes shared values once and lists where they differ, and reads back as all unchanged. by @jdunkerley (2026-10-23).
+
+Revised by @jdunkerley (2026-10-26): the export writes **one columnar object** for the rows shown, never an array of objects. A property with the same value on every component is written once, and any other property is a list, whatever the field. It was first built to write components that differed on a series-capable field as objects of their own, to avoid decision A's refusal; that refusal is gone.
 ### I. Smaller choices — **Decided**
 
 **Decided:** all seven as recommended. by @jdunkerley (2026-10-23).
@@ -211,7 +217,8 @@ Paths are under `frontend/src/features/components/` unless given in full. `IMP` 
 | --- | --- |
 | The issue's pretty-printed object reads as three rows. `bus` applies to all; `carrier` and `p_nom` are per name. | `readComponents` |
 | A list whose length differs from `name`'s refuses the file, naming the item and the key. An empty `name` list is refused. | `readComponents` |
-| A nested array per name becomes a series, a flat list per name becomes values on a scalar field and is refused on a series field, and one object becomes a curve for every name. | `readComponents` + `planImport` |
+| A nested array per name becomes a series, a flat list per name becomes a value per name on any field, and one object becomes a curve for every name. | `readComponents` + `planImport` |
+| The columnar export of Quickstart 2's four generators is one object, with lists for `name`, `bus`, `p_nom` and `marginal_cost`, and reads back as all unchanged. | `renderComponentGrid`, then `planImport` |
 | An array of columnar objects reads, and so do JSON lines of them, and a mix with row objects. | `readComponents` |
 | A columnar file imported on the type page adds three creates to the draft. Duplicate names are labelled `1.1 and 1.3`. | `renderComponentGrid`, then `storedDraft()` |
 | The 5,000 cap counts expanded components, and Undo restores the draft. | the import dialog |

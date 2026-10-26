@@ -10,8 +10,6 @@ export interface FileRow {
 	label: string;
 	/** A CSV cell as text, or a JSON value as parsed; a key the row lacks has no entry. */
 	cells: ReadonlyMap<string, unknown>;
-	/** For a columnar object's row: the keys it lists a value for each name. */
-	columnar?: { perName: ReadonlySet<string> };
 }
 
 export type ComponentFile = {
@@ -179,17 +177,11 @@ function readJson(text: string): ComponentFileRead {
 		if ("problem" in records) {
 			return { problem: `${item}: ${records.problem}` };
 		}
-		const perName = new Set(
-			Object.keys(value).filter(
-				(key) => key !== "name" && Array.isArray(value[key]),
-			),
-		);
 		for (const [index, record] of records.entries()) {
 			rows.push({
 				row,
 				label: `${row}.${index + 1}`,
 				cells: new Map(Object.entries(record)),
-				columnar: { perName },
 			});
 		}
 	}
