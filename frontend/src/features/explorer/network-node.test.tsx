@@ -114,6 +114,75 @@ test("on a type's route the network is open to its types, with counts and the em
 	]);
 });
 
+test("the empty types listed fold away again, keeping the open one", async () => {
+	// Arrange
+	arrange();
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/stores",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "+ 1 empty type" }),
+	);
+	expect(typeLinks()).toContain("Line0 components");
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "- hide empty types" }),
+	);
+
+	// Assert
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Store0 components",
+	]);
+	expect(
+		tree().getByRole("button", { name: "+ 1 empty type" }),
+	).toBeInTheDocument();
+	expect(
+		tree().queryByRole("button", { name: "- hide empty types" }),
+	).not.toBeInTheDocument();
+});
+
+test("the empty types fold away again, keeping one the draft changes", async () => {
+	// Arrange
+	arrange();
+	storeDraft(
+		[
+			{
+				op: "update",
+				type: "stores",
+				name: "ES1-battery",
+				patch: { e_nom: 1 },
+				before: { e_nom: 0 },
+			},
+		],
+		{ baseVersion: "iberia-base-v1" },
+	);
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/generators",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "+ 1 empty type" }),
+	);
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "- hide empty types" }),
+	);
+
+	// Assert
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Store, unsaved changes0 components",
+	]);
+});
+
 test("an empty network's types offer Add component, which asks for a type and opens its Add sheet", async () => {
 	// Arrange
 	arrange({ shown: network("Iberia 2035", "iberia-base") });
