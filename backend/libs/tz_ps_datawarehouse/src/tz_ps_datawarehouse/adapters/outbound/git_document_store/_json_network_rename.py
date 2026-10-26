@@ -132,12 +132,18 @@ def validate_readable(path: Path) -> None:
 def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
     """Call under ``build_rename_lock``. Does nothing once the old record
     is gone. Puts the document's mtime back, as a project rename's move does, and leaves
-    the old directory, which holds its lock file."""
+    the old directory, which holds its lock file.
+
+    A new record beside the old one is this rename's finished copy, which may have been
+    edited since: only the old record is left to remove."""
     old_path = build_network_record_path(root, intent.project, intent.old)
     if not old_path.exists():
         return
-    payload = StoredNetwork.payload_in(old_path)
     new_path = build_network_record_path(root, intent.project, intent.new)
+    if new_path.exists():
+        old_path.unlink()
+        return
+    payload = StoredNetwork.payload_in(old_path)
     series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
     source = build_series_directory(old_path, series)
     new_path.parent.mkdir(parents=True, exist_ok=True)

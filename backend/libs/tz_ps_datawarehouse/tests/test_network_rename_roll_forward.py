@@ -117,6 +117,35 @@ class TestJson:
         # Assert
         assert networks.list("acme") == [OLD, NEW]
 
+    def test_a_rename_stopped_before_the_old_record_went_keeps_an_edit_made_since(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        old_record = _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+        unlink = Path.unlink
+
+        def refuse_the_old_record(path: Path, missing_ok: bool = False) -> None:
+            if path == old_record:
+                raise PermissionError("another process holds the file")
+            unlink(path, missing_ok=missing_ok)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(Path, "unlink", refuse_the_old_record)
+            with pytest.raises(PermissionError):
+                networks.rename(OLD, NEW.name)
+        edited = _network(NEW)
+        edited.timesteps = ("t0",)
+        networks.update(NEW, edited, "an edit")
+
+        # Act
+        networks.rename_every_pending_network(OLD.project)
+
+        # Assert
+        assert networks.list("acme") == [NEW]
+        assert networks.get_version(NEW).network.timesteps == ("t0",)
+        assert _json_network_rename.list_intents(tmp_path) == []
+
     def test_an_intent_finished_between_listing_and_reading_is_skipped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
