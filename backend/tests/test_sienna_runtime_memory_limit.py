@@ -5,7 +5,7 @@ import json
 import os
 import shutil
 from pathlib import Path
-from typing import NoReturn
+from typing import Final, NoReturn
 
 import pytest
 from tz_ps_models import ObjectKey
@@ -30,19 +30,23 @@ _NOT_PROVISIONED = (
     "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
     "sienna`, as the sienna-runtime workflow does"
 )
+# Set by the sienna-runtime workflow, which provisions the runtime first, so a missing one
+# there is a broken provision. Every other CI job runs these tests with no runtime.
+RUNTIME_REQUIRED_VARIABLE: Final = "TZ_PS_SIENNA_RUNTIME_REQUIRED"
 
 
 def _report_no_runtime() -> NoReturn:
-    """The sienna-runtime workflow provisions the runtime first, so a missing one there is a
-    broken provision, not a machine without Julia."""
-    if os.environ.get("GITHUB_ACTIONS"):
+    if os.environ.get(RUNTIME_REQUIRED_VARIABLE):
         pytest.fail(_NOT_PROVISIONED)
     pytest.skip(_NOT_PROVISIONED)
 
 
-def test_a_runtime_missing_on_ci_fails_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_runtime_missing_where_one_is_required_fails_the_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Arrange
-    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setenv(RUNTIME_REQUIRED_VARIABLE, "1")
 
     # Act
     with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as reported:
@@ -53,9 +57,26 @@ def test_a_runtime_missing_on_ci_fails_the_test(monkeypatch: pytest.MonkeyPatch)
     assert str(reported.value) == _NOT_PROVISIONED
 
 
+def test_a_runtime_missing_on_a_ci_job_that_requires_none_skips_the_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.delenv(RUNTIME_REQUIRED_VARIABLE, raising=False)
+
+    # Act
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as reported:
+        _report_no_runtime()
+
+    # Assert
+    assert reported.type is pytest.skip.Exception
+    assert str(reported.value) == _NOT_PROVISIONED
+
+
 def test_a_runtime_missing_elsewhere_skips_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
     # Arrange
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv(RUNTIME_REQUIRED_VARIABLE, raising=False)
 
     # Act
     with pytest.raises(pytest.skip.Exception) as skipped:
