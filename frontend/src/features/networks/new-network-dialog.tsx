@@ -2,12 +2,12 @@ import { PlusIcon, SpinnerIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldMessage } from "#/features/forms/field-message";
 import { nameRefusal, nextNewName } from "#/features/forms/names";
-import { readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { useImportNetwork } from "#/sdk/generated/imports/imports";
@@ -35,6 +35,7 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
+import { FileDropZone } from "#/ui/components/file-drop-zone";
 import { Input } from "#/ui/components/input";
 import {
 	Select,
@@ -44,9 +45,18 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/ui/components/tabs";
+import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
+import {
+	chooseFolderToImport,
+	openImportNetworks,
+} from "./import-networks-opener";
+import { type ImportToast, importToast } from "./import-toasts";
 import {
 	fileProblem,
+	freshNetworkNames,
 	importFailureWords,
+	lostImportWords,
+	preselectFramework,
 	settleImport,
 	stemName,
 } from "./network-import";
@@ -63,16 +73,6 @@ const IMPORT_FIELDS: readonly NetworkField[] = ["name", "framework", "file"];
 
 type Mode = "empty" | "load";
 
-const DEFAULT_FRAMEWORK = "pypsa";
-
-function preselectFramework(frameworks: readonly string[]): string | undefined {
-	const fallback = frameworks.length === 1 ? frameworks[0] : undefined;
-	return (
-		frameworks.find((name) => name.toLowerCase() === DEFAULT_FRAMEWORK) ??
-		fallback
-	);
-}
-
 function frameworkProblem(framework: string): string | undefined {
 	return framework === "" ? "Choose a framework" : undefined;
 }
@@ -81,14 +81,26 @@ interface NewNetworkDialogProps {
 	project: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	// Opens on "Load a model" with this file loaded.
+	file?: File;
 }
 
 export function NewNetworkDialog({
 	project,
 	open,
 	onOpenChange,
+	file,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
+	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
+	const drop = useFileDrop((dropped) => receive.current?.(dropped));
+	const { reset } = drop;
+
+	useEffect(() => {
+		if (!open) {
+			reset();
+		}
+	}, [open, reset]);
 
 	return (
 		<Dialog
@@ -99,10 +111,13 @@ export function NewNetworkDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent className="sm:max-w-lg" {...drop.targetProps}>
 				{open && (
 					<NewNetworkForm
 						project={project}
+						file={file}
+						over={drop.over}
+						receive={receive}
 						onSubmittingChange={setSubmitting}
 						onDone={() => onOpenChange(false)}
 					/>
@@ -128,10 +143,16 @@ export function NewNetworkButton({ project }: { project: string }) {
 
 function NewNetworkForm({
 	project,
+	file: loaded,
+	over,
+	receive,
 	onSubmittingChange,
 	onDone,
 }: {
 	project: string;
+	file: File | undefined;
+	over: boolean;
+	receive: RefObject<((drop: FileDrop) => void) | undefined>;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -142,13 +163,14 @@ function NewNetworkForm({
 	const { refusal, reset, refuse, show, clear } = useRefusal<NetworkField>();
 	const [importing, setImporting] = useState<string | undefined>(undefined);
 	const [failed, setFailed] = useState<NetworkImport | undefined>(undefined);
-	// An import outlives the dialog: once it is closed, what the import ends in is
-	// told by a toast instead.
+	// An import outlives the dialog: once it is closed, a toast follows it instead.
 	const open = useRef(true);
+	const inFlight = useRef<ImportToast | undefined>(undefined);
 	useEffect(() => {
 		open.current = true;
 		return () => {
 			open.current = false;
+			inFlight.current?.importing();
 		};
 	}, []);
 
@@ -168,39 +190,40 @@ function NewNetworkForm({
 			state: (previous) => ({ ...previous, imported }),
 		});
 
-	const landImport = async (imported: NetworkImport) => {
+	const landImport = async (imported: NetworkImport, shown: ImportToast) => {
+		if (!open.current) {
+			await shown.land(imported);
+			return;
+		}
 		if (imported.status === "succeeded") {
 			await queryClient.invalidateQueries({
 				queryKey: getListNetworksQueryKey(project),
 			});
-			if (open.current) {
-				onDone();
-				await openImported(imported);
-			} else {
-				toast.success(`Imported ${imported.name}.`, {
-					action: { label: "Open", onClick: () => void openImported(imported) },
-				});
+			if (!open.current) {
+				await shown.land(imported);
+				return;
 			}
-			return;
-		}
-		if (!open.current) {
-			toast.error(`Could not import ${imported.file_name}.`, {
-				description: importFailureWords(imported),
-			});
+			inFlight.current = undefined;
+			onDone();
+			await openImported(imported);
 			return;
 		}
 		if (imported.failure_reason !== "network-exists") {
 			setFailed(imported);
 			return;
 		}
-		const fresh = await queryClient.fetchQuery({
-			...getListNetworksQueryOptions(project),
-			staleTime: 0,
-		});
-		const free = nextNewName(
-			imported.name,
-			fresh.items.map((network) => network.name),
+		const names = await freshNetworkNames(queryClient, project).catch(
+			() => undefined,
 		);
+		if (!open.current) {
+			await shown.land(imported);
+			return;
+		}
+		if (names === undefined) {
+			setFailed(imported);
+			return;
+		}
+		const free = nextNewName(imported.name, names);
 		form.setFieldValue("name", free);
 		show({
 			fields: {
@@ -229,30 +252,33 @@ function NewNetworkForm({
 		} finally {
 			onSubmittingChange(false);
 		}
+		const shown = importToast(
+			{ project, file, name: value.name.trim(), framework: value.framework },
+			{ queryClient, openNetwork: (imported) => void openImported(imported) },
+		);
+		inFlight.current = shown;
 		setImporting(accepted.file_name);
 		try {
-			await landImport(await settleImport(accepted));
+			await landImport(await settleImport(accepted), shown);
 		} catch (error) {
-			const words =
-				readProblem(error)?.detail ??
-				"Could not check on the import. It may still be running.";
 			if (open.current) {
-				show({ fields: {}, form: words });
+				show({ fields: {}, form: lostImportWords(error) });
 			} else {
-				toast.error(words);
+				shown.lost(error);
 			}
 		} finally {
+			inFlight.current = undefined;
 			setImporting(undefined);
 		}
 	};
 
 	const form = useAppForm({
 		defaultValues: {
-			mode: "empty" as Mode,
+			mode: (loaded === undefined ? "empty" : "load") as Mode,
 			name: defaultName,
 			framework: preselected ?? "",
 			timeAxis: defaultTimeAxis("none"),
-			file: undefined as File | undefined,
+			file: loaded,
 		},
 		onSubmit: async ({ value }) => {
 			reset();
@@ -295,10 +321,42 @@ function NewNetworkForm({
 
 	const mode = useStore(form.store, (state) => state.values.mode);
 	const file = useStore(form.store, (state) => state.values.file);
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
 	const suggestion =
-		mode === "load" && file !== undefined
+		mode === "load" && file !== undefined && fileProblem(file) === undefined
 			? stemName(file, names)
 			: nextNewName("New network", names);
+
+	const switchMode = (next: Mode) => {
+		reset();
+		setFailed(undefined);
+		form.setFieldValue("mode", next);
+	};
+
+	const takeDrop = ({ files, entries }: FileDrop) => {
+		const [dropped] = files;
+		if (form.state.isSubmitting || dropped === undefined) {
+			return;
+		}
+		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {
+			onDone();
+			openImportNetworks(project, { kind: "dropped", entries });
+			return;
+		}
+		if (form.state.values.mode !== "load") {
+			// The file field mounts with the tab, and only a mounted field validates.
+			flushSync(() => switchMode("load"));
+		}
+		clear("file");
+		form.setFieldValue("file", dropped);
+	};
+
+	useEffect(() => {
+		receive.current = takeDrop;
+		return () => {
+			receive.current = undefined;
+		};
+	});
 
 	useEffect(() => {
 		if (!form.getFieldMeta("name")?.isDirty) {
@@ -331,15 +389,7 @@ function NewNetworkForm({
 						: `An empty network in ${projectLabel(project)} on a modelling framework. Components go in afterwards.`}
 				</DialogDescription>
 			</DialogHeader>
-			<Tabs
-				className="gap-4"
-				value={mode}
-				onValueChange={(next: Mode) => {
-					reset();
-					setFailed(undefined);
-					form.setFieldValue("mode", next);
-				}}
-			>
+			<Tabs className="gap-4" value={mode} onValueChange={switchMode}>
 				<form.Subscribe selector={(state) => state.isSubmitting}>
 					{(submitting) => (
 						<TabsList className="w-full">
@@ -462,19 +512,30 @@ function NewNetworkForm({
 									);
 									return (
 										<Field data-invalid={message !== undefined}>
-											<FieldLabel htmlFor="new-network-file">
+											<FieldLabel
+												id="new-network-file-label"
+												htmlFor="new-network-file"
+											>
 												Model file
 											</FieldLabel>
-											<Input
+											<FileDropZone
 												id="new-network-file"
-												type="file"
-												accept=".nc"
+												accept={[".nc"]}
+												buttonLabelledBy="new-network-file-label"
+												file={field.state.value}
+												over={over}
+												invalid={message !== undefined}
+												disabled={submitting}
+												labels={{ overHint: "Drop anywhere on this dialog." }}
 												onBlur={field.handleBlur}
-												onChange={(event) => {
+												onFiles={(files) => {
 													clear("file");
-													field.handleChange(event.target.files?.[0]);
+													field.handleChange(files[0]);
 												}}
-												aria-invalid={message !== undefined}
+												onFolder={() => {
+													onDone();
+													chooseFolderToImport(project);
+												}}
 											/>
 											<FieldMessage
 												error={message}

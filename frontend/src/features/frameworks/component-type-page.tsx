@@ -130,7 +130,7 @@ export function ComponentTypePage({
 					rows={described.fields}
 					rowId={fieldId}
 					filterPlaceholder="Filter fields…"
-					exportFileName={`${framework}-${described.url_token}-fields.csv`}
+					exportName={`${framework}-${described.url_token}-fields`}
 					empty={<p className="text-muted-foreground text-sm">No fields.</p>}
 				/>
 			</PageSection>

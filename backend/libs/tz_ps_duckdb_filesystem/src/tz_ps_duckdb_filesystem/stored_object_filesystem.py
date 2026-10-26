@@ -9,7 +9,7 @@ key nor the store.
 Register one on a connection, then name the object by its fixed path::
 
     connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
-    connection.execute(f"COPY (SELECT * FROM series) TO '{SERIES_URL}' (FORMAT PARQUET)")
+    connection.execute(f"COPY (SELECT * FROM series) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
     connection.execute(f"SELECT count(*) FROM read_parquet('{SERIES_URL}')")
 
 One connection serves one filesystem. Registering a second replaces the first, because
@@ -19,7 +19,7 @@ fsspec keys a filesystem on its protocol and both answer ``handover``.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, override
 
 from fsspec import AbstractFileSystem
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
@@ -115,6 +115,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
             raise FileNotFoundError(_TOPOLOGY_PATH)
         return self._topology
 
+    @override
     @classmethod
     def _strip_protocol(cls, path: str) -> str:
         name = str(path).removeprefix(f"{PROTOCOL}://").strip("/")
@@ -124,12 +125,14 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
             )
         return name
 
+    @override
     def info(self, path: str, **settings: Any) -> dict[str, Any]:
         # The port answers no size, so a seek to the end is what measures the object.
         name = self._strip_protocol(path)
         with self._open_for_read(name) as stream:
             return {"name": name, "size": stream.seek(0, _FROM_THE_END), "type": "file"}
 
+    @override
     def ls(self, path: str, detail: bool = True, **settings: Any) -> list[Any]:
         # For the effect of refusing a path this filesystem does not hold.
         self._strip_protocol(path)
@@ -140,6 +143,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
             return [{"name": name, "size": None, "type": "file"} for name in names]
         return names
 
+    @override
     def modified(self, path: str) -> datetime:
         # DuckDB's file-content cache keys on this: a fixed answer would let it serve
         # stale bytes after a retried attempt overwrote the object.

@@ -230,7 +230,7 @@ KEYFRAME = Table(
 )
 
 
-def _keyframe_rows(name: str, listed: str) -> Table:
+def _build_keyframe_rows(name: str, listed: str) -> Table:
     return Table(
         name,
         METADATA,
@@ -246,6 +246,6 @@ def _keyframe_rows(name: str, listed: str) -> Table:
     )
 
 
-KEYFRAME_COMPONENT = _keyframe_rows("keyframe_component", "component")
+KEYFRAME_COMPONENT = _build_keyframe_rows("keyframe_component", "component")
 
-KEYFRAME_VALUE = _keyframe_rows("keyframe_value", "value")
+KEYFRAME_VALUE = _build_keyframe_rows("keyframe_value", "value")

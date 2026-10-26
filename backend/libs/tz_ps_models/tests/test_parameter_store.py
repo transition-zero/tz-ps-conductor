@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
 from tz_ps_models.component import ComponentType
-from tz_ps_models.errors import InvalidNetworkValuesError
+from tz_ps_models.errors import InvalidNetworkValuesError, ValueShapeError
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
@@ -192,7 +192,7 @@ class TestComponentParameters:
 
     def test_a_series_on_a_non_capable_attribute_is_rejected_on_assignment(self) -> None:
         gen = _Gen(name="solar", component_type="Generator")
-        with pytest.raises(ValueError, match="series-capable"):
+        with pytest.raises(ValueShapeError, match="series-capable"):
             gen.v_nom = [1.0, 1.0]
 
     def test_set_parameter_rejects_a_non_capable_attribute(self) -> None:

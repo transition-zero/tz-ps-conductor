@@ -99,9 +99,10 @@ build users run. What counts as failing, the report and the tracking issue's pla
       features/    screens, domain logic, composition
       routes/      file-based routes; routing and wiring only
       lib/         shared app utilities: data-grid/ (the ag-grid wrapper), format-date.ts,
-                   format-number.ts, short-id.ts, invalidate-all.ts, fetch-fresh.ts
+                   format-number.ts, save-file.ts, short-id.ts, invalidate-all.ts,
+                   fetch-fresh.ts, progress-toast.ts, collect-files.ts
       test/        test helpers: render, server (MSW), setup, fixtures, problem, draft,
-                   networks, explorer, download, run-log, series, indexed-db
+                   networks, explorer, download, run-log, series, indexed-db, drop
     main.tsx, router.tsx, routeTree.gen.ts   app wiring, directly in src/
 
 ## Layer rules
@@ -269,13 +270,61 @@ hooks.
   `field.handleChange(event.target.files?.[0])` and checked by its `onChange` validator,
   as `fileProblem` in `src/features/networks/network-import.ts` checks the import's
   file. The generated mutation takes it as `data: { file }` and sends `FormData`.
+  `accept` filters only the picker, so the validator checks the extension too, ignoring
+  case: a drop goes around `accept`. A test of that refusal uploads with
+  `userEvent.setup({ applyAccept: false })`.
+- **A file field is shown with `FileDropZone`, and its dialog takes a drop anywhere.**
+  The dialog spreads `useFileDrop`'s `targetProps` on its `DialogContent`, passes `over`
+  to the zone, and ignores a drop while the form submits. A drop goes through the same
+  field and validator as the picker. A file the validator refuses does not rename the
+  network. On the New network dialog, a drop of a folder or of several files, and
+  "Choose folder", close it and open the folder import for its project.
+- **A drop on the window is the default handler `NetworkDrop`**, mounted once in
+  `ShellLayout`: one `.nc` file is imported into the route's project, else
+  `<No Project>`, under its stem made free, with the preselected framework, behind
+  one toast, and the person stays on the page. A folder or several files open the
+  folder import for that project. With no framework to preselect, or on
+  "Choose framework", it opens the New network dialog, which takes a `file` to open
+  on "Load a model" with it loaded.
+- **A dialog opened from more than one place has one host in `ShellLayout`**, opened
+  through a module store read with `useSyncExternalStore`, as the draft stores are.
+  The Import networks dialog is one: `ImportNetworksHost` holds it and the folder
+  input, and the rail's "Import folder" calls `chooseFolderToImport(project)`. A
+  dialog mounted per rail row, as `NewNetworkDialog` is, cannot be that host.
+- **A folder import names each `.nc` file "<folders below the chosen one> - <stem>"**
+  (`readFolder` in `features/networks/folder-read.ts`), keeping each top folder's name
+  when a drop holds several items. A character `nameProblem` refuses becomes `_`, and a
+  name past 100 characters loses its leading folders, then the middle of its stem; each
+  change warns on the row. A name in use gets the next free name. A drop on the review
+  list (`addToFolder`) adds what it holds, leaving out a path already listed, and names
+  the new rows free over the rows' names as they stand. `importFiles` in
+  `folder-import.ts` uploads one file at a time, in list order, while the polls run
+  together, and refreshes the networks list after each import that succeeds. A file
+  that can no longer be read fails its row before the upload. A folder or drop the
+  browser cannot read shows why, with "Choose another folder", in place of the review
+  list; a drop on the review list that cannot be read says so in a toast.
+- **The folder imports live in a module store, `folder-imports.ts`, not the dialog.**
+  `startFolderImport` takes the `QueryClient` from `useQueryClient()`, since there is
+  no global one, and every run shares one upload loop, so two runs never upload at
+  once. The dialog shows a run by its id (`showFolderImport`); closing it, or opening
+  another folder over it, leaves the run going behind one toast whose "Show" opens it
+  again, on any page. That toast does not time out, even once the run ends, and a swipe
+  does not close it, so a run's failures and Retry stay in reach. A run the dialog
+  showed to the end is forgotten when it closes.
+  "Stop the rest" marks the rows not started Stopped; an import the server accepted
+  carries on. "Retry" sends a failed row again through the same loop, under the next
+  free name ("Retry as …") when its name was taken. Failed rows sort first once
+  every import ends. A reload loses the runs.
 - **A long job is polled with a plain loop over the generated call, not `useQuery`**:
   `settleImport` reads `getImport` every `IMPORT_POLL_MS` (2 s) until
   the import ends, so the wait survives the dialog unmounting. The upload holds the
   dialog as any submit does; once the API has accepted the file the footer offers
-  "Continue in background". An import that ends after the dialog closed is announced by
-  a toast: "Imported <name>." with an Open action, or "Could not
-  import <file>." with `importFailureWords`' reason. A reload loses it.
+  "Continue in background". Once the dialog closes, one toast follows the import,
+  through `importToast` in `src/features/networks/import-toasts.ts`: "Importing
+  <file>.", replaced in place by "Imported <name>." with an Open action, or "Could not
+  import <file>." with `importFailureWords`' reason. A name taken while the import
+  waited offers "Import as <next free name>", which sends the file again under it. A
+  reload loses the toast.
 - **A one-off landing summary travels in router state,** not the cache or the URL:
   the import passes the finished `NetworkImport` as
   `HistoryState.imported`, declared in `network-import.ts`, and `ImportedSummary` on the
@@ -323,6 +372,13 @@ finding.
 
 | For | Use | From |
 | --- | --- | --- |
+| A file input as a drop zone: idle with "Choose file" (and "Choose folder" given `onFolder`), a drag over it, a loaded file's name and size with "Choose another", and refused; the drop target is the caller's, and `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
+| A drop target for a drag that holds files: `over` without flicker across children, and the drop's files and entries, read during the event (a folder is an entry with `isDirectory`), and `reset()`, which a target that closes calls, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
+| A drop of files anywhere on the window: one target in `ShellLayout`, cancelling the browser's default for a drag of files, with an overlay naming what the drop does; a page registers `{ label, accept, onDrop }`, the deepest route's handler wins, a drop of one file outside `accept` is refused with a toast, and no drop is taken while a dialog is open | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
+| The files of a chosen folder (`<input webkitdirectory>`) or a drop (entries read in batches until empty): the given extensions kept, ignoring case, dot-paths and the rest left out and counted by extension, each file's path below the one folder chosen or dropped | `collectFiles`, `countLeftOut` | `lib/collect-files` |
+| A tree of rows with check boxes: a folder's box selects or clears every row below it and shows `[-]` for some, "Select all" with the count selected; each row's content is the caller's | `CheckTree` | `ui/components/check-tree` |
+| A file size in decimal units ("2.4 MB") | `formatSize` | `ui/lib/format-size` |
+| Opening the Import networks dialog from anywhere: the folder picker (called from the click that asks for it), or a source already in hand | `chooseFolderToImport`, `openImportNetworks` | `features/networks/import-networks-opener` |
 | A status (run, network) | `StatusPill`, `StatusDot`, given a tone; the feature keeps only its status→tone map | `ui/components/status` |
 | An error banner | `Alert variant="destructive"`, not a hand-made `role="alert"` box | `ui/components/alert` |
 | A link inside text | the `text-link` utility class | `ui/styles.css` |
@@ -333,7 +389,11 @@ finding.
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` (Base UI's preview card) | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
-| Saving a `Blob` as a file | `saveFile(fileName, blob)` | `features/runs/save-file` |
+| One toast that follows a long job, replaced in place: pending, then success or failure, each with an optional description, action, duration and `dismissible` (`false` stops a swipe closing it), and dismissed when the job shows elsewhere | `progressToast` | `lib/progress-toast` |
+| A folder import started, stopped, retried or shown again from anywhere, its rows read with `useSyncExternalStore`, and its toast while the dialog does not show it | `startFolderImport`, `stopFolderImport`, `retryFolderImport`, `useFolderImport` | `features/networks/folder-imports` |
+| A network import's toast (Importing, Imported with Open, Could not import with "Import as <next free name>" for a name taken at the upload or while the import waited, and "Choose framework" for a file the framework cannot read when the caller passes `chooseFramework`), and a whole import run in the background behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
+| The framework an import preselects (PyPSA if installed, else the only one), and the `.nc` and size check of an import's file | `preselectFramework`, `fileProblem` | `features/networks/network-import` |
+| Saving a `Blob` as a file | `saveFile(fileName, blob)` | `lib/save-file` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log while in flight | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | A write's `If-Match`, and refreshing every read under the network after it | `ifMatch(version)`, `settle(queryClient, network)` | `features/series/series-write` |
@@ -376,17 +436,20 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   text filter and drops grouping. Never pass an enterprise option through.
   `pinned`, `hide` and `headerSubtitle` (a second line under the header's name) work
   in either edition, and the grid's `actions` slot puts controls in the toolbar
-  beside Export CSV.
+  beside the Export menu.
 - `first` keeps the rows it holds for above the rest under any sort, as the
   projects grid keeps `<No Project>` first.
 - A long text column sets `wrapText` and `autoHeight`, so its rows grow to fit.
   `fitRows` sizes the grid to its rows instead of filling its parent, for a short
   list on a page that scrolls.
-- `exportFileName` adds an Export CSV button, which downloads the rows the grid shows,
-  in its order, with each column's value (a `valueFormatter`'s if it has one, else a
-  `valueGetter`'s, never a renderer's). A text value that opens with `=`, `+`, `-`,
-  `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run it
-  as a formula. Excel export is enterprise-only and is not offered.
+- `exportName` adds an Export menu: JSON, CSV (selected columns) and CSV (all
+  columns, hidden ones too), each of the rows the grid shows, in its order. A CSV holds
+  each column's value (a `valueFormatter`'s if it has one, else a `valueGetter`'s,
+  never a renderer's), and leaves out a column with `exported: false`, such as a
+  column of row actions. A text value that opens with `=`, `+`, `-`, `@`, a tab or a
+  carriage return gets a leading `'`, so a spreadsheet does not run it as a formula.
+  JSON holds `exportJson(row)` for each row, the row itself by default; the component
+  grids pass the component body. Excel export is enterprise-only and is not offered.
 - Cell renderers type their props as `DataGridCellProps<TRow>`; `data` is optional.
 - **A control inside a cell opens that cell's editor with `startEditing(props)`** from
   `src/lib/data-grid`, passing the renderer's own props, as the reference cells' caret
@@ -430,6 +493,11 @@ a `rowId`, and the rows straight from a query. Do not move the wrapper into `src
   any the solved grid holds a series for, and PyPSA's unit-commitment fields once a row
   is `committable: true`. A port-family member takes no rank from its base. The add sheet's
   Common fields are the ranked fields and the columns shown.
+- **A component grid with room to spare opens on more columns.** The grid reports its
+  width once, through `onMeasured`, and `fillToWidth` adds the hidden fields in order
+  while the next one fits. A choice the user made is kept as it is. An editing grid
+  puts an empty `fill` column before its pinned row actions, so the rows' lines reach
+  them however few columns show. A test sets the width with `stubGridWidth`.
 
 ## Copy
 
@@ -520,6 +588,17 @@ under jsdom, which fails every `renderWithRouter` test.
   reads the body with `request.text()` and matches the part's `filename`, because Node's
   multipart parser fails on it under jsdom. Fake a size with
   `Object.defineProperty(file, "size", …)`. `new-network-import.test.tsx` has the pattern.
+- jsdom has no `DataTransfer`. `drop(...items)` in `src/test/drop.ts` builds one for
+  `fireEvent.dragEnter`, `dragOver` and `drop`, with `files`, `types` and `items` whose
+  `webkitGetAsEntry` gives file and directory entries. `directory(name, children)`
+  makes a folder, which reads at most 100 entries a call, as a browser's does, and shows
+  in `files` too. `fakeFile` is Node's `File`, `unreadableFile` one whose entry fails
+  its read, and `textDrag()` a drag of text.
+  `chosenFolder(directory(...))` gives the files a folder picker hands over, each with
+  its `webkitRelativePath`, for `userEvent.upload`; `droppedEntries(...)` gives a drop's
+  entries. `setup.ts` forgets the folder imports, then closes the Import networks
+  dialog, after each test. A test that ends with an import still polling leaks into
+  the next, so answer its last upload with an import that has ended.
 - Answer a refusal with `problemResponse(status, slug, detail)` from
   `src/test/problem.ts` in a hand-written `server.use(http.x(...))`; the generated
   handlers only answer success.
