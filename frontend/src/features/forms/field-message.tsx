@@ -65,7 +65,8 @@ const PLACE: Record<IconPlace, string> = {
 /** Shows a field's error or warning on its control, not on a line below: a red or
  * amber border, and an icon whose tooltip holds the message, shown on hovering the
  * icon or while the control has keyboard focus. The message is also the
- * control's accessible description, so a screen reader hears it. The one child is the
+ * control's accessible description, and its live region announces it on appearing,
+ * since a refused submit moves no focus. The one child is the
  * control; it must pass `className` and the `aria-*` props to its element. */
 export function FieldControl({
 	error,
@@ -110,7 +111,7 @@ export function FieldControl({
 			{control}
 			{message !== undefined && (
 				<>
-					<span id={id} className="sr-only">
+					<span id={id} role={isError ? "alert" : "status"} className="sr-only">
 						{message}
 					</span>
 					<Tooltip
