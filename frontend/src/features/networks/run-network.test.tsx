@@ -686,6 +686,57 @@ test("while a run is in flight, Run is disabled", async () => {
 	).not.toBeInTheDocument();
 });
 
+test("while a run is in flight, Cancel run… beside Running… asks first, cancels it, and one toast says so", async () => {
+	// Arrange
+	arrangeNetwork();
+	const cancelled = run("r-1", { ...RUNNING, status: "cancelled" });
+	const posted: string[] = [];
+	server.use(
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage([posted.length > 0 ? cancelled : RUNNING])),
+		),
+		http.post("*/runs/:id/cancel", ({ params }) => {
+			posted.push(String(params.id));
+			return HttpResponse.json(cancelled, { status: 202 });
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel run…" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Cancel this run?" }),
+		).getByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Run…" })).toBeEnabled();
+	expect(posted).toEqual(["r-1"]);
+	expect(await screen.findByText("Run cancelled.")).toBeInTheDocument();
+	expect(screen.getAllByText("Run cancelled.")).toHaveLength(1);
+	expect(
+		screen.queryByRole("button", { name: "Cancel run…" }),
+	).not.toBeInTheDocument();
+});
+
+test("with no run in flight, the network offers no Cancel run…", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([SUCCEEDED]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Run…" })).toBeEnabled();
+	expect(
+		screen.queryByRole("button", { name: "Cancel run…" }),
+	).not.toBeInTheDocument();
+});
+
 test("a run that finishes refreshes the network's version and toasts with a link to the run", async () => {
 	// Arrange
 	pollEveryTick();

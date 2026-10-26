@@ -751,6 +751,35 @@ def test_appending_to_an_unknown_job_raises(run_store: RunStore) -> None:
         run_store.append_log("no-such-job", 1, _build_lines("lost"))
 
 
+@pytest.mark.parametrize(
+    "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.INFEASIBLE)]
+)
+def test_appending_to_a_finished_job_writes_nothing(run_store: RunStore, outcome: Outcome) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("before the end"))
+    run_store.record_outcome(submission.job_id, outcome)
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("after the end"))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=10)) == ["before the end"]
+
+
+def test_appending_to_a_cancelled_job_writes_nothing(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("before the cancel"))
+    run_store.mark_cancelled(submission.job_id)
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("after the cancel"))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=10)) == ["before the cancel"]
+
+
 def test_restarting_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.restart_log("no-such-job", 1)
@@ -894,3 +923,106 @@ def test_a_restart_that_drops_nothing_is_not_counted(run_store: RunStore) -> Non
     # Assert
     log = run_store.read_log(submission.run_id, limit=10)
     assert log.attempt == JobAttempt(submission.job_id, 1, restart=0)
+
+
+def test_a_cancel_of_a_live_job_is_applied(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+
+    status = run_store.mark_cancelled(job_id)
+
+    job = run_store.get_job(job_id)
+    assert (status, job.status, job.outcome) == (
+        JobStatus.CANCELLED,
+        JobStatus.CANCELLED,
+        Outcome.build_cancelled(),
+    )
+    assert job.finished_at is not None
+
+
+def test_a_cancelled_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None:
+    submission = run_store.submit(RunRequest())
+
+    run_store.mark_cancelled(submission.job_id)
+
+    assert run_store.get(submission.run_id).finished_at is None
+
+
+def test_a_second_cancel_answers_cancelled(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    assert run_store.mark_cancelled(job_id) is JobStatus.CANCELLED
+
+
+@pytest.mark.parametrize(
+    "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.INFEASIBLE)]
+)
+def test_a_cancel_of_a_finished_job_is_refused(run_store: RunStore, outcome: Outcome) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, outcome)
+
+    assert run_store.mark_cancelled(job_id) is outcome.status
+    assert run_store.get_job(job_id).outcome == outcome
+
+
+def test_a_cancel_of_a_job_that_began_to_publish_is_refused(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+    run_store.mark_publishing(job_id)
+
+    assert run_store.mark_cancelled(job_id) is JobStatus.RUNNING
+    assert run_store.get_job(job_id).outcome is None
+
+
+def test_a_job_that_began_to_publish_still_takes_its_own_outcome(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_publishing(job_id)
+
+    assert run_store.record_outcome(job_id, Outcome.build_success()) is RecordResult.APPLIED
+
+
+@pytest.mark.parametrize(
+    "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.RETRIES_EXHAUSTED)]
+)
+def test_an_outcome_after_a_cancel_is_dropped_without_a_conflict(
+    run_store: RunStore, caplog: pytest.LogCaptureFixture, outcome: Outcome
+) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    # Act
+    with caplog.at_level(logging.ERROR):
+        result = run_store.record_outcome(job_id, outcome)
+
+    # Assert
+    assert (result, run_store.get_job(job_id).status) == (
+        RecordResult.CANCELLED,
+        JobStatus.CANCELLED,
+    )
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+def test_mark_publishing_answers_the_status_of_a_live_job(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+
+    assert run_store.mark_publishing(job_id) is JobStatus.RUNNING
+
+
+def test_mark_publishing_answers_cancelled_for_a_cancelled_job(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    assert run_store.mark_publishing(job_id) is JobStatus.CANCELLED
+
+
+def test_mark_publishing_on_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.mark_publishing("no-such-job")
+
+
+def test_mark_cancelled_on_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.mark_cancelled("no-such-job")

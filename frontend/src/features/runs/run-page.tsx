@@ -42,6 +42,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
+import { CancelRunButton } from "./cancel-run";
 import { DownloadResults } from "./download-results";
 import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
@@ -201,17 +202,23 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 						<SolveParams params={run.solve_params} />
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
-				{offered !== undefined && (
+				{isInFlight(run) ? (
 					<PageHeaderActions>
-						<SaveAsNetworkButton
-							project={offered.project}
-							name={offered.network}
-							versionId={offered.version}
-						>
-							Save as new network…
-						</SaveAsNetworkButton>
-						<DownloadResults run={run} solved={offered} history={history} />
+						<CancelRunButton run={run} />
 					</PageHeaderActions>
+				) : (
+					offered !== undefined && (
+						<PageHeaderActions>
+							<SaveAsNetworkButton
+								project={offered.project}
+								name={offered.network}
+								versionId={offered.version}
+							>
+								Save as new network…
+							</SaveAsNetworkButton>
+							<DownloadResults run={run} solved={offered} history={history} />
+						</PageHeaderActions>
+					)
 				)}
 			</PageHeader>
 			<Tabs

@@ -153,7 +153,7 @@ def test_a_successful_outcome_survives_reopening(database_url: str) -> None:
 
 # A failure reason a later version added: valid JSON this version's Outcome cannot validate.
 _NEWER_REASON = "preempted"
-_NEWER_OUTCOME = f'{{"is_success":false,"failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
+_NEWER_OUTCOME = f'{{"status":"failed","failure_reason":"{_NEWER_REASON}","detail":"gave up"}}'
 
 
 def _overwrite_outcome(database_url: str, job_id: str, outcome_json: str) -> None:
@@ -193,7 +193,7 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
     store.record_outcome(job_id, Outcome.build_success())
-    _overwrite_outcome(database_url, job_id, '{"is_success":true,"medium":"parquet"}')
+    _overwrite_outcome(database_url, job_id, '{"status":"succeeded","medium":"parquet"}')
 
     job = SqliteRunStore(database_url).get_job(job_id)
 
@@ -267,6 +267,32 @@ def test_a_second_dispatch_is_refused_and_the_first_workflow_stands(
     assert run_store.record_dispatch(job_id, "second") is RecordResult.DUPLICATE
 
     assert [job.workflow_id for job in run_store.list_pending_dispatches()] == ["first"]
+
+
+def test_a_job_cancelled_before_its_dispatch_is_not_claimed(run_store: DurableRunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    # Act
+    result = run_store.record_dispatch(job_id, "late")
+
+    # Assert
+    assert result is RecordResult.CANCELLED
+    assert run_store.get_job(job_id).workflow_id is None
+
+
+def test_a_finished_job_is_not_claimed(run_store: DurableRunStore) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
+
+    # Act
+    result = run_store.record_dispatch(job_id, "late")
+
+    # Assert
+    assert result is RecordResult.DUPLICATE
+    assert run_store.get_job(job_id).workflow_id is None
 
 
 def test_one_of_many_concurrent_dispatches_claims_the_job(run_store: DurableRunStore) -> None:
