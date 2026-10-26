@@ -64,11 +64,14 @@ def build_attribute_values(
     attribute: str, value: Any, schema: Mapping[str, Any], definitions: Mapping[str, Any]
 ) -> dict[str, Any]:
     """The Composer attributes one document value becomes."""
-    if value is None or find_value_type(schema, definitions) is not None:
+    if find_value_type(schema, definitions) is not None:
         return {attribute: value}
-    if find_pair_fields(schema, definitions) is not None and isinstance(value, Mapping):
+    fields = find_pair_fields(schema, definitions)
+    if fields is not None and value is None:
+        return {build_leaf_name(attribute, field): None for field in fields}
+    if fields is not None and isinstance(value, Mapping):
         return {build_leaf_name(attribute, field): held for field, held in value.items()}
-    return {attribute: encode_json(value)}
+    return {attribute: None if value is None else encode_json(value)}
 
 
 def _find_definition(

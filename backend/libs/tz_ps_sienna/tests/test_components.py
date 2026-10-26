@@ -98,6 +98,24 @@ def test_a_structured_value_is_flattened_at_import() -> None:
     assert held["operation_cost"] == json.dumps(cost, sort_keys=True, separators=(",", ":"))
 
 
+def test_a_null_pair_imports_with_no_value() -> None:
+    document = {
+        "schema_version": "0.2.0",
+        "components": {
+            "ACBus": [{"id": 1, "name": "north", "number": 1}],
+            "ThermalStandard": [
+                {"id": 7, "name": "gas-1", "bus": 1, "reactive_power_limits": None}
+            ],
+        },
+    }
+
+    model = SiennaFramework().import_network(ReadSystem(document=document), name="null")
+
+    held = next(c for c in model.components if c.name == "gas-1").metadata
+    assert not {"reactive_power_limits", "reactive_power_limits_min"} & set(held)
+    assert held["bus"] == "north"
+
+
 def test_an_arc_and_a_circuit_are_named_from_their_sienna_ids() -> None:
     document = {
         "schema_version": "0.2.0",
