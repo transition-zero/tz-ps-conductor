@@ -58,9 +58,9 @@ storage rules other packages can break.
 
 The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
 
-- **Every read of a version's rows goes through `postgresql._lineage.build_live_rows_query`,**
+- **Every read of a version's rows goes through `postgresql._lineage.build_rows_in_version_query`,**
   a record's component counts included (`VERSION_ROW_LINEAGE`). Do not write a second
-  query for the live rows, or the counts and the rows can disagree.
+  query for the rows in a version, or the counts and the rows can disagree.
 - **An integer is stored in `integer_value` as well as `number_value`,** because a float
   rounds past 2**53.
 
