@@ -968,8 +968,15 @@ components:
     NetworkUpdate:
       type: object
       additionalProperties: false
-      required: [description]
+      minProperties: 1
+      description: A field left out keeps its stored value.
       properties:
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            The network's new name within its project, under the rules
+            `NetworkCreate.name` follows. The current name changes nothing.
         description: {type: string}
 
     NetworkTimesteps:
@@ -1644,7 +1651,7 @@ components:
 
     IncomingReference:
       type: object
-      required: [component_type, field, port_family]
+      required: [component_type, field, pattern]
       properties:
         component_type:
           type: string
@@ -1655,9 +1662,12 @@ components:
             The field whose value names the component, e.g. `bus`, or the name of
             the port family whose members do, e.g. `bus` for Link's `bus2`, `bus3`
             and on.
-        port_family:
-          type: boolean
-          description: Whether `field` names a port family rather than one field.
+        pattern:
+          type: [string, 'null']
+          description: >-
+            The port family's `pattern`, which a member's whole name matches, as
+            the type's own description gives it. Null when `field` is one field, so a
+            non-null `pattern` says `field` names a port family.
 
     PortFamily:
       type: object
@@ -2596,11 +2606,20 @@ paths:
     patch:
       tags: [networks]
       operationId: update_network
-      summary: Change a network's description.
+      summary: Rename a network, change its description, or both.
       description: |
-        Saves a new version holding the new description, so its results are dropped
+        A new description saves a new version holding it, so its results are dropped
         and the network reports `not_run`, as for any other edit. The description the
         network already holds writes nothing, and the body reports the current version.
+
+        A new name moves the network within its project, with every version, its id
+        and its results. A versioned warehouse records the rename as a version of its
+        own. Runs solved before the rename still report their results and are listed
+        under the new name; the old name then answers 404. Given both, the rename comes
+        first, guarded on the `If-Match`, and the description is then saved on the new
+        name, guarded on the renamed version when an `If-Match` was sent. A refused
+        rename (a taken name, or a warehouse that cannot rename) saves no description
+        either.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -2610,9 +2629,13 @@ paths:
             schema: {$ref: '#/components/schemas/NetworkUpdate'}
       responses:
         '200':
-          description: The network at its current version.
+          description: The network at its current version, under its new name after a rename.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Content-Location:
+              description: >-
+                Set on a rename only: the network's URL under its new name.
+              schema: {type: string}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Network'}
@@ -2623,7 +2646,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            Another request changed the network while this one was being written
+            Another network of the project holds the new name (`/problems/network-exists`),
+            or another request changed the network while this one was being written
             (`/problems/version-conflict`). Read the network again and retry.
           content:
             application/problem+json:
@@ -2637,13 +2661,21 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            Validation error (`validation-failed`): the body names no description or
-            names another field, or the `If-Match` is not one strong entity-tag.
+            Validation error (`validation-failed`): the body names neither a name nor a
+            description, names another field, or names a name a network cannot take,
+            or the `If-Match` is not one strong entity-tag.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            This server's warehouse cannot rename a network
+            (`/problems/network-rename-not-supported`). Nothing was renamed.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4787,8 +4819,10 @@ paths:
       description: |
         One page of the runs, newest first. `project` keeps one project's runs, and
         `network` beside it one network's. A run is listed under the names its network
-        had when it was submitted, and a run whose network has since been deleted is
-        still listed.
+        has now: a project or network renamed since the run was submitted lists it under
+        the new name and no longer under the old. A run keeps the names it was submitted
+        under in its own body, and a run whose network has since been deleted is still
+        listed, under the names it last had.
       parameters:
         - name: project
           in: query
@@ -4835,6 +4869,39 @@ paths:
               schema: {$ref: '#/components/schemas/Run'}
         '404':
           description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /runs/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [runs]
+      operationId: cancel_run
+      summary: Cancel a queued or running run.
+      description: >-
+        The run reads as `cancelled` at once, and starts no further attempt and
+        writes no result version. A solve that runs now stops within a second or
+        so, which is why the answer is 202. Cancelling a cancelled run changes
+        nothing and answers 202 again.
+      responses:
+        '202':
+          description: The run, cancelled.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Run'}
+        '404':
+          description: Run not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The run succeeded or failed, so its result stands and nothing was
+            cancelled (`/problems/run-finished`). Or the run began to write its
+            results, so nothing was cancelled and it still reads as `running`
+            until the write ends (`/problems/run-writing-results`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -4899,9 +4966,11 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: |
-            One of three. The run is not in a terminal state yet, so retry after
-            polling (`/problems/run-unfinished`). It succeeded and the results it
-            produced cannot be read (`/problems/results-expired`), which no retry
+            One of four. The run is not in a terminal state yet, so retry after
+            polling (`/problems/run-unfinished`). It was cancelled, so it has no
+            results and no retry finds any (`/problems/run-cancelled`). It
+            succeeded and the results it produced cannot be read
+            (`/problems/results-expired`), which no retry
             recovers. It succeeded and its objective is not a number this response
             can carry (`/problems/objective-unreportable`), which no retry recovers
             either.

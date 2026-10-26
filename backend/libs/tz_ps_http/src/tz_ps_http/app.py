@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ReservedProjectError,
@@ -40,7 +41,12 @@ from tz_ps_models import (
     ValueCountError,
     ValueShapeError,
 )
-from tz_ps_runner import RunNotFinishedError
+from tz_ps_runner import (
+    RunCancelledError,
+    RunFinishedError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+)
 
 from tz_ps_composer import (
     ComponentHasReferrersError,
@@ -123,11 +129,12 @@ class _NamesARecord(Protocol):
 
 
 class _CarriesRunId(Protocol):
-    """The shape of the two errors that know which run they are about.
+    """The shape of the errors that know which run they are about.
 
-    An exception handler is only ever handed a plain ``Exception``, so the two functions
-    below cannot read ``run_id`` off it without help. Both ``RunNotFoundError`` and
-    ``RunNotFinishedError`` set ``run_id`` in their ``__init__`` and are the only errors
+    An exception handler is only ever handed a plain ``Exception``, so the functions
+    below cannot read ``run_id`` off it without help. ``RunNotFoundError``,
+    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError`` and
+    ``RunWritingResultsError`` set ``run_id`` in their ``__init__`` and are the only errors
     routed to those functions, so the cast below is always safe.
     """
 
@@ -150,6 +157,20 @@ def _no_such_run(exc: Exception) -> str:
 
 def _run_has_no_results(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
+
+
+def _build_run_was_cancelled_detail(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
+
+
+def _build_run_has_finished_detail(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} has finished, so it cannot be cancelled"
+
+
+def _build_run_is_writing_results_detail(exc: Exception) -> str:
+    return (
+        f"run {cast(_CarriesRunId, exc).run_id!r} is writing its results, so it cannot be cancelled"
+    )
 
 
 def _results_cannot_be_read(_exc: Exception) -> str:
@@ -410,6 +431,18 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    RunCancelledError: Problem(
+        409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
+    ),
+    RunFinishedError: Problem(
+        409, "run-finished", "Run has finished", _build_run_has_finished_detail
+    ),
+    RunWritingResultsError: Problem(
+        409,
+        "run-writing-results",
+        "Run is writing its results",
+        _build_run_is_writing_results_detail,
+    ),
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
@@ -496,6 +529,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
+    ),
+    NetworkRenameNotSupportedError: Problem(
+        501, "network-rename-not-supported", "This server cannot rename a network"
     ),
 }
 

@@ -26,7 +26,10 @@ test.describe("a type opened from the tree", () => {
 		);
 		const main = page.getByRole("main");
 		await expect(
-			main.getByRole("heading", { name: "Generator 12", level: 1 }),
+			main.getByRole("heading", { name: "Generator", level: 1 }),
+		).toBeVisible();
+		await expect(
+			main.getByText("12 components", { exact: true }),
 		).toBeVisible();
 		await expect(
 			main.getByRole("columnheader", { name: "P Nom MW" }),

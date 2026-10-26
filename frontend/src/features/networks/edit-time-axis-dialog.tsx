@@ -8,7 +8,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl } from "#/features/forms/field-message";
 import {
 	type Problem,
 	problemSlug,
@@ -513,14 +513,14 @@ function SliceForm({
 	) => (
 		<Field data-invalid={message !== undefined}>
 			<FieldLabel htmlFor={`slice-${field}`}>{title}</FieldLabel>
-			<LabelPicker
-				id={`slice-${field}`}
-				labels={labels}
-				value={value}
-				invalid={message !== undefined}
-				onChange={onChange}
-			/>
-			<FieldMessage error={message} />
+			<FieldControl error={message}>
+				<LabelPicker
+					id={`slice-${field}`}
+					labels={labels}
+					value={value}
+					onChange={onChange}
+				/>
+			</FieldControl>
 		</Field>
 	);
 

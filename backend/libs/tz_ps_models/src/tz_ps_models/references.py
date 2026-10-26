@@ -11,7 +11,7 @@ from tz_ps_models.values import MetadataValue
 class IncomingReference(NamedTuple):
     component_type: str
     field: str
-    port_family: bool
+    pattern: str | None
 
 
 class Referrer(NamedTuple):
@@ -43,10 +43,10 @@ def _iterate_incoming_references(
 ) -> Iterator[IncomingReference]:
     for field in referrer.parameter_types:
         if _can_name_type(field.references, target_name):
-            yield IncomingReference(referrer.name, field.name, port_family=False)
+            yield IncomingReference(referrer.name, field.name, pattern=None)
     for family in referrer.port_families:
         if _can_name_type(family.references, target_name):
-            yield IncomingReference(referrer.name, family.name, port_family=True)
+            yield IncomingReference(referrer.name, family.name, pattern=family.pattern)
 
 
 def _can_name_type(reference: FieldReference | None, type_name: str) -> bool:
