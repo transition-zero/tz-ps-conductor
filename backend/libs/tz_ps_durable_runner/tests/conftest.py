@@ -5,11 +5,15 @@ across them picks up the app's conftest instead of this one.
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import override
 
 import pytest
+from dbos import DBOS
 from tz_ps_durable_runner import (
     DurableConfig,
     DurableRuntime,
@@ -59,6 +63,39 @@ class BlockingWork:
 
     def record_outcome(self, job_id: str, published: Published) -> None:
         return None
+
+
+class _Collect(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.ERROR)
+        self.records: list[logging.LogRecord] = []
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+@pytest.fixture
+def dbos_errors() -> Iterator[list[logging.LogRecord]]:
+    dbos_logger = logging.getLogger("dbos")
+    handler = _Collect()
+    dbos_logger.addHandler(handler)
+    yield handler.records
+    dbos_logger.removeHandler(handler)
+
+
+@pytest.fixture
+def run_through_dbos() -> Callable[..., None]:
+    """Starts the workflow the way a queue does, so DBOS logs how it ended, and returns
+    only once DBOS has stopped, which it does after that log."""
+
+    def _run(workflow: Callable[..., None], *args: object) -> None:
+        handle = DBOS.start_workflow(workflow, *args)
+        with contextlib.suppress(Exception):
+            handle.get_result()
+        DBOS.destroy(workflow_completion_timeout_sec=int(_TIMEOUT_SECONDS))
+
+    return _run
 
 
 @pytest.fixture

@@ -661,6 +661,22 @@ class TestAMirrorRecordThatWentMissing:
             JsonProjectWarehouse(tmp_path, json_networks).get("acme").project.description == "kept"
         )
 
+    def test_a_root_that_was_never_mirrored_logs_no_error(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "v1")
+        _strip_the_mirror(tmp_path, KEY)
+        rmtree(tmp_path / "projects")
+
+        # Act
+        with caplog.at_level(logging.DEBUG):
+            _git_pair(tmp_path)
+
+        # Assert
+        assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
+
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))

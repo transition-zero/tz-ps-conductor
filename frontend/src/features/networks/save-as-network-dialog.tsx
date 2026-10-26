@@ -276,7 +276,10 @@ function SaveAsNetworkForm({
 			</DialogHeader>
 			{draft !== undefined && draft.entries.length > 0 && (
 				<p className="flex items-center gap-1.5 text-sm text-warning">
-					<WarningIcon aria-hidden className="size-4 shrink-0" />
+					<WarningIcon
+						aria-hidden
+						className="size-4 shrink-0 text-warning-accent"
+					/>
 					Your unsaved draft on {name} is not copied.
 				</p>
 			)}

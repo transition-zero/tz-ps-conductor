@@ -142,7 +142,6 @@ tz_ps_datawarehouse.adapters.outbound.postgresql._records:share_project_row
 tz_ps_datawarehouse.adapters.outbound.postgresql._saves:_insert_rows
 tz_ps_datawarehouse.adapters.outbound.postgresql._schema:_added_in_a_version
 tz_ps_datawarehouse.adapters.outbound.postgresql._schema:_removal
-tz_ps_datawarehouse.adapters.outbound.postgresql._schema:_snapshot_rows
 tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse:PostgresqlNetworkWarehouse.exists
 tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse:_lock_network
 tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse:_lock_network_for_read

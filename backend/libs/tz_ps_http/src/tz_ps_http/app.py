@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -41,6 +41,7 @@ from tz_ps_models import (
     ValueCountError,
     ValueShapeError,
 )
+from tz_ps_ports import set_log_context
 from tz_ps_runner import (
     RunCancelledError,
     RunFinishedError,
@@ -358,13 +359,12 @@ class Problem:
     def respond(
         self, request: Request, detail: str, *, logged: str | None = None, **members: Any
     ) -> JSONResponse:
-        correlation_id = get_correlation_id(request)
-        self.log(detail if logged is None else logged, correlation_id)
-        return self.build_document(detail, correlation_id, **members)
+        self.log(detail if logged is None else logged)
+        return self.build_document(detail, get_correlation_id(request), **members)
 
-    def log(self, detail: str, correlation_id: str) -> None:
+    def log(self, detail: str) -> None:
         level = logging.ERROR if self.status >= 500 else logging.INFO
-        logger.log(level, "%s %s: %s [urn:uuid:%s]", self.status, self.slug, detail, correlation_id)
+        logger.log(level, "%s %s: %s", self.status, self.slug, detail)
 
     def build_document(self, detail: str, correlation_id: str, **members: Any) -> JSONResponse:
         body = {
@@ -617,10 +617,28 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
 
 async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
     correlation_id = get_correlation_id(request)
-    # exception() rather than INTERNAL_ERROR.log(): the traceback is the only record of
-    # what actually failed, since the wire gets fixed wording.
-    logger.exception("%s [urn:uuid:%s]", INTERNAL_ERROR.slug, correlation_id)
+    # Starlette calls this from outside CorrelationIdMiddleware, which has already reset
+    # the request's id. exception() rather than INTERNAL_ERROR.log(): the traceback is
+    # the only record of what actually failed, since the wire gets fixed wording.
+    with set_log_context(request=correlation_id):
+        logger.exception("%s", INTERNAL_ERROR.slug)
     return INTERNAL_ERROR.build_document(UNMAPPED_DETAIL, correlation_id)
+
+
+# uvicorn's wording; a scenario fails when uvicorn changes it.
+_UVICORN_APP_EXCEPTION = "Exception in ASGI application"
+
+
+class _DropUvicornCopyOfAnUnexpectedError(logging.Filter):
+    """Starlette re-raises each exception _handle_unexpected has logged, and uvicorn logs it
+    again without the request's id."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not str(record.msg).startswith(_UVICORN_APP_EXCEPTION)
+
+
+logging.getLogger("uvicorn.error").addFilter(_DropUvicornCopyOfAnUnexpectedError())
 
 
 @asynccontextmanager

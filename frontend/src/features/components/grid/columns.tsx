@@ -65,7 +65,7 @@ export interface GridContext extends ViewContext, EditContext {
 	editRow: (row: DraftRow) => void;
 }
 
-const CHANGED = "bg-warning/25";
+const CHANGED = "bg-warning-accent/25";
 
 const OUTPUT = "bg-primary/5";
 

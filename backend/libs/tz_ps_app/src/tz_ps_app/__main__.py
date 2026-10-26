@@ -124,6 +124,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
             build_app(allowed_origins=http_server.allowed_origins),
             host=http_server.host,
             port=http_server.port,
+            log_config=None,
         ),
         open_browser=not args.no_open,
     )

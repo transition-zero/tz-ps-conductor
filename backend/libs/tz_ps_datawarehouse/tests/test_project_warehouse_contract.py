@@ -723,7 +723,6 @@ def _edited() -> NetworkModel:
     return edited
 
 
-@pytest.mark.usefixtures("needs_saves")
 class TestTheRenameHoldsEveryNetworkLock:
     def test_a_save_during_a_rename_waits_then_finds_the_network_gone(
         self,
