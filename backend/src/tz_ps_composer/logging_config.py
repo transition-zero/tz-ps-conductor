@@ -12,13 +12,13 @@ import importlib.metadata
 import logging
 import logging.handlers
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, override
 
 from pydantic import BaseModel, ConfigDict, field_validator
-from tz_ps_models import Config
+from tz_ps_models import Config, NetworkFileWarning
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 
 _OWN_LOGGER_NAMES = (
@@ -164,21 +164,52 @@ def _calculate_lowest_level(config: LoggingConfig) -> int:
     return min(*(logging.getLevelNamesMapping()[name] for name in names), logging.WARNING)
 
 
+class NetworkFileWarningHandler(logging.Handler):
+    """Appends to ``warnings`` each warning a file reader logs on the thread that built it."""
+
+    def __init__(self, warnings: list[NetworkFileWarning]) -> None:
+        super().__init__(logging.WARNING)
+        self._warnings = warnings
+        # Another import, or a solve, may be logging on another thread at the same time.
+        self._thread = threading.get_ident()
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.thread != self._thread:
+            return
+        warning = NetworkFileWarning.find_in_log_record(record)
+        if warning is not None:
+            self._warnings.append(warning)
+
+
 @contextmanager
 def add_log_handler(handler: logging.Handler) -> Iterator[None]:
     """Hands ``handler`` every record once, for as long as the block runs: through the root,
-    and directly from each package logger ``configure_logging`` stopped propagating."""
+    and directly from each package logger ``configure_logging`` stopped propagating.
+
+    Each logger's handler list is replaced, never changed in place: ``Logger.callHandlers``
+    walks it unlocked on other threads, and removing an entry in place shifts the next one
+    out of that walk, so another import's handler would miss its record."""
     loggers = [logging.getLogger()]
     loggers += [
         logger for logger in map(logging.getLogger, _list_logger_names()) if not logger.propagate
     ]
-    for logger in loggers:
-        logger.addHandler(handler)
+    _replace_handlers(loggers, lambda handlers: [*handlers, handler])
     try:
         yield
     finally:
+        _replace_handlers(loggers, lambda handlers: [h for h in handlers if h is not handler])
+
+
+def _replace_handlers(
+    loggers: list[logging.Logger],
+    change: Callable[[list[logging.Handler]], list[logging.Handler]],
+) -> None:
+    # logging's own lock, so an addHandler or removeHandler elsewhere cannot land between
+    # the copy and the rebind and be lost.
+    with logging._lock:  # type: ignore[attr-defined]
         for logger in loggers:
-            logger.removeHandler(handler)
+            logger.handlers = change(logger.handlers)
 
 
 def clear_logging_handlers() -> None:

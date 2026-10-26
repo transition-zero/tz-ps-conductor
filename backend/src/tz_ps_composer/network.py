@@ -8,9 +8,10 @@ reports its absence as a failed job rather than raising.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, NamedTuple, cast, overload
 
 from pydantic import JsonValue, ValidationError
@@ -24,6 +25,7 @@ from tz_ps_models import (
     CustomConstraint,
     ExtendedFloat,
     Framework,
+    NetworkFileWarning,
     NetworkModel,
     NetworkRef,
     NetworkStatus,
@@ -60,6 +62,7 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     TimestepsHaveSeriesError,
 )
+from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.timestep_slices import build_kept_indices
 
@@ -67,6 +70,8 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from tz_ps_composer.project import Project, ProjectFactory
+
+logger = logging.getLogger(__name__)
 
 
 class _ComponentRebuild(NamedTuple):
@@ -108,6 +113,8 @@ def _get_results_of_the_held_version(project: Project, name: str, info: VersionI
     """The body of ``Network.get_results`` for a network that holds a version,
     module-level so the method reads as one statement beside the contract its docstring
     sets out."""
+    if not project.keeps_history:
+        return project.get_results(name)
     if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
         # Held version is itself what a solve wrote. Reloaded rather than returned
         # as self, so every get_results answers a fresh object.
@@ -119,6 +126,23 @@ _IDENTITY_ATTRIBUTES = frozenset({"name", "component_type"})
 
 UNFILED_PROJECT = "unfiled"
 """Where a solve files a network that names no project of its own."""
+
+
+def _log_network_file_read(
+    file_name: str, model: NetworkModel, warnings: Sequence[NetworkFileWarning]
+) -> None:
+    logger.info(
+        "network file %r read and translated by framework %r into network %r: %d components, "
+        "%d timesteps, %d series, %d warnings, %d of them about refused values",
+        file_name,
+        model.framework_name,
+        model.name,
+        len(model.components),
+        len(model.timesteps),
+        sum(parameter.value_kind is ValueKind.SERIES for parameter in model.parameters),
+        len(warnings),
+        sum(warning.value_left_out for warning in warnings),
+    )
 
 
 def _get_registered(name: str) -> Framework:
@@ -196,18 +220,32 @@ class Network:
 
     @classmethod
     def load_network_file(
-        cls, framework: Framework | str, path: Path | str, *, name: str | None = None
+        cls,
+        framework: Framework | str,
+        path: Path | str,
+        *,
+        name: str | None = None,
+        file_name: str | None = None,
     ) -> Network:
         """Read a network file into an unsaved Network. Nothing is persisted.
 
         The framework is passed on as given, so a caller's own instance does the
         import. Its name is used only to find the reader, because that is resolved by
-        entry point rather than from the object.
+        entry point rather than from the object. ``file_name`` is the name the log reports
+        the file under, the path's own name when it is not given: an import job reads a
+        staged copy whose name means nothing to the person who uploaded it.
         """
         if isinstance(framework, str):
             _get_registered(framework)
         framework_name = framework if isinstance(framework, str) else framework.name
-        return cls.import_network(framework, get_file_loader(framework_name)(path), name=name)
+        warnings: list[NetworkFileWarning] = []
+        with add_log_handler(NetworkFileWarningHandler(warnings)):
+            network = cls.import_network(
+                framework, get_file_loader(framework_name)(path), name=name
+            )
+        shown_name = Path(path).name if file_name is None else PureWindowsPath(file_name).name
+        _log_network_file_read(shown_name, network.model, warnings)
+        return network
 
     @classmethod
     def parse_model(cls, obj: Any) -> Network:
@@ -281,11 +319,12 @@ class Network:
         project, so an unsaved network answers for itself rather than reporting a
         project that does not exist.
 
-        **This cannot answer on a NON_VERSIONED backend.** That adapter keeps one
-        version and no genealogy: the version it reports names no parent and carries no
-        authoring run, so neither half of the scoped question can match and this raises
-        NetworkNotSolvedError however the solve went. Results are read by name there,
-        with ``Project.get_results(name)``.
+        A backend that keeps no history (NON_VERSIONED) holds one version and no
+        genealogy, so no version can be matched to the solve that ran against it. There
+        this answers the stored version when it holds a successful solve's results, as
+        ``Project.get_results(name)`` does. A versioned backend never falls back that
+        way: there a held version older than a hand save would report the solve of the
+        version saved after it.
         """
         info = self._version_info
         if info is None:
@@ -301,8 +340,7 @@ class Network:
         return _get_results_of_the_held_version(self.project, self.name, info)
 
     def has_results(self) -> bool:
-        """Whether ``get_results`` would answer, and so False on a NON_VERSIONED
-        backend even straight after a solve, for the reason ``get_results`` gives.
+        """Whether ``get_results`` would answer.
 
         Never raises for a network that is absent, nor for one never saved. A saved
         network naming no created project still raises ProjectNotFoundError, as every
@@ -320,6 +358,8 @@ class Network:
         # Resolved before the shortcut, not inside it: this answers whether get_results
         # would answer, and get_results resolves the project for every saved network.
         project = self.project
+        if not project.keeps_history:
+            return project.has_results(self.name)
         if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)

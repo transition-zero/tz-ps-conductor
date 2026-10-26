@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
@@ -334,6 +335,7 @@ class _RecordSender(logging.Handler):
         super().__init__()
         self._channel = channel
 
+    @override
     def emit(self, record: logging.LogRecord) -> None:
         try:
             self._channel.send(_LogRecordFields(_build_record_fields(record)))

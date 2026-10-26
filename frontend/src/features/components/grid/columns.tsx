@@ -112,6 +112,30 @@ function timestepsOf(
 
 const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
 
+// What the import reads back as the component holds it: an unset field is empty, not
+// its default, and a series or a curve is the label the import skips.
+function exportValue(
+	field: FieldDescription,
+	row: DraftRow,
+	series: TypeSeries,
+) {
+	const timesteps = timestepsOf(field, row.key, series);
+	if (timesteps !== undefined) {
+		return seriesChip(timesteps);
+	}
+	const value = row.body[field.name];
+	if (
+		typeof value === "string" ||
+		typeof value === "number" ||
+		typeof value === "boolean"
+	) {
+		return value;
+	}
+	return value === null || value === undefined ? null : displayValue(value);
+}
+
+export const exportedRow = (row: DraftRow) => row.status !== "deleted";
+
 function targetToken(
 	reference: FieldReference | null,
 	tokens: ReadonlyMap<string, string>,
@@ -388,6 +412,7 @@ function nameColumn(
 	return {
 		colId: "name",
 		headerName: "Name",
+		exportHeader: "name",
 		valueGetter: ({ data }) => data?.body.name,
 		cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
 			row === undefined
@@ -403,7 +428,7 @@ function nameColumn(
 				row?.status === "deleted" &&
 					"shadow-[inset_3px_0_0_var(--destructive)]",
 			),
-		width: 170,
+		width: NAME_WIDTH,
 		...(isEditing(context) && {
 			editable: (row: DraftRow) => row.status !== "deleted",
 			editor: nameEditor(context),
@@ -533,7 +558,8 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 		colId: "actions",
 		headerName: "",
 		pinned: "right",
-		width: 128,
+		width: ACTIONS_WIDTH,
+		exported: false,
 		sortable: false,
 		filter: false,
 		cellClass: "flex items-center",
@@ -594,6 +620,56 @@ function actionsColumn(context: GridContext): DataGridColumn<DraftRow> {
 	};
 }
 
+// Takes the room left between the last field and the pinned actions, so the row's
+// lines and hover reach them.
+const FILL_COLUMN: DataGridColumn<DraftRow> = {
+	colId: "fill",
+	headerName: "",
+	flex: 1,
+	minWidth: 0,
+	resizable: false,
+	suppressMovable: true,
+	suppressNavigable: true,
+	sortable: false,
+	filter: false,
+	exported: false,
+};
+
+const SELECTION_WIDTH = 44;
+const NAME_WIDTH = 170;
+const ACTIONS_WIDTH = 128;
+
+// The shown fields plus each hidden one after them, in order, while the next one
+// still fits in `width`.
+export function fillToWidth(
+	fields: readonly FieldDescription[],
+	shown: ReadonlySet<string>,
+	width: number,
+	context: Pick<ViewContext, "series" | "tokens">,
+	editing: boolean,
+): Set<string> {
+	const widthOf = (field: FieldDescription) =>
+		columnWidth(field, headerSubtitle(field, context.tokens), context.series);
+	let used =
+		NAME_WIDTH +
+		(editing ? SELECTION_WIDTH + ACTIONS_WIDTH : 0) +
+		fields
+			.filter((field) => shown.has(field.name))
+			.reduce((sum, field) => sum + widthOf(field), 0);
+	const filled = new Set(shown);
+	for (const field of fields) {
+		if (filled.has(field.name)) {
+			continue;
+		}
+		used += widthOf(field);
+		if (used > width) {
+			break;
+		}
+		filled.add(field.name);
+	}
+	return filled;
+}
+
 // A ViewContext gives a read-only grid: no editors and no row actions.
 export function componentColumns(
 	fields: readonly FieldDescription[],
@@ -608,6 +684,8 @@ export function componentColumns(
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
+				exportHeader: field.name,
+				exportValue: (row) => exportValue(field, row, context.series),
 				valueGetter: ({ data }) =>
 					timestepsOf(field, data?.key, context.series) === undefined
 						? sortValue(field, data)
@@ -638,6 +716,6 @@ export function componentColumns(
 				...(isEditing(context) && editing(field, fields, context)),
 			};
 		}),
-		...(isEditing(context) ? [actionsColumn(context)] : []),
+		...(isEditing(context) ? [FILL_COLUMN, actionsColumn(context)] : []),
 	];
 }

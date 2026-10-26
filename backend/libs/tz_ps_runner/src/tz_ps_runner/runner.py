@@ -26,6 +26,7 @@ from tz_ps_models import (
     JobStatus,
     NetworkKey,
     NetworkRef,
+    NetworkStatus,
     Outcome,
     RecordResult,
     Run,
@@ -215,7 +216,7 @@ class Runner:
             raise UnknownResultError(run_id)
         key = read_current_key(self.projects, run, run.network)
         try:
-            version = run.output_version_id or self._authored(key, run_id)
+            version = run.output_version_id or self._find_authored_version(key, run_id)
             if version is None:
                 raise UnknownResultError(run_id)
             authored = self.networks.get_version(key, version_id=version)
@@ -229,10 +230,18 @@ class Runner:
             return RunCancelledError(run_id)
         return RunNotFinishedError(run_id, status.value)
 
-    def _authored(self, key: NetworkKey, run_id: str) -> VersionId | None:
+    def _find_authored_version(self, key: NetworkKey, run_id: str) -> VersionId | None:
         """A redelivered completion carries an outcome and no version, so the run names
-        none while the version it wrote is still in the network's history."""
-        found = self.networks.list_versions(key, run_id=run_id)
+        none while the version it wrote is still in the network's history.
+
+        A backend that keeps no history stores no authoring run, so there the stored
+        version answers while it holds a successful solve's results. A finished run
+        succeeded, so those are this run's unless a later run's solve replaced them.
+        """
+        if self.networks.keeps_history:
+            found = self.networks.list_versions(key, run_id=run_id)
+        else:
+            found = self.networks.list_versions(key, status=NetworkStatus.SUCCEEDED)
         return found[-1].version_id if found else None
 
     def build_attempt_completion(self, run_id: str) -> AttemptCompletion:

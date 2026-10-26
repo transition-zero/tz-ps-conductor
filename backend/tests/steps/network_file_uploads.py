@@ -54,7 +54,7 @@ _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
 _POLL_TIMEOUT_SECONDS = 120.0
 
 
-def _read_upload(file_name: str) -> bytes:
+def read_upload(file_name: str) -> bytes:
     if file_name == GENERATED_FILE:
         return b"\0" * (_LIMIT_IN_REFUSALS + 1)
     if file_name.lower().endswith((".yaml", ".yml")):
@@ -146,6 +146,23 @@ def _build_text_in_a_series() -> pypsa.Network:
     return network
 
 
+def _build_whitespace_in_a_name() -> pypsa.Network:
+    network = pypsa.Network(name="whitespace-in-a-name")
+    network.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", "b0")
+    network.add("Generator", "g\xa0", bus="b0", p_nom=100.0)
+    network.components["generators"].dynamic["p_max_pu"] = pd.DataFrame(
+        {"g\xa0": [1.0, 0.5, 0.25]}, index=network.snapshots
+    )
+    return network
+
+
+def _build_names_the_same_once_stripped() -> pypsa.Network:
+    network = _build_two_generators()
+    network.add("Generator", "g0\xa0", bus="b0", p_nom=10.0)
+    return network
+
+
 def _build_multi_period() -> pypsa.Network:
     network = pypsa.Network(name="multi-period")
     network.add("Bus", "b0")
@@ -193,6 +210,8 @@ _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "text-in-a-series.nc": _build_text_in_a_series,
     "negative-capacity.nc": _build_negative_capacity,
     "multi-period.nc": _build_multi_period,
+    "whitespace-in-a-name.nc": _build_whitespace_in_a_name,
+    "names-the-same-once-stripped.nc": _build_names_the_same_once_stripped,
 }
 
 
@@ -334,7 +353,7 @@ def _(register_stub_framework: Callable[[str], object], name: str) -> None:
 def _(
     lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, framework: str
 ) -> None:
-    _upload(lifecycle_context, project, network, framework, file_name, _read_upload(file_name))
+    _upload(lifecycle_context, project, network, framework, file_name, read_upload(file_name))
 
 
 @when(
@@ -359,7 +378,7 @@ def _(lifecycle_context: LifecycleContext, file_name: str, project: str, network
     lifecycle_context.response = _client(lifecycle_context).post(
         _imports_url(project),
         params={"name": network, "framework": "pypsa"},
-        content=_read_upload(file_name),
+        content=read_upload(file_name),
         headers={"Content-Type": NETCDF_MEDIA_TYPE},
     )
 
@@ -390,7 +409,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(
     lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, title: str
 ) -> None:
-    body = _read_upload(file_name)
+    body = read_upload(file_name)
     _upload(lifecycle_context, project, network, "pypsa", file_name, body, title)
 
 
@@ -481,7 +500,7 @@ def _(
 def _(file_name: str) -> None:
     staged = _list_staged_files()
     assert len(staged) == 1, staged
-    assert staged[0].read_bytes() == _read_upload(file_name)
+    assert staged[0].read_bytes() == read_upload(file_name)
 
 
 @then("no file is staged")

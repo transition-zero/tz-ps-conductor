@@ -4,6 +4,8 @@ import {
 	setupAgTestIds,
 } from "ag-grid-community";
 
+import { onTestFinished, vi } from "vitest";
+
 export { agTestIdFor as gridTestId } from "ag-grid-community";
 
 // jsdom has no layout, so a virtualised grid renders only its row buffer, and a
@@ -25,4 +27,15 @@ export function configureGridForTests(): void {
 			? new DOMRect(0, 0, 1, 1)
 			: measure.call(this);
 	};
+}
+
+// jsdom measures every element as zero wide. Only the grid's own box takes this
+// width, so ag-grid's layout inside it is unchanged.
+export function stubGridWidth(width: number): void {
+	const spy = vi
+		.spyOn(HTMLElement.prototype, "clientWidth", "get")
+		.mockImplementation(function (this: HTMLElement) {
+			return this.hasAttribute("data-grid") ? width : 0;
+		});
+	onTestFinished(() => spy.mockRestore());
 }

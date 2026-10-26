@@ -1479,7 +1479,7 @@ _DESKTOP_FILES = [
     "desktop/release/latest*.yml",
     "desktop/release/nightly*.yml",
 ]
-_EVERY_OS = ["windows-latest", "ubuntu-22.04", "macos-15"]
+_EVERY_OS = ["windows-latest", "ubuntu-22.04", "macos-self-hosted"]
 _CHANNEL_CHECK = "Check the update metadata is for this version's channel"
 
 
@@ -1540,7 +1540,8 @@ def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
 
     assert matrix == _compact(
         "${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request'"
-        ' || inputs.macos) && \'["windows-latest", "ubuntu-22.04", "macos-15"]\''
+        " && github.event.pull_request.head.repo.full_name == github.repository"
+        ' || inputs.macos) && \'["windows-latest", "ubuntu-22.04", "macos-self-hosted"]\''
         ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
     )
 
@@ -1558,6 +1559,13 @@ def test_the_desktop_build_keeps_its_files_only_once_the_app_passed_its_smoke_te
 
     assert job["steps"].index(_desktop_upload()) > smoke
     assert _index_named(job, _CHANNEL_CHECK) < smoke
+
+
+def test_the_macos_app_is_not_opened_on_the_self_hosted_mac() -> None:
+    job = _package_job()
+    smoke = job["steps"][_step_index(job, "--project app")]
+
+    assert smoke["if"] == "runner.os != 'macOS'"
 
 
 def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:
@@ -1592,13 +1600,18 @@ def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
     for name, written in files.items():
         (release / name).write_text(f"version: {written}\nfiles: []\n", encoding="utf-8")
 
+    github_env = tmp_path / "github_env"
+    github_env.touch()
+
     completed = _run_in(
         _step_named(_package_job(), _CHANNEL_CHECK)["run"],
         tmp_path,
-        {"APP_VERSION": version, "GITHUB_ENV": str(tmp_path / "github-env")},
+        {"APP_VERSION": version, "GITHUB_ENV": str(github_env)},
     )
 
     assert (completed.returncode == 0) == passes, completed.stdout + completed.stderr
+    expected = f"CHANNEL={'nightly' if 'nightly' in version else 'latest'}\n" if passes else ""
+    assert github_env.read_text(encoding="utf-8") == expected
 
 
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
@@ -1659,15 +1672,29 @@ def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> N
     assert {key: _compact(value) for key, value in call["with"].items()} == {
         "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
         "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
-        "macos": f"${{{{needs.{plan}.outputs.macos=='true'}}}}",
+        "macos": "${{needs.mac.outputs.online=='true'}}",
     }
     assert f"needs.{plan}.outputs.skip!='true'" in _compact(call["if"])
-    for output in ["app_version", "macos"]:
-        assert _compact(jobs[plan]["outputs"][output]) == f"${{{{steps.plan.outputs.{output}}}}}"
+    assert _compact(jobs[plan]["outputs"]["app_version"]) == "${{steps.plan.outputs.app_version}}"
 
 
-def test_a_dispatched_nightly_builds_the_desktop_app_on_every_platform() -> None:
+def test_a_nightly_builds_the_macos_app_whenever_the_self_hosted_mac_is_online() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
-    runs = _runs(jobs[_job_running(jobs, "ci_scripts/nightly_release.py")])
+    mac = jobs["mac"]
+    [check] = mac["steps"]
 
-    assert "${{ github.event_name == 'workflow_dispatch' && '--every-target' || '' }}" in runs
+    assert _compact(mac["outputs"]["online"]) == "${{steps.check.outputs.online}}"
+    assert "mac" in jobs[_desktop_caller(jobs)]["needs"]
+    assert "if" not in check
+    assert _compact(check["env"]["GH_TOKEN"]) == "${{secrets.RUNNER_STATUS_TOKEN}}"
+    assert 'select(.status == "online")' in check["run"]
+    assert 'select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == [])' in check["run"]
+    assert 'echo "online=true" >> "$GITHUB_OUTPUT"' in check["run"]
+    assert 'echo "online=false" >> "$GITHUB_OUTPUT"' in check["run"]
+
+
+def test_a_nightly_checks_the_mac_once_the_wheel_is_built() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    [builder] = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
+
+    assert jobs["mac"]["needs"] == builder

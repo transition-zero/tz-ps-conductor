@@ -1,7 +1,7 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
+import { gridTestId, stubGridWidth } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
@@ -17,6 +17,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
+import { storeDraft } from "#/test/draft";
 import {
 	component,
 	componentPage,
@@ -40,6 +41,15 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import {
+	createComponent,
+	deleteComponent,
+	editField,
+	emptyDraft,
+	overlayRows,
+} from "./draft/draft";
+import { planImport } from "./import/plan-import";
+import { readComponents } from "./import/read-components";
 
 const PYPSA_TYPES = componentTypeSummaryPage([
 	componentTypeSummary("Bus", "buses"),
@@ -391,7 +401,12 @@ test("a selection while the series index cannot be read shows both the count and
 describe("export", () => {
 	const downloads = captureDownloads();
 
-	test("a series cell exports as its chip, not the scalar it hides", async () => {
+	async function exportAs(item: string) {
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+	}
+
+	test("a series cell exports as its chip, and an unset one as empty, not its default", async () => {
 		// Arrange
 		arrange();
 		showColumns("bus", "p_max_pu");
@@ -401,7 +416,7 @@ describe("export", () => {
 		).findByText("series · 8,760");
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -410,9 +425,113 @@ describe("export", () => {
 		)
 			.split(/\r?\n/)
 			.map((line) => line.slice(1, -1).split('","'));
-		const column = header.indexOf("P Max Pu");
+		const column = header.indexOf("p_max_pu");
 		expect(solar[column]).toBe("series · 8,760");
-		expect(ccgt[column]).toBe("1");
+		expect(ccgt[column]).toBe("");
+	});
+
+	test("CSV of all columns names every field by its attribute and leaves out the row actions", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
+
+		// Act
+		await exportAs("CSV (all columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const [header] = ((await downloads[0]?.text) ?? "").split(/\r?\n/);
+		expect(header).toBe(
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
+		);
+	});
+
+	test("a CSV export of the type plans as all unchanged when read back", async () => {
+		// Arrange
+		const saved = [
+			...GENERATORS,
+			component("Generator", "ES1-wind", { bus: "ES1", location: "=SUM(A1)" }),
+			component("Generator", "ES1-old", { bus: "ES1", location: "Faro" }),
+		];
+		const ccgt = { type: "generators", name: "ES1-ccgt" };
+		const draft = deleteComponent(
+			createComponent(
+				editField(
+					editField(emptyDraft("v-8"), ccgt, "p_nom", 3500, saved[1]),
+					ccgt,
+					"marginal_cost",
+					null,
+					saved[1],
+				),
+				"generators",
+				{ name: "ES1-new", bus: "ES1", location: "'+quoted" },
+			),
+			{ type: "generators", name: "ES1-old" },
+			{ cascade: false, referrers: [] },
+			[],
+		);
+		storeDraft([...draft.entries]);
+		arrange({ rows: saved });
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-old", "bus"));
+
+		// Act
+		await exportAs("CSV (all columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const text = (await downloads[0]?.text) ?? "";
+		expect(text.split(/\r?\n/)[0]).toBe(
+			'"name","bus","p_nom","marginal_cost","p_max_pu","location","capital_cost"',
+		);
+		const file = readComponents(text, "csv");
+		if ("problem" in file) {
+			throw new Error(file.problem);
+		}
+		const planned = planImport(
+			file,
+			{
+				description: GENERATOR,
+				rows: overlayRows(draft, "generators", "Generator", saved),
+				series: SOLAR_SERIES.generators ?? {},
+				timesteps: 0,
+				references: { components: new Map(), standard: new Map() },
+			},
+			"update",
+		);
+		if ("problem" in planned) {
+			throw new Error(planned.problem);
+		}
+		expect(
+			planned.rows.map(({ name, state, problems }) => [name, state, problems]),
+		).toEqual(
+			expect.arrayContaining([
+				["ES1-new", "unchanged", []],
+				["ES1-solar", "unchanged", []],
+				["ES1-ccgt", "unchanged", []],
+				["ES1-wind", "unchanged", []],
+			]),
+		);
+		expect(planned.rows).toHaveLength(4);
+		expect(planned.warnings).toEqual([]);
+	});
+
+	test("JSON holds each row's component body", async () => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-solar", "bus"));
+
+		// Act
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toMatch(/\.json$/);
+		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(
+			expect.arrayContaining(GENERATORS),
+		);
 	});
 });
 
@@ -453,6 +572,62 @@ test("the default columns are the name, the required fields and any field a row 
 		).not.toBeInTheDocument();
 	}
 	expect(screen.getByRole("button", { name: "Columns 3 / 7" })).toBeVisible();
+});
+
+describe("a grid with room to spare", () => {
+	const ONE_SOLAR = [component("Generator", "ES1-solar", { p_nom: 4200 })];
+
+	test("opens on more fields, in their order, while the next one fits", async () => {
+		// Arrange
+		stubGridWidth(800);
+		arrange({ rows: ONE_SOLAR, series: SOLAR_SERIES });
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		await screen.findByTestId(gridTestId.headerCell("marginal_cost"));
+		for (const hidden of ["p_max_pu", "location", "capital_cost"]) {
+			expect(
+				screen.queryByTestId(gridTestId.headerCell(hidden)),
+			).not.toBeInTheDocument();
+		}
+		expect(screen.getByRole("button", { name: "Columns 4 / 7" })).toBeVisible();
+	});
+
+	test("keeps the columns the user chose", async () => {
+		// Arrange
+		stubGridWidth(2000);
+		showColumns("bus");
+		arrange({ rows: ONE_SOLAR, series: SOLAR_SERIES });
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		await screen.findByTestId(gridTestId.headerCell("bus"));
+		expect(screen.getByRole("button", { name: "Columns 2 / 7" })).toBeVisible();
+	});
+
+	test("puts an empty column between the last field and the row actions", async () => {
+		// Arrange
+		stubGridWidth(2000);
+		arrange({ rows: ONE_SOLAR, series: SOLAR_SERIES });
+
+		// Act
+		await renderComponentGrid();
+
+		// Assert
+		await screen.findByTestId(gridTestId.headerCell("capital_cost"));
+		const column = (id: string) =>
+			Number(
+				screen
+					.getByTestId(gridTestId.headerCell(id))
+					.getAttribute("aria-colindex"),
+			);
+		expect(column("fill")).toBe(column("capital_cost") + 1);
+		expect(column("actions")).toBe(column("fill") + 1);
+	});
 });
 
 const RANKED = componentTypeDescription("Generator", "generators", {
