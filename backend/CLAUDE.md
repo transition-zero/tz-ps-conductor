@@ -1,7 +1,9 @@
 # Backend
 
 Python backend for the TZ Power System Composer. Managed with **uv** and built
-with **hatchling**. Requires Python >=3.13,<3.14.
+with **hatchling**. Requires Python >=3.13,<3.15. `.python-version` keeps a local
+environment on 3.13, the floor the shipped builds and pull requests use; the nightly also
+tests 3.14.
 
 ## Layout (src layout)
 
@@ -102,6 +104,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   production code that should break it, make that change, watch that test fail, then
   restore. `.claude/skills/nightly/prove-the-test.md` has the loop and the usual ways a
   fixture fails to tell two things apart.
+- **A test that needs Calliope is a Calliope test,** which CI runs in a shard of its own,
+  the only one that installs Calliope. `conftest.py` marks a test `calliope` when its
+  file's path holds `calliope`; a test in another file takes `@pytest.mark.calliope`, and
+  a feature file the `@calliope` tag. One that misses its mark fails on every other
+  shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
+  mark skips it where Calliope is absent.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.

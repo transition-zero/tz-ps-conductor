@@ -170,6 +170,7 @@ def _solve_uninterrupted() -> float:
     return float(model.results[model.config.build.objective])
 
 
+@pytest.mark.calliope
 def test_a_calliope_run_killed_mid_solve_resumes_and_rewrites_the_same_handover(
     tmp_path: Path, relaunch: Relaunch
 ) -> None:
