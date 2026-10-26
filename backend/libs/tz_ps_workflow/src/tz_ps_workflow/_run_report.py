@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 
+from tz_ps_workflow._step_errors import find_error_type
+
 logger = logging.getLogger(__name__)
 
 
@@ -79,7 +81,7 @@ class RunReport:
             step_key,
             status=StepStatus.FAILED,
             finished_at=_build_now(),
-            error_type=type(error).__name__,
+            error_type=find_error_type(error),
             error_message=str(error),
         )
 

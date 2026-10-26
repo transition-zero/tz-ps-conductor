@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from uuid import uuid4
 
 from pydantic import JsonValue
+from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 
 from tz_ps_composer.dependencies import (
@@ -16,8 +17,8 @@ from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._registry import discover_steps
-from tz_ps_workflow._run import WorkflowRun
-from tz_ps_workflow._run_ends import expect_run_end, find_run_end, signal_run_end
+from tz_ps_workflow._run import RunContents, WorkflowRun
+from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
 from tz_ps_workflow._run_values import build_run_values, serialize_run_values
 from tz_ps_workflow._step_outputs import StepOutputs
@@ -40,30 +41,35 @@ def run_workflow(
     run_id = uuid4().hex
     request = _build_request(code_hash, serialize_run_values(graph, values), run_params)
     store.create(run_id, request, executor_id=executor.executor_id)
-    ended = expect_run_end(run_id)
+    ended = build_run_end(run_id)
     try:
         executor.submit_workflow_run(run_id)
     except Exception as error:
         store.record_outcome(
             run_id, executor.executor_id, WorkflowRunStatus.FAILED, note=f"not submitted: {error}"
         )
-        signal_run_end(run_id)
+        set_run_end(run_id)
         raise
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
-    return WorkflowRun(run_id, values, run_params, store, outputs, ended)
+    contents = RunContents(values, run_params, outputs)
+    return WorkflowRun(run_id, store, lambda: contents, ended)
 
 
 def get_workflow_run(run_id: str) -> WorkflowRun:
     """A handle to a run that any process started, read from storage. It starts the durable
     runtime, so this process can continue an unfinished run. Raises
-    WorkflowRunNotFoundError, and the error of stored code that cannot run."""
+    WorkflowRunNotFoundError. The values and the outputs raise the error of stored code
+    that this process cannot parse, and the status reads still."""
     get_runner()
     store = get_workflow_run_store()
+    store.get(run_id)
+    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+
+
+def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     stored = load_stored_run(store.get(run_id), get_object_store())
     outputs = stored.build_outputs(get_object_store())
-    return WorkflowRun(
-        run_id, stored.values, stored.solve_params, store, outputs, find_run_end(run_id)
-    )
+    return RunContents(stored.values, stored.solve_params, outputs)
 
 
 def _validate_usable_steps(graph: WorkflowGraph) -> None:

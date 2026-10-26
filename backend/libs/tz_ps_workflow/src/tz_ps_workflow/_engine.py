@@ -16,6 +16,7 @@ from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
+from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import StepOutsideRunError
 
@@ -107,50 +108,69 @@ class _ActiveRun:
         replay."""
         if invocation.definition.recovery is Recovery.RECOMPUTE:
             return await _call_step(invocation)
-        kept = _KeptOutput()
-        record = await self._record_through_recorder(step_key, invocation, kept)
-        if kept.has_output:
-            return kept.output
+        attempt = _ThisAttempt()
+        try:
+            record = await self._record_through_recorder(step_key, invocation, attempt)
+        except Exception as recorded:
+            # The step's own error, when it ran in this attempt, and not what DBOS read back.
+            raise attempt.error or recorded from None
+        if attempt.has_output:
+            return attempt.output
         # A replay answers the record, and the step did not run, so its output is read back.
         return await asyncio.to_thread(self.outputs.load_output, step_key, record)
 
     async def _record_through_recorder(
-        self, step_key: str, invocation: StepInvocation, kept: _KeptOutput
+        self, step_key: str, invocation: StepInvocation, attempt: _ThisAttempt
     ) -> str:
         """The recorder keeps the JSON record of the output, never the output itself."""
 
-        async def run_and_keep() -> str:
-            return await self._keep_output(step_key, await _call_step(invocation), kept)
+        async def run_and_write() -> str:
+            output = await attempt.call_async(invocation)
+            return await asyncio.to_thread(self._write_output, step_key, output, attempt)
 
-        def run_and_keep_in_thread() -> str:
-            function, arguments, keywords = _unpack(invocation)
-            return self._write_output(step_key, function(*arguments, **keywords), kept)
+        def run_and_write_in_thread() -> str:
+            return self._write_output(step_key, attempt.call(invocation), attempt)
 
         if invocation.definition.is_async:
-            return await self.recorder.run_async_step(step_key, run_and_keep)
+            return await self.recorder.run_async_step(step_key, run_and_write)
         # Off the loop, because a recorder may block, and DBOS refuses its sync form on a loop.
-        return await asyncio.to_thread(self.recorder.run_step, step_key, run_and_keep_in_thread)
+        return await asyncio.to_thread(self.recorder.run_step, step_key, run_and_write_in_thread)
 
-    async def _keep_output(self, step_key: str, output: object, kept: _KeptOutput) -> str:
-        return await asyncio.to_thread(self._write_output, step_key, output, kept)
-
-    def _write_output(self, step_key: str, output: object, kept: _KeptOutput) -> str:
+    def _write_output(self, step_key: str, output: object, attempt: _ThisAttempt) -> str:
         record = self.outputs.write_output(step_key, output)
-        kept.set_output(output)
+        attempt.set_output(output)
         return record
 
 
-class _KeptOutput:
-    """The output of a RECORD step that ran in this attempt, so the engine passes on the
-    object itself and not one read back from its record."""
+class _ThisAttempt:
+    """What a RECORD step did in this attempt, so the engine passes on the output itself and
+    the step's own error, not what the recorder read back."""
 
     def __init__(self) -> None:
         self.has_output = False
         self.output: object = None
+        self.error: Exception | None = None
+
+    def call(self, invocation: StepInvocation) -> object:
+        function, arguments, keywords = _unpack(invocation)
+        try:
+            return function(*arguments, **keywords)
+        except Exception as error:
+            raise self._keep_error(error) from None
+
+    async def call_async(self, invocation: StepInvocation) -> object:
+        try:
+            return await _call_step(invocation)
+        except Exception as error:
+            raise self._keep_error(error) from None
 
     def set_output(self, output: object) -> None:
         self.output = output
         self.has_output = True
+
+    def _keep_error(self, error: Exception) -> Exception:
+        self.error = error
+        return build_recordable_error(error)
 
 
 def _unpack(

@@ -39,7 +39,7 @@ class DbosExecutor(Executor):
             return
         # Do not read either policy from config inside the workflow: a replay must use the
         # policies the job started with.
-        enqueue_root_workflow(
+        submit_root_workflow(
             workflow_id,
             QUEUE_NAME,
             solve_durably,
@@ -73,7 +73,7 @@ class DbosImportExecutor(ImportExecutor):
 
 class DbosWorkflowRunExecutor(WorkflowRunExecutor):
     def submit_workflow_run(self, run_id: str) -> None:
-        enqueue_root_workflow(
+        submit_root_workflow(
             build_run_workflow_id(run_id), RUN_QUEUE_NAME, run_workflow_durably, run_id
         )
 
@@ -81,10 +81,10 @@ class DbosWorkflowRunExecutor(WorkflowRunExecutor):
 def submit_import_workflow(import_id: str, workflow_id: str) -> None:
     """DBOS takes the workflow id as an idempotency key, so a second submission under an
     id it already holds starts nothing."""
-    enqueue_root_workflow(workflow_id, IMPORT_QUEUE_NAME, import_durably, import_id)
+    submit_root_workflow(workflow_id, IMPORT_QUEUE_NAME, import_durably, import_id)
 
 
-def enqueue_root_workflow(
+def submit_root_workflow(
     workflow_id: str, queue_name: str, workflow: Callable[..., None], *args: object
 ) -> None:
     """DBOS refuses a workflow started inside a step, and makes one started inside a workflow

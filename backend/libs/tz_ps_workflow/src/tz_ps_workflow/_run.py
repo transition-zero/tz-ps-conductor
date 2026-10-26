@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from concurrent.futures import Future
+from dataclasses import dataclass
 from typing import Any, Final
 
 from pydantic import JsonValue
@@ -16,6 +17,16 @@ from tz_ps_workflow._step_outputs import StepOutputs
 DEFAULT_POLL_SECONDS: Final = 1.0
 
 
+@dataclass(frozen=True)
+class RunContents:
+    """What a handle reads through the run's stored code: the values, the solve params and the
+    step outputs."""
+
+    values: Mapping[str, object]
+    solve_params: SolveParamsByFramework
+    outputs: StepOutputs
+
+
 class WorkflowRun:
     """A run, as the workflow run store holds it. ``await run`` waits for its end, whatever
     the outcome, and answers the run."""
@@ -23,21 +34,17 @@ class WorkflowRun:
     def __init__(
         self,
         run_id: str,
-        values: Mapping[str, object],
-        solve_params: SolveParamsByFramework,
         store: WorkflowRunStore,
-        outputs: StepOutputs,
+        load_contents: Callable[[], RunContents],
         ended: Future[None] | None,
     ) -> None:
-        """``ended`` ends when this process ends the run, and is ``None`` for a run that this
-        process did not start."""
+        """``load_contents`` runs on the first read of the values or an output, so the status
+        reads also where the stored code cannot be parsed. ``ended`` ends when this process
+        ends the run, and is ``None`` for a run that this process did not start."""
         self._run_id = run_id
-        self._values = dict(values)
-        self._solve_params = copy.deepcopy(
-            {framework: dict(params) for framework, params in solve_params.items()}
-        )
         self._store = store
-        self._outputs = outputs
+        self._load_contents = load_contents
+        self._contents: RunContents | None = None
         self._ended = ended
 
     @property
@@ -48,11 +55,14 @@ class WorkflowRun:
     def values(self) -> dict[str, object]:
         """The value of each variable, as the run started with it: a default included, and
         each ``NetworkRef`` pinned to the version that was current."""
-        return dict(self._values)
+        return dict(self._get_contents().values)
 
     @property
     def solve_params(self) -> dict[str, dict[str, JsonValue]]:
-        return copy.deepcopy(self._solve_params)
+        solve_params = self._get_contents().solve_params
+        return {
+            framework: copy.deepcopy(dict(params)) for framework, params in solve_params.items()
+        }
 
     def get_status(self) -> WorkflowRunState:
         """The status, with a note, for example why the run failed before any step could."""
@@ -64,7 +74,12 @@ class WorkflowRun:
     def get_step_output(self, step_key: str) -> object:
         """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
         keeps none, so it raises StepOutputNotRecordedError."""
-        return self._outputs.read_output(step_key)
+        return self._get_contents().outputs.read_output(step_key)
+
+    def _get_contents(self) -> RunContents:
+        if self._contents is None:
+            self._contents = self._load_contents()
+        return self._contents
 
     def __await__(self) -> Generator[Any, None, WorkflowRun]:
         return self._get_ended_run().__await__()

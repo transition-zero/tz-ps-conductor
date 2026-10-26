@@ -4,6 +4,7 @@ each step's answer stands in for DBOS, so a second run of the same request is a 
 from __future__ import annotations
 
 import importlib
+import pickle
 import types
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -14,14 +15,23 @@ import pytest
 from tz_ps_models import ObjectKey, WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_ports import InProcessStepRecorder
 from tz_ps_testing.workflow_runs import wait_for_run
-from tz_ps_workflow import NotGeneratedCodeError, Var, Workflow, get_workflow_run
+from tz_ps_workflow import (
+    NotGeneratedCodeError,
+    StoredModuleNotFoundError,
+    Var,
+    Workflow,
+    get_workflow_run,
+)
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
+from tz_ps_workflow._run_ends import build_run_end
+from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._stored_code import hash_module_text, write_module_text
 
 from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
 
 _COUNTED_STEPS = """\
+import threading
 from pathlib import Path
 
 from tz_ps_workflow import Recovery, step
@@ -42,6 +52,23 @@ def add_one(value: float, path: str) -> float:
 def double(value: float, path: str) -> float:
     _count(path, "double")
     return value * 2.0
+
+
+class CostTableError(Exception):
+    def __init__(self, year: int, detail: str) -> None:
+        super().__init__(f"{year}: {detail}")
+
+
+@step(name="counted.fail_holding_a_lock", version=1)
+def fail_holding_a_lock(value: float) -> float:
+    error = RuntimeError("the cost table is missing")
+    error.lock = threading.Lock()
+    raise error
+
+
+@step(name="counted.fail_with_two_arguments", version=1)
+def fail_with_two_arguments(value: float) -> float:
+    raise CostTableError(2030, "the cost table is missing")
 
 
 @step(name="counted.halve_later", version=1)
@@ -146,6 +173,27 @@ def test_only_a_recorded_step_goes_through_the_recorder(
     # Assert
     assert sorted(recorder.kept) == ["double", "halve"]
     assert get_workflow_run_store().get(run_id).status is WorkflowRunStatus.SUCCEEDED
+
+
+def test_the_recorder_keeps_the_json_record_of_each_output_and_never_the_output(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_counted(counted)._graph, "counted.py")
+    _store_code(text)
+    run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path / "calls.txt")})
+    recorder = _KeepingRecorder()
+
+    # Act
+    WorkflowEngine().run(run_id, recorder)
+
+    # Assert
+    assert all(isinstance(record, str) for record in recorder.kept.values())
+    outputs = StepOutputs(run_id, get_object_store(), {"double": float, "halve": float})
+    read_back = {
+        key: outputs.load_output(key, str(record)) for key, record in recorder.kept.items()
+    }
+    assert read_back == {"double": 4.0, "halve": 2.0}
 
 
 def test_a_replay_answers_each_recorded_step_from_its_record_and_runs_each_recomputed_step_again(
@@ -273,15 +321,129 @@ def test_a_handle_by_run_id_reads_the_status_the_values_and_the_outputs_of_a_run
     assert run.get_step_output("halve") == 2.0
 
 
-def test_a_handle_by_run_id_refuses_stored_code_that_is_not_generated_code(
+def test_a_handle_by_run_id_reads_the_status_of_a_run_whose_stored_code_cannot_run(
     counted: types.ModuleType, tmp_path: Path
 ) -> None:
+    # Arrange
     text = build_module_text(_build_counted(counted)._graph, "counted.py")
     stored = text + "\nprint('any other python')\n"
     run_id = _create_run(stored, {"start": 1.0, "path": str(tmp_path)}, _store_code(stored))
+    WorkflowEngine().run(run_id, InProcessStepRecorder())
 
+    # Act
+    run = get_workflow_run(run_id)
+
+    # Assert
+    assert str(run.get_status()).startswith("failed, the stored code cannot run: line ")
     with pytest.raises(NotGeneratedCodeError):
-        get_workflow_run(run_id)
+        run.get_step_output("halve")
+
+
+def test_a_handle_by_run_id_reads_the_status_of_a_run_whose_stored_module_is_missing(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_counted(counted)._graph, "counted.py")
+    run_id = _create_run(text, {"start": 1.0, "path": str(tmp_path)})
+
+    # Act
+    run = get_workflow_run(run_id)
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.QUEUED
+    with pytest.raises(StoredModuleNotFoundError):
+        _ = run.values
+
+
+def test_a_run_that_cannot_start_for_another_reason_fails_and_ends_in_this_process(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    # Arrange
+    text = build_module_text(_build_counted(counted)._graph, "counted.py")
+    _store_code(text)
+    run_id = _create_run(text, {"start": "not a number", "path": str(tmp_path)})
+    ended = build_run_end(run_id)
+
+    # Act
+    WorkflowEngine().run(run_id, InProcessStepRecorder())
+
+    # Assert
+    state = get_workflow_run_store().get(run_id).state
+    assert state.status is WorkflowRunStatus.FAILED
+    assert state.note is not None and state.note.startswith("the run could not start: ")
+    assert ended.done() and ended.exception() is None
+
+
+def test_a_recorded_step_that_raises_an_exception_that_cannot_be_pickled_records_its_own_error(
+    counted: types.ModuleType,
+) -> None:
+    # Arrange
+    workflow = Workflow("counted").add_variable("start", float)
+    workflow.add_step("fail", counted.fail_holding_a_lock, Var("start"))
+
+    # Act
+    run = wait_for_run(workflow.run(start=1.0))
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    (record,) = run.list_step_statuses()
+    assert (record.error_type, record.error_message) == (
+        "RuntimeError",
+        "the cost table is missing",
+    )
+
+
+class _PicklingRecorder(_KeepingRecorder):
+    """Keeps the error of each step pickled, as DBOS does, and answers a later call with that
+    key by raising it read back, without a call."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.kept_errors: dict[str, bytes] = {}
+
+    def run_step[**P, R](
+        self, step_key: str, function: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
+    ) -> R:
+        if step_key not in self.kept_errors:
+            try:
+                return function(*args, **kwargs)
+            except Exception as error:
+                self.kept_errors[step_key] = pickle.dumps(error)
+        raise pickle.loads(self.kept_errors[step_key])
+
+
+@pytest.mark.parametrize(
+    ("failing_step", "error_type", "error_message"),
+    [
+        ("fail_holding_a_lock", "RuntimeError", "the cost table is missing"),
+        ("fail_with_two_arguments", "CostTableError", "2030: the cost table is missing"),
+    ],
+    ids=["an exception that cannot be pickled", "an exception that cannot be unpickled"],
+)
+def test_a_recorded_step_error_that_the_recorder_reads_back_names_the_real_failure(
+    counted: types.ModuleType,
+    tmp_path: Path,
+    failing_step: str,
+    error_type: str,
+    error_message: str,
+) -> None:
+    # Arrange
+    workflow = Workflow("counted").add_variable("start", float)
+    workflow.add_step("fail", getattr(counted, failing_step), Var("start"))
+    text = build_module_text(workflow._graph, "counted.py")
+    run_id = _create_run(text, {"start": 1.0}, _store_code(text))
+
+    recorder = _PicklingRecorder()
+
+    # Act
+    WorkflowEngine().run(run_id, recorder)
+    replayed = _create_run(text, {"start": 1.0}, _store_code(text))
+    WorkflowEngine().run(replayed, recorder)
+
+    # Assert
+    for attempted in (run_id, replayed):
+        (record,) = get_workflow_run_store().list_steps(attempted)
+        assert (record.error_type, record.error_message) == (error_type, error_message)
 
 
 def test_a_run_with_an_async_step_leaves_the_durable_runtime_able_to_run_the_next(

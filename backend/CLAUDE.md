@@ -539,8 +539,10 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   so no other Python from storage runs. A module that is missing
   (`StoredModuleNotFoundError`), that has another hash (`StoredModuleChangedError`) or that
   is not the exact generated text (`NotGeneratedCodeError`) fails the run with a
-  `WorkflowRunRecord.note`, and runs no step. A run that has ended is left as it is. The
-  values come back through each variable's type (`parse_run_values`).
+  `WorkflowRunRecord.note`, and runs no step. **Any other error before the first step fails
+  the run too,** noted `the run could not start: ...`, because an escape would leave it
+  queued or running for good, and `await run` with it. A run that has ended is left as it
+  is. The values come back through each variable's type (`parse_run_values`).
 - **The engine runs the module on an event loop of its own, in the durable workflow's
   thread.** The entry function runs through `asyncio.to_thread`, and each step call goes
   back to the loop: an async step through `StepRecorder.run_async_step`, a sync step through
@@ -556,16 +558,20 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   output. When the step ran in this attempt, the engine passes on the output itself; on a
   replay it reads the record back with `StepOutputs.load_output`, and writes nothing.
   `DbosStepRecorder` passes `StepOptions(name=<step key>)`, so a replay that meets another
-  step at a recorded place raises.
+  step at a recorded place raises. **DBOS pickles a RECORD step's error,** and reads it back
+  on a replay, so an error that pickle cannot carry there and back reaches the recorder as a
+  `RecordedStepError` with the error's type name and message. The engine still raises the
+  step's own error when the step ran in this attempt.
 - **A workflow submitted inside a DBOS workflow or step is a root workflow of its own.**
   DBOS refuses a workflow started inside a step and makes one started inside a workflow its
-  child, so `enqueue_root_workflow` leaves the caller's DBOS context behind. The `solve` step
+  child, so `submit_root_workflow` leaves the caller's DBOS context behind. The `solve` step
   submits `solve_durably` that way.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
-  the durable runtime, reads the record and the stored module, and rebuilds the values and
-  the output types from the parsed graph. `WorkflowRun.get_status()` answers a
-  `WorkflowRunState`, the status and the note, written as `failed, the stored code cannot
-  run: ...`.
+  the durable runtime and reads the record. The first read of `values` or of a step output
+  reads the stored module and rebuilds the values and the output types from the parsed
+  graph, so the status reads also in a process that cannot parse the code.
+  `WorkflowRun.get_status()` answers a `WorkflowRunState`, the status and the note, written
+  as `failed, the stored code cannot run: ...`.
 - **A run is recorded in the workflow run store** (`WorkflowRunStore`): the run's
   `WorkflowRunStatus`, its code hash, the JSON of each variable's value and its solve
   params, and one `StepRecord` for each step, with its error type and message when it
