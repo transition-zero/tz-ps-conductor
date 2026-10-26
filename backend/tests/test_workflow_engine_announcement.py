@@ -1,5 +1,5 @@
 """The composition root reaches the workflow engine of ``tz_ps_workflow``, a package above it,
-through the ``tz_ps_composer.workflow_runs`` entry point group (decision 32 of the design)."""
+through the ``tz_ps_composer.workflow_runs`` entry point group (decision 33 of the design)."""
 
 from __future__ import annotations
 

@@ -528,7 +528,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   the record, submits the run through `get_workflow_run_executor()`, and answers a
   `WorkflowRun` at once. The workflow's id is `workflow-run:<run_id>`, and it calls the
   `WorkflowRuns` port (`tz_ps_ports`) with a `DbosStepRecorder`.
-- **The composition root reaches the engine through an entry point** (owner, decision 32).
+- **The composition root reaches the engine through an entry point** (owner, decision 33).
   `tz_ps_workflow` announces `WorkflowEngine` in the `tz_ps_composer.workflow_runs` group,
   and `get_runner()` loads it with `discover_workflow_runs()` into
   `DurableRuntime.workflow_runs`, so every process with `tz-ps-workflow` installed can run a
