@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import threading
@@ -8,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, Self, override
 
 from opentelemetry import metrics, trace
-from opentelemetry._logs import get_logger_provider, set_logger_provider
+from opentelemetry._logs import LogRecord, SeverityNumber, get_logger_provider, set_logger_provider
 from opentelemetry.context import Context
 from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
@@ -36,11 +37,13 @@ from pydantic import (
 )
 from tz_ps_durable_runner import APP_NAME
 from tz_ps_models import Config
+from tz_ps_ports import build_log_context
 
 from tz_ps_composer.errors import (
     TelemetryConfigConflictError,
     TelemetryProviderAlreadySetError,
 )
+from tz_ps_composer.logging_config import configure_log_export
 from tz_ps_composer.release import get_release
 
 # The proxy types the API hands out before any real provider is set (checked against
@@ -228,6 +231,49 @@ class _DelegatingMetricExporter(MetricExporter):
             self.set_delegate(None)
 
 
+_SEVERITY_BY_LEVEL = (
+    (logging.CRITICAL, SeverityNumber.FATAL),
+    (logging.ERROR, SeverityNumber.ERROR),
+    (logging.WARNING, SeverityNumber.WARN),
+    (logging.INFO, SeverityNumber.INFO),
+    (logging.DEBUG, SeverityNumber.DEBUG),
+)
+
+
+class _LogExportHandler(logging.Handler):
+    """Emits each record through ``provider``, with the ids of ``set_log_context`` as
+    ``request.id``, ``run.id`` and ``job.id``. A record forwarded from a solve process
+    brings the ids it was made under as ``log_context``, and keeps them."""
+
+    def __init__(self, provider: LoggerProvider) -> None:
+        super().__init__()
+        self._provider = provider
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self._provider.get_logger(record.name).emit(_build_log_record(record))
+        except Exception:
+            self.handleError(record)
+
+
+def _build_log_record(record: logging.LogRecord) -> LogRecord:
+    ids: dict[str, str] | None = getattr(record, "log_context", None)
+    if ids is None:
+        ids = build_log_context()
+    return LogRecord(
+        timestamp=int(record.created * 1e9),
+        severity_text=record.levelname,
+        severity_number=next(
+            (number for level, number in _SEVERITY_BY_LEVEL if record.levelno >= level),
+            SeverityNumber.TRACE,
+        ),
+        body=record.getMessage(),
+        attributes={f"{name}.id": value for name, value in ids.items()},
+        exception=record.exc_info[1] if record.exc_info else None,
+    )
+
+
 @dataclass(frozen=True)
 class _ExportPipeline:
     spans: BatchSpanProcessor
@@ -268,6 +314,7 @@ class _Providers:
     log_delegate: _DelegatingLogRecordProcessor
     metric_delegate: _DelegatingMetricExporter
     metric_reader: PeriodicExportingMetricReader
+    log_handler: _LogExportHandler
 
     @classmethod
     def build(cls, metric_exporter: OTLPMetricExporter) -> Self:
@@ -296,6 +343,7 @@ class _Providers:
             log_delegate=log_delegate,
             metric_delegate=metric_delegate,
             metric_reader=metric_reader,
+            log_handler=_LogExportHandler(logger),
         )
 
     def set_as_global(self) -> None:
@@ -307,12 +355,14 @@ class _Providers:
         self.span_delegate.set_delegate(pipeline.spans)
         self.log_delegate.set_delegate(pipeline.logs)
         self.metric_delegate.set_delegate(pipeline.metrics)
+        configure_log_export(self.log_handler)
 
     def stop_exporting(self) -> None:
         # Each signal stops even when an earlier one raises, so a failure in one never
         # leaves the others exporting; the first error is raised once all have stopped.
         errors: list[Exception] = []
         for stop in (
+            functools.partial(configure_log_export, None),
             self.span_delegate.stop_exporting,
             self.log_delegate.stop_exporting,
             self._stop_exporting_metrics,

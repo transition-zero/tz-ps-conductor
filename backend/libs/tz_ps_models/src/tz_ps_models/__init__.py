@@ -1,3 +1,5 @@
+import logging
+
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentKey,
@@ -134,6 +136,8 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "ExtendedFloat",

@@ -766,11 +766,11 @@ test("applying an edit puts exactly the changed fields in the draft, and saving 
 	await waitFor(() =>
 		expect(
 			screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
-		).toHaveClass("bg-warning/25"),
+		).toHaveClass("bg-warning-accent/25"),
 	);
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-solar", "carrier")),
-	).not.toHaveClass("bg-warning/25");
+	).not.toHaveClass("bg-warning-accent/25");
 	const bar = screen.getByRole("region", { name: "Draft" });
 	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
 	await userEvent.click(

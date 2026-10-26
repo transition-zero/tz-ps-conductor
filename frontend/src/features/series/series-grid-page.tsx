@@ -165,7 +165,7 @@ const CELL_CLASSES: Record<CellState, string | undefined> = {
 	held: undefined,
 	fallback: "text-muted-foreground",
 	empty: undefined,
-	edited: "bg-warning/15! font-semibold",
+	edited: "bg-warning-accent/15! font-semibold",
 	invalid:
 		"bg-destructive/15! font-semibold text-destructive ring-1 ring-destructive ring-inset",
 };

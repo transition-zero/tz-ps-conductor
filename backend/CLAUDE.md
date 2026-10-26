@@ -109,6 +109,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `ProxyTracer` caches the first real tracer it resolves, so a reset leaves a module-level
   tracer bound to the old provider. A scenario that needs a process with no backend-owned
   provider runs in a child process through `tests/support/telemetry_child.py`.
+- **A test never asserts an exact count of exported log records.** Any line the
+  service logs adds to the count; find the record by its body, as
+  `tests/test_log_export.py` does.
 - **BDD acceptance tests:** app-level behaviour that crosses components, or is a
   user-visible workflow, is a Gherkin scenario in `tests/features/`, described before it
   is built. Star-import each new steps module in `tests/test_features.py`; its comment
@@ -148,6 +151,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   of `tz_ps_local_objectstore`.
 - **A framework package advertises itself under the `tz_ps_composer.frameworks` entry
   point,** and nothing imports it by name.
+- **A plug-in package declares each third-party library that logs in its process under
+  `tz_ps_composer.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
+  library's records never reach the file, even at `WARNING`.
 - **A network is strict when it is built or imported, and lenient when it is loaded.**
   `Network(name, framework)`, its `framework_name` and `framework` setters, and
   `import_network` and `load_network_file` given a name refuse a framework nothing
@@ -165,6 +171,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   handlers stop receiving their records. In the test process the autouse
   `registry_without_discovery` turns discovery off, so a test of discovery on a registry
   read runs in a child process, as `tests/test_framework_discovery.py` does.
+- **The first `pypsa.Network()` in a process calls `logging.basicConfig(level=INFO)`.** A
+  logger the composer does not route then prints its INFO records bare on stderr; that is
+  not a routing fault in ours, which stop propagating.
 
 ### Package boundaries
 
@@ -423,6 +432,9 @@ The run and job contracts are the `RunStore` docstrings
   process or the log capture in `_solve_once`, needs none. Start-up fails the solves a
   bump strands and runs the stranded imports again from the staged file (owner,
   2026-10-10).
+- **The run store logs its submit and replay lines inside its own `set_log_context`,**
+  because `Runner.solve` and the routes hold only the request id, so the run and job ids
+  are not yet set where those lines are made.
 - **An entry point that can start a solve guards its start-up with
   `if __name__ == "__main__":`,** because each solve runs in a child started with
   `spawn`, which imports the parent's `__main__`. `tz-ps-composer serve` and `uvicorn`

@@ -41,16 +41,18 @@ class StoredValue:
 
 
 @dataclass(frozen=True)
-class NetworkContent:
+class IncomingComponentsAndValues:
     components: frozenset[ComponentKey]
     values: Mapping[ValueKey, StoredValue]
 
 
-def build_network_content(document: Mapping[str, Any]) -> NetworkContent:
+def build_incoming_components_and_values(
+    document: Mapping[str, Any],
+) -> IncomingComponentsAndValues:
     components = [_build_component_key(body) for body in document.get("components") or ()]
     values = dict(_iterate_body_values(document.get("components") or ()))
     values.update(_iterate_parameter_values(document.get("parameters") or ()))
-    return NetworkContent(frozenset(components), values)
+    return IncomingComponentsAndValues(frozenset(components), values)
 
 
 def _build_component_key(body: Mapping[str, Any]) -> ComponentKey:
@@ -153,12 +155,15 @@ def build_document(
 ) -> dict[str, Any]:
     """Raises KeyError when a value names a component the version does not hold."""
     bodies = {
-        (row.component_type, row.name): {"component_type": row.component_type, "name": row.name}
+        ComponentKey(row.name, row.component_type): {
+            "component_type": row.component_type,
+            "name": row.name,
+        }
         for row in component_rows
     }
     parameters: list[dict[str, Any]] = []
     for row in value_rows:
-        body = bodies[(row.component_type, row.component_name)]
+        body = bodies[ComponentKey(row.component_name, row.component_type)]
         if row.value_kind == SCALAR:
             target = body.setdefault(UNMAPPED, {}) if row.is_unmapped else body
             target[row.attribute] = _as_scalar(parse_stored_value(row))
@@ -172,7 +177,9 @@ def build_document(
         "status": version.status,
         "metadata": version.metadata,
         "timesteps": list(version.timesteps),
-        "components": list(bodies.values()),
+        "constraints": version.constraints,
+        # Sorted, so a list of one type answers in the same order on every backend.
+        "components": [bodies[key] for key in sorted(bodies)],
         "parameters": parameters,
     }
 

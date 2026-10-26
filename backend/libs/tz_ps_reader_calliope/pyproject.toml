@@ -28,6 +28,10 @@ yaml = ["calliope==0.7.0"]
 [project.entry-points."tz_ps_composer.file_loaders"]
 calliope = "tz_ps_reader_calliope.loader:load_calliope_model"
 
+# The `yaml` extra reads a model through Calliope, which then logs in this process.
+[project.entry-points."tz_ps_composer.library_loggers"]
+calliope = "calliope"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

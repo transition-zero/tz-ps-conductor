@@ -261,6 +261,42 @@ Feature: Every API error is an RFC 9457 problem document
     Then the failure is 422
     And the server log names "ghost"
 
+  Scenario: An absent network makes one record above DEBUG
+    Given an API to send failing requests to
+    And a stored project holding no network
+    And the server log is captured at DEBUG
+    When a network that is not stored is read
+    Then the failure is 404
+    And the server log holds one record above DEBUG, an INFO from "tz_ps_http.app"
+    And the server log holds a DEBUG record from "tz_ps_datawarehouse"
+
+  Scenario: Each record a request makes names the request
+    Given the server log is written to a file at DEBUG
+    And an API to send failing requests to
+    When the request that provokes an unknown project is sent
+    Then the failure is 404
+    And the server log file holds an INFO from "tz_ps_http.app" naming the failure's request
+    And the server log file holds a DEBUG from "tz_ps_datawarehouse" naming the failure's request
+    And no server log line holds "urn:uuid:"
+
+  # The unmapped failure is answered outside the middleware that names the request.
+  Scenario: An unmapped failure's record names the request
+    Given the server log is written to a file at DEBUG
+    And an API whose warehouse raises an error nobody mapped
+    When the request that provokes an unmapped failure is sent
+    Then the failure is 500
+    And the server log file holds an ERROR from "tz_ps_http.app" naming the failure's request
+    And no server log line holds "urn:uuid:"
+
+  # uvicorn logs the exception the app re-raises, which the app has already logged.
+  Scenario: An unmapped failure under uvicorn is logged once
+    Given the server log is written to a file at DEBUG
+    And an API served by uvicorn whose warehouse raises an error nobody mapped
+    When the request that provokes an unmapped failure is sent to uvicorn, which then stops
+    Then the failure is 500
+    And the only ERROR in the server log file is from "tz_ps_http.app" and names the failure's request
+    And the server log file holds an INFO from "uvicorn.error"
+
   Scenario: Every problem of one HTTP body is listed
     Given an API to send failing requests to
     And a stored network holding bus "zone_1"
