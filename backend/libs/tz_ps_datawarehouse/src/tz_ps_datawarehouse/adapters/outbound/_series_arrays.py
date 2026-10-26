@@ -67,7 +67,7 @@ def read_series_arrays(
     arrays = _SeriesArrays.build_empty(held)
     for file_name, row_count in _list_files(connection, pattern):
         for low in range(0, row_count, PART_VALUE_COUNT):
-            arrays.place(_read_part(connection, source, file_name, low))
+            arrays.set_part(_read_part(connection, source, file_name, low))
     return arrays.build_series_values()
 
 
@@ -155,7 +155,7 @@ class _SeriesArrays:
         total = sum(series.length for series in held)
         return cls(held, np.empty(total, dtype=np.float64), np.zeros(total, dtype=np.bool_))
 
-    def place(self, part: _Part) -> None:
+    def set_part(self, part: _Part) -> None:
         self.values[part.positions] = part.values
         self.is_placed[part.positions] = True
 
