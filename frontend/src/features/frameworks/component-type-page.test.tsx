@@ -4,6 +4,7 @@ import { gridTestId } from "#/lib/data-grid/testing";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
 import { captureDownloads } from "#/test/download";
@@ -12,6 +13,7 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	field,
+	framework,
 	portFamily,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -236,8 +238,16 @@ test("the Bus page lists the fields that name it, each linking to their type", a
 	// Arrange
 	const bus = componentTypeDescription("Bus", "buses", {
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
-			{ component_type: "Line", field: "bus0", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
+			{
+				component_type: "Line",
+				field: "bus0",
+				pattern: null,
+			},
 		],
 	});
 
@@ -259,7 +269,11 @@ test("each section of the type page is named by its heading", async () => {
 	const link = componentTypeDescription("Link", "links", {
 		port_families: [portFamily("bus", "bus1", { references: BUS_REFERENCE })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
 		],
 	});
 
@@ -336,17 +350,23 @@ test("shows each family's members in words, not its pattern", async () => {
 	expect(within(families).queryByText(pattern)).not.toBeInTheDocument();
 });
 
-test("the type page links back to its framework", async () => {
+test("the type page links back to its framework and shows its version", async () => {
 	// Arrange
+	server.use(
+		getGetFrameworkMockHandler(framework("PyPSA", { version: "1.3.0" })),
+	);
 	const generator = componentTypeDescription("Generator", "generators");
 
 	// Act
 	await renderType("generators", generator);
 
 	// Assert
-	expect(
-		within(screen.getByRole("main")).getByRole("link", { name: "PyPSA" }),
-	).toHaveAttribute("href", "/frameworks/PyPSA");
+	const banner = within(screen.getByRole("banner"));
+	expect(banner.getByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA",
+	);
+	expect(await banner.findByText("1.3.0")).toBeInTheDocument();
 });
 
 const GENERATOR_FIELDS = [

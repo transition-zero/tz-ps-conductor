@@ -52,6 +52,14 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * A field left out keeps its stored value.
+ */
 export interface NetworkUpdate {
-  description: string;
+  /**
+     * The network's new name within its project, under the rules `NetworkCreate.name` follows. The current name changes nothing.
+     * @minLength 1
+     */
+  name?: string;
+  description?: string;
 }

@@ -9,10 +9,12 @@ import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
+import { NetworkButtons } from "#/features/networks/network-buttons";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
 import { DataGrid } from "#/lib/data-grid";
+import { plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
 	getGetNetworkSeriesIndexQueryOptions,
@@ -41,6 +43,7 @@ import { componentBody, type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
+import { columnarBodies } from "./grid/columnar-export";
 import {
 	componentColumns,
 	DRAFT_ROW_CLASSES,
@@ -101,12 +104,12 @@ const HELPERS: readonly FieldHelper[] = [costCalculatorHelper];
 
 const rowId = (row: DraftRow) => row.key;
 
-function summaryOf(selected: number, seriesFailed: boolean) {
-	const parts = [
+function summaryOf(count: number, selected: number, seriesFailed: boolean) {
+	return [
+		plural(count, "component"),
 		...(selected > 0 ? [`${selected} selected`] : []),
 		...(seriesFailed ? ["Could not read the network's series."] : []),
-	];
-	return parts.length === 0 ? undefined : parts.join(" · ");
+	].join(" · ");
 }
 
 export function ComponentTypeGridPage({
@@ -150,7 +153,7 @@ export function ComponentTypeGridPage({
 			),
 		[rows],
 	);
-	const savedCount = rows.filter((row) => row.status !== "created").length;
+	const count = rows.filter((row) => row.status !== "deleted").length;
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network),
 	);
@@ -294,20 +297,8 @@ export function ComponentTypeGridPage({
 		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
-					<PageHeaderTitle className="flex items-baseline gap-2">
-						{description.component_type}
-						<span className="font-normal text-base text-muted-foreground tabular-nums">
-							{savedCount}
-						</span>
-					</PageHeaderTitle>
+					<PageHeaderTitle>{description.component_type}</PageHeaderTitle>
 					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-						<Link
-							to="/projects/$project/networks/$name"
-							params={{ project, name: network }}
-							className="text-link"
-						>
-							{network}
-						</Link>
 						<Badge
 							variant="outline"
 							className="font-mono"
@@ -323,10 +314,7 @@ export function ComponentTypeGridPage({
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
-					<Button onClick={() => setAdding(true)}>
-						<PlusIcon />
-						Add {singular(description.component_type)}
-					</Button>
+					<NetworkButtons network={networkRead} />
 				</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
@@ -338,10 +326,11 @@ export function ComponentTypeGridPage({
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
+				exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
 				exportRow={exportedRow}
 				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}
-				summary={summaryOf(selected.length, seriesIndex.isError)}
+				summary={summaryOf(count, selected.length, seriesIndex.isError)}
 				actions={
 					<>
 						<Button
@@ -389,10 +378,11 @@ export function ComponentTypeGridPage({
 						</Button>
 					</>
 				}
-				empty={
-					<p className="text-muted-foreground text-sm">
-						No {typeLabel(type)} yet.
-					</p>
+				end={
+					<Button size="sm" onClick={() => setAdding(true)}>
+						<PlusIcon data-icon="inline-start" />
+						Add {singular(description.component_type)}
+					</Button>
 				}
 			/>
 			<SeriesSheet

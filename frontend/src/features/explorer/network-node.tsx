@@ -1,5 +1,6 @@
+import { PlusIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { typeCounts } from "#/features/components/draft/draft";
 import { useDraft } from "#/features/components/use-draft";
@@ -22,6 +23,12 @@ import { plural } from "#/lib/format-number";
 import type { ComponentTypeSummary } from "#/sdk/generated/model/componentTypeSummary";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/ui/components/dropdown-menu";
 import {
 	SidebarMenuAction,
 	SidebarMenuSkeleton,
@@ -173,6 +180,51 @@ function DraftDot() {
 	);
 }
 
+function AddComponentItem({
+	project,
+	network,
+	types,
+}: {
+	project: string;
+	network: Network;
+	types: ComponentTypeSummary[];
+}) {
+	const navigate = useNavigate();
+	return (
+		<SidebarMenuSubItem>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					render={
+						<SidebarMenuSubButton
+							render={<button type="button" />}
+							className="w-full text-muted-foreground"
+						/>
+					}
+				>
+					<PlusIcon />
+					<span>Add component</span>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start" className="max-h-96 min-w-48">
+					{types.map((type) => (
+						<DropdownMenuItem
+							key={type.url_token}
+							onClick={() =>
+								void navigate({
+									to: "/projects/$project/networks/$name/components/$type",
+									params: { project, name: network.name, type: type.url_token },
+									search: { add: true },
+								})
+							}
+						>
+							{type.component_type}
+						</DropdownMenuItem>
+					))}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</SidebarMenuSubItem>
+	);
+}
+
 function TypeItems({
 	project,
 	network,
@@ -201,6 +253,9 @@ function TypeItems({
 
 	return (
 		<>
+			{listed.length === 0 && (
+				<AddComponentItem project={project} network={network} types={types} />
+			)}
 			{listed.map((type) => (
 				<SidebarMenuSubItem key={type.url_token}>
 					<SidebarMenuSubButton
@@ -225,7 +280,7 @@ function TypeItems({
 					</SidebarMenuSubButton>
 				</SidebarMenuSubItem>
 			))}
-			{folded.length > 0 && (
+			{listed.length > 0 && folded.length > 0 && (
 				<SidebarMenuSubItem>
 					<button
 						type="button"

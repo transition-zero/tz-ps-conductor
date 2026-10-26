@@ -191,7 +191,7 @@ test("Save posts one batch titled as the user says, and the grid shows the saved
 	await expect(cell(page, "pt-gas", "p_nom")).toHaveText("1,500");
 	expect(batches).toHaveLength(1);
 	await page
-		.getByRole("main")
+		.getByRole("navigation", { name: "breadcrumb" })
 		.getByRole("link", { name: network, exact: true })
 		.click();
 	await expect(

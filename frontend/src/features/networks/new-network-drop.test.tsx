@@ -70,7 +70,7 @@ async function openDialog(listed = networkPage([])) {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	return screen.findByRole("dialog", { name: "New network" });
+	return screen.findByRole("dialog", { name: "New network in Sandbox" });
 }
 
 async function openLoadDialog(listed = networkPage([])) {
@@ -96,7 +96,7 @@ test("a file dropped anywhere on the dialog fills the model file and the name", 
 
 	// Act
 	dropOn(
-		within(dialog).getByRole("heading", { name: "New network" }),
+		within(dialog).getByRole("heading", { name: "New network in Sandbox" }),
 		drop(fakeFile("example_3.nc")),
 	);
 
@@ -147,6 +147,11 @@ test("a dropped file that is not .nc is refused, and the name stays", async () =
 		within(dialog).getByLabelText("Model file", { selector: "input" }),
 	).toHaveAttribute("aria-invalid", "true");
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 1");
+	for (const name of [/Choose file/, "Choose folder"]) {
+		const button = within(dialog).getByRole("button", { name });
+		expect(button).toHaveAccessibleDescription("notes.csv is not a .nc file.");
+		expect(button).toHaveAttribute("aria-invalid", "true");
+	}
 });
 
 test.each([
@@ -286,7 +291,7 @@ test("a dialog closed during a drag opens again with Choose file", async () => {
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("dialog", { name: "New network" }),
+			screen.queryByRole("dialog", { name: "New network in Sandbox" }),
 		).not.toBeInTheDocument(),
 	);
 
@@ -296,7 +301,9 @@ test("a dialog closed during a drag opens again with Choose file", async () => {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	const reopened = await screen.findByRole("dialog", { name: "New network" });
+	const reopened = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	await userEvent.click(
 		within(reopened).getByRole("tab", { name: "Load a model" }),
 	);
