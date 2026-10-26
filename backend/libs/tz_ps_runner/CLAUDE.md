@@ -13,12 +13,3 @@ run rules other packages can break.
   version with a status and no content, so it never learns the warehouse's document
   format.
 - **CI has no macOS leg, so test a change to `memory_limit` on a Mac.**
-- **A handover is deleted by an action, never by a clock.** Each of these deletes every
-  handover of the job:
-  - `record_outcome`, after it records the attempt.
-  - `Runner.cancel`, after `Executor.cancel_solve` succeeds, because a cancelled workflow
-    never reaches `record_outcome`.
-  - The solve step, when it reads the job as cancelled before the solver starts, and
-    again after the solver returns or raises. A solve can write its output handover
-    after the cancel's delete.
-  - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
