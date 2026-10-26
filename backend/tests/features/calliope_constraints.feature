@@ -8,6 +8,7 @@
 # every timestep; and transmission tech "ac" (power in and out) from region1 to region2,
 # which has no TechNode. Over 48 timesteps ac delivers exactly 48000 to region2.
 
+@calliope
 Feature: Calliope checks and solves a network's custom constraints in its own vocabulary
 
   Scenario Outline: A save refuses a constraint Calliope cannot resolve at its position, <case>

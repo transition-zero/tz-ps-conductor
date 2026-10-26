@@ -146,7 +146,7 @@ async function crawl(page: Page): Promise<string[]> {
 	return pages;
 }
 
-// next-themes reads the `theme` key; Lighthouse would clear it between pages, hence
+// The theme provider reads the `theme` key; Lighthouse would clear it between pages, hence
 // `disableStorageReset` below.
 async function applyTheme(page: Page, theme: Theme): Promise<void> {
 	await page.goto(base.href, { waitUntil: "load" });

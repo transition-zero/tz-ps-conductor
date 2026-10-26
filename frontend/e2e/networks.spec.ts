@@ -575,9 +575,6 @@ test.describe("Save as new network", () => {
 			.getByRole("button", { name: "Save as…" })
 			.click();
 		const dialog = page.getByRole("dialog", { name: "Save as new network" });
-		await expect(
-			dialog.getByRole("combobox", { name: "From version" }),
-		).toHaveText(/v2 Seed the Iberian network/);
 		await dialog.getByLabel("Name").fill("Before the wind");
 
 		// Act

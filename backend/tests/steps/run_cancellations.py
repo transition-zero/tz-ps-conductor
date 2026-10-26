@@ -142,9 +142,21 @@ def _(lifecycle_context: LifecycleContext) -> None:
     wait_until(_heartbeat(lifecycle_context.run_id).exists)
 
 
+def _is_waiting_to_retry(run_id: str) -> bool:
+    """DBOS writes a sleep's row before it sleeps. The attempts file is no such signal:
+    the stand-in writes its line before the attempt fails, and a cancel landing in
+    between lets the workflow end SUCCESS before ``DBOS.cancel_workflow`` reaches it."""
+    workflow_id = dependencies.get_runner().get_latest_job(run_id).workflow_id
+    if workflow_id is None:
+        return False
+    steps = DBOS.list_workflow_steps(workflow_id, load_output=False)
+    return any(step["function_name"] == "DBOS.sleep" for step in steps)
+
+
 @when("the run's first attempt has failed")
 def _(lifecycle_context: LifecycleContext) -> None:
-    wait_until(lambda: _read_attempts(lifecycle_context.run_id) == 1)
+    wait_until(lambda: _is_waiting_to_retry(lifecycle_context.run_id))
+    assert _read_attempts(lifecycle_context.run_id) == 1
 
 
 @when(parsers.parse('a second run is submitted for "{project}"/"{network}"'))
@@ -214,7 +226,7 @@ def _assert_the_workflow_is_cancelled(run_id: str) -> None:
     assert workflow_id is not None
     status = DBOS.get_workflow_status(workflow_id)
     assert status is not None
-    assert status.status == WorkflowStatusString.CANCELLED.value, status
+    assert status.status == WorkflowStatusString.CANCELLED.value, status.status
 
 
 @then("the run's workflow is cancelled")

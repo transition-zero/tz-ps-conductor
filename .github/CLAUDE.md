@@ -22,3 +22,14 @@ what it does.
   as it is not a default type; without it a PR opened as a draft never runs the guard
   again. Tests pin the registry drift jobs and `versions` unguarded, and
   `pr-steward-promote.yml` exists to act on a draft.
+- **A PR runs the backend's tests on Linux with the floor Python only.** Windows, macOS
+  and the newer Pythons run nightly, and gate the nightly release (owner, 2026-10-26). A
+  PR from this repository labelled `windows` or `macos` adds that leg. Every backend test
+  job is defined once, in `backend-tests.yml`, which `backend.yml` and
+  `nightly-release.yml` call; no workflow names a Python version, which comes from
+  `versions`. Only a real nightly from `main` touches the `nightly-tests` issue, never a
+  dry run.
+- **The Calliope tests run in their own shard, on the Linux floor leg alone** (owner,
+  2026-10-26). Every other job installs no Calliope and deselects them with
+  `-m "not calliope"`; `backend/tests/test_shards.py` checks that the shards together
+  run each test once.

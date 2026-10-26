@@ -36,9 +36,6 @@ from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
 _POLL_SECONDS = 0.05
-_requires_calliope = pytest.mark.skipif(
-    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
-)
 
 
 class _UnsolvedSolver:
@@ -322,7 +319,7 @@ print(before, library in sys.modules)
 
 @pytest.mark.parametrize(
     ("framework", "library"),
-    [("pypsa", "pypsa"), pytest.param("calliope", "calliope", marks=_requires_calliope)],
+    [("pypsa", "pypsa"), pytest.param("calliope", "calliope", marks=pytest.mark.calliope)],
 )
 def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
     framework: str, library: str

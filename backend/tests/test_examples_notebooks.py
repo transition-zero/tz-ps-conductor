@@ -8,7 +8,6 @@ are not imported by anything.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import json
 from pathlib import Path
 from typing import Any
@@ -28,16 +27,15 @@ def _notebooks() -> list[Path]:
     return sorted(_EXAMPLES.rglob("*.ipynb"))
 
 
-def _list_notebook_params(*, is_calliope_installed: bool) -> list[Any]:
-    """Each notebook as a test case. A Calliope notebook solves through Calliope, so on a
-    host without the calliope extra it is skipped rather than failed. A PyPSA notebook is
-    not marked, so a host without pypsa still fails it."""
-    skip = pytest.mark.skip(reason="calliope runtime required")
+def _list_notebook_params() -> list[Any]:
+    """Each notebook as a test case. A Calliope notebook solves through Calliope, so it is
+    a Calliope test. A PyPSA notebook is not marked, so a host without pypsa still fails
+    it."""
     return [
         pytest.param(
             notebook,
             id=notebook.stem,
-            marks=() if is_calliope_installed or not _is_calliope_example(notebook) else skip,
+            marks=pytest.mark.calliope if _is_calliope_example(notebook) else (),
         )
         for notebook in _notebooks()
     ]
@@ -53,25 +51,19 @@ def test_there_is_at_least_one_example_to_run() -> None:
     assert _notebooks(), f"no notebooks under {_EXAMPLES}"
 
 
-@pytest.mark.parametrize("is_calliope_installed", [True, False])
-def test_only_the_calliope_notebooks_skip_without_the_calliope_extra(
-    is_calliope_installed: bool,
-) -> None:
-    params = _list_notebook_params(is_calliope_installed=is_calliope_installed)
+def test_only_the_calliope_notebooks_are_calliope_tests() -> None:
+    params = _list_notebook_params()
 
-    skipped = {
+    marked = {
         Path(str(param.values[0])).relative_to(_EXAMPLES).parts[0]
         for param in params
         if param.marks
     }
     assert [Path(str(param.values[0])) for param in params] == _notebooks()
-    assert skipped == (set() if is_calliope_installed else {"calliope"})
+    assert marked == {"calliope"}
 
 
-@pytest.mark.parametrize(
-    "notebook",
-    _list_notebook_params(is_calliope_installed=importlib.util.find_spec("calliope") is not None),
-)
+@pytest.mark.parametrize("notebook", _list_notebook_params())
 def test_an_example_notebook_runs_end_to_end(notebook: Path, tmp_path: Path) -> None:
     document = nbformat.read(notebook, as_version=4)
     # `allow_errors` keeps execution going past a failing cell, so one report names
@@ -200,10 +192,6 @@ def test_the_unsupported_framework_example_imports_no_framework_package() -> Non
 _CALLIOPE_EXAMPLE = _EXAMPLES / "calliope" / "build_a_two_region_calliope_network.ipynb"
 _CALLIOPE_IMPORTS = ("import calliope", "from calliope", "tz_ps_calliope")
 
-requires_calliope = pytest.mark.skipif(
-    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
-)
-
 # Appended to an in-memory copy, so the notebook itself carries nothing for the test.
 _REPORT_CELL = """
 import json
@@ -294,7 +282,7 @@ def _solve_the_calliope_example_directly() -> dict[str, Any]:
     }
 
 
-@requires_calliope
+@pytest.mark.calliope
 def test_the_calliope_example_matches_a_direct_calliope_solve() -> None:
     composed = _report_the_calliope_example()
     direct = _solve_the_calliope_example_directly()
