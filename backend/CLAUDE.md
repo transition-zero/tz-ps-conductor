@@ -530,9 +530,10 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `WorkflowRuns` port (`tz_ps_ports`) with a `DbosStepRecorder`.
 - **The composition root reaches the engine through an entry point** (owner, decision 33).
   `tz_ps_workflow` announces `WorkflowEngine` in the `tz_ps_composer.workflow_runs` group,
-  and `get_runner()` loads it with `discover_workflow_runs()` into
-  `DurableRuntime.workflow_runs`, so every process with `tz-ps-workflow` installed can run a
-  run. A run recovered into a runtime with none fails with `WorkflowRunsNotBoundError`.
+  and `get_runner()` loads it with `discover_workflow_runs(workflow_run_store, object_store)`
+  into `DurableRuntime.workflow_runs`, so every process with `tz-ps-workflow` installed can
+  run a run. The entry point names a callable that takes the two stores, as a solver's takes
+  `SolverDependencies`, and the engine reads only the stores it holds. A run recovered into a runtime with none fails with `WorkflowRunsNotBoundError`.
   `tests/test_workflow_engine_announcement.py` checks the announcement.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
   reads the record, reads the module by its hash, and parses it with `parse_generated_text`,

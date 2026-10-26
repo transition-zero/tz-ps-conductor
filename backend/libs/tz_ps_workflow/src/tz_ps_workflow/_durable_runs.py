@@ -5,9 +5,8 @@ from typing import Final
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import WorkflowRunStatus
-from tz_ps_ports import StepRecorder
+from tz_ps_ports import ObjectStore, StepRecorder
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
 from tz_ps_workflow._engine import EngineRun, run_to_end
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
@@ -31,23 +30,29 @@ class WorkflowEngine:
     """The engine that the ``tz_ps_composer.workflow_runs`` entry point announces. It reads
     each run from storage, so a run continues in any process after a restart."""
 
+    def __init__(self, workflow_run_store: WorkflowRunStore, object_store: ObjectStore) -> None:
+        self._store = workflow_run_store
+        self._object_store = object_store
+
     def run(self, run_id: str, recorder: StepRecorder) -> None:
-        store = get_workflow_run_store()
+        store = self._store
         record = store.get(run_id)
         if record.status.is_terminal:
             return
         try:
-            stored = load_stored_run(record, get_object_store())
-            _run_stored(stored, store, recorder)
+            stored = load_stored_run(record, self._object_store)
+            _run_stored(stored, store, self._object_store, recorder)
         except Exception as fault:
             # An escape would leave the run queued or running for good.
             _record_fault(store, run_id, fault)
 
 
-def _run_stored(stored: StoredRun, store: WorkflowRunStore, recorder: StepRecorder) -> None:
+def _run_stored(
+    stored: StoredRun, store: WorkflowRunStore, object_store: ObjectStore, recorder: StepRecorder
+) -> None:
     run_id = stored.record.run_id
     report = RunReport(run_id, store)
-    outputs = stored.build_outputs(get_object_store())
+    outputs = stored.build_outputs(object_store)
     entry = stored.load_entry_function()
     run_to_end(
         EngineRun(run_id, recorder, report, outputs, entry, stored.values, stored.solve_params)

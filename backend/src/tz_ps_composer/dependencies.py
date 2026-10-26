@@ -180,9 +180,12 @@ def _register_installed_frameworks() -> None:
         )
 
 
-def discover_workflow_runs() -> WorkflowRuns | None:
+def discover_workflow_runs(
+    workflow_run_store: WorkflowRunStore, object_store: ObjectStore
+) -> WorkflowRuns | None:
     """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
-    import it. ``None`` when no package announces one, or when it fails to load; a run that
+    import it. The entry point names a callable that takes the two stores and answers the
+    engine. ``None`` when no package announces one, or when it fails to load; a run that
     reaches a runtime with none then fails."""
     found = sorted(
         importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
@@ -195,12 +198,18 @@ def discover_workflow_runs() -> WorkflowRuns | None:
             WORKFLOW_RUNS_ENTRY_POINT_GROUP,
             found[0].value,
         )
-    return _load_workflow_runs(found[0]) if found else None
+    if not found:
+        return None
+    return _load_workflow_runs(found[0], workflow_run_store, object_store)
 
 
-def _load_workflow_runs(entry_point: importlib.metadata.EntryPoint) -> WorkflowRuns | None:
+def _load_workflow_runs(
+    entry_point: importlib.metadata.EntryPoint,
+    workflow_run_store: WorkflowRunStore,
+    object_store: ObjectStore,
+) -> WorkflowRuns | None:
     try:
-        return cast(WorkflowRuns, entry_point.load()())
+        return cast(WorkflowRuns, entry_point.load()(workflow_run_store, object_store))
     except Exception:
         logger.exception("skipping the workflow engine %r", entry_point.value)
         return None
@@ -427,7 +436,7 @@ def _build_durable_runner_dependencies(
         config=config,
         imports=_build_import_steps(),
         import_store=get_import_store(),
-        workflow_runs=discover_workflow_runs(),
+        workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
     )
 
 
