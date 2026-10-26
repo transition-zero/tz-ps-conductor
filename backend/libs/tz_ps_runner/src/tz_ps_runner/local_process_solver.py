@@ -141,18 +141,19 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         and its end of the pipe, open after it has answered."""
         checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
         while True:
-            if receiver.poll(checks.calculate_seconds_to_next()):
-                try:
-                    message = receiver.recv()
-                except (EOFError, OSError):
-                    return None
-                if isinstance(message, _LogLines):
-                    request.log.write(message.lines)
-                elif isinstance(message, _LogRecordFields):
-                    message.write()
-                else:
-                    response: SolveResponse = message
-                    return response
+            try:
+                # On Windows, poll raises rather than answers once the child's end has closed.
+                is_ready = receiver.poll(checks.calculate_seconds_to_next())
+                message = receiver.recv() if is_ready else None
+            except (EOFError, OSError):
+                return None
+            if isinstance(message, _LogLines):
+                request.log.write(message.lines)
+            elif isinstance(message, _LogRecordFields):
+                message.write()
+            elif message is not None:
+                response: SolveResponse = message
+                return response
             checks.validate_not_cancelled()
 
 
