@@ -132,7 +132,10 @@ export function AddComponentSheet({
 						<AlertDialogCancel>Keep editing</AlertDialogCancel>
 						<AlertDialogAction
 							variant="destructive"
-							onClick={() => onOpenChange(false)}
+							onClick={() => {
+								setAsking(false);
+								onOpenChange(false);
+							}}
 						>
 							Discard
 						</AlertDialogAction>

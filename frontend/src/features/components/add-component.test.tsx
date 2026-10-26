@@ -983,6 +983,11 @@ test("a click outside the sheet with input in it asks first, and Discard closes 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(storedDraft()).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull(),
+	);
+	await openSheet();
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
 });
 
 test("Escape closes a sheet with nothing entered without asking", async () => {
