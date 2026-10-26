@@ -1,0 +1,183 @@
+"""Which runs this process can take over, by their step packages, and the take-over of a run
+that its process left queued (decision 33 of the design)."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import time
+import types
+from collections.abc import Callable
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from tz_ps_durable_runner.root_workflows import submit_root_workflow
+from tz_ps_durable_runner.runtime import (
+    build_run_queue_name,
+    build_run_workflow_id,
+    run_workflow_durably,
+)
+from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
+from tz_ps_workflow import Var, Workflow
+from tz_ps_workflow._durable_runs import WorkflowEngine
+from tz_ps_workflow._generator import build_module_text
+from tz_ps_workflow._stored_code import write_module_text
+
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_object_store,
+    get_runner,
+    get_workflow_run_store,
+)
+
+_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="costs.add_cost", version={version})
+def add_cost(value: float) -> float:
+    return value + 1.0
+"""
+
+_BROKEN = 'raise RuntimeError("the cost table is missing")\n'
+
+_PACKAGE = "cost-steps"
+
+_STOPPED = "stopped-executor"
+
+_TAKEOVER_SECONDS = 1.0
+
+_RUN_SECONDS = 60.0
+
+
+def _install(install_step_package: Callable[..., None], source: str) -> types.ModuleType | None:
+    install_step_package(_PACKAGE, {"cost_steps.steps": source}, {"costs": "cost_steps.steps"})
+    try:
+        return importlib.import_module("cost_steps.steps")
+    except RuntimeError:
+        return None
+
+
+def _create_run_requiring(version: int, module: str = "cost_steps.steps") -> str:
+    run_id = uuid4().hex
+    required = RequiredStep(name="costs.add_cost", version=version, module=module, package=_PACKAGE)
+    request = WorkflowRunRequest(code_hash="abc", values={}, steps=(required,))
+    get_workflow_run_store().create(run_id, request, executor_id=_STOPPED)
+    return run_id
+
+
+@pytest.mark.parametrize("installed", [2, 3], ids=["the recorded version", "a newer version"])
+def test_a_process_with_the_recorded_version_of_each_step_or_newer_can_run_the_run(
+    install_step_package: Callable[..., None], installed: int
+) -> None:
+    _install(install_step_package, _STEPS.format(version=installed))
+    run_id = _create_run_requiring(version=2)
+
+    assert (
+        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
+            run_id
+        )
+        is None
+    )
+
+
+def test_a_process_with_an_older_version_of_a_step_has_its_package_missing(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install(install_step_package, _STEPS.format(version=1))
+    run_id = _create_run_requiring(version=2)
+
+    assert (
+        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
+            run_id
+        )
+        == _PACKAGE
+    )
+
+
+def test_a_process_whose_step_module_no_entry_point_announces_has_its_package_missing(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install(install_step_package, _STEPS.format(version=2))
+    run_id = _create_run_requiring(version=2, module="other_steps.steps")
+
+    assert (
+        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
+            run_id
+        )
+        == _PACKAGE
+    )
+
+
+def test_a_process_whose_step_module_fails_to_import_has_its_package_missing(
+    install_step_package: Callable[..., None],
+) -> None:
+    _install(install_step_package, _BROKEN)
+    run_id = _create_run_requiring(version=1)
+
+    assert (
+        WorkflowEngine(get_workflow_run_store(), get_object_store()).find_missing_step_package(
+            run_id
+        )
+        == _PACKAGE
+    )
+
+
+@pytest.fixture
+def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    durable = {"heartbeat_seconds": 0.1, "takeover_seconds": _TAKEOVER_SECONDS}
+    monkeypatch.setenv(ENV_VAR, json.dumps({"durable": durable}))
+    clear_dependencies()
+
+
+def _store_a_run_of_a_stopped_process(steps: types.ModuleType, tmp_path: Path) -> str:
+    workflow = Workflow("costs").add_variable("start", float)
+    workflow.add_step("add", steps.add_cost, Var("start"))
+    text = build_module_text(workflow._graph, "costs.py")
+    required = RequiredStep(
+        name="costs.add_cost", version=1, module="cost_steps.steps", package=_PACKAGE
+    )
+    request = WorkflowRunRequest(
+        code_hash=write_module_text(get_object_store(), text),
+        values={"start": 1.0},
+        steps=(required,),
+    )
+    run_id = uuid4().hex
+    get_workflow_run_store().create(run_id, request, executor_id=_STOPPED)
+    return run_id
+
+
+def _wait_for_the_end(run_id: str) -> WorkflowRunStatus:
+    deadline = time.monotonic() + _RUN_SECONDS
+    while time.monotonic() < deadline:
+        status = get_workflow_run_store().get(run_id).status
+        if status.is_terminal:
+            return status
+        time.sleep(0.05)
+    raise AssertionError(f"workflow run {run_id!r} did not end")
+
+
+@pytest.mark.parametrize("is_enqueued", [False, True], ids=["never enqueued", "never dequeued"])
+def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
+    install_step_package: Callable[..., None],
+    quick_take_over: None,
+    tmp_path: Path,
+    is_enqueued: bool,
+) -> None:
+    # Arrange
+    steps = _install(install_step_package, _STEPS.format(version=1))
+    assert steps is not None
+    run_id = _store_a_run_of_a_stopped_process(steps, tmp_path)
+    get_runner()
+    if is_enqueued:
+        queue = build_run_queue_name(_STOPPED)
+        submit_root_workflow(build_run_workflow_id(run_id), queue, run_workflow_durably, run_id)
+
+    # Act
+    status = _wait_for_the_end(run_id)
+
+    # Assert
+    assert status is WorkflowRunStatus.SUCCEEDED
+    assert get_workflow_run_store().get(run_id).executor_id not in (None, _STOPPED)

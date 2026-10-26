@@ -1,20 +1,24 @@
-"""The child runs the proving workflow and is killed outright in the solve of pass 3, with no
-cleanup, and the run then continues in this process from the same storage root."""
+"""Processes on one storage root. A child runs a workflow and is killed outright, with no
+cleanup, and a live process continues the run after the take-over limit. Every process reads
+one config, with a take-over limit of a few seconds."""
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from tz_ps_models import ComponentKey, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import get_finished_run
+from tz_ps_testing.workflow_runs import wait_for_run
 from tz_ps_workflow import get_workflow_run
 
+from tests.support import workflow_package_child
 from tests.support.workflow_child import (
     RUN_ID,
     SENTINEL,
@@ -23,23 +27,37 @@ from tests.support.workflow_child import (
     build_noting_solvers,
 )
 from tz_ps_composer import dependencies
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_composer.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    get_runner,
+    get_workflow_run_store,
+)
 from tz_ps_composer.project import Project
 
 _CHILD = Path(__file__).parent / "support" / "workflow_child.py"
+_PACKAGE_CHILD = Path(__file__).parent / "support" / "workflow_package_child.py"
 _TIMEOUT_SECONDS = 180.0
 _RUN_SECONDS = 300.0
 _PASS_3_GAS_MW = 70.0
 _GAS = ComponentKey(component_type="Generator", name="gas")
+_HEARTBEAT_SECONDS = 0.2
+_TAKEOVER_SECONDS = 2.0
 
 pytestmark = pytest.mark.slow
 
 
 @pytest.fixture
 def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The child and this process read one config, so they share one storage root."""
-    root = tmp_path / "root"
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
+    """The children and this process read one config, so they share one storage root."""
+    sections = {
+        "storage": {"root_path": str(tmp_path / "root")},
+        "durable": {
+            "heartbeat_seconds": _HEARTBEAT_SECONDS,
+            "takeover_seconds": _TAKEOVER_SECONDS,
+        },
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(sections))
     clear_dependencies()
     return tmp_path
 
@@ -53,26 +71,42 @@ def _wait_until(predicate: Callable[[], bool]) -> None:
     raise AssertionError("condition not met within the time limit")
 
 
-def _kill_the_child_in_the_solve_of_pass_3(state_dir: Path) -> str:
-    command = [sys.executable, str(_CHILD), str(state_dir), str(_PASS_3_GAS_MW)]
-    child = subprocess.Popen(command)
+@contextmanager
+def _run_child(command: list[str], environment: dict[str, str] | None = None) -> Iterator[None]:
+    """Kills the child however the test ends, so none is left behind."""
+    child = subprocess.Popen(command, env=environment)
     try:
-        _wait_until((state_dir / SENTINEL).exists)
+        yield
     finally:
         # kill(), not terminate(): SIGTERM would let handlers run and buffers flush.
         child.kill()
         child.wait(timeout=_TIMEOUT_SECONDS)
-    return (state_dir / RUN_ID).read_text(encoding="utf-8")
+
+
+@contextmanager
+def _hold_the_child_in_the_solve_of_pass_3(state_dir: Path) -> Iterator[str]:
+    with _run_child([sys.executable, str(_CHILD), str(state_dir), str(_PASS_3_GAS_MW)]):
+        _wait_until((state_dir / SENTINEL).exists)
+        yield (state_dir / RUN_ID).read_text(encoding="utf-8")
+
+
+def _kill_the_child_in_the_solve_of_pass_3(state_dir: Path) -> str:
+    with _hold_the_child_in_the_solve_of_pass_3(state_dir) as run_id:
+        return run_id
 
 
 def _read_lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines()
 
 
-def _continue_the_run(state_dir: Path, monkeypatch: pytest.MonkeyPatch, run_id: str) -> None:
+def _use_noting_solvers(state_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     solvers = build_noting_solvers(state_dir, "parent", block_at_mw=-1.0)
     monkeypatch.setattr(dependencies, "build_solvers", solvers)
-    run = get_finished_run(get_workflow_run(run_id), seconds=_RUN_SECONDS)
+
+
+def _continue_the_run(state_dir: Path, monkeypatch: pytest.MonkeyPatch, run_id: str) -> None:
+    _use_noting_solvers(state_dir, monkeypatch)
+    run = wait_for_run(get_workflow_run(run_id), seconds=_RUN_SECONDS)
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED, run.list_step_statuses()
 
 
@@ -109,3 +143,58 @@ def test_a_recomputed_step_runs_again_on_recovery_and_a_recorded_step_does_not(
 
     # Assert
     assert sorted(_read_lines(state_dir / TALLY)) == ["recomputed", "recomputed", "recorded"]
+
+
+def test_a_live_process_takes_over_no_step_of_a_run_whose_process_is_alive(
+    state_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _hold_the_child_in_the_solve_of_pass_3(state_dir) as run_id:
+        # Arrange
+        child_executor = get_workflow_run_store().get(run_id).executor_id
+        _use_noting_solvers(state_dir, monkeypatch)
+
+        # Act
+        get_runner()
+        time.sleep(3 * _TAKEOVER_SECONDS)
+
+        # Assert
+        assert get_workflow_run_store().get(run_id).executor_id == child_executor
+        assert _read_lines(state_dir / SOLVES) == ["child 30.0", "child 50.0", "child 70.0"]
+
+
+def _build_environment_with(site: Path, **variables: str) -> dict[str, str]:
+    paths = [str(site), *os.environ.get("PYTHONPATH", "").split(os.pathsep)]
+    return {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, paths)), **variables}
+
+
+def test_a_process_without_a_step_package_leaves_the_run_and_a_process_with_it_continues_it(
+    state_dir: Path,
+) -> None:
+    # Arrange
+    site = state_dir / "site-packages"
+    workflow_package_child.write_step_package(site)
+    environment = _build_environment_with(site)
+    start = [sys.executable, str(_PACKAGE_CHILD), "start", str(state_dir)]
+    with _run_child(start, environment):
+        _wait_until((state_dir / workflow_package_child.SENTINEL).exists)
+    run_id = (state_dir / workflow_package_child.RUN_ID).read_text(encoding="utf-8")
+    started_by = get_workflow_run_store().get(run_id).executor_id
+    store = get_workflow_run_store()
+
+    # Act
+    get_runner()
+    _wait_until(lambda: store.get(run_id).note is not None)
+    left = store.get(run_id)
+    resume = [sys.executable, str(_PACKAGE_CHILD), "continue", str(state_dir), run_id]
+    with _run_child(resume, environment):
+        _wait_until(lambda: store.get(run_id).status.is_terminal)
+
+    # Assert
+    assert str(left.state) == "running, waiting for a process with step package 'held-steps'"
+    assert left.executor_id == started_by
+    ended = store.get(run_id)
+    assert (ended.status, ended.note) == (WorkflowRunStatus.SUCCEEDED, None)
+    assert ended.executor_id not in (
+        started_by,
+        dependencies.get_workflow_run_executor().executor_id,
+    )

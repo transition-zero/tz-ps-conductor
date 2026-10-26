@@ -1,24 +1,22 @@
 from __future__ import annotations
 
 import concurrent.futures
-import contextvars
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 
-from dbos import DBOS, SetWorkflowID
+from dbos import DBOS
 from tz_ps_datawarehouse import DurableRunStore, ImportStore
 from tz_ps_models import RecordResult, RunInput, RunTarget
 from tz_ps_ports import Executor, ImportExecutor, WorkflowRunExecutor
 
 from tz_ps_durable_runner.config import RetryPolicy
+from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.runtime import (
     IMPORT_QUEUE_NAME,
     QUEUE_NAME,
-    RUN_QUEUE_NAME,
-    build_run_workflow_id,
     build_workflow_id,
     import_durably,
-    run_workflow_durably,
     solve_durably,
+    submit_workflow_run,
 )
 
 
@@ -77,30 +75,10 @@ class DbosWorkflowRunExecutor(WorkflowRunExecutor):
         return DBOS.executor_id
 
     def submit_workflow_run(self, run_id: str) -> None:
-        submit_root_workflow(
-            build_run_workflow_id(run_id), RUN_QUEUE_NAME, run_workflow_durably, run_id
-        )
+        submit_workflow_run(run_id)
 
 
 def submit_import_workflow(import_id: str, workflow_id: str) -> None:
     """DBOS takes the workflow id as an idempotency key, so a second submission under an
     id it already holds starts nothing."""
     submit_root_workflow(workflow_id, IMPORT_QUEUE_NAME, import_durably, import_id)
-
-
-def submit_root_workflow(
-    workflow_id: str, queue_name: str, workflow: Callable[..., None], *args: object
-) -> None:
-    """DBOS refuses a workflow started inside a step, and makes one started inside a workflow
-    its child, so this leaves the caller's DBOS context behind."""
-    if DBOS.workflow_id is None:
-        _submit_to_queue(workflow_id, queue_name, workflow, *args)
-        return
-    contextvars.Context().run(_submit_to_queue, workflow_id, queue_name, workflow, *args)
-
-
-def _submit_to_queue(
-    workflow_id: str, queue_name: str, workflow: Callable[..., None], *args: object
-) -> None:
-    with SetWorkflowID(workflow_id):
-        DBOS.enqueue_workflow(queue_name, workflow, *args)

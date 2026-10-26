@@ -567,6 +567,30 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   DBOS refuses a workflow started inside a step and makes one started inside a workflow its
   child, so `submit_root_workflow` leaves the caller's DBOS context behind. The `solve` step
   submits `solve_durably` that way.
+- **Each process has an executor id of its own, and takes over the work of a process that
+  stopped** (owner, decision 29 and #966 decisions 1, 2 and 6). Each launch of the durable
+  runtime makes a random executor id, writes a beat to the `executor_heartbeats` table of
+  `jobs.sqlite` (`ExecutorHeartbeatStore`, built by `build_heartbeat_store`) before DBOS
+  launches, and then every `durable.heartbeat_seconds` (10). Each cycle of `TakeOverLoop`
+  (`tz_ps_durable_runner.takeover`) treats an executor with no beat in the last
+  `durable.takeover_seconds` (300) as stopped, and recovers its pending workflows with
+  DBOS's private `_recover_pending_workflows`, which `tests/test_durable_recovery.py` holds
+  a DBOS upgrade to. A restarted process does not know its old id, so its own unfinished
+  work continues after the limit. `DurableConfig` refuses a limit no longer than the beat.
+- **A workflow run reaches only a process that has its step packages** (owner, decision
+  33). Each process takes workflow runs only from a run queue of its own,
+  `tz-ps-workflow-run:<executor id>` (`DBOS.listen_queues`), so a recovered run goes back
+  to the stopped process's queue, where no process takes it. Each cycle reads every live
+  run whose executor is not live (`WorkflowRunStore.list_unowned_runs`), queued and never
+  started included. A process that has every step package moves the run to itself with
+  `record_takeover`, a write guarded on the old executor, and then onto its own queue with
+  `DBOS.resume_workflow(id, queue_name=...)`, or submits it when no workflow was ever
+  enqueued. **Claim before you resume:** `resume_workflow` checks no executor. A process
+  without a package writes the note `waiting for a process with step package '<name>'`
+  and leaves the run. A process has a step's package when an entry point announces the
+  step's module, the module imports cleanly, and the installed step's version is the one
+  `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
+  adds the beats, the run's `executor_id` and its `steps`.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
   the durable runtime and reads the record. The first read of `values` or of a step output
   reads the stored module and rebuilds the values and the output types from the parsed

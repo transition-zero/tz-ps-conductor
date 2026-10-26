@@ -1,6 +1,8 @@
 """The child is killed outright while its solver is genuinely mid-solve — no cleanup,
 no teardown, nothing flushed — and a second runtime is then launched in this process
-against the same SQLite files.
+against the same SQLite files. The second runtime has an executor id of its own, so it
+continues the child's solve through the take-over, which calls DBOS's private
+``_recover_pending_workflows``: a DBOS upgrade must pass these tests.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from pathlib import Path
 
 import pytest
 import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
-from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse import StorageConfig, build_heartbeat_store, build_workflow_run_store
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -86,7 +88,7 @@ def relaunch(tmp_path: Path) -> Iterator[Relaunch]:
             build_solver(dependencies) if build_solver else CompletingSolver(tmp_path)
         )
         runs = SqliteRunStore(storage.jobs_url)
-        config = DurableConfig()
+        config = DurableConfig(heartbeat_seconds=0.1, takeover_seconds=1.0)
         runner = Runner(
             run_store=runs,
             networks=get_warehouse().networks,
@@ -98,6 +100,8 @@ def relaunch(tmp_path: Path) -> Iterator[Relaunch]:
         start_durable_runtime(
             DurableRuntime(
                 system_database_url=build_workflows_url(storage),
+                heartbeats=build_heartbeat_store(storage),
+                workflow_run_store=build_workflow_run_store(storage),
                 work=runner.worker,
                 config=config,
             )

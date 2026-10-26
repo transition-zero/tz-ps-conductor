@@ -14,7 +14,12 @@ import sys
 import time
 from pathlib import Path
 
-from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_datawarehouse import (
+    RunRequest,
+    StorageConfig,
+    build_heartbeat_store,
+    build_workflow_run_store,
+)
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     DbosExecutor,
@@ -87,6 +92,8 @@ def main(state_dir: Path) -> None:
     start_durable_runtime(
         DurableRuntime(
             system_database_url=build_workflows_url(storage),
+            heartbeats=build_heartbeat_store(storage),
+            workflow_run_store=build_workflow_run_store(storage),
             work=runner.worker,
             config=config,
         )
