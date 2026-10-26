@@ -1146,6 +1146,27 @@ describe("column choice", () => {
 	});
 });
 
+test("the row filter starts empty on another type", async () => {
+	// Arrange
+	arrange({ others: [{ description: LINK, rows: LINKS }] });
+	const { router } = await renderComponentGrid();
+	await userEvent.type(await screen.findByLabelText("Filter rows…"), "solar");
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: { project: "Iberia 2035", name: "iberia-base", type: "links" },
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.rowNode("chp")),
+	).toBeInTheDocument();
+	expect(screen.getByLabelText("Filter rows…")).toHaveValue("");
+});
+
 test("every column can be sorted and filtered", async () => {
 	// Arrange
 	arrange();
