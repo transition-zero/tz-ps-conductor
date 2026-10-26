@@ -144,7 +144,9 @@ async function openLoadDialog(listed = networkPage([])) {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	const dialog = await screen.findByRole("dialog", {
+		name: "New network in Sandbox",
+	});
 	await userEvent.click(
 		within(dialog).getByRole("tab", { name: "Load a model" }),
 	);
@@ -169,6 +171,14 @@ test("loading a model swaps the time axis for a file and suggests the file's ste
 	const dialog = await openLoadDialog(
 		networkPage([network("Sandbox", "Example_3")]),
 	);
+	expect(
+		within(dialog).getByText(
+			/^Drop a NetCDF \(\.nc\) file of up to 1 GiB here, or/,
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).queryByText("A NetCDF (.nc) file of up to 1 GiB."),
+	).not.toBeInTheDocument();
 
 	// Act
 	await chooseFile(dialog);
@@ -185,6 +195,10 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	arrangeLanding();
 	const dialog = await openLoadDialog();
 	await chooseFile(dialog);
+	await userEvent.type(
+		within(dialog).getByLabelText("Description"),
+		"From the PyPSA example",
+	);
 
 	// Act
 	await submitImport(dialog);
@@ -196,6 +210,7 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.query.get("name")).toBe("example_3");
 	expect(sent[0]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[0]?.query.get("description")).toBe("From the PyPSA example");
 	expect(sent[0]?.fileName).toBe("example_3.nc");
 
 	// Act
@@ -486,7 +501,9 @@ test("a failed import is shown in the dialog in plain words, and can be tried ag
 		"The file is not a network PyPSA can read.",
 	);
 	expect(failure).toHaveTextContent("NetCDF: Unknown file format");
-	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
+	expect(screen.getByRole("dialog", { name: "New network in Sandbox" })).toBe(
+		dialog,
+	);
 
 	// Act
 	await submitImport(dialog);
@@ -639,7 +656,7 @@ test("an import that fails after the dialog is closed says so", async () => {
 	).toBeInTheDocument();
 });
 
-test("a name taken while a closed dialog's import waited offers Import as the next free name, which imports again", async () => {
+test("a name taken while a closed dialog's import waited offers Import as the next free name, which imports again with its description", async () => {
 	// Arrange
 	pollEveryTick();
 	let listed = networkPage([]);
@@ -684,6 +701,10 @@ test("a name taken while a closed dialog's import waited offers Import as the ne
 	const name = within(dialog).getByLabelText("Name");
 	await userEvent.clear(name);
 	await userEvent.type(name, "seville");
+	await userEvent.type(
+		within(dialog).getByLabelText("Description"),
+		"Southern Spain",
+	);
 	await submitImport(dialog);
 	await within(dialog).findByRole("button", { name: /Importing…/ });
 	await userEvent.click(
@@ -712,6 +733,7 @@ test("a name taken while a closed dialog's import waited offers Import as the ne
 	await waitFor(() => expect(sent).toHaveLength(2));
 	expect(sent[1]?.query.get("name")).toBe("seville 2");
 	expect(sent[1]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[1]?.query.get("description")).toBe("Southern Spain");
 	expect(sent[1]?.fileName).toBe("example_3.nc");
 	expect(await screen.findByText("Imported seville 2.")).toBeInTheDocument();
 });

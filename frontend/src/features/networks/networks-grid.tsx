@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { frameworkName } from "#/features/frameworks/framework-name";
 import { VersionName } from "#/features/versions/version-name";
@@ -9,6 +9,7 @@ import {
 	type DataGridColumn,
 } from "#/lib/data-grid";
 import { formatDate } from "#/lib/format-date";
+import { plural } from "#/lib/format-number";
 import type { Framework } from "#/sdk/generated/model/framework";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
@@ -123,6 +124,7 @@ export function NetworksGrid({
 	project: string;
 	networks: Network[];
 }) {
+	const navigate = useNavigate();
 	const installed = useQuery(getListFrameworksQueryOptions());
 	const columns = useMemo(
 		() => columnsFor(installed.data?.items),
@@ -133,6 +135,14 @@ export function NetworksGrid({
 			columns={columns}
 			rows={networks}
 			rowId={networkId}
+			filterPlaceholder="Filter…"
+			summary={plural(networks.length, "network")}
+			onRowOpen={(network) =>
+				navigate({
+					to: "/projects/$project/networks/$name",
+					params: { project: network.project, name: network.name },
+				})
+			}
 			empty={
 				<Empty>
 					<EmptyHeader>

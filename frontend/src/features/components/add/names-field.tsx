@@ -1,13 +1,14 @@
 import { XIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
 import {
 	type ClipboardEvent,
+	type ComponentProps,
 	type KeyboardEvent,
 	useEffect,
 	useId,
 } from "react";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { Button } from "#/ui/components/button";
-import { Input } from "#/ui/components/input";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -107,16 +108,15 @@ export function NamesField({
 				htmlFor={inputId(first)}
 				hint="required"
 				invalid={error !== undefined}
-				message={{ error, value: first.text }}
 				after={after}
 			>
 				{(describedBy) => (
-					<Input
+					<MessageInput
 						id={inputId(first)}
+						error={error}
 						value={first.text}
 						onChange={(event) => onChange(0, event.target.value)}
 						onPaste={paste(0)}
-						aria-invalid={error !== undefined}
 						aria-describedby={describedBy}
 						className="h-7"
 					/>
@@ -132,13 +132,11 @@ export function NamesField({
 			hint="required"
 			// An invalid row reddens every name; each name marks only itself.
 			invalid={false}
-			message={{}}
 			after={after}
 		>
 			{() =>
 				names.map((entry, index) => {
 					const error = errors[index];
-					const messageId = `${inputId(entry)}-message`;
 					const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 						if (event.key !== "Enter") {
 							return;
@@ -149,36 +147,45 @@ export function NamesField({
 						}
 					};
 					return (
-						<div key={entry.id} className="flex flex-col gap-1">
-							<InputGroup className="h-7">
-								<InputGroupInput
-									id={inputId(entry)}
-									aria-label={`Name ${index + 1}`}
-									value={entry.text}
-									onChange={(event) => onChange(index, event.target.value)}
-									onKeyDown={onKeyDown}
-									onPaste={paste(index)}
-									aria-invalid={error !== undefined}
-									aria-describedby={messageId}
-									className="h-full"
-								/>
-								<InputGroupAddon align="inline-end">
-									<InputGroupButton
-										size="icon-xs"
-										aria-label={`Remove name ${index + 1}`}
-										onClick={() => onRemove(index)}
-									>
-										<XIcon />
-									</InputGroupButton>
-								</InputGroupAddon>
-							</InputGroup>
-							<div id={messageId} className="empty:hidden">
-								<FieldMessage error={error} value={entry.text} compact />
-							</div>
-						</div>
+						<FieldControl key={entry.id} error={error} value={entry.text}>
+							<RemovableInput
+								id={inputId(entry)}
+								aria-label={`Name ${index + 1}`}
+								value={entry.text}
+								onChange={(event) => onChange(index, event.target.value)}
+								onKeyDown={onKeyDown}
+								onPaste={paste(index)}
+								removeLabel={`Remove name ${index + 1}`}
+								onRemove={() => onRemove(index)}
+							/>
+						</FieldControl>
 					);
 				})
 			}
 		</SheetRow>
+	);
+}
+
+// The group takes the class, so a warning colours its border; the input takes the
+// aria props, so the message describes what has focus.
+function RemovableInput({
+	className,
+	removeLabel,
+	onRemove,
+	...props
+}: ComponentProps<"input"> & { removeLabel: string; onRemove: () => void }) {
+	return (
+		<InputGroup className={cn("h-7", className)}>
+			<InputGroupInput {...props} className="h-full" />
+			<InputGroupAddon align="inline-end">
+				<InputGroupButton
+					size="icon-xs"
+					aria-label={removeLabel}
+					onClick={onRemove}
+				>
+					<XIcon />
+				</InputGroupButton>
+			</InputGroupAddon>
+		</InputGroup>
 	);
 }

@@ -187,7 +187,7 @@ async function typeInto(
 	await userEvent.type(input, text);
 }
 
-test("Add puts a create in the draft, shown first in the grid, and the counts stay saved counts", async () => {
+test("Add puts a create in the draft, shown first in the grid, which counts it while the tree counts what is saved", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -218,9 +218,9 @@ test("Add puts a create in the draft, shown first in the grid, and the counts st
 	const generators = within(types).getByRole("link", { name: /^Generator/ });
 	expect(generators).toHaveAccessibleName(/2\s*components/);
 	expect(generators).toHaveTextContent("unsaved changes");
-	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-		"Generator2",
-	);
+	expect(
+		within(screen.getByRole("main")).getByText(/^3 components/),
+	).toBeInTheDocument();
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
@@ -546,7 +546,7 @@ test("a type with no components offers Add once", async () => {
 	// Arrange
 	arrange({ ...SAVED, generators: [] });
 	await renderComponentGrid();
-	await screen.findByText("No generators yet.");
+	await screen.findByText(/^0 components/);
 
 	// Act
 	const adds = screen.getAllByRole("button", { name: "Add generator" });

@@ -218,7 +218,7 @@ test("Quickstart 1, markets: built and solved in the UI, with the docs' dispatch
 	// Assert
 	await expect(
 		page
-			.getByRole("main")
+			.getByRole("banner")
 			.getByText(/^Succeeded/)
 			.first(),
 	).toBeVisible();

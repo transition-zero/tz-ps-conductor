@@ -7,7 +7,7 @@ import {
 	capabilitiesQueryOptions,
 	keepsHistory,
 } from "#/features/capabilities/capabilities";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { changedSeries } from "#/features/series/series-draft";
 import { saveSeriesDraftAfter } from "#/features/series/series-draft-save";
@@ -309,17 +309,15 @@ export function SaveVersionDialog({
 				)}
 				<div className="flex flex-col gap-1.5">
 					<Label htmlFor="version-title">Title</Label>
-					<Input
-						id="version-title"
-						value={title}
-						disabled={busy}
-						aria-invalid={titleProblem !== undefined}
-						onChange={(event) => setTitle(event.target.value)}
-					/>
-					<FieldMessage
-						error={titleProblem}
-						description="Suggested from your changes; overwrite it to say why."
-					/>
+					<FieldControl error={titleProblem}>
+						<Input
+							id="version-title"
+							value={title}
+							disabled={busy}
+							onChange={(event) => setTitle(event.target.value)}
+						/>
+					</FieldControl>
+					<FieldMessage description="Suggested from your changes; overwrite it to say why." />
 				</div>
 				<div className="flex flex-col gap-1.5">
 					<div className="flex items-baseline justify-between">
