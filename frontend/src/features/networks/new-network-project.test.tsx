@@ -299,25 +299,25 @@ test("a refused network keeps the created project chosen, and a retry creates no
 	]);
 });
 
-test("Import network on the Projects page opens on Load a model and imports into the new project", async () => {
+test("Import network on the Projects page opens on Load a network and imports into the new project", async () => {
 	// Arrange
 	const posted = arrange();
 	const dialog = await openFromProjects("Import network");
 	expect(
-		within(dialog).getByRole("tab", { name: "Load a model" }),
+		within(dialog).getByRole("tab", { name: "Load a network" }),
 	).toHaveAttribute("aria-selected", "true");
 	await typeInto(
 		await within(dialog).findByLabelText("Project name"),
 		"Iberia 2035",
 	);
 	await userEvent.upload(
-		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
 		ncFile(),
 	);
 
 	// Act
 	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Import model" }),
+		within(dialog).getByRole("button", { name: "Import network" }),
 	);
 
 	// Assert

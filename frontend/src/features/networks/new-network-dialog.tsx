@@ -128,7 +128,7 @@ interface NewNetworkDialogProps {
 	project?: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	// Opens on "Load a model" with this file loaded.
+	// Opens on "Load a network" with this file loaded.
 	file?: File;
 	mode?: NewNetworkMode;
 }
@@ -600,10 +600,10 @@ function NewNetworkForm({
 					{(submitting) => (
 						<TabsList className="w-full">
 							<TabsTrigger value="empty" disabled={submitting}>
-								New empty model
+								New empty network
 							</TabsTrigger>
 							<TabsTrigger value="load" disabled={submitting}>
-								Load a model
+								Load a network
 							</TabsTrigger>
 						</TabsList>
 					)}
@@ -741,7 +741,7 @@ function NewNetworkForm({
 												id="new-network-file-label"
 												htmlFor="new-network-file"
 											>
-												Model file
+												Network file
 											</FieldLabel>
 											<FieldControl error={message} place="top-end">
 												<FileDropZone
@@ -800,7 +800,7 @@ function NewNetworkForm({
 						<Button type="submit" disabled={submitting}>
 							{!submitting ? (
 								loading ? (
-									"Import model"
+									"Import network"
 								) : (
 									"Create network"
 								)

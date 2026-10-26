@@ -496,7 +496,7 @@ test("a project's node menu offers New network, Import network and Delete, <No P
 	expect(reservedItems).toEqual(["New network", "Import network"]);
 });
 
-test("Import network in a project's node menu opens New network on Load a model", async () => {
+test("Import network in a project's node menu opens New network on Load a network", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -515,7 +515,7 @@ test("Import network in a project's node menu opens New network on Load a model"
 
 	// Assert
 	const dialog = within(await screen.findByRole("dialog"));
-	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
+	expect(dialog.getByRole("tab", { name: "Load a network" })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);

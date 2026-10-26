@@ -447,7 +447,7 @@ test("with no framework to preselect, a drop opens the New network dialog with t
 		name: "New network",
 	});
 	expect(
-		within(dialog).getByRole("tab", { name: "Load a model" }),
+		within(dialog).getByRole("tab", { name: "Load a network" }),
 	).toHaveAttribute("aria-selected", "true");
 	expect(within(dialog).getByText("example_3.nc")).toBeVisible();
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("example_3");
