@@ -74,7 +74,7 @@ def set_carrier(net: Network, generators: tuple[str, ...], carrier: Fuel) -> Net
 
 
 @step(name="testing.update_component", version=1, recovery=Recovery.RECOMPUTE)
-def set_component_values(
+def update_component(
     net: Network, component_type: str, name: str, **attributes: float | str | None
 ) -> Network:
     net.update_component(component_type, name, set=attributes)
@@ -95,7 +95,7 @@ def set_description(net: Network, description: object) -> Network:
 
 
 @step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)
-def calculate_component_count(net: Network, component_type: str) -> int:
+def count_components(net: Network, component_type: str) -> int:
     return len(net.list_components(component_type))
 
 
@@ -114,23 +114,41 @@ def save_another_version(net: Network, title: str) -> Network:
 
 
 @step(name="testing.estimate", version=1, recovery=Recovery.RECOMPUTE)
-def build_estimate(net: Network) -> Estimate:
+def estimate(net: Network) -> Estimate:
     return Estimate(is_feasible=True, objective=0.0, network=net)
 
 
 @step(name="testing.keep_solve_result", version=1)
-def append_solve_result(result: SolveResult, path: str) -> None:
+def keep_solve_result(result: SolveResult, path: str) -> None:
     """Appends one JSON line of every field, the network as its status and objective, because
     a run in this process keeps no step output a test could read."""
     line = result.model_dump(mode="json", exclude={"network"})
-    line["network"] = _build_network_summary(result.network.model)
+    line["network"] = _summarise_network(result.network.model)
     with Path(path).open("a", encoding="utf-8") as kept:
         kept.write(json.dumps(line) + "\n")
 
 
-def _build_network_summary(model: NetworkModel) -> dict[str, object]:
+def _summarise_network(model: NetworkModel) -> dict[str, object]:
     return {"status": model.status.value, "objective": model.metadata.get(OBJECTIVE)}
 
 
-def build_unchanged_network(net: Network) -> Network:
+@step(name="testing.tally_recorded", version=1)
+def tally_recorded(net: Network, path: str) -> Network:
+    """Appends one line for each call, so a test counts the calls across processes."""
+    _tally(path, "recorded")
+    return net
+
+
+@step(name="testing.tally_recomputed", version=1, recovery=Recovery.RECOMPUTE)
+def tally_recomputed(net: Network, path: str) -> Network:
+    _tally(path, "recomputed")
+    return net
+
+
+def _tally(path: str, name: str) -> None:
+    with Path(path).open("a", encoding="utf-8") as tally:
+        tally.write(name + "\n")
+
+
+def undecorated(net: Network) -> Network:
     return net

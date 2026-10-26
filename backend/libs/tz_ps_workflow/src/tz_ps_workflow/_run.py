@@ -8,7 +8,7 @@ from typing import Any, Final
 
 from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import StepRecord, WorkflowRunStatus
+from tz_ps_models import StepRecord, WorkflowRunState
 
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
@@ -27,8 +27,10 @@ class WorkflowRun:
         solve_params: SolveParamsByFramework,
         store: WorkflowRunStore,
         outputs: StepOutputs,
-        ended: Future[None],
+        ended: Future[None] | None,
     ) -> None:
+        """``ended`` ends when this process ends the run, and is ``None`` for a run that this
+        process did not start."""
         self._run_id = run_id
         self._values = dict(values)
         self._solve_params = copy.deepcopy(
@@ -52,8 +54,9 @@ class WorkflowRun:
     def solve_params(self) -> dict[str, dict[str, JsonValue]]:
         return copy.deepcopy(self._solve_params)
 
-    def get_status(self) -> WorkflowRunStatus:
-        return self._store.get(self._run_id).status
+    def get_status(self) -> WorkflowRunState:
+        """The status, with a note, for example why the run failed before any step could."""
+        return self._store.get(self._run_id).state
 
     def list_step_statuses(self) -> list[StepRecord]:
         return self._store.list_steps(self._run_id)
@@ -70,8 +73,11 @@ class WorkflowRun:
         """Wakes when this process ends the run, and reads the store at an interval, as
         another process can end it. Raises the store's error when the end was not
         recorded."""
-        ended = asyncio.wrap_future(self._ended)
-        while not self.get_status().is_terminal:
+        ended = None if self._ended is None else asyncio.wrap_future(self._ended)
+        while not self.get_status().status.is_terminal:
+            if ended is None:
+                await asyncio.sleep(DEFAULT_POLL_SECONDS)
+                continue
             finished, _ = await asyncio.wait({ended}, timeout=DEFAULT_POLL_SECONDS)
             if finished:
                 break

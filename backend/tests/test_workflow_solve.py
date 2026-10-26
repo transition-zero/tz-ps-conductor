@@ -98,7 +98,7 @@ def test_a_feasible_solve_answers_its_objective_and_the_solved_network(tmp_path:
     run = _run(_build_one_solve(), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert list_step_keys_and_statuses(run) == [
         ("load", StepStatus.SUCCEEDED),
         ("solve", StepStatus.SUCCEEDED),
@@ -138,7 +138,7 @@ def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(
     run = _run(_build_one_solve(on_infeasible=OnInfeasible.CONTINUE), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert list_step_keys_and_statuses(run) == [
         ("load", StepStatus.SUCCEEDED),
         ("solve", StepStatus.INFEASIBLE),
@@ -176,7 +176,7 @@ def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
     run = _run(_build_one_solve(), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     failed = _get_step(run, "solve")
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
     assert failed.error_message is not None and "infeasible" in failed.error_message
@@ -211,7 +211,7 @@ def test_a_timed_out_solve_with_continue_fails_the_run(
     run = _run(_build_one_solve(on_infeasible=OnInfeasible.CONTINUE), kept)
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     failed = _get_step(run, "solve")
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
     assert failed.error_message is not None and "timed_out" in failed.error_message

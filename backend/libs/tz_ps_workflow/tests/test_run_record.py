@@ -140,7 +140,7 @@ def test_the_store_holds_a_recorded_step_as_running_while_it_runs(
     # Assert
     _wait_until_started(followed)
     assert _list_stored_steps(run) == [("add", StepStatus.SUCCEEDED), ("wait", StepStatus.RUNNING)]
-    assert run.get_status() is WorkflowRunStatus.RUNNING
+    assert run.get_status().status is WorkflowRunStatus.RUNNING
 
 
 def test_a_recomputed_step_waits_in_the_batch_until_a_recorded_step_starts_or_ends(

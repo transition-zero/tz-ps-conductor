@@ -34,9 +34,22 @@ def serialize_run_values(
     }
 
 
+def parse_run_values(
+    graph: WorkflowGraph, serialized: Mapping[str, JsonValue]
+) -> dict[str, object]:
+    """The values that ``serialize_run_values`` wrote, each through its variable's type."""
+    return {
+        variable.name: _build_adapter(variable).validate_python(serialized[variable.name])
+        for variable in graph.variables
+    }
+
+
+def _build_adapter(variable: Variable) -> TypeAdapter[Any]:
+    return TypeAdapter(variable.value_type)
+
+
 def _serialize_value(variable: Variable, value: object) -> JsonValue:
-    adapter: TypeAdapter[Any] = TypeAdapter(variable.value_type)
-    serialized: JsonValue = adapter.dump_python(value, mode="json")
+    serialized: JsonValue = _build_adapter(variable).dump_python(value, mode="json")
     return serialized
 
 

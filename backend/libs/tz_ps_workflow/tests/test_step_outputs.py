@@ -186,5 +186,5 @@ def test_a_recorded_step_that_answers_a_number_that_is_not_finite_fails(
     run = _run_steps(("answer", getattr(kept, step_name)))
 
     (record,) = run.list_step_statuses()
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert (record.status, record.error_type) == (StepStatus.FAILED, "UnsupportedValueError")

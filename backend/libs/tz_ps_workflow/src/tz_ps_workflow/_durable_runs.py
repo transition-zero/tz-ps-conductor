@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+import logging
+
+from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_models import WorkflowRunStatus
+from tz_ps_ports import StepRecorder
+
+from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_workflow._engine import EngineRun, run_to_end
+from tz_ps_workflow._run_ends import signal_run_end
+from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
+from tz_ps_workflow.errors import (
+    NotGeneratedCodeError,
+    StoredModuleChangedError,
+    StoredModuleNotFoundError,
+)
+
+logger = logging.getLogger(__name__)
+
+_CODE_FAULTS = (StoredModuleNotFoundError, StoredModuleChangedError, NotGeneratedCodeError)
+
+
+class WorkflowEngine:
+    """The engine that the ``tz_ps_composer.workflow_runs`` entry point announces. It reads
+    each run from storage, so a run continues in any process after a restart."""
+
+    def run(self, run_id: str, recorder: StepRecorder) -> None:
+        store = get_workflow_run_store()
+        record = store.get(run_id)
+        if record.status.is_terminal:
+            return
+        try:
+            stored = load_stored_run(record, get_object_store())
+        except _CODE_FAULTS as fault:
+            _record_code_fault(store, run_id, fault)
+            return
+        _run_stored(stored, store, recorder)
+
+
+def _run_stored(stored: StoredRun, store: WorkflowRunStore, recorder: StepRecorder) -> None:
+    run_id = stored.record.run_id
+    report = RunReport(run_id, store)
+    outputs = stored.build_outputs(get_object_store())
+    entry = stored.load_entry_function()
+    run_to_end(
+        EngineRun(run_id, recorder, report, outputs, entry, stored.values, stored.solve_params)
+    )
+    signal_run_end(run_id, report.ended.exception())
+
+
+def _record_code_fault(store: WorkflowRunStore, run_id: str, fault: Exception) -> None:
+    note = f"the stored code cannot run: {fault}"
+    logger.error("workflow run %s failed: %s", run_id, note)
+    store.record_outcome(run_id, WorkflowRunStatus.FAILED, note=note)
+    signal_run_end(run_id)
