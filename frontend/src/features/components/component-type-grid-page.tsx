@@ -324,6 +324,7 @@ export function ComponentTypeGridPage({
 				rowId={rowId}
 				rowClasses={DRAFT_ROW_CLASSES}
 				focusCell={focusCell}
+				cellRange
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}

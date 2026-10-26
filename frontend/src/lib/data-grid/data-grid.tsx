@@ -31,9 +31,12 @@ import {
 	DropdownMenuTrigger,
 } from "#/ui/components/dropdown-menu";
 import { Input } from "#/ui/components/input";
-import { type DataGridColumn, toColDef } from "./columns";
+import { columnId, type DataGridColumn, toColDef } from "./columns";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
+import { type CellRange, useCellRange } from "./use-cell-range";
+
+export type { CellRange };
 
 interface DataGridProps<TRow> {
 	columns: DataGridColumn<TRow>[];
@@ -72,6 +75,13 @@ interface DataGridProps<TRow> {
 	onPaste?: (text: string, at: GridCell, rows: string[]) => void;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
+	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
+	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
+	// never in it. Escape, a sort and a filter clear it.
+	cellRange?: boolean;
+	// The range's rows and columns in the order the grid shows them, whenever they
+	// change; undefined once it is cleared.
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 }
 
 export interface GridCell {
@@ -157,9 +167,6 @@ const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // A click on one of these does its own thing, and does not open the row.
 const OWN_CLICK = "a, button, input, label, [role=menuitem], [role=checkbox]";
-
-const columnId = <TRow,>(column: DataGridColumn<TRow>) =>
-	column.colId ?? String(column.field);
 
 // A processCellCallback replaces the export's own use of a column's valueFormatter.
 function exportCell<TRow>(
@@ -256,8 +263,24 @@ export function DataGrid<TRow>({
 	onCellFocused,
 	onPaste,
 	onMeasured,
+	cellRange = false,
+	onCellRangeChange,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
+	const gridApi = useCallback(() => grid.current?.api, []);
+	const range = useCellRange({
+		api: gridApi,
+		enabled: cellRange,
+		columns,
+		onChange: onCellRangeChange,
+	});
+	const defaultColDef = useMemo(
+		() =>
+			range.cellClassRules === undefined
+				? DEFAULT_COLUMN
+				: { ...DEFAULT_COLUMN, cellClassRules: range.cellClassRules },
+		[range.cellClassRules],
+	);
 	const box = useRef<HTMLDivElement>(null);
 	const measured = useRef(onMeasured);
 	const reported = useRef(false);
@@ -463,6 +486,7 @@ export function DataGrid<TRow>({
 			)}
 			<div
 				className={fitRows ? undefined : "min-h-0 flex-1"}
+				ref={range.attach}
 				onPaste={
 					onPaste &&
 					((event) => {
@@ -486,7 +510,7 @@ export function DataGrid<TRow>({
 					ref={grid}
 					theme={gridTheme}
 					columnDefs={columnDefs}
-					defaultColDef={DEFAULT_COLUMN}
+					defaultColDef={defaultColDef}
 					rowData={rows}
 					getRowId={getRowId}
 					rowClassRules={rowClassRules}
@@ -524,7 +548,11 @@ export function DataGrid<TRow>({
 							focusOn(api, focusAfterFilter.current);
 							focusAfterFilter.current = undefined;
 						}
+						range.sync();
 					}}
+					onSortChanged={range.clear}
+					onFilterChanged={range.clear}
+					onDisplayedColumnsChanged={range.sync}
 					onCellFocused={
 						onCellFocused &&
 						(({ api }: CellFocusedEvent<TRow>) =>
