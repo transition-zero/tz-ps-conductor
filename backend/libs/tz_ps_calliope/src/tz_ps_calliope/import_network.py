@@ -18,7 +18,7 @@ import numpy.typing as npt
 import pandas as pd
 import yaml
 from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
-from tz_ps_models.float_array import are_equal_values
+from tz_ps_models.float_array import is_same_value
 from tz_ps_models.network import normalise_timesteps
 from tz_ps_models.values import MetadataValue, normalise_series
 
@@ -222,7 +222,7 @@ def _is_tech_level_only(placed: _PerNode, transmission: frozenset[str]) -> bool:
 
 def _is_uniform(by_node: Mapping[str, _Value], nodes: Sequence[str]) -> bool:
     found = [by_node.get(node, _UNSET) for node in nodes]
-    return all(value is not _UNSET and are_equal_values(value, found[0]) for value in found)
+    return all(value is not _UNSET and is_same_value(value, found[0]) for value in found)
 
 
 def _describe_conflict(placed: _PerNode) -> str:
