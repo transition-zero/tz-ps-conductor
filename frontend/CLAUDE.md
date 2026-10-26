@@ -171,6 +171,9 @@ Route loaders prefetch; components read from the cache.
   `noRestrictedImports` holds the bans. They are on imports, not the lockfile: `cmdk`
   depends on `@radix-ui/react-dialog`.
 - Flat directories, not atomic design.
+- **Warning text is `text-warning`; borders, icons, rings and dots are `warning-accent`,**
+  as are the tints behind text (`bg-warning-accent/10`). `text-warning` is the darker
+  colour that meets 4.5:1 on those tints; the accent meets only 3:1.
 - A newly added CLI component that trips a Biome rule joins the `overrides` entry in
   `biome.json`, for that rule only.
 - The shell's sections are `SECTIONS` in `src/features/shell/section.ts`; a new one

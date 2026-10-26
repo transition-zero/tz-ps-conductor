@@ -5,7 +5,7 @@ import { cell, componentsUrl, editCell, revealCell } from "./support/grid";
 import { hourlyTimesteps, iberia, uniqueName } from "./support/seed";
 import { expectScreen } from "./support/visual";
 
-const DRAFTED = /\bbg-warning\//;
+const DRAFTED = /\bbg-warning-accent\//;
 
 function draftBar(page: Page) {
 	return page.getByRole("region", { name: "Draft" });

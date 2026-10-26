@@ -62,7 +62,10 @@ export function messageOf({
 function TrimWarning({ value }: { value: string }) {
 	return (
 		<p className="flex animate-in items-center gap-1 text-warning duration-150 fade-in-0">
-			<WarningIcon aria-hidden className="size-4 shrink-0" />
+			<WarningIcon
+				aria-hidden
+				className="size-4 shrink-0 text-warning-accent"
+			/>
 			The spaces at the start and end will be removed.
 			<Tooltip>
 				<TooltipTrigger

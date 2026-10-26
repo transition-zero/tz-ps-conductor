@@ -351,7 +351,7 @@ export function GapPreview({
 									key={index}
 									className={cn(
 										"border-t",
-										gap && "bg-warning/10 text-warning",
+										gap && "bg-warning-accent/10 text-warning",
 									)}
 								>
 									<td className="px-3 py-1.5 tabular-nums">

@@ -70,7 +70,7 @@ export function SeriesDraftBar({
 			className={
 				stale
 					? "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-destructive/40 border-b bg-destructive/10 px-5 py-2.5 text-sm"
-					: "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-warning/40 border-b bg-warning/10 px-5 py-2.5 text-sm"
+					: "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-warning-accent/40 border-b bg-warning-accent/10 px-5 py-2.5 text-sm"
 			}
 		>
 			{stale ? (
@@ -86,7 +86,7 @@ export function SeriesDraftBar({
 				</>
 			) : (
 				<>
-					<Badge className="border-warning/50 bg-warning/10 font-semibold text-[11px] text-warning tracking-wide">
+					<Badge className="border-warning-accent/50 bg-warning-accent/10 font-semibold text-[11px] text-warning tracking-wide">
 						DRAFT
 					</Badge>
 					<span className="font-medium">{seriesCount(count)} changed</span>

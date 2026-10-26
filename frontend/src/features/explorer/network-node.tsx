@@ -164,7 +164,10 @@ function NetworkRunState({
 function DraftDot() {
 	return (
 		<>
-			<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+			<span
+				aria-hidden
+				className="size-1.5 shrink-0 rounded-full bg-warning-accent"
+			/>
 			<span className="sr-only">, unsaved changes</span>
 		</>
 	);
