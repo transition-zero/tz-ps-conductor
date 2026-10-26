@@ -1,5 +1,3 @@
-import { CaretUpDownIcon } from "@phosphor-icons/react";
-import { useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import {
 	type ComponentProps,
@@ -7,7 +5,6 @@ import {
 	useEffect,
 	useState,
 } from "react";
-import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { useAppForm } from "#/features/forms/app-form";
 import {
 	FieldControl,
@@ -16,8 +13,6 @@ import {
 } from "#/features/forms/field-message";
 import { nameRefusal } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
-import { projectLabel } from "#/features/projects/reserved-project";
-import { ProjectPickerList } from "#/features/shell/project-picker";
 import type { Network } from "#/sdk/generated/model/network";
 import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
@@ -35,12 +30,6 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "#/ui/components/popover";
-import { Skeleton } from "#/ui/components/skeleton";
 import { Textarea } from "#/ui/components/textarea";
 import {
 	COPY_FIELDS,
@@ -48,9 +37,11 @@ import {
 	DraftNotCopied,
 	suggestName,
 	useCopyNetworkInto,
-	useSourceVersions,
-	VersionSelect,
 } from "./copy-network";
+import {
+	DestinationFields,
+	useDestinationProject,
+} from "./destination-project";
 
 interface SaveAsNetworkDialogProps {
 	project: string;
@@ -107,7 +98,7 @@ export function SaveAsNetworkDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent className="sm:max-w-lg">
 				{open && (
 					<SaveAsNetworkForm
 						project={project}
@@ -123,7 +114,7 @@ export function SaveAsNetworkDialog({
 }
 
 function SaveAsNetworkForm({
-	project,
+	project: source,
 	name,
 	versionId,
 	onSubmittingChange,
@@ -136,38 +127,53 @@ function SaveAsNetworkForm({
 	onDone: () => void;
 }) {
 	const { copy, land } = useCopyNetworkInto();
-	const [picking, setPicking] = useState(false);
-	const { refusal, reset, refuse, clear } = useRefusal<CopyField>();
-	const { current, items: versionItems } = useSourceVersions({ project, name });
-	const initialVersion = versionId ?? current;
+	const { refusal, reset, refuse, show, clear } = useRefusal<
+		CopyField | "projectName"
+	>();
+	const {
+		project,
+		setProject,
+		projectNames,
+		projectSuggestion,
+		ensure: createChosenProject,
+	} = useDestinationProject(source, () => form.state.values.projectName, show);
 
 	const form = useAppForm({
 		defaultValues: {
-			project,
 			name: "",
-			versionId: initialVersion,
 			description: "",
+			projectName: projectSuggestion,
 		},
 		onSubmit: async ({ value }) => {
 			reset();
 			onSubmittingChange(true);
 			try {
+				const target = await createChosenProject();
+				if (target === undefined) {
+					return;
+				}
 				let created: Network;
 				try {
-					created = await copy({ project, name }, value);
+					created = await copy(
+						{ project: source, name },
+						{ ...value, project: target, versionId },
+					);
 				} catch (error) {
 					refuse(error, COPY_FIELDS);
 					return;
 				}
-				await land(created, project, onDone);
+				await land(created, source, onDone);
 			} finally {
 				onSubmittingChange(false);
 			}
 		},
 	});
 
-	const target = useStore(form.store, (state) => state.values.project);
-	const listed = useQuery(getListNetworksQueryOptions(target));
+	const listed = useQuery(
+		getListNetworksQueryOptions(project ?? "", {
+			query: { enabled: project !== undefined },
+		}),
+	);
 	const names = listed.data?.items.map((network) => network.name) ?? [];
 	const suggestion = suggestName(name, names);
 
@@ -185,12 +191,6 @@ function SaveAsNetworkForm({
 		}
 	}, [form, listed.data]);
 
-	useEffect(() => {
-		if (initialVersion !== "" && !form.getFieldMeta("versionId")?.isDirty) {
-			form.setFieldValue("versionId", initialVersion, { dontUpdateMeta: true });
-		}
-	}, [form, initialVersion]);
-
 	return (
 		<form
 			noValidate
@@ -203,61 +203,35 @@ function SaveAsNetworkForm({
 			<DialogHeader>
 				<DialogTitle>Save as new network</DialogTitle>
 				<DialogDescription>
-					Copies a version of {name} into a new network, in this project or
-					another. Results are not copied.
+					Copies {name} into a new network, in this project or another. Results
+					are not copied.
 				</DialogDescription>
 			</DialogHeader>
-			<DraftNotCopied project={project} name={name} />
+			<DraftNotCopied project={source} name={name} />
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
 			<FieldGroup>
-				<form.Field name="project">
-					{(field) => {
-						const message = refusal.fields.project;
-						return (
-							<Field data-invalid={message !== undefined}>
-								<FieldLabel htmlFor="save-as-project">Project</FieldLabel>
-								<Popover open={picking} onOpenChange={setPicking}>
-									<FieldControl error={message}>
-										<PopoverTrigger
-											role="combobox"
-											render={
-												<Button
-													id="save-as-project"
-													type="button"
-													variant="outline"
-													className="w-full justify-between font-normal"
-												/>
-											}
-										>
-											{projectLabel(field.state.value)}
-											<CaretUpDownIcon className="text-muted-foreground" />
-										</PopoverTrigger>
-									</FieldControl>
-									<PopoverContent
-										align="start"
-										className="w-(--anchor-width) p-0"
-									>
-										<ProjectsBoundary
-											fallback={<Skeleton className="m-2 h-8" />}
-										>
-											<ProjectPickerList
-												current={field.state.value}
-												currentNote="selected"
-												onPick={(picked) => {
-													setPicking(false);
-													clear("project");
-													clear("name");
-													field.handleChange(picked);
-												}}
-											/>
-										</ProjectsBoundary>
-									</PopoverContent>
-								</Popover>
-								<FieldMessage description="The project the new network goes into." />
-							</Field>
-						);
-					}}
-				</form.Field>
+				<form.Subscribe selector={(state) => state.isSubmitting}>
+					{(submitting) => (
+						<DestinationFields
+							form={form}
+							fields={{ projectName: "projectName" }}
+							idPrefix="save-as"
+							project={project}
+							projectNames={projectNames}
+							suggestion={projectSuggestion}
+							disabled={submitting}
+							projectRefusal={refusal.fields.project}
+							nameRefusal={refusal.fields.projectName}
+							onChoose={(next) => {
+								clear("project");
+								clear("projectName");
+								clear("name");
+								setProject(next);
+							}}
+							onEditName={() => clear("projectName")}
+						/>
+					)}
+				</form.Subscribe>
 				<form.Field
 					name="name"
 					validators={{
@@ -282,20 +256,6 @@ function SaveAsNetworkForm({
 							</Field>
 						);
 					}}
-				</form.Field>
-				<form.Field name="versionId">
-					{(field) => (
-						<VersionSelect
-							id="save-as-version"
-							value={field.state.value}
-							items={versionItems}
-							error={refusal.fields.version_id}
-							onChange={(next) => {
-								clear("version_id");
-								field.handleChange(next);
-							}}
-						/>
-					)}
 				</form.Field>
 				<form.Field name="description">
 					{(field) => {

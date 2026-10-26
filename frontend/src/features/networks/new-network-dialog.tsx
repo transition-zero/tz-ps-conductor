@@ -1,29 +1,18 @@
 import { PlusIcon, SpinnerIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
-import {
-	nameRefusal,
-	nextNewName,
-	projectNameProblem,
-} from "#/features/forms/names";
-import { mapProblem } from "#/features/forms/problem";
+import { nameRefusal, nextNewName } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
-import {
-	allProjectNames,
-	FIRST_PROJECTS_PAGE,
-} from "#/features/projects/project-pages";
 import { removeQueriesUnder } from "#/features/projects/remove-queries-under";
-import { isReservedProject } from "#/features/projects/reserved-project";
 import { useImportNetwork } from "#/sdk/generated/imports/imports";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
-import type { Project } from "#/sdk/generated/model/project";
 import {
 	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
@@ -31,11 +20,6 @@ import {
 	useCreateNetwork,
 	useUpdateNetwork,
 } from "#/sdk/generated/networks/networks";
-import {
-	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
-	useCreateProject,
-} from "#/sdk/generated/projects/projects";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
 import { getListRunsQueryKey } from "#/sdk/generated/runs/runs";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
@@ -71,11 +55,11 @@ import {
 	suggestName,
 	useCopyNetworkInto,
 } from "./copy-network";
+import { CopySourceFields, EMPTY_SOURCE } from "./copy-source-fields";
 import {
-	CopySourceFields,
-	type CopySourceValues,
-	EMPTY_SOURCE,
-} from "./copy-source-fields";
+	DestinationFields,
+	useDestinationProject,
+} from "./destination-project";
 import {
 	chooseFolderToImport,
 	openImportNetworks,
@@ -91,7 +75,6 @@ import {
 	settleImport,
 	stemName,
 } from "./network-import";
-import { ProjectField } from "./project-field";
 import {
 	defaultTimeAxis,
 	TimeAxisFields,
@@ -105,8 +88,7 @@ type NetworkField =
 	| "description"
 	| "timesteps"
 	| "file"
-	| "project"
-	| "version_id";
+	| "project";
 
 const FIELDS: readonly NetworkField[] = [
 	"name",
@@ -143,8 +125,6 @@ interface NewNetworkDialogProps {
 	mode?: NewNetworkMode;
 	// Renames this network instead: the name alone, starting from its own.
 	renaming?: string;
-	// Opens on "Copy a network" with this network as the source.
-	copying?: CopySource;
 }
 
 export function NewNetworkDialog({
@@ -154,7 +134,6 @@ export function NewNetworkDialog({
 	file,
 	mode,
 	renaming,
-	copying,
 }: NewNetworkDialogProps) {
 	const [submitting, setSubmitting] = useState(false);
 	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
@@ -181,16 +160,8 @@ export function NewNetworkDialog({
 					<NewNetworkForm
 						project={project}
 						renaming={renaming}
-						copying={copying}
 						file={file}
-						mode={
-							mode ??
-							(copying !== undefined
-								? "copy"
-								: file === undefined
-									? "empty"
-									: "load")
-						}
+						mode={mode ?? (file === undefined ? "empty" : "load")}
 						over={drop.over}
 						receive={receive}
 						onSubmittingChange={setSubmitting}
@@ -244,7 +215,6 @@ export function ImportNetworkButton({ project }: { project?: string }) {
 function NewNetworkForm({
 	project: startIn,
 	renaming,
-	copying,
 	file: loaded,
 	mode: startOn,
 	over,
@@ -254,7 +224,6 @@ function NewNetworkForm({
 }: {
 	project: string | undefined;
 	renaming: string | undefined;
-	copying: CopySource | undefined;
 	file: File | undefined;
 	mode: NewNetworkMode;
 	over: boolean;
@@ -264,7 +233,6 @@ function NewNetworkForm({
 }) {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	const createProject = useCreateProject();
 	const createNetwork = useCreateNetwork();
 	const updateNetwork = useUpdateNetwork();
 	const importNetwork = useImportNetwork();
@@ -286,7 +254,13 @@ function NewNetworkForm({
 	}, []);
 
 	// Undefined while the field holds New project.
-	const [project, setProject] = useState(startIn);
+	const {
+		project,
+		setProject,
+		projectNames,
+		projectSuggestion,
+		ensure: createChosenProject,
+	} = useDestinationProject(startIn, () => form.state.values.projectName, show);
 	const listed = useQuery(
 		getListNetworksQueryOptions(project ?? "", {
 			query: { enabled: project !== undefined },
@@ -334,12 +308,6 @@ function NewNetworkForm({
 		toast.success(`Renamed ${from} to ${renamed.name}.`);
 	};
 
-	const firstProjects = useQuery(
-		getListProjectsQueryOptions(FIRST_PROJECTS_PAGE),
-	);
-	const projectNames = useQueries(allProjectNames(firstProjects.data));
-	const projectSuggestion = nextNewName("New project", projectNames);
-
 	const installed = useQuery(getListFrameworksQueryOptions());
 	const frameworks =
 		installed.data?.items.map((framework) => framework.name) ?? [];
@@ -349,29 +317,6 @@ function NewNetworkForm({
 		clear("projectName");
 		clear("project");
 		setProject(next);
-	};
-
-	const createChosenProject = async (): Promise<string | undefined> => {
-		if (project !== undefined) {
-			return project;
-		}
-		let created: Project;
-		try {
-			created = await createProject.mutateAsync({
-				data: { name: form.state.values.projectName.trim() },
-			});
-		} catch (error) {
-			const { fields, form: whole } = mapProblem(error, ["name"]);
-			show({ fields: { projectName: fields.name }, form: whole });
-			return undefined;
-		}
-		// Kept if the network step fails, so a retry adds to it, not a second project.
-		setProject(created.name);
-		await queryClient.invalidateQueries({
-			queryKey: getListProjectsQueryKey(),
-		});
-		toast.success(`Created ${created.name}.`);
-		return created.name;
 	};
 
 	const openImported = (imported: NetworkImport) =>
@@ -488,7 +433,7 @@ function NewNetworkForm({
 	const submitCopy = async (value: {
 		name: string;
 		description: string;
-		copy: CopySourceValues;
+		copy: CopySource;
 	}) => {
 		onSubmittingChange(true);
 		try {
@@ -504,7 +449,6 @@ function NewNetworkForm({
 						name: value.name,
 						description: value.description,
 						project: target,
-						versionId: value.copy.versionId,
 					},
 				);
 			} catch (error) {
@@ -526,7 +470,7 @@ function NewNetworkForm({
 			timeAxis: defaultTimeAxis("none"),
 			file: loaded,
 			projectName: projectSuggestion,
-			copy: { ...EMPTY_SOURCE, ...copying },
+			copy: EMPTY_SOURCE,
 		},
 		onSubmit: async ({ value }) => {
 			reset();
@@ -684,14 +628,6 @@ function NewNetworkForm({
 		}
 	}, [form, preselected]);
 
-	useEffect(() => {
-		if (!form.getFieldMeta("projectName")?.isDirty) {
-			form.setFieldValue("projectName", projectSuggestion, {
-				dontUpdateMeta: true,
-			});
-		}
-	}, [form, projectSuggestion]);
-
 	const nameField = (
 		<form.Field
 			name="name"
@@ -787,55 +723,19 @@ function NewNetworkForm({
 			<DialogHeader>
 				<DialogTitle>New network</DialogTitle>
 			</DialogHeader>
-			<div className="grid grid-cols-2 gap-4">
-				<ProjectField
-					id="new-network-project"
-					label="Project"
-					project={project}
-					disabled={submitting}
-					error={refusal.fields.project}
-					warning={
-						project !== undefined && isReservedProject(project)
-							? "The network will not be in a project."
-							: undefined
-					}
-					onChange={chooseProject}
-					onCreate={() => chooseProject(undefined)}
-				/>
-				{project === undefined && (
-					<form.Field
-						name="projectName"
-						validators={{
-							onChange: ({ value }) =>
-								nameRefusal(value, projectNames, "project", projectNameProblem),
-						}}
-					>
-						{(field) => {
-							const message = shownError(
-								refusal.fields.projectName,
-								field.state.meta,
-							);
-							return (
-								<Field data-invalid={message !== undefined}>
-									<FieldLabel htmlFor="new-network-project-name">
-										Project name
-									</FieldLabel>
-									<MessageInput
-										id="new-network-project-name"
-										value={field.state.value}
-										onBlur={field.handleBlur}
-										onChange={(event) => {
-											clear("projectName");
-											field.handleChange(event.target.value);
-										}}
-										error={message}
-									/>
-								</Field>
-							);
-						}}
-					</form.Field>
-				)}
-			</div>
+			<DestinationFields
+				form={form}
+				fields={{ projectName: "projectName" }}
+				idPrefix="new-network"
+				project={project}
+				projectNames={projectNames}
+				suggestion={projectSuggestion}
+				disabled={submitting}
+				projectRefusal={refusal.fields.project}
+				nameRefusal={refusal.fields.projectName}
+				onChoose={chooseProject}
+				onEditName={() => clear("projectName")}
+			/>
 			<Tabs className="gap-4" value={mode} onValueChange={switchMode}>
 				<form.Subscribe selector={(state) => state.isSubmitting}>
 					{(formSubmitting) => (
@@ -885,9 +785,7 @@ function NewNetworkForm({
 								form={form}
 								fields="copy"
 								disabled={submitting}
-								versionRefusal={refusal.fields.version_id}
 								onEdit={() => {
-									clear("version_id");
 									clear("name");
 								}}
 							/>

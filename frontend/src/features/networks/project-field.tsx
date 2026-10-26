@@ -49,6 +49,7 @@ export function ProjectField({
 				<FieldControl error={error} warning={warning}>
 					<PopoverTrigger
 						id={id}
+						role="combobox"
 						disabled={disabled}
 						render={
 							<Button
@@ -71,6 +72,7 @@ export function ProjectField({
 					<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
 						<ProjectPickerList
 							current={project ?? ""}
+							currentNote="selected"
 							onPick={(picked) => choose(() => onChange(picked))}
 							onCreate={
 								onCreate === undefined ? undefined : () => choose(onCreate)

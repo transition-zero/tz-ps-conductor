@@ -1,6 +1,5 @@
 import { http } from "msw";
 import { expect, test } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
 import type { Network } from "#/sdk/generated/model/network";
 import {
 	getCopyNetworkMockHandler,
@@ -21,13 +20,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import {
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { renderWithRouter, screen, userEvent, within } from "#/test/render";
 import { server } from "#/test/server";
 
 const SOURCE = "Iberia 2035";
@@ -100,26 +93,13 @@ async function pick(dialog: HTMLElement, label: string, option: string) {
 	await userEvent.click(await screen.findByRole("option", { name: option }));
 }
 
-async function duplicateFrom(trigger: HTMLElement) {
-	await userEvent.click(trigger);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Duplicate network…" }),
-	);
-	return screen.findByRole("dialog", { name: "New network" });
-}
-
-test("the Copy a network tab copies the chosen version into the chosen project and opens the copy", async () => {
+test("the Copy a network tab copies the source into the chosen project and opens the copy", async () => {
 	// Arrange
 	const sent = arrange();
 	const dialog = await openCopyTab();
 	await pick(dialog, "From project", SOURCE);
 	await pick(dialog, "From network", "iberia-base");
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v7 Battery cost -18%",
-		),
-	);
-	await pick(dialog, "From version", "v6 Baseline");
+	expect(within(dialog).queryByLabelText("From version")).toBeNull();
 	await pick(dialog, "Project", OTHER);
 	expect(within(dialog).getByLabelText("Name")).toHaveValue(
 		"Copy of iberia-base",
@@ -138,7 +118,6 @@ test("the Copy a network tab copies the chosen version into the chosen project a
 	expect(sent.body).toEqual({
 		name: "Copy of iberia-base",
 		project: OTHER,
-		version_id: "v-6",
 	});
 	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
@@ -193,85 +172,6 @@ test("a copy with no source network chosen is refused before it is sent", async 
 	expect(sent.body).toBeUndefined();
 });
 
-test("Duplicate on the tree row opens the Copy a network tab with the source filled in", async () => {
-	// Arrange
-	const sent = arrange();
-	await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
-	});
-	const tree = within(
-		await screen.findByRole("navigation", { name: "Projects" }),
-	);
-
-	// Act
-	const dialog = await duplicateFrom(
-		await tree.findByRole("button", { name: "iberia-highvre actions" }),
-	);
-
-	// Assert
-	expect(
-		within(dialog).getByRole("tab", { name: "Copy a network" }),
-	).toHaveAttribute("aria-selected", "true");
-	expect(within(dialog).getByLabelText("From project")).toHaveTextContent(
-		SOURCE,
-	);
-	expect(within(dialog).getByLabelText("From network")).toHaveTextContent(
-		"iberia-highvre",
-	);
-	expect(within(dialog).getByLabelText("Project")).toHaveTextContent(SOURCE);
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("Name")).toHaveValue(
-			"Copy of iberia-highvre",
-		),
-	);
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v7 Battery cost -18%",
-		),
-	);
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Copy network" }),
-	);
-
-	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Copy of iberia-highvre" }),
-	).toBeInTheDocument();
-	expect(sent.params).toMatchObject({
-		project: SOURCE,
-		name: "iberia-highvre",
-	});
-	expect(sent.body).toEqual({
-		name: "Copy of iberia-highvre",
-		project: SOURCE,
-		version_id: "v-7",
-	});
-});
-
-test("Duplicate in the network list opens the Copy a network tab with the source filled in", async () => {
-	// Arrange
-	arrange();
-	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
-	const cell = within(
-		await screen.findByTestId(gridTestId.cell("iberia-highvre", "actions")),
-	);
-
-	// Act
-	const dialog = await duplicateFrom(
-		cell.getByRole("button", { name: "iberia-highvre actions" }),
-	);
-
-	// Assert
-	expect(
-		within(dialog).getByRole("tab", { name: "Copy a network" }),
-	).toHaveAttribute("aria-selected", "true");
-	expect(within(dialog).getByLabelText("From network")).toHaveTextContent(
-		"iberia-highvre",
-	);
-});
-
 test("the Copy a network tab says an open draft on the source is not copied", async () => {
 	// Arrange
 	arrange();
@@ -286,20 +186,16 @@ test("the Copy a network tab says an open draft on the source is not copied", as
 		],
 		{ baseVersion: "v-7" },
 	);
-	await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
-	});
-	const tree = within(
-		await screen.findByRole("navigation", { name: "Projects" }),
-	);
+	const dialog = await openCopyTab();
 
 	// Act
-	const dialog = await duplicateFrom(
-		await tree.findByRole("button", { name: "iberia-base actions" }),
-	);
+	await pick(dialog, "From project", SOURCE);
+	await pick(dialog, "From network", "iberia-base");
 
 	// Assert
-	expect(dialog).toHaveTextContent(
-		"Your unsaved draft on iberia-base is not copied.",
-	);
+	expect(
+		await within(dialog).findByText(
+			"Your unsaved draft on iberia-base is not copied.",
+		),
+	).toBeInTheDocument();
 });
