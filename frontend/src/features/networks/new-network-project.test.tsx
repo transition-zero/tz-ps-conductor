@@ -17,7 +17,13 @@ import {
 	projectPage,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 interface Posted {
@@ -355,4 +361,68 @@ test("a project name refused before it is sent holds nothing back once an existi
 	).toBeInTheDocument();
 	expect(posted.projects).toEqual([]);
 	expect(posted.networks.map(({ project }) => project)).toEqual(["Sandbox"]);
+});
+
+test("Choose folder with New project holds the dialog open while the project is created, and sends it once", async () => {
+	// Arrange
+	const posted = arrange();
+	let release: () => void = () => undefined;
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.post("*/projects", async ({ request }) => {
+			const body = (await request.json()) as { name: string };
+			posted.projects.push(body);
+			await held;
+			return HttpResponse.json(project(body.name), { status: 201 });
+		}),
+	);
+	const dialog = await openFromProjects("Import network");
+	await within(dialog).findByLabelText("Project name");
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Choose folder" }),
+	);
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Choose folder" }),
+	);
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+	expect(within(dialog).getByLabelText("Project")).toBeDisabled();
+	expect(dialog).toBeInTheDocument();
+	expect(posted.projects).toHaveLength(1);
+	release();
+	await waitFor(() => expect(dialog).not.toBeInTheDocument());
+});
+
+test("Choose folder with a taken project name shows the refusal on the field and sends nothing", async () => {
+	// Arrange
+	const posted = arrange({
+		projects: [project("_unassigned"), project("Sandbox")],
+	});
+	const dialog = await openFromProjects("Import network");
+	await typeInto(
+		await within(dialog).findByLabelText("Project name"),
+		"sandbox",
+	);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Choose folder" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("A project named Sandbox already exists."),
+	).toBeInTheDocument();
+	expect(within(dialog).getByLabelText("Project name")).toHaveAttribute(
+		"aria-invalid",
+		"true",
+	);
+	expect(posted.projects).toEqual([]);
+	expect(dialog).toBeInTheDocument();
 });

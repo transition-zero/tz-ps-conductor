@@ -253,6 +253,8 @@ function NewNetworkForm({
 	const { refusal, reset, refuse, show, clear } = useRefusal<NetworkField>();
 	const [importing, setImporting] = useState<string | undefined>(undefined);
 	const [failed, setFailed] = useState<NetworkImport | undefined>(undefined);
+	const [creatingProject, setCreatingProject] = useState(false);
+	const creatingProjectNow = useRef(false);
 	// An import outlives the dialog: once it is closed, a toast follows it instead.
 	const open = useRef(true);
 	const inFlight = useRef<ImportToast | undefined>(undefined);
@@ -534,7 +536,8 @@ function NewNetworkForm({
 
 	const mode = useStore(form.store, (state) => state.values.mode);
 	const file = useStore(form.store, (state) => state.values.file);
-	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	const submitting =
+		useStore(form.store, (state) => state.isSubmitting) || creatingProject;
 	const suggestion =
 		mode === "load" && file !== undefined && fileProblem(file) === undefined
 			? stemName(file, names)
@@ -546,31 +549,46 @@ function NewNetworkForm({
 		form.setFieldValue("mode", next);
 	};
 
-	const toFolderImport = (start: (project: string) => void) => {
+	const toFolderImport = async (start: (project: string) => void) => {
 		if (project !== undefined) {
 			onDone();
 			start(project);
 			return;
 		}
-		void createChosenProject().then((chosen) => {
+		if (creatingProjectNow.current) {
+			return;
+		}
+		creatingProjectNow.current = true;
+		setCreatingProject(true);
+		onSubmittingChange(true);
+		try {
+			const problems = await form.validateField("projectName", "submit");
+			if (problems.length > 0) {
+				form.setFieldMeta("projectName", (meta) => ({
+					...meta,
+					isTouched: true,
+				}));
+				return;
+			}
+			const chosen = await createChosenProject();
 			if (chosen !== undefined) {
 				onDone();
 				start(chosen);
 			}
-		});
+		} finally {
+			creatingProjectNow.current = false;
+			setCreatingProject(false);
+			onSubmittingChange(false);
+		}
 	};
 
 	const takeDrop = ({ files, entries }: FileDrop) => {
 		const [dropped] = files;
-		if (
-			renaming !== undefined ||
-			form.state.isSubmitting ||
-			dropped === undefined
-		) {
+		if (renaming !== undefined || submitting || dropped === undefined) {
 			return;
 		}
 		if (files.length > 1 || entries.some((entry) => entry.isDirectory)) {
-			toFolderImport((chosen) =>
+			void toFolderImport((chosen) =>
 				openImportNetworks(chosen, { kind: "dropped", entries }),
 			);
 			return;
@@ -726,12 +744,18 @@ function NewNetworkForm({
 			</div>
 			<Tabs className="gap-4" value={mode} onValueChange={switchMode}>
 				<form.Subscribe selector={(state) => state.isSubmitting}>
-					{(submitting) => (
+					{(formSubmitting) => (
 						<TabsList className="w-full">
-							<TabsTrigger value="empty" disabled={submitting}>
+							<TabsTrigger
+								value="empty"
+								disabled={formSubmitting || creatingProject}
+							>
 								New empty network
 							</TabsTrigger>
-							<TabsTrigger value="load" disabled={submitting}>
+							<TabsTrigger
+								value="load"
+								disabled={formSubmitting || creatingProject}
+							>
 								Load a network
 							</TabsTrigger>
 						</TabsList>
@@ -863,7 +887,9 @@ function NewNetworkForm({
 														clear("file");
 														field.handleChange(files[0]);
 													}}
-													onFolder={() => toFolderImport(chooseFolderToImport)}
+													onFolder={() =>
+														void toFolderImport(chooseFolderToImport)
+													}
 												/>
 											</FieldControl>
 										</Field>
@@ -889,34 +915,37 @@ function NewNetworkForm({
 				</p>
 			)}
 			<form.Subscribe selector={(state) => state.isSubmitting}>
-				{(submitting) => (
-					<DialogFooter>
-						<Button
-							type="button"
-							variant="outline"
-							disabled={submitting && importing === undefined}
-							onClick={onDone}
-						>
-							{importing === undefined ? "Cancel" : "Continue in background"}
-						</Button>
-						<Button type="submit" disabled={submitting}>
-							{!submitting ? (
-								loading ? (
-									"Import network"
+				{(formSubmitting) => {
+					const submitting = formSubmitting || creatingProject;
+					return (
+						<DialogFooter>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={submitting && importing === undefined}
+								onClick={onDone}
+							>
+								{importing === undefined ? "Cancel" : "Continue in background"}
+							</Button>
+							<Button type="submit" disabled={submitting}>
+								{!submitting ? (
+									loading ? (
+										"Import network"
+									) : (
+										"Create network"
+									)
+								) : loading ? (
+									<>
+										<SpinnerIcon className="animate-spin" />
+										Importing…
+									</>
 								) : (
-									"Create network"
-								)
-							) : loading ? (
-								<>
-									<SpinnerIcon className="animate-spin" />
-									Importing…
-								</>
-							) : (
-								"Creating…"
-							)}
-						</Button>
-					</DialogFooter>
-				)}
+									"Creating…"
+								)}
+							</Button>
+						</DialogFooter>
+					);
+				}}
 			</form.Subscribe>
 		</form>
 	);
