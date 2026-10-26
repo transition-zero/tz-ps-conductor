@@ -520,8 +520,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   call, for a test of the step. `@step` refuses a return type that is not a `Network`, a
   plain value, or a frozen pydantic model whose fields are of these; a type it cannot yet
   resolve is checked again at `add_step`.
-- **A run is a durable workflow, `run_workflow_durably(run_id)`, on the `tz-ps-workflow-run`
-  queue.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
+- **A run is a durable workflow, `run_workflow_durably(run_id)`, on the run queue of the
+  process that submits it, `tz-ps-workflow-run:<executor id>`.** `Workflow.run` checks and pins the values (`build_run_values`: a `NetworkRef` with
   no version becomes the current version, a saved `Network` becomes the version it holds,
   and a `Network` with unsaved changes is `UnsavedNetworkError`), writes the text
   `build_module_text` gives to `workflow-code/<code hash>.py` in the object store, creates
@@ -584,10 +584,13 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   run whose executor is not live (`WorkflowRunStore.list_unowned_runs`), queued and never
   started included. A process that has every step package moves the run to itself with
   `record_takeover`, a write guarded on the old executor, and then onto its own queue with
-  `DBOS.resume_workflow(id, queue_name=...)`, or submits it when no workflow was ever
-  enqueued. **Claim before you resume:** `resume_workflow` checks no executor. A process
-  without a package writes the note `waiting for a process with step package '<name>'`
-  and leaves the run. A process has a step's package when an entry point announces the
+  `DBOS.resume_workflow(id, queue_name=...)` (`submit_taken_over_run`), or submits it when no
+  workflow was ever enqueued. **Claim before you resume:** `resume_workflow` checks no
+  executor. A run whose durable workflow ended, while the store holds no end for it, fails
+  with the note `its durable workflow ended before the run recorded its end`, because
+  `resume_workflow` leaves an ended workflow as it is. A process without a package writes
+  the note `waiting for a process with step package '<name>'` with `record_note`, guarded
+  on the owner it read, and leaves the run. A process has a step's package when an entry point announces the
   step's module, the module imports cleanly, and the installed step's version is the one
   `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
   adds the beats, the run's `executor_id` and its `steps`.

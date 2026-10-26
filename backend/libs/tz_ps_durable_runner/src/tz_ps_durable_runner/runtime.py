@@ -12,9 +12,9 @@ import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import NoReturn, Protocol, override
+from typing import Final, NoReturn, Protocol, override
 
-from dbos import DBOS, DBOSConfig, Queue
+from dbos import DBOS, DBOSConfig, Queue, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
 from tz_ps_models import (
     FailureReason,
@@ -107,6 +107,10 @@ _lock = threading.Lock()
 _runtime: DurableRuntime | None = None
 _take_over_loop: TakeOverLoop | None = None
 
+_ENDED_STATUSES: Final = frozenset(
+    {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
+)
+
 
 def start_durable_runtime(runtime: DurableRuntime) -> None:
     """Rebinding on every call matters: rebuilding the composition root builds a fresh
@@ -119,7 +123,7 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
             # once, and a recovered step reads the runtime through _get_runtime.
             _runtime = runtime
             try:
-                _launch(runtime, uuid.uuid4().hex)
+                _start_dbos(runtime, uuid.uuid4().hex)
             except BaseException:
                 _runtime = None
                 _stop_take_over()
@@ -165,7 +169,7 @@ class _DropDbosCopyOfALoggedError(logging.Filter):
 logging.getLogger("dbos").addFilter(_DropDbosCopyOfALoggedError())
 
 
-def _launch(runtime: DurableRuntime, executor_id: str) -> None:
+def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     global _take_over_loop
     # The first beat comes before any run this process owns, or another process could
     # read the run's owner as stopped.
@@ -208,7 +212,7 @@ def _build_take_over() -> TakeOver:
         workflow_run_store=runtime.workflow_run_store,
         workflow_runs=runtime.workflow_runs,
         takeover_seconds=runtime.config.takeover_seconds,
-        resume_run=resume_workflow_run,
+        submit_taken_over_run=submit_taken_over_run,
     )
 
 
@@ -231,14 +235,19 @@ def submit_workflow_run(run_id: str) -> None:
     )
 
 
-def resume_workflow_run(run_id: str) -> None:
+def submit_taken_over_run(run_id: str) -> bool:
     """Moves the run's workflow to this process's run queue, or submits it when no workflow
-    was enqueued before its process stopped. The caller holds the run's take-over."""
+    was enqueued before its process stopped. Answers False for a workflow that ended, which
+    ``DBOS.resume_workflow`` would leave as it is. The caller holds the run's take-over."""
     workflow_id = build_run_workflow_id(run_id)
-    if DBOS.get_workflow_status(workflow_id) is None:
+    status = DBOS.get_workflow_status(workflow_id)
+    if status is None:
         submit_workflow_run(run_id)
-        return
+        return True
+    if status.status in _ENDED_STATUSES:
+        return False
     DBOS.resume_workflow(workflow_id, queue_name=build_run_queue_name(DBOS.executor_id))
+    return True
 
 
 def find_solve_queue() -> Queue | None:

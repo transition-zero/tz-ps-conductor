@@ -393,7 +393,7 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Imports have a queue of their own with the same limit. It also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Imports have a queue of their own with the same limit, and so does each process for its workflow runs. It also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
 | `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
@@ -401,12 +401,15 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 | `log_tail_lines` | `9000` | How many of an attempt's last solver log lines are kept. |
 | `log_poll_seconds` | `1.0` | How often a running solve's log file is read into the run store. |
 | `cancel_poll_seconds` | `1.0` | How often a running solve checks if its run is cancelled. See [Cancelling a run](#cancelling-a-run). |
+| `heartbeat_seconds` | `10.0` | How often this process writes a heartbeat to the jobs database. |
+| `takeover_seconds` | `300.0` | How old the last heartbeat of a process is before a live process takes over its work. It must be longer than `heartbeat_seconds`. |
 
 The three retry fields are read when a job is submitted and travel with it. Changing
 them affects jobs submitted afterwards; a job already in flight keeps the policy it
 started with, including across a restart.
 
-`worker_concurrency`, `cancel_poll_seconds` and the three log fields are fixed when the
+`worker_concurrency`, `cancel_poll_seconds`, the three log fields and the two heartbeat
+fields are fixed when the
 process launches and cannot be changed without restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
@@ -527,10 +530,13 @@ reason `retries_exhausted`.
 
 ### Operating notes
 
-- **Recovery happens at startup, not on first request.** The HTTP app's lifespan
-  builds the runner when the process starts and releases it on shutdown, so a
-  service that restarts overnight gets its interrupted solves moving again without
-  waiting for traffic.
+- **Recovery is a take-over, `takeover_seconds` after a process stops.** Each launch has an
+  executor id of its own and writes a heartbeat every `heartbeat_seconds`. A live process
+  continues the work of a process whose last heartbeat is older than `takeover_seconds`:
+  its solves and imports, and each workflow run whose step packages it has. A restarted
+  process does not know its old id, so its own interrupted work continues after that
+  limit, 5 minutes by default, not at once. The HTTP app's lifespan builds the runner when
+  the process starts, so the take-over runs without waiting for traffic.
 - **Run a single process.** A SQLite system database is a file on one machine, so
   the process that owns it must be the only one launching DBOS — `--workers 1`.
   A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
@@ -543,8 +549,7 @@ reason `retries_exhausted`.
   not succeeded, and 409 `results-expired` once that version, or its network, is deleted.
   A run that writes its result to a handover answers 409 `result-not-stored`.
 - **The application version is pinned, and bumping it is a deliberate act.** DBOS
-  recovers a workflow only when its executor id *and* application version match the
-  current process. Left derived, that version is a hash of the workflow source, so
+  recovers a workflow only when its application version matches the current process. Left derived, that version is a hash of the workflow source, so
   any unrelated edit would strand every in-flight job. `runtime.py` therefore pins
   it to a constant. Bump that constant whenever a step is added, removed or
   reordered in the solve workflow, because recovery replays by step position.

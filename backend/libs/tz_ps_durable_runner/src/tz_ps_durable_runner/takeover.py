@@ -13,35 +13,38 @@ from dataclasses import dataclass
 
 from dbos import DBOS, WorkflowStatusString
 from tz_ps_datawarehouse import ExecutorHeartbeatStore, WorkflowRunStore
-from tz_ps_models import RecordResult, WorkflowRunRecord
+from tz_ps_models import RecordResult, WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import WorkflowRuns
 
 logger = logging.getLogger(__name__)
 
 _STOP_SECONDS = 10.0
 
+_ENDED_WITHOUT_ITS_END = "its durable workflow ended before the run recorded its end"
+
 
 @dataclass(frozen=True)
 class TakeOver:
-    """``resume_run`` moves a run's durable workflow to this process's run queue."""
+    """``submit_taken_over_run`` puts a run's durable workflow on this process's run queue,
+    and answers False when that workflow ended, so no workflow can run it again."""
 
     executor_id: str
     heartbeats: ExecutorHeartbeatStore
     workflow_run_store: WorkflowRunStore
     workflow_runs: WorkflowRuns | None
     takeover_seconds: float
-    resume_run: Callable[[str], None]
+    submit_taken_over_run: Callable[[str], bool]
 
     def run_cycle(self) -> None:
         now = time.time()
         self.heartbeats.record_beat(self.executor_id, now)
         since = now - self.takeover_seconds
         live = {*self.heartbeats.list_live_executor_ids(since), self.executor_id}
-        self._recover_stopped_executors(live)
+        self._take_over_stopped_executors(live)
         self._take_over_runs(live)
         self.heartbeats.discard_beats_before(since)
 
-    def _recover_stopped_executors(self, live: set[str]) -> None:
+    def _take_over_stopped_executors(self, live: set[str]) -> None:
         """A recovered workflow run goes back to the run queue of the process that stopped,
         which no process takes work from, so ``_take_over_runs`` decides who runs it."""
         stopped = sorted(_list_executors_with_pending_workflows() - live)
@@ -66,10 +69,13 @@ class TakeOver:
             self._leave_run(run, missing)
             return
         store = self.workflow_run_store
-        if store.record_takeover(run.run_id, run.executor_id, self.executor_id) is (
+        if store.record_takeover(run.run_id, run.executor_id, self.executor_id) is not (
             RecordResult.APPLIED
         ):
-            self.resume_run(run.run_id)
+            return
+        if not self.submit_taken_over_run(run.run_id):
+            logger.error("workflow run %r failed: %s", run.run_id, _ENDED_WITHOUT_ITS_END)
+            store.record_outcome(run.run_id, WorkflowRunStatus.FAILED, note=_ENDED_WITHOUT_ITS_END)
 
     def _leave_run(self, run: WorkflowRunRecord, package: str) -> None:
         note = f"waiting for a process with step package {package!r}"
@@ -77,7 +83,7 @@ class TakeOver:
             logger.warning(
                 "leaving workflow run %r: this process has no step package %r", run.run_id, package
             )
-            self.workflow_run_store.record_note(run.run_id, note)
+            self.workflow_run_store.record_note(run.run_id, run.executor_id, note)
 
 
 def _list_executors_with_pending_workflows() -> set[str]:

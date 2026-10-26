@@ -185,12 +185,14 @@ def test_a_process_without_a_step_package_leaves_the_run_and_a_process_with_it_c
     get_runner()
     _wait_until(lambda: store.get(run_id).note is not None)
     left = store.get(run_id)
+    shown = str(get_workflow_run(run_id).get_status())
     resume = [sys.executable, str(_PACKAGE_CHILD), "continue", str(state_dir), run_id]
     with _run_child(resume, environment):
         _wait_until(lambda: store.get(run_id).status.is_terminal)
 
     # Assert
     assert str(left.state) == "running, waiting for a process with step package 'held-steps'"
+    assert shown == str(left.state)
     assert left.executor_id == started_by
     ended = store.get(run_id)
     assert (ended.status, ended.note) == (WorkflowRunStatus.SUCCEEDED, None)

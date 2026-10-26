@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from dbos import DBOS, SetWorkflowID
 from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.runtime import (
     build_run_queue_name,
@@ -132,7 +133,9 @@ def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> None:
     clear_dependencies()
 
 
-def _store_a_run_of_a_stopped_process(steps: types.ModuleType, tmp_path: Path) -> str:
+def _store_a_run_of_a_stopped_process(
+    steps: types.ModuleType, tmp_path: Path, run_id: str | None = None
+) -> str:
     workflow = Workflow("costs").add_variable("start", float)
     workflow.add_step("add", steps.add_cost, Var("start"))
     text = build_module_text(workflow._graph, "costs.py")
@@ -144,7 +147,7 @@ def _store_a_run_of_a_stopped_process(steps: types.ModuleType, tmp_path: Path) -
         values={"start": 1.0},
         steps=(required,),
     )
-    run_id = uuid4().hex
+    run_id = run_id or uuid4().hex
     get_workflow_run_store().create(run_id, request, executor_id=_STOPPED)
     return run_id
 
@@ -181,3 +184,29 @@ def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
     # Assert
     assert status is WorkflowRunStatus.SUCCEEDED
     assert get_workflow_run_store().get(run_id).executor_id not in (None, _STOPPED)
+
+
+@DBOS.workflow()
+def _end_at_once(run_id: str) -> None:
+    """Stands in for a run's durable workflow that ended before the run recorded its end."""
+
+
+def test_a_run_whose_durable_workflow_ended_without_its_end_fails_at_its_take_over(
+    install_step_package: Callable[..., None], quick_take_over: None, tmp_path: Path
+) -> None:
+    # Arrange
+    steps = _install(install_step_package, _STEPS.format(version=1))
+    assert steps is not None
+    get_runner()
+    run_id = uuid4().hex
+    with SetWorkflowID(build_run_workflow_id(run_id)):
+        DBOS.start_workflow(_end_at_once, run_id).get_result()
+    _store_a_run_of_a_stopped_process(steps, tmp_path, run_id)
+
+    # Act
+    status = _wait_for_the_end(run_id)
+
+    # Assert
+    assert status is WorkflowRunStatus.FAILED
+    note = get_workflow_run_store().get(run_id).note
+    assert note == "its durable workflow ended before the run recorded its end"
