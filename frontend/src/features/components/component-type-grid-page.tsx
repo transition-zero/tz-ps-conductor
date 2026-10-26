@@ -326,9 +326,7 @@ export function ComponentTypeGridPage({
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
-				exportColumnar={(shown) =>
-					columnarBodies(shown.map(componentBody), description)
-				}
+				exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
 				exportRow={exportedRow}
 				onMeasured={setGridWidth}
 				selection={{ selected, onChange: select }}

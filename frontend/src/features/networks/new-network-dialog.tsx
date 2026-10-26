@@ -588,7 +588,7 @@ function NewNetworkForm({
 						</AlertDescription>
 					</Alert>
 				)}
-				<TabsContent value={mode}>
+				<TabsContent value={mode} className="pb-2">
 					<FieldGroup>
 						<div className="grid grid-cols-2 gap-4">
 							{nameField}
