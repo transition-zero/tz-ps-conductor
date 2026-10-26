@@ -10,6 +10,7 @@ reporting that it never finished.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
@@ -39,16 +40,30 @@ class RunRequest(BaseModel):
     solve_params: Mapping[str, JsonValue] = {}
 
 
+class RunNameSpan(BaseModel):
+    """The runs submitted under ``project``, and ``network`` when given, created at or
+    after ``created_from`` and before ``created_before``. A bound left None is open."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    network: str | None = None
+    created_from: datetime | None = None
+    created_before: datetime | None = None
+
+
 class RunFilter(BaseModel):
     """Each field given narrows the runs to those whose network matches it; a field left
     None narrows nothing, so a filter naming a network but no project matches that name in
-    every project."""
+    every project. ``spans`` keeps the runs inside any one of them, so an empty tuple
+    keeps none."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
     network: str | None = None
     version_id: VersionId | None = None
+    spans: tuple[RunNameSpan, ...] | None = None
 
 
 class RunSubmission(NamedTuple):

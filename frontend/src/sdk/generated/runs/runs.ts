@@ -244,8 +244,10 @@ export const useCreateRun = <TError = ErrorType<Error>,
 /**
  * One page of the runs, newest first. `project` keeps one project's runs, and
  * `network` beside it one network's. A run is listed under the names its network
- * had when it was submitted, and a run whose network has since been deleted is
- * still listed.
+ * has now: a project or network renamed since the run was submitted lists it under
+ * the new name and no longer under the old. A run keeps the names it was submitted
+ * under in its own body, and a run whose network has since been deleted is still
+ * listed, under the names it last had.
  * @summary List the runs this deployment is tracking.
  */
 export const listRuns = async (params?: ListRunsParams, options?: Parameters<typeof customFetch>[1]): Promise<RunPage> => {

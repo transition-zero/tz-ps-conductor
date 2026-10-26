@@ -10,6 +10,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    NetworkAlias,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -18,6 +19,7 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     Outcome,
+    ProjectAlias,
     ProjectModel,
     ProjectRecord,
     RecordResult,
@@ -69,6 +71,9 @@ class ThreadedProjectWarehouse:
 
     async def exists(self, name: str) -> bool:
         return await to_thread(self._projects.exists, name)
+
+    async def list_aliases(self) -> list[ProjectAlias]:
+        return await to_thread(self._projects.list_aliases)
 
     async def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         return await to_thread(self._projects.list_network_records, project)
@@ -196,6 +201,13 @@ class ThreadedNetworkWarehouse:
             parent_version_id=parent_version_id,
         )
 
+    async def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        return await to_thread(
+            self._networks.rename, key, new_name, expected_version_id=expected_version_id
+        )
+
     async def delete(self, key: NetworkKey) -> None:
         await to_thread(self._networks.delete, key)
 
@@ -204,6 +216,9 @@ class ThreadedNetworkWarehouse:
 
     async def exists(self, key: NetworkKey) -> bool:
         return await to_thread(self._networks.exists, key)
+
+    async def list_aliases(self) -> list[NetworkAlias]:
+        return await to_thread(self._networks.list_aliases)
 
     async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         return await to_thread(self._networks.list_records, project)
