@@ -449,6 +449,11 @@ _PYPSA_TOLERANCES = {
     "CAPACITY_TOLERANCE_MW": 1e-6,
     "DISPATCH_TOLERANCE_MW": 1e-6,
 }
+_WRONG_TOLERANCES = f"the notebook does not set the tolerances {_PYPSA_TOLERANCES}"
+_NO_COMPARISON = (
+    "no cell from the plain PyPSA loop on asserts the objective, the gas p_nom and the "
+    "hourly gas dispatch within their tolerances"
+)
 
 
 def _find_cell(cells: list[str], start: int, *texts: str) -> int | None:
@@ -458,17 +463,17 @@ def _find_cell(cells: list[str], start: int, *texts: str) -> int | None:
     )
 
 
-def _list_asserted_names(source: str) -> set[str]:
+def _parse_asserted_names(source: str) -> set[str]:
     return {
-        name.id
+        child.id
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.Assert)
-        for name in ast.walk(node.test)
-        if isinstance(name, ast.Name)
+        for child in ast.walk(node.test)
+        if isinstance(child, ast.Name)
     }
 
 
-def _list_assigned_numbers(cells: list[str]) -> dict[str, object]:
+def _parse_assigned_tolerances(cells: list[str]) -> dict[str, object]:
     return {
         target.id: node.value.value
         for source in cells
@@ -479,7 +484,7 @@ def _list_assigned_numbers(cells: list[str]) -> dict[str, object]:
     }
 
 
-def _plain_pypsa_problems(cells: list[str]) -> list[str]:
+def _list_plain_pypsa_problems(cells: list[str]) -> list[str]:
     awaits = _find_cell(cells, 0, "await run")
     if awaits is None:
         return ["no cell awaits the workflow run"]
@@ -492,38 +497,58 @@ def _plain_pypsa_problems(cells: list[str]) -> list[str]:
         for name in (*_FRAMEWORK_IMPORTS, "tz_ps_pypsa", "# type: ignore")
         if name in source
     ]
-    if _list_assigned_numbers(cells) != _PYPSA_TOLERANCES:
-        problems.append(f"the notebook does not set the tolerances {_PYPSA_TOLERANCES}")
+    if _parse_assigned_tolerances(cells) != _PYPSA_TOLERANCES:
+        problems.append(_WRONG_TOLERANCES)
     if not any(
-        set(_PYPSA_TOLERANCES) <= _list_asserted_names(source) for source in cells[plain_loop:]
+        set(_PYPSA_TOLERANCES) <= _parse_asserted_names(source) for source in cells[plain_loop:]
     ):
-        problems.append(
-            "no cell from the plain PyPSA loop on asserts the objective, the gas p_nom and the "
-            "hourly gas dispatch within their tolerances"
-        )
+        problems.append(_NO_COMPARISON)
     return problems
 
 
 def test_the_workflow_example_checks_the_saved_version_against_plain_pypsa() -> None:
-    assert _plain_pypsa_problems(_read_code_cells(_RAISE_GAS)) == []
+    assert _list_plain_pypsa_problems(_read_code_cells(_RAISE_GAS)) == []
     assert _RAISE_GAS.name in _PRE_COMMIT_CONFIG.read_text(encoding="utf-8")
+
+
+def _find_comparison_cell(cells: list[str]) -> int:
+    return next(
+        i
+        for i, source in enumerate(cells)
+        if set(_PYPSA_TOLERANCES) <= _parse_asserted_names(source)
+    )
+
+
+def _keep_tolerance_lines(source: str) -> str:
+    return "\n".join(
+        line for line in source.splitlines() if line.split(" =")[0] in _PYPSA_TOLERANCES
+    )
 
 
 def test_the_plain_pypsa_check_flags_a_workflow_example_that_drifts() -> None:
     cells = _read_code_cells(_RAISE_GAS)
-    comparison = next(
-        i
-        for i, source in enumerate(cells)
-        if set(_PYPSA_TOLERANCES) <= _list_asserted_names(source)
-    )
+    comparison = _find_comparison_cell(cells)
     without_comparison = [source for i, source in enumerate(cells) if i != comparison]
     with_import = ["import pypsa", *cells]
     looser = [source.replace("= 1e-6", "= 1e-3") for source in cells]
 
-    assert _plain_pypsa_problems(without_comparison)
-    assert _plain_pypsa_problems(with_import)
-    assert _plain_pypsa_problems(looser)
-    assert _plain_pypsa_problems(["print(1)"]) == ["no cell awaits the workflow run"]
+    assert _list_plain_pypsa_problems(without_comparison) == [_WRONG_TOLERANCES, _NO_COMPARISON]
+    assert _list_plain_pypsa_problems(with_import) == [
+        "cell 0 contains 'import pypsa' before the plain PyPSA loop"
+    ]
+    assert _list_plain_pypsa_problems(looser) == [_WRONG_TOLERANCES]
+    assert _list_plain_pypsa_problems(["print(1)"]) == ["no cell awaits the workflow run"]
+
+
+def test_the_plain_pypsa_check_flags_a_comparison_cell_that_asserts_nothing() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    comparison = _find_comparison_cell(cells)
+    without_asserts = [
+        _keep_tolerance_lines(source) if i == comparison else source
+        for i, source in enumerate(cells)
+    ]
+
+    assert _list_plain_pypsa_problems(without_asserts) == [_NO_COMPARISON]
 
 
 def test_every_assertion_after_the_workflow_run_says_what_differs() -> None:

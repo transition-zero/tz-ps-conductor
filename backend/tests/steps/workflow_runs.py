@@ -153,7 +153,7 @@ def _list_records(context: WorkflowRunContext) -> list[StepRecord]:
 
 
 def _find_record(context: WorkflowRunContext, step_key: str) -> StepRecord | None:
-    return next((each for each in _list_records(context) if each.step_key == step_key), None)
+    return next((record for record in _list_records(context) if record.step_key == step_key), None)
 
 
 def _get_record(context: WorkflowRunContext, step_key: str) -> StepRecord:
@@ -168,26 +168,26 @@ def _get_solve_result(context: WorkflowRunContext, step_key: str) -> SolveResult
     return output
 
 
-def _solve_key(pass_number: int) -> str:
+def _build_solve_key(pass_number: int) -> str:
     return f"raise-loop/{pass_number}/solve"
 
 
-def _list_passes(first: int, last: int) -> range:
-    return range(first, last + 1)
+def _list_pass_numbers(first: int, last: int) -> list[int]:
+    return list(range(first, last + 1))
 
 
-def _gas_of_pass(pass_number: int) -> float:
+def _calculate_gas_mw_of_pass(pass_number: int) -> float:
     return _FIRST_GAS_MW + _STEP_MW * (pass_number - 1)
 
 
-def _read_gas_and_status(network: Network) -> tuple[object, NetworkStatus]:
+def _build_gas_and_status(network: Network) -> tuple[object, NetworkStatus]:
     return network.model.find_value(_GAS, "p_nom"), network.model.status
 
 
 def _read_solved_gas_and_status(
     context: WorkflowRunContext, record: StepRecord
 ) -> tuple[object, NetworkStatus]:
-    return _read_gas_and_status(_get_solve_result(context, record.step_key).network)
+    return _build_gas_and_status(_get_solve_result(context, record.step_key).network)
 
 
 def _list_quoted(text: str) -> list[str]:
@@ -198,7 +198,7 @@ def _get_current_version() -> Network:
     return Project.get(_PROJECT).get_network(_NETWORK)
 
 
-def _assert_written_by_the_run(context: WorkflowRunContext, network: Network, step: str) -> None:
+def _validate_written_by_the_run(context: WorkflowRunContext, network: Network, step: str) -> None:
     info = network.version_info
     assert info is not None
     expected = AuthoringStep(workflow_run_id=_get_run(context).run_id, step_key=step)
@@ -273,7 +273,7 @@ def _(workflow_run_context: WorkflowRunContext) -> None:
 def _(workflow_run_context: WorkflowRunContext, gas_mw: float, step_key: str) -> None:
     current = _get_current_version()
     assert current.model.find_value(_GAS, "p_nom") == pytest.approx(gas_mw, abs=1e-6), current.model
-    _assert_written_by_the_run(workflow_run_context, current, step_key)
+    _validate_written_by_the_run(workflow_run_context, current, step_key)
 
 
 @then(
@@ -288,7 +288,7 @@ def _(
     current = _get_current_version()
     assert current.model.status is NetworkStatus(status), current.version_info
     assert current.objective == pytest.approx(objective, abs=0.01), current.objective
-    _assert_written_by_the_run(workflow_run_context, current, step_key)
+    _validate_written_by_the_run(workflow_run_context, current, step_key)
 
 
 @then(parsers.re(r'^the step "(?P<step_key>[^"]+)" reads "(?P<status>[^"]+)"$'))
@@ -308,8 +308,8 @@ def _(workflow_run_context: WorkflowRunContext, number: int, status: str, gas_mw
         if record.step_key.startswith("raise-loop/")
     }
     assert max(passes) == number, passes
-    assert _get_record(workflow_run_context, _solve_key(number)).status is StepStatus(status)
-    result = _get_solve_result(workflow_run_context, _solve_key(number))
+    assert _get_record(workflow_run_context, _build_solve_key(number)).status is StepStatus(status)
+    result = _get_solve_result(workflow_run_context, _build_solve_key(number))
     assert result.network.model.find_value(_GAS, "p_nom") == pytest.approx(gas_mw, abs=1e-6), result
 
 
@@ -369,8 +369,8 @@ def _(workflow_run_context: WorkflowRunContext, step_key: str, objective: float)
 def _(
     workflow_run_context: WorkflowRunContext, first: int, last: int, status: str, word: str
 ) -> None:
-    for number in _list_passes(first, last):
-        record = _get_record(workflow_run_context, _solve_key(number))
+    for number in _list_pass_numbers(first, last):
+        record = _get_record(workflow_run_context, _build_solve_key(number))
         assert record.status is StepStatus(status), record
         assert word in (record.detail or ""), record
 
@@ -382,9 +382,9 @@ def _(
     )
 )
 def _(workflow_run_context: WorkflowRunContext, first: int, last: int) -> None:
-    for number in _list_passes(first, last):
-        result = _get_solve_result(workflow_run_context, _solve_key(number))
-        reason = _get_record(workflow_run_context, _solve_key(number)).detail
+    for number in _list_pass_numbers(first, last):
+        result = _get_solve_result(workflow_run_context, _build_solve_key(number))
+        reason = _get_record(workflow_run_context, _build_solve_key(number)).detail
         assert (result.is_feasible, result.detail, result.objective) == (False, reason, None)
 
 
@@ -395,9 +395,12 @@ def _(workflow_run_context: WorkflowRunContext, first: int, last: int) -> None:
     )
 )
 def _(workflow_run_context: WorkflowRunContext, first: int, last: int, status: str) -> None:
-    for number in _list_passes(first, last):
-        network = _get_solve_result(workflow_run_context, _solve_key(number)).network
-        assert _read_gas_and_status(network) == (_gas_of_pass(number), NetworkStatus(status))
+    for number in _list_pass_numbers(first, last):
+        network = _get_solve_result(workflow_run_context, _build_solve_key(number)).network
+        assert _build_gas_and_status(network) == (
+            _calculate_gas_mw_of_pass(number),
+            NetworkStatus(status),
+        )
 
 
 @then(
@@ -406,8 +409,8 @@ def _(workflow_run_context: WorkflowRunContext, first: int, last: int, status: s
     )
 )
 def _(workflow_run_context: WorkflowRunContext, first: int, last: int) -> None:
-    for number in _list_passes(first, last):
-        run_id = _get_solve_result(workflow_run_context, _solve_key(number)).run_id
+    for number in _list_pass_numbers(first, last):
+        run_id = _get_solve_result(workflow_run_context, _build_solve_key(number)).run_id
         log = get_runner().runs.read_log(run_id, limit=_LOG_LINES)
         solver_lines = [line.text for line in log.lines if line.source is LogSource.SOLVER]
         assert any("infeasible" in text.lower() for text in solver_lines), solver_lines
@@ -429,7 +432,7 @@ def _(
     run = _get_run(workflow_run_context)
     assert run.get_status().status is WorkflowRunStatus(run_status)
     later = _get_record(workflow_run_context, "save")
-    for number in _list_passes(first, last):
-        record = _get_record(workflow_run_context, _solve_key(number))
+    for number in _list_pass_numbers(first, last):
+        record = _get_record(workflow_run_context, _build_solve_key(number))
         assert record.finished_at is not None and record.finished_at <= later.started_at, record
         assert record.status is StepStatus(status), record
