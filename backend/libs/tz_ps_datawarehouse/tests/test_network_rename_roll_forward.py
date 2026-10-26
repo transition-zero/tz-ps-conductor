@@ -220,6 +220,7 @@ class TestJson:
         assert networks.list("acme") == [NEW]
         assert networks.get_version(NEW).network.find_component(EDIT) is not None
         assert _read_values(networks) == VALUES
+        assert _json_network_rename.list_intents(tmp_path) == []
 
     def test_an_intent_finished_between_listing_and_reading_is_skipped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
