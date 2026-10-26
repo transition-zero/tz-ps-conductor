@@ -218,7 +218,7 @@ CREATE TABLE version (
   version_number               int NOT NULL,
   parent_version_number        int,
   ancestors                    int[] NOT NULL,
-  keyframe_id         bigint NOT NULL,    -- section 4.3
+  keyframe_id                  bigint NOT NULL,    -- section 4.3
   changes_since_keyframe       int NOT NULL,
   title                        text NOT NULL,
   description                  text NOT NULL DEFAULT '',
@@ -236,6 +236,7 @@ CREATE TABLE version (
   network_description          text NOT NULL,
   metadata                     jsonb NOT NULL,
   timesteps                    text[] NOT NULL,
+  constraints                  jsonb NOT NULL,
   PRIMARY KEY (network_id, version_number),
   FOREIGN KEY (network_id, parent_version_number) REFERENCES version ON DELETE RESTRICT
 );
@@ -430,7 +431,7 @@ The same query, on `component` and `keyframe_component`, gives the components in
 1. Lock the network row with `SELECT ... FOR UPDATE`, so two saves on one network take their version numbers in turn. The same statement reads `current_version_number`.
 2. Read the components and values in the parent version, as in section 5.
 3. Diff the submitted model against them, value by value. `_diffing.py` diffs components today; the value-level diff is new code.
-4. Insert the version row: `version_number` = the network's highest plus one, `ancestors` = the new number in front of the parent's list, `keyframe_id` and `changes_since_keyframe` carried from the parent plus the count of changes the diff found, `last_accessed_at` = `created_at`. It goes in before the rows of steps 5 and 6, because their foreign keys on `added_in` and `removed_in` name it.
+4. Insert the version row: `version_number` = the network's highest plus one, `ancestors` = the new number in front of the parent's list, `keyframe_id` and `changes_since_keyframe` carried from the parent plus the count of changes the diff found, `last_accessed_at` = `created_at`, `constraints` = the custom constraints of the submitted model. It goes in before the rows of steps 5 and 6, because their foreign keys on `added_in` and `removed_in` name it.
 5. For each added or changed value, insert one value row with `added_in` = the new version number. For each added component, one component row.
 6. For each removed or changed value, insert one removal row. For each removed component, one component removal row and one removal row for each of its values.
 7. Run the guard: `UPDATE network SET current_version_number = :new WHERE network_id = :id AND current_version_number = :expected`. `:expected` is the version number that `expected_version_id` names, when the caller gives one. An id that is not the exact text of a version number, such as `01` or `v1`, names no version, so `:expected` is 0, which no version holds, and the guard raises `VersionConflictError`. When the caller gives none, `:expected` is the current version that step 1 read under the lock, so the guard passes. Zero rows raises `VersionConflictError`, and the rollback removes everything above.
