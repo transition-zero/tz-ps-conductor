@@ -597,6 +597,13 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   step's module, the module imports cleanly, and the installed step's version is the one
   `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
   adds the beats, the run's `executor_id` and its `steps`.
+- **`run.cancel()` stops a run before its next step** (#966 decision 5).
+  `WorkflowRunStore.record_cancel_request` marks a live run, and the engine reads the mark
+  in the store before each step, so a cancel works from any process; SQLite revision 0015
+  adds it. A step that runs when the cancel comes, such as a solve, runs to its end and
+  keeps its output. The private `RunCancelledError` then ends the run as `cancelled`, and
+  each loop around the step as `cancelled`. Until then `get_status()` reads `running, cancel
+  requested`. A cancel of a run that has ended changes nothing.
 - **`get_workflow_run(run_id)` is a handle to a run that any process started.** It starts
   the durable runtime and reads the record. The first read of `values` or of a step output
   reads the stored module and rebuilds the values and the output types from the parsed

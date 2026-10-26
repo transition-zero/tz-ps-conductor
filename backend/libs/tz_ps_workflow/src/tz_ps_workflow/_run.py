@@ -68,6 +68,11 @@ class WorkflowRun:
         """The status, with a note, for example why the run failed before any step could."""
         return self._store.get(self._run_id).state
 
+    def cancel(self) -> None:
+        """Stops the run before its next step. A step that runs, such as a solve, runs to its
+        end and keeps its output. A run that has ended stays as it is."""
+        self._store.record_cancel_request(self._run_id)
+
     def list_step_statuses(self) -> list[StepRecord]:
         return self._store.list_steps(self._run_id)
 

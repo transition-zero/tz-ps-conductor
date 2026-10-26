@@ -28,6 +28,10 @@ class RunReport:
         self._unwritten: dict[str, StepRecord] = {}
         self.ended: Future[None] = Future()
 
+    def is_cancel_requested(self) -> bool:
+        """Read from the store, so a cancel from any process reaches the run."""
+        return self._store.get(self._run_id).is_cancel_requested
+
     def record_run_started(self) -> None:
         self._store.mark_running(self._run_id)
 
@@ -72,6 +76,9 @@ class RunReport:
         self._update_step(
             step_key, status=StepStatus.INFEASIBLE, finished_at=_build_now(), detail=detail
         )
+
+    def record_step_cancelled(self, step_key: str) -> None:
+        self._update_step(step_key, status=StepStatus.CANCELLED, finished_at=_now())
 
     def record_step_not_converged(self, step_key: str) -> None:
         self._update_step(step_key, status=StepStatus.NOT_CONVERGED, finished_at=_build_now())
