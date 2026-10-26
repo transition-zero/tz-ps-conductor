@@ -1644,7 +1644,7 @@ components:
 
     IncomingReference:
       type: object
-      required: [component_type, field, port_family]
+      required: [component_type, field, pattern]
       properties:
         component_type:
           type: string
@@ -1655,17 +1655,29 @@ components:
             The field whose value names the component, e.g. `bus`, or the name of
             the port family whose members do, e.g. `bus` for Link's `bus2`, `bus3`
             and on.
-        port_family:
-          type: boolean
-          description: Whether `field` names a port family rather than one field.
+        pattern:
+          type: [string, 'null']
+          description: >-
+            The port family's `pattern`, which a member's whole name matches, as
+            the type's own description gives it. Null when `field` is one field, so a
+            non-null `pattern` says `field` names a port family.
 
     PortFamily:
       type: object
-      required: [name, base, input, pattern, references]
+      required: [name, base, input, pattern, members, references]
       properties:
         name:
           type: string
           description: The prefix each member carries, e.g. `bus`.
+        members:
+          type: string
+          description: >-
+            The members as a person reads them, for display only: `bus2, bus3, …`
+            for Link's `bus`, `flow_out[carriers=…, nodes=…]` for a Calliope
+            output, `cost_flow_cap[dimension=label, …]` for a Calliope input,
+            `none` where the type can hold no member, and `<name>…` from a
+            framework that says nothing more. Test a name with `pattern`, never
+            with this.
         pattern:
           type: string
           description: >-

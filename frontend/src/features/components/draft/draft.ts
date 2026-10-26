@@ -1,7 +1,6 @@
 import type { ComponentBatch } from "#/sdk/generated/model/componentBatch";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentOperation } from "#/sdk/generated/model/componentOperation";
-import { portMemberNumber } from "../port-member";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -37,12 +36,13 @@ export interface Draft {
 	entries: readonly DraftEntry[];
 }
 
-// A field, of any type, whose value names a component of the renamed type; a port
-// family's `field` is its prefix, matching each member (`bus` for `bus2`).
+// A field, of any type, whose value names a component of the renamed type. A port
+// family's `pattern` is the family's own, which each member's whole name matches;
+// a plain field's is null.
 export interface IncomingField {
 	type: string;
 	field: string;
-	portFamily: boolean;
+	pattern: string | null;
 }
 
 type RowStatus = "created" | "updated" | "deleted";
@@ -173,10 +173,9 @@ export function editField(
 }
 
 function namesTheType(attribute: string, incoming: IncomingField): boolean {
-	if (!incoming.portFamily) {
-		return attribute === incoming.field;
-	}
-	return portMemberNumber(incoming.field, attribute) !== undefined;
+	return incoming.pattern === null
+		? attribute === incoming.field
+		: new RegExp(incoming.pattern).test(attribute);
 }
 
 function rewrite(
