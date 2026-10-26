@@ -1,0 +1,13 @@
+# tz_ps_http
+
+Rules that only a change inside this package can break. `backend/CLAUDE.md` holds the
+error and HTTP resource rules other packages, or the contract, can break.
+
+- **Error responses are RFC 9457 problem documents.** `Problem` in `app.py` builds every
+  one, and `_PROBLEM_BY_ERROR` is where an exception type earns a status code. **Register
+  specific types there, never `ValueError` itself:** `ComposerError`, `ModelsError` and
+  pydantic's `ValidationError` all descend from it. A per-field failure goes in the
+  `errors` extension member, one `LocatedError` each.
+- **A route documents its errors with `build_problem_responses(...)`.** Do not inline
+  `Error.model_json_schema()`: its `#/$defs/...` references resolve nowhere in an OpenAPI
+  document.

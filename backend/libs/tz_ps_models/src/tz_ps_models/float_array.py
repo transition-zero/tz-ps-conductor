@@ -37,7 +37,7 @@ def _validate_float_array(
     """A read-only float64 copy of ``values``. A JSON ``null`` reads as NaN, as the readers of
     a stored series accept it."""
     try:
-        array = _convert_real_numbers(values)
+        array = _build_real_float_array(values)
     except (TypeError, ValueError):
         # numpy does not say which item it refused, and pydantic does.
         numbers = validate_numbers(np.asarray(values, dtype=object).tolist())
@@ -48,7 +48,7 @@ def _validate_float_array(
     return array
 
 
-def _convert_real_numbers(values: object) -> npt.NDArray[np.float64]:
+def _build_real_float_array(values: object) -> npt.NDArray[np.float64]:
     # numpy casts a complex array to float64 by dropping the imaginary part, with only a warning.
     if getattr(getattr(values, "dtype", None), "kind", None) == "c":
         raise TypeError("a complex number has no float64 form")
@@ -65,7 +65,7 @@ def set_arrays_read_only(values: Iterable[object]) -> None:
 def serialize_json_numbers(array: npt.NDArray[np.float64]) -> list[float | str]:
     listed: list[float | str] = array.tolist()
     for position in np.flatnonzero(~np.isfinite(array)).tolist():
-        listed[position] = _spell_non_finite_number(float(array[position]))
+        listed[position] = _serialize_non_finite_number(float(array[position]))
     return listed
 
 
@@ -74,16 +74,16 @@ def set_non_finite_spellings(dumped: dict[str, Any], held: Mapping[str, object])
     ``null``."""
     for key, value in held.items():
         if key in dumped and isinstance(value, float) and not math.isfinite(value):
-            dumped[key] = _spell_non_finite_number(value)
+            dumped[key] = _serialize_non_finite_number(value)
 
 
 def serialize_json_number(value: object) -> object:
     if isinstance(value, float) and not math.isfinite(value):
-        return _spell_non_finite_number(value)
+        return _serialize_non_finite_number(value)
     return value
 
 
-def _spell_non_finite_number(value: float) -> str:
+def _serialize_non_finite_number(value: float) -> str:
     if math.isnan(value):
         return "NaN"
     return "Infinity" if value > 0 else "-Infinity"
@@ -96,7 +96,7 @@ def normalise_metadata_value(value: Any) -> Any:
     return value
 
 
-def are_equal_values(left: object, right: object) -> bool:
+def is_same_value(left: object, right: object) -> bool:
     """NaN equals NaN and -0.0 equals 0.0, in an array, a number or a mapping of them."""
     if isinstance(left, np.ndarray) or isinstance(right, np.ndarray):
         return (
@@ -106,7 +106,7 @@ def are_equal_values(left: object, right: object) -> bool:
         )
     if isinstance(left, Mapping) and isinstance(right, Mapping):
         return left.keys() == right.keys() and all(
-            are_equal_values(value, right[key]) for key, value in left.items()
+            is_same_value(value, right[key]) for key, value in left.items()
         )
     if _is_nan(left) and _is_nan(right):
         return True

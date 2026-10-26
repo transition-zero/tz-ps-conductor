@@ -13,7 +13,7 @@ on:
       - "contracts/**"
       - ".github/workflows/frontend.yml"
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "frontend/**"
       - "!frontend/**/*.md"
@@ -22,6 +22,11 @@ on:
 
 permissions:
   contents: read
+
+# A PR labelled `macos`, from this repository and not a fork, also runs the check on the
+# self-hosted Mac, but only if it touches the paths above: they filter `labeled` too.
+# `labeled` fires for every label, so each other job skips a `labeled` run and only the
+# macOS one acts on it.
 
 # Every `run` step executes inside frontend/. This does NOT apply to `uses:`
 # actions, whose paths stay repo-relative.
@@ -32,10 +37,17 @@ defaults:
 jobs:
   check:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
-    runs-on: ubuntu-latest
+      || github.event.pull_request.base.ref == 'main')
+      && (github.event.action != 'labeled'
+      || github.event.label.name == 'macos' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    strategy:
+      fail-fast: false
+      # A `labeled` run is the macOS leg alone: the Linux one already ran on the push.
+      matrix:
+        os: ${{ fromJSON(github.event.action == 'labeled' && '["macos-self-hosted"]' || contains(github.event.pull_request.labels.*.name, 'macos') && github.event.pull_request.head.repo.full_name == github.repository && '["ubuntu-latest", "macos-self-hosted"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

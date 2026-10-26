@@ -33,8 +33,8 @@ from tz_ps_models.errors import (
 from tz_ps_models.float_array import (
     FloatArray,
     FloatArrayLike,
-    are_equal_values,
     build_empty_float_array,
+    is_same_value,
     set_arrays_read_only,
 )
 from tz_ps_models.types import NamedModel, StorableText
@@ -246,8 +246,8 @@ class Parameter(BaseModel):
         return (
             self.attribute == other.attribute
             and self.value_kind is other.value_kind
-            and are_equal_values(self.x_values, other.x_values)
-            and are_equal_values(self.values, other.values)
+            and is_same_value(self.x_values, other.x_values)
+            and is_same_value(self.values, other.values)
         )
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
