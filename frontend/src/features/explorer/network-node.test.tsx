@@ -114,6 +114,38 @@ test("on a type's route the network is open to its types, with counts and the em
 	]);
 });
 
+test("the empty types listed fold away again, keeping the open one", async () => {
+	// Arrange
+	arrange();
+	await renderWithRouter({
+		initialLocation:
+			"/projects/Iberia%202035/networks/iberia-base/components/stores",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "+ 1 empty type" }),
+	);
+	expect(typeLinks()).toContain("Line0 components");
+
+	// Act
+	await userEvent.click(
+		tree().getByRole("button", { name: "- hide unused types" }),
+	);
+
+	// Assert
+	expect(typeLinks()).toEqual([
+		"Bus412 components",
+		"Carrier9 components",
+		"Generator60 components",
+		"Store0 components",
+	]);
+	expect(
+		tree().getByRole("button", { name: "+ 1 empty type" }),
+	).toBeInTheDocument();
+	expect(
+		tree().queryByRole("button", { name: "- hide unused types" }),
+	).not.toBeInTheDocument();
+});
+
 test("a type in the tree links to its grid", async () => {
 	// Arrange
 	arrange();

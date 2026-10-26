@@ -186,14 +186,13 @@ function TypeItems({
 	const [unfolded, setUnfolded] = useState(false);
 	const counts = network.component_counts ?? {};
 	const countOf = (type: ComponentTypeSummary) => counts[type.url_token] ?? 0;
-	const folded = unfolded
-		? []
-		: types.filter(
-				(type) =>
-					countOf(type) === 0 &&
-					type.url_token !== currentType &&
-					!changed.has(type.url_token),
-			);
+	const unused = types.filter(
+		(type) =>
+			countOf(type) === 0 &&
+			type.url_token !== currentType &&
+			!changed.has(type.url_token),
+	);
+	const folded = unfolded ? [] : unused;
 	const listed = types.filter((type) => !folded.includes(type));
 
 	return (
@@ -230,6 +229,17 @@ function TypeItems({
 						className="px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
 					>
 						+ {plural(folded.length, "empty type")}
+					</button>
+				</SidebarMenuSubItem>
+			)}
+			{unfolded && unused.length > 0 && (
+				<SidebarMenuSubItem>
+					<button
+						type="button"
+						onClick={() => setUnfolded(false)}
+						className="px-2 py-1 text-muted-foreground text-xs hover:text-foreground"
+					>
+						- hide unused types
 					</button>
 				</SidebarMenuSubItem>
 			)}
