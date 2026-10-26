@@ -82,9 +82,6 @@ const EXPORT_LABEL = /^(series · \S+|curve · \d+ points?)$/;
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
 
-const FLAT_SERIES =
-	"A list on a series field must hold one list per name: [[…], […]]. Write single values per name as separate objects or rows.";
-
 // The x coordinates a curve's keys may be written as, as the server reads them.
 const BREAKPOINT = /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/;
 
@@ -413,7 +410,7 @@ interface PlannedValues {
 
 function planValues(
 	context: PlanContext,
-	{ cells, columnar }: FileRow,
+	{ cells }: FileRow,
 	target: DraftRow | undefined,
 	created: ReadonlySet<string>,
 	problems: string[],
@@ -434,15 +431,6 @@ function planValues(
 	for (const [header, field] of fields) {
 		const raw = cells.get(header);
 		if (raw === undefined) {
-			continue;
-		}
-		if (
-			columnar?.perName.has(header) &&
-			isSeriesCapable(field) &&
-			!Array.isArray(raw)
-		) {
-			problems.push(`${header}: ${FLAT_SERIES}`);
-			refused.add(field.name);
 			continue;
 		}
 		const current = target?.body[field.name];

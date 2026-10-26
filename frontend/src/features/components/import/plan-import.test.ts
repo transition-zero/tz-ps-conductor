@@ -1078,7 +1078,7 @@ describe("planImport: columnar JSON", () => {
 		]);
 	});
 
-	test("refuses a flat list on a series field as long as the timesteps", () => {
+	test("a flat list on a series field gives each name the value at its place, though it is as long as the timesteps", () => {
 		// Act
 		const planned = plan(
 			JSON.stringify({
@@ -1091,34 +1091,21 @@ describe("planImport: columnar JSON", () => {
 
 		// Assert
 		expect(
-			planned.rows.map(({ state, problems }) => [state, problems]),
+			planned.rows.map(({ name, state, values, series, problems }) => ({
+				name,
+				state,
+				values,
+				series,
+				problems,
+			})),
 		).toEqual(
-			Array.from({ length: 3 }, () => [
-				"refused",
-				[
-					"p_max_pu: A list on a series field must hold one list per name: [[…], […]]. Write single values per name as separate objects or rows.",
-				],
-			]),
-		);
-	});
-
-	test("refuses a flat list on a series field whatever its length, saying how to write single values", () => {
-		// Act
-		const planned = plan(
-			JSON.stringify({ name: ["G1", "G2"], bus: "B1", p_max_pu: [0.5, 0.7] }),
-			{ format: "json", timesteps: 3 },
-		);
-
-		// Assert
-		expect(
-			planned.rows.map(({ state, problems }) => [state, problems]),
-		).toEqual(
-			Array.from({ length: 2 }, () => [
-				"refused",
-				[
-					"p_max_pu: A list on a series field must hold one list per name: [[…], […]]. Write single values per name as separate objects or rows.",
-				],
-			]),
+			[0.1, 0.2, 0.3].map((p_max_pu, index) => ({
+				name: `G${index + 1}`,
+				state: "new",
+				values: { bus: "B1", p_max_pu },
+				series: {},
+				problems: [],
+			})),
 		);
 	});
 
