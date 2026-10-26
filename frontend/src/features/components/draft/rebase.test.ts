@@ -11,7 +11,7 @@ import {
 } from "./rebase";
 
 const BUS_REFERRERS = new Map<string, IncomingField[]>([
-	["buses", [{ type: "generators", field: "bus", portFamily: false }]],
+	["buses", [{ type: "generators", field: "bus", pattern: null }]],
 ]);
 
 function draftOf(...entries: DraftEntry[]): Draft {

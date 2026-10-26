@@ -575,6 +575,68 @@ describe("JSON", () => {
 			{ op: "create", type: "generators", name: "G1", body: { bus: "ES1" } },
 		]);
 	});
+
+	test("a columnar object adds a create per name, and Undo import restores the draft", async () => {
+		// Arrange
+		arrange();
+		const dialog = await importFile(
+			textFile(
+				"columnar.json",
+				JSON.stringify(
+					{ name: ["G1", "G2", "G3"], bus: "ES1", p_nom: [100, 250, 400] },
+					null,
+					2,
+				),
+			),
+		);
+		const table = await review(dialog);
+		expect(within(resultOf(table, "G3")).getByText("1.3")).toBeInTheDocument();
+
+		// Act
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Add 3" }),
+		);
+
+		// Assert
+		expect(entries()).toEqual(
+			[
+				["G1", 100],
+				["G2", 250],
+				["G3", 400],
+			].map(([name, p_nom]) => ({
+				op: "create",
+				type: "generators",
+				name,
+				body: { bus: "ES1", p_nom },
+			})),
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "Undo import" }));
+		expect(storedDraft()).toBeNull();
+	});
+
+	test("names a columnar object repeats are refused by their labels", async () => {
+		// Arrange
+		arrange();
+
+		// Act
+		const dialog = await importFile(
+			textFile(
+				"dupes.json",
+				JSON.stringify({ name: ["G1", "G2", "G1"], bus: "ES1" }),
+			),
+		);
+
+		// Assert
+		const table = await review(dialog);
+		expect(
+			table.getAllByText("Rows 1.1 and 1.3 share the name G1."),
+		).toHaveLength(2);
+		expect(
+			within(dialog).getByRole("button", {
+				name: "Add 1, leaving out 2 refused",
+			}),
+		).toBeEnabled();
+	});
 });
 
 describe("export", () => {
@@ -1180,7 +1242,32 @@ describe("refused files", () => {
 		// Assert
 		expect(
 			await within(dialog).findByText(
-				"The file holds 5,001 rows; an import takes at most 5,000.",
+				"The file holds 5,001 components; an import takes at most 5,000.",
+			),
+		).toBeInTheDocument();
+	});
+
+	test("the 5,000 cap counts the components columnar objects expand into", async () => {
+		// Arrange
+		arrange();
+		const names = (from: number) =>
+			Array.from({ length: 2501 }, (_, index) => `G${from + index}`);
+
+		// Act
+		const dialog = await importFile(
+			textFile(
+				"many.json",
+				JSON.stringify([
+					{ name: names(0), bus: "ES1" },
+					{ name: names(2501), bus: "ES1" },
+				]),
+			),
+		);
+
+		// Assert
+		expect(
+			await within(dialog).findByText(
+				"The file holds 5,002 components; an import takes at most 5,000.",
 			),
 		).toBeInTheDocument();
 	});

@@ -125,8 +125,13 @@ Route loaders prefetch; components read from the cache.
   by `useRefusal` (`src/features/forms/refusal.ts`), and a field's refusal clears when
   that field is edited. A refusal the client builds itself goes in with
   `useRefusal().show`.
-- **Every field's message goes through `FieldMessage`**, never `FieldError` or
-  `FieldDescription` directly, so a message appearing does not resize the form.
+- **A field's error or warning is shown on its control by `FieldControl`,** never on a
+  line below it: a red or amber border, and an icon whose tooltip holds the message,
+  which is also the control's accessible description. Its one child must pass
+  `className` and the `aria-*` props to the element that takes focus. A name input is
+  `MessageInput`, which adds the warning for spaces at either end. `FieldMessage` shows
+  only help text, never `FieldDescription` directly. A message for several fields or
+  the whole form is a `FieldError`.
 - **Names are trimmed, not refused,** with a warning for spaces at either end. A name in
   use is refused ignoring case, over the names already listed for that scope; the
   checks are in `src/features/forms/names.ts`. A create dialog suggests the next free
@@ -183,8 +188,11 @@ them is a review finding. Paths are under `src/`.
 
 | For | Use | From |
 | --- | --- | --- |
+| A field's error or warning on its control, as a coloured border and an icon's tooltip; a name input with it | `FieldControl`, `MessageInput` | `features/forms/field-message` |
+| A field's help text | `FieldMessage` | `features/forms/field-message` |
 | A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
+| Whether focus inside an element came from the keyboard, not a click; `:focus-visible` cannot tell them apart in a text input | `useKeyboardFocusWithin` | `ui/hooks/use-keyboard-focus` |
 | A drop of files on the window | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
 | The files of a chosen or dropped folder | `collectFiles`, `countLeftOut` | `lib/collect-files` |
 | A tree of rows with check boxes | `CheckTree` | `ui/components/check-tree` |
@@ -208,6 +216,11 @@ them is a review finding. Paths are under `src/`.
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
 | Cancelling a run in flight, with its confirm dialog and refusal toasts | `CancelRunButton`, `CancelRunIconButton` | `features/runs/cancel-run` |
+| A run's status as a dot or a pill | `RunDot`, `RunPill` | `features/runs/run-status` |
+| A run's link to its results or log, and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
+| Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
+| How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
+| The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
 | A write's `If-Match`, and the refresh after it | `ifMatch`, `settle` | `features/series/series-write` |
 | A whole series and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | One attribute's series across a type | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
@@ -216,6 +229,8 @@ them is a review finding. Paths are under `src/`.
 | An uploaded series file | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows | `readComponents` | `features/components/import/read-components` |
+| Many names from one value or one per name each, as the import and the Add sheet both mean it | `expandColumnar` | `features/components/import/read-components` |
+| A type's components as columnar JSON, which reads back as all unchanged | `columnarBodies` | `features/components/grid/columnar-export` |
 | A component file's headers matched to a type's fields | `mapColumns` | `features/components/import/map-columns` |
 | A component file planned row by row | `planImport` | `features/components/import/plan-import` |
 | The names a type's references may take | `referencedTypes`, `referenceNames` | `features/components/import/reference-names` |
@@ -268,6 +283,10 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
 
 ## Copy
 
+- **Add no text a part does not need.** No help line that restates a field's label or
+  says "Optional.", no dialog description of the obvious, no remark the user does not
+  act on. Keep a line only for what the user needs and cannot otherwise know, such as
+  a size limit, and put it in the control's own wording where it fits.
 - Sentence case for buttons, headings, menu items and dialog titles: "New project",
   "Go to Projects" (Projects is the page's name).
 - British spelling.

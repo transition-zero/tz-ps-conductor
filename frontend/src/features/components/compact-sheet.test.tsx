@@ -114,21 +114,21 @@ test.each([
 	["combobox", "Bus", "The bus the generator feeds."],
 	["checkbox", "Committable, default", "Use unit commitment."],
 ] as const)(
-	"a %s's description is its accessible description, shown only while its field has focus",
+	"a %s's description is its accessible description, shown under its name only while the name is hovered",
 	async (role, name, description) => {
 		// Arrange
 		arrange();
 		await renderComponentGrid();
 		const sheet = await openSheet();
 		const input = sheet.getByRole(role, { name });
-		const help = sheet.getByText(description);
-
-		// Assert
+		const label = input
+			.closest("[data-slot=field]")
+			?.querySelector("[data-slot=field-label]") as HTMLElement;
 		expect(input).toHaveAccessibleDescription(description);
-		expect(help).toHaveClass("sr-only");
+		expect(sheet.getByText(description)).toHaveClass("sr-only");
 
 		// Act
-		input.focus();
+		await userEvent.hover(label);
 
 		// Assert
 		await waitFor(() =>
@@ -136,7 +136,7 @@ test.each([
 		);
 
 		// Act
-		input.blur();
+		await userEvent.unhover(label);
 
 		// Assert
 		await waitFor(() =>
@@ -144,6 +144,87 @@ test.each([
 		);
 	},
 );
+
+test.each([
+	["textbox", "P Nom", "Nominal power."],
+	["combobox", "Bus", "The bus the generator feeds."],
+	["checkbox", "Committable, default", "Use unit commitment."],
+] as const)(
+	"a %s's description is shown under its name while it has keyboard focus",
+	async (role, name, description) => {
+		// Arrange
+		arrange();
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		const input = sheet.getByRole(role, { name });
+		input.focus();
+		await userEvent.tab();
+		expect(sheet.getByText(description)).toHaveClass("sr-only");
+
+		// Act
+		await userEvent.tab({ shift: true });
+
+		// Assert
+		expect(input).toHaveFocus();
+		expect(sheet.getByText(description)).not.toHaveClass("sr-only");
+
+		// Act
+		await userEvent.tab();
+
+		// Assert
+		expect(sheet.getByText(description)).toHaveClass("sr-only");
+	},
+);
+
+test("a click into a field does not show its description", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.click(sheet.getByRole("textbox", { name: "P Nom" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveFocus();
+	expect(sheet.getByText("Nominal power.")).toHaveClass("sr-only");
+});
+
+test("a required bool field left unset is marked invalid on its checkbox", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			HttpResponse.json(
+				params.type === "generators"
+					? componentTypeDescription("Generator", "generators", {
+							fields: [
+								field("active", {
+									display_name: "Active",
+									value_type: "bool",
+									required: true,
+								}),
+								field("p_nom", { display_name: "P Nom", default: 0 }),
+							],
+						})
+					: DESCRIPTIONS[String(params.type)],
+			),
+		),
+	);
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const name = sheet.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(name);
+	await userEvent.type(name, "ES2");
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	const active = sheet.getByRole("checkbox", { name: "Active, default" });
+	await waitFor(() => expect(active).toBeInvalid());
+	expect(active).toHaveAccessibleDescription("Active is required.");
+});
 
 test("a field with no description has none", async () => {
 	// Arrange
@@ -172,22 +253,6 @@ test("a refusal shows in the field it belongs to", async () => {
 	const bus = sheet.getByRole("combobox", { name: "Bus" });
 	const message = await sheet.findByText("Bus is required.");
 	expect(bus.closest("[data-slot=field]")).toContainElement(message);
-});
-
-test("a reference field's help stays shown while its picker is open", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	const sheet = await openSheet();
-
-	// Act
-	await userEvent.click(sheet.getByRole("combobox", { name: "Bus" }));
-	await screen.findByRole("option", { name: "ES1" });
-
-	// Assert
-	expect(sheet.getByText("The bus the generator feeds.")).not.toHaveClass(
-		"sr-only",
-	);
 });
 
 test("spaces around the name still warn in the compact sheet", async () => {
@@ -225,11 +290,7 @@ test("a field's error is part of its accessible description", async () => {
 	expect(bus).toHaveAccessibleDescription(
 		expect.stringContaining("Bus is required."),
 	);
-	const nameError = name
-		.closest("[data-slot=field]")
-		?.querySelector("[data-slot=field-error]");
-	expect(nameError).toHaveTextContent(/\S/);
-	expect(name).toHaveAccessibleDescription(nameError?.textContent ?? "");
+	expect(name).toHaveAccessibleDescription("ES1-solar is already in use.");
 });
 
 test("a field's warning is part of its accessible description", async () => {

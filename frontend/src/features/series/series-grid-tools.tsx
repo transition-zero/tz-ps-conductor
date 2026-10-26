@@ -1,7 +1,7 @@
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl } from "#/features/forms/field-message";
 import { shownError } from "#/features/forms/refusal";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { plural } from "#/lib/format-number";
@@ -20,7 +20,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
-import { Field, FieldLabel } from "#/ui/components/field";
+import { Field, FieldError, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
 import {
 	Select,
@@ -214,13 +214,14 @@ function RangeForm({
 					{(field) => (
 						<Field data-invalid={field.state.meta.errors.length > 0}>
 							<FieldLabel htmlFor="series-range-from">From</FieldLabel>
-							<Input
-								id="series-range-from"
-								className="font-mono"
-								value={field.state.value}
-								onChange={(event) => field.handleChange(event.target.value)}
-							/>
-							<FieldMessage error={shownError(undefined, field.state.meta)} />
+							<FieldControl error={shownError(undefined, field.state.meta)}>
+								<Input
+									id="series-range-from"
+									className="font-mono"
+									value={field.state.value}
+									onChange={(event) => field.handleChange(event.target.value)}
+								/>
+							</FieldControl>
 						</Field>
 					)}
 				</form.Field>
@@ -236,18 +237,19 @@ function RangeForm({
 				{(field) => (
 					<Field data-invalid={field.state.meta.errors.length > 0}>
 						<FieldLabel htmlFor="series-range-to">To</FieldLabel>
-						<Input
-							id="series-range-to"
-							className="font-mono"
-							value={field.state.value}
-							onChange={(event) => field.handleChange(event.target.value)}
-						/>
-						<FieldMessage error={shownError(undefined, field.state.meta)} />
+						<FieldControl error={shownError(undefined, field.state.meta)}>
+							<Input
+								id="series-range-to"
+								className="font-mono"
+								value={field.state.value}
+								onChange={(event) => field.handleChange(event.target.value)}
+							/>
+						</FieldControl>
 					</Field>
 				)}
 			</form.Field>
 			{refused && (
-				<FieldMessage error="Not a number, so it cannot be filled down." />
+				<FieldError>Not a number, so it cannot be filled down.</FieldError>
 			)}
 			{!fill && (
 				<form.Field
@@ -260,13 +262,14 @@ function RangeForm({
 					{(field) => (
 						<Field data-invalid={field.state.meta.errors.length > 0}>
 							<FieldLabel htmlFor="series-range-value">Value</FieldLabel>
-							<Input
-								id="series-range-value"
-								value={field.state.value}
-								placeholder="A number, NaN or Infinity"
-								onChange={(event) => field.handleChange(event.target.value)}
-							/>
-							<FieldMessage error={shownError(undefined, field.state.meta)} />
+							<FieldControl error={shownError(undefined, field.state.meta)}>
+								<Input
+									id="series-range-value"
+									value={field.state.value}
+									placeholder="A number, NaN or Infinity"
+									onChange={(event) => field.handleChange(event.target.value)}
+								/>
+							</FieldControl>
 						</Field>
 					)}
 				</form.Field>

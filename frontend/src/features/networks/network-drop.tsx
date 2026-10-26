@@ -1,15 +1,22 @@
+import { PlusIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { toastProblem } from "#/features/forms/problem";
-import { projectLabel } from "#/features/projects/reserved-project";
+import { NewProjectDialog } from "#/features/projects/new-project-dialog";
+import {
+	isReservedProject,
+	projectLabel,
+	RESERVED_PROJECT,
+} from "#/features/projects/reserved-project";
 import { ProjectPickerList } from "#/features/shell/project-picker";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
 import { plural } from "#/lib/format-number";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
 import { getListFrameworksQueryOptions } from "#/sdk/generated/registry/registry";
+import { Alert, AlertTitle } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -34,6 +41,13 @@ import { NewNetworkDialog } from "./new-network-dialog";
 interface Choosing {
 	project: string;
 	file: File;
+}
+
+type AskingStep = "pick" | "warn" | "create";
+
+interface Asking {
+	dropped: FileDrop;
+	step: AskingStep;
 }
 
 type DropScope =
@@ -65,7 +79,7 @@ export function NetworkDrop() {
 	const navigate = useNavigate();
 	const [choosing, setChoosing] = useState<Choosing | undefined>(undefined);
 	const [open, setOpen] = useState(false);
-	const [asking, setAsking] = useState<FileDrop | undefined>(undefined);
+	const [asking, setAsking] = useState<Asking | undefined>(undefined);
 
 	const choose = (next: Choosing) => {
 		setChoosing(next);
@@ -139,7 +153,14 @@ export function NetworkDrop() {
 		if (scope.kind === "project") {
 			importInto(scope.project, dropped);
 		} else {
-			setAsking(dropped);
+			setAsking({ dropped, step: "pick" });
+		}
+	};
+
+	const pick = (project: string) => {
+		setAsking(undefined);
+		if (asking !== undefined) {
+			importInto(project, asking.dropped);
 		}
 	};
 
@@ -166,15 +187,22 @@ export function NetworkDrop() {
 	return (
 		<>
 			<ChooseProjectDialog
-				dropped={asking}
-				onPick={(project) => {
-					const dropped = asking;
-					setAsking(undefined);
-					if (dropped !== undefined) {
-						importInto(project, dropped);
+				dropped={asking?.step === "create" ? undefined : asking?.dropped}
+				warning={asking?.step === "warn"}
+				onPick={pick}
+				onStep={(step) =>
+					setAsking((current) => current && { ...current, step })
+				}
+				onCancel={() => setAsking(undefined)}
+			/>
+			<NewProjectDialog
+				open={asking?.step === "create"}
+				onOpenChange={(next) => {
+					if (!next) {
+						setAsking((current) => current && { ...current, step: "pick" });
 					}
 				}}
-				onCancel={() => setAsking(undefined)}
+				onCreated={pick}
 			/>
 			{choosing !== undefined && (
 				<NewNetworkDialog
@@ -190,14 +218,20 @@ export function NetworkDrop() {
 
 function ChooseProjectDialog({
 	dropped,
+	warning,
 	onPick,
+	onStep,
 	onCancel,
 }: {
 	dropped: FileDrop | undefined;
+	warning: boolean;
 	onPick: (project: string) => void;
+	onStep: (step: AskingStep) => void;
 	onCancel: () => void;
 }) {
 	const [file] = dropped?.files ?? [];
+	const several =
+		dropped === undefined || isSeveral(dropped) || file === undefined;
 	return (
 		<Dialog
 			open={dropped !== undefined}
@@ -208,24 +242,74 @@ function ChooseProjectDialog({
 			}}
 		>
 			<DialogContent className="sm:max-w-md">
-				<DialogHeader>
-					<DialogTitle>Import into which project?</DialogTitle>
-					<DialogDescription>
-						{dropped === undefined || isSeveral(dropped) || file === undefined
-							? "The .nc files go to the import list of the project you choose."
-							: `${file.name} becomes a new network in the project you choose.`}
-					</DialogDescription>
-				</DialogHeader>
-				<div className="rounded-md border">
-					<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
-						<ProjectPickerList current="" onPick={onPick} />
-					</ProjectsBoundary>
-				</div>
-				<DialogFooter>
-					<Button type="button" variant="outline" onClick={onCancel}>
-						Cancel
-					</Button>
-				</DialogFooter>
+				{warning ? (
+					<>
+						<DialogHeader>
+							<DialogTitle>
+								Import into {projectLabel(RESERVED_PROJECT)}?
+							</DialogTitle>
+						</DialogHeader>
+						<Alert className="text-warning">
+							<WarningIcon />
+							<AlertTitle>
+								{several
+									? "The imported networks will not be in a project."
+									: "The imported network will not be in a project."}
+							</AlertTitle>
+						</Alert>
+						<DialogFooter>
+							<Button
+								type="button"
+								variant="outline"
+								className="sm:me-auto"
+								onClick={() => onStep("pick")}
+							>
+								Back
+							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								onClick={() => onStep("create")}
+							>
+								<PlusIcon />
+								New project
+							</Button>
+							<Button type="button" onClick={() => onPick(RESERVED_PROJECT)}>
+								Import
+							</Button>
+						</DialogFooter>
+					</>
+				) : (
+					<>
+						<DialogHeader>
+							<DialogTitle>Import into which project?</DialogTitle>
+							<DialogDescription>
+								{several
+									? "The .nc files go to the import list of the project you choose."
+									: `${file.name} becomes a new network in the project you choose.`}
+							</DialogDescription>
+						</DialogHeader>
+						<div className="rounded-md border">
+							<ProjectsBoundary fallback={<Skeleton className="m-2 h-8" />}>
+								<ProjectPickerList
+									current=""
+									onPick={(project) =>
+										isReservedProject(project)
+											? onStep("warn")
+											: onPick(project)
+									}
+									onCreate={() => onStep("create")}
+									reservedLast
+								/>
+							</ProjectsBoundary>
+						</div>
+						<DialogFooter>
+							<Button type="button" variant="outline" onClick={onCancel}>
+								Cancel
+							</Button>
+						</DialogFooter>
+					</>
+				)}
 			</DialogContent>
 		</Dialog>
 	);

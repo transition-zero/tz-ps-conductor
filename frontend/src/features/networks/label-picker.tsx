@@ -1,4 +1,5 @@
 import { CaretDownIcon } from "@phosphor-icons/react";
+import { cn } from "cn";
 import { useMemo, useState } from "react";
 import { formatCount } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
@@ -24,14 +25,18 @@ export function LabelPicker({
 	id,
 	labels,
 	value,
-	invalid,
 	onChange,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
 }: {
 	id: string;
 	labels: readonly string[];
 	value: string;
-	invalid: boolean;
 	onChange: (label: string) => void;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
 }) {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
@@ -58,11 +63,15 @@ export function LabelPicker({
 				id={id}
 				role="combobox"
 				aria-invalid={invalid}
+				aria-describedby={describedBy}
 				render={
 					<Button
 						type="button"
 						variant="outline"
-						className="w-full justify-between font-mono font-normal"
+						className={cn(
+							"w-full justify-between font-mono font-normal",
+							className,
+						)}
 					/>
 				}
 			>
