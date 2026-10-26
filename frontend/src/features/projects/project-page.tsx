@@ -1,18 +1,15 @@
 import {
 	type QueryClient,
-	useQueries,
-	useQuery,
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { toast } from "sonner";
-import { nameRefusal, projectNameProblem } from "#/features/forms/names";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
-import { NewNetworkButton } from "#/features/networks/new-network-dialog";
+import {
+	ImportNetworkButton,
+	NewNetworkButton,
+} from "#/features/networks/new-network-dialog";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import type { Project } from "#/sdk/generated/model/project";
 import {
 	getListNetworksSuspenseQueryOptions,
 	getListNetworkVersionsQueryOptions,
@@ -21,7 +18,6 @@ import {
 	getGetProjectQueryKey,
 	getGetProjectSuspenseQueryOptions,
 	getListProjectsQueryKey,
-	getListProjectsQueryOptions,
 	useUpdateProject,
 } from "#/sdk/generated/projects/projects";
 import { EditableText } from "#/ui/components/editable-text";
@@ -34,8 +30,6 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { ProjectActions } from "./project-actions";
-import { allProjectNames, FIRST_PROJECTS_PAGE } from "./project-pages";
-import { removeQueriesUnder } from "./remove-queries-under";
 import { isReservedProject, projectLabel } from "./reserved-project";
 
 export async function loadProjectPage(
@@ -59,16 +53,11 @@ export async function loadProjectPage(
 
 export function ProjectPage({ project }: { project: string }) {
 	const queryClient = useQueryClient();
-	const navigate = useNavigate();
 	const { data: record } = useSuspenseQuery(
 		getGetProjectSuspenseQueryOptions(project),
 	);
 	const { data: networks } = useSuspenseQuery(
 		getListNetworksSuspenseQueryOptions(project),
-	);
-	const first = useQuery(getListProjectsQueryOptions(FIRST_PROJECTS_PAGE));
-	const otherNames = useQueries(allProjectNames(first.data)).filter(
-		(name) => name !== project,
 	);
 	const updateProject = useUpdateProject();
 	const reserved = isReservedProject(project);
@@ -89,59 +78,11 @@ export function ProjectPage({ project }: { project: string }) {
 		}
 	};
 
-	const rename = async (next: string) => {
-		const name = next.trim();
-		if (name === project) {
-			return;
-		}
-		const problem = projectNameProblem(name);
-		const message =
-			problem === undefined
-				? nameRefusal(name, otherNames, "project")
-				: `${problem}.`;
-		if (message !== undefined) {
-			toast.error(message);
-			throw new Error(message);
-		}
-		let renamed: Project;
-		try {
-			renamed = await updateProject.mutateAsync({ project, data: { name } });
-		} catch (error) {
-			toastProblem(error, `Could not rename ${project}.`);
-			throw error;
-		}
-		// The old name's queries go only after leaving: the still-mounted page would
-		// refetch them and throw to the not-found state. No test pins this order: under
-		// jsdom the page leaves before it re-renders, so the tests pass either way.
-		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
-		await queryClient.invalidateQueries({
-			queryKey: getListProjectsQueryKey(),
-		});
-		await navigate({
-			to: "/projects/$project",
-			params: { project: renamed.name },
-			replace: true,
-		});
-		removeQueriesUnder(queryClient, getGetProjectQueryKey(project)[0]);
-		toast.success(`Renamed ${project} to ${renamed.name}.`);
-	};
-
 	return (
 		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
-					<PageHeaderTitle aria-label={projectLabel(project)}>
-						{reserved ? (
-							projectLabel(project)
-						) : (
-							<EditableText
-								value={project}
-								label="Name"
-								commit={rename}
-								className="text-[length:inherit] text-foreground"
-							/>
-						)}
-					</PageHeaderTitle>
+					<PageHeaderTitle>{projectLabel(project)}</PageHeaderTitle>
 					{!reserved && (
 						<PageHeaderSubtitle>
 							<EditableText
@@ -154,6 +95,7 @@ export function ProjectPage({ project }: { project: string }) {
 					)}
 				</PageHeaderHeading>
 				<PageHeaderActions>
+					<ImportNetworkButton project={project} />
 					<NewNetworkButton project={project} />
 					{!reserved && (
 						<ProjectActions

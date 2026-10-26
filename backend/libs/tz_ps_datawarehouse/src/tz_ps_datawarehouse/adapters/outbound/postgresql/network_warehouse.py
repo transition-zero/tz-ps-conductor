@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     CopiedFrom,
+    NetworkAlias,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -68,6 +69,7 @@ from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    NetworkRenameNotSupportedError,
     ProjectNotFoundError,
     VersionNotFoundError,
 )
@@ -228,6 +230,13 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             parent_version_id=parent_version_id,
         )
 
+    async def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        if not await self.exists(key):
+            raise_logged(logger, NetworkNotFoundError(key))
+        raise_logged(logger, NetworkRenameNotSupportedError(key))
+
     async def delete(self, key: NetworkKey) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
@@ -243,6 +252,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             found = await connection.execute(_select_network_id(key))
             return found.first() is not None
+
+    async def list_aliases(self) -> list[NetworkAlias]:
+        return []
 
     async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         statement = build_network_records_query()

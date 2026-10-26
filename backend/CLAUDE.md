@@ -225,7 +225,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   down: `DuckdbLimits` to each warehouse adapter, `SolveLimits` inside
   `SolverDependencies`. The solver log's settings in `durable` reach the run store as one
   `LogCap` and the solver as `SolverDependencies.log_poll_seconds`, never through
-  `StorageConfig`, `SolveRequest` or the sink.
+  `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds` reaches the
+  solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
 - **The frontend's `MAX_IMPORT_BYTES` repeats the default of
   `http_server.max_import_bytes`,** so a raised limit reaches only an API client. Change
   both together.
@@ -429,6 +430,11 @@ The run and job contracts are the `RunStore` docstrings
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.
+- **A cancel is recorded before its workflow is cancelled.** `Runner.cancel` calls
+  `RunStore.mark_cancelled`, then `Executor.cancel_solve`. The start-up sweep fails a job
+  with no outcome whose workflow cannot recover, so the other order leaves the run failed.
+- **A solver in the calling process may ignore `SolveRequest.cancellation`,** and its
+  solve then runs to its end. Only `LocalProcessSolver` kills its process on a cancel.
 
 ### Network file imports
 
@@ -486,6 +492,15 @@ DuckDB binds that solver alone.
 
 #### The handover
 
+- **A handover is deleted by an action, never by a clock.** Each of these deletes every
+  handover of the job:
+  - `record_outcome`, after it records the attempt.
+  - `Runner.cancel`, after `Executor.cancel_solve` succeeds, because a cancelled workflow
+    never reaches `record_outcome`.
+  - The solve step, when it reads the job as cancelled before the solver starts, and
+    again after the solver returns or raises. A solve can write its output handover
+    after the cancel's delete.
+  - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
 - **A handover is a copy of the numbers, never a reference to where a version keeps
   them:** git holds series as blobs, and a remote solve cannot reach the warehouse's disk.
 - **No `.nc` file passes between packages.** A reader opens one only through
@@ -566,6 +581,7 @@ test skips it (owner, 2026-10-23).
 | `configure_` | Apply settings to a process-wide resource | no absent case | a value a caller holds, which is `set_` |
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
+| `cancel_` | Ask running work to stop | raises when absent | ending a process-wide resource, which is `stop_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |

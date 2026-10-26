@@ -50,6 +50,8 @@ Paths are under `frontend/src/` unless given in full. `HTTP` is `backend/libs/tz
 
 **Decided:** A1: CSV, plus JSON as an array or JSON lines; no `.xlsx`. by @jdunkerley (in session, 2026-10-22).
 
+**Revised 2026-10-23 by @jdunkerley:** JSON may also hold columnar objects, whose `name` is a list and whose other values are each one value or one per name, and a file that opens with `{` is parsed whole before it is read as JSON lines (epic #1100, `docs/specs/2026-10-23-columnar-component-input-design.md`).
+
 ### B. Where the import lands — **Decided**
 
 - **B1: Into the draft, as one `updateDraft`.** Rows then show as created or changed in the grid, and the existing save, rebase and refusal paths apply.

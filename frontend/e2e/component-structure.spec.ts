@@ -108,7 +108,7 @@ test("Add puts a green row in the draft, warns of a dangling carrier, and the sa
 	await expect(row).not.toHaveClass(ADDED);
 	await expect(cell(page, "es-biomass", "carrier")).toContainText("biomass");
 	await expect(
-		page.getByRole("main").getByRole("heading", { name: "Generator 13" }),
+		page.getByRole("main").getByText("13 components", { exact: true }),
 	).toBeVisible();
 	await expect(
 		rail.getByRole("link", { name: "Generator 13 components" }),
@@ -198,7 +198,7 @@ test.describe("Delete a bus with referrers", () => {
 		);
 		await page.goto(componentsUrl("Iberia", "Iberia 2030", "generators"));
 		await expect(
-			page.getByRole("main").getByRole("heading", { name: "Generator 8" }),
+			page.getByRole("main").getByText("8 components", { exact: true }),
 		).toBeVisible();
 		await expect(page.getByRole("main").locator('[row-id^="pt-"]')).toHaveCount(
 			0,
@@ -279,9 +279,7 @@ test("Delete removes the rows selected in the grid", async ({
 	await saveDraft(page);
 
 	// Assert
-	await expect(
-		main.getByRole("heading", { name: "Generator 10" }),
-	).toBeVisible();
+	await expect(main.getByText("10 components", { exact: true })).toBeVisible();
 	await expect(main.locator('[row-id="es-coal"]')).toHaveCount(0);
 	await expect(main.locator('[row-id="fr-gas"]')).toHaveCount(0);
 });

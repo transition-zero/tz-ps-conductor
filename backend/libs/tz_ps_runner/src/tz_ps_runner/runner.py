@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.renames import list_name_spans
 from tz_ps_models import (
     FailureReason,
     Framework,
@@ -38,7 +39,14 @@ from tz_ps_models import (
 )
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
-from tz_ps_runner.errors import RunNotFinishedError, UnknownSolverError
+from tz_ps_runner.errors import (
+    RunCancelledError,
+    RunFinishedError,
+    RunHasNoResultsError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+    UnknownSolverError,
+)
 from tz_ps_runner.fold import build_run_result
 from tz_ps_runner.handover import HandoverSpace
 from tz_ps_runner.registry import SolverRegistry
@@ -73,6 +81,7 @@ class Runner:
         )
         self._waiters: dict[str, Future[Outcome]] = {}
         self._waiters_lock = threading.Lock()
+        self._handover = handover
         # Public because the durable runtime takes it as the workflow's SolveSteps.
         # We pass it self so it reports outcomes by calling back into mark_running /
         # update_job_status, the same inbound seam a remote executor's reply hits.
@@ -146,13 +155,64 @@ class Runner:
     def list_runs(
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:
-        return self.runs.list(filter, offset=offset, limit=limit)
+        """A filter naming a project, and a network beside it, also keeps the runs
+        submitted under each earlier name a rename moved to it."""
+        return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
-        return self.runs.read_count(filter)
+        return self.runs.read_count(self._build_filter_across_renames(filter))
+
+    def _build_filter_across_renames(self, filter: RunFilter | None) -> RunFilter | None:
+        if filter is None or filter.project is None or filter.spans is not None:
+            return filter
+        spans = list_name_spans(
+            self.projects.list_aliases(),
+            self.networks.list_aliases(),
+            filter.project,
+            filter.network,
+        )
+        return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
 
     def get_status(self, run_id: str) -> JobStatus:
         return self.get_latest_job(run_id).status
+
+    def get_job_status(self, job_id: str) -> JobStatus:
+        return self.runs.get_job(job_id).status
+
+    def cancel(self, run_id: str) -> None:
+        """A run already cancelled is left as it is. Raises RunNotFoundError for an unknown
+        run, RunFinishedError for one that succeeded or failed, and RunWritingResultsError
+        for one that began to write its results. A solve that runs now stops when its solver
+        next asks ``SolveRequest.cancellation``.
+        """
+        job_id = self.get_latest_job(run_id).job_id
+        # Recorded first: the start-up sweep fails a job with no outcome whose workflow
+        # is gone, so a stop between the two would leave the run failed, not cancelled.
+        status = self.runs.mark_cancelled(job_id)
+        # A live job refuses the cancel only once its version write began.
+        if not status.is_terminal:
+            raise RunWritingResultsError(run_id)
+        if status is not JobStatus.CANCELLED:
+            raise RunFinishedError(run_id, status.value)
+        self._set_waiter_result(job_id)
+        self._stop_the_work(job_id)
+
+    def _stop_the_work(self, job_id: str) -> None:
+        """The cancel is recorded and stands, so a failure here costs only the queue
+        slot: the solver and the publish each read the record."""
+        try:
+            self.executor.cancel_solve(job_id)
+        except Exception:
+            logger.exception("the executor could not stop job %r", job_id)
+        else:
+            self._discard_the_handovers(job_id)
+
+    def _discard_the_handovers(self, job_id: str) -> None:
+        """The start-up sweep deletes what a failure here leaves."""
+        try:
+            self._handover.discard_handovers(job_id)
+        except Exception:
+            logger.exception("could not discard the handovers of cancelled job %r", job_id)
 
     def find_outcome(self, run_id: str) -> Outcome | None:
         return self.get_latest_job(run_id).outcome
@@ -164,11 +224,11 @@ class Runner:
         # Results key to the run, so a further attempt must not hide them.
         run = self.get_run(run_id)
         if run.finished_at is None:
-            raise RunNotFinishedError(run_id, self.get_status(run_id).value)
+            raise self._build_no_results_error(run_id)
         if run.network is None:
             # It finished; there was simply no stored network for it to author.
             raise UnknownResultError(run_id)
-        key = read_current_key(self.projects, run, run.network)
+        key = read_current_key(self.projects, self.networks, run, run.network)
         try:
             version = run.output_version_id or self._find_authored_version(key, run_id)
             if version is None:
@@ -177,6 +237,12 @@ class Runner:
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
         return build_run_result(authored.network)
+
+    def _build_no_results_error(self, run_id: str) -> RunHasNoResultsError:
+        status = self.get_status(run_id)
+        if status is JobStatus.CANCELLED:
+            return RunCancelledError(run_id)
+        return RunNotFinishedError(run_id, status.value)
 
     def _find_authored_version(self, key: NetworkKey, run_id: str) -> VersionId | None:
         """A redelivered completion carries an outcome and no version, so the run names
@@ -225,6 +291,9 @@ class Runner:
         RUNNING when applied; the terminal status if a late 'started' arrived after
         the job already finished (see RunStore.mark_running)."""
         return self.runs.mark_running(job_id)
+
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        return self.runs.mark_publishing(job_id)
 
     def record_outcome(
         self,

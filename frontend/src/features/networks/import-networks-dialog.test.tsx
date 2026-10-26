@@ -55,14 +55,23 @@ async function openShell(listed = networkPage([])) {
 	return rendered;
 }
 
-async function importFolder(folder: FakeDirectory, listed = networkPage([])) {
-	const rendered = await openShell(listed);
+async function chooseFolderFromTheTree() {
 	await userEvent.click(
 		await tree().findByRole("button", { name: "Sandbox actions" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import folder" }),
+		await screen.findByRole("menuitem", { name: "Import network" }),
 	);
+	await userEvent.click(
+		within(await screen.findByRole("dialog")).getByRole("button", {
+			name: "Choose folder",
+		}),
+	);
+}
+
+async function importFolder(folder: FakeDirectory, listed = networkPage([])) {
+	const rendered = await openShell(listed);
+	await chooseFolderFromTheTree();
 	await userEvent.upload(
 		screen.getByLabelText("Folder to import"),
 		chosenFolder(folder),
@@ -552,12 +561,7 @@ test("a folder with no .nc files says so, with the files left out", async () => 
 test("an empty chosen folder says the folder holds no .nc files", async () => {
 	// Arrange
 	await openShell();
-	await userEvent.click(
-		tree().getByRole("button", { name: "Sandbox actions" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import folder" }),
-	);
+	await chooseFolderFromTheTree();
 
 	// Act
 	// userEvent.upload sends no change for an empty list, which a browser does.

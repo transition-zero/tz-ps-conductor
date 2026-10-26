@@ -83,6 +83,16 @@ Feature: A run's log is read from a cursor
     Then the log holds "Running HiGHS" and "Model status: Infeasible" from the solver
     And the log is complete
 
+  Scenario: A line the solver writes after its run is cancelled is not kept
+    When a run is submitted for "acme"/"baseline"
+    And the solver writes "Running HiGHS"
+    And the run is cancelled
+    And the solver writes "Iteration 1"
+    And the run's log is read
+    Then the API answers 200
+    And the log holds "Running HiGHS" from the solver
+    And the log is complete
+
   # The executor runs a crashed step again at the same attempt, as a durable recovery does.
   Scenario: A recovered attempt starts its log again
     When a run is submitted for "acme"/"baseline"

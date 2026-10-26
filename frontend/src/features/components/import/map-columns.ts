@@ -21,6 +21,8 @@ type Match = Exclude<Column, { role: "ignored" }> | { ignored: Ignored };
 
 const NAME: Match = { role: "name" };
 
+export const isNameKey = (key: string) => key === "name" || key === "Name";
+
 export function listed(items: readonly string[]): string {
 	return items.length < 2
 		? (items[0] ?? "")
@@ -56,7 +58,7 @@ function matcher(
 		}
 	}
 	const byKey = (key: string): Match | undefined => {
-		if (key === "name") {
+		if (isNameKey(key)) {
 			return NAME;
 		}
 		if (key === "component_type") {
@@ -78,9 +80,6 @@ function matcher(
 		return undefined;
 	};
 	const byDisplay = (text: string): Match | undefined => {
-		if (text === "Name") {
-			return NAME;
-		}
 		const field = displayed.get(text);
 		return field === undefined ? undefined : asField(field);
 	};

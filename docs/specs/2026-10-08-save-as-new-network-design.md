@@ -42,7 +42,7 @@ The source must be its current version (an older id is 404, as for restore); the
 ### 10. The dialog — **Decided (delegated)**
 "Save as new network…" in the network page's actions menu opens a dialog: a project picker, a name, the version to copy from (default current, listed as `v<n> <title>`), and an optional description. An open draft on the source is not copied, and the dialog says so.
 
-- **Another project is one choice away** (Decision 3). The project picker is the dialog's first field, beside the name, never behind an "advanced" toggle. It defaults to the source's project, lists every project (`<No Project>` included, through `projectLabel`), and can be searched by typing.
+- **Another project is one choice away** (Decision 3). The project picker is the dialog's first field, beside the name, never behind an "advanced" toggle. It defaults to the source's project, lists every project (`<No Project>`, through `projectLabel`, only once its listing holds a network or while it is the chosen project), and can be searched by typing.
 - **The name follows the project.** It is suggested as the next free variant of the source name among the chosen project's networks, and the name-in-use check runs against that project. Switching project re-suggests the name unless the person has typed one.
 - **On success:** a toast "Created <name> in <project>.", both projects' network lists and the explorer refreshed, and navigation to the new network.
 

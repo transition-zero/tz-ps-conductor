@@ -12,7 +12,21 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import ColumnElement, Connection, Row, ScalarSelect, Select, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Insert,
+    Row,
+    ScalarSelect,
+    Select,
+    and_,
+    false,
+    func,
+    literal,
+    or_,
+    select,
+    true,
+)
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
@@ -55,7 +69,13 @@ from tz_ps_datawarehouse.errors import (
     UnknownJobError,
 )
 from tz_ps_datawarehouse.log_cap import LogCap
-from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
+from tz_ps_datawarehouse.run_store import (
+    DurableRunStore,
+    RunFilter,
+    RunNameSpan,
+    RunRequest,
+    RunSubmission,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +88,8 @@ _LATEST_JOB = JOBS.alias("latest_job")
 _UNREADABLE_DETAIL = "the stored outcome could not be read"
 
 _DEFAULT_LOG_CAP = LogCap()
+
+_APPENDED_FIELDS = ("at", "source", "text")
 
 _RESTART_TEXT = "The attempt restarted after a recovery; the lines it wrote before were dropped."
 
@@ -187,6 +209,27 @@ class SqliteRunStore(DurableRunStore):
         logger.info("job %r is running", job_id)
         return JobStatus.RUNNING
 
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        with self._engine.begin() as connection:
+            started = func.coalesce(JOBS.c.version_write_started_at, _build_now_timestamp())
+            if _advance(connection, job_id, {"version_write_started_at": started}):
+                logger.info("job %r is publishing its results", job_id)
+            return self._get_job(connection, job_id).status
+
+    def mark_cancelled(self, job_id: str) -> JobStatus:
+        cancelled = {
+            "status": JobStatus.CANCELLED.value,
+            "outcome_json": serialize_model(Outcome.build_cancelled()),
+            "finished_at": _build_now_timestamp(),
+        }
+        with self._engine.begin() as connection:
+            if _advance(connection, job_id, cancelled, JOBS.c.version_write_started_at.is_(None)):
+                _close_the_run_of_job(
+                    connection, job_id, finished=False, output_version_id=None, measurements=None
+                )
+                logger.info("job %r is cancelled", job_id)
+            return self._get_job(connection, job_id).status
+
     def record_outcome(
         self,
         job_id: str,
@@ -216,11 +259,13 @@ class SqliteRunStore(DurableRunStore):
     def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
         with self._engine.begin() as connection:
             run_id = self._get_job(connection, job_id).run_id
-            if lines:
-                rows = [_serialize_log_line(run_id, job_id, attempt, line) for line in lines]
-                connection.execute(RUN_LOG_LINES.insert(), rows)
+            append = _build_append_to_a_live_job(job_id, attempt, lines)
+            written = connection.execute(append).rowcount
+            if written:
                 _drop_the_lines_past_the_cap(connection, run_id, job_id, attempt, self._log_cap)
-        logger.debug("logged %d lines for job %r attempt %d", len(lines), job_id, attempt)
+        logger.debug(
+            "logged %d of %d lines for job %r attempt %d", written, len(lines), job_id, attempt
+        )
 
     def restart_log(self, job_id: str, attempt: int) -> None:
         with self._engine.begin() as connection:
@@ -349,6 +394,34 @@ def _count_the_restarts(connection: Connection, attempt: JobAttempt) -> int:
         )
     ).scalar()
     return count or 0
+
+
+def _build_append_to_a_live_job(job_id: str, attempt: int, lines: Sequence[LogLine]) -> Insert:
+    """One statement, so a line that arrives after the job ended is not kept."""
+    each = func.json_each(_serialize_appended_lines(lines)).table_valued("key", "value")
+    rows = (
+        select(
+            JOBS.c.run_id,
+            JOBS.c.job_id,
+            literal(attempt),
+            *(func.json_extract(each.c.value, f"$.{name}") for name in _APPENDED_FIELDS),
+        )
+        .select_from(JOBS.join(each, true()))
+        .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
+        .order_by(each.c.key)
+    )
+    return RUN_LOG_LINES.insert().from_select(
+        ["run_id", "job_id", "attempt", *_APPENDED_FIELDS], rows
+    )
+
+
+def _serialize_appended_lines(lines: Sequence[LogLine]) -> str:
+    return json.dumps(
+        [
+            {"at": line.at.isoformat(), "source": line.source.value, "text": line.text}
+            for line in lines
+        ]
+    )
 
 
 def _serialize_log_line(run_id: str, job_id: str, attempt: int, line: LogLine) -> dict[str, Any]:
@@ -492,7 +565,23 @@ def _build_columns_naming(filter: RunFilter | None) -> list[ColumnElement[bool]]
         RUNS.c.network_name: filter.network,
         RUNS.c.network_version_id: filter.version_id,
     }
-    return [column == value for column, value in named.items() if value is not None]
+    columns = [column == value for column, value in named.items() if value is not None]
+    if filter.spans is not None:
+        columns.append(or_(false(), *(_build_columns_inside(span) for span in filter.spans)))
+    return columns
+
+
+def _build_columns_inside(span: RunNameSpan) -> ColumnElement[bool]:
+    """``created_at`` is compared as text, which orders as time only because every stamp
+    is written by ``_build_now_timestamp``'s UTC ``isoformat``."""
+    columns = [RUNS.c.network_project == span.project]
+    if span.network is not None:
+        columns.append(RUNS.c.network_name == span.network)
+    if span.created_from is not None:
+        columns.append(RUNS.c.created_at >= span.created_from.astimezone(UTC).isoformat())
+    if span.created_before is not None:
+        columns.append(RUNS.c.created_at < span.created_before.astimezone(UTC).isoformat())
+    return and_(*columns)
 
 
 def _create_run_row(
@@ -577,11 +666,16 @@ def _parse_objective(stored: str | None) -> ExtendedFloat | None:
     return cast(ExtendedFloat, normalise_extended_float(float(stored)))
 
 
-def _advance(connection: Connection, job_id: str, values: dict[str, Any]) -> bool:
+def _advance(
+    connection: Connection,
+    job_id: str,
+    values: dict[str, Any],
+    *guards: ColumnElement[bool],
+) -> bool:
     return bool(
         connection.execute(
             JOBS.update()
-            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES))
+            .where(JOBS.c.job_id == job_id, JOBS.c.status.in_(_LIVE_STATUSES), *guards)
             .values(**values)
         ).rowcount
     )
@@ -591,20 +685,35 @@ def _claim_dispatch(connection: Connection, job_id: str, workflow_id: str) -> bo
     return bool(
         connection.execute(
             JOBS.update()
-            .where(JOBS.c.job_id == job_id, JOBS.c.workflow_id.is_(None))
+            .where(
+                JOBS.c.job_id == job_id,
+                JOBS.c.status.in_(_LIVE_STATUSES),
+                JOBS.c.workflow_id.is_(None),
+            )
             .values(workflow_id=workflow_id)
         ).rowcount
     )
 
 
 def _report_refused_dispatch(job: Job) -> RecordResult:
-    logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
+    if job.status is JobStatus.CANCELLED:
+        logger.info("job %r was cancelled before its dispatch", job.job_id)
+        return RecordResult.CANCELLED
+    if job.workflow_id is None:
+        logger.info("job %r ended before its dispatch", job.job_id)
+    else:
+        logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
     return RecordResult.DUPLICATE
 
 
 def _report_refused_outcome(job: Job, outcome: Outcome) -> RecordResult:
     if outcome.status is job.status:
         return RecordResult.DUPLICATE
+    if job.status is JobStatus.CANCELLED:
+        logger.info(
+            "job %r was cancelled; its %s outcome is dropped", job.job_id, outcome.status.value
+        )
+        return RecordResult.CANCELLED
     logger.error(
         "conflicting outcome for job %r: recorded %s, refused %s",
         job.job_id,
@@ -688,8 +797,10 @@ def _build_outcome(row: Row[Any]) -> Outcome | None:
 
 
 def _build_stand_in_outcome(status: JobStatus) -> Outcome | None:
-    """The status column is authoritative: a failed job still reports a failure, while a
-    succeeded one has lost the reference to its results and can report none."""
+    """The status column is authoritative: a failed or cancelled job still reports so,
+    while a succeeded one has lost the reference to its results and can report none."""
+    if status is JobStatus.CANCELLED:
+        return Outcome.build_cancelled()
     if status is not JobStatus.FAILED:
         return None
     return Outcome.build_failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)
