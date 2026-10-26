@@ -356,16 +356,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """
         held_refs = _git.read_network_refs(self._root)
         mirror_root = self._root / PROJECTS_DIRECTORY
+        markers = _git.read_published_mirror_markers(self._root, list(held_refs.items()))
         # Logged for the whole pass, but nothing is decided from it - see the
-        # per-record check below. A root that has never been mirrored looks exactly
-        # like one whose volume is gone, so this is operator signal, not a rule.
-        if held_refs and not mirror_root.is_dir():
+        # per-record check below. Only a record with a marker was mirrored, so only
+        # then is a missing root a lost volume rather than one never written.
+        if markers and not mirror_root.is_dir():
             logger.error(
                 "the NON_VERSIONED mirror root %s is unavailable; keeping every git network "
                 "record that was mirrored before rather than reading its absence as a deletion",
                 mirror_root,
             )
-        markers = _git.read_published_mirror_markers(self._root, list(held_refs.items()))
         for (project, name), refs in held_refs.items():
             if refs.current is None:
                 continue

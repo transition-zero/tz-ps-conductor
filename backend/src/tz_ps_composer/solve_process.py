@@ -11,11 +11,16 @@ from tz_ps_datawarehouse import StorageConfig
 from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import NamedModel
 from tz_ps_ports import SolverDependencies, SolveRequest, SolveRequestRecord, SolverLog
-from tz_ps_runner import PreparedSolve, SolverRegistry
+from tz_ps_runner import PreparedSolve, SolveProcessLog, SolverRegistry
 
 from tz_ps_composer.compute_config import ComputeConfig
-from tz_ps_composer.dependencies import build_object_store, discover_frameworks, get_config
-from tz_ps_composer.logging_config import LoggingConfig, configure_forwarded_logging
+from tz_ps_composer.dependencies import (
+    build_logging_config,
+    build_object_store,
+    discover_frameworks,
+    get_config,
+)
+from tz_ps_composer.logging_config import configure_forwarded_logging
 
 SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_composer.solve_runtimes"
 """Each solver names, under its framework's name in any case, the module whose import loads
@@ -23,11 +28,11 @@ every library its solve needs, so this process can import it before the memory l
 
 
 def build_prepared_solve(
-    storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolverLog
+    storage: StorageConfig, request: SolveRequestRecord, directory: Path, log: SolveProcessLog
 ) -> PreparedSolve:
     """The composition root binds ``storage``, the API's own, so the solve reaches the
     handovers through the store the API wrote them with."""
-    configure_forwarded_logging(get_config(LoggingConfig))
+    configure_forwarded_logging(build_logging_config(), log.write_log_record)
     # Discovered here, so the lazy discovery never configures logging again.
     discover_frameworks()
     return _build_from_the_registry(storage, request, directory, log)
