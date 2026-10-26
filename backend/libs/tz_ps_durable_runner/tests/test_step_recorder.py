@@ -3,8 +3,10 @@ step, so each step that ran before answers from its record."""
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -38,6 +40,19 @@ def _record_two_steps() -> list[str]:
     first = recorder.run_step(_step_keys[0], _call, "first")
     second = recorder.run_step(_step_keys[1], _call, "second")
     return [first, second]
+
+
+@DBOS.workflow()
+def _record_an_async_step() -> str:
+    with asyncio.Runner() as runner:
+        answered = runner.run(DbosStepRecorder().run_async_step("async", _call_later, "async"))
+        # The async step made DBOS's pool the loop's default, which the close would shut down.
+        runner.get_loop().set_default_executor(ThreadPoolExecutor())
+    return answered
+
+
+async def _call_later(name: str) -> str:
+    return _call(name)
 
 
 def _call(name: str) -> str:
@@ -98,6 +113,22 @@ def test_a_replay_answers_each_recorded_step_from_its_record_and_calls_it_no_mor
     # Assert
     assert replayed == first == ["first answered", "second answered"]
     assert _calls == ["first", "second"]
+
+
+def test_a_replay_answers_a_recorded_async_step_from_its_record_and_calls_it_no_more(
+    start_with_workflow_runs: Callable[[_RecordingWorkflowRuns | None], None],
+) -> None:
+    # Arrange
+    start_with_workflow_runs(None)
+    with SetWorkflowID("async-step"):
+        first = DBOS.start_workflow(_record_an_async_step).get_result()
+
+    # Act
+    replayed = DBOS.fork_workflow("async-step", start_step=2).get_result()
+
+    # Assert
+    assert replayed == first == "async answered"
+    assert _calls == ["async"]
 
 
 def test_a_replay_that_meets_another_step_key_at_a_recorded_place_raises(
