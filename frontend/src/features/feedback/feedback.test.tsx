@@ -10,13 +10,7 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import {
-	renderWithRouter,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "#/test/render";
+import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { server } from "#/test/server";
 
 const REPO = "https://github.com/transition-zero/tz-ps-composer";
@@ -58,13 +52,29 @@ function opened(): URL {
 	return new URL(openedLink());
 }
 
+async function choose(name: string) {
+	await userEvent.click(await screen.findByRole("tab", { name }));
+}
+
 async function fillBug(title: string, description: string) {
 	await userEvent.type(screen.getByRole("textbox", { name: "Title" }), title);
 	await userEvent.click(screen.getByRole("textbox", { name: "Description" }));
 	await userEvent.paste(description);
 }
 
-test("a bug report opens a prefilled issue with the page details after the description", async () => {
+test("Report a bug is the chosen segment when the popover opens", async () => {
+	// Arrange
+	await openFeedback();
+
+	// Assert
+	expect(screen.getByRole("tab", { name: "Report a bug" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	expect(screen.getByRole("textbox", { name: "Title" })).toBeVisible();
+});
+
+test("a bug report opens a prefilled issue labelled as a bug, with the page details after the description", async () => {
 	// Arrange
 	await openFeedback();
 	await fillBug("Grid is empty", "Nothing shows.\nSecond line.");
@@ -75,6 +85,7 @@ test("a bug report opens a prefilled issue with the page details after the descr
 	// Assert
 	const url = opened();
 	expect(`${url.origin}${url.pathname}`).toBe(`${REPO}/issues/new`);
+	expect(url.searchParams.get("labels")).toBe("type:bug");
 	expect(url.searchParams.get("title")).toBe("Grid is empty");
 	const body = url.searchParams.get("body") ?? "";
 	expect(body.startsWith("Nothing shows.\nSecond line.")).toBe(true);
@@ -108,13 +119,61 @@ test("a bug report cannot be opened without a title", async () => {
 	expect(screen.getByRole("button", { name: "Open on GitHub" })).toBeDisabled();
 });
 
+test("a feature request opens a discussion in the Ideas category, with page details off by default", async () => {
+	// Arrange
+	await openFeedback();
+	await choose("Request a feature");
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Title" }),
+		"Export to Excel",
+	);
+	await userEvent.click(
+		screen.getByRole("textbox", { name: "What would you like to do?" }),
+	);
+	await userEvent.paste("Download a network as a workbook.");
+	const details = screen.getByRole("checkbox", {
+		name: "Include page details",
+	});
+	expect(details).not.toBeChecked();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Open on GitHub" }));
+
+	// Assert
+	const url = opened();
+	expect(`${url.origin}${url.pathname}`).toBe(`${REPO}/discussions/new`);
+	expect(url.searchParams.get("category")).toBe("ideas");
+	expect(url.searchParams.get("title")).toBe("Export to Excel");
+	expect(url.searchParams.get("body")).toBe(
+		"Download a network as a workbook.",
+	);
+});
+
+test("a feature request with page details ticked carries them", async () => {
+	// Arrange
+	await openFeedback();
+	await choose("Request a feature");
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Title" }),
+		"Export to Excel",
+	);
+	await userEvent.click(
+		screen.getByRole("checkbox", { name: "Include page details" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Open on GitHub" }));
+
+	// Assert
+	expect(opened().searchParams.get("body")).toContain("App version: 1.2.3");
+});
+
 test("a rating opens a prefilled discussion in the Feedback category", async () => {
 	// Arrange
 	await openFeedback();
-	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
-	await userEvent.click(screen.getByRole("button", { name: "Thumbs up" }));
+	await choose("Thumbs up");
 	await userEvent.type(
-		screen.getByRole("textbox", { name: "Comment" }),
+		await screen.findByRole("textbox", { name: "Comment" }),
 		"Importing from CSV was easy{Enter}Really.",
 	);
 
@@ -131,13 +190,12 @@ test("a rating opens a prefilled discussion in the Feedback category", async () 
 	expect(body).toContain("App version: 1.2.3");
 });
 
-test("a rating with no comment is titled with the thumb and a default", async () => {
+test("a thumbs down with no comment is titled with the thumb and a default", async () => {
 	// Arrange
 	await openFeedback();
-	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
-	await userEvent.click(screen.getByRole("button", { name: "Thumbs down" }));
+	await choose("Thumbs down");
 	await userEvent.click(
-		screen.getByRole("checkbox", { name: "Include page details" }),
+		await screen.findByRole("checkbox", { name: "Include page details" }),
 	);
 
 	// Act
@@ -145,22 +203,41 @@ test("a rating with no comment is titled with the thumb and a default", async ()
 
 	// Assert
 	const url = opened();
+	expect(url.searchParams.get("category")).toBe("feedback");
 	expect(url.searchParams.get("title")).toBe("👎 Negative feedback");
 	expect(url.searchParams.get("body")).toBe("");
 });
 
-test("a rating cannot be opened before a thumb is chosen", async () => {
+test("the arrow keys move between the segments", async () => {
+	// Arrange
+	await openFeedback();
+	screen.getByRole("tab", { name: "Report a bug" }).focus();
+
+	// Act
+	await userEvent.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(
+		screen.getByRole("tab", { name: "Request a feature" }),
+	).toHaveAttribute("aria-selected", "true");
+	await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+	expect(screen.getByRole("tab", { name: "Thumbs down" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
+test("the chosen segment's full name is shown under the bar", async () => {
 	// Arrange
 	await openFeedback();
 
 	// Act
-	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
+	await choose("Thumbs down");
 
 	// Assert
-	const panel = await screen.findByRole("tabpanel", { name: "Rate" });
-	expect(
-		within(panel).getByRole("button", { name: "Open on GitHub" }),
-	).toBeDisabled();
+	expect(await screen.findByTestId("feedback-choice")).toHaveTextContent(
+		"Thumbs down",
+	);
 });
 
 test("a very long description is cut so the link stays short and the page details remain", async () => {
@@ -172,8 +249,7 @@ test("a very long description is cut so the link stays short and the page detail
 	await userEvent.click(screen.getByRole("button", { name: "Open on GitHub" }));
 
 	// Assert
-	const raw = openedLink();
-	expect(raw.length).toBeLessThan(8000);
+	expect(openedLink().length).toBeLessThan(8000);
 	expect(opened().searchParams.get("body")).toContain("App version: 1.2.3");
 });
 
@@ -225,18 +301,55 @@ test("in the desktop app the details say so", async () => {
 	expect(opened().searchParams.get("body")).toContain("Desktop app");
 });
 
-test("what was typed is still there after the popover is closed and reopened", async () => {
+test("switching segments keeps each draft", async () => {
 	// Arrange
 	await openFeedback();
 	await fillBug("Grid is empty", "Nothing shows.");
+
+	// Act
+	await choose("Request a feature");
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Title" }),
+		"Export",
+	);
+	await choose("Thumbs up");
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Comment" }),
+		"Nice",
+	);
+	await choose("Thumbs down");
+	expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveValue(
+		"",
+	);
+
+	// Assert
+	await choose("Report a bug");
+	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
+		"Grid is empty",
+	);
+	expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+		"Nothing shows.",
+	);
+	await choose("Request a feature");
+	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
+		"Export",
+	);
+	await choose("Thumbs up");
+	expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveValue(
+		"Nice",
+	);
+});
+
+test("what was typed, and the chosen segment, are still there after the popover is closed and reopened", async () => {
+	// Arrange
+	await openFeedback();
+	await choose("Request a feature");
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Title" }),
+		"Export",
+	);
 	await userEvent.click(
 		screen.getByRole("checkbox", { name: "Include page details" }),
-	);
-	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
-	await userEvent.click(screen.getByRole("button", { name: "Thumbs up" }));
-	await userEvent.type(
-		screen.getByRole("textbox", { name: "Comment" }),
-		"Nice",
 	);
 
 	// Act
@@ -245,65 +358,43 @@ test("what was typed is still there after the popover is closed and reopened", a
 	await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
 
 	// Assert
-	await userEvent.click(
-		await screen.findByRole("tab", { name: "Report a bug" }),
-	);
 	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
-		"Grid is empty",
-	);
-	expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
-		"Nothing shows.",
+		"Export",
 	);
 	expect(
 		screen.getByRole("checkbox", { name: "Include page details" }),
-	).not.toBeChecked();
-	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
-	expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveValue(
-		"Nice",
-	);
-	expect(screen.getByRole("button", { name: "Thumbs up" })).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
+	).toBeChecked();
 });
 
-test("Clear empties the tab", async () => {
+test("Clear empties the current segment only", async () => {
 	// Arrange
 	await openFeedback();
 	await fillBug("Grid is empty", "Nothing shows.");
 	await userEvent.click(
 		screen.getByRole("checkbox", { name: "Include page details" }),
 	);
+	await choose("Thumbs up");
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Comment" }),
+		"Nice",
+	);
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Clear" }));
 
 	// Assert
+	expect(screen.getByRole("textbox", { name: "Comment" })).toHaveValue("");
+	await choose("Report a bug");
+	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
+		"Grid is empty",
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull(),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Clear" }));
 	expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("");
 	expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("");
 	expect(
 		screen.getByRole("checkbox", { name: "Include page details" }),
 	).toBeChecked();
-});
-
-test("Clear on the Rate tab drops the thumb and the comment", async () => {
-	// Arrange
-	await openFeedback();
-	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
-	await userEvent.click(screen.getByRole("button", { name: "Thumbs up" }));
-	await userEvent.type(
-		screen.getByRole("textbox", { name: "Comment" }),
-		"Nice",
-	);
-
-	// Act
-	const panel = await screen.findByRole("tabpanel", { name: "Rate" });
-	await userEvent.click(within(panel).getByRole("button", { name: "Clear" }));
-
-	// Assert
-	expect(screen.getByRole("textbox", { name: "Comment" })).toHaveValue("");
-	expect(screen.getByRole("button", { name: "Thumbs up" })).toHaveAttribute(
-		"aria-pressed",
-		"false",
-	);
 });

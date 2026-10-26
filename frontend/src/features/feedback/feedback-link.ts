@@ -55,7 +55,25 @@ export function issueLink(
 ): string {
 	return newLink(
 		"issues",
-		{ title: form.title.trim().slice(0, MAX_TITLE_LENGTH) },
+		{
+			title: form.title.trim().slice(0, MAX_TITLE_LENGTH),
+			labels: "type:bug",
+		},
+		form.description.trim(),
+		details,
+	);
+}
+
+export function ideaLink(
+	form: { title: string; description: string },
+	details: PageDetails | undefined,
+): string {
+	return newLink(
+		"discussions",
+		{
+			category: "ideas",
+			title: form.title.trim().slice(0, MAX_TITLE_LENGTH),
+		},
 		form.description.trim(),
 		details,
 	);
