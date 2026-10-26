@@ -152,7 +152,10 @@ async function openLoadDialog(listed = networkPage([])) {
 }
 
 async function chooseFile(dialog: HTMLElement, file = ncFile()) {
-	await userEvent.upload(within(dialog).getByLabelText("Model file"), file);
+	await userEvent.upload(
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		file,
+	);
 }
 
 async function submitImport(dialog: HTMLElement) {
@@ -334,10 +337,11 @@ test.each([
 
 		// Assert
 		expect(await within(dialog).findByText(detail)).toBeInTheDocument();
-		expect(within(dialog).getByLabelText(field)).toHaveAttribute(
-			"aria-invalid",
-			"true",
-		);
+		expect(
+			within(dialog).getByLabelText(field, {
+				selector: "input, [role=combobox]",
+			}),
+		).toHaveAttribute("aria-invalid", "true");
 	},
 );
 
@@ -365,10 +369,11 @@ test.each([
 		expect(
 			await within(dialog).findByText("This value is not allowed."),
 		).toBeInTheDocument();
-		expect(within(dialog).getByLabelText(field)).toHaveAttribute(
-			"aria-invalid",
-			"true",
-		);
+		expect(
+			within(dialog).getByLabelText(field, {
+				selector: "input, [role=combobox]",
+			}),
+		).toHaveAttribute("aria-invalid", "true");
 	},
 );
 
@@ -388,6 +393,55 @@ test("a file over 1 GiB is refused before it is sent", async () => {
 		),
 	).toBeInTheDocument();
 	expect(sent).toHaveLength(0);
+});
+
+test("a file that is not .nc, chosen past the picker's filter, is refused before it is sent", async () => {
+	// Arrange
+	const user = userEvent.setup({ applyAccept: false });
+	const sent = arrangeImport(QUEUED);
+	const dialog = await openLoadDialog();
+	await user.upload(
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		ncFile("notes.csv"),
+	);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("notes.csv is not a .nc file."),
+	).toBeInTheDocument();
+	expect(sent).toHaveLength(0);
+});
+
+test("a .NC file in capitals is sent", async () => {
+	// Arrange
+	const user = userEvent.setup({ applyAccept: false });
+	const sent = arrangeImport(
+		networkImport("i-1", {
+			status: "failed",
+			failure_reason: "dispatch-error",
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await user.upload(
+		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		ncFile("MODEL.NC"),
+	);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.fileName).toBe("MODEL.NC");
+	expect(
+		await within(dialog).findByText(
+			"The server could not start the import. Try again.",
+		),
+	).toBeInTheDocument();
+	expect(sent[0]?.fileName).toBe("MODEL.NC");
 });
 
 test("no file chosen is refused before anything is sent", async () => {
@@ -532,6 +586,7 @@ test("an import carries on after the dialog is closed, and says when it lands", 
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
 	);
+	expect(await screen.findByText("Importing example_3.nc.")).toBeVisible();
 
 	// Act
 	await tick();
@@ -539,6 +594,7 @@ test("an import carries on after the dialog is closed, and says when it lands", 
 
 	// Assert
 	expect(await screen.findByText("Imported example_3.")).toBeInTheDocument();
+	expect(screen.queryByText("Importing example_3.nc.")).not.toBeInTheDocument();
 
 	// Act
 	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
@@ -581,6 +637,217 @@ test("an import that fails after the dialog is closed says so", async () => {
 	expect(
 		screen.getByText("The file is not a network PyPSA can read."),
 	).toBeInTheDocument();
+});
+
+test("a name taken while a closed dialog's import waited offers Import as the next free name, which imports again", async () => {
+	// Arrange
+	pollEveryTick();
+	let listed = networkPage([]);
+	const sent: Sent[] = [];
+	server.use(
+		http.post("*/projects/:project/networks:import", async ({ request }) => {
+			const body = await request.text();
+			const query = new URL(request.url).searchParams;
+			sent.push({
+				query,
+				fileName: /name="file"; filename="([^"]*)"/.exec(body)?.[1] ?? null,
+			});
+			listed = networkPage([network("Sandbox", "seville")]);
+			return HttpResponse.json(
+				networkImport(`i-${sent.length}`, { name: query.get("name") ?? "" }),
+				{ status: 202 },
+			);
+		}),
+		http.get("*/imports/i-1", () =>
+			HttpResponse.json(
+				networkImport("i-1", {
+					status: "failed",
+					failure_reason: "network-exists",
+					name: "seville",
+					error: "A network named seville already exists.",
+				}),
+			),
+		),
+		http.get("*/imports/i-2", () =>
+			HttpResponse.json(
+				networkImport("i-2", {
+					status: "succeeded",
+					name: "seville 2",
+					network: network("Sandbox", "seville 2"),
+				}),
+			),
+		),
+	);
+	const dialog = await openLoadDialog();
+	server.use(getListNetworksMockHandler(() => listed));
+	await chooseFile(dialog);
+	const name = within(dialog).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "seville");
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+	await tick();
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText(
+			"A network named seville was made while the import waited.",
+		),
+	).toBeInTheDocument();
+	expect(screen.queryByText("Importing example_3.nc.")).not.toBeInTheDocument();
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Import as seville 2" }),
+	);
+	await tick();
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.query.get("name")).toBe("seville 2");
+	expect(sent[1]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[1]?.fileName).toBe("example_3.nc");
+	expect(await screen.findByText("Imported seville 2.")).toBeInTheDocument();
+});
+
+const TAKEN = networkImport("i-1", {
+	status: "failed",
+	failure_reason: "network-exists",
+	name: "seville",
+	error: "A network named seville already exists.",
+});
+
+// Answers the upload with an import whose name was taken while it waited, and
+// each later listing of the project's networks with `listAfterUpload`.
+async function arrangeTakenImport(
+	listAfterUpload: () => Response | Promise<Response>,
+) {
+	let uploaded = false;
+	server.use(
+		http.post("*/projects/:project/networks:import", () => {
+			uploaded = true;
+			return HttpResponse.json(QUEUED, { status: 202 });
+		}),
+		http.get("*/imports/:id", () => HttpResponse.json(TAKEN)),
+	);
+	const dialog = await openLoadDialog();
+	server.use(
+		http.get("*/projects/:project/networks", () =>
+			uploaded ? listAfterUpload() : HttpResponse.json(networkPage([])),
+		),
+	);
+	await chooseFile(dialog);
+	const name = within(dialog).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "seville");
+	return dialog;
+}
+
+test("a taken name whose free successor cannot be looked up still says the name was taken", async () => {
+	// Arrange
+	pollEveryTick();
+	const dialog = await arrangeTakenImport(() =>
+		problemResponse(500, "internal-error", "The server failed."),
+	);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	const failure = await within(dialog).findByRole("alert");
+	expect(failure).toHaveTextContent(
+		"A network named seville was made while the import waited.",
+	);
+	expect(
+		within(dialog).queryByText(/may still be running/),
+	).not.toBeInTheDocument();
+});
+
+test("a taken name whose free successor cannot be looked up after the dialog closed says the name was taken, with no retry", async () => {
+	// Arrange
+	pollEveryTick();
+	const dialog = await arrangeTakenImport(() =>
+		problemResponse(500, "internal-error", "The server failed."),
+	);
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+	expect(
+		screen.getByText(
+			"A network named seville was made while the import waited.",
+		),
+	).toBeInTheDocument();
+	expect(screen.queryByText(/may still be running/)).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: /Import as/ }),
+	).not.toBeInTheDocument();
+});
+
+test("a dialog closed while a taken name's successor is looked up hands the failure to the toast", async () => {
+	// Arrange
+	pollEveryTick();
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let looked = false;
+	const dialog = await arrangeTakenImport(async () => {
+		looked = true;
+		await held;
+		return HttpResponse.json(networkPage([network("Sandbox", "seville")]));
+	});
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+	await tick();
+	await waitFor(() => expect(looked).toBe(true));
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+	release();
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Import as seville 2" }),
+	).toBeInTheDocument();
+	expect(screen.queryByText("Importing example_3.nc.")).not.toBeInTheDocument();
+});
+
+test("an import that lands while the dialog is open leaves no Importing toast behind", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, SUCCEEDED);
+	arrangeLanding();
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByRole("status", { name: "Imported example_3.nc" }),
+	).toBeInTheDocument();
+	expect(screen.queryByText("Importing example_3.nc.")).not.toBeInTheDocument();
 });
 
 test("switching back from Load a model with no file chosen still creates an empty network", async () => {

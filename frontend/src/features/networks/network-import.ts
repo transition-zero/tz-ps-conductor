@@ -1,6 +1,9 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { nameInUse, nextNewName } from "#/features/forms/names";
+import { readProblem } from "#/features/forms/problem";
 import { getImport } from "#/sdk/generated/imports/imports";
 import type { NetworkImport } from "#/sdk/generated/model/networkImport";
+import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 
 export const IMPORT_POLL_MS = 2_000;
 
@@ -16,13 +19,52 @@ declare module "@tanstack/react-router" {
 	}
 }
 
+const DEFAULT_FRAMEWORK = "pypsa";
+
 export function fileProblem(file: File | undefined): string | undefined {
 	if (file === undefined) {
 		return "Choose a .nc file";
 	}
+	if (!file.name.toLowerCase().endsWith(".nc")) {
+		return `${file.name} is not a .nc file.`;
+	}
 	return file.size > MAX_IMPORT_BYTES
 		? "The file is larger than 1 GiB, the most the server takes."
 		: undefined;
+}
+
+export function preselectFramework(
+	frameworks: readonly string[],
+): string | undefined {
+	const fallback = frameworks.length === 1 ? frameworks[0] : undefined;
+	return (
+		frameworks.find((name) => name.toLowerCase() === DEFAULT_FRAMEWORK) ??
+		fallback
+	);
+}
+
+export async function freshNetworkNames(
+	queryClient: QueryClient,
+	project: string,
+): Promise<string[]> {
+	const fresh = await queryClient.fetchQuery({
+		...getListNetworksQueryOptions(project),
+		staleTime: 0,
+	});
+	return fresh.items.map((network) => network.name);
+}
+
+export function lostImportWords(error: unknown): string {
+	return (
+		readProblem(error)?.detail ??
+		"Could not check on the import. It may still be running."
+	);
+}
+
+export function refusedUploadWords(error: unknown): string {
+	return (
+		readProblem(error)?.detail ?? "The server did not take the file. Try again."
+	);
 }
 
 export function stemName(file: File, names: readonly string[]): string {

@@ -705,13 +705,15 @@ def _model_module(
     return "\n".join(lines)
 
 
-def _port_family_literal(stem: str, family: dict[str, Any], port_pattern: str) -> str:
-    pattern = f"^{re.escape(family['name'])}{port_pattern}{_END_OF_NAME}"
+def _port_family_literal(stem: str, family: dict[str, Any], expansion: dict[str, Any]) -> str:
+    name, first = family["name"], expansion["min_port"]
+    pattern = f"^{re.escape(name)}{expansion['port_pattern']}{_END_OF_NAME}"
     arguments = [
-        f"name={_literal(family['name'])}",
+        f"name={_literal(name)}",
         f"base={_literal(family['base'])}",
         f"input={family['input']}",
         f"pattern={pattern!r}",
+        f"members={json.dumps(f'{name}{first}, {name}{first + 1}, …', ensure_ascii=False)}",
     ]
     reference = find_port_family_reference(stem, family["name"]) if family["input"] else None
     if reference is not None:
@@ -736,10 +738,7 @@ def _component_type_literal(
     ]
     if expansion is not None:
         lines.append("    port_families=(")
-        lines += [
-            _port_family_literal(stem, family, expansion["port_pattern"])
-            for family in expansion["families"]
-        ]
+        lines += [_port_family_literal(stem, family, expansion) for family in expansion["families"]]
         lines.append("    ),")
     if parameter_types:
         lines.append("    parameter_types=(")

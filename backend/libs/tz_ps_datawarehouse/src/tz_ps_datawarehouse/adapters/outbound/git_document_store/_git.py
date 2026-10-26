@@ -6,7 +6,7 @@ directly - never a working tree or content-mutating porcelain commands
 like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
- -`git init` (ensure_repo, to create the repository)
+ -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to set `core.longpaths`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
@@ -1166,7 +1166,7 @@ def _parse_batch(output: bytes) -> dict[str, str]:
         if len(header) < 3:
             continue
         sha, size = header[0], int(header[2])
-        # Tolerant, like the single-blob read in mirror_unchanged_since_publish: the
+        # Tolerant, like the single-blob read in is_mirror_unchanged_since_publish: the
         # ref decides which blob this is, so its bytes are only as trustworthy as the
         # ref. `_parse_mirror_publish` already answers None for a payload nothing here
         # wrote, and raising in front of it would fail construction instead.
@@ -1248,7 +1248,7 @@ def _migrate_network_file(
     The key comes from the document alone, read the same cheap way a listing does -
     with no series joined and no model built. A key git already holds a ref for costs
     one more cheap check - the mirror's current mtime against the one recorded the
-    last time this warehouse published to it (`mirror_unchanged_since_publish`) -
+    last time this warehouse published to it (`is_mirror_unchanged_since_publish`) -
     rather than a full load: only a record that has genuinely changed since pays for
     the document (and its parquet).
 

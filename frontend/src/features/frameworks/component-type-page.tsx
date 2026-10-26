@@ -130,7 +130,7 @@ export function ComponentTypePage({
 					rows={described.fields}
 					rowId={fieldId}
 					filterPlaceholder="Filter fields…"
-					exportFileName={`${framework}-${described.url_token}-fields.csv`}
+					exportName={`${framework}-${described.url_token}-fields`}
 					empty={<p className="text-muted-foreground text-sm">No fields.</p>}
 				/>
 			</PageSection>
@@ -242,9 +242,9 @@ function familyColumnsFor(tokens: TypeTokens): DataGridColumn<PortFamily>[] {
 			width: 150,
 		},
 		{
-			colId: "pattern",
-			headerName: "Member pattern",
-			field: "pattern",
+			colId: "members",
+			headerName: "Members",
+			field: "members",
 			wrapText: true,
 			autoHeight: true,
 			cellClass: cn(WRAPPED, "font-mono"),

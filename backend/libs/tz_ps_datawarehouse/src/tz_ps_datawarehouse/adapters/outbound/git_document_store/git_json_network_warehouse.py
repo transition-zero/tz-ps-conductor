@@ -12,9 +12,10 @@ description, parent) still lives only in the commit message and commit graph - t
 mirror carries none of it but ``authoring_import_id``, which a replayed import reads
 under NON_VERSIONED to find the network it saved.
 
-Construction reconciles the mirror in both directions: ``_git.ensure_repo`` imports a
-record written under NON_VERSIONED, and ``_reconcile_a_missing_mirror`` below settles
-one git holds that has no mirror record at all.
+Construction reconciles the mirror in both directions:
+``_git.create_repository_if_absent`` imports a record written under NON_VERSIONED, and
+``_reconcile_a_missing_mirror`` below settles one git holds that has no mirror record at
+all.
 
 A new version can derive from any existing version, not just the current
 one (see update()'s parent_version_id) - the old, bypassed tip stays
@@ -327,9 +328,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return self._reads
 
     def _reconcile_a_missing_mirror(self) -> None:
-        """The other direction of ``_git.ensure_repo``'s scan, which asks only whether
-        the mirror has an edit to import: this asks whether the mirror holds what git
-        holds at all, and repairs it when it does not.
+        """The other direction of ``_git.create_repository_if_absent``'s scan, which asks
+        only whether the mirror has an edit to import: this asks whether the mirror holds
+        what git holds at all, and repairs it when it does not.
 
         Three cases, and the publish marker is what separates them.
 

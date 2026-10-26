@@ -25,10 +25,12 @@ from pydantic_core import InitErrorDetails
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeCollisionError,
+    AttributeFailure,
+    ValueShapeError,
 )
 from tz_ps_models.float_array import (
     FloatArray,
-    are_equal_values,
+    is_same_value,
     normalise_metadata_value,
     serialize_json_number,
     serialize_json_numbers,
@@ -283,8 +285,8 @@ class ComponentModel(NamedModel):
             return NotImplemented
         return (
             type(self) is type(other)
-            and are_equal_values(self.__dict__, other.__dict__)
-            and are_equal_values(self.__pydantic_extra__ or {}, other.__pydantic_extra__ or {})
+            and is_same_value(self.__dict__, other.__dict__)
+            and is_same_value(self.__pydantic_extra__ or {}, other.__pydantic_extra__ or {})
             and self._explicit_parameters == other._explicit_parameters
         )
 
@@ -338,7 +340,10 @@ class ComponentModel(NamedModel):
         if is_series_value(value):
             self._validate_attribute_spelling(name)
             if not type(self).can_hold_series(name):
-                raise ValueError(f"attribute {name!r} is not series-capable for this component")
+                raise ValueShapeError(
+                    f"attribute {name!r} is not series-capable for this component",
+                    (AttributeFailure(name, "is not series-capable for this component"),),
+                )
             self._store_series(name, normalise_series(value))
             self._release_explicit_slot(name)
             return
@@ -421,7 +426,7 @@ class ComponentModel(NamedModel):
         return [(name, v) for name, v in candidates if is_curve_value(v)]
 
     @model_validator(mode="after")
-    def _hold_written_series_as_arrays(self, info: ValidationInfo) -> ComponentModel:
+    def _normalise_written_series(self, info: ValidationInfo) -> ComponentModel:
         # Construction only: assignment and set_parameter store a series directly, and
         # an empty series means "no series", so it clears the field.
         if info.field_name is not None:
@@ -433,10 +438,10 @@ class ComponentModel(NamedModel):
                     attribute, value if _is_held_array(value) else normalise_series(value)
                 )
         for attribute, value in list((self.__pydantic_extra__ or {}).items()):
-            self._hold_written_extra(attribute, value)
+            self._normalise_written_extra(attribute, value)
         return self
 
-    def _hold_written_extra(self, attribute: str, value: Any) -> None:
+    def _normalise_written_extra(self, attribute: str, value: Any) -> None:
         # Pydantic does not validate an extra, so this is the caller's own object.
         if is_series_value(value):
             self._store_series(attribute, normalise_series(value))
@@ -889,6 +894,9 @@ class PortFamily(BaseModel):
     and ``bus3`` from ``bus1``. An output family (``input`` false) is a solved flow.
     ``pattern`` must read the same in Python ``re`` and ECMAScript, so it ends with
     ``(?![\\s\\S])`` rather than ``$``, which Python lets match before a final newline.
+
+    ``members`` says the same as ``pattern`` for a person, such as ``bus2, bus3, …``.
+    A framework that gives none gets ``<name>…``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -897,6 +905,7 @@ class PortFamily(BaseModel):
     base: str
     input: bool
     pattern: str
+    members: str = Field(default_factory=lambda data: f"{data['name']}…")
     references: FieldReference | None = None
 
 

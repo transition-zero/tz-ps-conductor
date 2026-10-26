@@ -123,7 +123,9 @@ def build_version_to_write(
     split = _SeriesSplit(limit, series_values or {})
     document = dict(network)
     if _PARAMETERS in network:
-        document[_PARAMETERS] = [split.split(parameter) for parameter in network[_PARAMETERS]]
+        document[_PARAMETERS] = [
+            split.build_stored_parameter(parameter) for parameter in network[_PARAMETERS]
+        ]
     return VersionToWrite(document, split.leaving, series_to_copy_from_previous_version=split.kept)
 
 
@@ -134,7 +136,7 @@ class _SeriesSplit:
     leaving: dict[SeriesIdentity, FloatArray] = field(default_factory=dict)
     kept: list[SeriesIdentity] = field(default_factory=list)
 
-    def split(self, parameter: dict[str, Any]) -> dict[str, Any]:
+    def build_stored_parameter(self, parameter: dict[str, Any]) -> dict[str, Any]:
         if parameter.get(_FORM) == _PARQUET:
             # A stored document holds none of this series' numbers, so counting what is
             # here would find nothing and retag it inline. Its numbers live in the version

@@ -1,0 +1,297 @@
+from __future__ import annotations
+
+import ast
+import re
+from collections.abc import Iterator
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parent.parent
+VOCABULARY = BACKEND / "CLAUDE.md"
+ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
+# A name can be added to the list together with a function that passes the other checks,
+# so only this count refuses it. Lower it as the list shrinks; never raise it.
+ALLOW_LIST_LENGTH = 339
+
+# A property, a fixture, a route and an override take their names from elsewhere: a noun
+# by the naming rules, the route's `operation_id` in the contract, and the overridden
+# library method.
+_NOUN_DECORATORS = frozenset({"property", "cached_property", "computed_field", "fixture"})
+_OVERRIDE_DECORATOR = "override"
+_ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options"})
+# pytest collects `test_`, pydantic reserves `model_`, and alembic calls a revision's
+# `upgrade` and `downgrade`.
+_FOREIGN_PREFIXES = ("test_", "model_")
+_MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
+
+
+def _source_roots(backend: Path) -> list[Path]:
+    return [backend / "src", *sorted(backend.glob("libs/*/src"))]
+
+
+def _read_verbs(vocabulary: Path) -> frozenset[str]:
+    text = vocabulary.read_text(encoding="utf-8")
+    table = text.split("### The verbs", 1)[1].split("\n#", 1)[0]
+    verbs = {
+        token.rstrip("_")
+        for line in table.splitlines()
+        if line.startswith("| `")
+        for token in re.findall(r"`([a-z_]+)`", line.split("|")[1])
+    }
+    domain_line = next(line for line in table.splitlines() if line.startswith("**Domain verbs"))
+    verbs.update(re.findall(r"`([a-z]+)`", domain_line))
+    return frozenset(verbs)
+
+
+def _read_allow_list(allow_list: Path) -> list[str]:
+    return [
+        line.strip()
+        for line in allow_list.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+
+
+def _decorator_name(decorator: ast.expr) -> str:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Attribute):
+        return target.attr
+    return target.id if isinstance(target, ast.Name) else ""
+
+
+def _takes_its_name_elsewhere(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    for decorator in function.decorator_list:
+        name = _decorator_name(decorator)
+        if name in _NOUN_DECORATORS or name in ("setter", "deleter", _OVERRIDE_DECORATOR):
+            return True
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if (
+            name in _ROUTE_METHODS
+            and isinstance(target, ast.Attribute)
+            and isinstance(target.value, ast.Name)
+            and target.value.id == "router"
+        ):
+            return True
+    return False
+
+
+def _iterate_named_functions(tree: ast.AST, prefix: str = "") -> Iterator[tuple[str, str]]:
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, ast.ClassDef):
+            yield from _iterate_named_functions(node, f"{prefix}{node.name}.")
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            is_dunder = node.name.startswith("__") and node.name.endswith("__")
+            if not (
+                is_dunder
+                or node.name.startswith(_FOREIGN_PREFIXES)
+                or _takes_its_name_elsewhere(node)
+            ):
+                yield node.name, f"{prefix}{node.name}"
+            yield from _iterate_named_functions(node, f"{prefix}{node.name}.")
+        else:
+            yield from _iterate_named_functions(node, prefix)
+
+
+def _module_name(root: Path, source: Path) -> str:
+    parts = source.relative_to(root).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+def _list_functions(backend: Path) -> dict[str, str]:
+    """Answer each function's key, `module:Qualified.name`, mapped to its bare name."""
+    functions: dict[str, str] = {}
+    for root in _source_roots(backend):
+        for source in sorted(root.rglob("*.py")):
+            tree = ast.parse(source.read_text(encoding="utf-8"))
+            module = _module_name(root, source)
+            is_migration = "._migrations.versions." in module
+            for name, qualified in _iterate_named_functions(tree):
+                if not (is_migration and qualified in _MIGRATION_HOOKS):
+                    functions[f"{module}:{qualified}"] = name
+    return functions
+
+
+def _leading_verb(name: str) -> str:
+    return name.lstrip("_").split("_", 1)[0]
+
+
+def _list_unknown_verb_problems(
+    functions: dict[str, str], verbs: frozenset[str], allowed: list[str]
+) -> list[str]:
+    allowed_keys = set(allowed)
+    return [
+        f"{key}: `{_leading_verb(name)}` is not a verb in the table. Add it to the table "
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+        for key, name in sorted(functions.items())
+        if key not in allowed_keys and _leading_verb(name) not in verbs
+    ]
+
+
+def _list_stale_allow_list_problems(
+    functions: dict[str, str], verbs: frozenset[str], allowed: list[str]
+) -> list[str]:
+    problems: list[str] = []
+    for key in allowed:
+        if key not in functions:
+            problems.append(f"{key}: no longer exists. Delete its line from the allow list.")
+        elif _leading_verb(functions[key]) in verbs:
+            problems.append(
+                f"{key}: now leads with a verb in the table. Delete its line from the allow list."
+            )
+    return problems
+
+
+def _list_allow_list_length_problems(allowed: list[str], pinned_length: int) -> list[str]:
+    if len(allowed) > pinned_length:
+        return [
+            f"The allow list holds {len(allowed)} names, more than the {pinned_length} pinned, "
+            "and it only shrinks. Delete the new line, then add the verb to the table under "
+            "'### The verbs' in backend/CLAUDE.md, or rename the function."
+        ]
+    if len(allowed) < pinned_length:
+        return [
+            f"The allow list holds {len(allowed)} names, fewer than the {pinned_length} "
+            f"pinned. Set ALLOW_LIST_LENGTH in backend/tests/test_function_verbs.py to "
+            f"{len(allowed)}."
+        ]
+    return []
+
+
+def _write_backend(backend: Path, source: str) -> None:
+    (backend / "src" / "pkg").mkdir(parents=True)
+    (backend / "src" / "pkg" / "mod.py").write_text(source, encoding="utf-8")
+    (backend / "CLAUDE.md").write_text(
+        "### The verbs\n\n| Verb | Means |\n| --- | --- |\n| `get_` | fetch |\n"
+        "| `is_` / `has_` | a predicate |\n\n**Domain verbs:** `solve`.\n\n## Next\n",
+        encoding="utf-8",
+    )
+
+
+def test_every_function_name_leads_with_a_verb_from_the_table() -> None:
+    # Arrange
+    functions = _list_functions(BACKEND)
+
+    # Act
+    problems = _list_unknown_verb_problems(
+        functions, _read_verbs(VOCABULARY), _read_allow_list(ALLOW_LIST)
+    )
+
+    # Assert
+    assert not problems, "\n".join(problems)
+
+
+def test_the_allow_list_holds_only_names_that_exist_and_still_break_the_table() -> None:
+    # Arrange
+    functions = _list_functions(BACKEND)
+
+    # Act
+    problems = _list_stale_allow_list_problems(
+        functions, _read_verbs(VOCABULARY), _read_allow_list(ALLOW_LIST)
+    )
+
+    # Assert
+    assert not problems, "\n".join(problems)
+
+
+def test_the_allow_list_is_as_long_as_its_pin() -> None:
+    # Arrange
+    allowed = _read_allow_list(ALLOW_LIST)
+
+    # Act
+    problems = _list_allow_list_length_problems(allowed, ALLOW_LIST_LENGTH)
+
+    # Assert
+    assert not problems, "\n".join(problems)
+
+
+def test_an_unknown_verb_is_sent_to_the_table_or_a_rename(tmp_path: Path) -> None:
+    # Arrange
+    _write_backend(
+        tmp_path,
+        "class Store:\n"
+        "    def get_value(self): ...\n"
+        "    def fetch_value(self): ...\n"
+        "    @property\n"
+        "    def size(self): ...\n"
+        "def solve(): ...\n"
+        "def _is_ready(): ...\n",
+    )
+
+    # Act
+    problems = _list_unknown_verb_problems(
+        _list_functions(tmp_path), _read_verbs(tmp_path / "CLAUDE.md"), []
+    )
+
+    # Assert
+    assert problems == [
+        "pkg.mod:Store.fetch_value: `fetch` is not a verb in the table. Add it to the table "
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+    ]
+
+
+def test_a_method_marked_override_keeps_the_library_s_name(tmp_path: Path) -> None:
+    # Arrange
+    _write_backend(
+        tmp_path,
+        "import logging\n"
+        "import typing\n"
+        "from typing import override\n"
+        "class Handler(logging.Handler):\n"
+        "    @override\n"
+        "    def emit(self, record): ...\n"
+        "    @typing.override\n"
+        "    def flush(self): ...\n"
+        "    def handle(self, record): ...\n",
+    )
+
+    # Act
+    problems = _list_unknown_verb_problems(
+        _list_functions(tmp_path), _read_verbs(tmp_path / "CLAUDE.md"), []
+    )
+
+    # Assert
+    assert problems == [
+        "pkg.mod:Handler.handle: `handle` is not a verb in the table. Add it to the table "
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+    ]
+
+
+def test_an_allow_list_entry_that_is_gone_or_now_passes_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    _write_backend(tmp_path, "def get_value(): ...\ndef fetch_value(): ...\n")
+
+    # Act
+    problems = _list_stale_allow_list_problems(
+        _list_functions(tmp_path),
+        _read_verbs(tmp_path / "CLAUDE.md"),
+        ["pkg.mod:fetch_value", "pkg.mod:get_value", "pkg.mod:renamed_away"],
+    )
+
+    # Assert
+    assert problems == [
+        "pkg.mod:get_value: now leads with a verb in the table. Delete its line from the "
+        "allow list.",
+        "pkg.mod:renamed_away: no longer exists. Delete its line from the allow list.",
+    ]
+
+
+def test_an_allow_list_longer_or_shorter_than_its_pin_is_refused() -> None:
+    # Arrange
+    allowed = ["pkg.mod:fetch_value", "pkg.mod:lookup_value"]
+
+    # Act
+    problems = [
+        _list_allow_list_length_problems(allowed, pinned_length) for pinned_length in (1, 2, 3)
+    ]
+
+    # Assert
+    assert problems == [
+        [
+            "The allow list holds 2 names, more than the 1 pinned, and it only shrinks. "
+            "Delete the new line, then add the verb to the table under '### The verbs' in "
+            "backend/CLAUDE.md, or rename the function."
+        ],
+        [],
+        [
+            "The allow list holds 2 names, fewer than the 3 pinned. Set "
+            "ALLOW_LIST_LENGTH in backend/tests/test_function_verbs.py to 2."
+        ],
+    ]
