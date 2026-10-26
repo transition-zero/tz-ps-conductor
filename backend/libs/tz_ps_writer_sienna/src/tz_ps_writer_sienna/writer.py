@@ -1,7 +1,8 @@
 """Writing a Sienna network as a system document and, when it holds series, the HDF5 series
 file beside it, named after the document. Both are written to temporary names in the
-target directory, the series file first, and moved into place with ``os.replace``, so a
-failure part-way leaves neither."""
+target directory, the series file first, and moved into place with ``os.replace``. A
+series file already at the target is moved aside until the document is in place, so a
+failure part-way leaves the previous pair, or nothing."""
 
 from __future__ import annotations
 
@@ -58,9 +59,12 @@ def write_sienna_network(model: NetworkModel, path: Path) -> None:
             if document[SERIES_FILE] is not None:
                 write_series_file(staged_series, built.modelled_rows, built.arrays, carried)
             write_document(validated, staged_document, schema_version="source")
-            if document[SERIES_FILE] is not None:
-                os.replace(staged_series, series_path)
-            os.replace(staged_document, path)
+            if document[SERIES_FILE] is None:
+                os.replace(staged_document, path)
+            else:
+                with _hold_previous_file(series_path):
+                    os.replace(staged_series, series_path)
+                    os.replace(staged_document, path)
     except OSError as error:
         raise NetworkWriteError(WRITE_FAILED, path, str(error)) from error
 
@@ -86,3 +90,23 @@ def _hold_staged_path(path: Path) -> Iterator[Path]:
         yield staged
     finally:
         staged.unlink(missing_ok=True)
+
+
+@contextmanager
+def _hold_previous_file(path: Path) -> Iterator[None]:
+    """A file at ``path`` is moved aside for the block. It is put back if the block fails, and
+    deleted if it succeeds. With no file there, a failure removes what the block placed."""
+    previous = path.with_name(f".{path.name}.{uuid.uuid4().hex}.previous")
+    is_held = path.exists()
+    if is_held:
+        os.replace(path, previous)
+    try:
+        yield
+    except BaseException:
+        if is_held:
+            os.replace(previous, path)
+        else:
+            path.unlink(missing_ok=True)
+        raise
+    if is_held:
+        previous.unlink(missing_ok=True)

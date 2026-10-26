@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from tz_ps_sienna.content_hash import hash_float_array
 from tz_ps_writer_sienna import write_sienna_network
 
 
-def _model_with_a_series(timesteps: tuple[str, ...]) -> NetworkModel:
+def _model_with_a_series(timesteps: tuple[str, ...], value: float = 0.5) -> NetworkModel:
     framework = SiennaFramework()
     model = NetworkModel(name="labels", framework_name="Sienna")
     model.timesteps = timesteps
@@ -24,7 +25,7 @@ def _model_with_a_series(timesteps: tuple[str, ...]) -> NetworkModel:
             "name": "l",
             "id": 2,
             "bus": "b",
-            "series[name=max_active_power]": (0.5,) * len(timesteps),
+            "series[name=max_active_power]": (value,) * len(timesteps),
         }
     )
     model.set_components([bus, load])
@@ -192,6 +193,55 @@ def test_a_series_on_a_timestamped_axis_is_written(tmp_path: Path) -> None:
         "system.h5",
         "system.json",
     ]
+
+
+_HOURS = ("2030-01-01T00:00:00", "2030-01-01T01:00:00")
+
+
+def _fail_the_document_replace(monkeypatch: pytest.MonkeyPatch) -> None:
+    replace = os.replace
+
+    def replace_unless_document(source: Path, target: Path) -> None:
+        if Path(target).suffix == ".json":
+            raise OSError(28, "No space left on device")
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", replace_unless_document)
+
+
+def test_a_failed_overwrite_keeps_the_previous_series_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    target = tmp_path / "out" / "system.json"
+    target.parent.mkdir()
+    write_sienna_network(_model_with_a_series(_HOURS), target)
+    before = {path.name: path.read_bytes() for path in target.parent.iterdir()}
+    _fail_the_document_replace(monkeypatch)
+
+    # Act
+    with pytest.raises(NetworkWriteError) as refused:
+        write_sienna_network(_model_with_a_series(_HOURS, value=0.9), target)
+
+    # Assert
+    assert refused.value.slug == "write-failed"
+    assert {path.name: path.read_bytes() for path in target.parent.iterdir()} == before
+
+
+def test_a_failed_write_to_a_new_path_leaves_no_series_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    target = tmp_path / "out" / "system.json"
+    target.parent.mkdir()
+    _fail_the_document_replace(monkeypatch)
+
+    # Act
+    with pytest.raises(NetworkWriteError):
+        write_sienna_network(_model_with_a_series(_HOURS), target)
+
+    # Assert
+    assert list(target.parent.iterdir()) == []
 
 
 def test_an_axis_with_an_offset_is_written_from_its_start_in_utc(tmp_path: Path) -> None:
