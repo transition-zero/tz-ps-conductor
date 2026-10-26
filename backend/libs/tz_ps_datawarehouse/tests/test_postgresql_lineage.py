@@ -167,12 +167,12 @@ class TestEachBranchReadsItsOwnLineage:
         ).version_id
 
         # Assert
-        assert [_read_p_nom(warehouse, each) for each in (root, edited, removed)] == [
+        assert [_read_p_nom(warehouse, version_id) for version_id in (root, edited, removed)] == [
             100.0,
             200.0,
             100.0,
         ]
-        assert [_holds_city(warehouse, each) for each in (root, edited, removed)] == [
+        assert [_holds_city(warehouse, version_id) for version_id in (root, edited, removed)] == [
             True,
             True,
             False,
@@ -198,7 +198,8 @@ class TestEachBranchReadsItsOwnLineage:
         )
         assert [row[0] for row in removals] == [first.version_number, second.version_number]
         assert [
-            _holds_city(warehouse, each) for each in (root, first.version_id, second.version_id)
+            _holds_city(warehouse, version_id)
+            for version_id in (root, first.version_id, second.version_id)
         ] == [True, False, False]
 
     def test_two_networks_never_read_each_others_rows(self, warehouse: Warehouse) -> None:
@@ -221,7 +222,7 @@ class TestEachBranchReadsItsOwnLineage:
 
         # Assert
         assert [
-            sorted(key.name for key in _list_component_keys(each.network)) for each in read
+            sorted(key.name for key in _list_component_keys(version.network)) for version in read
         ] == [
             ["city", "gas", "wind"],
             ["city", "coal", "gas", "wind"],
@@ -467,4 +468,4 @@ def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Wareh
     # Assert
     counts = {"Generator": 2, "Load": 1}
     assert warehouse.networks.get_record(KEY).component_counts == counts
-    assert [each.component_counts for each in warehouse.networks.list_records()] == [counts]
+    assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]
