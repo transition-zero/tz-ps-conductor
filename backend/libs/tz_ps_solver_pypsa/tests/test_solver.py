@@ -994,6 +994,22 @@ def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
 
 @requires_pypsa
 @pytest.mark.usefixtures("highs_without_ipm")
+def test_the_method_description_names_only_the_methods_offered() -> None:
+    # Arrange
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert offered.get_option("method").description == (
+        "The HiGHS method: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
+        "Left unchosen, HiGHS chooses."
+    )
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("highs_without_ipm")
 def test_a_method_the_installed_highs_refuses_is_refused_before_the_solve() -> None:
     # Arrange
     offered = _solver().build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)

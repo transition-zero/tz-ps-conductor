@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
 from tz_ps_models import LogLine, LogSource
 from tz_ps_ports import SolverLog
@@ -92,6 +93,7 @@ _current: contextvars.ContextVar[_SolveOutput | None] = contextvars.ContextVar(
 
 
 class _RecordRouter(logging.Handler):
+    @override
     def emit(self, record: logging.LogRecord) -> None:
         output = _current.get()
         if output is None:

@@ -50,6 +50,27 @@ function memberField(
 	};
 }
 
+// The port-family member `key` names, described as its family's base is.
+export function familyMember(
+	description: ComponentTypeDescription,
+	key: string,
+): { field: FieldDescription; input: boolean } | undefined {
+	for (const family of description.port_families) {
+		const base = description.fields.find((field) => field.name === family.base);
+		if (base !== undefined && new RegExp(family.pattern).test(key)) {
+			const suffix = memberSuffix(family.name, key);
+			return {
+				field: {
+					...memberField(base, key, suffix),
+					references: family.references,
+				},
+				input: family.input && !base.is_output,
+			};
+		}
+	}
+	return undefined;
+}
+
 // Port numbers in number order, so `bus10` follows `bus3`; anything else in
 // code-point order of the name, as the API lists components.
 function compareSuffixes(a: string, b: string): number {

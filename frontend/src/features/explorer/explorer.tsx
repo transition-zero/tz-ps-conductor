@@ -16,6 +16,7 @@ import {
 	TreeToggle,
 	useOpenWhen,
 } from "#/features/explorer/tree";
+import { chooseFolderToImport } from "#/features/networks/import-networks-opener";
 import { NewNetworkDialog } from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
 import { NewProjectButton } from "#/features/projects/new-project-dialog";
@@ -184,6 +185,9 @@ function ProjectNode({
 				<DropdownMenuContent align="start" className="min-w-48">
 					<DropdownMenuItem onClick={() => setCreating(true)}>
 						New network
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => chooseFolderToImport(name)}>
+						Import folder
 					</DropdownMenuItem>
 					{!reserved && (
 						<DeleteProjectItem

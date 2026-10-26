@@ -114,6 +114,8 @@ def _get_results_of_the_held_version(project: Project, name: str, info: VersionI
     """The body of ``Network.get_results`` for a network that holds a version,
     module-level so the method reads as one statement beside the contract its docstring
     sets out."""
+    if not project.keeps_history:
+        return project.get_results(name)
     if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
         # Held version is itself what a solve wrote. Reloaded rather than returned
         # as self, so every get_results answers a fresh object.
@@ -318,11 +320,12 @@ class Network:
         project, so an unsaved network answers for itself rather than reporting a
         project that does not exist.
 
-        **This cannot answer on a NON_VERSIONED backend.** That adapter keeps one
-        version and no genealogy: the version it reports names no parent and carries no
-        authoring run, so neither half of the scoped question can match and this raises
-        NetworkNotSolvedError however the solve went. Results are read by name there,
-        with ``Project.get_results(name)``.
+        A backend that keeps no history (NON_VERSIONED) holds one version and no
+        genealogy, so no version can be matched to the solve that ran against it. There
+        this answers the stored version when it holds a successful solve's results, as
+        ``Project.get_results(name)`` does. A versioned backend never falls back that
+        way: there a held version older than a hand save would report the solve of the
+        version saved after it.
         """
         info = self._version_info
         if info is None:
@@ -338,8 +341,7 @@ class Network:
         return _get_results_of_the_held_version(self.project, self.name, info)
 
     def has_results(self) -> bool:
-        """Whether ``get_results`` would answer, and so False on a NON_VERSIONED
-        backend even straight after a solve, for the reason ``get_results`` gives.
+        """Whether ``get_results`` would answer.
 
         Never raises for a network that is absent, nor for one never saved. A saved
         network naming no created project still raises ProjectNotFoundError, as every
@@ -357,6 +359,8 @@ class Network:
         # Resolved before the shortcut, not inside it: this answers whether get_results
         # would answer, and get_results resolves the project for every saved network.
         project = self.project
+        if not project.keeps_history:
+            return project.has_results(self.name)
         if info.authoring_run_id is not None and info.status is NetworkStatus.SUCCEEDED:
             return True
         return project.has_results(self.name, parent_version_id=info.version_id)

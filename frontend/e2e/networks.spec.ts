@@ -607,7 +607,7 @@ test("Load a model imports a PyPSA file as the network's first version", async (
 	await dialog.getByRole("tab", { name: "Load a model" }).click();
 	await dialog.getByLabel("Name").fill("Old writer");
 	const chooser = page.waitForEvent("filechooser");
-	await dialog.getByRole("button", { name: "Model file" }).click();
+	await dialog.getByRole("button", { name: "Model file Choose file" }).click();
 	await (await chooser).setFiles(OLD_PYPSA_FILE);
 
 	// Act
