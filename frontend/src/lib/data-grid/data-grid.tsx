@@ -44,11 +44,12 @@ import {
 } from "#/ui/components/dropdown-menu";
 import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
+import type { GridCell, PasteTarget } from "./paste";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
 import { type CellRange, useCellRange } from "./use-cell-range";
 
-export type { CellRange };
+export type { CellRange, GridCell, PasteTarget };
 
 export interface DataGridMenuItem {
 	label: string;
@@ -95,10 +96,9 @@ interface DataGridProps<TRow> {
 	// A click on a row, other than on a control inside it, opens the row.
 	onRowOpen?: (row: TRow) => void;
 	onCellFocused?: (cell: GridCell | undefined) => void;
-	// Text pasted while a cell has focus and no editor is open. `rows` holds the ids of
-	// the rows shown from the focused one down, in their order, so a filtered-out row
-	// is never written.
-	onPaste?: (text: string, at: GridCell, rows: string[]) => void;
+	// Text pasted while a cell has focus and no editor is open; `pastedCells` lays it
+	// out over the target.
+	onPaste?: (text: string, target: PasteTarget) => void;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
@@ -111,26 +111,8 @@ interface DataGridProps<TRow> {
 	// After the wrapper's own Copy and Copy with headers in the range's right-click
 	// menu.
 	menuItems?: DataGridMenuItem[];
-}
-
-export interface GridCell {
-	rowId: string;
-	colId: string;
-}
-
-function shownFrom(api: GridApi | undefined, rowIndex: number): string[] {
-	const ids: string[] = [];
-	for (
-		let index = rowIndex;
-		index < (api?.getDisplayedRowCount() ?? 0);
-		index++
-	) {
-		const id = api?.getDisplayedRowAtIndex(index)?.id;
-		if (id !== undefined) {
-			ids.push(id);
-		}
-	}
-	return ids;
+	// Delete or Backspace on the range, or on the focused cell when there is none.
+	onCellRangeClear?: (range: CellRange) => void;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -295,6 +277,7 @@ export function DataGrid<TRow>({
 	cellRange = false,
 	onCellRangeChange,
 	menuItems = [],
+	onCellRangeClear,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
@@ -303,6 +286,7 @@ export function DataGrid<TRow>({
 		enabled: cellRange,
 		columns,
 		onChange: (shown) => onCellRangeChange?.(shown),
+		onClear: onCellRangeClear,
 	});
 	const defaultColDef = useMemo(
 		() =>
@@ -414,18 +398,13 @@ export function DataGrid<TRow>({
 			onPaste={
 				onPaste &&
 				((event) => {
-					const api = grid.current?.api;
-					const at = focusedCell(api);
+					const target = range.pasteTarget();
 					const typing =
 						event.target instanceof HTMLInputElement ||
 						event.target instanceof HTMLTextAreaElement;
-					if (at !== undefined && !typing) {
+					if (target !== undefined && !typing) {
 						event.preventDefault();
-						onPaste(
-							event.clipboardData.getData("text/plain"),
-							at,
-							shownFrom(api, api?.getFocusedCell()?.rowIndex ?? 0),
-						);
+						onPaste(event.clipboardData.getData("text/plain"), target);
 					}
 				})
 			}

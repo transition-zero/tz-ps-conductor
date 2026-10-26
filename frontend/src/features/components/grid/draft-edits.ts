@@ -12,6 +12,7 @@ import {
 } from "../draft/draft";
 import { readDraft, updateDraft } from "../draft/store";
 import type { ComponentsEditor } from "../editor-context";
+import type { CellWrite } from "./bulk-edit";
 import type { GridContext } from "./columns";
 
 export function draftEdits({
@@ -29,11 +30,7 @@ export function draftEdits({
 	incoming: readonly IncomingField[];
 	clearRefusal: ComponentsEditor["clearRefusal"];
 }): Pick<GridContext, "edit" | "rename" | "revert" | "reset" | "restore"> & {
-	editMany: (
-		rows: readonly DraftRow[],
-		field: string,
-		values: ReadonlyMap<string, unknown>,
-	) => void;
+	editCells: (writes: readonly CellWrite[]) => void;
 } {
 	const keyOf = (row: DraftRow): EntryKey => ({ type, name: row.key });
 	const change = (
@@ -45,15 +42,17 @@ export function draftEdits({
 		updateDraft(project, network, base, (draft) => apply(draft, keyOf(row)));
 	};
 	return {
-		editMany: (rows, field, values) => {
-			const written = rows.filter((row) => values.has(row.key));
-			for (const row of written) {
+		editCells: (writes) => {
+			if (writes.length === 0) {
+				return;
+			}
+			for (const { row, field } of writes) {
 				clearRefusal(type, row.key, field);
 			}
 			updateDraft(project, network, base, (draft) =>
-				written.reduce(
-					(next, row) =>
-						editField(next, keyOf(row), field, values.get(row.key), row.saved),
+				writes.reduce(
+					(next, { row, field, value }) =>
+						editField(next, keyOf(row), field, value, row.saved),
 					draft,
 				),
 			);

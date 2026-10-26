@@ -25,6 +25,7 @@ import {
 	type DataGridColumn,
 	type DataGridEditorProps,
 	type GridCell,
+	type PasteTarget,
 } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -384,7 +385,7 @@ export function SeriesGridPage({
 			? { component: focused.colId, index: Number(focused.rowId) }
 			: undefined;
 	const paste = useCallback(
-		(text: string, at: GridCell, shown: string[]) => {
+		(text: string, { at, rows: shown }: PasteTarget) => {
 			if (!names.includes(at.colId)) {
 				return;
 			}
