@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-reader-calliope"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # No calliope for a NetCDF file: it is read through xarray and described by the registry
 # in tz-ps-calliope, so a host that only imports .nc files installs no Calliope. A
 # model.yaml needs Calliope to resolve it, which the `yaml` extra installs.

@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-solver-calliope"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # The only package that runs Calliope, so it pins the runtime. The registry artefact in
 # tz-ps-calliope is generated from one exact version, and
 # ci_scripts/generate_calliope_registry.py checks this pin against it.

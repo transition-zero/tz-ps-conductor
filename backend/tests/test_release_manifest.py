@@ -263,7 +263,11 @@ def test_the_drift_check_runs_in_ci() -> None:
     workflow = _BACKEND.parent / ".github" / "workflows" / "backend.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     running = {
-        name: [step for step in job["steps"] if "release-manifest-check" in str(step.get("run"))]
+        name: [
+            step
+            for step in job.get("steps", [])
+            if "release-manifest-check" in str(step.get("run"))
+        ]
         for name, job in jobs.items()
     }
     holders = [name for name, steps in running.items() if steps]
