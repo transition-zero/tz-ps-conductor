@@ -288,6 +288,15 @@ Feature: Every API error is an RFC 9457 problem document
     And the server log file holds an ERROR from "tz_ps_http.app" naming the failure's request
     And no server log line holds "urn:uuid:"
 
+  # uvicorn logs the exception the app re-raises, which the app has already logged.
+  Scenario: An unmapped failure under uvicorn is logged once
+    Given the server log is written to a file at DEBUG
+    And an API served by uvicorn whose warehouse raises an error nobody mapped
+    When the request that provokes an unmapped failure is sent to uvicorn, which then stops
+    Then the failure is 500
+    And the only ERROR in the server log file is from "tz_ps_http.app" and names the failure's request
+    And the server log file holds an INFO from "uvicorn.error"
+
   Scenario: Every problem of one HTTP body is listed
     Given an API to send failing requests to
     And a stored network holding bus "zone_1"

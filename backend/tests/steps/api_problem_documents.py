@@ -4,13 +4,17 @@ import errno
 import json
 import logging
 import re
+import threading
+import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from filelock import FileLock
 from httpx import Response
@@ -22,6 +26,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_http.app import build_app
 from tz_ps_http.routes import get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
@@ -63,6 +68,7 @@ from tz_ps_composer.project import Project
 
 _UNMAPPED = "an unmapped failure"
 _TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}"
+_SERVER_TIMEOUT_SECONDS = 60.0
 
 
 @dataclass
@@ -72,6 +78,22 @@ class ProblemContext:
     response: Response | None = None
     versions_before: int | None = None
     log_file: Path | None = None
+    server: _ServedApi | None = None
+
+
+@dataclass(frozen=True)
+class _ServedApi:
+    server: uvicorn.Server
+    thread: threading.Thread
+
+    @property
+    def url(self) -> str:
+        host, port = self.server.servers[0].sockets[0].getsockname()[:2]
+        return f"http://{host}:{port}"
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self.thread.join(timeout=_SERVER_TIMEOUT_SECONDS)
 
 
 @pytest.fixture
@@ -609,6 +631,32 @@ def _(problem_context: ProblemContext) -> None:
     )
 
 
+@given("an API served by uvicorn whose warehouse raises an error nobody mapped")
+def _(problem_context: ProblemContext) -> None:
+    app = build_app()
+    app.dependency_overrides[get_warehouse_dependency] = _BrokenWarehouse
+    # log_config=None, as tz_ps_app serves it, so uvicorn's records reach our handlers.
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None))
+    served = _ServedApi(server, threading.Thread(target=server.run, daemon=True))
+    served.thread.start()
+    problem_context.stack.callback(served.stop)
+    deadline = time.monotonic() + _SERVER_TIMEOUT_SECONDS
+    while not server.started:
+        assert served.thread.is_alive() and time.monotonic() < deadline, "uvicorn did not start"
+        time.sleep(0.01)
+    problem_context.server = served
+
+
+@when(parsers.parse("the request that provokes {case} is sent to uvicorn, which then stops"))
+def _(problem_context: ProblemContext, case: str) -> None:
+    served = problem_context.server
+    assert served is not None, "no API is served by uvicorn"
+    with httpx.Client(base_url=served.url) as client:
+        problem_context.response = _REQUEST_BY_CASE[case](cast(TestClient, client))
+    # uvicorn logs an escaped exception after it has answered, and stops once it has.
+    served.stop()
+
+
 @when(parsers.parse("the request that provokes {case} is sent"))
 def _(problem_context: ProblemContext, case: str) -> None:
     problem_context.response = _REQUEST_BY_CASE[case](_client(problem_context))
@@ -948,6 +996,29 @@ def _(problem_context: ProblemContext, article: str, level: str, name: str) -> N
         if match is not None and match["level"] == level and match["name"].startswith(name)
     ]
     assert any(f"request={request_id}" in (context or "").split() for context in contexts)
+
+
+@then(
+    parsers.parse(
+        'the only ERROR in the server log file is from "{name}" and names the failure\'s request'
+    )
+)
+def _(problem_context: ProblemContext, name: str) -> None:
+    request_id = _body(problem_context)["instance"].removeprefix("urn:uuid:")
+    errors = [
+        (match["name"], (match["context"] or "").split())
+        for match in map(_SERVER_LOG_LINE.fullmatch, _list_server_log_lines(problem_context))
+        if match is not None and match["level"] == "ERROR"
+    ]
+    assert errors == [(name, [f"request={request_id}"])]
+
+
+@then(parsers.parse('the server log file holds {article} {level} from "{name}"'))
+def _(problem_context: ProblemContext, article: str, level: str, name: str) -> None:
+    assert any(
+        match is not None and match["level"] == level and match["name"] == name
+        for match in map(_SERVER_LOG_LINE.fullmatch, _list_server_log_lines(problem_context))
+    )
 
 
 @then(parsers.parse('no server log line holds "{text}"'))

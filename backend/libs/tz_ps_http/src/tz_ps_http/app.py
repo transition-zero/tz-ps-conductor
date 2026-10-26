@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -591,6 +591,22 @@ async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
     with set_log_context(request=correlation_id):
         logger.exception("%s", INTERNAL_ERROR.slug)
     return INTERNAL_ERROR.build_document(UNMAPPED_DETAIL, correlation_id)
+
+
+# uvicorn's wording; a scenario fails when uvicorn changes it.
+_UVICORN_APP_EXCEPTION = "Exception in ASGI application"
+
+
+class _DropUvicornCopyOfAnUnexpectedError(logging.Filter):
+    """Starlette re-raises each exception _handle_unexpected has logged, and uvicorn logs it
+    again without the request's id."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not str(record.msg).startswith(_UVICORN_APP_EXCEPTION)
+
+
+logging.getLogger("uvicorn.error").addFilter(_DropUvicornCopyOfAnUnexpectedError())
 
 
 @asynccontextmanager
