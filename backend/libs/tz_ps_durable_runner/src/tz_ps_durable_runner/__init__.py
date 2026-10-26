@@ -8,6 +8,8 @@ Job completion travels the runner's inbound seam (``mark_running`` /
 
 from __future__ import annotations
 
+import logging
+
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import SystemDatabaseMismatchError
 from tz_ps_durable_runner.executor import DbosExecutor, DbosImportExecutor
@@ -21,6 +23,8 @@ from tz_ps_durable_runner.runtime import (
 )
 from tz_ps_durable_runner.storage import WORKFLOWS_DATABASE, build_workflows_url
 from tz_ps_durable_runner.sweep import mark_stranded_jobs_failed, submit_stranded_imports
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "APP_NAME",

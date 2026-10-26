@@ -47,7 +47,7 @@ function changeCounts<A, R, C>(
 const TONE: Record<ChangeKind, string> = {
 	added: "border-success/40 bg-success/10 text-success",
 	removed: "border-destructive/40 bg-destructive/10 text-destructive",
-	changed: "border-warning/40 bg-warning/15 text-warning",
+	changed: "border-warning-accent/40 bg-warning-accent/15 text-warning",
 };
 
 const CHIP = "rounded-full border px-2.5 py-0.5 text-sm";

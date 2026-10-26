@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import tempfile
 import time
 from collections.abc import Mapping
@@ -39,6 +40,8 @@ from tz_ps_solver_calliope.termination import map_termination_condition
 if TYPE_CHECKING:
     import xarray as xr
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class _Solved:
@@ -61,6 +64,12 @@ def solve_handover(request: SolveRequest, limits: SolveLimits | None) -> None:
         document.model, series, appended, build_constraint_data(compiled)
     )
     solved = _run_calliope(exported, parameters, compiled)
+    logger.info(
+        "run %r solved: objective %s in %.3f seconds",
+        request.solve_id,
+        solved.objective,
+        solved.seconds,
+    )
     placed = place_outputs(solved.results, document.model)
     output = build_output_document(
         framework_name=document.model.framework_name,

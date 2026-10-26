@@ -5,7 +5,9 @@ needs a real process kill and lives in the composer's acceptance suite.
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from collections.abc import Callable, Iterator
+from typing import Any, override
 
 import pytest
 from tz_ps_durable_runner import (
@@ -14,11 +16,19 @@ from tz_ps_durable_runner import (
     start_durable_runtime,
     stop_durable_runtime,
 )
+from tz_ps_durable_runner.errors import PublishFailedError
 from tz_ps_durable_runner.runtime import solve_durably
 from tz_ps_models import FailureReason, NetworkRef, Outcome
-from tz_ps_ports import Published, SolveAttempt, SolveTask, TransientSolveError
+from tz_ps_ports import (
+    Published,
+    SolveAttempt,
+    SolveTask,
+    TransientSolveError,
+    build_log_context,
+)
 
 _JOB_ID = "job-1"
+_RUNTIME_LOGGER = "tz_ps_durable_runner.runtime"
 
 
 class FlakyWork:
@@ -143,3 +153,148 @@ def test_the_policy_is_the_one_passed_in_not_the_running_config(
         stop_durable_runtime()
 
     assert work.calls == 3
+
+
+class _RecordContexts(logging.Handler):
+    """Each record with the ids of ``set_log_context`` when it was made."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[tuple[logging.LogRecord, dict[str, str]]] = []
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append((record, build_log_context()))
+
+
+@pytest.fixture
+def runtime_records() -> Iterator[_RecordContexts]:
+    logger = logging.getLogger(_RUNTIME_LOGGER)
+    level = logger.level
+    handler = _RecordContexts()
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+    yield handler
+    logger.removeHandler(handler)
+    logger.setLevel(level)
+
+
+class _UnstorableWork(FlakyWork):
+    def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
+        return Published(Outcome.build_failure(FailureReason.STORAGE_ERROR, "disk full"), None)
+
+
+def _summarise(records: _RecordContexts) -> list[tuple[int, str, dict[str, str]]]:
+    return [(record.levelno, record.getMessage(), context) for record, context in records.records]
+
+
+def test_each_transient_retry_logs_one_warning_with_its_attempt_and_backoff(
+    runtime_for: Any,
+    network: NetworkRef,
+    quick_retries: RetryPolicy,
+    runtime_records: _RecordContexts,
+) -> None:
+    # Arrange
+    work = FlakyWork(failures=2)
+    _start(runtime_for, work)
+
+    # Act
+    try:
+        solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert _summarise(runtime_records) == [
+        (
+            logging.WARNING,
+            f"job {_JOB_ID!r} attempt {attempt} failed transiently, retrying in 0.01 seconds: "
+            f"attempt {attempt} failed",
+            {"job": _JOB_ID},
+        )
+        for attempt in (1, 2)
+    ]
+
+
+def test_a_publish_that_cannot_store_logs_each_retry_and_one_error_naming_the_job(
+    runtime_for: Any,
+    network: NetworkRef,
+    quick_retries: RetryPolicy,
+    runtime_records: _RecordContexts,
+) -> None:
+    # Arrange
+    work = _UnstorableWork(failures=0)
+    _start(runtime_for, work)
+
+    # Act
+    try:
+        with pytest.raises(PublishFailedError):
+            solve_durably(_JOB_ID, network, {}, quick_retries, quick_retries)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    retries = [
+        (
+            logging.WARNING,
+            f"job {_JOB_ID!r} could not store its results on publish attempt {attempt}, "
+            "retrying in 0.01 seconds",
+            {"job": _JOB_ID},
+        )
+        for attempt in (1, 2)
+    ]
+    failure = (
+        logging.ERROR,
+        f"job {_JOB_ID!r} could not store its results: disk full",
+        {"job": _JOB_ID},
+    )
+    assert _summarise(runtime_records) == [*retries, failure]
+
+
+def test_running_out_of_attempts_is_one_error_naming_the_job_and_none_from_dbos(
+    runtime_for: Any,
+    network: NetworkRef,
+    quick_retries: RetryPolicy,
+    runtime_records: _RecordContexts,
+    dbos_errors: list[logging.LogRecord],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
+    _start(runtime_for, FlakyWork(failures=99))
+
+    # Act
+    try:
+        run_through_dbos(solve_durably, _JOB_ID, network, {}, quick_retries, quick_retries)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    errors = [entry for entry in _summarise(runtime_records) if entry[0] >= logging.ERROR]
+    assert errors == [
+        (
+            logging.ERROR,
+            f"job {_JOB_ID!r} failed transiently on all 3 attempts: attempt 3 failed",
+            {"job": _JOB_ID},
+        )
+    ]
+    assert dbos_errors == []
+
+
+def test_a_publish_that_cannot_store_leaves_dbos_nothing_to_log(
+    runtime_for: Any,
+    network: NetworkRef,
+    quick_retries: RetryPolicy,
+    dbos_errors: list[logging.LogRecord],
+    run_through_dbos: Callable[..., None],
+) -> None:
+    # Arrange
+    _start(runtime_for, _UnstorableWork(failures=0))
+
+    # Act
+    try:
+        run_through_dbos(solve_durably, _JOB_ID, network, {}, quick_retries, quick_retries)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert dbos_errors == []

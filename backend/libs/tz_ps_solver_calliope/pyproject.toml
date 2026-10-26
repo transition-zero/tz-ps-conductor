@@ -29,6 +29,9 @@ calliope = "tz_ps_solver_calliope:CalliopeSolver"
 [project.entry-points."tz_ps_composer.solve_runtimes"]
 calliope = "tz_ps_solver_calliope.solve"
 
+[project.entry-points."tz_ps_composer.library_loggers"]
+calliope = "calliope"
+
 [dependency-groups]
 # The in-memory object store and the input handover writer the tests build requests with.
 dev = ["tz-ps-testing"]

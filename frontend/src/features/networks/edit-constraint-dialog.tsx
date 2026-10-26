@@ -384,7 +384,7 @@ function ConstraintForm({
 										>
 											<WarningIcon
 												aria-hidden
-												className="mt-0.5 size-4 shrink-0"
+												className="mt-0.5 size-4 shrink-0 text-warning-accent"
 											/>
 											{warning.message}
 										</li>

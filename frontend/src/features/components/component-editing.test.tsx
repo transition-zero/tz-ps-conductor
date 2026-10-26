@@ -244,7 +244,7 @@ test("a changed cell is marked and its Revert takes it out of the draft", async 
 	// Act
 	await waitFor(async () =>
 		expect(await cell("ES1-ccgt", "marginal_cost")).toHaveClass(
-			"bg-warning/25",
+			"bg-warning-accent/25",
 		),
 	);
 	await userEvent.click(
@@ -257,7 +257,7 @@ test("a changed cell is marked and its Revert takes it out of the draft", async 
 	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
 	expect(await cell("ES1-ccgt", "marginal_cost")).toHaveTextContent("61");
 	expect(await cell("ES1-ccgt", "marginal_cost")).not.toHaveClass(
-		"bg-warning/25",
+		"bg-warning-accent/25",
 	);
 });
 
