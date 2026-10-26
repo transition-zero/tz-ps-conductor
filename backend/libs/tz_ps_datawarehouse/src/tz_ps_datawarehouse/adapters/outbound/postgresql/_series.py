@@ -10,16 +10,17 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 _COPY_SLICED_ROWS = text("""
 INSERT INTO value (network_id, component_type, component_name, attribute, is_unmapped,
-                   is_output, value_kind, "values", added_in)
+                   is_output, value_kind, "values", length, added_in)
 SELECT held.network_id, held.component_type, held.component_name, held.attribute,
        held.is_unmapped, held.is_output, held.value_kind,
        ARRAY(SELECT held."values"[kept.source_index + 1]
              FROM unnest(CAST(:kept AS int[])) WITH ORDINALITY AS kept(source_index, position)
              ORDER BY kept.position),
+       cardinality(CAST(:kept AS int[])),
        :version_number
 FROM value AS held
 WHERE held.row_id = ANY(CAST(:row_ids AS bigint[]))
-  AND cardinality(held."values") > :last_kept
+  AND held.length > :last_kept
 """)
 
 

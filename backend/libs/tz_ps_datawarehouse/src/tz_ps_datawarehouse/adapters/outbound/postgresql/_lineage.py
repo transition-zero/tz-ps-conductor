@@ -163,7 +163,6 @@ def build_values_in_version_without_series_query(lineage: Lineage) -> Select[Any
     return select(
         *(column for column in in_version.c if column.name != "values"),
         case((is_series, None), else_=in_version.c["values"]).label("curve_values"),
-        case((is_series, func.cardinality(in_version.c["values"]))).label("length"),
     )
 
 

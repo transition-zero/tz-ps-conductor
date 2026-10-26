@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
+import random
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.pool import NullPool
+from sqlalchemy.sql.compiler import SQLCompiler
+from sqlalchemy.sql.expression import ClauseElement, Executable
 from tz_ps_datawarehouse import (
     StorageConfig,
     TimestepsChange,
     Warehouse,
     WarehouseKind,
     build_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    build_values_in_version_without_series_query,
+    find_version,
 )
 from tz_ps_models import (
     ComponentKey,
@@ -253,6 +264,67 @@ def test_the_index_lists_each_input_series_with_its_length(warehouse: Warehouse)
         (SeriesIdentity("Generator", "gas", "p_max_pu"), 3),
         (SeriesIdentity("Generator", "wind", "p_max_pu"), 3),
     ]
+
+
+# A series past this many bytes leaves its row for TOAST, so 2,048 doubles always do.
+_TOASTED_LENGTH = 2048
+_TOASTED_SERIES_COUNT = 100
+
+
+def _network_of_toasted_series() -> NetworkModel:
+    numbers = random.Random(0)
+    network = NetworkModel(
+        project_name=KEY.project,
+        name=KEY.name,
+        framework_name=FRAMEWORK,
+        timesteps=tuple(f"t{step}" for step in range(_TOASTED_LENGTH)),
+    )
+    for number in range(_TOASTED_SERIES_COUNT):
+        generator = ComponentModel(name=f"gen{number}", component_type="Generator")
+        network.add_or_replace(generator)
+        values = tuple(numbers.random() for _ in range(_TOASTED_LENGTH))
+        generator.set_parameter(Parameter(attribute="p_max_pu", values=values), capable=CAPABLE)
+    return network
+
+
+class _Explain(Executable, ClauseElement):
+    inherit_cache = False
+
+    def __init__(self, statement: Any) -> None:
+        self.statement = statement
+
+
+@compiles(_Explain)
+def _compile_explain(element: _Explain, compiler: SQLCompiler, **kw: Any) -> str:
+    return "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + compiler.process(element.statement, **kw)
+
+
+def _count_buffers_of_the_index_read(url: str) -> int:
+    async def run() -> int:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                found = await find_version(connection, 1, 1)
+                assert found is not None
+                query = build_values_in_version_without_series_query(found.lineage)
+                (plan,) = (await connection.execute(_Explain(query))).scalar_one()
+                return int(plan["Plan"]["Shared Hit Blocks"] + plan["Plan"]["Shared Read Blocks"])
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+def test_the_index_reads_no_series_out_of_toast(warehouse: Warehouse, postgresql_url: str) -> None:
+    """Each toasted series takes at least one page, so a read of them all passes the count."""
+    # Arrange
+    warehouse.networks.add(_network_of_toasted_series(), "create network")
+
+    # Act
+    buffers = _count_buffers_of_the_index_read(postgresql_url)
+
+    # Assert
+    assert buffers < _TOASTED_SERIES_COUNT
 
 
 def _save_no_content(warehouse: Warehouse) -> None:

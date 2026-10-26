@@ -142,6 +142,9 @@ def serialize_stored_value(value: StoredValue) -> dict[str, Any]:
         "boolean_value": value.boolean_value,
         "curve_x": None if value.curve_x is None else list(value.curve_x),
         "values": None if value.values is None else [float(number) for number in value.values],
+        "length": len(value.values)
+        if value.value_kind == SERIES and value.values is not None
+        else None,
     }
 
 
