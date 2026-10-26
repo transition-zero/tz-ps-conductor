@@ -99,6 +99,10 @@ class Project:
         return self.name == ""
 
     @property
+    def keeps_history(self) -> bool:
+        return self._warehouse.networks.keeps_history
+
+    @property
     def name(self) -> str:
         return self._record.project.name
 

@@ -21,6 +21,7 @@ from tz_ps_models.parameter import (
 )
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
+from tz_ps_calliope.attribute_names import sort_dimensions
 from tz_ps_calliope.registry import Dtype, Entry, EntryKind, Registry
 
 GLOBAL: Final = "Global"
@@ -95,7 +96,7 @@ def _build_component_type(
             *_build_identity_fields(name),
             *(_build_parameter_type(entry) for entry in declared),
         ),
-        port_families=tuple(_build_families(declared)),
+        port_families=tuple(_build_families(declared, name)),
     )
 
 
@@ -186,14 +187,26 @@ def _find_series_support(entry: Entry, is_output: bool) -> SeriesSupport:
     return SeriesSupport.OPTIONAL if entry.series else SeriesSupport.NONE
 
 
-def _build_families(entries: Iterable[Entry]) -> list[PortFamily]:
+def _build_families(entries: Iterable[Entry], type_name: str) -> list[PortFamily]:
     return [
         PortFamily(
             name=entry.name,
             base=entry.name,
             input=entry.kind in _INPUT_KINDS,
             pattern=build_family_pattern(entry.name),
+            members=_build_members(entry, type_name),
         )
         for entry in entries
         if entry.kind is not EntryKind.SETTING and entry.name not in _NOT_FAMILIES
     ]
+
+
+def _build_members(entry: Entry, type_name: str) -> str:
+    """The registry declares no dimensions for an input, which may name any the maths
+    declares, but an output is solved over its ``foreach``."""
+    if entry.kind in _INPUT_KINDS:
+        return f"{entry.name}[dimension=label, …]"
+    named = sort_dimensions(set(entry.foreach) - UNNAMEABLE_DIMENSIONS[type_name])
+    if not named:
+        return "none"
+    return f"{entry.name}[{', '.join(f'{dimension}=…' for dimension in named)}]"

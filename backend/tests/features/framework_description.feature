@@ -195,6 +195,36 @@ Feature: Describing the installed frameworks over HTTP
       | calliope  | Tech | cost_flow_cap | cost_flow_cap[costs=monetary] | cost_flow_capx |
       | pypsa     | Link | efficiency    | efficiency2                   | efficiency1    |
 
+  # A person reads the members, not the pattern. PyPSA's start at the type's first extra
+  # port; a Calliope output names the dimensions it is solved over, and an input any.
+  Scenario Outline: A component type lists its families' members in a readable form
+    Given a running API against an empty warehouse
+    When a client gets the <framework> <type> component type
+    Then its family "<family>" lists its members as "<members>"
+
+    Examples:
+      | framework | type     | family        | members                           |
+      | pypsa     | Link     | bus           | bus2, bus3, …                     |
+      | pypsa     | Process  | rate          | rate2, rate3, …                   |
+      | calliope  | Tech     | flow_out      | flow_out[carriers=…, nodes=…]     |
+      | calliope  | TechNode | flow_out      | flow_out[carriers=…]              |
+      | calliope  | Tech     | cost_flow_cap | cost_flow_cap[dimension=label, …] |
+
+  Scenario: A family whose framework gives no members reads as its name and an ellipsis
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Bus" at "buses" with a port family "port" based on "v_nom"
+    When component type "buses" of framework "stub-fw" is read
+    Then its family "port" lists its members as "port…"
+
+  Scenario: A component type read moves its ETag when only a family's members change
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Bus" at "buses" with a port family "port" based on "v_nom"
+    When component type "buses" of framework "stub-fw" is read
+    And the stub framework's port family "port" lists its members as "port2, port3, …"
+    And component type "buses" of framework "stub-fw" is read again with the strong ETag it was served
+    Then the API answers 200
+    And the ETag is not the one the first read was served
+
   Scenario: A Calliope component body with a bracketed attribute conforms to the contract
     Given a Calliope Tech holding "cost_flow_cap[costs=monetary]"
     When the component and its type's description are read over HTTP

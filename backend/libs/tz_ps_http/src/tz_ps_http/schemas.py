@@ -627,6 +627,7 @@ class PortFamily(BaseModel):
     base: str
     input: bool
     pattern: str
+    members: str
     references: FieldReference | None
 
 
