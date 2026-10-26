@@ -85,6 +85,11 @@ def _change_a_unit(document: dict[str, Any]) -> None:
     _properties(document, "ThermalStandard")["rating"]["x-units"]["NATURAL_UNITS"] = "kVA"
 
 
+def _change_a_unit_beside_a_reference(document: dict[str, Any]) -> None:
+    limits = _properties(document, "ThermalStandard")["active_power_limits"]
+    limits["x-units"]["NATURAL_UNITS"] = "kW"
+
+
 def _remove_a_modelled_type(document: dict[str, Any]) -> None:
     del document["modelled_types"]["HydroDispatch"]
 
@@ -101,6 +106,7 @@ def _narrow_a_reference(document: dict[str, Any]) -> None:
         (_require_an_attribute, "ThermalStandard.ramp_limits"),
         (_raise_a_minimum, "ACBus.base_voltage"),
         (_change_a_unit, "ThermalStandard.rating"),
+        (_change_a_unit_beside_a_reference, "ThermalStandard.active_power_limits"),
         (_remove_a_modelled_type, "HydroDispatch"),
         (_narrow_a_reference, "Arc.from_id"),
     ],

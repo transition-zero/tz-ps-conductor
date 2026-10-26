@@ -85,8 +85,12 @@ class _Comparison:
         self.findings.append(f"{label:<9} {self._where}{path}: {reason}")
 
     def _resolve(self, node: Any, definitions: Mapping[str, Any]) -> Any:
+        # The keys beside a $ref, such as a property's x-units, constrain it as much as the
+        # definition does, so they are laid over it rather than dropped.
         while isinstance(node, dict) and "$ref" in node:
-            node = definitions.get(str(node["$ref"]).removeprefix("#/definitions/"), {})
+            siblings = {key: value for key, value in node.items() if key != "$ref"}
+            target = definitions.get(str(node["$ref"]).removeprefix("#/definitions/"), {})
+            node = {**target, **siblings} if isinstance(target, dict) else target
         return node
 
     def compare(self, old: Any, new: Any, path: str = "") -> None:
