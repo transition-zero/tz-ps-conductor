@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import io
 import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import h5py
 import pytest
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_reader_sienna import load_sienna_system
@@ -75,6 +77,34 @@ def test_a_series_whose_array_the_file_lacks_refuses_the_import(tmp_path: Path) 
     refusal = _refuse(_write_c_sys5(tmp_path, _set_first_row(uri=missing, data_hash=missing)))
 
     assert missing in str(refusal) and "c_sys5.h5" in str(refusal), refusal
+
+
+def _share_the_first_array_with_a_carried_load(document: dict[str, Any]) -> None:
+    load = {"id": 99, "name": "standard-1", "available": True, "bus": 1}
+    document["components"].setdefault("StandardLoad", []).append(load)
+    rows = document["time_series_associations"]
+    shared = {**rows[0], "association_id": 99, "owner_id": 99, "owner_type": "StandardLoad"}
+    rows.append(shared)
+
+
+def _read_carried_digests(carried: bytes) -> set[str]:
+    if not carried:
+        return set()
+    with h5py.File(io.BytesIO(carried), "r") as file:
+        return {name.removeprefix("arr_") for name in file["time_series/single"]}
+
+
+def test_a_carried_series_that_shares_a_modelled_array_keeps_it(tmp_path: Path) -> None:
+    # Arrange
+    path = _write_c_sys5(tmp_path, _share_the_first_array_with_a_carried_load)
+    shared = json.loads(path.read_text(encoding="utf-8"))["time_series_associations"][0]["uri"]
+
+    # Act
+    read = load_sienna_system(path)
+
+    # Assert
+    assert shared in read.series_values
+    assert shared in _read_carried_digests(read.carried_series)
 
 
 def _chain(first: Edit, row_index: int, **fields: Any) -> Edit:

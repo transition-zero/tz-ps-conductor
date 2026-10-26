@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -56,16 +56,31 @@ class SiennaFileLoader:
 
 load_sienna_system: Final = SiennaFileLoader()
 
+# A forecast view of a modelled series follows that series when it is edited, so a write
+# points it at the series' new array. Any other carried row keeps its own.
+_FOLLOWING_VIEW: Final = "DeterministicSingleTimeSeries"
+
 
 def _read_system(raw: Mapping[str, Any], series_file: Path | None) -> ReadSystem:
     if series_file is None:
         return ReadSystem(raw)
-    modelled = {str(row["uri"]) for row in list_modelled_series_rows(raw)}
+    modelled_rows = list_modelled_series_rows(raw)
+    modelled = {str(row["uri"]) for row in modelled_rows}
+    viewed = {(row.get("owner_id"), row.get("name")) for row in modelled_rows}
     carried = {
         str(uri)
         for row in raw.get(TIME_SERIES_ASSOCIATIONS, ())
-        for uri in (row.get("uri"), row.get("timestamps_uri"))
-        if uri is not None
-    } - modelled
+        if all(row is not held for held in modelled_rows)
+        for uri in _list_carried_uris(row, viewed)
+    }
     arrays = read_series_file(series_file, modelled, carried)
     return ReadSystem(raw, arrays.carried, arrays.values)
+
+
+def _list_carried_uris(row: Mapping[str, Any], viewed: Collection[tuple[Any, Any]]) -> list[str]:
+    follows = (
+        row.get("time_series_type") == _FOLLOWING_VIEW
+        and (row.get("owner_id"), row.get("name")) in viewed
+    )
+    uris = (row.get("timestamps_uri"),) if follows else (row.get("uri"), row.get("timestamps_uri"))
+    return [str(uri) for uri in uris if uri is not None]

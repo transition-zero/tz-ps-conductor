@@ -9,7 +9,7 @@ from typing import Any
 class ReadSystem:
     """A Sienna system document as its JSON, the values of each modelled series by the
     content hash its row's ``uri`` gives, and the bytes of an HDF5 file holding the arrays
-    of every carried series that no modelled series shares."""
+    of every carried series but a forecast view that follows a modelled series."""
 
     document: Mapping[str, Any]
     carried_series: bytes = b""
