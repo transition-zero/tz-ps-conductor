@@ -130,9 +130,11 @@ def validate_readable(path: Path) -> None:
 
 
 def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
-    """Call under ``build_rename_lock``. Does nothing once the old record
-    is gone. Puts the document's mtime back, as a project rename's move does, and leaves
-    the old directory, which holds its lock file."""
+    """Call under ``build_rename_lock``. Does nothing once the old record is gone. The
+    document is renamed in place and then moved in one rename, so no stop leaves the
+    network under both names, where an edit to either would be lost. Keeps the document's
+    mtime, as a project rename's move does, and leaves the old directory, which holds its
+    lock file."""
     old_path = build_network_record_path(root, intent.project, intent.old)
     if not old_path.exists():
         return
@@ -144,10 +146,10 @@ def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
     if source.is_dir():
         os.replace(source, build_series_directory(new_path, series))
     held = old_path.stat()
-    moved = {**payload, "network": {**payload["network"], "name": intent.new}}
-    write_atomically(new_path, json.dumps(moved, indent=2) + "\n")
-    os.utime(new_path, ns=(held.st_atime_ns, held.st_mtime_ns))
-    old_path.unlink()
+    renamed = {**payload, "network": {**payload["network"], "name": intent.new}}
+    write_atomically(old_path, json.dumps(renamed, indent=2) + "\n")
+    os.utime(old_path, ns=(held.st_atime_ns, held.st_mtime_ns))
+    os.replace(old_path, new_path)
 
 
 def read_aliases(root: Path) -> list[NetworkAlias]:

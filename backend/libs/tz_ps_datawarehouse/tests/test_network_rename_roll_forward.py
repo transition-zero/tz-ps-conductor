@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -36,6 +38,7 @@ from tz_ps_models import (
 
 OLD = NetworkKey(project="acme", name="baseline")
 NEW = NetworkKey(project="acme", name="central")
+EDIT = ComponentKey(name="edit", component_type="Bus")
 VALUES = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
 
 
@@ -64,6 +67,64 @@ def _read_values(networks: JsonNetworkWarehouse | GitJsonNetworkWarehouse) -> ob
 
 def _stop(*args: object, **kwargs: object) -> None:
     raise OSError("the process stopped here")
+
+
+def _edited_network(key: NetworkKey) -> NetworkModel:
+    network = _network(key)
+    network.add_or_replace(ComponentModel(name=EDIT.name, component_type=EDIT.component_type))
+    return network
+
+
+def _stop_replacing(patch: pytest.MonkeyPatch, is_the_step: Callable[[Path, Path], bool]) -> None:
+    """As Windows refuses a rename while another process holds the file open."""
+    replace = os.replace
+
+    def replace_unless_the_step(source: str | Path, target: str | Path) -> None:
+        if is_the_step(Path(source), Path(target)):
+            raise PermissionError("another process holds the file open")
+        replace(source, target)
+
+    patch.setattr(os, "replace", replace_unless_the_step)
+
+
+def _stop_moving_the_series(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    _stop_replacing(
+        patch, lambda source, target: source.parent == old_record.parent and source.is_dir()
+    )
+
+
+def _stop_renaming_the_document(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    _stop_replacing(patch, lambda source, target: target == old_record)
+
+
+def _stop_retiring_the_old_document(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    """By a move or by a delete."""
+    _stop_replacing(patch, lambda source, target: source == old_record)
+    unlink = Path.unlink
+
+    def unlink_unless_the_old_document(path: Path, missing_ok: bool = False) -> None:
+        if path == old_record:
+            raise PermissionError("another process holds the file open")
+        unlink(path, missing_ok=missing_ok)
+
+    patch.setattr(Path, "unlink", unlink_unless_the_old_document)
+
+
+def _stop_writing_the_alias(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    patch.setattr(_json_network_rename, "write_alias", _stop)
+
+
+def _stop_discarding_the_intent(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    patch.setattr(_json_network_rename, "discard_intent", _stop)
+
+
+_STOPS = [
+    _stop_moving_the_series,
+    _stop_renaming_the_document,
+    _stop_retiring_the_old_document,
+    _stop_writing_the_alias,
+    _stop_discarding_the_intent,
+]
 
 
 def _seed_json(root: Path) -> JsonNetworkWarehouse:
@@ -117,6 +178,49 @@ class TestJson:
         # Assert
         assert networks.list("acme") == [OLD, NEW]
 
+    @pytest.mark.parametrize("stop", _STOPS)
+    def test_a_stopped_rename_never_leaves_the_network_under_both_names(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        stop: Callable[[pytest.MonkeyPatch, Path], None],
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+
+        # Act
+        with monkeypatch.context() as patch:
+            stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Assert
+        assert [networks.exists(OLD), networks.exists(NEW)].count(True) == 1
+
+    @pytest.mark.parametrize("stop", _STOPS)
+    def test_an_edit_made_while_a_stopped_rename_is_pending_is_kept_by_the_roll_forward(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        stop: Callable[[pytest.MonkeyPatch, Path], None],
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        with monkeypatch.context() as patch:
+            stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+        held = NEW if networks.exists(NEW) else OLD
+        networks.update(held, _edited_network(held), "an edit")
+
+        # Act
+        networks.rename_every_pending_network("acme")
+
+        # Assert
+        assert networks.list("acme") == [NEW]
+        assert networks.get_version(NEW).network.find_component(EDIT) is not None
+        assert _read_values(networks) == VALUES
+
     def test_an_intent_finished_between_listing_and_reading_is_skipped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -169,6 +273,26 @@ class TestGit:
         assert _read_values(reopened) == VALUES
         assert [alias.new_name for alias in reopened.list_aliases()] == ["central"]
         assert _git_network_rename.list_intents(tmp_path) == []
+
+    def test_a_rename_stopped_retiring_the_mirror_s_old_document_is_finished_on_reopening(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        with monkeypatch.context() as patch:
+            _stop_retiring_the_old_document(
+                patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+            )
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        assert reopened.list("acme") == [NEW]
+        assert _read_values(reopened) == VALUES
+        assert JsonNetworkWarehouse(tmp_path).list("acme") == [NEW]
 
     def test_a_rename_stopped_before_its_ref_transaction_is_finished_by_the_next_add(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
