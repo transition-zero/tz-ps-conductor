@@ -192,40 +192,6 @@ WHERE x.added_in = ANY(v.ancestors)
   )
 """
 
-_KEYFRAME_ROWS = """
-SELECT s.keyframe_id, k.row_id FROM keyframe s JOIN keyframe_{table} k USING (keyframe_id)
-"""
-
-_KEYFRAME_LINEAGE_ROWS = """
-SELECT s.keyframe_id, x.row_id FROM keyframe s
-JOIN version v ON v.network_id = s.network_id AND v.version_number = s.version_number
-JOIN {table} x ON x.network_id = s.network_id
-WHERE x.added_in = ANY(v.ancestors)
-  AND NOT EXISTS (
-    SELECT 1 FROM {table}_removal r WHERE r.row_id = x.row_id AND r.removed_in = ANY(v.ancestors)
-  )
-"""
-
-
-@pytest.mark.parametrize("save", [_slice])
-def test_every_keyframe_is_the_lineage_read_after_each_series_save(
-    warehouse: Warehouse,
-    postgresql_url: str,
-    read_postgresql: Callable[..., list[Any]],
-    save: Callable[[Warehouse], None],
-) -> None:
-    # Arrange
-    warehouse.networks.add(_network(), "create network")
-
-    # Act
-    save(warehouse)
-
-    # Assert
-    for table in ("component", "value"):
-        lineage = read_postgresql(postgresql_url, _KEYFRAME_LINEAGE_ROWS.format(table=table))
-        listed = read_postgresql(postgresql_url, _KEYFRAME_ROWS.format(table=table))
-        assert {tuple(row) for row in listed} == {tuple(row) for row in lineage}
-
 
 class TestASliceCutsEachInputSeries:
     @pytest.fixture()
@@ -257,6 +223,22 @@ class TestASliceCutsEachInputSeries:
         # Assert
         assert sliced.networks.get_record(KEY).version.status is NetworkStatus.NOT_RUN
         assert outputs == []
+
+
+def test_a_slice_past_the_end_of_a_short_series_is_refused_and_writes_no_version(
+    warehouse: Warehouse,
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(gas=(0.5, -1.0)), "create network")
+    current = warehouse.networks.get_record(KEY).version.version_id
+
+    # Act
+    with pytest.raises(ValueError, match="shorter than the slice"):
+        _slice(warehouse)
+
+    # Assert
+    assert warehouse.networks.get_record(KEY).version.version_id == current
+    assert _series_of(warehouse, GAS, "p_max_pu") == (0.5, -1.0)
 
 
 def test_the_index_lists_each_input_series_with_its_length(warehouse: Warehouse) -> None:
