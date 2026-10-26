@@ -96,8 +96,9 @@ class WorkflowRun:
             finished, _ = await asyncio.wait({ended}, timeout=DEFAULT_POLL_SECONDS)
             if finished:
                 break
-        # The store holds the end before this process ends the future.
-        await asyncio.wait({ended}, timeout=DEFAULT_POLL_SECONDS)
-        if ended.done():
-            ended.result()
+        if ended is not None:
+            # The store holds the end before this process ends the future.
+            await asyncio.wait({ended}, timeout=DEFAULT_POLL_SECONDS)
+            if ended.done():
+                ended.result()
         return self

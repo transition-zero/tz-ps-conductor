@@ -257,4 +257,4 @@ def test_an_await_that_starts_after_the_end_still_raises_the_store_s_error(
 
     # Act and assert
     with pytest.raises(RuntimeError, match="database is locked"):
-        get_finished_run(run)
+        wait_for_run(run)
