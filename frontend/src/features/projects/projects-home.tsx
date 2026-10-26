@@ -7,6 +7,10 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
+	ImportNetworkButton,
+	NewNetworkButton,
+} from "#/features/networks/new-network-dialog";
+import {
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
@@ -139,6 +143,8 @@ export function ProjectsHome() {
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
+					<ImportNetworkButton />
+					<NewNetworkButton variant="outline" />
 					<NewProjectButton />
 				</PageHeaderActions>
 			</PageHeader>

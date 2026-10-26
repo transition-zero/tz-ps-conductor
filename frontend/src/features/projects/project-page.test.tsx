@@ -530,7 +530,7 @@ test("Import network beside the breadcrumbs opens New network on Load a model", 
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New network in Iberia 2035" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
 		"aria-selected",

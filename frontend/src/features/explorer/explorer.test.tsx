@@ -369,9 +369,9 @@ test("expanding a project with no networks offers New network, which opens its d
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("dialog", { name: "New network in Sandbox" }),
-	).toBeVisible();
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	expect(dialog).toBeVisible();
+	expect(within(dialog).getByLabelText("Project")).toHaveTextContent("Sandbox");
 });
 
 test("expanding a project whose networks cannot be listed says so", async () => {
