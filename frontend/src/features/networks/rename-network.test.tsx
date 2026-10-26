@@ -212,6 +212,29 @@ test("the dialog starts from the network's own name, and leaving it unchanged se
 	expect(state.sent).toBeUndefined();
 });
 
+test("the rename dialog has no Project field, since a rename keeps the project", async () => {
+	// Arrange
+	serveIberia();
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network actions" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename network…" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	expect(dialog.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
+	expect(dialog.queryByText("Project")).not.toBeInTheDocument();
+});
+
 test("another listed network's name is refused in any case, before it is sent", async () => {
 	// Arrange
 	const state = serveIberia();

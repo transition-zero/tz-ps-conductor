@@ -53,7 +53,7 @@ async function openDialog(installed = [framework("PyPSA")]) {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	return screen.findByRole("dialog", { name: "New network in Sandbox" });
+	return screen.findByRole("dialog", { name: "New network" });
 }
 
 test("an unknown framework is shown on the framework field", async () => {
@@ -176,7 +176,7 @@ test("a taken network name is shown on the name field", async () => {
 	expect(
 		await within(dialog).findByText("A network named scratch already exists."),
 	).toBeInTheDocument();
-	expect(dialog).toHaveAccessibleName("New network in Sandbox");
+	expect(dialog).toHaveAccessibleName("New network");
 	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
 		"aria-invalid",
 		"true",
@@ -277,9 +277,7 @@ test("the dialog stays open until a create in flight settles", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "New network in Sandbox" })).toBe(
-		dialog,
-	);
+	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
 	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
 	release();
 	expect(
@@ -397,7 +395,7 @@ test("a dialog opened before the listing loads follows it once it arrives", asyn
 		await screen.findByRole("menuitem", { name: "New network" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "New network in Sandbox",
+		name: "New network",
 	});
 
 	// Act
@@ -445,7 +443,7 @@ test("the suggested name stays as typed when the listing arrives later", async (
 		await screen.findByRole("menuitem", { name: "New network" }),
 	);
 	const dialog = await screen.findByRole("dialog", {
-		name: "New network in Sandbox",
+		name: "New network",
 	});
 	await typeName(dialog, "scratch");
 
