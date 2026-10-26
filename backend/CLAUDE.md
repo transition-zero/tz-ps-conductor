@@ -575,7 +575,7 @@ test skips it (owner, 2026-10-23).
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `cancel`. Each names an action
 of the domain, so it takes no row.
 
 No cell in the table is empty. **`no absent case`** means the call looks nothing up, so
