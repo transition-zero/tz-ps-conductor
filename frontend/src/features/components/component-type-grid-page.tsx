@@ -318,6 +318,7 @@ export function ComponentTypeGridPage({
 				</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
+				key={`${project}/${network}/${type}`}
 				columns={columns}
 				rows={rows}
 				rowId={rowId}
