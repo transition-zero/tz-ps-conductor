@@ -151,10 +151,6 @@ class TestAResultReadAfterARename:
         backend.warehouse.projects.rename("acme", "zenith")
 
         # Act
-        if not backend.keeps_every_version:
-            with pytest.raises(UnknownResultError):
-                runner.get_result(solved.run_id)
-            return
         objective = _read_objective(runner, solved.run_id)
 
         # Assert
@@ -187,6 +183,41 @@ class TestAResultReadAfterARename:
 
         # Assert
         assert objectives == (1, 2)
+
+
+def _redeliver_without_its_version(runner: Runner, solved: _Solved) -> None:
+    published = runner.worker.publish(solved.job_id, solved.attempt)
+    runner.record_outcome(solved.job_id, published.outcome)
+
+
+class TestARedeliveredCompletion:
+    def test_it_answers_the_results_the_run_wrote(self, runner: Runner, backend: _Backend) -> None:
+        # Arrange
+        solved = _solve(runner, _store_the_baseline(backend.warehouse))
+        _redeliver_without_its_version(runner, solved)
+
+        # Act
+        objective = _read_objective(runner, solved.run_id)
+
+        # Assert
+        assert runner.get_run(solved.run_id).output_version_id is None
+        assert objective == 1
+
+    def test_after_an_edit_it_answers_only_where_the_run_s_version_is_kept(
+        self, runner: Runner, backend: _Backend
+    ) -> None:
+        # Arrange
+        solved = _solve(runner, _store_the_baseline(backend.warehouse))
+        _redeliver_without_its_version(runner, solved)
+        edit = NetworkModel(project_name="acme", name="baseline", framework_name="faux")
+        backend.warehouse.networks.update(edit.network_key, edit, "an edit after the solve")
+
+        # Act / Assert
+        if backend.keeps_every_version:
+            assert _read_objective(runner, solved.run_id) == 1
+            return
+        with pytest.raises(UnknownResultError):
+            runner.get_result(solved.run_id)
 
 
 class TestAPublishAfterARename:

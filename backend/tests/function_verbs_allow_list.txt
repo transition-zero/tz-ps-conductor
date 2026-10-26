@@ -306,7 +306,6 @@ tz_ps_runner.local_process_solver:_take_response
 tz_ps_runner.memory_limit:_limit_with_a_job_object
 tz_ps_runner.memory_limit:_limit_with_rlimit
 tz_ps_runner.memory_limit:limit_memory
-tz_ps_runner.runner:Runner._authored
 tz_ps_runner.runner:Runner._dispatch
 tz_ps_runner.solve_run:SolveRun._wait_until_terminal
 tz_ps_runner.worker:_AttemptLog._keep_going

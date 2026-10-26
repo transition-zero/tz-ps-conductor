@@ -2032,6 +2032,7 @@ component_types = (
                 base="bus1",
                 input=True,
                 pattern="^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="bus2, bus3, …",
                 references=FieldReference(
                     kind=ReferenceKind.COMPONENT,
                     component_types=("Bus",),
@@ -2043,21 +2044,28 @@ component_types = (
                 base="delay",
                 input=True,
                 pattern="^delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="delay2, delay3, …",
             ),
             PortFamily(
                 name="cyclic_delay",
                 base="cyclic_delay",
                 input=True,
                 pattern="^cyclic_delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="cyclic_delay2, cyclic_delay3, …",
             ),
             PortFamily(
                 name="efficiency",
                 base="efficiency",
                 input=True,
                 pattern="^efficiency(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="efficiency2, efficiency3, …",
             ),
             PortFamily(
-                name="p", base="p1", input=False, pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])"
+                name="p",
+                base="p1",
+                input=False,
+                pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="p2, p3, …",
             ),
         ),
         parameter_types=(
@@ -3036,6 +3044,7 @@ component_types = (
                 base="bus1",
                 input=True,
                 pattern="^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="bus2, bus3, …",
                 references=FieldReference(
                     kind=ReferenceKind.COMPONENT,
                     component_types=("Bus",),
@@ -3047,21 +3056,28 @@ component_types = (
                 base="delay1",
                 input=True,
                 pattern="^delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="delay2, delay3, …",
             ),
             PortFamily(
                 name="cyclic_delay",
                 base="cyclic_delay1",
                 input=True,
                 pattern="^cyclic_delay(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="cyclic_delay2, cyclic_delay3, …",
             ),
             PortFamily(
                 name="rate",
                 base="rate1",
                 input=True,
                 pattern="^rate(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="rate2, rate3, …",
             ),
             PortFamily(
-                name="p", base="p1", input=False, pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])"
+                name="p",
+                base="p1",
+                input=False,
+                pattern="^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+                members="p2, p3, …",
             ),
         ),
         parameter_types=(

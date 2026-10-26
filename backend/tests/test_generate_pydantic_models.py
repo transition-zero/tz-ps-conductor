@@ -48,8 +48,8 @@ def test_a_base_field_the_stub_does_not_name_stops_generation(
 def test_a_family_name_with_a_regex_character_is_matched_literally(name: str) -> None:
     family = {"name": name, "base": "base", "input": False}
 
-    literal = gen._port_family_literal("Stub", family, r"\d")
-    pattern = re.search(r"pattern=(.+)\)", literal)
+    literal = gen._port_family_literal("Stub", family, {"port_pattern": r"\d", "min_port": 2})
+    pattern = re.search(r"pattern=(.+?), members=", literal)
     assert pattern is not None
     compiled = re.compile(eval(pattern.group(1)))  # noqa: S307
 
