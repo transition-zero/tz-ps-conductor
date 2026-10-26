@@ -102,7 +102,7 @@ export function FieldControl({
 			message !== undefined && place === "end" && "pe-9",
 			message !== undefined &&
 				!isError &&
-				"border-warning focus-visible:border-warning focus-visible:ring-warning/30",
+				"border-warning-accent focus-visible:border-warning-accent focus-visible:ring-warning-accent/30",
 		),
 	});
 	const Icon = isError ? WarningCircleIcon : WarningIcon;
@@ -130,7 +130,7 @@ export function FieldControl({
 							className={cn(
 								"absolute flex",
 								PLACE[place],
-								isError ? "text-destructive" : "text-warning",
+								isError ? "text-destructive" : "text-warning-accent",
 							)}
 						>
 							<Icon weight="fill" className="size-4" />
