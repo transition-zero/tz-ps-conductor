@@ -948,6 +948,111 @@ test("a deleted row has no Edit", async () => {
 	).toBeInTheDocument();
 });
 
+function discardPrompt() {
+	return screen.findByRole("alertdialog", { name: "Discard your input?" });
+}
+
+test("Escape with input in the sheet asks first, and Keep editing leaves the input as it was", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "P Nom", "500");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Keep editing" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Add generator" })).toBeVisible();
+	expect(sheet.getByRole("textbox", { name: "P Nom" })).toHaveValue("500");
+});
+
+test("a click outside the sheet with input in it asks first, and Discard closes it", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	await typeInto(sheet, "P Nom", "500");
+
+	// Act
+	await userEvent.click(document.body);
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(storedDraft()).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull(),
+	);
+	await openSheet();
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("Escape closes a sheet with nothing entered without asking", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await openSheet();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+});
+
+test("Escape closes an Edit sheet whose values are as opened, and asks once one is changed", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	await edit("ES1-solar");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+	);
+	expect(screen.queryByRole("alertdialog", { hidden: true })).toBeNull();
+	const sheet = await edit("ES1-solar");
+
+	// Act
+	await typeInto(sheet, "P Nom", "4300");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(await discardPrompt()).toBeVisible();
+});
+
+test("Escape asks first once the name is changed or another name is added", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+
+	// Act
+	await userEvent.type(sheet.getByRole("textbox", { name: "Name" }), "x");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await userEvent.click(
+		within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+	);
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	const reopened = await openSheet();
+	await userEvent.click(
+		reopened.getByRole("button", { name: "Add another name" }),
+	);
+	await userEvent.keyboard("{Escape}");
+	expect(await discardPrompt()).toBeVisible();
+});
+
 describe("several names", () => {
 	const nameValues = (sheet: ReturnType<typeof within>) =>
 		sheet

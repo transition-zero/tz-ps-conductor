@@ -549,7 +549,81 @@ export function useGetRunSuspense<TData = Awaited<ReturnType<typeof getRun>>, TE
 
 
 
-export const getGetRunLogUrl = (id: string,
+export const getCancelRunUrl = (id: string,) => {
+
+
+
+
+  return `/runs/${encodeURIComponent(String(id))}/cancel`
+}
+
+/**
+ * The run reads as `cancelled` at once, and starts no further attempt and writes no result version. A solve that runs now stops within a second or so, which is why the answer is 202. Cancelling a cancelled run changes nothing and answers 202 again.
+ * @summary Cancel a queued or running run.
+ */
+export const cancelRun = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<Run> => {
+
+  return customFetch<Run>(getCancelRunUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCancelRunMutationKey = () => ['cancelRun'] as const;
+
+export const getCancelRunMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelRun>>, TError,CancelRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelRun>>, TError,CancelRunMutationVariables, TContext> => {
+
+const mutationKey = getCancelRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelRun>>, CancelRunMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelRun(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelRunMutationResult = NonNullable<Awaited<ReturnType<typeof cancelRun>>>
+
+    export type CancelRunMutationError = ErrorType<Error>
+    export type CancelRunMutationVariables = {id: string}
+
+    /**
+ * @summary Cancel a queued or running run.
+ */
+export const useCancelRun = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelRun>>, TError,CancelRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof cancelRun>>,
+        TError,
+        CancelRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCancelRunMutationOptions(options), queryClient);
+    }
+    export const getGetRunLogUrl = (id: string,
     params?: GetRunLogParams,) => {
   const normalizedParams = new URLSearchParams();
 

@@ -24,13 +24,13 @@ from tz_ps_runner import PreparedSolve
 from tz_ps_runner.registry import ENTRY_POINT_GROUP as SOLVER_ENTRY_POINT_GROUP
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies, solve_process
 from tz_ps_composer.compute_config import DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
 from tz_ps_composer.dependencies import ENV_VAR
 from tz_ps_composer.logging_config import LoggingConfig
 from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
-_TIMEOUT_SECONDS = 60.0
 _requires_calliope = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
 )
@@ -238,7 +238,7 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
         capture_output=True,
         text=True,
         check=True,
-        timeout=_TIMEOUT_SECONDS,
+        timeout=TIMEOUT_SECONDS,
     )
 
     assert completed.stdout.strip() == "False True"

@@ -440,3 +440,58 @@ test("a run started from the row reads queued until it starts running", async ()
 		await within(networkRow()).findByRole("img", { name: "Status: queued" }),
 	).toBeVisible();
 });
+
+test("a run in flight in the row offers a stop button, which asks before cancelling, and the row offers Run again", async () => {
+	// Arrange
+	arrange();
+	const running = run("r-1", { status: "running" });
+	const posted: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(run("r-1"), { status: 202 }),
+		),
+		http.get("*/runs", () =>
+			HttpResponse.json(
+				runPage([
+					posted.length > 0 ? { ...running, status: "cancelled" } : running,
+				]),
+			),
+		),
+		http.post("*/runs/:id/cancel", ({ params }) => {
+			posted.push(String(params.id));
+			return HttpResponse.json(
+				{ ...running, status: "cancelled" },
+				{ status: 202 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Run iberia-base" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Run iberia-base?" }),
+		).getByRole("button", { name: "Run" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(networkRow()).findByRole("button", {
+			name: "Cancel the run of iberia-base",
+		}),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Cancel this run?" }),
+		).getByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	expect(
+		await within(networkRow()).findByRole("button", {
+			name: "Run iberia-base",
+		}),
+	).toBeInTheDocument();
+	expect(posted).toEqual(["r-1"]);
+});
