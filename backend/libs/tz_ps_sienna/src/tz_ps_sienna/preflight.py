@@ -1,8 +1,9 @@
-"""What refuses a Sienna run before it starts, and never a save: the time axis, and carried
-components that would take part in the dispatch."""
+"""What refuses a Sienna run before it starts, and never a save: the time axis, a network
+with no series, and carried components that would take part in the dispatch."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Final, NamedTuple
@@ -16,6 +17,7 @@ from tz_ps_models.time_axis import (
 )
 
 from tz_ps_sienna.carried import read_carried
+from tz_ps_sienna.component_types import SERIES_FAMILY, URL_TOKENS
 
 # The types of schema 0.2.0's Operations/StaticInjection, Operations/Branch and
 # Operations/Service folders that Composer does not model. tests/test_preflight.py checks
@@ -57,7 +59,11 @@ DISPATCHED_CARRIED_TYPES: Final = frozenset(
 
 
 def list_solve_problems(model: NetworkModel) -> list[str]:
-    return [*_list_time_axis_problems(model), *_list_carried_type_problems(model)]
+    return [
+        *_list_time_axis_problems(model),
+        *_list_series_problems(model),
+        *_list_carried_type_problems(model),
+    ]
 
 
 def _list_time_axis_problems(model: NetworkModel) -> list[str]:
@@ -72,6 +78,22 @@ def _list_time_axis_problems(model: NetworkModel) -> list[str]:
     return _list_irregular_gaps(model.timesteps, held, _Resolution(str(resolution), duration))
 
 
+def _list_series_problems(model: NetworkModel) -> list[str]:
+    """The runtime builds its one forecast window from a series, so an axis alone gives it
+    nothing to dispatch over."""
+    if not model.timesteps or any(
+        _SERIES_MEMBER.fullmatch(parameter.attribute) is not None
+        for component in model.components
+        if component.component_type in URL_TOKENS
+        for parameter in component.parameters
+    ):
+        return []
+    return ["the network holds no series, so there is nothing to solve"]
+
+
+_SERIES_MEMBER: Final = re.compile(SERIES_FAMILY.pattern)
+
+
 class _Resolution(NamedTuple):
     text: str
     duration: timedelta
@@ -80,6 +102,16 @@ class _Resolution(NamedTuple):
 def _list_irregular_gaps(
     labels: Sequence[str], stamps: Sequence[datetime], resolution: _Resolution
 ) -> list[str]:
+    # A naive and an aware timestamp cannot be subtracted, so the axis must keep one form.
+    for index, (first, second) in enumerate(zip(stamps, stamps[1:], strict=False)):
+        if (first.tzinfo is None) != (second.tzinfo is None):
+            without, with_offset = labels[index], labels[index + 1]
+            if first.tzinfo is not None:
+                without, with_offset = with_offset, without
+            return [
+                "the time axis mixes timestamps with and without an offset from UTC: "
+                f"{without} has none and {with_offset} has one"
+            ]
     for index, (first, second) in enumerate(zip(stamps, stamps[1:], strict=False)):
         gap = second - first
         if gap != resolution.duration:
