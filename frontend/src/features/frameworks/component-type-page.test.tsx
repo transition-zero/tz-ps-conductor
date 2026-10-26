@@ -236,8 +236,16 @@ test("the Bus page lists the fields that name it, each linking to their type", a
 	// Arrange
 	const bus = componentTypeDescription("Bus", "buses", {
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
-			{ component_type: "Line", field: "bus0", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
+			{
+				component_type: "Line",
+				field: "bus0",
+				pattern: null,
+			},
 		],
 	});
 
@@ -259,7 +267,11 @@ test("each section of the type page is named by its heading", async () => {
 	const link = componentTypeDescription("Link", "links", {
 		port_families: [portFamily("bus", "bus1", { references: BUS_REFERENCE })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
 		],
 	});
 
