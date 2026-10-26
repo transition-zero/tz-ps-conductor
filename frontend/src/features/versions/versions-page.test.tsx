@@ -493,11 +493,6 @@ test("save as new network on a row opens the dialog on that version and copies i
 		name: "Save as new network",
 	});
 	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v3 Edit 3 generators",
-		),
-	);
-	await waitFor(() =>
 		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
 	);
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));

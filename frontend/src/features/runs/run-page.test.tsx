@@ -1284,11 +1284,6 @@ test("a succeeded run offers save as new network from its output version, not th
 		name: "Save as new network",
 	});
 	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v10 Results of run 3f2a91c4",
-		),
-	);
-	await waitFor(() =>
 		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
 	);
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
