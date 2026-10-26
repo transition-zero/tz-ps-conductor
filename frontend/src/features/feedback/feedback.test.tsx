@@ -10,7 +10,13 @@ import {
 	getListProjectsMockHandler,
 } from "#/sdk/generated/projects/projects.msw";
 import { network, networkPage, project, projectPage } from "#/test/fixtures";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const REPO = "https://github.com/transition-zero/tz-ps-composer";
@@ -217,4 +223,87 @@ test("in the desktop app the details say so", async () => {
 
 	// Assert
 	expect(opened().searchParams.get("body")).toContain("Desktop app");
+});
+
+test("what was typed is still there after the popover is closed and reopened", async () => {
+	// Arrange
+	await openFeedback();
+	await fillBug("Grid is empty", "Nothing shows.");
+	await userEvent.click(
+		screen.getByRole("checkbox", { name: "Include page details" }),
+	);
+	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
+	await userEvent.click(screen.getByRole("button", { name: "Thumbs up" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Comment" }),
+		"Nice",
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("tab")).toBeNull());
+	await userEvent.click(screen.getByRole("button", { name: "Feedback" }));
+
+	// Assert
+	await userEvent.click(
+		await screen.findByRole("tab", { name: "Report a bug" }),
+	);
+	expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue(
+		"Grid is empty",
+	);
+	expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+		"Nothing shows.",
+	);
+	expect(
+		screen.getByRole("checkbox", { name: "Include page details" }),
+	).not.toBeChecked();
+	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
+	expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveValue(
+		"Nice",
+	);
+	expect(screen.getByRole("button", { name: "Thumbs up" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+});
+
+test("Clear empties the tab", async () => {
+	// Arrange
+	await openFeedback();
+	await fillBug("Grid is empty", "Nothing shows.");
+	await userEvent.click(
+		screen.getByRole("checkbox", { name: "Include page details" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("");
+	expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue("");
+	expect(
+		screen.getByRole("checkbox", { name: "Include page details" }),
+	).toBeChecked();
+});
+
+test("Clear on the Rate tab drops the thumb and the comment", async () => {
+	// Arrange
+	await openFeedback();
+	await userEvent.click(screen.getByRole("tab", { name: "Rate" }));
+	await userEvent.click(screen.getByRole("button", { name: "Thumbs up" }));
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Comment" }),
+		"Nice",
+	);
+
+	// Act
+	const panel = await screen.findByRole("tabpanel", { name: "Rate" });
+	await userEvent.click(within(panel).getByRole("button", { name: "Clear" }));
+
+	// Assert
+	expect(screen.getByRole("textbox", { name: "Comment" })).toHaveValue("");
+	expect(screen.getByRole("button", { name: "Thumbs up" })).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
 });

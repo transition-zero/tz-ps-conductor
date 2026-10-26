@@ -79,10 +79,46 @@ function IncludeDetails({
 	);
 }
 
-function BugForm({ onDone }: { onDone: () => void }) {
+interface BugDraft {
+	title: string;
+	description: string;
+	details: boolean;
+}
+
+interface RateDraft {
+	rating: Rating | undefined;
+	comment: string;
+	details: boolean;
+}
+
+const EMPTY_BUG: BugDraft = { title: "", description: "", details: true };
+const EMPTY_RATE: RateDraft = {
+	rating: undefined,
+	comment: "",
+	details: true,
+};
+
+function ClearButton({ onClick }: { onClick: () => void }) {
+	return (
+		<Button type="button" variant="ghost" onClick={onClick}>
+			Clear
+		</Button>
+	);
+}
+
+function BugForm({
+	draft,
+	onDraft,
+	onDone,
+}: {
+	draft: BugDraft;
+	onDraft: (draft: BugDraft) => void;
+	onDone: () => void;
+}) {
 	const details = usePageDetails();
 	const form = useAppForm({
-		defaultValues: { title: "", description: "", details: true },
+		defaultValues: draft,
+		listeners: { onChange: ({ formApi }) => onDraft(formApi.state.values) },
 		onSubmit: ({ value }) => {
 			open(issueLink(value, value.details ? details : undefined));
 			onDone();
@@ -136,25 +172,38 @@ function BugForm({ onDone }: { onDone: () => void }) {
 					)}
 				</form.Field>
 			</FieldGroup>
-			<form.Subscribe selector={(state) => state.values.title.trim() !== ""}>
-				{(titled) => (
-					<Button type="submit" disabled={!titled}>
-						Open on GitHub
-					</Button>
-				)}
-			</form.Subscribe>
+			<div className="flex gap-2">
+				<form.Subscribe selector={(state) => state.values.title.trim() !== ""}>
+					{(titled) => (
+						<Button type="submit" className="flex-1" disabled={!titled}>
+							Open on GitHub
+						</Button>
+					)}
+				</form.Subscribe>
+				<ClearButton
+					onClick={() => {
+						form.reset(EMPTY_BUG);
+						onDraft(EMPTY_BUG);
+					}}
+				/>
+			</div>
 		</form>
 	);
 }
 
-function RateForm({ onDone }: { onDone: () => void }) {
+function RateForm({
+	draft,
+	onDraft,
+	onDone,
+}: {
+	draft: RateDraft;
+	onDraft: (draft: RateDraft) => void;
+	onDone: () => void;
+}) {
 	const details = usePageDetails();
 	const form = useAppForm({
-		defaultValues: {
-			rating: undefined as Rating | undefined,
-			comment: "",
-			details: true,
-		},
+		defaultValues: draft,
+		listeners: { onChange: ({ formApi }) => onDraft(formApi.state.values) },
 		onSubmit: ({ value }) => {
 			if (value.rating !== undefined) {
 				open(
@@ -218,19 +267,29 @@ function RateForm({ onDone }: { onDone: () => void }) {
 					)}
 				</form.Field>
 			</FieldGroup>
-			<form.Subscribe selector={(state) => state.values.rating !== undefined}>
-				{(rated) => (
-					<Button type="submit" disabled={!rated}>
-						Open on GitHub
-					</Button>
-				)}
-			</form.Subscribe>
+			<div className="flex gap-2">
+				<form.Subscribe selector={(state) => state.values.rating !== undefined}>
+					{(rated) => (
+						<Button type="submit" className="flex-1" disabled={!rated}>
+							Open on GitHub
+						</Button>
+					)}
+				</form.Subscribe>
+				<ClearButton
+					onClick={() => {
+						form.reset(EMPTY_RATE);
+						onDraft(EMPTY_RATE);
+					}}
+				/>
+			</div>
 		</form>
 	);
 }
 
 export function FeedbackButton() {
 	const [isOpen, setOpen] = useState(false);
+	const [bug, setBug] = useState(EMPTY_BUG);
+	const [rate, setRate] = useState(EMPTY_RATE);
 
 	return (
 		<Popover open={isOpen} onOpenChange={setOpen}>
@@ -248,10 +307,18 @@ export function FeedbackButton() {
 						<TabsTrigger value="rate">Rate</TabsTrigger>
 					</TabsList>
 					<TabsContent value="bug">
-						<BugForm onDone={() => setOpen(false)} />
+						<BugForm
+							draft={bug}
+							onDraft={setBug}
+							onDone={() => setOpen(false)}
+						/>
 					</TabsContent>
 					<TabsContent value="rate">
-						<RateForm onDone={() => setOpen(false)} />
+						<RateForm
+							draft={rate}
+							onDraft={setRate}
+							onDone={() => setOpen(false)}
+						/>
 					</TabsContent>
 				</Tabs>
 			</PopoverContent>
