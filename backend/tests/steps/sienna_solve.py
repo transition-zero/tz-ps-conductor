@@ -248,6 +248,9 @@ def _build_in_composer(
     network.project_name = PROJECT
     network.set_time_axis(timesteps, resolution=resolution)
     add_thermal_generator(network, "unit")
+    # Preflight refuses a network with no series, whatever its axis.
+    demand = {"series[name=max_active_power]": [0.5] * len(timesteps)}
+    network.add_component("PowerLoad", "load", bus="north", **demand)
     network.save(title="built")
     context.network = network
 
