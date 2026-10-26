@@ -32,6 +32,8 @@ const ARROWS: Record<string, Step> = {
 	ArrowRight: { rows: 0, cols: 1 },
 };
 
+const NAVIGATION_KEYS = new Set(["Tab", "Home", "End", "PageUp", "PageDown"]);
+
 // A column with no value, such as the checkbox column or one of buttons, holds
 // nothing to copy or set.
 function takesRange(column: Column): boolean {
@@ -287,7 +289,11 @@ export function useCellRange<TRow>({
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
 			} else {
-				if (event.key === "Escape" || step !== undefined) {
+				if (
+					event.key === "Escape" ||
+					step !== undefined ||
+					NAVIGATION_KEYS.has(event.key)
+				) {
 					changed(store.clear());
 				}
 				return;

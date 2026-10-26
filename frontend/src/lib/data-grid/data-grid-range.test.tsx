@@ -241,6 +241,29 @@ describe("clearing", () => {
 		expect(reports.at(-1)).toBeUndefined();
 		expect(await navigator.clipboard.readText()).toBe("hydro");
 	});
+
+	test.each([
+		["Tab", "{Tab}", "hydro"],
+		["End", "{End}", "90"],
+	])(
+		"%s leaves the range, and a copy then takes the focused cell",
+		async (_key, keys, copied) => {
+			// Arrange
+			const user = userEvent.setup();
+			const reports = renderRangeGrid({
+				columns: COLUMNS.map(({ sort: _sort, ...column }) => column),
+			});
+			await screen.findByTestId(gridTestId.cell("p1", "name"));
+			await user.click(cell("p1", "name"));
+
+			// Act
+			await user.keyboard(`${keys}{Control>}c{/Control}`);
+
+			// Assert
+			expect(reports.at(-1)).toBeUndefined();
+			expect(await navigator.clipboard.readText()).toBe(copied);
+		},
+	);
 });
 
 describe("copying", () => {
