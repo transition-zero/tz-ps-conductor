@@ -16,6 +16,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "#/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "#/sdk/generated/runs/runs.msw";
 import { captureDownloads } from "#/test/download";
 import { storeDraft } from "#/test/draft";
 import {
@@ -29,6 +30,7 @@ import {
 	network,
 	networkPage,
 	portFamily,
+	runPage,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
@@ -135,6 +137,7 @@ interface TypeArrangement {
 
 interface Arrangement extends Partial<TypeArrangement> {
 	series?: NetworkSeriesIndexSeries;
+	timesteps?: string[];
 	others?: readonly TypeArrangement[];
 }
 
@@ -143,6 +146,7 @@ function arrange({
 	rows = GENERATORS,
 	series = SOLAR_SERIES,
 	others = [],
+	timesteps,
 }: Arrangement = {}) {
 	const shown = { description, rows };
 	const byToken = new Map(
@@ -153,6 +157,7 @@ function arrange({
 		component_counts: Object.fromEntries(
 			[...byToken].map(([token, type]) => [token, type.rows.length]),
 		),
+		timesteps,
 	});
 	server.use(
 		getGetNetworkMockHandler(iberia),
@@ -188,19 +193,24 @@ test("a type's route deep-links to its grid under the network", async () => {
 
 	// Assert
 	expect(
-		screen.getByRole("heading", { level: 1, name: /Generator/ }),
-	).toHaveTextContent("Generator2");
+		screen.getByRole("heading", { level: 1, name: "Generator" }),
+	).toBeInTheDocument();
 	expect(
 		await screen.findByTestId(gridTestId.rowNode("ES1-ccgt")),
 	).toBeInTheDocument();
 	expect(cell("ES1-solar", "name")).toHaveTextContent("ES1-solar");
-	const main = screen.getByRole("main");
 	expect(
-		within(main).getByRole("link", { name: "iberia-base" }),
-	).toHaveAttribute("href", "/projects/Iberia%202035/networks/iberia-base");
-	expect(
-		within(main).getByRole("link", { name: "generators" }),
-	).toHaveAttribute("href", "/frameworks/PyPSA/component-types/generators");
+		within(screen.getByRole("main")).getByText("2 components"),
+	).toBeInTheDocument();
+	const banner = within(screen.getByRole("banner"));
+	expect(banner.getByRole("link", { name: "iberia-base" })).toHaveAttribute(
+		"href",
+		"/projects/Iberia%202035/networks/iberia-base",
+	);
+	expect(banner.getByRole("link", { name: "generators" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA/component-types/generators",
+	);
 	expect(
 		within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText(
 			"Generator",
@@ -368,7 +378,9 @@ test("a series index that cannot be read is said, not shown as no series", async
 
 	// Assert
 	expect(
-		await screen.findByText("Could not read the network's series."),
+		await screen.findByText(
+			"2 components · Could not read the network's series.",
+		),
 	).toBeVisible();
 });
 
@@ -381,7 +393,7 @@ test("a selection while the series index cannot be read shows both the count and
 		),
 	);
 	await renderComponentGrid();
-	await screen.findByText("Could not read the network's series.");
+	await screen.findByText(/Could not read the network's series\./);
 
 	// Act
 	for (const row of ["ES1-solar", "ES1-ccgt"]) {
@@ -393,7 +405,7 @@ test("a selection while the series index cannot be read shows both the count and
 	// Assert
 	expect(
 		await screen.findByText(
-			"2 selected · Could not read the network's series.",
+			"2 components · 2 selected · Could not read the network's series.",
 		),
 	).toBeVisible();
 });
@@ -515,6 +527,141 @@ describe("export", () => {
 		);
 		expect(planned.rows).toHaveLength(4);
 		expect(planned.warnings).toEqual([]);
+	});
+
+	test("a columnar JSON export writes a shared value once, and plans as all unchanged when read back", async () => {
+		// Arrange
+		const saved = [
+			...GENERATORS,
+			component("Generator", "ES1-wind", { bus: "ES1", location: "=SUM(A1)" }),
+			component("Generator", "ES1-old", { bus: "ES1", location: "Faro" }),
+		];
+		const ccgt = { type: "generators", name: "ES1-ccgt" };
+		const draft = deleteComponent(
+			createComponent(
+				editField(
+					editField(emptyDraft("v-8"), ccgt, "p_nom", 3500, saved[1]),
+					ccgt,
+					"marginal_cost",
+					null,
+					saved[1],
+				),
+				"generators",
+				{ name: "ES1-new", bus: "ES1", location: "'+quoted" },
+			),
+			{ type: "generators", name: "ES1-old" },
+			{ cascade: false, referrers: [] },
+			[],
+		);
+		storeDraft([...draft.entries]);
+		arrange({ rows: saved });
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("ES1-old", "bus"));
+
+		// Act
+		await exportAs("JSON (columnar)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toMatch(/\.json$/);
+		const text = (await downloads[0]?.text) ?? "";
+		const object = JSON.parse(text);
+		expect(object.bus).toBe("ES1");
+		expect(object.name).toHaveLength(4);
+		expect(object.p_nom).toHaveLength(4);
+		const file = readComponents(text, "json");
+		if ("problem" in file) {
+			throw new Error(file.problem);
+		}
+		const planned = planImport(
+			file,
+			{
+				description: GENERATOR,
+				rows: overlayRows(draft, "generators", "Generator", saved),
+				series: SOLAR_SERIES.generators ?? {},
+				timesteps: 0,
+				references: { components: new Map(), standard: new Map() },
+			},
+			"update",
+		);
+		if ("problem" in planned) {
+			throw new Error(planned.problem);
+		}
+		expect(
+			planned.rows.map(({ state, problems }) => [state, problems]),
+		).toEqual(Array(4).fill(["unchanged", []]));
+		expect(planned.warnings).toEqual([]);
+	});
+
+	test("a columnar JSON export writes one object, with a list for each property that differs on a series field, and plans as all unchanged when read back", async () => {
+		// Arrange
+		const description = componentTypeDescription("Generator", "generators", {
+			fields: [
+				field("bus", { value_type: "string", required: true }),
+				field("p_nom", { default: 0 }),
+				field("marginal_cost", { default: 0, series_support: "optional" }),
+			],
+		});
+		const rows = [
+			component("Generator", "gen_A", {
+				bus: "zone_1",
+				p_nom: 140.0,
+				marginal_cost: 7.5,
+			}),
+			component("Generator", "gen_B", {
+				bus: "zone_1",
+				p_nom: 285.0,
+				marginal_cost: 6.0,
+			}),
+			component("Generator", "gen_C", {
+				bus: "zone_2",
+				p_nom: 90.0,
+				marginal_cost: 14.0,
+			}),
+			component("Generator", "gen_D", {
+				bus: "zone_3",
+				p_nom: 85.0,
+				marginal_cost: 10.0,
+			}),
+		];
+		arrange({ description, rows, series: {}, timesteps: ["t1", "t2", "t3"] });
+		await renderComponentGrid();
+		await screen.findByTestId(gridTestId.cell("gen_D", "bus"));
+
+		// Act
+		await exportAs("JSON (columnar)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const text = (await downloads[0]?.text) ?? "";
+		expect(JSON.parse(text)).toEqual({
+			name: ["gen_A", "gen_B", "gen_C", "gen_D"],
+			component_type: "Generator",
+			bus: ["zone_1", "zone_1", "zone_2", "zone_3"],
+			p_nom: [140, 285, 90, 85],
+			marginal_cost: [7.5, 6, 14, 10],
+		});
+		const file = readComponents(text, "json");
+		if ("problem" in file) {
+			throw new Error(file.problem);
+		}
+		const planned = planImport(
+			file,
+			{
+				description,
+				rows: overlayRows(emptyDraft("v-8"), "generators", "Generator", rows),
+				series: {},
+				timesteps: 3,
+				references: { components: new Map(), standard: new Map() },
+			},
+			"update",
+		);
+		if ("problem" in planned) {
+			throw new Error(planned.problem);
+		}
+		expect(
+			planned.rows.map(({ state, problems }) => [state, problems]),
+		).toEqual(Array(4).fill(["unchanged", []]));
 	});
 
 	test("JSON holds each row's component body", async () => {
@@ -1461,7 +1608,7 @@ test("a value that rounds to zero shows no sign, and a negative one keeps it", a
 	expect(cell("ES1-ccgt", "p_nom")).toHaveTextContent(/^-5$/);
 });
 
-test("a type with no components says so", async () => {
+test("a type with no components still shows its grid and toolbar, counting none", async () => {
 	// Arrange
 	arrange({ rows: [] });
 
@@ -1469,7 +1616,41 @@ test("a type with no components says so", async () => {
 	await renderComponentGrid();
 
 	// Assert
-	expect(await screen.findByText("No generators yet.")).toBeInTheDocument();
+	const main = within(screen.getByRole("main"));
+	expect(await main.findByLabelText("Filter rows…")).toBeInTheDocument();
+	expect(main.getByText(/^0 components/)).toBeInTheDocument();
+	expect(main.getByRole("button", { name: "Add generator" })).toBeVisible();
+	expect(screen.queryByText("No generators yet.")).not.toBeInTheDocument();
+});
+
+test("Add sits after Export in the grid's toolbar, and the bar holds the network's Run and actions", async () => {
+	// Arrange
+	arrange();
+	server.use(getListRunsMockHandler(runPage([])));
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const main = within(screen.getByRole("main"));
+	const exported = await main.findByRole("button", { name: "Export" });
+	const add = main.getByRole("button", { name: "Add generator" });
+	expect(
+		exported.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	const banner = within(screen.getByRole("banner"));
+	expect(
+		banner.queryByRole("button", { name: "Add generator" }),
+	).not.toBeInTheDocument();
+	expect(
+		await banner.findByRole("button", { name: "Network actions" }),
+	).toBeInTheDocument();
+	expect(banner.getByRole("button", { name: /^Run/ })).toBeInTheDocument();
+	expect(await banner.findByRole("link", { name: "PyPSA" })).toHaveAttribute(
+		"href",
+		"/frameworks/PyPSA",
+	);
+	expect(await banner.findByText("Not run yet")).toBeInTheDocument();
 });
 
 test("a type the framework does not declare renders the not-found state naming it", async () => {

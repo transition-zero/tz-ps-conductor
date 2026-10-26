@@ -39,7 +39,9 @@ test("the framework page lists its component types, each linking to its page", a
 	expect(
 		await screen.findByRole("heading", { name: "PyPSA" }),
 	).toBeInTheDocument();
-	expect(screen.getByText("1.3.0")).toBeInTheDocument();
+	const banner = within(screen.getByRole("banner"));
+	expect(await banner.findByText("1.3.0")).toBeInTheDocument();
+	expect(banner.queryByText("Component types")).not.toBeInTheDocument();
 	const generator = await screen.findByTestId(gridTestId.rowNode("generators"));
 	expect(within(generator).getByRole("link")).toHaveAttribute(
 		"href",

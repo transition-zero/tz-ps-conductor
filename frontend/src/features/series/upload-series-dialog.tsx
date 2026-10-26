@@ -3,7 +3,7 @@ import { useStore } from "@tanstack/react-form";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import { formatCount, formatNumber, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
@@ -284,36 +284,34 @@ function UploadSeries({
 						{(field) => (
 							<Field data-invalid={problem !== undefined}>
 								<FieldLabel htmlFor="upload-series-file">CSV file</FieldLabel>
-								<Input
-									id="upload-series-file"
-									type="file"
-									accept=".csv,text/csv"
-									aria-invalid={problem !== undefined}
-									onBlur={field.handleBlur}
-									onChange={(event) => {
-										const chosen = event.target.files?.[0];
-										field.handleChange(chosen);
-										form.setFieldValue("table", undefined);
-										void chosen?.text().then((text) => {
-											if (form.getFieldValue("file") !== chosen) {
-												return;
-											}
-											const parsed = parseCsv(text);
-											if ("rows" in parsed) {
-												form.setFieldValue(
-													"columns",
-													defaultSeriesColumns(parsed),
-												);
-												form.setFieldValue("assign", "values");
-											}
-											form.setFieldValue("table", parsed);
-										});
-									}}
-								/>
-								<FieldMessage
-									error={problem}
-									description="One column of values, or two: timestep and value; from more, pick them. A first row that is not a number is read as the header."
-								/>
+								<FieldControl error={problem}>
+									<Input
+										id="upload-series-file"
+										type="file"
+										accept=".csv,text/csv"
+										onBlur={field.handleBlur}
+										onChange={(event) => {
+											const chosen = event.target.files?.[0];
+											field.handleChange(chosen);
+											form.setFieldValue("table", undefined);
+											void chosen?.text().then((text) => {
+												if (form.getFieldValue("file") !== chosen) {
+													return;
+												}
+												const parsed = parseCsv(text);
+												if ("rows" in parsed) {
+													form.setFieldValue(
+														"columns",
+														defaultSeriesColumns(parsed),
+													);
+													form.setFieldValue("assign", "values");
+												}
+												form.setFieldValue("table", parsed);
+											});
+										}}
+									/>
+								</FieldControl>
+								<FieldMessage description="One column of values, or two: timestep and value; from more, pick them. A first row that is not a number is read as the header." />
 							</Field>
 						)}
 					</form.Field>

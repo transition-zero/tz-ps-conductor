@@ -183,6 +183,39 @@ test("the empty types fold away again, keeping one the draft changes", async () 
 	]);
 });
 
+test("an empty network's types offer Add component, which asks for a type and opens its Add sheet", async () => {
+	// Arrange
+	arrange({ shown: network("Iberia 2035", "iberia-base") });
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+	});
+	await userEvent.click(
+		await tree().findByRole("button", { name: "Expand iberia-base" }),
+	);
+	const types = within(
+		await tree().findByRole("list", { name: "iberia-base types" }),
+	);
+	expect(
+		types.queryByRole("button", { name: /empty type/ }),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		await types.findByRole("button", { name: "Add component" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Generator" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Add generator" }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/Iberia 2035/networks/iberia-base/components/generators",
+	);
+});
+
 test("a type in the tree links to its grid", async () => {
 	// Arrange
 	arrange();

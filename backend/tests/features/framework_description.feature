@@ -286,6 +286,13 @@ Feature: Describing the installed frameworks over HTTP
     Then the API answers 200
     And the type is referenced by the "bus" port family of "Link" and "Process"
 
+  Scenario: A port family among a type's referrers carries the family's pattern
+    Given a running API against an empty warehouse
+    When component type "buses" of framework "pypsa" is read
+    Then the API answers 200
+    And the "bus" port family of "Link" is listed among the referrers with its pattern
+    And the referrer "Generator.bus" carries no pattern
+
   # A Shape's idx names a component of whichever type its own component field holds, so
   # it can name a component of any type.
   Scenario Outline: A Shape's idx is listed among the referrers of every type
