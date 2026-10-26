@@ -260,9 +260,18 @@ function readCell(
 		: checkJsonValue(field, raw);
 }
 
-function nameOf(raw: unknown): { name: string; warning?: string } {
+function nameOf(raw: unknown): {
+	name: string;
+	warning?: string;
+	problem?: string;
+} {
 	if (typeof raw !== "string") {
-		return { name: raw === undefined || raw === null ? "" : String(raw) };
+		if (raw === undefined || raw === null) {
+			return { name: "" };
+		}
+		return typeof raw === "number"
+			? { name: String(raw) }
+			: { name: "", problem: "The name is not text or a number." };
 	}
 	const name = unguardFormula(raw.trim());
 	return raw.trim() === raw || name === ""
@@ -618,10 +627,14 @@ export function planImport(
 		taken.add(name);
 	}
 	const landed = file.rows.map((fileRow, index) => {
-		const { name: fileName, warning } = names[index] ?? { name: "" };
+		const {
+			name: fileName,
+			warning,
+			problem: unreadable,
+		} = names[index] ?? { name: "" };
 		const problems: string[] = [];
 		const warnings = warning === undefined ? [] : [warning];
-		const invalid = nameProblem(fileName, fileName, new Set());
+		const invalid = unreadable ?? nameProblem(fileName, fileName, new Set());
 		const sharing = shared.get(fileName);
 		if (invalid !== undefined) {
 			problems.push(invalid);
