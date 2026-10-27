@@ -3,9 +3,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime
 from enum import StrEnum
-from typing import Final
+from typing import Annotated, Final
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue
+
+from tz_ps_models.types import StorableText, validate_storable_text
 
 CANCEL_REQUESTED_NOTE: Final = "cancel requested"
 
@@ -38,13 +40,13 @@ class StepRecord(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    step_key: str
+    step_key: StorableText
     status: StepStatus
     started_at: datetime
     finished_at: datetime | None = None
-    error_type: str | None = None
-    error_message: str | None = None
-    detail: str | None = None
+    error_type: StorableText | None = None
+    error_message: StorableText | None = None
+    detail: StorableText | None = None
 
 
 class RequiredStep(BaseModel):
@@ -53,10 +55,27 @@ class RequiredStep(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    name: str
+    name: StorableText
     version: int
-    module: str
-    package: str
+    module: StorableText
+    package: StorableText
+
+
+def _validate_storable_values(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
+    _validate_storable_json(dict(values))
+    return values
+
+
+def _validate_storable_json(value: JsonValue) -> None:
+    if isinstance(value, str):
+        validate_storable_text(value)
+    elif isinstance(value, list):
+        for element in value:
+            _validate_storable_json(element)
+    elif isinstance(value, dict):
+        for key, element in value.items():
+            validate_storable_text(key)
+            _validate_storable_json(element)
 
 
 class WorkflowRunRequest(BaseModel):
@@ -66,8 +85,8 @@ class WorkflowRunRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    code_hash: str
-    values: Mapping[str, JsonValue]
+    code_hash: StorableText
+    values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
     steps: tuple[RequiredStep, ...] = ()
 
 
@@ -87,14 +106,14 @@ class WorkflowRunState(BaseModel):
 class WorkflowRunRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    run_id: str
+    run_id: StorableText
     request: WorkflowRunRequest
     status: WorkflowRunStatus
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
-    note: str | None = None
-    executor_id: str | None = None
+    note: StorableText | None = None
+    executor_id: StorableText | None = None
     """The durable executor that runs the run, one for each process."""
     is_cancel_requested: bool = False
 

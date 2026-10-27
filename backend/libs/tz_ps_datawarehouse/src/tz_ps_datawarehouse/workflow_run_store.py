@@ -54,7 +54,8 @@ class WorkflowRunStore(Protocol):
     def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
         """Sets the note of a live run that ``held_by`` still runs, for example what it waits
         for. A run that another process took over, or that has ended, keeps its note, and the
-        answer is CONFLICT."""
+        answer is CONFLICT. Raises NulCharacterError, writing nothing, when ``note`` holds the
+        NUL character."""
         ...
 
     def record_cancel_request(self, run_id: str) -> RecordResult:
@@ -63,8 +64,10 @@ class WorkflowRunStore(Protocol):
         ...
 
     def record_outcome(
-        self, run_id: str, status: WorkflowRunStatus, note: str | None = None
+        self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult:
-        """No recorded end is ever replaced. ``note`` says why a run failed before any step
-        could."""
+        """Ends a live run that ``held_by`` still runs. A process that another took the run from
+        gets CONFLICT, as does a repeated end, because no end is ever replaced. ``note`` says why
+        a run failed before any step could. Raises NulCharacterError, writing nothing, when
+        ``note`` holds the NUL character."""
         ...
