@@ -1,0 +1,165 @@
+"""A project rename stopped at any step keeps an edit made under whichever name held the network."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename, _paths
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    Parameter,
+    ProjectModel,
+)
+
+OLD = NetworkKey(project="acme", name="baseline")
+NEW = NetworkKey(project="zenith", name="baseline")
+EDIT = ComponentKey(name="edit", component_type="Bus")
+VALUES = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+
+
+@pytest.fixture(autouse=True)
+def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+
+
+def _network(key: NetworkKey, *, edited: bool = False) -> NetworkModel:
+    """Its series is long enough to go to a partition."""
+    network = NetworkModel(project_name=key.project, name=key.name, framework_name="pypsa")
+    network.timesteps = tuple(f"t{index}" for index in range(len(VALUES)))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    generator.set_parameter(Parameter(attribute="p", values=VALUES), check_capability=False)
+    if edited:
+        network.add_or_replace(ComponentModel(name=EDIT.name, component_type=EDIT.component_type))
+    return network
+
+
+def _stop(*args: object, **kwargs: object) -> None:
+    raise OSError("the process stopped here")
+
+
+def _stop_replacing(patch: pytest.MonkeyPatch, is_the_step: Callable[[Path, Path], bool]) -> None:
+    """As Windows refuses a rename while another process holds the file open."""
+    replace = os.replace
+
+    def replace_unless_the_step(source: str | Path, target: str | Path) -> None:
+        if is_the_step(Path(source), Path(target)):
+            raise PermissionError("another process holds the file open")
+        replace(source, target)
+
+    patch.setattr(os, "replace", replace_unless_the_step)
+
+
+def _stop_moving_the_series(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    _stop_replacing(
+        patch, lambda source, target: source.parent == old_record.parent and source.is_dir()
+    )
+
+
+def _stop_rewriting_the_document(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    _stop_replacing(patch, lambda source, target: target == old_record)
+
+
+def _stop_moving_the_document(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    _stop_replacing(patch, lambda source, target: source == old_record)
+    unlink = Path.unlink
+
+    def unlink_unless_the_old_document(path: Path, missing_ok: bool = False) -> None:
+        if path == old_record:
+            raise PermissionError("another process holds the file open")
+        unlink(path, missing_ok=missing_ok)
+
+    patch.setattr(Path, "unlink", unlink_unless_the_old_document)
+
+
+def _stop_writing_the_alias(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    patch.setattr(_json_rename, "add_alias", _stop)
+
+
+def _stop_clearing_the_intent(patch: pytest.MonkeyPatch, old_record: Path) -> None:
+    patch.setattr(_json_rename, "clear_intent", _stop)
+
+
+_STOPS = [
+    _stop_moving_the_series,
+    _stop_rewriting_the_document,
+    _stop_moving_the_document,
+    _stop_writing_the_alias,
+    _stop_clearing_the_intent,
+]
+
+
+def _open(root: Path) -> tuple[JsonProjectWarehouse, JsonNetworkWarehouse]:
+    networks = JsonNetworkWarehouse(root)
+    return JsonProjectWarehouse(root, networks), networks
+
+
+@pytest.mark.parametrize("stop", _STOPS)
+def test_an_edit_made_while_a_stopped_project_rename_is_pending_is_kept_by_the_roll_forward(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: Callable[[pytest.MonkeyPatch, Path], None],
+) -> None:
+    # Arrange
+    projects, networks = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    networks.add(_network(OLD), "create network")
+    with monkeypatch.context() as patch:
+        stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    assert [networks.exists(OLD), networks.exists(NEW)].count(True) == 1
+    held = NEW if networks.exists(NEW) else OLD
+    networks.update(held, _network(held, edited=True), "an edit")
+
+    # Act
+    projects, networks = _open(tmp_path)
+
+    # Assert
+    assert networks.list() == [NEW]
+    found = networks.get_version(NEW).network
+    assert found.find_component(EDIT) is not None
+    assert found.project_name == NEW.project
+    assert _json_rename.list_intents(tmp_path) == []
+    assert [alias.new_name for alias in projects.list_aliases()] == [NEW.project]
+
+
+def test_an_intent_finished_between_listing_and_reading_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    projects, networks = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    networks.add(_network(OLD), "create network")
+    with monkeypatch.context() as patch:
+        patch.setattr(_json_rename, "move_network", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    list_paths = _paths.list_rename_intent_paths
+
+    def list_then_finish(root: Path) -> list[Path]:
+        listed = list(list_paths(root))
+        for path in listed:
+            path.unlink()
+        return listed
+
+    monkeypatch.setattr(_json_rename, "list_rename_intent_paths", list_then_finish)
+
+    # Act
+    intents = _json_rename.list_intents(tmp_path)
+
+    # Assert
+    assert intents == []

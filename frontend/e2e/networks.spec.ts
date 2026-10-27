@@ -691,7 +691,7 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 
 	// Assert
 	await expect(
-		page.getByRole("link", { name: /^v4 results of run / }),
+		page.getByRole("link", { name: /^v4 Results of run / }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Succeeded · objective 0" }),

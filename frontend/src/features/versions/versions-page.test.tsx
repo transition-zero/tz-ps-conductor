@@ -325,7 +325,7 @@ test("the network page's version links to its versions, with no count beside it"
 
 	// Assert
 	expect(
-		await screen.findByRole("link", { name: "v4 results of run 3f2a91c4" }),
+		await screen.findByRole("link", { name: "v4 Results of run 3f2a91c4" }),
 	).toHaveAttribute("href", VERSIONS_PAGE);
 	expect(screen.queryByText(/\d+ versions$/)).toBeNull();
 });

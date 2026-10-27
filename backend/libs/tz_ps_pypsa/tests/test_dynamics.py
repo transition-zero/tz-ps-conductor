@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey
+from tz_ps_models import ComponentKey, NetworkFileWarning
 from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa.statics import import_pypsa_network
 
@@ -338,6 +338,85 @@ class TestSeriesTheRegistryDoesNotDeclare:
             0.9,
         )
 
+    def test_an_undeclared_series_that_spells_a_non_finite_number_is_carried(self) -> None:
+        model = _import(
+            _network(
+                [
+                    _gen_group(
+                        {"solar": {"bus": "z1"}},
+                        {"future_input": _frame({"solar": [0.5, "NaN", "-Infinity"]})},
+                    )
+                ]
+            )
+        )
+
+        assert repr(_held(model.find_value(_solar(), "future_input"))) == "(0.5, nan, -inf)"
+
+    def test_an_undeclared_series_of_text_that_only_spells_numbers_is_carried(self) -> None:
+        model = _import(
+            _network(
+                [
+                    _gen_group(
+                        {"solar": {"bus": "z1"}},
+                        {"future_input": _frame({"solar": ["NaN", "Infinity", "NaN"]})},
+                    )
+                ]
+            )
+        )
+
+        assert repr(_held(model.find_value(_solar(), "future_input"))) == "(nan, inf, nan)"
+
+
+class TestASeriesTheFrameworkRefuses:
+    @staticmethod
+    def _with_text_in_a_series() -> Any:
+        return _network(
+            [_gen_group({"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": [0.1, "a", 0.3]})})]
+        )
+
+    def test_the_series_is_left_out(self) -> None:
+        model = _import(self._with_text_in_a_series())
+
+        assert model.find_component(_solar()) is not None
+        assert model.find_value(_solar(), "p_max_pu") is None
+
+    def test_a_warning_names_the_refused_value(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level("WARNING"):
+            _import(self._with_text_in_a_series())
+
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert [
+            (warning.location, warning.value_left_out, "'a' at s1" in warning.message)
+            for warning in located
+            if warning
+        ] == [("Generator.solar.p_max_pu", True, True)]
+
+    @pytest.mark.parametrize(
+        "times",
+        [
+            pd.to_datetime(["2020-01-01", "2020-01-02", "2020-01-03"]),
+            pd.to_timedelta([1, 2, 3], "s"),
+        ],
+        ids=["dates", "durations"],
+    )
+    def test_a_time_series_is_left_out_with_a_warning(
+        self, times: Any, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        network = _network(
+            [_gen_group({"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": list(times)})})]
+        )
+
+        with caplog.at_level("WARNING"):
+            model = _import(network)
+
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert model.find_value(_solar(), "p_max_pu") is None
+        assert [
+            (warning.location, warning.value_left_out, " at s0" in warning.message)
+            for warning in located
+            if warning
+        ] == [("Generator.solar.p_max_pu", True, True)]
+
 
 class TestSeriesThatMustNotBeCarried:
     """Carrying an undeclared series must not become a way in for the two things the
@@ -409,6 +488,39 @@ class TestSeriesThatMustNotBeCarried:
 
         assert model.find_value(_solar(), "available") is None
         assert any("available" in r.getMessage() for r in caplog.records)
+
+    def test_a_complex_series_is_refused_as_not_numeric(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        network = _network(
+            [
+                _gen_group(
+                    {"solar": {"bus": "z1"}},
+                    {"phasor": _frame({"solar": [1.0 + 2.0j, 3.0 + 0.0j, 0.5 + 0.0j]})},
+                )
+            ]
+        )
+        with caplog.at_level("WARNING"):
+            model = _import(network)
+
+        assert model.find_value(_solar(), "phasor") is None
+        assert any(
+            "phasor" in r.getMessage() and "not numeric" in r.getMessage() for r in caplog.records
+        )
+
+    def test_a_series_of_numbers_and_a_boolean_is_not_carried(self) -> None:
+        network = _network(
+            [
+                _gen_group(
+                    {"solar": {"bus": "z1"}},
+                    {"future_input": _frame({"solar": [0.1, True, 0.3]})},
+                )
+            ]
+        )
+
+        model = _import(network)
+
+        assert model.find_value(_solar(), "future_input") is None
 
 
 class TestOneBadColumnCostsOnlyItself:
@@ -491,7 +603,7 @@ class TestImportingACurveTheModelCannotHold:
         key = ComponentKey(component_type="Generator", name="solar")
 
         with caplog.at_level(logging.WARNING):
-            _set_curve(model, key, "p_max_pu", (0.0, 1.0), (0.0, 0.9))
+            _set_curve(model, key, "p_max_pu", np.array([0.0, 1.0]), np.array([0.0, 0.9]))
 
         assert generator.find_parameter("p_max_pu") is None
         assert "p_max_pu" in caplog.text
@@ -504,7 +616,7 @@ class TestImportingACurve:
     generator priced at 0.0 with only a log line to say so.
     """
 
-    def _curve_frame(self, columns: list[tuple[str, str]], rows: list[list[float]]) -> pd.DataFrame:
+    def _curve_frame(self, columns: list[tuple[str, str]], rows: list[list[Any]]) -> pd.DataFrame:
         return pd.DataFrame(
             rows,
             index=pd.Index(range(len(rows)), name="breakpoint"),
@@ -542,6 +654,62 @@ class TestImportingACurve:
         assert model.find_component(_solar()).parameters == ()
         assert "solar" in caplog.text
         assert "marginal_cost" in caplog.text
+
+    def test_text_in_a_padding_row_does_not_cost_the_curve(self) -> None:
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")],
+                [[0.0, 0.0], [1.0, 75.0], ["n/a", float("nan")]],
+            ).astype(object)
+        }
+
+        model = _import(_network([group]))
+
+        curve = model.find_component(_solar()).find_parameter("marginal_cost")
+        assert curve is not None
+        assert _held(curve.x_values) == (0.0, 1.0)
+
+    def test_text_in_a_breakpoint_is_reported_not_fatal(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        group = _gen_group({"solar": {"bus": "z1"}, "wind": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [
+                    ("solar", "p_pu"),
+                    ("solar", "marginal_cost"),
+                    ("wind", "p_pu"),
+                    ("wind", "marginal_cost"),
+                ],
+                [[0.0, 0.0, 0.0, 0.0], [1.0, "n/a", 1.0, 75.0]],
+            ).astype(object)
+        }
+
+        with caplog.at_level("WARNING"):
+            model = _import(_network([group]))
+
+        wind = ComponentKey(name="wind", component_type="Generator")
+        assert model.find_component(wind).find_parameter("marginal_cost") is not None
+        assert model.find_component(_solar()).find_parameter("marginal_cost") is None
+        assert "valid number" in caplog.text
+
+    def test_a_complex_breakpoint_leaves_the_curve_out(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        group = _gen_group({"solar": {"bus": "z1"}}, {})
+        group.piecewise = {
+            "marginal_cost": self._curve_frame(
+                [("solar", "p_pu"), ("solar", "marginal_cost")],
+                [[0.0, 0.0], [1.0, 1.0 + 2.0j]],
+            )
+        }
+
+        with caplog.at_level("WARNING"):
+            model = _import(_network([group]))
+
+        assert model.find_component(_solar()).find_parameter("marginal_cost") is None
+        assert "valid number" in caplog.text
 
     def test_a_curve_the_model_refuses_is_reported_not_fatal(
         self, caplog: pytest.LogCaptureFixture
