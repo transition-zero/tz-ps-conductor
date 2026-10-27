@@ -191,7 +191,7 @@ The outcome of a solve whose constraints have no solution.
 _Avoid_: Unsolvable, impossible
 
 **Solve preflight problem**:
-A reason a network cannot be solved as it stands, reported when a run is submitted, for example a network with no time axis. It does not stop a save or a write.
+A reason a network cannot be solved as it stands, reported when a run is submitted, for example a network with no time axis. It does not stop a save or a write, except that an irregular time axis also refuses a write.
 _Avoid_: Validation error, invalid network
 
 **Solver log**:
