@@ -1,4 +1,5 @@
 import {
+	ArrowLineDownIcon,
 	CaretDownIcon,
 	CopyIcon,
 	DownloadSimpleIcon,
@@ -109,8 +110,8 @@ interface DataGridProps<TRow> {
 	// The range's rows and columns in the order the grid shows them, whenever they
 	// change; undefined once it is cleared.
 	onCellRangeChange?: (range: CellRange | undefined) => void;
-	// After the wrapper's own Copy, Copy with headers and, with onCellRangeClear,
-	// Clear in the range's right-click menu.
+	// After the wrapper's own Copy, Copy with headers, and Clear and Fill down where
+	// their handlers are given, in the range's right-click menu.
 	menuItems?: DataGridMenuItem[];
 	// Delete or Backspace on the range, or on the focused cell when there is none.
 	onCellRangeClear?: (range: CellRange) => void;
@@ -602,6 +603,20 @@ export function DataGrid<TRow>({
 								<EraserIcon />
 								Clear
 								<ContextMenuShortcut>Delete</ContextMenuShortcut>
+							</ContextMenuItem>
+						)}
+						{onCellRangeFillDown !== undefined && (
+							<ContextMenuItem
+								onClick={() => {
+									const shown = range.current();
+									if (shown !== undefined) {
+										onCellRangeFillDown(shown);
+									}
+								}}
+							>
+								<ArrowLineDownIcon />
+								Fill down
+								<ContextMenuShortcut>{COMMAND}D</ContextMenuShortcut>
 							</ContextMenuItem>
 						)}
 						{menuItems.length > 0 && <ContextMenuSeparator />}

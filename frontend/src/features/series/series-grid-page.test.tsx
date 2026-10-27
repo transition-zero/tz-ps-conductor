@@ -651,6 +651,15 @@ async function texts(rows: readonly number[], components: readonly string[]) {
 
 const BOTH = ["ES1-solar", "ES1-ccgt"];
 
+async function setFromMenu(
+	user: ReturnType<typeof userEvent.setup>,
+	target: HTMLElement,
+) {
+	await user.pointer({ keys: "[MouseRight]", target });
+	const menu = within(await screen.findByRole("menu"));
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+}
+
 describe("the selected range", () => {
 	test("Fill down copies the range's first row into the rows below it, in each selected column", async () => {
 		// Arrange
@@ -713,7 +722,7 @@ describe("the selected range", () => {
 		expect(fill).toBeEnabled();
 	});
 
-	test("Set selected cells writes one value into every selected cell, past the timestep column", async () => {
+	test("Set selected cells… in the right-click menu writes one value into every selected cell, past the timestep column", async () => {
 		// Arrange
 		arrangeSeries();
 		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -722,9 +731,7 @@ describe("the selected range", () => {
 		await select(user, [1, "timestep"], [2, "ES1-ccgt"]);
 
 		// Act
-		await user.click(
-			screen.getByRole("button", { name: "Set selected cells" }),
-		);
+		await setFromMenu(user, await cell(2, "ES1-ccgt"));
 		const box = within(
 			await screen.findByRole("dialog", { name: "Set selected cells" }),
 		);
@@ -752,9 +759,7 @@ describe("the selected range", () => {
 		await select(user, [0, "ES1-solar"], [1, "ES1-solar"]);
 
 		// Act
-		await user.click(
-			screen.getByRole("button", { name: "Set selected cells" }),
-		);
+		await setFromMenu(user, await cell(1, "ES1-solar"));
 		const box = within(
 			await screen.findByRole("dialog", { name: "Set selected cells" }),
 		);

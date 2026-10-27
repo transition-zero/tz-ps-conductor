@@ -1,6 +1,7 @@
 import {
 	ArrowCounterClockwiseIcon,
 	ArrowLineDownIcon,
+	CursorTextIcon,
 } from "@phosphor-icons/react";
 import {
 	type QueryClient,
@@ -20,7 +21,7 @@ import {
 import { toast } from "sonner";
 import { TextEditor } from "#/features/components/grid/editors";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
-import { SetCellsButton } from "#/features/components/grid/set-cells-button";
+import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import {
 	singular,
@@ -36,6 +37,7 @@ import {
 	type DataGridCellProps,
 	type DataGridColumn,
 	type DataGridEditorProps,
+	type DataGridMenuItem,
 	type GridCell,
 	type PastedCell,
 	type PasteTarget,
@@ -492,6 +494,16 @@ export function SeriesGridPage({
 			),
 		);
 	};
+	const [setting, setSetting] = useState<CellRange>();
+	const menuItems: DataGridMenuItem[] = readOnly
+		? []
+		: [
+				{
+					label: "Set selected cells…",
+					icon: <CursorTextIcon />,
+					onSelect: setSetting,
+				},
+			];
 	const problems = badCells(edits);
 	const elsewhere =
 		changedSeries(draft).reduce(
@@ -599,6 +611,7 @@ export function SeriesGridPage({
 							focusCell={goTo}
 							cellRange
 							onCellRangeChange={changeRange}
+							menuItems={menuItems}
 							{...(!readOnly && {
 								onPaste: paste,
 								onCellRangeClear: clear,
@@ -608,14 +621,6 @@ export function SeriesGridPage({
 								<>
 									{!readOnly && (
 										<>
-											<SetCellsButton
-												disabled={range === undefined}
-												onSet={(text) => {
-													if (range !== undefined) {
-														write(cellsOf(range, () => text));
-													}
-												}}
-											/>
 											<Button
 												variant="outline"
 												size="sm"
@@ -685,6 +690,15 @@ export function SeriesGridPage({
 					</>
 				)}
 			</PageBody>
+			<SetCellsDialog
+				open={setting !== undefined}
+				onClose={() => setSetting(undefined)}
+				onSet={(text) => {
+					if (setting !== undefined) {
+						write(cellsOf(setting, () => text));
+					}
+				}}
+			/>
 		</>
 	);
 }
