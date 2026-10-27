@@ -9,6 +9,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LogLine,
+    NetworkAlias,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -17,6 +18,7 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkVersion,
     Outcome,
+    ProjectAlias,
     ProjectModel,
     ProjectRecord,
     RecordResult,
@@ -41,6 +43,7 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    ConstraintsChange,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -76,6 +79,9 @@ class SyncProjectWarehouse:
 
     def exists(self, name: str) -> bool:
         return self._loop_thread.run_until_complete(self._projects.exists(name))
+
+    def list_aliases(self) -> list[ProjectAlias]:
+        return self._loop_thread.run_until_complete(self._projects.list_aliases())
 
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         return self._loop_thread.run_until_complete(self._projects.list_network_records(project))
@@ -115,7 +121,12 @@ class SyncNetworkWarehouse:
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -210,6 +221,13 @@ class SyncNetworkWarehouse:
             )
         )
 
+    def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        return self._loop_thread.run_until_complete(
+            self._networks.rename(key, new_name, expected_version_id=expected_version_id)
+        )
+
     def delete(self, key: NetworkKey) -> None:
         self._loop_thread.run_until_complete(self._networks.delete(key))
 
@@ -218,6 +236,9 @@ class SyncNetworkWarehouse:
 
     def exists(self, key: NetworkKey) -> bool:
         return self._loop_thread.run_until_complete(self._networks.exists(key))
+
+    def list_aliases(self) -> list[NetworkAlias]:
+        return self._loop_thread.run_until_complete(self._networks.list_aliases())
 
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         return self._loop_thread.run_until_complete(self._networks.list_records(project))
@@ -259,6 +280,12 @@ class SyncDurableRunStore:
 
     def mark_running(self, job_id: str) -> JobStatus:
         return self._loop_thread.run_until_complete(self._store.mark_running(job_id))
+
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_publishing(job_id))
+
+    def mark_cancelled(self, job_id: str) -> JobStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_cancelled(job_id))
 
     def record_outcome(
         self,

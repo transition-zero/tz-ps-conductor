@@ -90,6 +90,23 @@ test("the grid shows a column per generator by timestep, with the fallback where
 	expect(screen.getByText("per unit · no series")).toBeInTheDocument();
 });
 
+test("the page's heading names the attribute, by timestep, and the type's count", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", {
+			level: 1,
+			name: "p_max_pu by timestep, 2 generators",
+		}),
+	).toBeInTheDocument();
+});
+
 test("an edit is kept in the series draft and survives a reload", async () => {
 	// Arrange
 	arrangeSeries();

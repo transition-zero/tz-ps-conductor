@@ -26,9 +26,13 @@ const SOLAR = component("Generator", "ES1-solar", { bus: "ES1", p_nom: 4200 });
 const ES3 = component("Bus", "ES3", { v_nom: 220 });
 
 const BUS_REFERRERS: IncomingField[] = [
-	{ type: "generators", field: "bus", portFamily: false },
-	{ type: "links", field: "bus0", portFamily: false },
-	{ type: "links", field: "bus", portFamily: true },
+	{ type: "generators", field: "bus", pattern: null },
+	{ type: "links", field: "bus0", pattern: null },
+	{
+		type: "links",
+		field: "bus",
+		pattern: String.raw`^bus(?:[2-9]|[1-9]\d+)(?![\s\S])`,
+	},
 ];
 
 const ccgt = { type: "generators", name: "ES1-ccgt" };
@@ -316,7 +320,7 @@ describe("a rename", () => {
 		]);
 	});
 
-	test("matches a port family's name literally, not as a pattern", () => {
+	test("matches a port family's members by the family's pattern", () => {
 		// Arrange
 		const draft = createComponent(base(), "links", {
 			name: "chp",
@@ -326,7 +330,11 @@ describe("a rename", () => {
 
 		// Act
 		const renamed = renameComponent(draft, es3, "ES3-north", ES3, [
-			{ type: "links", field: "port.", portFamily: true },
+			{
+				type: "links",
+				field: "port.",
+				pattern: String.raw`^port\.(?:[2-9]|[1-9]\d+)(?![\s\S])`,
+			},
 		]);
 
 		// Assert

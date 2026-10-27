@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import http.server
 import importlib.util
+import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -47,3 +50,61 @@ def test_a_stalled_install_fails_the_smoke_test(
     assert status == 1
     assert calls and calls[0].get("timeout") is not None
     assert "timed out" in capsys.readouterr().err
+
+
+class _Server:
+    def poll(self) -> None:
+        return None
+
+
+def _serve(routes: dict[str, tuple[str, str]]) -> http.server.HTTPServer:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            content_type, body = routes[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.mark.parametrize("served_version", ["1.2.4.dev20261001", "1.2.3"])
+def test_the_smoke_test_checks_the_version_the_wheel_serves(
+    served_version: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    routes = {
+        "/": ("text/html", "<html></html>"),
+        "/api/projects": ("application/json", '{"items": [{"name": "_unassigned"}]}'),
+        "/api/version": (
+            "application/json",
+            json.dumps({"version": served_version, "channel": "nightly"}),
+        ),
+    }
+    server = _serve(routes)
+    url = f"http://127.0.0.1:{server.server_port}"
+
+    # Act
+    try:
+        outcome = _check(url, "1.2.4.dev20261001")
+    finally:
+        server.shutdown()
+
+    # Assert
+    assert (outcome is None) == (served_version == "1.2.4.dev20261001")
+    assert outcome is None or served_version in str(outcome)
+
+
+def _check(url: str, version: str) -> Exception | None:
+    try:
+        smoke._check_server(_Server(), url, version)
+    except smoke.SmokeTestError as error:
+        failure: Exception = error
+        return failure
+    return None

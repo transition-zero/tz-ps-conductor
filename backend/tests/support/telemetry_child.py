@@ -9,11 +9,14 @@ Run: python telemetry_child.py <manifest.json> <result.json>
 The manifest names the config this process should see, which signals (if any) another
 component already claimed, and any extra environment variables. The result records
 what happened, so the parent process can assert on it without sharing any live state.
+With ``"log_export": true`` the result is instead what ``_check_log_export`` answers.
 """
 
 from __future__ import annotations
 
+import functools
 import json
+import logging
 import os
 import sys
 import threading
@@ -38,6 +41,9 @@ _EXPORT_THREAD_NAMES = frozenset(
         "OtelPeriodicExportingMetricReader",
     }
 )
+_LOG_EXPORT_LOGGER_NAMES = ("tz_ps_composer", "tz_ps_runner", "uvicorn", "pypsa")
+_FORWARDED_CONTEXT = {"run": "run-1121", "job": "job-1121"}
+_POLL_SECONDS = 0.05
 
 
 def _set_foreign_provider(signal: str) -> None:
@@ -61,6 +67,114 @@ def _export_threads_running() -> bool:
     return any(t.name in _EXPORT_THREAD_NAMES for t in threading.enumerate())
 
 
+class _UnsolvedSolver:
+    framework = "pypsa"
+
+    def is_provisioned(self) -> bool:
+        return True
+
+    def solve(self, request: Any) -> Any:
+        raise AssertionError("the solve process solves once the solve is prepared")
+
+
+def _list_handler_types() -> dict[str, list[str]]:
+    return {
+        name: [type(handler).__name__ for handler in logging.getLogger(name).handlers]
+        for name in _LOG_EXPORT_LOGGER_NAMES
+    }
+
+
+def _build_handover(store: Any, name: str) -> Any:
+    from tz_ps_models import ObjectKey
+    from tz_ps_ports import NetworkHandover
+
+    return NetworkHandover(
+        store,
+        topology=ObjectKey(f"{name}/topology.json"),
+        series=ObjectKey(f"{name}/series.parquet"),
+    )
+
+
+def _solve_in_a_solve_process(work_directory: Path) -> None:
+    """Solves through the composer's own preparation, as the API does, with a stand-in that
+    logs one line in the solve process under the request's run and job."""
+    from tz_ps_datawarehouse import StorageConfig
+    from tz_ps_ports import SolveRequest
+    from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
+    from tz_ps_testing import solve_process_stand_ins as stand_ins
+    from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+
+    from tz_ps_composer import solve_process
+    from tz_ps_composer.dependencies import get_config
+
+    build = functools.partial(
+        stand_ins.build_a_solve_that_logs,
+        functools.partial(solve_process.build_prepared_solve, get_config(StorageConfig)),
+        (),
+        [("tz_ps_runner.log_export_check", logging.INFO, "a forwarded line")],
+    )
+    settings = SolveProcessSettings(
+        build, work_directory, stand_ins.ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS
+    )
+    store = InMemoryObjectStore()
+    request = SolveRequest(
+        "run-1121",
+        {},
+        _build_handover(store, "input"),
+        _build_handover(store, "output"),
+        log_context=_FORWARDED_CONTEXT,
+    )
+    LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)
+
+
+def _check_log_export(work_directory: Path) -> dict[str, Any]:
+    """Starts the service with the log exporter replaced by an in-memory one, logs through
+    a request, a solve attempt and a solve process, and answers what was exported."""
+    from fastapi.testclient import TestClient
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+    from tz_ps_http.app import build_app
+    from tz_ps_ports import set_log_context
+
+    import tz_ps_composer.telemetry as telemetry_module
+
+    exporter = InMemoryLogRecordExporter()  # type: ignore[no-untyped-call]
+    built: list[str] = []
+
+    def _build_exporter(endpoint: str) -> InMemoryLogRecordExporter:
+        built.append(endpoint)
+        return exporter
+
+    setattr(telemetry_module, "OTLPLogExporter", _build_exporter)  # noqa: B010
+    check = logging.getLogger("tz_ps_composer.log_export_check")
+    result: dict[str, Any] = {}
+    with TestClient(build_app()) as client:
+        result["instance"] = client.get("/api/projects/no-such-project").json()["instance"]
+        with set_log_context(run="run-1121", job="job-1121"):
+            logging.getLogger("tz_ps_runner.log_export_check").info("a solve attempt's line")
+        with set_log_context(request="the-parents-request"):
+            _solve_in_a_solve_process(work_directory / "solves")
+        try:
+            raise ValueError("an exception's message")
+        except ValueError:
+            check.exception("an exception's line")
+        result["handlers_while_running"] = _list_handler_types()
+    check.warning("a line after the stop")
+    result["handlers_after_stop"] = _list_handler_types()
+    result["exporter_built"] = bool(built)
+    result["exported"] = [
+        {
+            "body": record.log_record.body,
+            "severity_text": record.log_record.severity_text,
+            "severity_number": record.log_record.severity_number.value
+            if record.log_record.severity_number is not None
+            else None,
+            "attributes": dict(record.log_record.attributes or {}),
+        }
+        for record in exporter.get_finished_logs()
+    ]
+    return result
+
+
 def main(manifest_path: Path, result_path: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     telemetry_section = manifest["config"].get("telemetry")
@@ -73,6 +187,9 @@ def main(manifest_path: Path, result_path: Path) -> None:
         os.environ[key] = value
     for signal in manifest["foreign_providers"]:
         _set_foreign_provider(signal)
+    if manifest.get("log_export"):
+        result_path.write_text(json.dumps(_check_log_export(manifest_path.parent)), "utf-8")
+        return
 
     # Imported only once the environment above is set, matching how the real process
     # reads its configuration and any OTEL_* tuning variable at startup.

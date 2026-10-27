@@ -1,0 +1,59 @@
+appId: org.transitionzero.composer
+productName: TZ Power System Composer
+artifactName: tz-ps-composer-${version}-${os}-${arch}.${ext}
+
+directories:
+  output: release
+  buildResources: build
+
+# Read only to name and fill the update metadata (`--publish never` uploads nothing):
+# the release workflows attach it to the release. electron-builder takes no channel
+# from the version for the GitHub provider, so `${channel}` (the pre-release id, else
+# latest) names it: nightly.yml, nightly-linux.yml and nightly-mac.yml for a nightly.
+publish:
+  provider: github
+  owner: transition-zero
+  repo: tz-ps-composer
+  channel: ${channel}
+
+files:
+  - dist/**
+  - package.json
+
+# The standalone Python `make payload` builds, beside the asar rather than in it.
+extraResources:
+  - from: payload
+    to: payload
+
+# Unsigned on every platform for now. On macOS `-` signs the whole bundle ad hoc: with
+# `identity: null` only Electron's own binary keeps a signature, the bundle fails
+# `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather than
+# unverified. The hardened runtime is for notarization, and under an ad-hoc signature
+# its library validation refuses Electron's frameworks. No zip: the zip is only the
+# updater's format, and an unsigned Mac cannot update in place.
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+  identity: "-"
+  hardenedRuntime: false
+  # The payload's newest binaries (numpy, scipy, netCDF4, pyproj wheels) are built for 14.
+  minimumSystemVersion: "14.0"
+  category: public.app-category.productivity
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+
+# Per user and one click, so an update installs with no elevation prompt.
+nsis:
+  oneClick: true
+  perMachine: false
+
+linux:
+  executableName: tz-ps-composer-desktop
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Science

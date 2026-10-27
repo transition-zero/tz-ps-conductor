@@ -35,6 +35,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     CopiedFrom,
+    CustomConstraint,
     ExtendedFloat,
     HeldSeries,
     NetworkKey,
@@ -701,6 +702,76 @@ class TestEveryKindOfValueReadsBackAsSaved:
         assert _serialize(stored.get_version(KEY).network) == _serialize(
             _with_every_kind_of_value()
         )
+
+
+CAP = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 100")
+FLOOR = CustomConstraint(
+    name="floor", expression="sum(Generator.p_nom) >= 10", description="a floor"
+)
+
+
+def _with_constraints(*constraints: CustomConstraint) -> NetworkModel:
+    network = _network()
+    network.constraints = constraints
+    return network
+
+
+class TestTheConstraintsAreStored:
+    def test_a_first_version_reads_them_back(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act
+        networks.add(_with_constraints(CAP, FLOOR), "create network")
+
+        # Assert
+        assert networks.get_version(KEY).network.constraints == (CAP, FLOOR)
+        assert networks.get_record(KEY).constraints == (CAP, FLOOR)
+        assert [record.constraints for record in networks.list_records(KEY.project)] == [
+            (CAP, FLOOR)
+        ]
+
+    def test_each_version_reads_its_own(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        first = stored.update(KEY, _with_constraints(CAP), "add a cap").version_id
+
+        # Act
+        stored.update(KEY, _with_constraints(FLOOR), "swap the cap for a floor")
+
+        # Assert
+        assert stored.get_version(KEY).network.constraints == (FLOOR,)
+        if keeps_every_version:
+            assert stored.get_version(KEY, version_id=first).network.constraints == (CAP,)
+
+    def test_a_save_with_no_content_keeps_them(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        stored.update(KEY, _with_constraints(CAP), "add a cap")
+
+        # Act
+        stored.update(KEY, None, "mark failed", status=NetworkStatus.FAILED)
+
+        # Assert
+        assert stored.get_record(KEY).constraints == (CAP,)
+
+    def test_a_run_with_no_results_keeps_them(self, stored: NetworkWarehouse) -> None:
+        # Arrange
+        parent = stored.update(KEY, _with_constraints(CAP), "add a cap").version_id
+
+        # Act
+        stored.update(
+            KEY,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=ATTEMPT)),
+            "a failed attempt",
+            status=NetworkStatus.FAILED,
+            parent_version_id=parent,
+        )
+
+        # Assert
+        assert stored.get_record(KEY).constraints == (CAP,)
 
 
 class TestStatusIsStored:

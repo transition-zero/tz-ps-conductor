@@ -51,6 +51,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ConstraintResult } from './constraintResult.ts';
 import type { RunResultsOutputs } from './runResultsOutputs.ts';
 
 /**
@@ -76,4 +77,6 @@ export interface RunResults {
      * component body carries.
      */
   outputs: RunResultsOutputs;
+  /** What the solve made of each of the network's custom constraints, in the network's order; empty where it holds none. */
+  constraints?: ConstraintResult[];
 }

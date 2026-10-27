@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     CopiedFrom,
     HeldSeries,
+    NetworkAlias,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -42,6 +43,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     UpdateRequest,
     build_attempt_staging_key,
     build_change_without_outputs,
+    build_constraints_change,
     build_fields,
     build_model_change,
     build_series_change,
@@ -58,14 +60,19 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._deletes import (
     build_delete_refusal,
     delete_version,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql._keyframes import (
+    create_keyframe,
+    write_first_keyframe,
+    write_keyframe,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAME
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     VALUES,
     VersionAt,
     build_child_lineage,
-    build_live_rows_query,
-    build_live_values_without_series_query,
+    build_rows_in_version_query,
+    build_values_in_version_without_series_query,
     find_version,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
@@ -87,28 +94,25 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK, PROJECT, VERSION
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
-from tz_ps_datawarehouse.adapters.outbound.postgresql._snapshots import (
-    create_snapshot,
-    write_first_keyframe,
-    write_keyframe,
-)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
     build_document,
     build_document_without_series,
-    build_network_content,
+    build_incoming_components_and_values,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    NetworkRenameNotSupportedError,
     ProjectNotFoundError,
     VersionConflictError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
+    ConstraintsChange,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -131,7 +135,7 @@ class _Written(NamedTuple):
 
 
 class _VersionRows(NamedTuple):
-    """One version's live rows, with no series number among them."""
+    """The rows in one version, with no series number among them."""
 
     found: VersionAt
     components: list[Row[Any]]
@@ -193,19 +197,22 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, fields.created_at)
             row = await _create_first_version(connection, network_id, fields)
-            content = build_network_content(document)
+            content = build_incoming_components_and_values(document)
             change = Change(added_components=content.components, added_values=content.values)
             await write_change(connection, network_id, FIRST_VERSION, fields.framework_name, change)
-            await write_first_keyframe(
-                connection, network_id, FIRST_VERSION, row.keyframe_snapshot_id
-            )
+            await write_first_keyframe(connection, network_id, FIRST_VERSION, row.keyframe_id)
         logger.info("created network %r (project %r)", network.name, network.project_name)
         return build_version_info(row)
 
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -357,8 +364,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
             lineage = found.lineage
-            components = await connection.execute(build_live_rows_query(COMPONENTS, lineage))
-            values = await connection.execute(build_live_values_without_series_query(lineage))
+            components = await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))
+            values = await connection.execute(build_values_in_version_without_series_query(lineage))
             record = await _get_record_row(connection, key, network, version_id)
             return _VersionRows(found, list(components), list(values), record)
 
@@ -383,9 +390,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
             components = (
-                await connection.execute(build_live_rows_query(COMPONENTS, found.lineage))
+                await connection.execute(build_rows_in_version_query(COMPONENTS, found.lineage))
             ).all()
-            values = (await connection.execute(build_live_rows_query(VALUES, found.lineage))).all()
+            values = (
+                await connection.execute(build_rows_in_version_query(VALUES, found.lineage))
+            ).all()
         try:
             model = NetworkModel.model_validate(build_document(key, found.row, components, values))
         except (KeyError, TypeError, ValueError) as unreadable:
@@ -428,6 +437,13 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             parent_version_id=parent_version_id,
         )
 
+    async def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        if not await self.exists(key):
+            raise_logged(logger, NetworkNotFoundError(key))
+        raise_logged(logger, NetworkRenameNotSupportedError(key))
+
     async def delete(self, key: NetworkKey) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
@@ -452,6 +468,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             found = await connection.execute(_select_network_id(key))
             return found.first() is not None
+
+    async def list_aliases(self) -> list[NetworkAlias]:
+        return []
 
     async def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         statement = build_network_records_query()
@@ -523,6 +542,8 @@ async def _build_person_change(
         return await build_series_change(connection, parent, request, staged)
     if isinstance(content, TimestepsChange):
         return await build_sliced_change(connection, parent, request, content)
+    if isinstance(content, ConstraintsChange):
+        return await build_constraints_change(connection, parent, request, content)
     return await build_change_without_outputs(connection, parent, request)
 
 
@@ -694,11 +715,11 @@ async def _create_first_version(
     connection: AsyncConnection, network_id: int, fields: VersionFields
 ) -> Row[Any]:
     """The first version is its own keyframe."""
-    keyframe_id = await create_snapshot(connection, network_id, FIRST_VERSION)
+    keyframe_id = await create_keyframe(connection, network_id, FIRST_VERSION)
     statement = (
         insert(VERSION)
         .values(network_id=network_id, version_number=FIRST_VERSION, ancestors=[FIRST_VERSION])
-        .values(keyframe_snapshot_id=keyframe_id, changes_since_keyframe=0)
+        .values(keyframe_id=keyframe_id, changes_since_keyframe=0)
         .values(serialize_version_fields(fields))
         .returning(*VERSION.c)
     )

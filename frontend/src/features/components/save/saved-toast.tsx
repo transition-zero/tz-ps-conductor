@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import type { FollowingSave } from "#/features/series/series-draft-save";
 import { plural } from "#/lib/format-number";
 import type { RemovedComponent } from "#/sdk/generated/model/removedComponent";
 import type { WriteWarning } from "#/sdk/generated/model/writeWarning";
@@ -36,14 +37,12 @@ export function removedDifference(
 }
 
 export function toastSaved(
-	versionNumber: number | undefined,
+	versionName: string | undefined,
 	warnings: readonly WriteWarning[],
 	removed: readonly string[],
 ) {
 	const saved =
-		versionNumber === undefined
-			? "Saved a new version"
-			: `Saved v${versionNumber}`;
+		versionName === undefined ? "Saved a new version" : `Saved ${versionName}`;
 	if (warnings.length === 0 && removed.length === 0) {
 		toast.success(`${saved}.`);
 		return;
@@ -72,4 +71,23 @@ export function toastSaved(
 			),
 		},
 	);
+}
+
+export function toastFollowing(
+	following: FollowingSave,
+	versionName: string | undefined,
+) {
+	if (following.kind === "saved") {
+		const series = plural(following.count, "series", "series");
+		toast.success(
+			versionName === undefined
+				? `Saved ${series} as a new version.`
+				: `Saved ${series} as ${versionName}.`,
+		);
+	} else if (following.kind === "kept") {
+		toast.warning("The series draft was not saved.", {
+			duration: 15_000,
+			description: `${following.reason} Its edits are kept, with their own Save bar on the series page.`,
+		});
+	}
 }

@@ -9,9 +9,9 @@ import { plural } from "#/lib/format-number";
 import type { Framework } from "#/sdk/generated/model/framework";
 import { getListFrameworksSuspenseQueryOptions } from "#/sdk/generated/registry/registry";
 import {
+	PageBody,
 	PageHeader,
 	PageHeaderHeading,
-	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 
@@ -61,13 +61,10 @@ export function FrameworksHome() {
 	const { data } = useSuspenseQuery(getListFrameworksSuspenseQueryOptions());
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
+		<PageBody>
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>Frameworks</PageHeaderTitle>
-					<PageHeaderSubtitle>
-						{plural(data.items.length, "framework")} installed
-					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 			</PageHeader>
 			<DataGrid
@@ -75,12 +72,13 @@ export function FrameworksHome() {
 				rows={data.items}
 				rowId={frameworkId}
 				filterPlaceholder="Filter…"
+				summary={`${plural(data.items.length, "framework")} installed`}
 				empty={
 					<p className="text-muted-foreground text-sm">
 						No frameworks installed.
 					</p>
 				}
 			/>
-		</div>
+		</PageBody>
 	);
 }

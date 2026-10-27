@@ -1,0 +1,58 @@
+# Bound to tests/steps/pypsa_constraint_solve.py, with wordings from api_lifecycle.py and
+# network_constraints.py, and run by tests/test_features.py.
+#
+# The expansion network is one bus with a 30 MW load and a gas generator whose capacity
+# costs 10 per MW. Holding that capacity at 40 MW or more costs 10 for each further MW,
+# which is the floor's dual; a cap of 1000 MW never binds.
+
+Feature: Solving a PyPSA network with custom constraints
+
+  Scenario: A run reports each custom constraint's dual and whether it binds
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator.p_nom[name=\"gas\"]) >= 40"}, {"name": "gas_cap", "expression": "sum(Generator.p_nom) <= 1000"}]
+    Then the API answers 200
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And generator "gas" reports a p_nom_opt of 40.0
+    And the results report the constraints [{"name": "gas_floor", "dual": 10.0, "binding": true}, {"name": "gas_cap", "dual": 0.0, "binding": false}]
+
+  Scenario: A solved network's results report its custom constraints
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "sum(Generator.p_nom[name=\"gas\"]) >= 40"}]
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the results of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results report the constraints [{"name": "gas_floor", "dual": 10.0, "binding": true}]
+
+  Scenario: A run of a network without custom constraints reports none
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the run's results are read
+    Then the API answers 200
+    And the results report the constraints []
+
+  Scenario: A custom constraint of constants alone fails the run as invalid, naming it
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And the constraints of the network are replaced with [{"name": "demand_floor", "expression": "sum(Load.p_set) >= 10"}]
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run failed as "invalid" naming "demand_floor"
+    When the version the run authored of network "baseline" of "acme" is fetched
+    Then the network reports status "invalid" and no metadata

@@ -21,13 +21,13 @@ Feature: Replacing a network's time axis
 
     Examples:
       | backend     | axis              |
-      | git-backed  | ["t0", "t1", "t2"] |
-      | git-backed  | ["t1", "t0"]       |
-      | git-backed  | ["a", "b"]         |
-      | git-backed  | ["t0"]             |
-      | git-backed  | []                 |
-      | file-backed | ["t0", "t1", "t2"] |
-      | file-backed | ["a", "b"]         |
+      | versioned   | ["t0", "t1", "t2"] |
+      | versioned   | ["t1", "t0"]       |
+      | versioned   | ["a", "b"]         |
+      | versioned   | ["t0"]             |
+      | versioned   | []                 |
+      | unversioned | ["t0", "t1", "t2"] |
+      | unversioned | ["a", "b"]         |
 
   Scenario: A series written after a replace is held to the new axis
     Given a running API against an empty warehouse
@@ -42,7 +42,7 @@ Feature: Replacing a network's time axis
     Then the item holds [1.0, 2.0, 3.0] over ["a", "b", "c"]
 
   Scenario: A replace is titled as one
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the timesteps of the network are replaced with ["a", "b"]
     And the version the body reports is remembered as "replaced"
@@ -62,10 +62,10 @@ Feature: Replacing a network's time axis
 
     Examples:
       | backend     | held                  | setup                                                      |
-      | git-backed  | with no series        | the network's current version is remembered                |
-      | git-backed  | with a series held    | a p_set of 30.0 then 20.0 is uploaded for load "demand"    |
-      | file-backed | with no series        | the network's current version is remembered                |
-      | file-backed | with a series held    | a p_set of 30.0 then 20.0 is uploaded for load "demand"    |
+      | versioned   | with no series        | the network's current version is remembered                |
+      | versioned   | with a series held    | a p_set of 30.0 then 20.0 is uploaded for load "demand"    |
+      | unversioned | with no series        | the network's current version is remembered                |
+      | unversioned | with a series held    | a p_set of 30.0 then 20.0 is uploaded for load "demand"    |
 
   Scenario Outline: Any change to the axis while a series is held is refused, <change>, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -82,13 +82,13 @@ Feature: Replacing a network's time axis
 
     Examples:
       | backend     | change     | axis              |
-      | git-backed  | extending  | ["t0", "t1", "t2"] |
-      | git-backed  | reordering | ["t1", "t0"]       |
-      | git-backed  | relabelling | ["a", "b"]        |
-      | git-backed  | cutting    | ["t0"]             |
-      | git-backed  | emptying   | []                 |
-      | file-backed | extending  | ["t0", "t1", "t2"] |
-      | file-backed | relabelling | ["a", "b"]        |
+      | versioned   | extending  | ["t0", "t1", "t2"] |
+      | versioned   | reordering | ["t1", "t0"]       |
+      | versioned   | relabelling | ["a", "b"]        |
+      | versioned   | cutting    | ["t0"]             |
+      | versioned   | emptying   | []                 |
+      | unversioned | extending  | ["t0", "t1", "t2"] |
+      | unversioned | relabelling | ["a", "b"]        |
 
   Scenario: Every series in the way is counted, and the first of them are listed
     Given a running API against an empty warehouse
@@ -123,8 +123,8 @@ Feature: Replacing a network's time axis
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A replace with a stale If-Match is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -140,8 +140,8 @@ Feature: Replacing a network's time axis
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A refused replace with a stale If-Match answers 412, so the client reads again first
     Given a running API against an empty warehouse

@@ -6,11 +6,11 @@ deployment ships its own config.
 
 from __future__ import annotations
 
+import functools
 import importlib.metadata
 import json
 import logging
 import os
-import shutil
 import threading
 from pathlib import Path
 from typing import TypeVar, cast
@@ -30,9 +30,16 @@ from tz_ps_ports import (
     ObjectStore,
     SolverDependencies,
 )
-from tz_ps_runner import Runner, SolverRegistry
+from tz_ps_runner import (
+    LocalProcessSolver,
+    Runner,
+    SolveProcessSettings,
+    SolverRegistry,
+    discard_left_solve_directories,
+)
 
-from tz_ps_composer.compute_config import ComputeConfig
+from tz_ps_composer.capabilities import Capabilities, CapabilityReason, build_network_history
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
     start_durable_runner,
@@ -41,6 +48,7 @@ from tz_ps_composer.durability import (
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
+from tz_ps_composer.root_lock import RootLock
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
 
@@ -64,6 +72,7 @@ _runner: Runner | None = None
 _warehouse: Warehouse | None = None
 _object_store: ObjectStore | None = None
 _import_store: ImportStore | None = None
+_root_lock: RootLock | None = None
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_composer.frameworks"
@@ -227,6 +236,23 @@ def stop_warehouse() -> None:
         _warehouse = None
 
 
+def start_root_lock() -> None:
+    """Raises StorageRootInUseError while another process holds the configured root."""
+    global _root_lock
+    with _lock:
+        if _root_lock is None:
+            storage = get_config(StorageConfig)
+            _root_lock = RootLock(storage.resolved_root_path, storage.state_path)
+
+
+def stop_root_lock() -> None:
+    global _root_lock
+    with _lock:
+        if _root_lock is not None:
+            _root_lock.stop()
+        _root_lock = None
+
+
 def get_object_store() -> ObjectStore:
     global _object_store
     with _lock:
@@ -269,6 +295,7 @@ def clear_dependencies() -> None:
                 stop_warehouse()
                 stop_telemetry()
             finally:
+                stop_root_lock()
                 _frameworks_discovered = False
                 _sections = None
                 _object_store = None
@@ -299,9 +326,28 @@ def build_object_store(storage: StorageConfig) -> ObjectStore:
 
 
 def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRegistry:
-    solvers = SolverRegistry(build_solver_dependencies(storage, object_store))
+    """Each solver solves in a process of its own; the one created here answers only
+    whether it is provisioned and which options it offers."""
+    settings = build_solve_process_settings(storage)
+    discard_left_solve_directories(settings.work_directory)
+    solvers = SolverRegistry(
+        build_solver_dependencies(storage, object_store),
+        lambda solver: LocalProcessSolver(solver, settings),
+    )
     solvers.discover()
     return solvers
+
+
+def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
+    # Imported here because solve_process imports this module.
+    from tz_ps_composer.solve_process import build_prepared_solve
+
+    return SolveProcessSettings(
+        build_prepared_solve=functools.partial(build_prepared_solve, storage),
+        work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
+        memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
+        poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
+    )
 
 
 def build_solver_dependencies(
@@ -356,14 +402,33 @@ def _build_warehouse_storage_config() -> StorageConfig:
     """Only a kind the document leaves unnamed falls back: one that names GIT asked for
     it, and still gets GitNotInstalledError from the library."""
     storage = get_config(StorageConfig)
-    if "warehouse_kind" in storage.model_fields_set or shutil.which("git") is not None:
+    if not _is_git_fallback(storage):
         return storage
     logger.warning(
-        "git is not on the path, so the warehouse is %s and keeps one version of each "
+        "git is not installed, so the warehouse is %s and keeps one version of each "
         "network; install git, or set storage.warehouse_kind, to choose",
         WarehouseKind.NON_VERSIONED.value,
     )
     return storage.model_copy(update={"warehouse_kind": WarehouseKind.NON_VERSIONED})
+
+
+def _is_git_fallback(storage: StorageConfig) -> bool:
+    return (
+        "warehouse_kind" not in storage.model_fields_set
+        and storage.git_path is None
+        and not datawarehouse.is_git_installed()
+    )
+
+
+def build_capabilities() -> Capabilities:
+    reason = (
+        CapabilityReason.GIT_NOT_INSTALLED
+        if _is_git_fallback(get_config(StorageConfig))
+        else CapabilityReason.CONFIGURED
+    )
+    return Capabilities(
+        network_history=build_network_history(get_warehouse().networks.keeps_history, reason)
+    )
 
 
 def _read_raw_sections() -> dict[str, object]:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -89,3 +90,49 @@ def test_a_group_is_opened_by_name(tmp_path: Path) -> None:
 
     with open_dataset(path, group="inputs") as opened:
         assert list(opened.data_vars) == ["inside"]
+
+
+def _another_thread_can_start_a_read() -> bool:
+    from tz_ps_reader_support import _opening
+
+    acquired: list[bool] = []
+
+    def try_the_lock() -> None:
+        acquired.append(_opening._READ_LOCK.acquire(blocking=False))
+        if acquired[0]:
+            _opening._READ_LOCK.release()
+
+    probe = threading.Thread(target=try_the_lock)
+    probe.start()
+    probe.join()
+    return acquired[0]
+
+
+def test_no_other_thread_reads_a_file_from_its_open_to_the_end_of_its_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    import xarray as xr
+    from tz_ps_reader_support import _opening, open_dataset
+
+    path = tmp_path / "net.nc"
+    xr.Dataset({"x": ("t", [1.0])}).to_netcdf(path)
+    open_file = _opening._open_xarray_dataset
+    free_while_opening: list[bool] = []
+
+    def open_while_probing(*args: object) -> xr.Dataset:
+        free_while_opening.append(_another_thread_can_start_a_read())
+        return open_file(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_opening, "_open_xarray_dataset", open_while_probing)
+
+    # Act
+    with open_dataset(path) as opened:
+        opened.load()
+        free_while_reading = _another_thread_can_start_a_read()
+    free_after_the_block = _another_thread_can_start_a_read()
+
+    # Assert
+    assert free_while_opening == [False]
+    assert free_while_reading is False
+    assert free_after_the_block is True

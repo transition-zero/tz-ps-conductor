@@ -5,7 +5,7 @@ import { cell, componentsUrl, editCell, revealCell } from "./support/grid";
 import { hourlyTimesteps, iberia, uniqueName } from "./support/seed";
 import { expectScreen } from "./support/visual";
 
-const DRAFTED = /\bbg-warning\//;
+const DRAFTED = /\bbg-warning-accent\//;
 
 function draftBar(page: Page) {
 	return page.getByRole("region", { name: "Draft" });
@@ -191,7 +191,7 @@ test("Save posts one batch titled as the user says, and the grid shows the saved
 	await expect(cell(page, "pt-gas", "p_nom")).toHaveText("1,500");
 	expect(batches).toHaveLength(1);
 	await page
-		.getByRole("main")
+		.getByRole("navigation", { name: "breadcrumb" })
 		.getByRole("link", { name: network, exact: true })
 		.click();
 	await expect(

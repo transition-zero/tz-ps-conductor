@@ -1,0 +1,34 @@
+# Desktop
+
+## Traps
+
+- **`make smoke` needs `backend/.venv` synced with every package.** `make -C backend
+  serve` and the root `make dev` sync only `tz-ps-http` and its extras, which uninstalls
+  `tz-ps-app` and its `tz-ps-composer` script, so `make smoke` then skips every test (and
+  fails under `CI`). Sync `uv sync --all-packages --all-extras` in `backend/` before
+  `make smoke`. That environment holds Calliope, which the payload leaves out, so a run
+  from source cannot check that the packaged app offers PyPSA alone; only a packaged one
+  does.
+- **`supervisor.ts`, `settings.ts` and `updates.ts` import nothing from Electron,** so
+  the `node` project's tests run them in plain Node. `main.ts` passes in what they need,
+  such as the `PathCache`.
+- **`productName` in `package.json` is repeated in `electron-builder.yml`.** Change both
+  together. It also names the `userData` folder, so a new name loses every user's
+  preferences, port and cached PATH.
+- **`package.json` keeps the version `0.0.0`.** The release workflows stamp the real one
+  at packaging; never commit a version.
+- **electron-updater's `autoInstallOnAppQuit` stays off.** `before-quit` installs an
+  update only when the backend has no run queued or running.
+- **The app's tests read the backend's pid** from the main process's stdout line
+  `Backend <pid> listening at <url>`. Keep its wording.
+- **The app's tests replace `dialog` and `shell` methods through `app.evaluate`.** Call
+  them as `dialog.showMessageBox(…)`, never through a destructured copy, or the test
+  cannot reach them.
+- **On macOS the backend gets the login shell's PATH.** A test that needs a PATH without
+  git must set `SHELL` to a stand-in that prints that PATH, as `app.spec.ts` does.
+
+## Dependencies
+
+Pin every package exactly. Add one only when the platform or an existing package cannot
+do the job in a few lines, and ask first: `electron-updater` is the one runtime
+dependency.

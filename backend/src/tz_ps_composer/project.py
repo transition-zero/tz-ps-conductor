@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
+    ConstraintsChange,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
     TimestepsChange,
@@ -18,7 +19,9 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_models import (
+    ConstraintCheck,
     CopiedFrom,
+    CustomConstraint,
     NetworkKey,
     NetworkRecord,
     NetworkStatus,
@@ -28,6 +31,7 @@ from tz_ps_models import (
     SeriesIndex,
     VersionId,
     VersionInfo,
+    parse_network_without_series,
 )
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -95,6 +99,10 @@ class Project:
         return self.name == ""
 
     @property
+    def keeps_history(self) -> bool:
+        return self._warehouse.networks.keeps_history
+
+    @property
     def name(self) -> str:
         return self._record.project.name
 
@@ -129,6 +137,18 @@ class Project:
         solved those networks keep their records, and their results are no longer
         readable. Raises ReservedProjectError for the reserved unassigned project."""
         self._warehouse.projects.delete(self.name, cascade=cascade)
+
+    def rename_network(
+        self, name: str, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        """Within this project; every version and its results go with it, and runs follow
+        it. Raises NetworkAlreadyExistsError when ``new_name`` is taken, and
+        NetworkRenameNotSupportedError on a warehouse that cannot rename a network."""
+        return self._warehouse.networks.rename(
+            NetworkKey(project=self.name, name=name),
+            new_name,
+            expected_version_id=expected_version_id,
+        )
 
     def delete_network(self, name: str) -> None:
         """Deletes every version. Runs that solved it keep their records, and their
@@ -607,6 +627,54 @@ class Project:
             network, title=title, description=description, expected_version_id=current
         )
 
+    def update_constraints(
+        self,
+        name: str,
+        constraints: Sequence[CustomConstraint],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the custom constraints of one of this project's networks, as the
+        ``Network.constraints`` setter does, dropping the results. The list already held
+        writes nothing and answers the current version.
+
+        No series is read or written again: the check reads the stored document, and the
+        new version carries the series. A stale ``expected_version_id`` raises
+        VersionConflictError before the constraints are checked. Raises ValueError for a
+        name held twice, and InvalidConstraintsError or ConstraintsNotSupportedError, before
+        anything is written. The write is guarded on the version checked, so a change
+        landing in between raises VersionConflictError.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key)
+        current = stored.record.version.version_id
+        if tuple(constraints) == stored.record.constraints:
+            return stored.record.version
+        if expected_version_id is not None and expected_version_id != current:
+            raise VersionConflictError(stored.record.key, expected_version_id, current)
+        model = parse_network_without_series(stored.document).model_copy(
+            update={"constraints": constraints}
+        )
+        model.validate_constraints()
+        return self._warehouse.networks.update(
+            key,
+            ConstraintsChange(model.constraints),
+            title,
+            description=description,
+            expected_version_id=current,
+        )
+
+    def check_constraints(
+        self, name: str, constraints: Sequence[CustomConstraint]
+    ) -> ConstraintCheck:
+        """Check ``constraints`` against the current version of one of this project's
+        networks, as a save would, warnings included, and write nothing. No series is read.
+        Raises ConstraintsNotSupportedError for a framework that takes none."""
+        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        return parse_network_without_series(stored.document).check_constraints(constraints)
+
     def slice_timesteps(
         self,
         name: str,
@@ -695,10 +763,11 @@ class Project:
         title: str,
         description: str = "",
         import_id: str,
+        file_name: str | None = None,
     ) -> VersionInfo:
         """Saves the file as version 1 of a new network called ``name``, whatever name the
         file itself holds, naming ``import_id`` as the version's ``authoring_import_id``."""
-        network = Network.load_network_file(framework, path, name=name)
+        network = Network.load_network_file(framework, path, name=name, file_name=file_name)
         network.project_name = self.name
         return self._warehouse.networks.add(
             network.model, title, description=description, authoring_import_id=import_id

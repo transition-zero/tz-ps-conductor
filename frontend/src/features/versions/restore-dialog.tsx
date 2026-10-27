@@ -186,7 +186,7 @@ export function RestoreVersionDialog({
 						onChange={(event) => setDescription(event.target.value)}
 					/>
 				</div>
-				<p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+				<p className="rounded-md border border-warning-accent/40 bg-warning-accent/10 px-3 py-2 text-sm">
 					The network's results are cleared, as for any edit: run it again to
 					solve v{version.version_number}'s content. An open draft on this
 					network will need re-applying.

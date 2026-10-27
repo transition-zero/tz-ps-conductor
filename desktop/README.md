@@ -1,0 +1,131 @@
+# TZ Power System Composer desktop app
+
+An Electron app that runs the Composer backend on your machine and shows the web app in a
+window. The installers carry their own Python and Composer, with PyPSA; like the wheel,
+they leave Calliope out. The [root README](../README.md#desktop-app) says how to install,
+update and switch channel; this
+file holds the detail behind it, and how to build the app. For how the code is organised,
+read [`CLAUDE.md`](CLAUDE.md); the design is
+[`docs/specs/2026-10-19-desktop-app-design.md`](../docs/specs/2026-10-19-desktop-app-design.md).
+
+## Using the app
+
+### Data, config and logs
+
+- The data is `~/tz-ps-composer`, the same folder `tz-ps-composer serve` uses. Only one of
+  the two can use it at a time. If the other is running, the app shows "Composer is already
+  running" and quits; the backend's exit code for this is 4.
+- The app reads `~/tz-ps-composer/config.json`, or the document that `TZ_PS_COMPOSER_CONFIG`
+  names, as `serve` does. It overrides the port with the one it remembers in
+  `userData/backend.json`, or lets the OS pick a free one when it has none or that one is
+  taken, and, if `TZ_PS_COMPOSER_DESKTOP_ROOT` is set, the storage root. A `storage.root_path` there moves
+  the data and the logs.
+- Logs are in `<root>/logs`, normally `~/tz-ps-composer/logs/tz-ps-composer.log`. **Help →
+  Open Logs** opens the folder, and the app offers to open it in the dialog it shows when
+  the backend stops unexpectedly or fails to start.
+- The app keeps its own small files in Electron's `userData` folder, apart from the Composer
+  data: `preferences.json` (your update channel), `backend.json` (the port) and, on macOS,
+  `login-path.json` (see Git). The folder is named for the app, "TZ Power System Composer":
+  `~/Library/Application Support/TZ Power System Composer` on macOS,
+  `%APPDATA%\TZ Power System Composer` on Windows and `~/.config/TZ Power System Composer`
+  on Linux.
+
+### Git
+
+The app carries no git. It runs the backend with your git, and the warehouse keeps every
+version of a network. Without a working git, the backend falls back to one version per
+network and reports `network_history` unavailable with the reason `git-not-installed`; the
+pages that show history say so.
+
+- **macOS:** `/usr/bin/git` counts only when the Command Line Tools are installed
+  (`xcode-select --install`), so the stub's install prompt never appears. An app opened from
+  Finder or the Dock gets launchd's short PATH, so the app asks your login shell
+  (`$SHELL -ilc`, with a 15-second limit) for its PATH and gives that to the backend. A git
+  from Homebrew is found that way. If the shell fails, the app adds `/opt/homebrew/bin` and
+  `/usr/local/bin` to the PATH it inherited, and does not keep that PATH.
+  The app keeps the login shell's PATH in `login-path.json` in `userData`, once for each
+  app version, so a later start does not wait for the shell. It reads the shell again after
+  an update, and when the kept PATH has no git. So the first start of a version can take a
+  few seconds, up to the limit on a slow shell setup, and a git that you install later is
+  found at the next start.
+- **Windows:** install [Git for Windows](https://gitforwindows.org).
+- **Any OS:** to name a git that is not on the PATH, set `storage.git_path` in
+  `~/tz-ps-composer/config.json`. If the same file sets `storage.warehouse_kind` to `GIT`
+  and no git runs, the app cannot start and says why.
+
+### Updates
+
+The Help menu holds **Check for Updates…**, **Update Channel** (**Stable** and **Nightly**)
+and **Releases Page**. The app checks when it starts and every 4 hours, but not when run
+from a source checkout. On Windows and in an AppImage, an update downloads in the
+background and installs when you quit with no run queued or running; **Restart to Install**
+appears in the Help menu when one is ready. A Linux build that is not an AppImage cannot
+update itself.
+
+The feed is the GitHub Releases of this repository, and it is private, so a check needs the
+GitHub CLI:
+
+1. Install [`gh`](https://cli.github.com) and run `gh auth login`.
+2. Make sure `gh` is on the PATH the app sees. On macOS this is your login shell's PATH.
+
+At each check the app runs `gh auth token` and gives the token to the updater. It does not
+store or log the token. With no token, the check cannot read the releases: the app does not
+fail, **Check for Updates…** says so and offers the releases page, and the log notes it
+once.
+
+Windows and Linux updates download only the blocks that changed when the public feed is
+used. While the repository is private, the updater downloads the whole installer. On macOS
+the app finds the newest release on the channel that carries an arm64 dmg and offers its
+page; you replace the app by hand.
+
+## Building the app
+
+You need Node and pnpm as the [root README](../README.md#prerequisites) says, plus `uv`.
+From the repository root, `make install` also installs `desktop/`.
+
+```bash
+make bundle                 # builds the frontend into the backend
+make -C desktop install
+make -C desktop start       # build, then run the app against the backend on the PATH
+make -C desktop check       # lint, typecheck, node tests, build
+make -C desktop smoke       # the app's tests, through Electron, against a real backend
+make -C desktop package     # payload, then the installer for this OS, in release/
+```
+
+`make start` runs `tz-ps-composer` from the PATH, or the one that
+`TZ_PS_COMPOSER_DESKTOP_BACKEND` names, for example `backend/.venv/bin/tz-ps-composer`.
+`TZ_PS_COMPOSER_DESKTOP_ROOT` sets the storage root, so a trial run need not touch
+`~/tz-ps-composer`. A run from source does not check for updates. On macOS its menu bar
+says "Electron", which macOS reads from Electron's own bundle; a packaged app shows
+"TZ Power System Composer" (`productName` in `package.json`, with the icon in
+`build/icon.png`).
+
+`make package` first runs `make payload`, which builds the standalone Python in `payload/`
+for this OS: it downloads python-build-standalone, installs the locked environment and
+wheels, and writes `payload-build/sizes.json`. It needs `uv` and the bundled frontend. The
+payload and the installer for each OS are built on that OS, as electron-builder cannot
+cross-build. Stamp a version with `make -C desktop payload VERSION=1.2.3` and
+`pnpm package -c.extraMetadata.version=1.2.3`; the repository's `package.json` stays
+`0.0.0`.
+
+To test a packaged app, set `DESKTOP_APP_EXECUTABLE` to its executable (under
+`release/*-unpacked/` or `release/mac-arm64/`) and run `make -C desktop smoke`. To try an
+update, build N and N+1 into two folders and set `DESKTOP_UPDATE_FROM` and
+`DESKTOP_UPDATE_TO` to them for the `update` project; `.github/workflows/desktop.yml` does
+this on Windows and Linux. The app tests never reach GitHub: they set
+`TZ_PS_COMPOSER_DESKTOP_GITHUB` to a stand-in (`tests/fixtures/fake-github.ts`), and
+`GH_TOKEN` so `gh` does not hand them your own token.
+
+### Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `TZ_PS_COMPOSER_DESKTOP_BACKEND` | A `tz-ps-composer` to run in place of the bundled Python. |
+| `TZ_PS_COMPOSER_DESKTOP_ROOT` | The storage root, in place of `~/tz-ps-composer`. |
+| `TZ_PS_COMPOSER_CONFIG` | The backend's config document, read as `serve` reads it. |
+| `TZ_PS_COMPOSER_DESKTOP_GITHUB` | A stand-in for github.com, for tests; it also turns update checks on in an unpackaged app. |
+| `DESKTOP_APP_EXECUTABLE` | A packaged app for `make smoke` to test. |
+| `DESKTOP_UPDATE_FROM`, `DESKTOP_UPDATE_TO` | The two release folders for the `update` project. |
+
+The release process, and the files each release carries, are in the
+[root README](../README.md#releases).

@@ -42,4 +42,8 @@ test("the frameworks page lists each framework, linking to its page", async () =
 	expect(
 		screen.getByTestId(gridTestId.cell("Toy", "version")),
 	).toHaveTextContent("—");
+	expect(screen.getAllByText("2 frameworks installed")).toHaveLength(1);
+	expect(
+		within(screen.getByRole("main")).getByText("2 frameworks installed"),
+	).toBeInTheDocument();
 });

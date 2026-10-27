@@ -21,8 +21,8 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A write whose If-Match names the version just read lands on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -37,8 +37,8 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A second series change with the same If-Match is refused on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -53,11 +53,11 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: A write naming a version another save displaced is refused
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     And the current version of network "baseline" of "acme" is set aside as "displaced" by a save from its parent
     When bus "zone_2" is added to "acme"/"baseline" if it is still at version "displaced"
@@ -76,8 +76,8 @@ Feature: Guarding a write on the version the caller read
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: An If-Match of <value> is refused as not one strong entity-tag
     Given a running API against an empty warehouse

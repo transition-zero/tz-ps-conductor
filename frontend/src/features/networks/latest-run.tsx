@@ -1,13 +1,17 @@
+import { ArrowRightIcon } from "@phosphor-icons/react";
 import type { QueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
+import { runToastId } from "#/features/runs/cancel-run";
 import {
 	failureWords,
 	formatObjective,
+	formatSolveTime,
 	isInFlight,
 } from "#/features/runs/run-format";
 import { PreviewedRunPill } from "#/features/runs/run-log-preview";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
+import { formatDate } from "#/lib/format-date";
 import type { Run } from "#/sdk/generated/model/run";
 import { getListNetworksQueryKey } from "#/sdk/generated/networks/networks";
 import { getListRunsQueryOptions } from "#/sdk/generated/runs/runs";
@@ -25,6 +29,16 @@ export function latestRunQueryOptions(project: string, network: string) {
 	};
 }
 
+export const SHOWN_IN_HISTORY = 8;
+
+export function runHistoryQueryOptions(project: string, network: string) {
+	return getListRunsQueryOptions({
+		project,
+		network,
+		limit: SHOWN_IN_HISTORY,
+	});
+}
+
 export function recordStartedRun(
 	queryClient: QueryClient,
 	project: string,
@@ -40,23 +54,59 @@ export function recordStartedRun(
 			offset: 0,
 		}),
 	);
+	void queryClient.invalidateQueries({
+		queryKey: runHistoryQueryOptions(project, network).queryKey,
+	});
 }
 
 export function RunStatusUnavailablePill() {
 	return <StatusPill tone="muted">Run status unavailable</StatusPill>;
 }
 
-// A finished run is another version's once the network has moved on: it wrote its
-// results onto a version, or was submitted for one, that is no longer current.
-export function ranOnAnotherVersion(
-	run: Run,
+// A run still in flight has not landed, so nothing has changed since it. Otherwise a
+// draft is a change, and a finished run is another version's once the network has moved
+// on: it wrote its results onto a version, or was submitted for one, that is no longer
+// current.
+export function changedSinceRun(
+	run: Run | undefined,
 	versionId: string | null | undefined,
+	hasDraft: boolean,
 ): boolean {
-	if (isInFlight(run)) {
+	if (run !== undefined && isInFlight(run)) {
+		return false;
+	}
+	if (hasDraft) {
+		return true;
+	}
+	if (run === undefined) {
 		return false;
 	}
 	const ran = run.output_version_id ?? run.network?.version_id;
 	return ran != null && ran !== versionId;
+}
+
+export function RunLink({ run }: { run: Run }) {
+	const results = run.status === "succeeded";
+	return (
+		<Link
+			to="/runs/$id"
+			params={{ id: run.id }}
+			search={{ tab: results ? "results" : "log" }}
+			className="inline-flex items-center gap-1 font-medium text-link"
+		>
+			{results ? "View results" : "View log"}
+			<ArrowRightIcon aria-hidden className="size-3.5" />
+		</Link>
+	);
+}
+
+export function runFacts(run: Run): string {
+	const when = formatDate(
+		run.finished_at ?? run.started_at ?? run.submitted_at,
+	);
+	return run.solve_seconds == null
+		? when
+		: `${when} · solved in ${formatSolveTime(run.solve_seconds)}`;
 }
 
 export function LatestRunPill({
@@ -70,7 +120,7 @@ export function LatestRunPill({
 		return <StatusPill tone="muted">Not run yet</StatusPill>;
 	}
 	const link = <Link to="/runs/$id" params={{ id: run.id }} />;
-	if (changed && !isInFlight(run)) {
+	if (changed) {
 		return (
 			<StatusPill tone="muted" className="hover:bg-muted" render={link}>
 				Changed since the last run
@@ -96,6 +146,9 @@ export function invalidateLanded(
 		queryClient.invalidateQueries({
 			queryKey: getListNetworksQueryKey(project),
 		}),
+		queryClient.invalidateQueries({
+			queryKey: runHistoryQueryOptions(project, network).queryKey,
+		}),
 	]);
 }
 
@@ -107,22 +160,25 @@ export function announceLanding(
 	run: Run,
 ) {
 	void invalidateLanded(queryClient, project, network);
-	const action = { label: "Open run", onClick: () => openRun(run.id) };
+	const options = {
+		id: runToastId(run.id),
+		action: { label: "Open run", onClick: () => openRun(run.id) },
+	};
 	if (run.status === "succeeded") {
 		toast.success(
 			run.objective == null
 				? "Run finished."
 				: `Run finished · objective ${formatObjective(run.objective)}.`,
-			{ action },
+			options,
 		);
 	} else if (run.status === "failed") {
 		toast.error(
 			run.failure_reason == null
 				? "Run failed."
 				: `Run failed · ${failureWords(run.failure_reason)}.`,
-			{ action },
+			options,
 		);
 	} else {
-		toast(`Run ${run.status}.`, { action });
+		toast(`Run ${run.status}.`, options);
 	}
 }

@@ -40,17 +40,13 @@ function projectWith(name: string, networks: ReturnType<typeof network>[]) {
 		getListProjectsMockHandler(projectPage([project("_unassigned"), record])),
 		getGetProjectMockHandler(record),
 		getListNetworksMockHandler(networkPage(networks)),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 	);
 	return record;
 }
 
 function header() {
-	return within(
-		screen
-			.getByRole("heading", { level: 1 })
-			.closest("[data-slot=page-header]") as HTMLElement,
-	);
+	return within(screen.getByRole("banner"));
 }
 
 test("the description saves on Enter", async () => {
@@ -195,12 +191,21 @@ test("clearing the description saves an empty one, and an unchanged one saves no
 	expect(sent).toEqual([{ description: "" }]);
 });
 
-async function rename(from: string, to: string) {
+async function rename(to: string) {
 	await userEvent.click(
-		await screen.findByRole("button", { name: `Edit name: ${from}` }),
+		await screen.findByRole("button", { name: "Project actions" }),
 	);
-	await userEvent.clear(screen.getByRole("textbox", { name: "Name" }));
-	await userEvent.keyboard(`${to}{Enter}`);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename project…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByRole("textbox", { name: "Name" });
+	await userEvent.clear(name);
+	await userEvent.type(name, to);
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+	return dialog;
 }
 
 test("a rename lands on the new name, and the explorer and listing follow", async () => {
@@ -226,7 +231,7 @@ test("a rename lands on the new name, and the explorer and listing follow", asyn
 	});
 
 	// Act
-	await rename("Iberia 2035", " Iberia 2040 ");
+	await rename(" Iberia 2040 ");
 
 	// Assert
 	expect(
@@ -254,7 +259,7 @@ test("a rename lands on the new name, and the explorer and listing follow", asyn
 	).not.toBeInTheDocument();
 });
 
-test("a name the API refuses as taken toasts why and restores the title", async () => {
+test("a name the API refuses as taken says why, and the dialog stays open", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
 	server.use(
@@ -271,15 +276,12 @@ test("a name the API refuses as taken toasts why and restores the title", async 
 	});
 
 	// Act
-	await rename("Iberia 2035", "Iberia 2040");
+	const dialog = await rename("Iberia 2040");
 
 	// Assert
 	expect(
-		await screen.findByText("A project named Iberia 2040 already exists."),
+		await dialog.findByText("A project named Iberia 2040 already exists."),
 	).toBeInTheDocument();
-	expect(
-		await screen.findByRole("button", { name: "Edit name: Iberia 2035" }),
-	).toHaveTextContent("Iberia 2035");
 	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
 });
 
@@ -298,7 +300,7 @@ test("a rename that changes only the case is sent", async () => {
 	});
 
 	// Act
-	await rename("acme", "Acme");
+	await rename("Acme");
 
 	// Assert
 	expect(await screen.findByText("Renamed acme to Acme.")).toBeInTheDocument();
@@ -324,15 +326,12 @@ test("another listed project's name is refused in any case, before it is sent", 
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await rename("Iberia 2035", "SANDBOX");
+	const dialog = await rename("SANDBOX");
 
 	// Assert
 	expect(
-		await screen.findByText("A project named Sandbox already exists."),
+		await dialog.findByText(/A project named Sandbox already exists/),
 	).toBeInTheDocument();
-	expect(
-		screen.getByRole("button", { name: "Edit name: Iberia 2035" }),
-	).toHaveTextContent("Iberia 2035");
 	expect(sent).toBe(false);
 });
 
@@ -349,17 +348,14 @@ test("the reserved name is refused before it is sent", async () => {
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await rename("Iberia 2035", "_unassigned");
+	const dialog = await rename("_unassigned");
 
 	// Assert
-	expect(await screen.findByText("This name is reserved.")).toBeInTheDocument();
-	expect(
-		screen.getByRole("button", { name: "Edit name: Iberia 2035" }),
-	).toHaveTextContent("Iberia 2035");
+	expect(await dialog.findByText(/This name is reserved/)).toBeInTheDocument();
 	expect(sent).toBe(false);
 });
 
-test("a name of .. is refused before it is sent, with its own full stop", async () => {
+test("a name of .. is refused before it is sent", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
 	let sent = false;
@@ -372,16 +368,16 @@ test("a name of .. is refused before it is sent, with its own full stop", async 
 	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
 
 	// Act
-	await rename("Iberia 2035", "..");
+	const dialog = await rename("..");
 
 	// Assert
 	expect(
-		await screen.findByText("A name cannot be . or ..."),
+		await dialog.findByText(/A name cannot be \. or \.\./),
 	).toBeInTheDocument();
 	expect(sent).toBe(false);
 });
 
-test("the title holds the new name, disabled, while the rename is in flight", async () => {
+test("the dialog stays open, disabled, while the rename is in flight", async () => {
 	// Arrange
 	projectWith("Iberia 2035", []);
 	let answer: () => void = () => {};
@@ -399,20 +395,18 @@ test("the title holds the new name, disabled, while the rename is in flight", as
 	});
 
 	// Act
-	await rename("Iberia 2035", "Iberia 2040");
+	const dialog = await rename("Iberia 2040");
 
 	// Assert
-	expect(
-		screen.getByRole("button", { name: "Edit name: Iberia 2040" }),
-	).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Renaming…" })).toBeDisabled();
 	answer();
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Iberia 2040"),
 	);
 	await waitFor(() =>
 		expect(
-			screen.getByRole("button", { name: "Edit name: Iberia 2040" }),
-		).toBeEnabled(),
+			screen.queryByRole("dialog", { name: "Rename project" }),
+		).not.toBeInTheDocument(),
 	);
 });
 
@@ -502,7 +496,6 @@ test("the networks grid shows each network's framework, version and status", asy
 	server.use(
 		getListNetworkVersionsMockHandler({
 			items: [version(1, "create network"), version(2, "Storage removed")],
-			keeps_history: true,
 		}),
 	);
 
@@ -525,6 +518,26 @@ test("the networks grid shows each network's framework, version and status", asy
 	);
 });
 
+test("Import network beside the breadcrumbs opens New network on Load a network", async () => {
+	// Arrange
+	projectWith("Iberia 2035", []);
+	await renderWithRouter({ initialLocation: "/projects/Iberia%202035" });
+
+	// Act
+	await userEvent.click(
+		await header().findByRole("button", { name: "Import network" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByRole("tab", { name: "Load a network" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
 test("a project with no networks says so", async () => {
 	// Arrange
 	projectWith("Sandbox", []);
@@ -534,9 +547,16 @@ test("a project with no networks says so", async () => {
 
 	// Assert
 	expect(await screen.findByText("No networks yet")).toBeInTheDocument();
-	expect(screen.getAllByRole("button", { name: "New network" })).toHaveLength(
-		2,
-	);
+	expect(
+		within(screen.getByRole("main")).getByRole("button", {
+			name: "New network",
+		}),
+	).toBeInTheDocument();
+	expect(
+		within(screen.getByRole("banner")).getByRole("button", {
+			name: "New network",
+		}),
+	).toBeInTheDocument();
 });
 
 function iberiaWithTwoNetworks() {
@@ -565,7 +585,7 @@ function iberiaWithTwoNetworks() {
 		http.get("*/projects/:project/networks/:name", () =>
 			state.deleted ? gone() : Response.json(networks[0]),
 		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getDeleteProjectMockHandler(({ request }) => {
 			state.cascades.push(new URL(request.url).searchParams.get("cascade"));
 			state.deleted = true;
@@ -998,7 +1018,7 @@ test("deleting a project's last network leaves the plain delete dialog", async (
 		getListNetworksMockHandler(() =>
 			networkPage(networkDeleted ? [] : [network("Sandbox", "only")]),
 		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getDeleteNetworkMockHandler(() => {
 			networkDeleted = true;
 		}),

@@ -86,7 +86,7 @@ Feature: Changing per-timestep series with a JSON body
     And the problem is a "unsupported-media-type"
 
   Scenario: A change saves the title and description it is given
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}} is sent with "title=Edit%20demand&description=Pasted%20from%20a%20sheet"
     Then the API answers 200
@@ -96,7 +96,7 @@ Feature: Changing per-timestep series with a JSON body
     And the version body is described as "Pasted from a sheet"
 
   Scenario Outline: A change left untitled keeps the server's title and request note: "<query>"
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}} is sent with "<query>"
     Then the API answers 200

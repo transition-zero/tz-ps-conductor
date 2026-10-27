@@ -2,7 +2,7 @@
 name = "tz-ps-composer-backend"
 version = "0.1.0"
 description = "Backend for the TZ Power System Composer."
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.13,<3.15"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
@@ -45,14 +45,14 @@ calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
 # Source of truth for the PyPSA version the component registry is generated
 # from (see ci_scripts/generate_registry.py). Never installed at runtime;
 # exists so Dependabot proposes version bumps as reviewable registry diffs.
-registry = ["pypsa==1.3.0"]
+registry = ["pypsa==1.4.0"]
 # The same for the Calliope maths the Calliope registry is generated from (see
 # ci_scripts/generate_calliope_registry.py).
 calliope-registry = ["calliope==0.7.0"]
 
 dev = [
     "ipykernel>=7.3.0",
-    "pypsa==1.3.0",
+    "pypsa==1.4.0",
     "calliope==0.7.0",
     "pytest>=8",
     "pytest-cov>=5",
@@ -102,18 +102,25 @@ addopts = ["--import-mode=importlib", "-m", "not performance"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
     "performance: asserts how a time grows; minutes, so the default run leaves it out",
+    "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
 ]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = ["E", "F", "I", "UP", "B", "SIM", "T20"]
 # These rewrite a `TypeAlias` or `Generic` into a `type` statement or type
 # parameters. A `type` alias is a `TypeAliasType` at runtime, not the union it
 # names, so pydantic and every `isinstance` reading `ExtendedFloat` would change.
 ignore = ["UP040", "UP046", "UP047"]
+
+# No `print` in shipped code. tz_ps_app's command line is the exception: its stdout
+# answers whoever ran it, and `serve`'s lines are the desktop supervisor's protocol.
+[tool.ruff.lint.per-file-ignores]
+"!{src,libs/*/src}/**" = ["T20"]
+"libs/tz_ps_app/src/tz_ps_app/__main__.py" = ["T20"]
 
 [tool.mypy]
 strict = true
@@ -144,11 +151,10 @@ mypy_path = [
     "libs/tz_ps_reader_calliope/src",
     "libs/tz_ps_solver_support/src",
     "libs/tz_ps_solver_calliope/src",
+    "libs/tz_ps_constraints/src",
 ]
-# No python_version pin: mypy targets the running interpreter, so each CI
-# matrix job (3.12/3.13) type-checks against its own version, so a stub that
-# needs a newer Python than the floor (numpy 2.5.1's use the 3.12 `type`
-# statement) is caught on the job that runs it.
+# No python_version pin: mypy targets the running interpreter, so requires-python
+# stays the only place that names a version.
 
 # The notebook-execution libs used only by the e2e notebook test ship no types.
 [[tool.mypy.overrides]]
@@ -195,6 +201,7 @@ root_packages = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
+    "tz_ps_constraints",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
@@ -263,6 +270,7 @@ layers = [
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
+    "tz_ps_constraints",
 ]
 
 # The solver and the warehouse read and write the same object store after #208, so a
@@ -386,6 +394,15 @@ forbidden_modules = [
     "tz_ps_solver_calliope",
 ]
 
+# The constraint grammar is shared by every framework, which supplies its own names. The
+# layers contract keeps it off every workspace package; this keeps it off the frameworks'
+# own runtimes. Its one third-party import is lark, the parser.
+[[tool.importlinter.contracts]]
+name = "the constraint grammar does not know about frameworks"
+type = "forbidden"
+source_modules = ["tz_ps_constraints"]
+forbidden_modules = ["pypsa", "calliope", "linopy"]
+
 [tool.coverage.run]
 source = [
     "tz_ps_composer",
@@ -406,6 +423,7 @@ source = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
+    "tz_ps_constraints",
 ]
 branch = true
 
@@ -434,3 +452,4 @@ tz-ps-reader-support = { workspace = true }
 tz-ps-reader-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
+tz-ps-constraints = { workspace = true }

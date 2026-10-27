@@ -21,6 +21,14 @@ class NetworkAlreadyExistsError(KeyError):
         self.key = key
 
 
+class NetworkRenameNotSupportedError(RuntimeError):
+    def __init__(self, key: NetworkKey) -> None:
+        super().__init__(
+            f"this warehouse cannot rename network {key.name!r} in project {key.project!r}"
+        )
+        self.key = key
+
+
 class VersionNotFoundError(KeyError):
     def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
         super().__init__(
@@ -229,7 +237,13 @@ class EmptyIdempotencyKeyError(ValueError):
 class GitNotInstalledError(RuntimeError):
     """Raised at warehouse construction when the `git` binary isn't found."""
 
-    def __init__(self) -> None:
+    def __init__(self, git_path: str | None = None) -> None:
+        if git_path is not None:
+            super().__init__(
+                f'storage.git_path is "{git_path}", which is not an executable this process '
+                "can run as git, and the GIT warehouse backend needs one"
+            )
+            return
         super().__init__(
             "git is not installed or not on PATH, and the GIT warehouse backend needs it. "
             "Install git. To stop using it instead, construct the GIT warehouse once with git "

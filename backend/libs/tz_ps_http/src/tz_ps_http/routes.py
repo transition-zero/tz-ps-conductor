@@ -31,8 +31,10 @@ from tz_ps_models import (
     AttributeFailure,
     ComponentModel,
     ComponentType,
+    ConstraintCheck,
     CopiedFrom,
     CurveSupport,
+    CustomConstraint,
     FailureReason,
     FieldReference,
     Framework,
@@ -86,13 +88,19 @@ from tz_ps_composer import (
     get_series_staging_space,
     get_warehouse,
 )
+from tz_ps_composer.capabilities import Capabilities
 from tz_ps_composer.component_handle import build_value_shape_error
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_composer.dependencies import build_capabilities
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_composer.release import get_release
+from tz_ps_composer.update_check import UpdatesConfig, find_newer_release
 from tz_ps_composer.version_comparison import (
     ComparedComponent,
     ComparedSeries,
+    ConstraintComparison,
+    FieldChange,
     SeriesComparison,
     VersionComparison,
 )
@@ -109,7 +117,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
 )
 from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
-from tz_ps_http.results import build_outputs, get_objective
+from tz_ps_http.results import build_constraint_results, build_outputs, get_objective
 
 
 def get_runner_dependency() -> Runner:
@@ -136,8 +144,16 @@ def get_import_executor_dependency() -> ImportExecutor:
     return get_import_executor()
 
 
+def build_capabilities_dependency() -> Capabilities:
+    return build_capabilities()
+
+
 def read_max_import_bytes() -> int:
     return get_config(HttpServerConfig).max_import_bytes
+
+
+def read_check_releases() -> bool:
+    return get_config(UpdatesConfig).check_releases
 
 
 def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
@@ -191,6 +207,7 @@ def build_network_imports_dependency(
 
 NetworkImportsDep = Annotated[NetworkImports, Depends(build_network_imports_dependency)]
 MaxImportBytes = Annotated[int, Depends(read_max_import_bytes)]
+CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
@@ -351,7 +368,7 @@ def _build_project_resource(record: ProjectRecord) -> schemas.Project:
     response_model=schemas.Network,
     responses=schemas.build_problem_responses(404, 409, 422, 503),
     tags=["networks"],
-    description="Create an empty network at version 1.",
+    description="Create a network with no components at version 1, holding any constraints sent.",
 )
 def create_network(
     project: ProjectSegment,
@@ -366,6 +383,8 @@ def create_network(
     network = Network(name=body.name, framework=body.framework)
     network.timesteps = body.timesteps
     network.description = body.description
+    network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
+    network.model.validate_constraints()
     owner.save_network(network, title="create network", description=_build_request_note(request))
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(project), "networks", body.name
@@ -416,11 +435,13 @@ def get_network(
     "/projects/{project}/networks/{name}",
     operation_id="update_network",
     response_model=schemas.Network,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
-        "Change the network's description, saving a new version. The description it "
-        "already holds writes nothing."
+        "Rename the network within its project, change its description, or both in one "
+        "write. A description change saves a new version, and the description it already "
+        "holds writes nothing. A rename moves every version and its results, earlier runs "
+        "are then listed under the new name, and the old name answers 404."
     ),
 )
 def update_network(
@@ -433,20 +454,41 @@ def update_network(
     if_match: IfMatch = None,
 ) -> schemas.Network:
     holder = projects.get(project)
-    if holder.get_network_record(name).description != body.description:
-        network = holder.get_network(name)
-        # Another write may have set this description since the record was read.
-        if network.description != body.description:
-            network.description = body.description
-            with _validate_if_match(if_match):
-                network.save(
-                    title="change description",
-                    description=_build_request_note(request),
-                    expected_version_id=if_match,
-                )
-    record = holder.get_network_record(name)
+    current, expected = name, if_match
+    # The rename goes first: a refused one (taken name, PostgreSQL) leaves the
+    # description unsaved too.
+    if body.name is not None and body.name != name:
+        with _validate_if_match(if_match):
+            renamed = holder.rename_network(name, body.name, expected_version_id=if_match)
+        current = renamed.key.name
+        if if_match is not None:
+            expected = renamed.version.version_id
+        response.headers["Content-Location"] = _build_path(
+            "projects", serialize_project_name(project), "networks", current
+        )
+    if body.description is not None:
+        _update_network_description(holder, current, body.description, request, expected)
+    record = holder.get_network_record(current)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
+
+
+def _update_network_description(
+    holder: Project, name: str, description: str, request: Request, if_match: VersionId | None
+) -> None:
+    if holder.get_network_record(name).description == description:
+        return
+    network = holder.get_network(name)
+    # Another write may have set this description since the record was read.
+    if network.description == description:
+        return
+    network.description = description
+    with _validate_if_match(if_match):
+        network.save(
+            title="change description",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
 
 
 @router.put(
@@ -481,6 +523,92 @@ def write_network_timesteps(
         )
     _set_etag(response, info.version_id)
     return _build_version_resource(info)
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/constraints",
+    operation_id="write_network_constraints",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's custom constraints with the list sent, saving a new "
+        "version. The results of the previous version are dropped, as they are for any "
+        "other edit. The list it already holds writes nothing."
+    ),
+)
+def write_network_constraints(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkConstraints,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_constraints(
+            name,
+            [_build_custom_constraint(sent) for sent in body.constraints],
+            title="replace constraints",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/constraints:check",
+    operation_id="check_network_constraints",
+    response_model=schemas.ConstraintCheck,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Check a list of custom constraints against the network's current version, as a "
+        "save would, and write nothing. Each constraint answers its errors and warnings "
+        "with their positions, and how many components each of its quantities matches."
+    ),
+)
+def check_network_constraints(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkConstraints,
+    projects: ProjectsDep,
+) -> schemas.ConstraintCheck:
+    sent = [CustomConstraint.model_validate(each.model_dump()) for each in body.constraints]
+    check = projects.get(project).check_constraints(name, sent)
+    return schemas.ConstraintCheck(
+        constraints=[
+            _build_checked_constraint(index, constraint.name, check)
+            for index, constraint in enumerate(sent)
+        ]
+    )
+
+
+def _build_checked_constraint(
+    index: int, name: str, check: ConstraintCheck
+) -> schemas.CheckedConstraint:
+    return schemas.CheckedConstraint(
+        name=name,
+        problems=[
+            schemas.ConstraintCheckProblem(
+                severity=problem.severity, message=problem.message, position=problem.position
+            )
+            for problem in check.problems
+            if problem.index == index
+        ],
+        quantities=[
+            schemas.QuantityMatchCount(
+                quantity=count.quantity,
+                position=count.position,
+                variables=count.variables,
+                constants=count.constants,
+            )
+            for count in check.quantities
+            if count.index == index
+        ],
+    )
 
 
 @router.post(
@@ -961,7 +1089,6 @@ def list_network_versions(
     )
     return schemas.NetworkVersionPage(
         items=[_build_version_resource(version) for version in history],
-        keeps_history=projects.warehouse.networks.keeps_history,
     )
 
 
@@ -992,8 +1119,8 @@ def get_network_version(
     description=(
         "What differs between two versions of the network, whichever derives from which: "
         "components added, removed and changed field by field, the time axis, the "
-        "description, and the input series by identity and length. No series' values "
-        "are read."
+        "description, the custom constraints by name, and the input series by identity "
+        "and length. No series' values are read."
     ),
 )
 def compare_network_versions(
@@ -1052,14 +1179,7 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
             changed=[
                 schemas.ChangedComponent(
                     name=component.name,
-                    fields=[
-                        schemas.FieldChange(
-                            field=change.field,
-                            from_value=change.from_value,
-                            to_value=change.to_value,
-                        )
-                        for change in component.fields
-                    ],
+                    fields=[_build_field_change(change) for change in component.fields],
                 )
                 for component in compared.changed
             ],
@@ -1081,11 +1201,32 @@ def _build_comparison_resource(comparison: VersionComparison) -> schemas.Network
         ),
         components=components,
         series=_build_series_comparison(comparison.series),
+        constraints=_build_constraint_comparison(comparison.constraints),
         summary=schemas.ComparisonSummary(
             added=sum(len(compared.added) for compared in components.values()),
             removed=sum(len(compared.removed) for compared in components.values()),
             changed=sum(len(compared.changed) for compared in components.values()),
         ),
+    )
+
+
+def _build_field_change(change: FieldChange) -> schemas.FieldChange:
+    return schemas.FieldChange(
+        field=change.field, from_value=change.from_value, to_value=change.to_value
+    )
+
+
+def _build_constraint_comparison(compared: ConstraintComparison) -> schemas.ConstraintComparison:
+    return schemas.ConstraintComparison(
+        added=[_build_constraint_resource(constraint) for constraint in compared.added],
+        removed=[_build_constraint_resource(constraint) for constraint in compared.removed],
+        changed=[
+            schemas.ChangedConstraint(
+                name=changed.name,
+                fields=[_build_field_change(change) for change in changed.fields],
+            )
+            for changed in compared.changed
+        ],
     )
 
 
@@ -1181,8 +1322,17 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         metadata=dict(record.metadata),
         timesteps=list(record.timesteps),
         description=record.description,
+        constraints=[_build_constraint_resource(held) for held in record.constraints],
         component_counts=_count_components_by_url_token(record),
     )
+
+
+def _build_custom_constraint(sent: schemas.Constraint) -> CustomConstraint:
+    return CustomConstraint.model_validate(sent.model_dump())
+
+
+def _build_constraint_resource(constraint: CustomConstraint) -> schemas.Constraint:
+    return schemas.Constraint.model_validate(constraint.model_dump())
 
 
 def _count_components_by_url_token(record: NetworkRecord) -> dict[str, int]:
@@ -1858,6 +2008,7 @@ def get_network_results(
         objective=get_objective(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
+        constraints=build_constraint_results(result),
     )
 
 
@@ -1901,6 +2052,51 @@ def get_framework(
     return _respond_unless_unchanged(body, _build_etag(body.revision), if_none_match, response)
 
 
+@router.get(
+    "/capabilities",
+    operation_id="get_capabilities",
+    response_model=schemas.Capabilities,
+    responses=_NOT_MODIFIED,
+    tags=["capabilities"],
+    description=(
+        "What a user can do on this server. A capability is named for what the user can do, "
+        "and `reason` is a fixed slug to match on."
+    ),
+)
+def get_capabilities(
+    response: Response,
+    capabilities: Annotated[Capabilities, Depends(build_capabilities_dependency)],
+    if_none_match: IfNoneMatch = None,
+) -> schemas.Capabilities | Response:
+    body = schemas.Capabilities.model_validate(capabilities, from_attributes=True)
+    etag = _build_etag(_hash_revisions([body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/version",
+    operation_id="get_version",
+    response_model=schemas.AppVersion,
+    tags=["capabilities"],
+    description=(
+        "The version of this server, the release channel it was built for, and the newest "
+        "release on that channel when it is newer than this one."
+    ),
+)
+def get_version(check_releases: CheckReleases) -> schemas.AppVersion:
+    release = get_release()
+    newer = find_newer_release(release, enabled=check_releases)
+    return schemas.AppVersion(
+        version=release.version,
+        channel=release.channel,
+        newer_release=(
+            None
+            if newer is None
+            else schemas.NewerRelease(version=newer.version, tag=newer.tag, url=newer.url)
+        ),
+    )
+
+
 def _get_installed_framework(name: str) -> Framework:
     try:
         return Framework.get(name)
@@ -1931,6 +2127,7 @@ def _build_framework_resource(framework: Framework) -> schemas.Framework:
         version=framework.version,
         revision=framework.revision,
         component_type_count=len(framework.component_types),
+        supports_constraints=framework.supports_constraints,
     )
 
 
@@ -2057,6 +2254,27 @@ def list_framework_solve_options(
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
+@router.get(
+    "/frameworks/{framework}/constraint-vocabulary",
+    operation_id="get_framework_constraint_vocabulary",
+    response_model=schemas.ConstraintVocabulary,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The quantities a custom constraint of a network on this framework may name, each "
+        "with the filter keys it takes. Empty for a framework that publishes none."
+    ),
+)
+def get_framework_constraint_vocabulary(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.ConstraintVocabulary | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.ConstraintVocabulary.model_validate(
+        found.constraint_vocabulary.model_dump(mode="json")
+    )
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
 def _build_component_type_summary(component_type: ComponentType) -> schemas.ComponentTypeSummary:
     return schemas.ComponentTypeSummary(
         component_type=component_type.name,
@@ -2080,6 +2298,7 @@ def _build_component_type_description(
                 base=family.base,
                 input=family.input,
                 pattern=family.pattern,
+                members=family.members,
                 references=_build_field_reference(family.references),
             )
             for family in component_type.port_families
@@ -2095,7 +2314,7 @@ def _list_incoming_references(
         schemas.IncomingReference(
             component_type=incoming.component_type,
             field=incoming.field,
-            port_family=incoming.port_family,
+            pattern=incoming.pattern,
         )
         for incoming in list_incoming_references(target, declared)
     ]
@@ -2521,6 +2740,27 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     return _build_run_resource(view.run, view.latest_attempt)
 
 
+@router.post(
+    "/runs/{id}/cancel",
+    operation_id="cancel_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.Run,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["runs"],
+    description=(
+        "Cancel a queued or running run. The run reads as `cancelled` at once; a solve "
+        "that runs now stops within a second or so, which is why the answer is 202. "
+        "Cancelling a cancelled run changes nothing. A run that succeeded or failed is "
+        "refused with 409 `run-finished`, and a run that began to write its results with "
+        "409 `run-writing-results`."
+    ),
+)
+def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
+    runner.cancel(run_id)
+    view = runner.get_run_view(run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
+
+
 @router.get(
     "/runs/{id}/log",
     operation_id="get_run_log",
@@ -2536,7 +2776,7 @@ def get_run_log(
 ) -> schemas.RunLogPage:
     # Read before the log: an attempt writes its last line before it ends, so a run that
     # had ended by now has nothing left to write. Read after, a line could slip between.
-    has_ended = runner.get_latest_job(run_id).status in _ENDED_STATUSES
+    has_ended = runner.get_latest_job(run_id).status.is_terminal
     log = runner.runs.read_log(run_id, after=after, limit=limit)
     return schemas.RunLogPage(
         lines=log.lines,
@@ -2544,9 +2784,6 @@ def get_run_log(
         complete=has_ended and (after is None or len(log.lines) < limit),
         attempt=_build_log_attempt(log.attempt),
     )
-
-
-_ENDED_STATUSES = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 
 
 def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | None:
@@ -2571,6 +2808,7 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         objective=get_objective(result, f"run {run_id!r}"),
         snapshots=list(result.timesteps),
         outputs=build_outputs(result),
+        constraints=build_constraint_results(result),
     )
 
 
@@ -2579,6 +2817,7 @@ _RUN_STATUS_BY_JOB_STATUS = {
     JobStatus.RUNNING: schemas.RunStatus.RUNNING,
     JobStatus.SUCCEEDED: schemas.RunStatus.SUCCEEDED,
     JobStatus.FAILED: schemas.RunStatus.FAILED,
+    JobStatus.CANCELLED: schemas.RunStatus.CANCELLED,
 }
 
 
@@ -2607,14 +2846,14 @@ def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:
 
 def _build_error_message(job: Job) -> str | None:
     outcome = job.outcome
-    if outcome is None or outcome.is_success:
+    if outcome is None or not outcome.is_failure:
         return None
     return outcome.detail or _build_failure_reason(outcome)
 
 
 def _find_failure_reason(job: Job) -> FailureReason | None:
     outcome = job.outcome
-    if outcome is None or outcome.is_success:
+    if outcome is None or not outcome.is_failure:
         return None
     return outcome.failure_reason
 

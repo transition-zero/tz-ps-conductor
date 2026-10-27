@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from typing import cast
+
+import duckdb
 import pytest
-from tz_ps_models import SERIES_COLUMNS, ObjectKey
-from tz_ps_ports import NetworkHandover
+from tz_ps_models import SERIES_COLUMNS, FailureReason, ObjectKey
+from tz_ps_ports import NetworkHandover, SolveError
 from tz_ps_solver_support import RaggedSeriesError, open_connection, read_wide_frames
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -152,3 +155,20 @@ def test_a_timestep_index_below_zero_is_refused() -> None:
         pytest.raises(RaggedSeriesError, match="timesteps -1 to 2"),
     ):
         list(read_wide_frames(connection, _TIMESTEPS))
+
+
+class _OutOfMemoryConnection:
+    def execute(self, query: str) -> object:
+        raise duckdb.OutOfMemoryException("could not allocate block of size 256.0 KiB")
+
+
+def test_duckdb_running_out_of_memory_is_a_solve_that_ran_out_of_memory() -> None:
+    connection = cast("duckdb.DuckDBPyConnection", _OutOfMemoryConnection())
+
+    with pytest.raises(SolveError) as raised:
+        list(read_wide_frames(connection, ["h0"]))
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "DuckDB ran out of memory: could not allocate block of size 256.0 KiB",
+    )
