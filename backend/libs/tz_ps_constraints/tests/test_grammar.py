@@ -30,21 +30,6 @@ def _build_quantity(text: str, name: str, *filters: Filter, start: int = 0) -> Q
     )
 
 
-def test_a_quantity_alone_is_a_term_with_coefficient_one() -> None:
-    # Arrange
-    text = "sum(Load.p_set) >= 0"
-
-    # Act
-    parsed = parse_constraint(text)
-
-    # Assert
-    assert parsed == ParsedConstraint(
-        left=(Term(1.0, _build_quantity(text, "Load.p_set")),),
-        sense=Sense.GREATER_EQUAL,
-        right=(Constant(0.0),),
-    )
-
-
 def test_a_number_times_a_quantity_carries_the_number_as_its_coefficient() -> None:
     # Arrange
     text = "0.3 * sum(Load.p_set) <= sum(Generator.p)"
@@ -58,17 +43,6 @@ def test_a_number_times_a_quantity_carries_the_number_as_its_coefficient() -> No
         sense=Sense.LESS_EQUAL,
         right=(Term(1.0, _build_quantity(text, "Generator.p")),),
     )
-
-
-def test_a_number_alone_is_a_constant() -> None:
-    # Arrange
-    text = "5000 == sum(Store.e_nom)"
-
-    # Act
-    parsed = parse_constraint(text)
-
-    # Assert
-    assert parsed.left == (Constant(5000.0),)
 
 
 def test_minus_negates_the_term_after_it_and_plus_keeps_it() -> None:

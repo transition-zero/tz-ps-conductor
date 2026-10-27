@@ -9,6 +9,7 @@ import math
 import subprocess
 import sys
 
+import numpy as np
 import pandas as pd
 import pytest
 import tz_ps_pypsa
@@ -273,7 +274,10 @@ def test_a_series_attribute_in_a_frame(solved_generators: SolvedGenerators) -> N
 
     assert list(frame.index) == ["gas", "wind"]
     assert frame.loc["wind", "p_nom_opt"] == 150.0
-    assert frame.loc["wind", "p_max_pu"] == (0.3, 0.7)
+    held = frame.loc["wind", "p_max_pu"]
+    assert isinstance(held, np.ndarray)
+    assert not held.flags.writeable
+    assert held.tolist() == [0.3, 0.7]
     assert frame.loc["gas", "p_max_pu"] == 0.9
 
 
@@ -443,7 +447,10 @@ def test_a_results_network_on_an_unregistered_framework_answers_its_objective(
 
 
 def test_a_solved_network_with_no_objective_recorded(solved_project: Project) -> None:
-    assert solved_project.get_network("baseline").get_results().objective == "NaN"
+    objective = solved_project.get_network("baseline").get_results().objective
+
+    assert type(objective) is float
+    assert math.isnan(objective)
 
 
 @pytest.mark.parametrize("copy", ["saved again unedited", "parsed from a dump"])
@@ -464,25 +471,24 @@ def test_a_succeeded_network_answers_its_objective_without_get_results(
 @pytest.mark.parametrize(
     ("stored", "answer"),
     [
-        (math.inf, "Infinity"),
-        (-math.inf, "-Infinity"),
-        (math.nan, "NaN"),
-        ("Infinity", "Infinity"),
+        (math.inf, math.inf),
+        (-math.inf, -math.inf),
+        (math.nan, math.nan),
+        ("Infinity", math.inf),
+        ("NaN", math.nan),
     ],
 )
-def test_a_non_finite_objective_answers_its_extended_float_spelling(
-    solved_generators: SolvedGenerators, stored: object, answer: str
+def test_a_non_finite_objective_answers_a_float(
+    solved_generators: SolvedGenerators, stored: object, answer: float
 ) -> None:
     results = _read_results(solved_generators, metadata={"objective": stored})
 
-    assert results.objective == answer
+    assert type(results.objective) is float
+    assert repr(results.objective) == repr(answer)
 
 
-@pytest.mark.parametrize(
-    ("stored", "answer"),
-    [(math.inf, "Infinity"), (-math.inf, "-Infinity"), (math.nan, "NaN")],
-)
-def test_a_non_finite_objective_survives_a_save_and_a_reload(stored: float, answer: str) -> None:
+@pytest.mark.parametrize("stored", [math.inf, -math.inf, math.nan])
+def test_a_non_finite_objective_survives_a_save_and_a_reload(stored: float) -> None:
     network = _build_in_memory_generators()
     network.model.status = NetworkStatus.SUCCEEDED
     network.model.metadata = {"objective": stored}
@@ -490,4 +496,4 @@ def test_a_non_finite_objective_survives_a_save_and_a_reload(stored: float, answ
 
     project.save_network(network, title="by hand")
 
-    assert project.get_network("hand").objective == answer
+    assert repr(project.get_network("hand").objective) == repr(stored)

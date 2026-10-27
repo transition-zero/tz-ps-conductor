@@ -192,7 +192,7 @@ async def create_version(
     connection: AsyncConnection, parent: VersionAt, fields: VersionFields, change: Change
 ) -> Row[Any]:
     network_id = parent.row.network_id
-    number = await _take_next_version_number(connection, network_id)
+    number = await _update_last_version_number(connection, network_id)
     statement = (
         insert(VERSION)
         .values(
@@ -239,7 +239,7 @@ def _serialize_copied_from(copied_from: CopiedFrom | None) -> dict[str, str | No
     }
 
 
-async def _take_next_version_number(connection: AsyncConnection, network_id: int) -> int:
+async def _update_last_version_number(connection: AsyncConnection, network_id: int) -> int:
     """Counts past a deleted version, so its number never names another version."""
     statement = (
         update(NETWORK)

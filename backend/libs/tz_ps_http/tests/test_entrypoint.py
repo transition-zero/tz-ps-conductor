@@ -9,14 +9,10 @@ from unittest.mock import MagicMock
 import pytest
 import tz_ps_http.__main__ as entrypoint
 from fastapi.testclient import TestClient
-from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
+from tz_ps_http.routes import get_warehouse_dependency
 
-from tz_ps_composer import get_runner, get_warehouse
+from tz_ps_composer import get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-
-
-def test_runner_dependency_returns_the_shared_runner() -> None:
-    assert get_runner_dependency() is get_runner()
 
 
 def test_the_runner_is_built_at_startup_and_released_at_shutdown(

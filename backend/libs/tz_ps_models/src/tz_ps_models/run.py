@@ -10,8 +10,8 @@ from typing import NamedTuple, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from tz_ps_models.component import _EXTENDED_FLOAT_SENTINELS
 from tz_ps_models.errors import UnpinnedNetworkError
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.job import Job
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
 from tz_ps_models.types import ExtendedFloat, StorableText
@@ -75,7 +75,7 @@ def _as_objective(value: MetadataValue | None) -> ExtendedFloat | None:
         return None
     normalised = normalise_extended_float(value)
     if isinstance(normalised, str):
-        return cast(ExtendedFloat, normalised) if normalised in _EXTENDED_FLOAT_SENTINELS else None
+        return cast(ExtendedFloat, normalised) if normalised in NON_FINITE_BY_SPELLING else None
     return float(normalised)
 
 

@@ -1,7 +1,6 @@
 import logging
 from typing import Any
 
-import numpy as np
 import pandas as pd
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -60,21 +59,12 @@ def _as_python_scalar(value: Any) -> Any:
     """Turn a numpy scalar type (e.g. np.float64, np.int64, np.bool_) to native
     Python scalars, since ComponentModel only accepts bool | int | float | str."""
     item = getattr(value, "item", None)
-    python_scalar = item() if callable(item) else value
-
-    if isinstance(python_scalar, float):
-        if np.isnan(python_scalar):
-            return "NaN"
-        elif np.isinf(python_scalar):
-            return "Infinity" if python_scalar > 0 else "-Infinity"
-
-    return python_scalar
+    return item() if callable(item) else value
 
 
 def _is_scalar_equal(left: Any, right: Any) -> bool:
     """NaN-aware scalar equality: both NaN -> equal, one NaN -> not equal, else
-    compare through _as_python_scalar. Checks raw values first so pd.isna() sees a
-    real NaN before _as_python_scalar stringifies it."""
+    compare through _as_python_scalar."""
     left_absent, right_absent = pd.isna(left), pd.isna(right)
     if left_absent or right_absent:
         return bool(left_absent and right_absent)
@@ -145,8 +135,6 @@ def _build_unmapped_values(
     values: dict[str, Any] = {}
     for column in undeclared:
         raw = statics.at[component_name, column]
-        # Absence is judged on the raw value, before conversion: `_as_python_scalar`
-        # turns a NaN into the string "NaN", which reads as a value that is present.
         if raw is None or _is_missing(raw):
             continue
         value = _as_python_scalar(raw)

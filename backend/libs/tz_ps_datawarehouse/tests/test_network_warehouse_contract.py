@@ -36,7 +36,6 @@ from tz_ps_models import (
     ComponentModel,
     CopiedFrom,
     CustomConstraint,
-    ExtendedFloat,
     HeldSeries,
     NetworkKey,
     NetworkModel,
@@ -174,10 +173,12 @@ class TestASolveHandsItsSeriesOverAsAFile:
         info = _published(stored, solved.handover, parent.version_id)
         return stored.get_version(KEY, version_id=info.version_id).network
 
-    def _series_of(self, network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...]:
+    def _series_of(self, network: NetworkModel, attribute: str) -> tuple[float, ...]:
         held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        return {parameter.attribute: parameter.values for parameter in held.parameters}[attribute]
+        return {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }[attribute]
 
     # The short case is short enough to stay in the document, so it is read back out
     # of the handover rather than left in parquet.
@@ -824,7 +825,7 @@ class TestALongSeriesSurvives:
 
         held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {p.attribute: p.values for p in held.parameters}["p"] == values
+        assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == values
 
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
@@ -838,7 +839,7 @@ class TestALongSeriesSurvives:
 
         held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {p.attribute: p.values for p in held.parameters}["p"] == values
+        assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == values
 
 
 class TestTheVersionCarriesTheStatus:
