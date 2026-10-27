@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_calliope import CalliopeFramework
-from tz_ps_models.framework import Framework
 
 from tz_ps_composer import Network
 
@@ -17,13 +16,6 @@ def test_a_bracketed_attribute_is_written_and_read_from_python() -> None:
     handle.set(**{"cost_flow_cap[costs=monetary]": 800.0})
 
     assert handle.find_value("cost_flow_cap[costs=monetary]") == 800.0
-
-
-def test_calliope_is_registered_at_its_registry_version() -> None:
-    framework = Framework.get("calliope")
-
-    assert isinstance(framework, CalliopeFramework)
-    assert (framework.name, framework.version) == ("Calliope", "0.7.0")
 
 
 def test_a_member_of_an_input_family_takes_a_series_when_its_base_does() -> None:

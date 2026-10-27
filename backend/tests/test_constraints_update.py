@@ -93,7 +93,7 @@ def test_the_check_counts_matches_and_reads_no_series(
 
 def _read_input_series(project: Project) -> dict[tuple[str, str], tuple[object, ...]]:
     return {
-        (component.name, parameter.attribute): parameter.values
+        (component.name, parameter.attribute): tuple(parameter.values.tolist())
         for component in project.get_network("baseline").model.list_components("Generator")
         for parameter in component.parameters
     }

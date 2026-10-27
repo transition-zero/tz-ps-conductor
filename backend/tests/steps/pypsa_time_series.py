@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -14,6 +16,7 @@ from tz_ps_models import ComponentModel, ComponentType, SeriesSupport
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.registry import read_registry_version
 
+from tests.support.held_values import normalise_held_value
 from tz_ps_composer.network import Network
 
 
@@ -413,7 +416,7 @@ def then_report_names_registry_version(series_context: SeriesContext) -> None:
 @when("it is dumped and re-validated")
 def when_dumped_and_revalidated(series_context: SeriesContext) -> None:
     assert series_context.network is not None
-    series_context.dumped = series_context.network.model_dump()
+    series_context.dumped = series_context.network.model.model_dump(mode="json")
     series_context.restored = Network.parse_model(series_context.dumped)
 
 
@@ -446,7 +449,8 @@ def then_carries_the_series(series_context: SeriesContext, name: str, attribute:
     assert series_context.network is not None
     component_type = series_context.component_types[name]
     expected = tuple(series_context.attached[(name, attribute)])
-    assert _series(series_context.network, name, component_type, attribute) == expected
+    held = _series(series_context.network, name, component_type, attribute)
+    assert normalise_held_value(held) == expected
 
 
 @then(parsers.parse('"{name}" carries no series and keeps its static {attribute} of {value:g}'))
@@ -482,11 +486,17 @@ def then_round_trip_equal(series_context: SeriesContext) -> None:
 
 @then('the non-finite values round-trip as "NaN", "Infinity", "-Infinity"')
 def then_non_finite_round_trip(series_context: SeriesContext) -> None:
-    sentinels = ("NaN", "Infinity", "-Infinity")
-    assert series_context.network is not None
-    assert _series(series_context.network, "solar", "Generator", "p_max_pu") == sentinels
-    assert series_context.restored is not None
-    assert _series(series_context.restored, "solar", "Generator", "p_max_pu") == sentinels
+    assert series_context.dumped is not None
+    (dumped,) = (
+        parameter["values"]
+        for parameter in series_context.dumped["parameters"]
+        if (parameter["component_name"], parameter["attribute"]) == ("solar", "p_max_pu")
+    )
+    assert dumped == ["NaN", "Infinity", "-Infinity"]
+    for network in (series_context.network, series_context.restored):
+        assert network is not None
+        held = _series(network, "solar", "Generator", "p_max_pu")
+        np.testing.assert_array_equal(held, [math.nan, math.inf, -math.inf])
 
 
 @then("model_dump() stays valid JSON (allow_nan=False rejects a bare NaN/inf)")

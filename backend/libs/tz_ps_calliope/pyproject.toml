@@ -18,6 +18,9 @@ dependencies = [
 [project.entry-points."tz_ps_composer.frameworks"]
 tz-ps-calliope = "tz_ps_calliope:CalliopeFramework"
 
+[dependency-groups]
+dev = ["numpy>=2"]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

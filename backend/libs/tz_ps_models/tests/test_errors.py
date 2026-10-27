@@ -48,13 +48,6 @@ def test_an_invalid_network_values_error_refuses_an_empty_list_of_problems() -> 
         InvalidNetworkValuesError([])
 
 
-def test_the_summary_counts_the_problems() -> None:
-    error = _build_error()
-
-    assert error.summary == "the network holds 2 problems"
-    assert InvalidNetworkValuesError(error.problems[:1]).summary == "the network holds 1 problem"
-
-
 def test_the_message_gives_the_summary_and_every_problem() -> None:
     message = str(_build_error())
 

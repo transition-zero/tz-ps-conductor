@@ -10,6 +10,7 @@ import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
+import numpy as np
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -24,9 +25,6 @@ from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.schemas import ConstraintResult, OutputsByType
 
 logger = logging.getLogger(__name__)
-
-_NON_FINITE_SENTINELS = frozenset(("Infinity", "-Infinity", "NaN"))
-"""The spellings ``ExtendedFloat`` (tz_ps_models) gives a value no float can hold."""
 
 
 @dataclass(frozen=True)
@@ -45,9 +43,9 @@ def get_objective(result: RunResult, subject: str) -> float:
         value = result.attribute(OBJECTIVE)
     except UnknownAttributeError:
         raise UnreportableObjectiveError(subject, "the run never produced") from None
-    if _is_non_finite(value):
+    if not math.isfinite(value):
         raise UnreportableObjectiveError(subject, "no number can hold")
-    return float(value)
+    return value
 
 
 def build_constraint_results(result: RunResult) -> list[ConstraintResult]:
@@ -97,46 +95,19 @@ def _build_series(
     dropped: list[str],
 ) -> Iterator[OutputSeries]:
     for parameter in parameters:
-        values = _build_reported_values(parameter)
-        if values is None:
-            if _holds_non_finite(parameter):
-                dropped.append(f"{url_token}.{parameter.attribute} of {key.name!r}")
+        if not np.isfinite(parameter.values).all():
+            dropped.append(f"{url_token}.{parameter.attribute} of {key.name!r}")
             continue
-        yield OutputSeries(url_token, parameter.attribute, key.name, values)
-
-
-def _holds_non_finite(parameter: Parameter) -> bool:
-    """A string-valued output is absent by design; only a number that is not finite is a
-    solved result the body cannot carry."""
-    return any(_is_non_finite(value) for value in parameter.values)
-
-
-def _is_non_finite(value: object) -> bool:
-    if isinstance(value, str):
-        return value in _NON_FINITE_SENTINELS
-    return isinstance(value, float) and not math.isfinite(value)
+        values = _build_reported_values(parameter)
+        if values is not None:
+            yield OutputSeries(url_token, parameter.attribute, key.name, values)
 
 
 def _build_reported_values(parameter: Parameter) -> float | list[float] | None:
     """None where there is nothing to report."""
-    numbers = []
-    for value in parameter.values:
-        number = _as_number(value)
-        if number is None:
-            return None
-        numbers.append(number)
     if parameter.value_kind is ValueKind.CONSTANT:
-        return numbers[0] if len(numbers) == 1 else None
-    return numbers or None
-
-
-def _as_number(value: object) -> float | None:
-    """A non-finite value reaches here as a float or as its sentinel string, and both
-    read as None: JSONResponse refuses inf and nan."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+        return float(parameter.values[0]) if parameter.values.size == 1 else None
+    return parameter.values.tolist() or None
 
 
 def _build_nested_outputs(series: Sequence[OutputSeries]) -> OutputsByType:
