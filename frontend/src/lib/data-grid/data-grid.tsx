@@ -481,10 +481,10 @@ export function DataGrid<TRow>({
 				}}
 				onSortChanged={range.clear}
 				onFilterChanged={range.clear}
-				onCellFocused={
-					onCellFocused &&
-					(({ api }: CellFocusedEvent<TRow>) => onCellFocused(focusedCell(api)))
-				}
+				onCellFocused={({ api }: CellFocusedEvent<TRow>) => {
+					range.focusMoved();
+					onCellFocused?.(focusedCell(api));
+				}}
 				context={editorContext}
 				quickFilterText={quickFilter}
 				domLayout={fitRows ? "autoHeight" : "normal"}

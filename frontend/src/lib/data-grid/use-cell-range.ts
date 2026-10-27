@@ -364,6 +364,22 @@ export function useCellRange<TRow>({
 			clear() {
 				changed(store.clear());
 			},
+			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
+			// a go-to, ends it; otherwise Delete, paste and copy would act on cells the
+			// person has moved away from.
+			focusMoved() {
+				const grid = api();
+				const shown = store.rectangle();
+				const focused = grid === undefined ? undefined : focusedCoord(grid);
+				if (
+					shown !== undefined &&
+					(focused === undefined ||
+						!shown.rowIndices.includes(focused.rowIndex) ||
+						!shown.colIds.includes(focused.colId))
+				) {
+					changed(store.clear());
+				}
+			},
 			copy(headers: boolean) {
 				const grid = api();
 				if (grid !== undefined) {

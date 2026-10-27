@@ -611,3 +611,26 @@ describe("editing", () => {
 		expect(await screen.findByLabelText("Range")).toHaveTextContent("null");
 	});
 });
+
+describe("focus leaving the range", () => {
+	test("a click on a row's checkbox leaves the cell clicked before, so Delete clears nothing", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const onCellRangeClear = vi.fn();
+		renderRangeGrid({
+			onCellRangeClear,
+			selection: { selected: [], onChange: () => {} },
+		});
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+
+		// Act
+		await user.click(
+			screen.getByTestId(gridTestId.selectionColumnCheckbox("p2")),
+		);
+		await user.keyboard("{Delete}");
+
+		// Assert
+		expect(onCellRangeClear).not.toHaveBeenCalled();
+	});
+});
