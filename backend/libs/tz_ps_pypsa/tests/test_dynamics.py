@@ -391,6 +391,32 @@ class TestASeriesTheFrameworkRefuses:
             if warning
         ] == [("Generator.solar.p_max_pu", True, True)]
 
+    @pytest.mark.parametrize(
+        "times",
+        [
+            pd.to_datetime(["2020-01-01", "2020-01-02", "2020-01-03"]),
+            pd.to_timedelta([1, 2, 3], "s"),
+        ],
+        ids=["dates", "durations"],
+    )
+    def test_a_time_series_is_left_out_with_a_warning(
+        self, times: Any, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        network = _network(
+            [_gen_group({"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": list(times)})})]
+        )
+
+        with caplog.at_level("WARNING"):
+            model = _import(network)
+
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert model.find_value(_solar(), "p_max_pu") is None
+        assert [
+            (warning.location, warning.value_left_out, " at s0" in warning.message)
+            for warning in located
+            if warning
+        ] == [("Generator.solar.p_max_pu", True, True)]
+
 
 class TestSeriesThatMustNotBeCarried:
     """Carrying an undeclared series must not become a way in for the two things the
