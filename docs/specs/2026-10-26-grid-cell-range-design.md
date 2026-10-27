@@ -10,11 +10,12 @@ grid and the series grid, on AG Grid Community, through the shared `DataGrid` wr
 
 In scope:
 - **Selecting a range:** drag, Shift+click, Shift+Arrow and Ctrl/Cmd+A. Escape clears it.
-- **Setting every cell to one value:** from the cell editor with Ctrl/Cmd+Enter, and from a toolbar button.
+- **Setting every cell to one value:** from the cell editor with Ctrl/Cmd+Enter, and from the grid's right-click menu.
 - **Clearing a range:** Delete or Backspace, which resets each cell to its default.
 - **Pasting into a range:** anchored at the range's top-left, with a smaller block tiled across a larger range.
-- **Copying a range:** Ctrl/Cmd+C as tab-separated text without headers; Ctrl/Cmd+Shift+C, or the toolbar's Copy with headers, with them.
+- **Copying a range:** Ctrl/Cmd+C as tab-separated text without headers; Ctrl/Cmd+Shift+C, or Copy with headers in the right-click menu, with them.
 - **Undo:** one persistent Undo for these bulk edits, shared by both grids.
+- **A right-click menu** on the range, which holds what the toolbar held for it.
 
 Out of scope:
 - more than one rectangle at once;
@@ -41,7 +42,7 @@ Out of scope:
 
 ## Decisions
 
-All nine were answered by @jdunkerley in chat on 2026-10-26.
+Decisions 1–9 were answered by @jdunkerley in chat on 2026-10-26, and 10 on 2026-10-27.
 
 ### 1. Where the range lives — **Decided**
 
@@ -61,7 +62,7 @@ Drag, Shift+click, Shift+Arrow, and Ctrl/Cmd+A to select all shown cells. Escape
 ### 3. Setting one value into every selected cell — **Decided**
 
 - **Option A:** Ctrl/Cmd+Enter in the cell editor applies the typed value to the whole range.
-- **Option B:** a toolbar **Set selected cells** button opens a small box.
+- **Option B:** a **Set selected cells** action opens a small box. Decision 10 moved it from the toolbar to the right-click menu.
 - **Option C:** both.
 
 **Decided:** C, both, by @jdunkerley (2026-10-26).
@@ -91,7 +92,7 @@ The paste is anchored at the range's top-left, or at the focused cell when there
 
 ### 7. Copy a range — **Decided**
 
-Ctrl/Cmd+C copies tab-separated text without headers. **Ctrl/Cmd+Shift+C, or the toolbar's Copy with headers, copies with headers.** Chrome and Firefox keep Ctrl/Cmd+Shift+C for their element inspector, so the button is how a browser reaches it. Values are written as their text, with Excel-compatible quoting.
+Ctrl/Cmd+C copies tab-separated text without headers. **Ctrl/Cmd+Shift+C, or Copy with headers in the right-click menu, copies with headers.** Chrome and Firefox keep Ctrl/Cmd+Shift+C for their element inspector, so the menu is how a browser reaches it. Values are written as their text, with Excel-compatible quoting.
 
 **Decided:** both, the Shift form added by @jdunkerley (2026-10-26).
 
@@ -108,6 +109,18 @@ Both are kept. Delete selected and the bulk cost calculator act on checked rows,
 
 **Decided:** A, by @jdunkerley (2026-10-26).
 
+### 10. A right-click menu instead of toolbar buttons — **Decided**
+
+The toolbar grew Set selected cells, Copy with headers and Delete beside the filter, and squeezed it. Community has no context menu, so the wrapper builds one on its range.
+
+- **Where:** the `DataGrid` wrapper owns the menu and its Copy and Copy with headers; a page adds items through `menuItems`, each given the range. The series grid gets Copy without asking.
+- **Items:** Copy, Copy with headers; Clear and Fill down where the page takes them; on the component grid, Set selected cells… and Delete.
+- **Delete** deletes the checked rows when any are checked, and otherwise the rows the range covers.
+- **A right-click outside the range** makes the clicked cell the range, as a spreadsheet does; inside it, the range stays. Off the range's columns no menu opens.
+- Set selected cells, Copy with headers and Delete leave the toolbar.
+
+**Decided:** all five, by @jdunkerley (2026-10-27).
+
 ## Changes by package
 
 - **`frontend/src/lib/data-grid/`:**
@@ -116,7 +129,8 @@ Both are kept. Delete selected and the bulk cost calculator act on checked rows,
   - the highlight class and its theme token in `ui/styles.css`;
   - keys: Shift+Arrow, Ctrl/Cmd+A, Escape, Delete/Backspace, Ctrl/Cmd+C and Ctrl/Cmd+Shift+C, and Ctrl/Cmd+Enter passed to the editor;
   - TSV copy;
-  - `onPaste` given the range.
+  - `onPaste` given the range;
+  - the right-click menu, with `menuItems` for a page's own.
 
   It stays free of `src/sdk` and domain types (`frontend/CLAUDE.md`, Grids).
 - **`frontend/src/features/components/grid/`:**
@@ -135,9 +149,11 @@ Both are kept. Delete selected and the bulk cost calculator act on checked rows,
 | Shift+Arrow, Shift+click and Ctrl/Cmd+A select a rectangle in display order; Escape, sort and filter clear it | `data-grid.test.tsx` through the wrapper, using `gridTestId` clicks and keys |
 | Drag selects a rectangle | Playwright, `e2e/component-draft.spec.ts` |
 | Ctrl/Cmd+Enter in the editor sets every selected component cell; series cells, curves, deleted rows and refused values are skipped and listed | `component-type-grid-page.test.tsx` through `renderWithRouter` |
-| The toolbar Set selected cells does the same | the same file |
+| Set selected cells… in the right-click menu does the same | the same file |
 | Delete clears to the default, and skips and lists required fields | the same file |
 | Paste anchors at the range's top-left and tiles a smaller block; overflow is counted in a toast | component and series grid page tests, with `userEvent.paste` |
 | Ctrl/Cmd+C copies TSV without headers; Ctrl/Cmd+Shift+C and Copy with headers copy with headers | wrapper test, with `navigator.clipboard.writeText` stubbed |
+| A right-click outside the range selects the cell; the menu's items act on the range; off the range's columns no menu opens | `data-grid-range.test.tsx` |
+| Delete in the menu deletes the checked rows, else the range's rows | `component-type-grid-page.test.tsx` |
 | A bulk edit is one draft change, and Undo restores the draft as it was | both grid page tests |
 | Fill down and Set range in the series grid act on the selected range | `series-grid-page.test.tsx` |

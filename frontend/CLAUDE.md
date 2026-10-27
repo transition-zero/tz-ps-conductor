@@ -258,7 +258,7 @@ them is a review finding. Paths are under `src/`.
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
-| A rectangle of grid cells a person selects and copies, reported as its row and column ids in display order | `DataGrid`'s `cellRange`, `onCellRangeChange`, `CellRange` | `lib/data-grid` |
+| A rectangle of grid cells a person selects and copies, reported as its row and column ids in display order; its right-click menu, with a page's own items | `DataGrid`'s `cellRange`, `onCellRangeChange`, `CellRange`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
 | A bool field's checkbox | `BoolToggle` | `features/components/bool-toggle` |
 | A pop-out tool beside a field's input | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |

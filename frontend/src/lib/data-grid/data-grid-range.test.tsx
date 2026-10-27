@@ -316,25 +316,6 @@ describe("copying", () => {
 		);
 	});
 
-	test("Copy with headers is off until there is a range, then copies it with its headers", async () => {
-		// Arrange
-		const user = userEvent.setup();
-		renderRangeGrid({ columns: COLUMNS.slice(0, 2) });
-		await screen.findByTestId(gridTestId.cell("p1", "name"));
-		const button = screen.getByRole("button", { name: "Copy with headers" });
-		expect(button).toBeDisabled();
-		await user.click(cell("p1", "name"));
-		await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
-
-		// Act
-		await user.click(button);
-
-		// Assert
-		expect(await navigator.clipboard.readText()).toBe(
-			"Name\tTechnology\nAlqueva\thydro\nCestas\tsolar",
-		);
-	});
-
 	test("a column's export header and value are what it copies", async () => {
 		// Arrange
 		const user = userEvent.setup();
@@ -390,5 +371,103 @@ describe("copying", () => {
 				'Alqueva\thydro\nCestas\tsolar\n"Tâmega ""Gouvães"""\t"pumped\thydro"',
 			),
 		);
+	});
+});
+
+describe("the right-click menu", () => {
+	async function rightClick(
+		user: ReturnType<typeof userEvent.setup>,
+		target: HTMLElement,
+	) {
+		await user.pointer({ keys: "[MouseRight]", target });
+		return screen.findByRole("menu");
+	}
+
+	test("Copy with headers copies the range the right-click was in", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		renderRangeGrid({ columns: COLUMNS.slice(0, 2) });
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+		// Act
+		const menu = await rightClick(user, cell("p2", "technology"));
+		await user.click(
+			within(menu).getByRole("menuitem", { name: /Copy with headers/ }),
+		);
+
+		// Assert
+		expect(await navigator.clipboard.readText()).toBe(
+			"Name\tTechnology\nAlqueva\thydro\nCestas\tsolar",
+		);
+	});
+
+	test("a right-click outside the range selects the cell clicked", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const reports = renderRangeGrid({ columns: COLUMNS.slice(0, 2) });
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		const menu = await rightClick(user, cell("p3", "technology"));
+		await user.click(
+			within(menu).getByRole("menuitem", { name: /^Copy(?! with)/ }),
+		);
+
+		// Assert
+		expect(reports.at(-1)).toEqual({ rowIds: ["p3"], colIds: ["technology"] });
+		expect(await navigator.clipboard.readText()).toBe("wind");
+	});
+
+	test("a page's item acts on the range", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const onSelect = vi.fn();
+		renderRangeGrid({
+			columns: COLUMNS.slice(0, 2),
+			menuItems: [{ label: "Shout", onSelect }],
+		});
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		const menu = await rightClick(user, cell("p1", "name"));
+		await user.click(within(menu).getByRole("menuitem", { name: "Shout" }));
+
+		// Assert
+		expect(onSelect).toHaveBeenCalledWith({
+			rowIds: ["p1", "p2"],
+			colIds: ["name"],
+		});
+	});
+
+	test("a right-click off the range's columns opens no menu", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		renderRangeGrid({ columns: WITH_SKIPPED_COLUMNS });
+		await screen.findByTestId(gridTestId.cell("p1", "id"));
+
+		// Act
+		await user.pointer({ keys: "[MouseRight]", target: cell("p1", "id") });
+
+		// Assert
+		expect(screen.queryByRole("menu")).toBeNull();
+	});
+
+	test("the toolbar has no Copy with headers button", async () => {
+		// Arrange
+		renderRangeGrid({ filterPlaceholder: "Filter rows…" });
+
+		// Act
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Assert
+		expect(
+			screen.queryByRole("button", { name: "Copy with headers" }),
+		).toBeNull();
 	});
 });

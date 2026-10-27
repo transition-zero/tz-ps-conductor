@@ -29,6 +29,14 @@ import { guardFormula } from "#/lib/formula-guard";
 import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
 import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuShortcut,
+	ContextMenuTrigger,
+} from "#/ui/components/context-menu";
+import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
@@ -41,6 +49,20 @@ import { gridTheme } from "./theme";
 import { type CellRange, useCellRange } from "./use-cell-range";
 
 export type { CellRange };
+
+export interface DataGridMenuItem {
+	label: string;
+	icon?: ReactNode;
+	shortcut?: string;
+	variant?: "destructive";
+	disabled?: boolean;
+	onSelect: (range: CellRange) => void;
+}
+
+const COMMAND =
+	typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform)
+		? "⌘"
+		: "Ctrl+";
 
 interface DataGridProps<TRow> {
 	columns: DataGridColumn<TRow>[];
@@ -86,6 +108,9 @@ interface DataGridProps<TRow> {
 	// The range's rows and columns in the order the grid shows them, whenever they
 	// change; undefined once it is cleared.
 	onCellRangeChange?: (range: CellRange | undefined) => void;
+	// After the wrapper's own Copy and Copy with headers in the range's right-click
+	// menu.
+	menuItems?: DataGridMenuItem[];
 }
 
 export interface GridCell {
@@ -269,18 +294,15 @@ export function DataGrid<TRow>({
 	onMeasured,
 	cellRange = false,
 	onCellRangeChange,
+	menuItems = [],
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
-	const [hasRange, setHasRange] = useState(false);
 	const range = useCellRange({
 		api: gridApi,
 		enabled: cellRange,
 		columns,
-		onChange: (shown) => {
-			setHasRange(shown !== undefined);
-			onCellRangeChange?.(shown);
-		},
+		onChange: (shown) => onCellRangeChange?.(shown),
 	});
 	const defaultColDef = useMemo(
 		() =>
@@ -383,8 +405,84 @@ export function DataGrid<TRow>({
 		summary !== undefined ||
 		actions !== undefined ||
 		end !== undefined ||
-		exportName !== undefined ||
-		cellRange;
+		exportName !== undefined;
+
+	const area = (
+		<div
+			className={fitRows ? undefined : "min-h-0 flex-1"}
+			ref={range.attach}
+			onPaste={
+				onPaste &&
+				((event) => {
+					const api = grid.current?.api;
+					const at = focusedCell(api);
+					const typing =
+						event.target instanceof HTMLInputElement ||
+						event.target instanceof HTMLTextAreaElement;
+					if (at !== undefined && !typing) {
+						event.preventDefault();
+						onPaste(
+							event.clipboardData.getData("text/plain"),
+							at,
+							shownFrom(api, api?.getFocusedCell()?.rowIndex ?? 0),
+						);
+					}
+				})
+			}
+		>
+			<AgGridReact<TRow>
+				ref={grid}
+				theme={gridTheme}
+				columnDefs={columnDefs}
+				defaultColDef={defaultColDef}
+				rowData={rows}
+				getRowId={getRowId}
+				rowClassRules={rowClassRules}
+				postSortRows={postSortRows}
+				stopEditingWhenCellsLoseFocus
+				onFirstDataRendered={({ api }) => {
+					focusOn(api, focusCell);
+					if (selected !== undefined) {
+						selectOnly(api, selected);
+					}
+				}}
+				rowSelection={selection === undefined ? undefined : ROW_SELECTION}
+				selectionColumnDef={
+					selection === undefined ? undefined : SELECTION_COLUMN
+				}
+				onSelectionChanged={onSelectionChanged}
+				rowClass={onRowOpen === undefined ? undefined : "cursor-pointer"}
+				onRowClicked={
+					onRowOpen &&
+					(({ data, event }: RowClickedEvent<TRow>) => {
+						const target = event?.target;
+						if (
+							data !== undefined &&
+							!(target instanceof Element && target.closest(OWN_CLICK) !== null)
+						) {
+							onRowOpen(data);
+						}
+					})
+				}
+				onModelUpdated={({ api }) => {
+					if (focusAfterFilter.current !== undefined) {
+						focusOn(api, focusAfterFilter.current);
+						focusAfterFilter.current = undefined;
+					}
+					range.sync();
+				}}
+				onSortChanged={range.clear}
+				onFilterChanged={range.clear}
+				onDisplayedColumnsChanged={range.sync}
+				onCellFocused={
+					onCellFocused &&
+					(({ api }: CellFocusedEvent<TRow>) => onCellFocused(focusedCell(api)))
+				}
+				quickFilterText={quickFilter}
+				domLayout={fitRows ? "autoHeight" : "normal"}
+			/>
+		</div>
+	);
 
 	return (
 		<div
@@ -412,18 +510,6 @@ export function DataGrid<TRow>({
 							<span className="text-muted-foreground text-xs">{summary}</span>
 						)}
 						{actions}
-						{cellRange && (
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={!hasRange}
-								onClick={range.copyWithHeaders}
-								aria-keyshortcuts="Control+Shift+C Meta+Shift+C"
-							>
-								<CopyIcon data-icon="inline-start" />
-								Copy with headers
-							</Button>
-						)}
 						{exportName !== undefined && (
 							<DropdownMenu>
 								<DropdownMenuTrigger
@@ -505,84 +591,45 @@ export function DataGrid<TRow>({
 					</div>
 				</div>
 			)}
-			<div
-				className={fitRows ? undefined : "min-h-0 flex-1"}
-				ref={range.attach}
-				onPaste={
-					onPaste &&
-					((event) => {
-						const api = grid.current?.api;
-						const at = focusedCell(api);
-						const typing =
-							event.target instanceof HTMLInputElement ||
-							event.target instanceof HTMLTextAreaElement;
-						if (at !== undefined && !typing) {
-							event.preventDefault();
-							onPaste(
-								event.clipboardData.getData("text/plain"),
-								at,
-								shownFrom(api, api?.getFocusedCell()?.rowIndex ?? 0),
-							);
-						}
-					})
-				}
-			>
-				<AgGridReact<TRow>
-					ref={grid}
-					theme={gridTheme}
-					columnDefs={columnDefs}
-					defaultColDef={defaultColDef}
-					rowData={rows}
-					getRowId={getRowId}
-					rowClassRules={rowClassRules}
-					postSortRows={postSortRows}
-					stopEditingWhenCellsLoseFocus
-					onFirstDataRendered={({ api }) => {
-						focusOn(api, focusCell);
-						if (selected !== undefined) {
-							selectOnly(api, selected);
-						}
-					}}
-					rowSelection={selection === undefined ? undefined : ROW_SELECTION}
-					selectionColumnDef={
-						selection === undefined ? undefined : SELECTION_COLUMN
-					}
-					onSelectionChanged={onSelectionChanged}
-					rowClass={onRowOpen === undefined ? undefined : "cursor-pointer"}
-					onRowClicked={
-						onRowOpen &&
-						(({ data, event }: RowClickedEvent<TRow>) => {
-							const target = event?.target;
-							if (
-								data !== undefined &&
-								!(
-									target instanceof Element &&
-									target.closest(OWN_CLICK) !== null
-								)
-							) {
-								onRowOpen(data);
-							}
-						})
-					}
-					onModelUpdated={({ api }) => {
-						if (focusAfterFilter.current !== undefined) {
-							focusOn(api, focusAfterFilter.current);
-							focusAfterFilter.current = undefined;
-						}
-						range.sync();
-					}}
-					onSortChanged={range.clear}
-					onFilterChanged={range.clear}
-					onDisplayedColumnsChanged={range.sync}
-					onCellFocused={
-						onCellFocused &&
-						(({ api }: CellFocusedEvent<TRow>) =>
-							onCellFocused(focusedCell(api)))
-					}
-					quickFilterText={quickFilter}
-					domLayout={fitRows ? "autoHeight" : "normal"}
-				/>
-			</div>
+			{cellRange ? (
+				<ContextMenu>
+					<ContextMenuTrigger render={area} />
+					<ContextMenuContent className="min-w-56">
+						<ContextMenuItem onClick={() => range.copy(false)}>
+							<CopyIcon />
+							Copy
+							<ContextMenuShortcut>{COMMAND}C</ContextMenuShortcut>
+						</ContextMenuItem>
+						<ContextMenuItem onClick={() => range.copy(true)}>
+							<CopyIcon />
+							Copy with headers
+							<ContextMenuShortcut>{COMMAND}Shift+C</ContextMenuShortcut>
+						</ContextMenuItem>
+						{menuItems.length > 0 && <ContextMenuSeparator />}
+						{menuItems.map((item) => (
+							<ContextMenuItem
+								key={item.label}
+								variant={item.variant}
+								disabled={item.disabled}
+								onClick={() => {
+									const shown = range.current();
+									if (shown !== undefined) {
+										item.onSelect(shown);
+									}
+								}}
+							>
+								{item.icon}
+								{item.label}
+								{item.shortcut !== undefined && (
+									<ContextMenuShortcut>{item.shortcut}</ContextMenuShortcut>
+								)}
+							</ContextMenuItem>
+						))}
+					</ContextMenuContent>
+				</ContextMenu>
+			) : (
+				area
+			)}
 		</div>
 	);
 }

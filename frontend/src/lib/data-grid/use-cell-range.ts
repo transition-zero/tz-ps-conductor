@@ -274,6 +274,27 @@ export function useCellRange<TRow>({
 			dragging.current = false;
 		}
 
+		// Off the range's columns the event stops here, so the menu around the grid
+		// never opens. Outside the range the clicked cell becomes the range, as in a
+		// spreadsheet.
+		function onContextMenu(event: MouseEvent) {
+			const grid = api();
+			const coord = rangeCell(event);
+			if (grid === undefined || coord === undefined) {
+				event.stopPropagation();
+				return;
+			}
+			const shown = store.rectangle();
+			const inside =
+				shown !== undefined &&
+				shown.rowIndices.includes(coord.rowIndex) &&
+				shown.colIds.includes(coord.colId);
+			if (!inside) {
+				grid.setFocusedCell(coord.rowIndex, coord.colId);
+				changed(store.startAt(coord));
+			}
+		}
+
 		function onKeyDown(event: KeyboardEvent) {
 			const grid = api();
 			if (
@@ -313,11 +334,17 @@ export function useCellRange<TRow>({
 			clear() {
 				changed(store.clear());
 			},
-			copyWithHeaders() {
+			copy(headers: boolean) {
 				const grid = api();
 				if (grid !== undefined) {
-					copyRange(grid, true);
+					copyRange(grid, headers);
 				}
+			},
+			current(): CellRange | undefined {
+				const grid = api();
+				return grid === undefined
+					? undefined
+					: (rangeOf(grid, store) ?? focusedRange(grid));
 			},
 			sync: report,
 			// Native listeners on the element around the grid. The key listener captures,
@@ -329,11 +356,13 @@ export function useCellRange<TRow>({
 				element.addEventListener("mousedown", onMouseDown);
 				element.addEventListener("mouseover", onMouseOver);
 				element.addEventListener("keydown", onKeyDown, true);
+				element.addEventListener("contextmenu", onContextMenu);
 				window.addEventListener("mouseup", onMouseUp);
 				return () => {
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);
 					element.removeEventListener("keydown", onKeyDown, true);
+					element.removeEventListener("contextmenu", onContextMenu);
 					window.removeEventListener("mouseup", onMouseUp);
 				};
 			},
