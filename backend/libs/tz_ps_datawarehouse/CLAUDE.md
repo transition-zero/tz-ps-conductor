@@ -109,13 +109,6 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `racing` fixture. A writer there names the version it read as `expected_version_id`:
   PostgreSQL reads the current version under the network lock, so a save with no guard
   never conflicts, where git can.
-- **The performance tests (design section 12) carry the `performance` marker,** which the
-  default run deselects through `addopts`. `make test-performance` runs them alone, and the
-  `performance` job in `backend.yml` runs that target; the CI test shards name
-  `not performance` beside `not calliope`, because a later `-m` replaces the one in
-  `addopts`. Each asserts a ratio between two times, never a time, except the keyframe
-  test: a read's time is mostly the model built in Python, so it counts the rows a read of
-  an old version applies past its keyframe.
 
 ## The SQL adapters
 

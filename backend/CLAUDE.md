@@ -57,7 +57,6 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make lint` | Every pre-commit hook but the two Biome hooks, on every tracked file. |
 | `make lint-imports` | import-linter alone, for a quick loop. `make lint` already runs it. |
 | `make test` | `uv run pytest -n auto` (xdist, one worker per core). |
-| `make test-performance` | The PostgreSQL performance tests alone, serially; `make test` leaves them out. |
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
