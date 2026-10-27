@@ -392,6 +392,27 @@ class TestASeriesTheFrameworkRefuses:
         ] == [("Generator.solar.p_max_pu", True, True)]
 
 
+class TestADateSeries:
+    @staticmethod
+    def _with_dates_in_a_series() -> Any:
+        dates = list(pd.date_range("2020-01-01", periods=3))
+        return _network(
+            [_gen_group({"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": dates})})]
+        )
+
+    def test_the_series_is_left_out_rather_than_read_as_numbers(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level("WARNING"):
+            model = _import(self._with_dates_in_a_series())
+
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert model.find_value(_solar(), "p_max_pu") is None
+        assert [(warning.location, warning.value_left_out) for warning in located if warning] == [
+            ("Generator.solar.p_max_pu", True)
+        ]
+
+
 class TestSeriesThatMustNotBeCarried:
     """Carrying an undeclared series must not become a way in for the two things the
     projection deliberately keeps out, nor a way to fail the whole file.

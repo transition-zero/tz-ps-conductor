@@ -12,7 +12,7 @@ from pydantic import (
     TypeAdapter,
     ValidatorFunctionWrapHandler,
 )
-from pydantic_core import core_schema
+from pydantic_core import InitErrorDetails, ValidationError, core_schema
 
 NON_FINITE_BY_SPELLING: Mapping[str, float] = {
     "NaN": math.nan,
@@ -36,6 +36,8 @@ def _validate_float_array(
 ) -> npt.NDArray[np.float64]:
     """A read-only float64 copy of ``values``. A JSON ``null`` reads as NaN, as the readers of
     a stored series accept it."""
+    if _is_date_or_duration(values) and np.asarray(values).size > 0:
+        raise _build_date_or_duration_error(values)
     try:
         array = _build_real_float_array(values)
     except (TypeError, ValueError):
@@ -53,6 +55,14 @@ def _build_real_float_array(values: object) -> npt.NDArray[np.float64]:
     return np.array(values, dtype=np.float64)
 
 
+def _build_date_or_duration_error(values: object) -> ValidationError:
+    # pydantic reads a nanosecond date or duration as a number, so it cannot refuse one itself.
+    first = np.asarray(values).flat[0]
+    return ValidationError.from_exception_data(
+        "FloatArray", [InitErrorDetails(type="float_type", loc=(0,), input=first)]
+    )
+
+
 def _list_items(values: object) -> object:
     # pydantic reads a numpy complex scalar as its real part, and refuses a Python complex number.
     if _is_complex(values):
@@ -63,10 +73,19 @@ def _list_items(values: object) -> object:
 def _is_complex(values: object) -> bool:
     # numpy casts a complex number to float64 by dropping the imaginary part, with only a warning,
     # and a list of numpy complex scalars has no dtype of its own to check.
+    return _find_dtype_kind(values) == "c"
+
+
+def _is_date_or_duration(values: object) -> bool:
+    # numpy casts a datetime64 or a timedelta64 to float64 as its count of units, with no error.
+    return _find_dtype_kind(values) in ("M", "m")
+
+
+def _find_dtype_kind(values: object) -> str | None:
     try:
-        return np.asarray(values).dtype.kind == "c"
+        return np.asarray(values).dtype.kind
     except ValueError:
-        return False
+        return None
 
 
 def _build_read_only_view(array: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
