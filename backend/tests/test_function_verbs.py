@@ -5,7 +5,8 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parent.parent
+from tz_ps_testing.paths import BACKEND
+
 VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,

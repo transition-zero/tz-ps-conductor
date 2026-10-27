@@ -522,6 +522,7 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
 ]
 
 
+@pytest.mark.inspects_code
 class TestNoPortMethodChangesItsSignature:
     @pytest.mark.parametrize(("sync_port", "async_port"), _SYNC_AND_ASYNC_PORTS)
     def test_the_async_form_has_every_method_of_the_sync_form(

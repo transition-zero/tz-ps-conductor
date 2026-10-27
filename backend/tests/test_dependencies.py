@@ -24,6 +24,7 @@ from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import Config, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
+from tz_ps_testing.paths import BACKEND
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
@@ -638,7 +639,6 @@ def test_every_package_that_logs_is_configured() -> None:
 
     from tz_ps_composer.logging_config import _list_logger_names
 
-    backend = Path(__file__).resolve().parents[1]
     found = subprocess.run(
         [
             "git",
@@ -654,7 +654,7 @@ def test_every_package_that_logs_is_configured() -> None:
             "src",
             "libs",
         ],
-        cwd=backend,
+        cwd=BACKEND,
         capture_output=True,
         text=True,
         check=True,
@@ -671,7 +671,7 @@ def test_every_package_that_logs_is_configured() -> None:
         f"{', '.join(uncovered)} log through getLogger(__name__) but are not "
         f"configured, so their records go to bare stderr instead of the sink."
     )
-    assert _list_packages_without_a_null_handler(backend) == []
+    assert _list_packages_without_a_null_handler(BACKEND) == []
 
 
 # In a process of its own: this one's reset puts a NullHandler back on every configured

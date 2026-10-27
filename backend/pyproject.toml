@@ -102,6 +102,7 @@ addopts = ["--import-mode=importlib"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
+    "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
 ]
 
 [tool.ruff]
