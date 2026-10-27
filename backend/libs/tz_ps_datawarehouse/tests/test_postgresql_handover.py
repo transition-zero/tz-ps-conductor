@@ -197,7 +197,7 @@ def _series_of(
 ) -> tuple[ExtendedFloat, ...] | None:
     held = warehouse.networks.get_version(KEY, version_id=version_id).network.find_component(GAS)
     assert held is not None
-    found = {parameter.attribute: parameter.values for parameter in held.parameters}
+    found = {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}
     return found.get(attribute)
 
 

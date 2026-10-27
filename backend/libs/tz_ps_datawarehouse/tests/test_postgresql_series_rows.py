@@ -233,7 +233,8 @@ class TestAVersionWritesOnlyWhatChanged:
         }
         read = warehouse.networks.get_version(KEY).network.find_component(GAS)
         assert read is not None
-        assert {each.attribute: each.values for each in read.parameters}["p"] == (1.0, 2.0, 3.0)
+        values = {parameter.attribute: parameter.values for parameter in read.parameters}["p"]
+        assert tuple(values.tolist()) == (1.0, 2.0, 3.0)
 
     def test_an_unedited_copy_of_a_version_holding_output_series_writes_one_version_row(
         self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
