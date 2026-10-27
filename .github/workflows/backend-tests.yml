@@ -58,8 +58,8 @@ jobs:
         # outgrew its 30 minutes and Windows runs four times as long. `tests` must
         # --ignore every file another shard or job runs, or that file runs twice.
         suite:
-          - libs -m "not calliope and not performance"
-          - tests --ignore=tests/test_features.py -m "not calliope and not performance"
+          - libs -m "not calliope"
+          - tests --ignore=tests/test_features.py -m "not calliope"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

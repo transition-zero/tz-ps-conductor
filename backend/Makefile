@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-performance test-bdd test-bdd-postgresql coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -25,11 +25,6 @@ serve:
 
 test:
 	uv run pytest -n auto
-
-# The performance tests alone, which `make test` leaves out. Serial, not -n auto: a test
-# sharing the machine with others measures them too. -rP prints each measured ratio.
-test-performance:
-	uv run pytest libs/tz_ps_datawarehouse -m performance -rP
 
 # The acceptance scenarios alone, printed as Given/When/Then. `make test` already
 # runs them, but only prints the generated test ids. Note the reporter marks a
