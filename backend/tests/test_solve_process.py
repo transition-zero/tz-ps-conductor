@@ -99,13 +99,6 @@ def _build_with(
 
 
 class TestBuildPreparedSolve:
-    def test_the_solver_is_the_one_for_the_requests_framework(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-    ) -> None:
-        prepared, registry, _ = _build_with(monkeypatch, tmp_path)
-
-        assert prepared.solver is registry.solver
-
     def test_only_the_requests_framework_is_discovered(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

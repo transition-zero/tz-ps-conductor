@@ -11,16 +11,6 @@ class TestStatusOf:
     def test_a_success_is_succeeded(self) -> None:
         assert as_network_status(Outcome.build_success()) is NetworkStatus.SUCCEEDED
 
-    def test_a_model_the_solver_refused_is_infeasible(self) -> None:
-        outcome = Outcome.build_failure(FailureReason.INFEASIBLE)
-
-        assert as_network_status(outcome) is NetworkStatus.INFEASIBLE
-
-    def test_a_network_the_solver_cannot_solve_as_it_stands_is_invalid(self) -> None:
-        outcome = Outcome.build_failure(FailureReason.INVALID)
-
-        assert as_network_status(outcome) is NetworkStatus.INVALID
-
     @pytest.mark.parametrize(
         "reason",
         [

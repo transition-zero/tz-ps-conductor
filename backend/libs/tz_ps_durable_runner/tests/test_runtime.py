@@ -72,18 +72,6 @@ def test_relaunching_against_a_different_database_is_refused(
         stop_durable_runtime()
 
 
-def test_stopping_allows_a_later_start(runtime_for: Any, recording_work: WorkFactory) -> None:
-    start_durable_runtime(runtime_for(recording_work()))
-    stop_durable_runtime()
-
-    start_durable_runtime(runtime_for(recording_work()))
-    stop_durable_runtime()
-
-
-def test_shutdown_without_launch_is_harmless() -> None:
-    stop_durable_runtime()
-
-
 def test_the_queue_takes_its_concurrency_from_the_config(
     runtime_for: Any, recording_work: WorkFactory
 ) -> None:

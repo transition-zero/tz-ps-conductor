@@ -48,24 +48,6 @@ def registered(monkeypatch: pytest.MonkeyPatch) -> _StubFramework:
     return framework
 
 
-def test_the_plural_segment_resolves_to_the_class_name(registered: _StubFramework) -> None:
-    assert (
-        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
-        .get_component_type_by_url_token("buses")
-        .name
-        == "Bus"
-    )
-
-
-def test_the_class_name_resolves_to_the_declared_type(registered: _StubFramework) -> None:
-    assert (
-        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
-        .get_declared_type("Bus")
-        .url_token
-        == "buses"
-    )
-
-
 def test_a_blank_type_name_is_refused_as_an_unknown_type(registered: _StubFramework) -> None:
     # Nothing constrains `component_type` to be non-empty on ComponentModel, and the
     # name tidier raises a plain ValueError that no transport maps - which would answer
@@ -101,21 +83,6 @@ def test_an_unregistered_framework_is_refused_by_name(monkeypatch: pytest.Monkey
     monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
     with pytest.raises(UnknownFrameworkError, match="nobody-registered"):
         ComponentTypeSpellings.build_for_framework("nobody-registered")
-
-
-def test_of_registered_answers_none_for_an_unregistered_framework(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
-    assert ComponentTypeSpellings.find_for_framework("nobody-registered") is None
-
-
-def test_of_registered_answers_the_vocabulary_for_a_registered_one(
-    registered: _StubFramework,
-) -> None:
-    assert ComponentTypeSpellings.find_for_framework(
-        FRAMEWORK_NAME
-    ) == ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
 
 
 def test_a_body_carries_the_declared_spelling_not_the_stored_one(

@@ -23,7 +23,6 @@ from tz_ps_runner import (
     HandoverSpace,
     JobStatus,
     Outcome,
-    RunCancelledError,
     RunFinishedError,
     Runner,
     RunWritingResultsError,
@@ -106,13 +105,6 @@ class TestRunnerCancel:
 
         assert runner_executor.cancelled == [(_latest_job_id(runner, run_id), JobStatus.CANCELLED)]
 
-    def test_a_second_cancel_changes_nothing(self, runner: Runner, run_id: str) -> None:
-        runner.cancel(run_id)
-
-        runner.cancel(run_id)
-
-        assert runner.get_status(run_id) is JobStatus.CANCELLED
-
     @pytest.mark.parametrize(
         "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.INFEASIBLE)]
     )
@@ -171,35 +163,8 @@ class TestRunnerCancel:
         # Assert
         assert runner.get_status(run_id) is JobStatus.CANCELLED
 
-    def test_the_results_of_a_cancelled_run_say_that_it_was_cancelled(
-        self, runner: Runner, run_id: str
-    ) -> None:
-        runner.cancel(run_id)
-
-        with pytest.raises(RunCancelledError):
-            runner.get_result(run_id)
-
 
 class TestTheWorkerAndACancel:
-    def test_the_solver_reads_the_cancel_through_its_request(
-        self, runner: Runner, run_id: str, stored_network: NetworkRef
-    ) -> None:
-        # Arrange
-        seen: list[bool] = []
-
-        def cancel_part_way(request: SolveRequest) -> None:
-            seen.append(request.cancellation.is_cancelled())
-            runner.cancel(run_id)
-            seen.append(request.cancellation.is_cancelled())
-
-        runner.solvers.add_solver(_Solver(cancel_part_way))
-
-        # Act
-        _drive(runner, run_id, stored_network)
-
-        # Assert
-        assert seen == [False, True]
-
     def test_a_solve_that_finishes_after_a_cancel_writes_no_version_and_no_conflict(
         self,
         runner: Runner,

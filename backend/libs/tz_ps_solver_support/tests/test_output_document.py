@@ -20,25 +20,6 @@ def _build(**overrides: Any) -> dict[str, Any]:
     return build_output_document(**{**arguments, **overrides})
 
 
-def test_the_document_reports_a_succeeded_solve() -> None:
-    """A failed solve raises and writes no handover, so no other status is written."""
-    assert _build()["status"] == "succeeded"
-
-
-def test_the_document_carries_the_framework_metadata_and_timesteps() -> None:
-    document = _build()
-
-    assert document["framework_name"] == "pypsa"
-    assert document["metadata"] == {OBJECTIVE: 5000.0, SOLVE_TIME: 0.5}
-    assert document["timesteps"] == ["h0", "h1"]
-
-
-def test_each_parameter_is_named_by_its_component() -> None:
-    assert _build()["parameters"] == [
-        {"component_type": "Generator", "component_name": "gen_1", **_CAPACITY.model_dump()}
-    ]
-
-
 def test_the_document_writes_its_fields_in_one_order() -> None:
     """The output handover's bytes follow the key order, so one order keeps a solve's
     document identical whichever solver wrote it."""

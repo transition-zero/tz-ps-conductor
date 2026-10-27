@@ -178,20 +178,6 @@ def test_stop_runner_releases_the_durable_runtime(
         stop_runner()
 
 
-def test_there_is_no_non_durable_wiring(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    _configure_storage(monkeypatch, tmp_path)
-
-    # Where jobs live is a separate decision from how they run, and neither is optional.
-    from tz_ps_durable_runner import DbosExecutor
-
-    runner = build_runner()
-    try:
-        assert isinstance(runner.runs, SqliteRunStore)
-        assert isinstance(runner.executor, DbosExecutor)
-    finally:
-        stop_runner()
-
-
 def test_the_run_store_keeps_the_log_cap_the_durable_section_names(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

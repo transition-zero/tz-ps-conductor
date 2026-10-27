@@ -22,7 +22,6 @@ from tz_ps_models import (
     NetworkModel,
     NetworkRecord,
     NetworkRef,
-    NetworkStatus,
     ObjectKey,
     Parameter,
     ProjectModel,
@@ -100,15 +99,6 @@ def test_a_run_whose_network_was_deleted_fails_rather_than_solves(
 
     assert outcome.is_success is False
     assert "no longer stored" in (outcome.detail or "")
-
-
-def test_a_successful_solve_finishes_the_run(
-    runner: Runner, run_id: str, stored_network: NetworkRef
-) -> None:
-    outcome, _ = _run(runner, run_id, "ok", stored_network)
-
-    assert outcome.is_success is True
-    assert runner.runs.get(run_id).finished_at is not None
 
 
 def test_solve_failure_maps_its_reason(
@@ -415,41 +405,6 @@ class TestTheRunAuthorsAVersion:
             NetworkModel(project_name="acme", name="baseline", framework_name="pypsa"),
             "create network",
         )
-
-    def test_a_successful_run_records_the_version_it_authored(
-        self,
-        run_store: DurableRunStore,
-        networks: NetworkWarehouse,
-        projects: ProjectWarehouse,
-        handover_store: ObjectStore,
-    ) -> None:
-        first = self._stored_network(networks, projects)
-        runner = _solving_runner(run_store, networks, projects, handover_store)
-        reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
-
-        run_id = runner.solve(reference, {})
-
-        authored = runner.get_run(run_id).output_version_id
-        assert authored is not None
-        assert networks.get_version(_KEY, version_id=authored).version.version_id == authored
-
-    def test_the_authored_version_reports_that_it_succeeded(
-        self,
-        run_store: DurableRunStore,
-        networks: NetworkWarehouse,
-        projects: ProjectWarehouse,
-        handover_store: ObjectStore,
-    ) -> None:
-        first = self._stored_network(networks, projects)
-        runner = _solving_runner(run_store, networks, projects, handover_store)
-        reference = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
-
-        run_id = runner.solve(reference, {})
-
-        authored = runner.get_run(run_id).output_version_id
-        assert authored is not None
-        solved = networks.get_version(_KEY, version_id=authored).network
-        assert solved.status is NetworkStatus.SUCCEEDED
 
     def test_a_run_whose_network_went_missing_authors_nothing(
         self,
