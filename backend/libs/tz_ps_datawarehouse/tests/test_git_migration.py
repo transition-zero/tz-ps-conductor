@@ -739,9 +739,9 @@ class TestANetworkHoldingALongSeries:
         held = imported.find_component(ComponentKey(name="gas", component_type="Generator"))
 
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
 
     def test_the_document_git_holds_carries_no_inline_series(self, tmp_path: Path) -> None:
         """The import splits the document the way a save does, or it would inline every

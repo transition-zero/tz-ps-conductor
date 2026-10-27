@@ -197,7 +197,7 @@ def _series_of(
 ) -> tuple[ExtendedFloat, ...] | None:
     held = warehouse.networks.get_version(KEY, version_id=version_id).network.find_component(GAS)
     assert held is not None
-    found = {parameter.attribute: parameter.values for parameter in held.parameters}
+    found = {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}
     return found.get(attribute)
 
 
@@ -771,14 +771,14 @@ def test_the_attempt_lock_holds_no_transaction_open_while_the_publish_stages(
     """An idle transaction can meet ``idle_in_transaction_session_timeout``, which would
     end the session and release the lock while the publish still runs."""
     # Arrange
-    stage_content = _postgresql_changes.stage_content
+    write_staged_content = _postgresql_changes.write_staged_content
     states: list[str] = []
 
     def stage_and_look(*arguments: Any) -> Any:
         states.extend(row.state for row in read_postgresql(postgresql_url, _LOCK_HOLDERS))
-        return stage_content(*arguments)
+        return write_staged_content(*arguments)
 
-    monkeypatch.setattr(postgresql_network_warehouse, "stage_content", stage_and_look)
+    monkeypatch.setattr(postgresql_network_warehouse, "write_staged_content", stage_and_look)
 
     # Act
     _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))

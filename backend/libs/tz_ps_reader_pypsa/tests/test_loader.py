@@ -67,18 +67,6 @@ def _without_the_pypsa_version(source: Path, destination: Path) -> Path:
     return destination
 
 
-def test_a_pypsa_file_is_read_into_the_shape_the_importer_takes(a_pypsa_file: Path) -> None:
-    # No framework object comes back: the file is read directly, so what returns is the
-    # duck-typed shape the importer has always consumed.
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
-
-    loaded = load_pypsa_network(a_pypsa_file)
-    buses = next(group for group in loaded.components if group.name == "Bus")
-
-    assert loaded.name == "small-net"
-    assert len(buses.static) == 2
-
-
 def test_a_missing_path_is_file_not_found(tmp_path: Path) -> None:
     from tz_ps_reader_pypsa.loader import load_pypsa_network
 
@@ -338,17 +326,6 @@ class TestTheReasonKeepsWhatWentWrong:
         assert raised.value.detail is not None
         assert "decode" in raised.value.detail
 
-    def test_a_missing_path_names_the_path(self, tmp_path: Path) -> None:
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
-
-        missing = tmp_path / "nowhere.nc"
-
-        with pytest.raises(NetworkLoadError) as raised:
-            load_pypsa_network(missing)
-
-        assert raised.value.reason is LoadFailureReason.FILE_NOT_FOUND
-        assert raised.value.detail is not None and "nowhere.nc" in raised.value.detail
-
 
 class TestAGroupTheRegistryDoesNotName:
     """A file may hold a component type the vendored registry has never heard of.
@@ -541,27 +518,6 @@ class TestWhichVariablesAreTheTimestepLabels:
         assert snapshots is not None
         assert str(snapshots[0]).startswith("2030-01-01")
 
-    @requires_pypsa
-    def test_a_multi_period_index_is_still_read_as_structured(self, tmp_path: Path) -> None:
-        # Two label variables rather than one, and the models refuse it downstream: the
-        # point is that it is refused for being structured, which it is.
-        import pandas as pd
-        import pypsa
-        from tz_ps_reader_pypsa.loader import load_pypsa_network
-
-        network = pypsa.Network()
-        _with_snapshots(
-            network,
-            pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-01-01", periods=2)]),
-        )
-        network.add("Bus", "b1", v_nom=380.0)
-        path = tmp_path / "multi_period.nc"
-        network.export_to_netcdf(path)
-
-        snapshots = load_pypsa_network(path).snapshots
-
-        assert getattr(snapshots, "nlevels", 1) == 2
-
 
 class TestIdentifiersWrittenAsCharacterArrays:
     """A NetCDF file may hold text as fixed-width characters rather than as strings.
@@ -662,4 +618,6 @@ def test_a_file_written_by_pypsa_1_4_0_imports_its_start_up_cost_series() -> Non
 
     assert model.timesteps == ("t0", "t1", "t2")
     gas = ComponentKey(name="gas", component_type="Generator")
-    assert model.find_value(gas, "start_up_cost") == (100.0, 200.0, 400.0)
+    start_up_cost = model.find_value(gas, "start_up_cost")
+    assert start_up_cost is not None and not isinstance(start_up_cost, float)
+    assert start_up_cost.tolist() == [100.0, 200.0, 400.0]

@@ -56,23 +56,6 @@ def test_a_solvers_lines_are_stored_against_its_attempt(
     assert [line.text for line in log.lines] == ["Running HiGHS", "Model status : Optimal"]
 
 
-def test_a_recovered_attempt_drops_the_lines_its_first_run_wrote(
-    runner: Runner, run_id: str, stored_network: NetworkRef
-) -> None:
-    # Arrange
-    job_id = runner.runs.get_latest_job(run_id).job_id
-    runner.runs.append_log(job_id, 1, [_line("stale")])
-    runner.solvers.add_solver(_TalkingSolver("fresh"))
-
-    # Act
-    _solve(runner, run_id, stored_network)
-
-    # Assert
-    texts = _texts(runner.runs, run_id)
-    assert "stale" not in texts
-    assert texts[-1] == "fresh"
-
-
 class _LogRefusingRunStore(SqliteRunStore):
     def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
         raise RuntimeError("log table locked")

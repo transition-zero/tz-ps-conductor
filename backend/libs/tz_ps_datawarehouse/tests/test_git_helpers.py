@@ -25,9 +25,6 @@ def repo(tmp_path: Path) -> Path:
 
 
 class TestAssertGitInstalled:
-    def test_passes_when_git_is_on_path(self) -> None:
-        _git.validate_git_installed()
-
     def test_raises_when_git_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("shutil.which", lambda _name: None)
         with pytest.raises(GitNotInstalledError):

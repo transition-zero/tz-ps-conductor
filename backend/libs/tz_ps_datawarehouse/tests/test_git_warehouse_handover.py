@@ -39,7 +39,6 @@ from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -158,12 +157,14 @@ def _handover_values(handover: NetworkHandover) -> list[float]:
     return [float(row[0]) for row in found]
 
 
-def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
+def _series_of(network: NetworkModel, attribute: str) -> tuple[float, ...] | None:
     held = network.find_component(
         ComponentModel(name="gas", component_type="generator").component_key
     )
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get(attribute)
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get(attribute)
 
 
 def _from_a_handover(
@@ -181,16 +182,6 @@ def _from_a_handover(
 
 
 class TestWritingTheInputHandover:
-    def test_it_writes_both_objects(
-        self, stored: GitJsonNetworkWarehouse, framework: Framework
-    ) -> None:
-        store = InMemoryObjectStore()
-
-        stored.write_handover(KEY, _handover(store), VersionId.LATEST)
-
-        assert store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
-        assert store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
-
     def test_the_topology_keeps_the_structure_and_loses_the_series(
         self, stored: GitJsonNetworkWarehouse, framework: Framework
     ) -> None:

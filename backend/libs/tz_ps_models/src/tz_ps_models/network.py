@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import warnings
 from collections import Counter
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, NamedTuple, cast, overload
+from typing import Any, NamedTuple, overload
 
+import numpy as np
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    FieldSerializationInfo,
     PrivateAttr,
+    SerializationInfo,
     ValidationError,
     computed_field,
     field_serializer,
@@ -26,7 +31,6 @@ from pydantic_core.core_schema import (
 )
 
 from tz_ps_models.component import (
-    _EXTENDED_FLOAT_SENTINELS,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -50,13 +54,13 @@ from tz_ps_models.errors import (
     MalformedParameterError,
     UndeclaredComponentWarning,
 )
+from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import UnresolvedReference, list_unresolved_references
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.types import (
-    ExtendedFloat,
     NamedModel,
     NetworkStatus,
     StorableText,
@@ -66,11 +70,13 @@ from tz_ps_models.types import (
 from tz_ps_models.values import (
     MetadataValue,
     is_metadata_value,
-    normalise_extended_float,
     normalise_timestep,
     validate_storable_metadata,
 )
 from tz_ps_models.version import VersionInfo
+
+_PARAMETERS_LEFT_OUT: Mapping[str, str] = {"parameters": "left out"}
+"""A dump context, matched by identity, for a dump without the network-level list."""
 
 
 class NetworkKey(NamedTuple):
@@ -165,6 +171,7 @@ class NetworkModel(NamedModel):
     @field_validator("metadata")
     @classmethod
     def _validate_metadata_values(cls, metadata: dict[str, Any]) -> dict[str, Any]:
+        metadata = {name: normalise_metadata_value(value) for name, value in metadata.items()}
         for name, value in metadata.items():
             if not is_metadata_value(value):
                 raise ValueError(
@@ -174,6 +181,14 @@ class NetworkModel(NamedModel):
         if OBJECTIVE in metadata:
             metadata = {**metadata, OBJECTIVE: _check_objective(metadata[OBJECTIVE])}
         return dict(sorted(metadata.items()))
+
+    @field_serializer("metadata")
+    def _serialize_metadata(
+        self, metadata: dict[str, MetadataValue], info: FieldSerializationInfo
+    ) -> dict[str, Any]:
+        if not info.mode_is_json():
+            return metadata
+        return {name: serialize_json_number(value) for name, value in metadata.items()}
 
     @field_validator("project_name")
     @classmethod
@@ -433,10 +448,12 @@ class NetworkModel(NamedModel):
         self._components = new_components
 
     @field_serializer("components")
-    def _serialize_components(self, data: tuple[ComponentModel, ...]) -> list[dict[str, Any]]:
+    def _serialize_components(
+        self, data: tuple[ComponentModel, ...], info: FieldSerializationInfo
+    ) -> list[dict[str, Any]]:
         # Each component serializes its own body (series excluded); the network
         # only collects them.
-        return [c.serialize_stored_body() for c in data]
+        return [c.serialize_stored_body(info.mode) for c in data]
 
     @property
     def parameters(self) -> tuple[Parameter, ...]:
@@ -459,7 +476,7 @@ class NetworkModel(NamedModel):
             for key, component in self._components_by_key()
             for parameter in component.parameters
             if parameter.value_kind is ValueKind.SERIES
-            and parameter.values
+            and parameter.values.size
             and not self._is_output(key.component_type, parameter.attribute)
         ]
 
@@ -468,19 +485,34 @@ class NetworkModel(NamedModel):
         return declared is not None and declared.is_output_attribute(attribute)
 
     @model_serializer(mode="wrap")
-    def _serialize_model(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _serialize_model(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> dict[str, Any]:
         # ``parameters`` is a plain read view, not a serialized field, so the wire
         # list is assembled here, once per dump, each entry led by its owning
         # component_type / component_name. Doing it here rather than via a computed
         # field plus a field serializer avoids building every component's
         # parameters twice on each dump.
         data: dict[str, Any] = handler(self)
+        if info.context is _PARAMETERS_LEFT_OUT:
+            return data
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
             for key, component in self._components_by_key()
-            for body in component.serialize_parameters()
+            for body in component.serialize_parameters(info.mode)
         ]
         return data
+
+    def hash_content(self) -> str:
+        """A SHA-256 of everything the dump holds, with each parameter's numbers read as
+        their bytes, so that no series becomes text."""
+        digest = hashlib.sha256(self.model_dump_json(context=_PARAMETERS_LEFT_OUT).encode())
+        for key, component in self._components_by_key():
+            for parameter in component.parameters:
+                digest.update(_build_parameter_header(key, parameter))
+                digest.update(np.ascontiguousarray(parameter.x_values))
+                digest.update(np.ascontiguousarray(parameter.values))
+        return digest.hexdigest()
 
     def find_component(self, key: ComponentKey) -> ComponentModel | None:
         return self._components.get(key)
@@ -773,7 +805,7 @@ class NetworkModel(NamedModel):
         PyPSA's message reads "curves must start at 0", which invites tightening
         this to ``!= 0``. Its code does not say that.
         """
-        if not (parameter.x_values and parameter.x_values[0] > 0):
+        if not (parameter.x_values.size and parameter.x_values[0] > 0):
             return None
         return _build_problem(
             key,
@@ -790,14 +822,13 @@ class NetworkModel(NamedModel):
 
         Zero itself sits on both sides, so a curve touching it crosses nothing.
         """
-        numbers = [value for value in parameter.values if isinstance(value, (int, float))]
-        if not (any(value > 0 for value in numbers) and any(value < 0 for value in numbers)):
+        if not ((parameter.values > 0).any() and (parameter.values < 0).any()):
             return None
         return _build_problem(
             key,
             parameter,
             f"holds {parameter.attribute!r} as a curve whose values must all keep one "
-            f"sign; they are {list(parameter.values)}",
+            f"sign; they are {parameter.values.tolist()}",
         )
 
     @staticmethod
@@ -808,7 +839,7 @@ class NetworkModel(NamedModel):
         curve stopping short caps the component below ``nominal`` without saying
         so. Running past 1 caps nothing, so only the short curve is refused.
         """
-        if not (parameter.x_values and parameter.x_values[-1] < 1):
+        if not (parameter.x_values.size and parameter.x_values[-1] < 1):
             return None
         return _build_problem(
             key,
@@ -869,7 +900,7 @@ class NetworkModel(NamedModel):
         self,
         key: ComponentKey,
         attribute: str,
-    ) -> ExtendedFloat | tuple[ExtendedFloat, ...] | None:
+    ) -> float | FloatArray | None:
         """The value in force for a component attribute.
 
         In order: the component's series, then its static scalar. ``None`` when
@@ -1257,15 +1288,14 @@ class NetworkDiff(BaseModel):
     """Each entry is (stored, incoming) for the same ComponentKey."""
 
 
+def _build_parameter_header(key: ComponentKey, parameter: Parameter) -> bytes:
+    """The counts keep the boundary between one parameter's numbers and the next."""
+    named = (key.component_type, key.name, parameter.attribute, parameter.value_kind.value)
+    return json.dumps([*named, parameter.x_values.size, parameter.values.size]).encode()
+
+
 def _check_objective(value: MetadataValue) -> MetadataValue:
-    # A non-finite float is stored as its sentinel: the warehouse writes a float inf or
-    # nan as null, and that version then fails to read. bool is refused before the
-    # number test, because True is an int.
-    if isinstance(value, bool) or not (
-        isinstance(value, (int, float)) or value in _EXTENDED_FLOAT_SENTINELS
-    ):
-        raise ValueError(
-            f"network metadata {OBJECTIVE!r} must be a number or one of "
-            f"{', '.join(_EXTENDED_FLOAT_SENTINELS)}, not {value!r}"
-        )
-    return cast(MetadataValue, normalise_extended_float(value))
+    # bool is refused before the number test, because True is an int.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"network metadata {OBJECTIVE!r} must be a number, not {value!r}")
+    return value

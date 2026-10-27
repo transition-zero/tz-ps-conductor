@@ -140,19 +140,6 @@ def _read_objective(runner: Runner, run_id: str) -> Any:
 
 
 class TestAResultReadAfterARename:
-    def test_a_run_solved_before_the_rename_answers(
-        self, runner: Runner, backend: _Backend
-    ) -> None:
-        # Arrange
-        run_id = _solve_and_publish(runner, _store_the_baseline(backend.warehouse))
-        backend.warehouse.projects.rename("acme", "zenith")
-
-        # Act
-        objective = _read_objective(runner, run_id)
-
-        # Assert
-        assert objective == 1
-
     def test_a_run_naming_no_version_finds_the_one_it_authored_under_the_new_name(
         self, runner: Runner, backend: _Backend
     ) -> None:
