@@ -9,7 +9,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { type DataGridEditorProps, editorPortalClass } from "#/lib/data-grid";
+import {
+	cellsOf,
+	type DataGridEditorProps,
+	editorPortalClass,
+	type PastedCell,
+} from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Alert } from "#/ui/components/alert";
 import { Input } from "#/ui/components/input";
@@ -41,14 +46,7 @@ export interface EditContext extends NetworkScope {
 	helpers: readonly FieldHelper[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	rename: (row: DraftRow, name: string) => void;
-	// Writes `text` into every cell of the selected range when it holds this cell, and
-	// `value` into this cell alone otherwise.
-	setRange: (
-		row: DraftRow,
-		field: string,
-		text: string,
-		value: unknown,
-	) => void;
+	writeCells: (cells: readonly PastedCell[]) => void;
 }
 
 type EditorProps = DataGridEditorProps<DraftRow>;
@@ -228,7 +226,7 @@ export function valueEditor(
 	context: EditContext,
 	helpers: readonly FieldHelper[],
 ) {
-	return function ValueEditor({ row, close, cell }: EditorProps) {
+	return function ValueEditor({ row, close, cell, range }: EditorProps) {
 		const initial = asText(row.body[field.name]);
 		return (
 			<TextEditor
@@ -240,7 +238,9 @@ export function valueEditor(
 				check={(text) => parseValue(field, text)}
 				onCommit={(value) => context.edit(row, field.name, value)}
 				onCommitAll={(text, value) =>
-					context.setRange(row, field.name, text, value)
+					range === undefined
+						? context.edit(row, field.name, value)
+						: context.writeCells(cellsOf(range, () => text))
 				}
 				close={close}
 				{...(helpers.length > 0 && {

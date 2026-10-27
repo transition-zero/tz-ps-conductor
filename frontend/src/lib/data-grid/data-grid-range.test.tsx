@@ -6,7 +6,12 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
-import { type CellRange, DataGrid, type DataGridColumn } from ".";
+import {
+	type CellRange,
+	DataGrid,
+	type DataGridColumn,
+	type DataGridEditorProps,
+} from ".";
 import { CELL_RANGE_CLASS } from "./cell-range";
 import { gridTestId } from "./testing";
 
@@ -50,25 +55,50 @@ function cell(rowId: string, colId: string) {
 function renderRangeGrid(
 	props: Partial<Parameters<typeof DataGrid<Plant>>[0]> = {},
 ) {
-	const reports: (CellRange | undefined)[] = [];
 	renderWithQuery(
 		<DataGrid
 			columns={COLUMNS}
 			rows={PLANTS}
 			rowId={plantId}
 			cellRange
-			onCellRangeChange={(range) => reports.push(range)}
 			{...props}
 		/>,
 	);
-	return reports;
+}
+
+// The range as its highlight shows it, in the order the grid shows its rows and
+// columns. A single cell is never highlighted.
+async function highlighted(): Promise<CellRange | undefined> {
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	const cells = [
+		...document.querySelectorAll<HTMLElement>(`.${CELL_RANGE_CLASS}`),
+	];
+	if (cells.length === 0) {
+		return undefined;
+	}
+	const rows = new Map<string, number>();
+	const columns = new Map<string, number>();
+	for (const shown of cells) {
+		const row = shown.closest("[row-id]");
+		rows.set(
+			row?.getAttribute("row-id") ?? "",
+			Number(row?.getAttribute("row-index")),
+		);
+		columns.set(
+			shown.getAttribute("col-id") ?? "",
+			Number(shown.getAttribute("aria-colindex")),
+		);
+	}
+	const inOrder = (ids: Map<string, number>) =>
+		[...ids].sort((a, b) => a[1] - b[1]).map(([id]) => id);
+	return { rowIds: inOrder(rows), colIds: inOrder(columns) };
 }
 
 describe("selecting", () => {
 	test("Shift+click selects the rectangle between two cells, in the order the grid shows them", async () => {
 		// Arrange
 		const user = userEvent.setup();
-		const reports = renderRangeGrid({ rows: [...PLANTS].reverse() });
+		renderRangeGrid({ rows: [...PLANTS].reverse() });
 		await screen.findByTestId(gridTestId.cell("p2", "technology"));
 
 		// Act
@@ -78,7 +108,7 @@ describe("selecting", () => {
 		await user.keyboard("{/Shift}");
 
 		// Assert
-		expect(reports.at(-1)).toEqual({
+		expect(await highlighted()).toEqual({
 			rowIds: ["p1", "p2"],
 			colIds: ["name", "technology"],
 		});
@@ -93,7 +123,7 @@ describe("selecting", () => {
 	test("Shift+Arrow grows the range from the cell clicked, past the columns that take no range", async () => {
 		// Arrange
 		const user = userEvent.setup();
-		const reports = renderRangeGrid({ columns: WITH_SKIPPED_COLUMNS });
+		renderRangeGrid({ columns: WITH_SKIPPED_COLUMNS });
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 
 		// Act
@@ -101,7 +131,7 @@ describe("selecting", () => {
 		await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{ArrowRight}{/Shift}");
 
 		// Assert
-		expect(reports.at(-1)).toEqual({
+		expect(await highlighted()).toEqual({
 			rowIds: ["p1", "p2"],
 			colIds: ["name", "technology", "capacity"],
 		});
@@ -112,7 +142,7 @@ describe("selecting", () => {
 		async (modifier) => {
 			// Arrange
 			const user = userEvent.setup();
-			const reports = renderRangeGrid({
+			renderRangeGrid({
 				columns: WITH_SKIPPED_COLUMNS,
 				filterPlaceholder: "Filter…",
 				selection: { selected: [], onChange: () => {} },
@@ -130,7 +160,7 @@ describe("selecting", () => {
 			await user.keyboard(`{${modifier}>}a{/${modifier}}`);
 
 			// Assert
-			expect(reports.at(-1)).toEqual({
+			expect(await highlighted()).toEqual({
 				rowIds: ["p1", "p3"],
 				colIds: ["name", "technology", "capacity"],
 			});
@@ -160,20 +190,20 @@ describe("selecting", () => {
 describe("clearing", () => {
 	async function selectTwoCells() {
 		const user = userEvent.setup();
-		const reports = renderRangeGrid({ filterPlaceholder: "Filter…" });
+		renderRangeGrid({ filterPlaceholder: "Filter…" });
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 		await user.click(cell("p1", "name"));
 		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
-		expect(reports.at(-1)).toEqual({
+		expect(await highlighted()).toEqual({
 			rowIds: ["p1", "p2"],
 			colIds: ["name"],
 		});
-		return { user, reports };
+		return { user };
 	}
 
 	test("Escape clears the range and its highlight", async () => {
 		// Arrange
-		const { user, reports } = await selectTwoCells();
+		const { user } = await selectTwoCells();
 		await waitFor(() =>
 			expect(cell("p2", "name")).toHaveClass(CELL_RANGE_CLASS),
 		);
@@ -182,7 +212,7 @@ describe("clearing", () => {
 		await user.keyboard("{Escape}");
 
 		// Assert
-		expect(reports.at(-1)).toBeUndefined();
+		expect(await highlighted()).toBeUndefined();
 		await waitFor(() =>
 			expect(cell("p2", "name")).not.toHaveClass(CELL_RANGE_CLASS),
 		);
@@ -190,7 +220,7 @@ describe("clearing", () => {
 
 	test("a sort clears the range", async () => {
 		// Arrange
-		const { user, reports } = await selectTwoCells();
+		const { user } = await selectTwoCells();
 
 		// Act
 		await user.click(
@@ -200,23 +230,23 @@ describe("clearing", () => {
 		);
 
 		// Assert
-		await waitFor(() => expect(reports.at(-1)).toBeUndefined());
+		await waitFor(async () => expect(await highlighted()).toBeUndefined());
 	});
 
 	test("a quick filter change clears the range", async () => {
 		// Arrange
-		const { user, reports } = await selectTwoCells();
+		const { user } = await selectTwoCells();
 
 		// Act
 		await user.type(screen.getByRole("textbox", { name: "Filter…" }), "a");
 
 		// Assert
-		await waitFor(() => expect(reports.at(-1)).toBeUndefined());
+		await waitFor(async () => expect(await highlighted()).toBeUndefined());
 	});
 
 	test("a column filter clears the range", async () => {
 		// Arrange
-		const { user, reports } = await selectTwoCells();
+		const { user } = await selectTwoCells();
 		const filter = { source: "column-filter" } as const;
 
 		// Act
@@ -227,18 +257,18 @@ describe("clearing", () => {
 		);
 
 		// Assert
-		await waitFor(() => expect(reports.at(-1)).toBeUndefined());
+		await waitFor(async () => expect(await highlighted()).toBeUndefined());
 	});
 
 	test("a plain arrow key leaves the range, and a copy then takes the focused cell", async () => {
 		// Arrange
-		const { user, reports } = await selectTwoCells();
+		const { user } = await selectTwoCells();
 
 		// Act
 		await user.keyboard("{ArrowRight}{Control>}c{/Control}");
 
 		// Assert
-		expect(reports.at(-1)).toBeUndefined();
+		expect(await highlighted()).toBeUndefined();
 		expect(await navigator.clipboard.readText()).toBe("hydro");
 	});
 
@@ -250,7 +280,7 @@ describe("clearing", () => {
 		async (_key, keys, copied) => {
 			// Arrange
 			const user = userEvent.setup();
-			const reports = renderRangeGrid({
+			renderRangeGrid({
 				columns: COLUMNS.map(({ sort: _sort, ...column }) => column),
 			});
 			await screen.findByTestId(gridTestId.cell("p1", "name"));
@@ -260,7 +290,7 @@ describe("clearing", () => {
 			await user.keyboard(`${keys}{Control>}c{/Control}`);
 
 			// Assert
-			expect(reports.at(-1)).toBeUndefined();
+			expect(await highlighted()).toBeUndefined();
 			expect(await navigator.clipboard.readText()).toBe(copied);
 		},
 	);
@@ -406,7 +436,7 @@ describe("the right-click menu", () => {
 	test("a right-click outside the range selects the cell clicked", async () => {
 		// Arrange
 		const user = userEvent.setup();
-		const reports = renderRangeGrid({ columns: COLUMNS.slice(0, 2) });
+		renderRangeGrid({ columns: COLUMNS.slice(0, 2) });
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 		await user.click(cell("p1", "name"));
 		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
@@ -418,17 +448,21 @@ describe("the right-click menu", () => {
 		);
 
 		// Assert
-		expect(reports.at(-1)).toEqual({ rowIds: ["p3"], colIds: ["technology"] });
 		expect(await navigator.clipboard.readText()).toBe("wind");
 	});
 
-	test("a page's item acts on the range", async () => {
+	test("a page's items are built from the range they act on", async () => {
 		// Arrange
 		const user = userEvent.setup();
-		const onSelect = vi.fn();
+		const shouted: CellRange[] = [];
 		renderRangeGrid({
 			columns: COLUMNS.slice(0, 2),
-			menuItems: [{ label: "Shout", onSelect }],
+			menuItems: (range) => [
+				{
+					label: `Shout ${range.rowIds.length}`,
+					onSelect: () => shouted.push(range),
+				},
+			],
 		});
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 		await user.click(cell("p1", "name"));
@@ -436,13 +470,10 @@ describe("the right-click menu", () => {
 
 		// Act
 		const menu = await rightClick(user, cell("p1", "name"));
-		await user.click(within(menu).getByRole("menuitem", { name: "Shout" }));
+		await user.click(within(menu).getByRole("menuitem", { name: "Shout 2" }));
 
 		// Assert
-		expect(onSelect).toHaveBeenCalledWith({
-			rowIds: ["p1", "p2"],
-			colIds: ["name"],
-		});
+		expect(shouted).toEqual([{ rowIds: ["p1", "p2"], colIds: ["name"] }]);
 	});
 
 	test("Clear acts on the range, where the page takes Delete", async () => {
@@ -534,5 +565,49 @@ describe("pasting", () => {
 			{ rowId: "p2", colId: "name", text: "x" },
 			{ rowId: "p2", colId: "technology", text: "x" },
 		]);
+	});
+});
+
+describe("editing", () => {
+	function RangeProbe({ range }: DataGridEditorProps<Plant>) {
+		return <output aria-label="Range">{JSON.stringify(range ?? null)}</output>;
+	}
+
+	const PROBED: DataGridColumn<Plant>[] = COLUMNS.slice(0, 2).map((column) => ({
+		...column,
+		editable: true,
+		editor: RangeProbe,
+	}));
+
+	test("an editor is given the range that holds its cell", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		renderRangeGrid({ columns: PROBED });
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+		// Act
+		await user.keyboard("{Enter}");
+
+		// Assert
+		expect(await screen.findByLabelText("Range")).toHaveTextContent(
+			JSON.stringify({ rowIds: ["p1", "p2"], colIds: ["name", "technology"] }),
+		);
+	});
+
+	test("with no range, an editor is given none", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		renderRangeGrid({ columns: PROBED });
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Escape}");
+
+		// Act
+		await user.keyboard("{Enter}");
+
+		// Assert
+		expect(await screen.findByLabelText("Range")).toHaveTextContent("null");
 	});
 });

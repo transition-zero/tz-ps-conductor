@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import type { CellRange, PastedCell } from "#/lib/data-grid";
+import type { PastedCell } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { DraftRow } from "../draft/draft";
@@ -17,14 +17,6 @@ interface SkippedCells {
 	field?: string;
 	reason: string;
 	cells: number;
-}
-
-export function inRange(
-	range: CellRange | undefined,
-	key: string,
-	field: string,
-): range is CellRange {
-	return range?.rowIds.includes(key) === true && range.colIds.includes(field);
 }
 
 // A name is never written, and is not listed. A deleted row is listed once.

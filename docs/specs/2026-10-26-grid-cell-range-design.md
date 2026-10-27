@@ -124,7 +124,7 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
 ## Changes by package
 
 - **`frontend/src/lib/data-grid/`:**
-  - `cellRange` / `onCellRangeChange` props, giving `{rowIds, colIds}` in display order;
+  - a `cellRange` prop, and the range as `{rowIds, colIds}` in display order, given to the editor of a cell it holds (`DataGridEditorProps.range`) and to a page's menu items (`menuItems(range)`), so no page keeps a copy;
   - the range store and its hit-testing on the grid's wrapper `div`;
   - the highlight class and its theme token in `ui/styles.css`;
   - keys: Shift+Arrow, Ctrl/Cmd+A, Escape, Delete/Backspace, Ctrl/Cmd+C and Ctrl/Cmd+Shift+C, and Ctrl/Cmd+Enter passed to the editor;

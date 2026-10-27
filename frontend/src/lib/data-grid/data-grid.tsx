@@ -48,6 +48,7 @@ import {
 } from "#/ui/components/dropdown-menu";
 import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
+import type { EditorContext } from "./editor";
 import { type GridCell, type PastedCell, pastedCells } from "./paste";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
@@ -61,7 +62,7 @@ export interface DataGridMenuItem {
 	shortcut?: string;
 	variant?: "destructive";
 	disabled?: boolean;
-	onSelect: (range: CellRange) => void;
+	onSelect: () => void;
 }
 
 const COMMAND =
@@ -110,12 +111,10 @@ interface DataGridProps<TRow> {
 	// Ctrl/Cmd+A, and copy it. Columns that are not navigable, or hold no value, are
 	// never in it. Escape, a sort and a filter clear it.
 	cellRange?: boolean;
-	// The range's rows and columns in the order the grid shows them, whenever they
-	// change; undefined once it is cleared.
-	onCellRangeChange?: (range: CellRange | undefined) => void;
-	// After the wrapper's own Copy, Copy with headers, and Clear and Fill down where
-	// their handlers are given, in the range's right-click menu.
-	menuItems?: DataGridMenuItem[];
+	// A page's items in the range's right-click menu, built from the range they act on
+	// when the menu opens. They follow the wrapper's own Copy, Copy with headers, and
+	// Clear and Fill down where their handlers are given.
+	menuItems?: (range: CellRange) => DataGridMenuItem[];
 	// Delete or Backspace on the range, or on the focused cell when there is none.
 	onCellRangeClear?: (range: CellRange) => void;
 	// Ctrl/Cmd+D on a range of two or more rows. The grid then keeps the key from the
@@ -286,8 +285,7 @@ export function DataGrid<TRow>({
 	onPaste,
 	onMeasured,
 	cellRange = false,
-	onCellRangeChange,
-	menuItems = [],
+	menuItems,
 	onCellRangeClear,
 	onCellRangeFillDown,
 	onUndo,
@@ -298,11 +296,19 @@ export function DataGrid<TRow>({
 		api: gridApi,
 		enabled: cellRange,
 		columns,
-		onChange: (shown) => onCellRangeChange?.(shown),
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
 		onUndo,
 	});
+	const [menuRange, setMenuRange] = useState<CellRange>();
+	const pageItems =
+		menuItems === undefined || menuRange === undefined
+			? []
+			: menuItems(menuRange);
+	const editorContext = useMemo(
+		(): EditorContext => ({ shownRange: range.shown }),
+		[range.shown],
+	);
 	const defaultColDef = useMemo(
 		() =>
 			range.cellClassRules === undefined
@@ -472,15 +478,14 @@ export function DataGrid<TRow>({
 						focusOn(api, focusAfterFilter.current);
 						focusAfterFilter.current = undefined;
 					}
-					range.sync();
 				}}
 				onSortChanged={range.clear}
 				onFilterChanged={range.clear}
-				onDisplayedColumnsChanged={range.sync}
 				onCellFocused={
 					onCellFocused &&
 					(({ api }: CellFocusedEvent<TRow>) => onCellFocused(focusedCell(api)))
 				}
+				context={editorContext}
 				quickFilterText={quickFilter}
 				domLayout={fitRows ? "autoHeight" : "normal"}
 			/>
@@ -595,7 +600,13 @@ export function DataGrid<TRow>({
 				</div>
 			)}
 			{cellRange ? (
-				<ContextMenu>
+				<ContextMenu
+					onOpenChange={(open) => {
+						if (open) {
+							setMenuRange(range.current());
+						}
+					}}
+				>
 					<ContextMenuTrigger render={area} />
 					<ContextMenuContent className="min-w-56">
 						<ContextMenuItem onClick={() => range.copy(false)}>
@@ -610,12 +621,7 @@ export function DataGrid<TRow>({
 						</ContextMenuItem>
 						{onCellRangeClear !== undefined && (
 							<ContextMenuItem
-								onClick={() => {
-									const shown = range.current();
-									if (shown !== undefined) {
-										onCellRangeClear(shown);
-									}
-								}}
+								onClick={() => menuRange && onCellRangeClear(menuRange)}
 							>
 								<EraserIcon />
 								Clear
@@ -624,30 +630,20 @@ export function DataGrid<TRow>({
 						)}
 						{onCellRangeFillDown !== undefined && (
 							<ContextMenuItem
-								onClick={() => {
-									const shown = range.current();
-									if (shown !== undefined) {
-										onCellRangeFillDown(shown);
-									}
-								}}
+								onClick={() => menuRange && onCellRangeFillDown(menuRange)}
 							>
 								<ArrowLineDownIcon />
 								Fill down
 								<ContextMenuShortcut>{COMMAND}D</ContextMenuShortcut>
 							</ContextMenuItem>
 						)}
-						{menuItems.length > 0 && <ContextMenuSeparator />}
-						{menuItems.map((item) => (
+						{pageItems.length > 0 && <ContextMenuSeparator />}
+						{pageItems.map((item) => (
 							<ContextMenuItem
 								key={item.label}
 								variant={item.variant}
 								disabled={item.disabled}
-								onClick={() => {
-									const shown = range.current();
-									if (shown !== undefined) {
-										item.onSelect(shown);
-									}
-								}}
+								onClick={item.onSelect}
 							>
 								{item.icon}
 								{item.label}

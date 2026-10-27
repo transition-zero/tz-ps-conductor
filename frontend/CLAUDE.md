@@ -258,7 +258,7 @@ them is a review finding. Paths are under `src/`.
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
-| A rectangle of grid cells a person selects and copies, reported as its row and column ids in display order; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items | `DataGrid`'s `cellRange`, `onCellRangeChange`, `CellRange`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
+| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
 | A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text | `DataGrid`'s `onPaste`, `PastedCell`, `cellsOf` | `lib/data-grid` |
 | Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
 | A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |
@@ -284,7 +284,8 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
 - Add a module to `edition.ts` when a wrapper option needs it.
 - **A cell range is the wrapper's, and edition-neutral.** Community has no range
   selection or clipboard, so the wrapper keeps the range and copies it itself. A page
-  reads it through `onCellRangeChange`, never ag-grid's `cellSelection` or clipboard
+  never holds a copy of it: an editor gets it as `DataGridEditorProps.range`, and a menu
+  item is built from it by `menuItems`. Never ag-grid's `cellSelection` or clipboard
   options, so a licensed fork may map the same props onto them.
 - **The wrapper imports nothing from `src/sdk`,** so a licensed fork that replaces
   `edition.ts` alone takes its key from a build-time `import.meta.env` value; a key the

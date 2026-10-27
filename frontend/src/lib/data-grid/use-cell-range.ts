@@ -152,7 +152,6 @@ interface CellRangeOptions<TRow> {
 	api: () => GridApi<TRow> | undefined;
 	enabled: boolean;
 	columns: DataGridColumn<TRow>[];
-	onChange: ((range: CellRange | undefined) => void) | undefined;
 	onClear: ((range: CellRange) => void) | undefined;
 	onFillDown: ((range: CellRange) => void) | undefined;
 	onUndo: (() => void) | undefined;
@@ -162,31 +161,19 @@ export function useCellRange<TRow>({
 	api,
 	enabled,
 	columns,
-	onChange,
 	onClear,
 	onFillDown,
 	onUndo,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() => cellRangeStore(() => rangeColumnIds(api())));
-	const latest = useRef({ columns, onChange, onClear, onFillDown, onUndo });
+	const latest = useRef({ columns, onClear, onFillDown, onUndo });
 	useLayoutEffect(() => {
-		latest.current = { columns, onChange, onClear, onFillDown, onUndo };
+		latest.current = { columns, onClear, onFillDown, onUndo };
 	});
-	const reported = useRef<string>("null");
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
 
 	return useMemo(() => {
-		function report() {
-			const grid = api();
-			const range = grid === undefined ? undefined : rangeOf(grid, store);
-			const key = JSON.stringify(range ?? null);
-			if (key !== reported.current) {
-				reported.current = key;
-				latest.current.onChange?.(range);
-			}
-		}
-
 		// Deferred and coalesced: a forced refresh during mousedown would replace the
 		// clicked cell before the browser focused it.
 		function repaint() {
@@ -204,7 +191,6 @@ export function useCellRange<TRow>({
 		}
 
 		function changed(moved: boolean) {
-			report();
 			if (moved) {
 				repaint();
 			}
@@ -390,7 +376,11 @@ export function useCellRange<TRow>({
 					? undefined
 					: (rangeOf(grid, store) ?? focusedRange(grid));
 			},
-			sync: report,
+			// The selected rectangle alone, without the focused cell standing in for it.
+			shown(): CellRange | undefined {
+				const grid = api();
+				return grid === undefined ? undefined : rangeOf(grid, store);
+			},
 			pasteTarget(): PasteTarget | undefined {
 				const grid = api();
 				if (grid === undefined) {

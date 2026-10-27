@@ -322,24 +322,11 @@ export function SeriesGridPage({
 		() => sources.map(({ component }) => component),
 		[sources],
 	);
-	const [shownRange, setShownRange] = useState<{
-		key: string;
-		range: CellRange | undefined;
-	}>();
-	const rangeKey = `${project}/${network}/${type}/${attribute}`;
-	const range =
-		shownRange?.key === rangeKey
-			? valueColumns(shownRange.range, names)
-			: undefined;
-	const changeRange = useCallback(
-		(range: CellRange | undefined) => setShownRange({ key: rangeKey, range }),
-		[rangeKey],
-	);
-	// Read through a ref so a change of range does not rebuild the columns, which
-	// would close an open editor.
-	const latest = useRef({ rows, range });
+	// Read through a ref so a write does not rebuild the columns, which would close an
+	// open editor.
+	const latest = useRef({ rows });
 	useLayoutEffect(() => {
-		latest.current = { rows, range };
+		latest.current = { rows };
 	});
 	const write = useCallback(
 		(cells: readonly PastedCell[]) => {
@@ -361,22 +348,12 @@ export function SeriesGridPage({
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(() => {
 		const edit = (component: string, row: TimestepRow, text: string) =>
 			write([{ rowId: String(row.index), colId: component, text }]);
-		const editAll = (component: string, row: TimestepRow, text: string) => {
-			const { range } = latest.current;
-			if (
-				range?.rowIds.includes(String(row.index)) &&
-				range.colIds.includes(component)
-			) {
-				write(cellsOf(range, () => text));
-			} else {
-				edit(component, row, text);
-			}
-		};
 		const editor = (component: string) =>
 			function SeriesCellEditor({
 				row,
 				close,
 				cell,
+				range,
 			}: DataGridEditorProps<TimestepRow>) {
 				return (
 					<TextEditor
@@ -386,7 +363,14 @@ export function SeriesGridPage({
 						cell={cell}
 						check={(text) => ({ value: text })}
 						onCommit={(text) => edit(component, row, String(text))}
-						onCommitAll={(text) => editAll(component, row, text)}
+						onCommitAll={(text) => {
+							const values = valueColumns(range, names);
+							if (values === undefined) {
+								edit(component, row, text);
+							} else {
+								write(cellsOf(values, () => text));
+							}
+						}}
 						close={close}
 					/>
 				);
@@ -422,7 +406,7 @@ export function SeriesGridPage({
 				}),
 			),
 		];
-	}, [sources, field, write, readOnly]);
+	}, [sources, names, field, write, readOnly]);
 
 	const labelList = held?.timesteps ?? [];
 	const [goTo, setGoTo] = useState<GridCell>();
@@ -455,15 +439,16 @@ export function SeriesGridPage({
 		);
 	};
 	const [setting, setSetting] = useState<CellRange>();
-	const menuItems: DataGridMenuItem[] = readOnly
-		? []
-		: [
-				{
-					label: "Set selected cells…",
-					icon: <CursorTextIcon />,
-					onSelect: setSetting,
-				},
-			];
+	const menuItems = (range: CellRange): DataGridMenuItem[] =>
+		readOnly
+			? []
+			: [
+					{
+						label: "Set selected cells…",
+						icon: <CursorTextIcon />,
+						onSelect: () => setSetting(range),
+					},
+				];
 	const problems = badCells(edits);
 	const elsewhere =
 		changedSeries(draft).reduce(
@@ -566,12 +551,12 @@ export function SeriesGridPage({
 							/>
 						)}
 						<DataGrid
+							key={`${project}/${network}/${type}/${attribute}`}
 							columns={columns}
 							rows={rows}
 							rowId={rowId}
 							focusCell={goTo}
 							cellRange
-							onCellRangeChange={changeRange}
 							menuItems={menuItems}
 							{...(!readOnly && {
 								onPaste: write,
