@@ -1,4 +1,9 @@
-import { PlusIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import {
+	CursorTextIcon,
+	PlusIcon,
+	TrashIcon,
+	UploadSimpleIcon,
+} from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
@@ -16,6 +21,7 @@ import { useWindowDropHandler } from "#/features/shell/window-drop";
 import {
 	type CellRange,
 	DataGrid,
+	type DataGridMenuItem,
 	type PastedCell,
 	pastedCells,
 } from "#/lib/data-grid";
@@ -59,7 +65,7 @@ import {
 } from "./grid/columns";
 import { draftEdits } from "./grid/draft-edits";
 import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
-import { SetCellsButton } from "./grid/set-cells-button";
+import { SetCellsDialog } from "./grid/set-cells-dialog";
 import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
 import { componentRowsQueryOptions } from "./rows/component-rows";
@@ -270,6 +276,31 @@ export function ComponentTypeGridPage({
 		},
 		[writeCells],
 	);
+	const [setting, setSetting] = useState<CellRange>();
+	const deleting = useMemo(() => {
+		if (selectedRows.length > 0 || range === undefined) {
+			return selectedRows;
+		}
+		const ids = new Set(range.rowIds);
+		return rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
+	}, [rows, selectedRows, range]);
+	const menuItems = useMemo(
+		(): DataGridMenuItem[] => [
+			{
+				label: "Set selected cells…",
+				icon: <CursorTextIcon />,
+				onSelect: setSetting,
+			},
+			{
+				label: `Delete ${plural(deleting.length, "component")}`,
+				icon: <TrashIcon />,
+				variant: "destructive",
+				disabled: deleting.length === 0 || deletes.reading,
+				onSelect: () => void deletes.start(deleting),
+			},
+		],
+		[deleting, deletes.reading, deletes.start],
+	);
 
 	const costField = fields.find((field) =>
 		costCalculatorHelper.offers(field, type),
@@ -369,6 +400,7 @@ export function ComponentTypeGridPage({
 				cellRange
 				onCellRangeChange={changeRange}
 				onCellRangeClear={(range) => writeCells(rangeCells(range, ""))}
+				menuItems={menuItems}
 				onPaste={(text, target) => {
 					const { cells, dropped } = pastedCells(text, target);
 					writeCells(cells);
@@ -388,23 +420,6 @@ export function ComponentTypeGridPage({
 				summary={summaryOf(count, selected.length, seriesIndex.isError)}
 				actions={
 					<>
-						<SetCellsButton
-							disabled={range === undefined}
-							onSet={(text) => {
-								if (range !== undefined) {
-									writeCells(rangeCells(range, text));
-								}
-							}}
-						/>
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={selectedRows.length === 0 || deletes.reading}
-							onClick={() => void deletes.start(selectedRows)}
-						>
-							<TrashIcon data-icon="inline-start" />
-							Delete
-						</Button>
 						{costField !== undefined && (
 							<BulkCostCalculatorButton
 								disabled={selectedRows.length === 0}
@@ -477,6 +492,15 @@ export function ComponentTypeGridPage({
 				onOpenChange={(open) => {
 					if (!open) {
 						setSeriesOf(undefined);
+					}
+				}}
+			/>
+			<SetCellsDialog
+				open={setting !== undefined}
+				onClose={() => setSetting(undefined)}
+				onSet={(text) => {
+					if (setting !== undefined) {
+						writeCells(rangeCells(setting, text));
 					}
 				}}
 			/>

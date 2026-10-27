@@ -2,6 +2,7 @@ import {
 	CaretDownIcon,
 	CopyIcon,
 	DownloadSimpleIcon,
+	EraserIcon,
 } from "@phosphor-icons/react";
 import type {
 	CellFocusedEvent,
@@ -108,8 +109,8 @@ interface DataGridProps<TRow> {
 	// The range's rows and columns in the order the grid shows them, whenever they
 	// change; undefined once it is cleared.
 	onCellRangeChange?: (range: CellRange | undefined) => void;
-	// After the wrapper's own Copy and Copy with headers in the range's right-click
-	// menu.
+	// After the wrapper's own Copy, Copy with headers and, with onCellRangeClear,
+	// Clear in the range's right-click menu.
 	menuItems?: DataGridMenuItem[];
 	// Delete or Backspace on the range, or on the focused cell when there is none.
 	onCellRangeClear?: (range: CellRange) => void;
@@ -584,6 +585,20 @@ export function DataGrid<TRow>({
 							Copy with headers
 							<ContextMenuShortcut>{COMMAND}Shift+C</ContextMenuShortcut>
 						</ContextMenuItem>
+						{onCellRangeClear !== undefined && (
+							<ContextMenuItem
+								onClick={() => {
+									const shown = range.current();
+									if (shown !== undefined) {
+										onCellRangeClear(shown);
+									}
+								}}
+							>
+								<EraserIcon />
+								Clear
+								<ContextMenuShortcut>Delete</ContextMenuShortcut>
+							</ContextMenuItem>
+						)}
 						{menuItems.length > 0 && <ContextMenuSeparator />}
 						{menuItems.map((item) => (
 							<ContextMenuItem

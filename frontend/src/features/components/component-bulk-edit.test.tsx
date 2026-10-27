@@ -118,6 +118,14 @@ async function notWritten() {
 		);
 }
 
+async function openMenu(
+	user: ReturnType<typeof userEvent.setup>,
+	target: HTMLElement,
+) {
+	await user.pointer({ keys: "[MouseRight]", target });
+	return within(await screen.findByRole("menu"));
+}
+
 // solar to hydro, P Nom to P Max Pu, with the focus left on solar's P Nom.
 async function selectFromSolar(user: ReturnType<typeof userEvent.setup>) {
 	await user.click(cell("solar", "p_nom"));
@@ -202,14 +210,15 @@ describe("setting the range to one value", () => {
 		);
 	});
 
-	test("Set selected cells sets every selected cell, and lists the ones it cannot write", async () => {
+	test("Set selected cells… in the right-click menu sets every selected cell, and lists the ones it cannot write", async () => {
 		// Arrange
 		const user = await renderGenerators();
 		await selectFromSolar(user);
 
 		// Act
+		const menu = await openMenu(user, cell("ccgt", "n_mod"));
 		await user.click(
-			screen.getByRole("button", { name: "Set selected cells" }),
+			menu.getByRole("menuitem", { name: "Set selected cells…" }),
 		);
 		const box = within(
 			await screen.findByRole("dialog", { name: "Set selected cells" }),
@@ -225,17 +234,17 @@ describe("setting the range to one value", () => {
 		).not.toBeInTheDocument();
 	});
 
-	test("Set selected cells is disabled until a range is selected", async () => {
+	test("the toolbar holds no Set selected cells or Delete", async () => {
 		// Arrange
-		const user = await renderGenerators();
-		const button = screen.getByRole("button", { name: "Set selected cells" });
-		expect(button).toBeDisabled();
-
-		// Act
-		await user.click(cell("solar", "p_nom"));
+		await renderGenerators();
 
 		// Assert
-		expect(button).toBeEnabled();
+		expect(
+			screen.queryByRole("button", { name: /Set selected cells/ }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Delete" }),
+		).not.toBeInTheDocument();
 	});
 });
 

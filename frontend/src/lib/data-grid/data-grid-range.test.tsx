@@ -445,6 +445,26 @@ describe("the right-click menu", () => {
 		});
 	});
 
+	test("Clear acts on the range, where the page takes Delete", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const onCellRangeClear = vi.fn();
+		renderRangeGrid({ columns: COLUMNS.slice(0, 2), onCellRangeClear });
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		const menu = await rightClick(user, cell("p2", "name"));
+		await user.click(within(menu).getByRole("menuitem", { name: /^Clear/ }));
+
+		// Assert
+		expect(onCellRangeClear).toHaveBeenCalledWith({
+			rowIds: ["p1", "p2"],
+			colIds: ["name"],
+		});
+	});
+
 	test("a right-click off the range's columns opens no menu", async () => {
 		// Arrange
 		const user = userEvent.setup();
