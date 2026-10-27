@@ -1693,8 +1693,79 @@ def test_a_nightly_builds_the_macos_app_whenever_the_self_hosted_mac_is_online()
     assert 'echo "online=false" >> "$GITHUB_OUTPUT"' in check["run"]
 
 
-def test_a_nightly_checks_the_mac_once_the_wheel_is_built() -> None:
+_BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
+
+
+def _test_legs(jobs: dict[str, Any]) -> dict[str, str]:
+    return {
+        name: job["with"]["os"] for name, job in jobs.items() if job.get("uses") == _BACKEND_TESTS
+    }
+
+
+def test_a_nightly_tests_the_backend_on_linux_windows_and_the_mac() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+
+    assert sorted(_test_legs(jobs).values()) == [
+        "macos-self-hosted",
+        "ubuntu-latest",
+        "windows-latest",
+    ]
+
+
+def test_a_nightly_checks_the_mac_before_its_tests_and_tests_it_only_when_online() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    [mac_leg] = [name for name, os in _test_legs(jobs).items() if os == "macos-self-hosted"]
+    plan = _job_running(jobs, "ci_scripts/nightly_release.py")
+
+    assert _needs(jobs["mac"]) == [plan]
+    assert "mac" in _needs(jobs[mac_leg])
+    assert _compact(jobs[mac_leg]["if"]) == "${{needs.mac.outputs.online=='true'}}"
+
+
+def test_nothing_is_built_unless_every_test_leg_passed() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
     [builder] = [name for name, job in jobs.items() if job.get("uses") == _BUILD_WHEEL]
+    condition = _compact(jobs[builder]["if"])
 
-    assert jobs["mac"]["needs"] == builder
+    assert set(_test_legs(jobs)) <= set(_needs(jobs[builder]))
+    # Without a status function the implicit success() holds: a failed or skipped leg,
+    # the Mac's when it is offline, skips the build.
+    for status in ["always()", "failure()", "cancelled()", ".result"]:
+        assert status not in condition
+
+
+def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran() -> None:
+    jobs = _load("nightly-release.yml")["jobs"]
+    plan = _job_running(jobs, "ci_scripts/nightly_tests_issue.py")
+    job = jobs[plan]
+    condition = _compact(job["if"])
+
+    assert set(_test_legs(jobs)) | {"mac"} <= set(_needs(job))
+    assert condition.startswith("${{!cancelled()&&")
+    assert "github.ref=='refs/heads/main'" in condition
+    assert "!inputs.dry_run" in condition
+    assert "needs.plan.outputs.skip!='true'" in condition
+    assert job["permissions"] == {"contents": "read", "issues": "write"}
+    assert all(
+        "issues" not in other.get("permissions", {}) for name, other in jobs.items() if name != plan
+    )
+
+
+@pytest.mark.parametrize(
+    ("label", "os"), [("windows", "windows-latest"), ("macos", "macos-self-hosted")]
+)
+def test_a_labelled_pr_adds_its_platforms_leg_through_the_one_test_definition(
+    label: str, os: str
+) -> None:
+    jobs = _load("backend.yml")["jobs"]
+    [name] = [name for name, leg_os in _test_legs(jobs).items() if leg_os == os]
+    condition = _compact(jobs[name]["if"])
+
+    assert f"contains(github.event.pull_request.labels.*.name,'{label}')" in condition
+    assert f"(github.event.action!='labeled'||github.event.label.name=='{label}')" in condition
+    assert "github.event.pull_request.head.repo.full_name==github.repository" in condition
+    assert "(!github.event.pull_request.draft||github.event.pull_request.base.ref=='main')" in (
+        condition
+    )
+    assert "calliope_python" not in jobs[name]["with"]
+    assert all("pytest" not in _runs(job) for job in jobs.values())

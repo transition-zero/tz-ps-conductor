@@ -6,7 +6,6 @@ import {
 	existsSync,
 	mkdirSync,
 	readdirSync,
-	readFileSync,
 	renameSync,
 	rmSync,
 	statSync,
@@ -43,19 +42,8 @@ const PYTHONS: Record<string, Pin> = {
 	},
 };
 
-// The wheel leaves the Calliope members out, so the desktop installs them beside it.
-const CALLIOPE_MEMBERS = [
-	"tz_ps_calliope",
-	"tz_ps_reader_calliope",
-	"tz_ps_solver_calliope",
-];
-// tz-ps-app owns `serve`; the root project's calliope extra names the Calliope members.
-const EXPORTED = [
-	"--package",
-	"tz-ps-app",
-	"--package",
-	"tz-ps-composer-backend",
-];
+// tz-ps-app owns `serve`. Calliope stays out, as it does from the wheel.
+const EXPORTED = ["--package", "tz-ps-app"];
 
 /** Downloads into `cache` once; a file already there is checked like a fresh one. */
 export async function fetchPinned(pin: Pin, cache: string): Promise<string> {
@@ -99,14 +87,6 @@ function run(command: string, args: readonly string[], cwd?: string): void {
 	}
 }
 
-function capture(command: string, args: readonly string[]): string {
-	const result = spawnSync(command, args, { encoding: "utf8" });
-	if (result.status !== 0) {
-		throw new Error(`${command} exited ${result.status}: ${result.stderr}`);
-	}
-	return result.stdout;
-}
-
 /** Windows' own bsdtar: the GNU tar Git Bash puts first on PATH reads `C:` as a host. */
 function extract(archive: string, destination: string): void {
 	mkdirSync(destination, { recursive: true });
@@ -133,11 +113,7 @@ function libraryIn(payload: string): string {
 		: path.join(payload, "python", "lib", "python3.13");
 }
 
-function exportRequirements(
-	backend: string,
-	output: string,
-	extras: readonly string[],
-): void {
+function exportRequirements(backend: string, output: string): void {
 	run(
 		"uv",
 		[
@@ -147,37 +123,12 @@ function exportRequirements(
 			"--no-emit-workspace",
 			"--no-header",
 			...EXPORTED,
-			...extras,
 			"--output-file",
 			output,
 		],
 		backend,
 	);
 }
-
-function requirementNames(file: string): Set<string> {
-	return new Set(
-		[...readFileSync(file, "utf8").matchAll(/^([A-Za-z0-9._-]+)==/gm)].map(
-			(match) => (match[1] ?? "").toLowerCase(),
-		),
-	);
-}
-
-// A name the lock holds only for another platform has no distribution here.
-const SIZE_OF_DISTRIBUTIONS = `
-import importlib.metadata as metadata, json, sys
-total = 0
-for name in sys.argv[1:]:
-    try:
-        distribution = metadata.distribution(name)
-    except metadata.PackageNotFoundError:
-        continue
-    for file in distribution.files or []:
-        located = distribution.locate_file(file)
-        if located.is_file():
-            total += located.stat().st_size
-print(json.dumps(total))
-`;
 
 function directorySize(directory: string): number {
 	return readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -196,7 +147,7 @@ export interface PayloadOptions {
 	readonly work: string;
 }
 
-/** Builds `output/python`, the standalone Python with Composer and Calliope installed. */
+/** Builds `output/python`, the standalone Python with Composer installed. */
 export async function buildPayload(options: PayloadOptions): Promise<void> {
 	const { version, backend, output, work } = options;
 	const key = `${process.platform}-${process.arch}`;
@@ -224,7 +175,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	extract(await fetchPinned(pythonPin, cache), output);
 	const python = pythonIn(output);
 
-	// 2. The released wheel, stamped with the version, and the Calliope members
+	// 2. The released wheel, stamped with the version
 	run(python, [
 		"-I",
 		path.join(backend, "ci_scripts", "generate_release_manifest.py"),
@@ -242,30 +193,17 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		wheels,
 		stage,
 	]);
-	for (const member of CALLIOPE_MEMBERS) {
-		run("uv", [
-			"build",
-			"--wheel",
-			"--python",
-			python,
-			"--out-dir",
-			wheels,
-			path.join(backend, "libs", member),
-		]);
-	}
 
 	// 3. Every third-party package from the lock, then the workspace's own wheels
 	const requirements = path.join(work, "requirements.txt");
-	const withoutCalliope = path.join(work, "requirements-without-calliope.txt");
-	exportRequirements(backend, requirements, ["--extra", "calliope"]);
-	exportRequirements(backend, withoutCalliope, []);
+	exportRequirements(backend, requirements);
 	const install = ["pip", "install", "--python", python, "--link-mode", "copy"];
 	run("uv", [...install, "--require-hashes", "-r", requirements]);
 	const built = readdirSync(wheels)
 		.filter((name) => name.endsWith(".whl"))
 		.map((name) => path.join(wheels, name));
 	run("uv", [...install, "--no-deps", ...built]);
-	run(python, ["-I", "-c", "import tz_ps_app.__main__, tz_ps_solver_calliope"]);
+	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
 
 	// 4. Bytecode for the standard library and site-packages, checked by hash rather
 	// than by the source's mtime, which an installer need not keep. The Tcl data trees
@@ -284,24 +222,10 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	]);
 
 	// 5. What it weighs
-	const onlyCalliope = [...requirementNames(requirements)].filter(
-		(name) => !requirementNames(withoutCalliope).has(name),
-	);
-	const calliopeBytes = Number(
-		capture(python, [
-			"-I",
-			"-c",
-			SIZE_OF_DISTRIBUTIONS,
-			...onlyCalliope,
-			...CALLIOPE_MEMBERS.map((member) => member.replaceAll("_", "-")),
-		]),
-	);
 	const sizes = {
 		target: key,
 		version,
 		python_bytes: directorySize(path.join(output, "python")),
-		calliope_bytes: calliopeBytes,
-		calliope_only_distributions: onlyCalliope.sort(),
 	};
 	writeFileSync(
 		path.join(work, "sizes.json"),
