@@ -3,10 +3,16 @@ import { cellCoordFromEvent, cellRangeStore } from "./cell-range";
 
 const columnIds = () => ["a", "b", "c", "d"];
 
+// Row n is shown at position n.
+const rows = {
+	idAt: (rowIndex: number) => `r${rowIndex}`,
+	indexOf: (rowId: string) => Number(rowId.slice(1)),
+};
+
 describe("the range", () => {
 	test("is a rectangle between its anchor and focus, whichever way it was dragged", () => {
 		// Arrange
-		const range = cellRangeStore(columnIds);
+		const range = cellRangeStore(columnIds, rows);
 
 		// Act
 		range.startAt({ rowIndex: 3, colId: "c" });
@@ -22,7 +28,7 @@ describe("the range", () => {
 	test("takes its columns in the order they are shown, not the order they were picked", () => {
 		// Arrange
 		const shown = ["d", "b", "a", "c"];
-		const range = cellRangeStore(() => shown);
+		const range = cellRangeStore(() => shown, rows);
 
 		// Act
 		range.startAt({ rowIndex: 0, colId: "b" });
@@ -34,7 +40,7 @@ describe("the range", () => {
 
 	test("has nothing to extend until it starts, and a second start replaces it", () => {
 		// Arrange
-		const range = cellRangeStore(columnIds);
+		const range = cellRangeStore(columnIds, rows);
 
 		// Act
 		range.extendTo({ rowIndex: 1, colId: "a" });
@@ -49,7 +55,7 @@ describe("the range", () => {
 
 	test("reports a change only when its focus moves", () => {
 		// Arrange
-		const range = cellRangeStore(columnIds);
+		const range = cellRangeStore(columnIds, rows);
 
 		// Act
 		const moves = [

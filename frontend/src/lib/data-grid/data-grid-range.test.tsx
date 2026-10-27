@@ -634,3 +634,56 @@ describe("focus leaving the range", () => {
 		expect(onCellRangeClear).not.toHaveBeenCalled();
 	});
 });
+
+describe("rows that move", () => {
+	test("a row removed above the range leaves the range on the rows selected", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const onCellRangeClear = vi.fn();
+		const props = {
+			columns: COLUMNS.slice(0, 2),
+			rowId: plantId,
+			cellRange: true,
+			onCellRangeClear,
+		};
+		const { rerender } = renderWithQuery(<DataGrid {...props} rows={PLANTS} />);
+		await screen.findByTestId(gridTestId.cell("p2", "name"));
+		await user.click(cell("p2", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		rerender(<DataGrid {...props} rows={PLANTS.slice(1)} />);
+		await user.keyboard("{Delete}");
+
+		// Assert
+		expect(onCellRangeClear).toHaveBeenCalledWith({
+			rowIds: ["p2", "p3"],
+			colIds: ["name"],
+		});
+	});
+
+	test("a range whose row is removed ends", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const props = {
+			columns: COLUMNS.slice(0, 2),
+			rowId: plantId,
+			cellRange: true,
+		};
+		const { rerender } = renderWithQuery(<DataGrid {...props} rows={PLANTS} />);
+		await screen.findByTestId(gridTestId.cell("p2", "name"));
+		await user.click(cell("p2", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Act
+		rerender(
+			<DataGrid
+				{...props}
+				rows={PLANTS.filter((plant) => plant.id !== "p3")}
+			/>,
+		);
+
+		// Assert
+		await waitFor(async () => expect(await highlighted()).toBeUndefined());
+	});
+});

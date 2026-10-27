@@ -478,6 +478,7 @@ export function DataGrid<TRow>({
 						focusOn(api, focusAfterFilter.current);
 						focusAfterFilter.current = undefined;
 					}
+					range.rowsMoved();
 				}}
 				onSortChanged={range.clear}
 				onFilterChanged={range.clear}

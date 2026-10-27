@@ -165,7 +165,12 @@ export function useCellRange<TRow>({
 	onFillDown,
 	onUndo,
 }: CellRangeOptions<TRow>) {
-	const [store] = useState(() => cellRangeStore(() => rangeColumnIds(api())));
+	const [store] = useState(() =>
+		cellRangeStore(() => rangeColumnIds(api()), {
+			idAt: (rowIndex) => api()?.getDisplayedRowAtIndex(rowIndex)?.id,
+			indexOf: (rowId) => api()?.getRowNode(rowId)?.rowIndex ?? undefined,
+		}),
+	);
 	const latest = useRef({ columns, onClear, onFillDown, onUndo });
 	useLayoutEffect(() => {
 		latest.current = { columns, onClear, onFillDown, onUndo };
@@ -363,6 +368,15 @@ export function useCellRange<TRow>({
 				: undefined,
 			clear() {
 				changed(store.clear());
+			},
+			// A row of the range that is no longer shown ends it; rows added or removed
+			// around it move its highlight.
+			rowsMoved() {
+				if (store.lost()) {
+					changed(store.clear());
+				} else if (store.current() !== undefined) {
+					repaint();
+				}
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
 			// a go-to, ends it; otherwise Delete, paste and copy would act on cells the
