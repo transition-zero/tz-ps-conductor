@@ -27,7 +27,6 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     CustomConstraint,
-    ExtendedFloat,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -136,12 +135,14 @@ def warehouse(
     return networks
 
 
-def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
+def _series_of(network: NetworkModel, attribute: str) -> tuple[float, ...] | None:
     held = network.find_component(
         ComponentModel(name="gas", component_type="Generator").component_key
     )
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get(attribute)
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get(attribute)
 
 
 def _replace(warehouse: NetworkWarehouse) -> NetworkModel:

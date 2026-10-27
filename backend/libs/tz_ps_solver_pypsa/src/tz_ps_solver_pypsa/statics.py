@@ -6,7 +6,6 @@ duck-typed importer in tz_ps_pypsa.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,7 +16,6 @@ from tz_ps_models import (
     SOLVE_TIME,
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkModel,
     Parameter,
@@ -62,11 +60,11 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
     """
     match parameter.value_kind:
         case ValueKind.CONSTANT:
-            return parameter.values[0]
+            return float(parameter.values[0])
         case ValueKind.SERIES:
-            return list(parameter.values)
+            return parameter.values
         case ValueKind.CURVE:
-            return dict(zip(parameter.x_values, parameter.values, strict=True))
+            return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
         case _:
             # Matched on the kind rather than defaulting to a series, so a kind
             # added later fails here instead of being silently mis-read.
@@ -161,16 +159,11 @@ def _build_solved_frames(
                 yield SolvedFrame(name, attribute, frame)
 
 
-def _as_number(value: Any) -> ExtendedFloat | None:
+def _as_number(value: Any) -> float | None:
     """None where the solved value is not a number at all: pypsa's static frame marks
     ``control`` an output and holds the word ``Slack`` in it, and a result parameter
     carries numbers."""
     scalar = value.item() if hasattr(value, "item") else value
     if isinstance(scalar, bool) or not isinstance(scalar, (int, float)):
         return None
-    number = float(scalar)
-    if math.isnan(number):
-        return "NaN"
-    if math.isinf(number):
-        return "Infinity" if number > 0 else "-Infinity"
-    return number
+    return float(scalar)

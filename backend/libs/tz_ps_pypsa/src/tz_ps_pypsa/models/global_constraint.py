@@ -9,7 +9,7 @@
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel
 
 
 class GlobalConstraint(ComponentModel):
@@ -33,7 +33,7 @@ class GlobalConstraint(ComponentModel):
         ),
         json_schema_extra={"registry_default": "primary_energy"},
     )
-    investment_period: ExtendedFloat | None = Field(
+    investment_period: float | None = Field(
         default=None,
         description=(
             "Investment period for which the constraint is applied. If not specified, "

@@ -6,11 +6,11 @@
 
 """Store component model (input fields only)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel, FloatArray
 from tz_ps_models.values import CurvePoints
 
 
@@ -82,7 +82,7 @@ class Store(ComponentModel):
         description="If `e_nom_extendable=True`, set the minimum value of `e_nom_opt`.",
         json_schema_extra={"registry_default": 0},
     )
-    e_nom_max: ExtendedFloat | None = Field(
+    e_nom_max: float | None = Field(
         default=None,
         description="If `e_nom_extendable=True`, set the maximum value of `e_nom_opt`.",
         json_schema_extra={"registry_default": "Infinity"},
@@ -91,7 +91,7 @@ class Store(ComponentModel):
         default=None,
         description="If `e_nom_extendable=True`, set the value of `e_nom_opt`.",
     )
-    e_min_pu: float | Sequence[ExtendedFloat] | None = Field(
+    e_min_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "Minimal value of `e` relative to `e_nom` for the optimisation. A static "
@@ -99,7 +99,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    e_max_pu: float | Sequence[ExtendedFloat] | None = Field(
+    e_max_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "Maximal value of `e` relative to `e_nom` for the optimisation. A static "
@@ -136,14 +136,14 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": False},
     )
-    p_set: float | Sequence[ExtendedFloat] | None = Field(
+    p_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Active power set point (for optimisation and power flow) A static "
             "scalar, or a per-timestep series with one value per timestep."
         ),
     )
-    q_set: float | Sequence[ExtendedFloat] | None = Field(
+    q_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Reactive power set point (for power flow only) A static scalar, or a "
@@ -151,7 +151,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    e_set: ExtendedFloat | Sequence[ExtendedFloat] | None = Field(
+    e_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Fixed energy filling level set point (for optimisation only) A static "
@@ -164,7 +164,7 @@ class Store(ComponentModel):
         description="Sign denoting orientation of the energy variable (`e`).",
         json_schema_extra={"registry_default": 1},
     )
-    marginal_cost: float | Sequence[ExtendedFloat] | CurvePoints | None = Field(
+    marginal_cost: float | FloatArray | CurvePoints | None = Field(
         default=None,
         description=(
             "Marginal cost of net dispatch of 1 MWh (positive `p` incurs cost; "
@@ -173,7 +173,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost_quadratic: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost_quadratic: float | FloatArray | None = Field(
         default=None,
         description=(
             "Quadratic marginal cost of net dispatch of 1 MWh. A static scalar, or a "
@@ -181,7 +181,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    marginal_cost_storage: float | Sequence[ExtendedFloat] | None = Field(
+    marginal_cost_storage: float | FloatArray | None = Field(
         default=None,
         description=(
             "Marginal cost of energy storage of 1 MWh for one hour. A static scalar, "
@@ -197,7 +197,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    overnight_cost: ExtendedFloat | None = Field(
+    overnight_cost: float | None = Field(
         default=None,
         description=(
             "Overnight (upfront) investment cost per MWh. If specified, PyPSA "
@@ -206,7 +206,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    discount_rate: ExtendedFloat | None = Field(
+    discount_rate: float | None = Field(
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
@@ -222,7 +222,7 @@ class Store(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    standing_loss: float | Sequence[ExtendedFloat] | None = Field(
+    standing_loss: float | FloatArray | None = Field(
         default=None,
         description=(
             "Losses per hour to energy level. A static scalar, or a per-timestep "
@@ -240,7 +240,7 @@ class Store(ComponentModel):
         description="Build year",
         json_schema_extra={"registry_default": 0},
     )
-    lifetime: ExtendedFloat | None = Field(
+    lifetime: float | None = Field(
         default=None,
         description="Lifetime",
         json_schema_extra={"registry_default": "Infinity"},

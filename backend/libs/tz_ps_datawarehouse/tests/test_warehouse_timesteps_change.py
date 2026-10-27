@@ -27,7 +27,6 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
-    ExtendedFloat,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -154,12 +153,14 @@ def _kept(count: int) -> tuple[int, ...]:
     return tuple(index for index in range(1, count) if index != 300)
 
 
-def _series_of(network: NetworkModel, attribute: str) -> tuple[ExtendedFloat, ...] | None:
+def _series_of(network: NetworkModel, attribute: str) -> tuple[float, ...] | None:
     held = network.find_component(
         ComponentModel(name="gas", component_type="Generator").component_key
     )
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get(attribute)
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get(attribute)
 
 
 def _slice(warehouse: NetworkWarehouse, count: int) -> NetworkModel:

@@ -7,7 +7,7 @@ coerced as its family's base field is.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import cache
 from typing import Any, ClassVar, Literal, Self
 
@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_models import ComponentModel, ComponentType, ExtendedFloat, PortFamily
+from tz_ps_models import ComponentModel, ComponentType, FloatArray, PortFamily
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 from tz_ps_models.values import is_series_value
 
@@ -221,9 +221,9 @@ def _build_annotation(parameter: ParameterType, registry: Registry) -> Any:
         return Literal[entry.one_of]
     match parameter.value_type:
         case ValueType.FLOAT if parameter.series_support is SeriesSupport.OPTIONAL:
-            return ExtendedFloat | Sequence[ExtendedFloat]
+            return float | FloatArray
         case ValueType.FLOAT:
-            return ExtendedFloat
+            return float
         case ValueType.BOOL:
             return StrictBool
         case ValueType.INT:

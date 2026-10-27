@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import cast
-
 from tz_ps_models import (
     ComponentModel,
     ConstraintResult,
@@ -15,7 +13,6 @@ from tz_ps_models import (
 )
 from tz_ps_models.job import FailureReason
 from tz_ps_models.run_result import RunAttribute
-from tz_ps_models.types import ExtendedFloat
 
 
 def build_run_result(network: NetworkModel) -> RunResult:
@@ -23,10 +20,9 @@ def build_run_result(network: NetworkModel) -> RunResult:
         framework_name=network.framework_name,
         timesteps=network.timesteps,
         attributes=tuple(
-            # _is_a_number is what narrows the value to an ExtendedFloat.
-            RunAttribute(name=name, value=cast(ExtendedFloat, value))
+            RunAttribute(name=name, value=number)
             for name, value in network.metadata.items()
-            if _is_a_number(value)
+            if (number := _as_number(value)) is not None
         ),
         result_parameters={
             component.component_key: outputs
@@ -49,27 +45,17 @@ def _list_constraint_results(network: NetworkModel) -> list[ConstraintResult]:
         results.append(
             ConstraintResult(
                 name=constraint.name,
-                dual=_as_dual(dual),
+                dual=_as_number(dual),
                 binding=binding,
             )
         )
     return results
 
 
-def _as_dual(value: object) -> float | None:
+def _as_number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
-
-
-def _is_a_number(value: object) -> bool:
-    """A bool is not, and a string is only when it spells a value no float can hold —
-    those sentinels are what an unbounded objective is reported as."""
-    if isinstance(value, bool):
-        return False
-    if isinstance(value, str):
-        return value in ("Infinity", "-Infinity", "NaN")
-    return isinstance(value, (int, float))
 
 
 def _list_output_parameters(

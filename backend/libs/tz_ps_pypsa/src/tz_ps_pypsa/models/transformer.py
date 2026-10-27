@@ -6,11 +6,10 @@
 
 """Transformer component model (input fields only)."""
 
-from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel, FloatArray
 from tz_ps_models.values import CurvePoints
 
 
@@ -123,7 +122,7 @@ class Transformer(ComponentModel):
         description="If `s_nom_extendable=True`, set the minimum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": 0},
     )
-    s_nom_max: ExtendedFloat | None = Field(
+    s_nom_max: float | None = Field(
         default=None,
         description="If `s_nom_extendable=True`, set the maximum value of `s_nom_opt`.",
         json_schema_extra={"registry_default": "Infinity"},
@@ -132,7 +131,7 @@ class Transformer(ComponentModel):
         default=None,
         description="If `s_nom` is extendable in optimization, set the value of `s_nom_opt`.",
     )
-    s_max_pu: float | Sequence[ExtendedFloat] | None = Field(
+    s_max_pu: float | FloatArray | None = Field(
         default=None,
         description=(
             "The maximum allowed absolute flow per unit of `s_nom` for the "
@@ -149,7 +148,7 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    overnight_cost: ExtendedFloat | None = Field(
+    overnight_cost: float | None = Field(
         default=None,
         description=(
             "Overnight (upfront) investment cost per MVA. If specified, PyPSA "
@@ -158,7 +157,7 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": "NaN"},
     )
-    discount_rate: ExtendedFloat | None = Field(
+    discount_rate: float | None = Field(
         default=None,
         description=(
             "Discount rate for annuity calculation when using `overnight_cost`. "
@@ -207,7 +206,7 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    phase_shift: float | Sequence[ExtendedFloat] | None = Field(
+    phase_shift: float | FloatArray | None = Field(
         default=None,
         description=(
             "Voltage phase angle shift setpoint. Ignored if type defined. Sign "
@@ -250,12 +249,12 @@ class Transformer(ComponentModel):
         description="Build year of transformer.",
         json_schema_extra={"registry_default": 0},
     )
-    lifetime: ExtendedFloat | None = Field(
+    lifetime: float | None = Field(
         default=None,
         description="Lifetime of transformer.",
         json_schema_extra={"registry_default": "Infinity"},
     )
-    v_ang_min: ExtendedFloat | None = Field(
+    v_ang_min: float | None = Field(
         default=None,
         description=(
             "Deprecated and ignored. `v_ang_max` applies symmetrically as an absolute "
@@ -263,7 +262,7 @@ class Transformer(ComponentModel):
         ),
         json_schema_extra={"registry_default": "-Infinity"},
     )
-    v_ang_max: ExtendedFloat | None = Field(
+    v_ang_max: float | None = Field(
         default=None,
         description=(
             "Maximum magnitude of the voltage angle difference across the transformer "

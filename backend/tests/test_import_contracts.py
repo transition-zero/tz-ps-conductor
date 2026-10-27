@@ -434,6 +434,7 @@ def test_the_models_package_does_not_depend_on_pandas() -> None:
     with (models / "pyproject.toml").open("rb") as handle:
         dependencies = tomllib.load(handle)["project"]["dependencies"]
     assert [re.split(r"[<>=!~\[ ]", dependency)[0] for dependency in dependencies] == [
+        "numpy",
         "pydantic",
         "tz-ps-constraints",
     ]
