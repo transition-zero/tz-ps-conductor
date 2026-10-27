@@ -501,5 +501,5 @@ test_the_results_of_a_run_that_reported_no_objective_are_refused
 test_a_version_delete_refused_for_case_is_status_slug_on_a_backend_warehouse[a delete of the only version-versioned-409-last-version]
 test_the_only_version_is_refused_as_the_last_one_on_a_backend_warehouse[versioned]
 
-## the PostgreSQL warehouse stores no resolution or carried data yet
+## the PostgreSQL warehouse stores no resolution or carried data yet (#1190)
 test_the_resolution_survives_a_save_and_a_restart
