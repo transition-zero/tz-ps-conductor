@@ -575,9 +575,6 @@ test.describe("Save as new network", () => {
 			.getByRole("button", { name: "Save as…" })
 			.click();
 		const dialog = page.getByRole("dialog", { name: "Save as new network" });
-		await expect(
-			dialog.getByRole("combobox", { name: "From version" }),
-		).toHaveText(/v2 Seed the Iberian network/);
 		await dialog.getByLabel("Name").fill("Before the wind");
 
 		// Act
@@ -592,7 +589,7 @@ test.describe("Save as new network", () => {
 	});
 });
 
-test("Load a model imports a PyPSA file as the network's first version", async ({
+test("Load a network imports a PyPSA file as the network's first version", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -600,14 +597,16 @@ test("Load a model imports a PyPSA file as the network's first version", async (
 	const project = uniqueName(testInfo, "Imports");
 	await createProject(request, { name: project });
 	const dialog = await openNewNetwork(page, project);
-	await dialog.getByRole("tab", { name: "Load a model" }).click();
+	await dialog.getByRole("tab", { name: "Load a network" }).click();
 	await dialog.getByLabel("Name").fill("Old writer");
 	const chooser = page.waitForEvent("filechooser");
-	await dialog.getByRole("button", { name: "Model file Choose file" }).click();
+	await dialog
+		.getByRole("button", { name: "Network file Choose file" })
+		.click();
 	await (await chooser).setFiles(OLD_PYPSA_FILE);
 
 	// Act
-	await dialog.getByRole("button", { name: "Import model" }).click();
+	await dialog.getByRole("button", { name: "Import network" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(networkUrl(project, "Old writer"), {

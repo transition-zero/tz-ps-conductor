@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-solver-pypsa"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # No tz-ps-runner dependency: a solver is pure compute. It implements the Solver
 # contract from tz-ps-ports (the shared plug-in contracts), not the runner.
 # This solver is the only component that runs pypsa, so it declares the runtime here;
@@ -28,6 +28,10 @@ pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 # Imported before a solve process applies its memory limit.
 [project.entry-points."tz_ps_composer.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
+
+[project.entry-points."tz_ps_composer.library_loggers"]
+pypsa = "pypsa"
+linopy = "linopy"
 
 [dependency-groups]
 # The in-memory object store and the input handover writer the tests build requests with.

@@ -6,6 +6,7 @@ The portable behaviour lives in test_run_store_contract.py.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -52,6 +53,42 @@ def test_a_finished_stamp_survives_reopening(database_url: str) -> None:
     store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert SqliteRunStore(database_url).get(submission.run_id).finished_at is not None
+
+
+def test_a_replayed_idempotency_key_logs_one_info_naming_its_run(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Arrange
+    store = SqliteRunStore(database_url)
+    first = store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+
+    # Act
+    with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
+        store.submit(RunRequest(network=BASELINE), idempotency_key="retry-me")
+
+    # Assert
+    records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (logging.INFO, f"run {first.run_id!r} answered a replayed idempotency key")
+    ]
+
+
+def test_a_submission_of_an_unsaved_network_logs_that_it_names_none(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Act
+    with caplog.at_level(logging.INFO, logger=sqlite_run_store.__name__):
+        submission = SqliteRunStore(database_url).submit(RunRequest())
+
+    # Assert
+    records = [record for record in caplog.records if record.name == sqlite_run_store.__name__]
+    assert [(record.levelno, record.getMessage()) for record in records] == [
+        (
+            logging.INFO,
+            f"submitted run {submission.run_id!r} as job {submission.job_id!r} "
+            "for a network never saved",
+        )
+    ]
 
 
 def _explode(*args: object, **kwargs: object) -> None:
@@ -152,19 +189,45 @@ def test_an_unreadable_outcome_leaves_a_succeeded_job_without_one(database_url: 
     assert job.outcome is None
 
 
-def test_an_unreadable_outcome_is_logged_with_the_value_that_was_stored(
+def test_an_unreadable_outcome_logs_one_error_naming_the_job_and_not_the_stored_text(
     database_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The log is the only place the stored value survives; the wire gets fixed wording."""
     store = SqliteRunStore(database_url)
     job_id = store.create_job(RUN)
     store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
     _overwrite_outcome(database_url, job_id, _NEWER_OUTCOME)
 
+    # Act
     with caplog.at_level(logging.ERROR):
         SqliteRunStore(database_url).get_job(job_id)
 
-    assert any(_NEWER_REASON in record.getMessage() for record in caplog.records)
+    # Assert
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert job_id in message
+    assert "failure_reason" in message
+    assert _NEWER_REASON not in message
+    assert "gave up" not in message
+
+
+def test_an_unreadable_outcome_with_many_problems_logs_a_bounded_message(
+    database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = SqliteRunStore(database_url)
+    job_id = store.create_job(RUN)
+    store.record_outcome(job_id, Outcome.build_failure(FailureReason.TIMED_OUT))
+    unexpected = {f"unexpected_field_{number}_" + "x" * 200: number for number in range(100)}
+    _overwrite_outcome(database_url, job_id, json.dumps(unexpected))
+
+    # Act
+    with caplog.at_level(logging.ERROR):
+        SqliteRunStore(database_url).get_job(job_id)
+
+    # Assert
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert job_id in message
+    assert len(message) < 600
 
 
 def test_the_database_file_is_created_under_a_missing_directory(tmp_path: Path) -> None:

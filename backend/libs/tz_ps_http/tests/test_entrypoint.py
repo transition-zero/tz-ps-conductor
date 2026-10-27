@@ -162,7 +162,7 @@ def test_warehouse_dependency_returns_the_shared_warehouse() -> None:
     assert get_warehouse_dependency() is get_warehouse()
 
 
-def test_main_starts_uvicorn_on_the_configured_address(
+def test_main_starts_uvicorn_on_the_configured_address_with_our_logging(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     run = MagicMock()
@@ -177,7 +177,7 @@ def test_main_starts_uvicorn_on_the_configured_address(
     entrypoint.main()
 
     run.assert_called_once()
-    assert run.call_args.kwargs == {"host": "0.0.0.0", "port": 9999}
+    assert run.call_args.kwargs == {"host": "0.0.0.0", "port": 9999, "log_config": None}
 
 
 def test_main_ignores_bare_host_and_port_env_vars(

@@ -11,7 +11,7 @@ import { configureGridForTests } from "#/lib/data-grid/testing";
 import { clearIndexedDb, installIndexedDb } from "./indexed-db";
 import { server } from "./server";
 
-// jsdom lacks these. The sidebar and next-themes read matchMedia, the resizable
+// jsdom lacks these. The sidebar and the theme provider read matchMedia, the resizable
 // panels and Base UI popups observe sizes, cmdk scrolls its active item into view,
 // and Base UI's ScrollArea polls running animations.
 window.matchMedia ??= (query: string) =>

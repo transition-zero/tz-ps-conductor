@@ -5,6 +5,7 @@ import { getListComponentsMockHandler } from "#/sdk/generated/components/compone
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
+	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -30,7 +31,13 @@ import {
 	version,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const RUN_ID = "3f2a91c4-0d6b-4f7e-8a1c-93e5b2d7f014";
@@ -236,4 +243,37 @@ test("a version id the network does not hold shows a not-found state that links 
 		"href",
 		`${NETWORK_PATH}/versions`,
 	);
+});
+
+test("Save as on a version's page copies that version", async () => {
+	// Arrange
+	serveVersions();
+	const sent: { version_id?: string } = {};
+	server.use(
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const body = (await request.json()) as {
+				name: string;
+				project: string;
+				version_id?: string;
+			};
+			sent.version_id = body.version_id;
+			return network(body.project, body.name);
+		}),
+	);
+	await renderWithRouter({ initialLocation: VERSION_PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save as…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save as new network",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
+	);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+	// Assert
+	await waitFor(() => expect(sent.version_id).toBe("v-3"));
 });

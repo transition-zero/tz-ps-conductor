@@ -369,9 +369,9 @@ test("expanding a project with no networks offers New network, which opens its d
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("dialog", { name: "New network in Sandbox" }),
-	).toBeVisible();
+	const dialog = await screen.findByRole("dialog", { name: "New network" });
+	expect(dialog).toBeVisible();
+	expect(within(dialog).getByLabelText("Project")).toHaveTextContent("Sandbox");
 });
 
 test("expanding a project whose networks cannot be listed says so", async () => {
@@ -496,7 +496,7 @@ test("a project's node menu offers New network, Import network and Delete, <No P
 	expect(reservedItems).toEqual(["New network", "Import network"]);
 });
 
-test("Import network in a project's node menu opens New network on Load a model", async () => {
+test("Import network in a project's node menu opens New network on Load a network", async () => {
 	// Arrange
 	server.use(
 		getListProjectsMockHandler(
@@ -515,7 +515,7 @@ test("Import network in a project's node menu opens New network on Load a model"
 
 	// Assert
 	const dialog = within(await screen.findByRole("dialog"));
-	expect(dialog.getByRole("tab", { name: "Load a model" })).toHaveAttribute(
+	expect(dialog.getByRole("tab", { name: "Load a network" })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);

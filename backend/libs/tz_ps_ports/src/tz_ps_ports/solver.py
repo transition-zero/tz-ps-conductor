@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
@@ -97,6 +97,10 @@ class SolveRequest:
     """Where the solver writes its output while it solves, for this attempt alone. A
     solver may ignore it."""
 
+    log_context: Mapping[str, str] = field(default_factory=dict)
+    """The ids each log record of this solve names, as ``set_log_context`` takes them. A
+    solver that solves in another process sets them there."""
+
     cancellation: SolveCancellation = _NeverCancelled()
     """A solver that can stop part way may ask it while it solves. When it answers
     True, the solver stops, writes no output handover and raises
@@ -109,6 +113,7 @@ class SolveRequest:
             params=dict(self.params),
             input_handover=self.input_handover.as_record(),
             output_handover=self.output_handover.as_record(),
+            log_context=dict(self.log_context),
         )
 
     @classmethod
@@ -121,6 +126,7 @@ class SolveRequest:
             input_handover=NetworkHandover.build_from_record(record.input_handover, object_store),
             output_handover=NetworkHandover.build_from_record(record.output_handover, object_store),
             log=log,
+            log_context=record.log_context,
         )
 
 
@@ -135,6 +141,7 @@ class SolveRequestRecord:
     params: dict[str, object]
     input_handover: NetworkHandoverRecord
     output_handover: NetworkHandoverRecord
+    log_context: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

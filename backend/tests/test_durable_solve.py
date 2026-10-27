@@ -5,6 +5,7 @@ singleton never leaks into the rest of the suite.
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import pytest
 import tz_ps_pypsa
+from dbos import DBOS
 from tz_ps_datawarehouse import RunRequest, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import (
@@ -40,6 +42,8 @@ from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
 _SOLVE_TIMEOUT_SECONDS = 30.0
+_LOG = "composer.log"
+_LOG_LINE = re.compile(r"\S+ \S+ (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? ")
 
 
 @pytest.fixture
@@ -51,7 +55,18 @@ def durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     stop_runner()
 
 
-def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.fixture
+def logged_durable_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Runner]:
+    _configure_storage(monkeypatch, tmp_path, logging={"file": {"path": str(tmp_path / _LOG)}})
+
+    yield build_runner()
+
+    stop_runner()
+
+
+def _configure_storage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **sections: dict[str, object]
+) -> None:
     """Config is read once and cached, so point the env var then drop the cache."""
     monkeypatch.setenv(
         ENV_VAR,
@@ -60,6 +75,7 @@ def _configure_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
                 "storage": {"root_path": str(tmp_path)},
                 # The five- then fifteen-second default waits are far too long here.
                 "durable": {"storage_backoff_seconds": 0.01, "storage_backoff_rate": 1.0},
+                **sections,
             }
         ),
     )
@@ -240,6 +256,27 @@ class TestAFailedPublish:
         outcome = durable_runner.find_outcome(run_id)
         assert outcome is not None
         assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+
+    def test_the_failure_is_logged_once_by_the_runner_naming_the_job(
+        self, logged_durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path
+    ) -> None:
+        # Act
+        run_id = self._failed_run(logged_durable_runner, stored_dispatch)
+        # DBOS logs how a workflow ended before it counts the workflow as ended.
+        DBOS.destroy(workflow_completion_timeout_sec=int(_SOLVE_TIMEOUT_SECONDS))
+
+        # Assert
+        job_id = logged_durable_runner.get_latest_job(run_id).job_id
+        lines = (tmp_path / _LOG).read_text(encoding="utf-8").splitlines()
+        errors = [
+            (match["name"], (match["context"] or "").split())
+            for match in map(_LOG_LINE.match, lines)
+            if match is not None and match["level"] == "ERROR"
+        ]
+        names = [name for name, _ in errors]
+        assert names.count("tz_ps_durable_runner.runtime") == 1
+        assert "dbos" not in names
+        assert all(f"job={job_id}" in context for _, context in errors)
 
     def test_the_handover_is_deleted(
         self, durable_runner: Runner, stored_dispatch: NetworkRef, tmp_path: Path

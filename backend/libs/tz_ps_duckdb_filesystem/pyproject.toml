@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-duckdb-filesystem"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # The fsspec filesystem DuckDB resolves an `objectstore://` URL through. It is written
 # against the ObjectStore port and names no adapter, so one copy serves every backend.
 # It holds no contract, which is why it sits here and not in tz-ps-ports: a consumer that
