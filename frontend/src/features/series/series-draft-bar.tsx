@@ -2,6 +2,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { type TypeNames, typeNameOf } from "#/features/components/type-label";
+import {
+	UndoButton,
+	type UndoHistory,
+} from "#/features/components/undo-history";
 import { useAppForm } from "#/features/forms/app-form";
 import { plural } from "#/lib/format-number";
 import type { Network } from "#/sdk/generated/model/network";
@@ -44,10 +48,12 @@ export function SeriesDraftBar({
 	network,
 	draft,
 	typeNames,
+	history,
 }: {
 	network: Network;
 	draft: SeriesDraft;
 	typeNames: TypeNames;
+	history: UndoHistory;
 }) {
 	const [open, setOpen] = useState<"save" | "discard">();
 	const { project, name } = network;
@@ -96,6 +102,7 @@ export function SeriesDraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
+				<UndoButton history={history} />
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>
