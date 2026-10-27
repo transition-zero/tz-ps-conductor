@@ -229,7 +229,7 @@ def test_a_run_that_succeeded_before_a_restart_still_answers_for_its_parameters(
     restarted = _runner(solved.root)
     run_id = restarted.list_runs()[0].run.run_id
 
-    assert restarted.get_result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
+    assert restarted.get_result(run_id).result_parameters[_GAS][0].values.tolist() == [30.0, 20.0]
 
 
 def test_the_network_a_run_solved_survives_a_restart(solved: _Solved) -> None:
@@ -276,7 +276,7 @@ def test_a_repaired_run_still_serves_its_results(tmp_path: Path) -> None:
     read = _runner(tmp_path).get_result(run_id)
 
     assert read.attribute(OBJECTIVE) == 1500.0
-    assert read.result_parameters[_GAS][0].values == (30.0, 20.0)
+    assert read.result_parameters[_GAS][0].values.tolist() == [30.0, 20.0]
 
 
 def test_a_further_attempt_does_not_hide_the_results_the_run_holds(solved: _Solved) -> None:
@@ -286,7 +286,7 @@ def test_a_further_attempt_does_not_hide_the_results_the_run_holds(solved: _Solv
     run_id = restarted.list_runs()[0].run.run_id
     restarted.runs.create_job(run_id)
 
-    assert restarted.get_result(run_id).result_parameters[_GAS][0].values == (30.0, 20.0)
+    assert restarted.get_result(run_id).result_parameters[_GAS][0].values.tolist() == [30.0, 20.0]
 
 
 def test_one_entry_per_solve_however_many_attempts_it_took(solved: _Solved) -> None:

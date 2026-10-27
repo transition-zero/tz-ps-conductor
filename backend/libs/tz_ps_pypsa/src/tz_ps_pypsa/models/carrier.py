@@ -9,7 +9,7 @@
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel
 
 
 class Carrier(ComponentModel):
@@ -48,7 +48,7 @@ class Carrier(ComponentModel):
             "for carrier `gas`)"
         ),
     )
-    max_growth: ExtendedFloat | None = Field(
+    max_growth: float | None = Field(
         default=None,
         description="Maximum new installed capacity per investment period",
         json_schema_extra={"registry_default": "Infinity"},

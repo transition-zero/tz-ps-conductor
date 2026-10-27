@@ -279,10 +279,15 @@ test("a version listing without the network's version says the version is unknow
 	});
 
 	// Assert
-	const current = within(
-		await screen.findByRole("region", { name: "Current version" }),
+	const history = within(
+		await screen.findByRole("region", { name: "History" }),
 	);
-	expect(await current.findByText("Unknown version")).toBeInTheDocument();
+	const current = within(
+		within(await history.findByRole("list")).getAllByRole(
+			"listitem",
+		)[0] as HTMLElement,
+	);
+	expect(current.getByText("Unknown version")).toBeInTheDocument();
 	expect(current.queryByText("Baseline")).not.toBeInTheDocument();
 });
 

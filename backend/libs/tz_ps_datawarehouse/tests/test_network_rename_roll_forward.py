@@ -57,12 +57,14 @@ def _network(key: NetworkKey) -> NetworkModel:
     return network
 
 
-def _read_values(networks: JsonNetworkWarehouse | GitJsonNetworkWarehouse) -> object:
+def _read_values(networks: JsonNetworkWarehouse | GitJsonNetworkWarehouse) -> tuple[float, ...]:
     held = networks.get_version(NEW).network.find_component(
         ComponentKey(name="gas", component_type="Generator")
     )
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}["p"]
+    return {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}[
+        "p"
+    ]
 
 
 def _stop(*args: object, **kwargs: object) -> None:

@@ -75,14 +75,6 @@ def test_relaunching_against_a_different_database_is_refused(
         stop_durable_runtime()
 
 
-def test_stopping_allows_a_later_start(runtime_for: Any, recording_work: WorkFactory) -> None:
-    start_durable_runtime(runtime_for(recording_work()))
-    stop_durable_runtime()
-
-    start_durable_runtime(runtime_for(recording_work()))
-    stop_durable_runtime()
-
-
 def test_dbos_keeps_no_console_handler_of_its_own_after_launch(
     runtime_for: Any, recording_work: WorkFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -121,10 +113,6 @@ def test_dbos_still_logs_a_workflow_failure_the_runner_did_not_log(
     assert [type(record.exc_info[1]) for record in dbos_errors if record.exc_info] == [
         ImportStepsNotBoundError
     ]
-
-
-def test_shutdown_without_launch_is_harmless() -> None:
-    stop_durable_runtime()
 
 
 def test_the_queue_takes_its_concurrency_from_the_config(

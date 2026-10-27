@@ -49,7 +49,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     build_series_change,
     build_sliced_change,
     build_solved_change,
-    stage_content,
+    write_staged_content,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
@@ -229,12 +229,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         request = UpdateRequest(
             key, content, title, status, description, expected_version_id, restored_from
         )
-        async with self._hold_the_attempt(request):
+        async with self._build_attempt_lock(request):
             if isinstance(content, SolveResult):
                 replayed = await self._find_replayed_version(key, content.authored_by.attempt_id)
                 if replayed is not None:
                     return build_version_info(replayed)
-            written = await self._stage_and_write(request, parent_version_id)
+            written = await self._write_version_through_staging(request, parent_version_id)
         logger.info(
             "saved version %d of network %r (project %r)",
             written.version_number,
@@ -244,7 +244,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         return build_version_info(written)
 
     @asynccontextmanager
-    async def _hold_the_attempt(self, request: UpdateRequest) -> AsyncIterator[None]:
+    async def _build_attempt_lock(self, request: UpdateRequest) -> AsyncIterator[None]:
         """Calls that publish one attempt run one at a time, because they stage, move and
         discard rows under one staging key."""
         content = request.content
@@ -261,11 +261,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             finally:
                 await connection.execute(_UNLOCK_THE_ATTEMPT, attempt)
 
-    async def _stage_and_write(
+    async def _write_version_through_staging(
         self, request: UpdateRequest, parent_version_id: VersionId
     ) -> Row[Any]:
         staged = await asyncio.to_thread(
-            stage_content, self._attachment, request.key, request.content
+            write_staged_content, self._attachment, request.key, request.content
         )
         try:
             return await self._write_version(request, parent_version_id, staged)
@@ -313,7 +313,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             await asyncio.to_thread(
                 write_handover_objects, self._attachment, handover, topology, series
             )
-            await self._confirm_still_held(key, rows.found)
+            await self._validate_still_held(key, rows.found)
         except Exception:
             handover.discard()
             raise
@@ -335,13 +335,13 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         ]
         try:
             await asyncio.to_thread(copy_series, self._attachment, target, selected)
-            await self._confirm_still_held(key, rows.found)
+            await self._validate_still_held(key, rows.found)
         except Exception:
             target.discard()
             raise
         return rows.build_record(key)
 
-    async def _confirm_still_held(self, key: NetworkKey, found: VersionAt) -> None:
+    async def _validate_still_held(self, key: NetworkKey, found: VersionAt) -> None:
         """A copy runs after its read's transaction ends, so a delete in between takes rows
         the copy then lacks. A deleted version never comes back, and its number is never
         given again."""

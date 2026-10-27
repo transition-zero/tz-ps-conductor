@@ -97,7 +97,7 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `network.last_version_number` plus one (revision 0007), so a run that stored a deleted
   version's id never reads another version through it.
 - **A copy out to parquet checks that its version is still there after the copy**
-  (`_confirm_still_held`). `write_handover` and `write_input_series` read the row ids in
+  (`_validate_still_held`). `write_handover` and `write_input_series` read the row ids in
   one transaction and copy them through DuckDB after it ends, so a delete in between would
   leave a short parquet. A version deleted meanwhile raises `VersionNotFoundError`, and
   the objects are discarded.

@@ -24,7 +24,7 @@ async def build_delete_refusal(
     """None when nothing refuses the delete. ``network`` must be locked for a write, so no
     save adds a child meanwhile."""
     version_id = VersionId(str(version.version_number))
-    total, derived = await _count_versions(connection, version)
+    total, derived = await _read_version_counts(connection, version)
     if total == 1:
         return LastVersionError(key, version_id)
     if version.version_number == network.current_version_number:
@@ -34,7 +34,7 @@ async def build_delete_refusal(
     return None
 
 
-async def _count_versions(connection: AsyncConnection, version: Row[Any]) -> tuple[int, int]:
+async def _read_version_counts(connection: AsyncConnection, version: Row[Any]) -> tuple[int, int]:
     """Every version of the network, and those that name ``version`` as their parent."""
     names_it = VERSION.c.parent_version_number == version.version_number
     statement = select(func.count(), func.count().filter(names_it)).where(

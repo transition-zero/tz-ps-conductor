@@ -17,7 +17,9 @@ def test_a_three_port_link_type_checks_and_holds_its_ports() -> None:
     link = Link(name="l3", bus0="a", bus1="b", bus2="c", efficiency2=[0.9, 0.9, 0.9])
 
     assert link.serialize_write_body()["bus2"] == "c"
-    assert [(p.attribute, p.values) for p in link.parameters] == [("efficiency2", (0.9, 0.9, 0.9))]
+    assert [(p.attribute, p.values.tolist()) for p in link.parameters] == [
+        ("efficiency2", [0.9, 0.9, 0.9])
+    ]
 
 
 def test_a_three_port_process_type_checks_and_holds_its_ports() -> None:
