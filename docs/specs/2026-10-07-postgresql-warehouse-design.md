@@ -627,7 +627,7 @@ This part leaves three items to a later part:
 | A run's save of 8,000 output series | Under a fixed budget, measured on the CI runner and recorded in the test. |
 | Database size after 100 solved versions, from `pg_total_relation_size` | Inputs stay under 10 MB; outputs grow linearly and nothing else does. |
 
-They run in a separate job that is not part of the draft guard, because each takes minutes.
+No part of this epic adds them. A nightly job will run them later, because each takes minutes.
 
 ## 13. Sizes
 
@@ -650,6 +650,6 @@ The numbers in this document rest on these estimates, not yet confirmed against 
    - Then the engine's settings of section 11.1 (#847): test a pooled connection before use, so a connection a restart left stale costs no request; limit the time to connect, the time of one command and the time of one call; and size the pool for the 40 AnyIO worker threads.
 3. `NetworkWarehouse` with lineage reads, the first keyframe and a person's save; no series.
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
-5. Keyframes, `delete_version` and the performance tests.
+5. Keyframes and `delete_version`. The performance tests of section 12 are left to a later nightly job.
 6. The search of section 9, behind a port.
 7. The run store on PostgreSQL, in the same database and the same Alembic environment.

@@ -98,11 +98,9 @@ packages = ["src/tz_ps_composer"]
 # isolation (`uv run --directory libs/<member> pytest`) — the proof the split
 # is real.
 testpaths = ["tests", "libs"]
-# `make test-performance` runs the performance tests; a later `-m` replaces this one.
-addopts = ["--import-mode=importlib", "-m", "not performance"]
+addopts = ["--import-mode=importlib"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
-    "performance: asserts how a time grows; minutes, so the default run leaves it out",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
 ]
 

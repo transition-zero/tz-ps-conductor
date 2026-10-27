@@ -117,15 +117,6 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   through the GIN index on `ancestors`: the GIN index cannot narrow to one network, so
   every network would add to each lookup. A condition on an attribute must add
   `NOT is_unmapped`.
-- **The performance tests (design section 12) carry the `performance` marker,** which the
-  default run deselects through `addopts`. `make test-performance` runs them alone, and the
-  `performance` job in `backend.yml` runs that target; the CI test shards name
-  `not performance` beside `not calliope`, because a later `-m` replaces the one in
-  `addopts`. Each asserts a ratio between two times, never a time, except two counts. A
-  read's time is mostly the model built in Python, so the keyframe test counts the rows a
-  read of an old version applies past its keyframe. A search's time stays under its bound
-  with its index dropped, so the search test also counts the rows each scan of its plan
-  reads, from `EXPLAIN (ANALYZE)`.
 
 ## The SQL adapters
 
