@@ -20,7 +20,8 @@ class WorkflowRunStore(Protocol):
         self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
     ) -> WorkflowRunRecord:
         """Records the run as queued, run by ``executor_id``. Raises
-        WorkflowRunAlreadyExistsError for a run id that the store holds."""
+        WorkflowRunAlreadyExistsError for a run id that the store holds, and NulCharacterError,
+        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character."""
         ...
 
     def get(self, run_id: str) -> WorkflowRunRecord: ...
@@ -48,7 +49,8 @@ class WorkflowRunStore(Protocol):
     def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
         """Moves a live run from ``held_by`` to ``executor_id``, and clears its note, in one
         write guarded on both. So of the processes that take over one run, one alone gets
-        APPLIED; another gets CONFLICT, as does a run that has ended."""
+        APPLIED; another gets CONFLICT, as does a run that has ended. Raises
+        NulCharacterError, writing nothing, when ``executor_id`` holds the NUL character."""
         ...
 
     def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:

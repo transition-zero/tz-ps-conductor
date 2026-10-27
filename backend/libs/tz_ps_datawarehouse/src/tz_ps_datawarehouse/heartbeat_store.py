@@ -9,7 +9,8 @@ class ExecutorHeartbeatStore(Protocol):
     storage root must read one clock."""
 
     def record_beat(self, executor_id: str, beat_at: float) -> None:
-        """Replaces the executor's last beat."""
+        """Replaces the executor's last beat. Raises NulCharacterError, writing nothing, when
+        ``executor_id`` holds the NUL character."""
         ...
 
     def list_live_executor_ids(self, since: float) -> list[str]:
