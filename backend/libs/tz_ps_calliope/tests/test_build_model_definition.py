@@ -4,7 +4,9 @@ from collections.abc import Hashable
 from typing import Any
 
 import pandas as pd
+import pytest
 import yaml
+from pydantic import ValidationError
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.export import build_model_definition
 from tz_ps_models import Parameter, ValueKind
@@ -164,6 +166,27 @@ def test_a_constant_parameter_on_an_output_attribute_is_not_exported() -> None:
     rows = _constant_rows(network)
 
     assert rows == {}
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        [1.0 + 2.0j, 3.0 + 0.0j],
+        pd.to_datetime(["2020-01-01", "2020-01-02"]),
+        pd.to_timedelta([1, 2], "s"),
+    ],
+    ids=["complex", "dates", "durations"],
+)
+def test_a_series_with_no_float64_form_is_refused_rather_than_cast(column: Any) -> None:
+    network = _build_two_node_network()
+    frames = {
+        ("TechNode", "source_use_max"): pd.DataFrame(
+            {"ccgt@region1": column}, index=list(network.model.timesteps)
+        )
+    }
+
+    with pytest.raises(ValidationError, match="valid number"):
+        build_model_definition(network.model, frames)
 
 
 def test_math_files_hold_the_content_calliope_reads() -> None:

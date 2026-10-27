@@ -12,7 +12,7 @@ from pydantic import (
     TypeAdapter,
     ValidatorFunctionWrapHandler,
 )
-from pydantic_core import core_schema
+from pydantic_core import InitErrorDetails, ValidationError, core_schema
 
 NON_FINITE_BY_SPELLING: Mapping[str, float] = {
     "NaN": math.nan,
@@ -20,6 +20,9 @@ NON_FINITE_BY_SPELLING: Mapping[str, float] = {
     "-Infinity": -math.inf,
 }
 """How JSON spells a number no JSON number can hold, as ``ExtendedFloat`` publishes it."""
+
+_KINDS_WITH_NO_FLOAT64_FORM = frozenset({"c", "M", "m"})
+"""numpy's dtype kinds for a complex number, a date and a duration."""
 
 
 def build_float_array(values: object) -> npt.NDArray[np.float64]:
@@ -36,37 +39,30 @@ def _validate_float_array(
 ) -> npt.NDArray[np.float64]:
     """A read-only float64 copy of ``values``. A JSON ``null`` reads as NaN, as the readers of
     a stored series accept it."""
+    _validate_float64_form(values)
     try:
-        array = _build_real_float_array(values)
+        array = np.array(values, dtype=np.float64)
     except (TypeError, ValueError):
         # numpy does not say which item it refused, and pydantic does.
-        numbers = validate_numbers(_list_items(values))
+        numbers = validate_numbers(np.asarray(values, dtype=object).tolist())
         array = np.array(numbers, dtype=np.float64)
     if array.ndim != 1:
         raise ValueError(f"values must be one-dimensional, and these have {array.ndim} dimensions")
     return _build_read_only_view(array)
 
 
-def _build_real_float_array(values: object) -> npt.NDArray[np.float64]:
-    if _is_complex(values):
-        raise TypeError("a complex number has no float64 form")
-    return np.array(values, dtype=np.float64)
-
-
-def _list_items(values: object) -> object:
-    # pydantic reads a numpy complex scalar as its real part, and refuses a Python complex number.
-    if _is_complex(values):
-        return np.asarray(values).tolist()
-    return np.asarray(values, dtype=object).tolist()
-
-
-def _is_complex(values: object) -> bool:
-    # numpy casts a complex number to float64 by dropping the imaginary part, with only a warning,
-    # and a list of numpy complex scalars has no dtype of its own to check.
+def _validate_float64_form(values: object) -> None:
+    # numpy casts a complex number to its real part, and a date or a duration to its count of
+    # units, and pydantic reads a numpy scalar of each the same way.
     try:
-        return np.asarray(values).dtype.kind == "c"
+        array = np.asarray(values)
     except ValueError:
-        return False
+        return
+    if array.dtype.kind in _KINDS_WITH_NO_FLOAT64_FORM and array.size > 0:
+        raise ValidationError.from_exception_data(
+            "FloatArray",
+            [InitErrorDetails(type="float_type", loc=(0,), input=array.flat[0])],
+        )
 
 
 def _build_read_only_view(array: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:

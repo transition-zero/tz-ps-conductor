@@ -100,6 +100,20 @@ class TestAParameterHoldsAReadOnlyFloat64Array:
         with pytest.raises(ValidationError, match="valid number"):
             Parameter(attribute="p_max_pu", values=[np.complex128(1.0 + 2.0j), np.complex128(3.0)])
 
+    @pytest.mark.parametrize(
+        "written",
+        [
+            np.array(["2020-01-01", "2020-01-02"], dtype="datetime64[ns]"),
+            np.array([1, 2], dtype="timedelta64[s]"),
+            np.array([1, 2], dtype="timedelta64[ns]"),
+            [np.datetime64("2020-01-01", "ns")],
+        ],
+        ids=["dates", "durations", "nanosecond durations", "a list of dates"],
+    )
+    def test_a_time_is_refused_rather_than_cut_to_its_count_of_units(self, written: Any) -> None:
+        with pytest.raises(ValidationError, match="valid number"):
+            Parameter(attribute="p_max_pu", values=written)
+
     def test_a_table_of_values_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="one-dimensional"):
             Parameter(attribute="p_max_pu", values=[[1.0, 2.0]])

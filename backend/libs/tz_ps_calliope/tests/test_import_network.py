@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_models import ComponentModel, NetworkModel
@@ -210,6 +211,58 @@ def test_a_value_over_timesteps_is_a_series_on_its_component() -> None:
     np.testing.assert_array_equal(region1, [1.0, 2.0])
     np.testing.assert_array_equal(region2, [math.nan, 3.0])
     assert model.timesteps == ("2005-01-01T00:00:00", "2005-01-01T01:00:00")
+
+
+def test_a_series_with_a_gap_that_every_node_holds_alike_goes_on_the_tech() -> None:
+    read = _read_model(
+        {
+            "source_use_max": _over(
+                ("timesteps", "nodes", "techs"),
+                {
+                    (_TIMESTEPS[1], "region1", "ccgt"): 2.0,
+                    (_TIMESTEPS[1], "region2", "ccgt"): 2.0,
+                },
+            )
+        }
+    )
+
+    model = _import(read)
+
+    np.testing.assert_array_equal(
+        _find(model, "Tech", "ccgt").find_value("source_use_max"), [math.nan, 2.0]
+    )
+    assert _find(model, "TechNode", "ccgt@region1").find_value("source_use_max") is None
+
+
+def test_a_series_holding_text_is_refused_by_the_float_array_check() -> None:
+    read = _read_model(
+        {
+            "source_use_max": _over(
+                ("timesteps", "techs"),
+                {(_TIMESTEPS[0], "ccgt"): 1.0, (_TIMESTEPS[1], "ccgt"): "invalid"},
+            )
+        }
+    )
+
+    with pytest.raises(ValidationError, match="invalid"):
+        _import(read)
+
+
+def test_a_nan_that_every_node_holds_goes_on_the_tech() -> None:
+    read = _read_model(
+        {
+            "flow_cap_max": _over(
+                ("nodes", "techs"),
+                {("region1", "ccgt"): math.nan, ("region2", "ccgt"): math.nan},
+            )
+        }
+    )
+
+    model = _import(read)
+
+    held = _find(model, "Tech", "ccgt").metadata["flow_cap_max"]
+    assert isinstance(held, float) and math.isnan(held)
+    assert "flow_cap_max" not in _find(model, "TechNode", "ccgt@region1").metadata
 
 
 def test_a_transmission_value_that_differs_between_its_nodes_is_refused() -> None:

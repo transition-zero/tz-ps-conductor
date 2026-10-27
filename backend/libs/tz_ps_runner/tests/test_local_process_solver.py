@@ -175,6 +175,47 @@ def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code
     )
 
 
+class _EndedOnPollReceiver:
+    """Polls as a Windows pipe does once the child's end has closed."""
+
+    def __init__(self, receiver: multiprocessing.connection.Connection) -> None:
+        self._receiver = receiver
+
+    def __enter__(self) -> _EndedOnPollReceiver:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._receiver.close()
+
+    def poll(self, timeout: float) -> bool:
+        raise BrokenPipeError(109, "The pipe has been ended")
+
+
+def _pipe_ended_on_poll(
+    duplex: bool,
+) -> tuple[_EndedOnPollReceiver, multiprocessing.connection.Connection]:
+    receiver, sender = multiprocessing.connection.Pipe(duplex=duplex)
+    return _EndedOnPollReceiver(receiver), sender
+
+
+def test_a_pipe_that_ends_while_polled_is_a_solver_error_naming_its_exit_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setattr(local_process_solver._CONTEXT, "Pipe", _pipe_ended_on_poll)
+    build_prepared_solve = functools.partial(stand_ins.exit_without_a_response, 7)
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, build_prepared_solve).solve(_request())
+
+    # Assert
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        "the solve process exited with code 7 and sent no response",
+    )
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGKILL")
 def test_a_process_killed_with_sigkill_is_a_solver_error_that_names_running_out_of_memory(
     tmp_path: Path,
