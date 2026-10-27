@@ -22,6 +22,7 @@ export function draftEdits({
 	type,
 	incoming,
 	clearRefusal,
+	undoable,
 }: {
 	project: string;
 	network: string;
@@ -29,17 +30,20 @@ export function draftEdits({
 	type: string;
 	incoming: readonly IncomingField[];
 	clearRefusal: ComponentsEditor["clearRefusal"];
+	undoable: ComponentsEditor["undoable"];
 }): Pick<GridContext, "edit" | "rename" | "revert" | "reset" | "restore"> & {
 	editCells: (writes: readonly CellWrite[]) => void;
 } {
 	const keyOf = (row: DraftRow): EntryKey => ({ type, name: row.key });
+	const update = (change: (draft: Draft) => Draft) =>
+		undoable(() => updateDraft(project, network, base, change));
 	const change = (
 		row: DraftRow,
 		field: string | undefined,
 		apply: (draft: Draft, key: EntryKey) => Draft,
 	) => {
 		clearRefusal(type, row.key, field);
-		updateDraft(project, network, base, (draft) => apply(draft, keyOf(row)));
+		update((draft) => apply(draft, keyOf(row)));
 	};
 	return {
 		editCells: (writes) => {
@@ -49,7 +53,7 @@ export function draftEdits({
 			for (const { row, field } of writes) {
 				clearRefusal(type, row.key, field);
 			}
-			updateDraft(project, network, base, (draft) =>
+			update((draft) =>
 				writes.reduce(
 					(next, { row, field, value }) =>
 						editField(next, keyOf(row), field, value, row.saved),
@@ -76,9 +80,7 @@ export function draftEdits({
 			const restored =
 				(current && deletedBy(current, keyOf(row))) ?? keyOf(row);
 			clearRefusal(restored.type, restored.name);
-			updateDraft(project, network, base, (draft) =>
-				restoreComponent(draft, keyOf(row)),
-			);
+			update((draft) => restoreComponent(draft, keyOf(row)));
 		},
 	};
 }

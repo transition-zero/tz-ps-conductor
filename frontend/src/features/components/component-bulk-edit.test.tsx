@@ -23,8 +23,9 @@ import {
 	networkPage,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
-import { screen, userEvent, waitFor, within } from "#/test/render";
+import { act, screen, userEvent, waitFor, within } from "#/test/render";
 import { server } from "#/test/server";
+import { draftKey } from "./draft/store";
 
 const GENERATOR = componentTypeDescription("Generator", "generators", {
 	fields: [
@@ -313,5 +314,208 @@ describe("pasting into the range", () => {
 		expect(
 			await screen.findByText("1 pasted cell past the grid's edge left out."),
 		).toBeInTheDocument();
+	});
+});
+
+function draftBar() {
+	return screen.getByRole("region", { name: "Draft" });
+}
+
+function undoButton() {
+	return within(draftBar()).getByRole("button", { name: "Undo" });
+}
+
+async function pasteInto(
+	user: ReturnType<typeof userEvent.setup>,
+	value: number,
+) {
+	await user.paste(String(value));
+	await waitFor(() =>
+		expect(patches()).toMatchObject({ solar: { p_nom: value } }),
+	);
+}
+
+const generatorsOf = (name: string) =>
+	({
+		to: "/projects/$project/networks/$name/components/$type",
+		params: { project: "Iberia 2035", name, type: "generators" },
+	}) as const;
+
+describe("undoing", () => {
+	test("a bulk edit is one draft change, and Undo restores the draft as it was", async () => {
+		// Arrange
+		const user = await renderGenerators();
+		await user.click(cell("solar", "p_nom"));
+		await user.keyboard("{Shift>}");
+		await user.click(cell("ccgt", "p_max_pu"));
+		await user.keyboard("{/Shift}");
+		await user.paste("7\t8");
+		await waitFor(() =>
+			expect(patches()).toMatchObject({ ccgt: { p_max_pu: 7 } }),
+		);
+
+		// Act
+		await user.click(undoButton());
+
+		// Assert
+		await waitFor(() => expect(patches()).toEqual({ hydro: "delete" }));
+		expect(undoButton()).toBeDisabled();
+	});
+
+	test.each(["Control", "Meta"])(
+		"%s+Z in the grid undoes, as the Undo button does",
+		async (modifier) => {
+			// Arrange
+			const user = await renderGenerators();
+			await user.click(cell("solar", "p_nom"));
+			await user.keyboard("{Shift>}");
+			await user.click(cell("ccgt", "p_max_pu"));
+			await user.keyboard("{/Shift}");
+			await user.paste("7\t8");
+			await waitFor(() =>
+				expect(patches()).toMatchObject({ ccgt: { p_max_pu: 7 } }),
+			);
+
+			// Act
+			await user.keyboard(`{${modifier}>}z{/${modifier}}`);
+
+			// Assert
+			await waitFor(() => expect(patches()).toEqual({ hydro: "delete" }));
+			expect(undoButton()).toBeDisabled();
+		},
+	);
+
+	test("Ctrl+Z while a cell is being edited undoes the typing, not the draft", async () => {
+		// Arrange
+		const user = await renderGenerators();
+		await user.click(cell("solar", "p_nom"));
+		await user.paste("7");
+		await waitFor(() =>
+			expect(patches()).toMatchObject({ solar: { p_nom: 7 } }),
+		);
+		await user.click(cell("ccgt", "p_nom"));
+		await user.keyboard("{Enter}");
+		await screen.findByRole("textbox", { name: "P Nom" });
+
+		// Act
+		await user.keyboard("{Control>}z{/Control}");
+
+		// Assert
+		expect(patches()).toMatchObject({ solar: { p_nom: 7 } });
+		expect(undoButton()).toBeEnabled();
+	});
+
+	test("Undo takes back a single cell's edit", async () => {
+		// Arrange
+		const user = await renderGenerators();
+		await user.click(cell("ccgt", "p_nom"));
+		await user.keyboard("{Enter}");
+		const input = await screen.findByRole("textbox", { name: "P Nom" });
+		await user.clear(input);
+		await user.type(input, "5{Enter}");
+		await waitFor(() =>
+			expect(patches()).toEqual({ ccgt: { p_nom: 5 }, hydro: "delete" }),
+		);
+
+		// Act
+		await user.click(undoButton());
+
+		// Assert
+		await waitFor(() => expect(patches()).toEqual({ hydro: "delete" }));
+	});
+
+	test("Undo takes back the last 20 edits, and no more", async () => {
+		// Arrange
+		const user = await renderGenerators();
+		await user.click(cell("solar", "p_nom"));
+		for (let value = 1; value <= 21; value += 1) {
+			await pasteInto(user, 100 + value);
+		}
+
+		// Act
+		for (let step = 0; step < 20; step += 1) {
+			await user.click(undoButton());
+		}
+
+		// Assert
+		await waitFor(() =>
+			expect(patches()).toEqual({ solar: { p_nom: 101 }, hydro: "delete" }),
+		);
+		expect(undoButton()).toBeDisabled();
+	});
+
+	test("the history clears when the network changes", async () => {
+		// Arrange
+		arrange();
+		storeDraft(
+			[
+				{
+					op: "update",
+					type: "generators",
+					name: "solar",
+					patch: { p_nom: 3 },
+					before: { p_nom: 10 },
+				},
+			],
+			{ network: "iberia-copy" },
+		);
+		const { router } = await renderComponentGrid();
+		const user = userEvent.setup();
+		await user.click(
+			await screen.findByTestId(gridTestId.cell("solar", "p_nom")),
+		);
+		await pasteInto(user, 7);
+		expect(undoButton()).toBeEnabled();
+
+		// Act
+		await act(() => router.navigate(generatorsOf("iberia-copy")));
+		await waitFor(() =>
+			expect(draftBar()).toHaveTextContent("1 unsaved change"),
+		);
+		await act(() => router.navigate(generatorsOf("iberia-base")));
+
+		// Assert
+		await waitFor(() =>
+			expect(draftBar()).toHaveTextContent("2 unsaved changes"),
+		);
+		expect(undoButton()).toBeDisabled();
+	});
+
+	test("the history clears when the draft is discarded", async () => {
+		// Arrange
+		const user = await renderGenerators();
+		await user.click(cell("solar", "p_nom"));
+		await pasteInto(user, 7);
+		await user.click(
+			within(draftBar()).getByRole("button", { name: "Discard" }),
+		);
+		await user.click(
+			await screen.findByRole("button", { name: "Discard changes" }),
+		);
+		await waitFor(() => expect(storedDraft()).toBeNull());
+
+		// Act
+		storeDraft([
+			{
+				op: "update",
+				type: "generators",
+				name: "ccgt",
+				patch: { p_nom: 3 },
+				before: { p_nom: 20 },
+			},
+		]);
+		act(() => {
+			window.dispatchEvent(
+				new StorageEvent("storage", {
+					key: draftKey("Iberia 2035", "iberia-base"),
+				}),
+			);
+		});
+
+		// Assert
+		await waitFor(() =>
+			expect(draftBar()).toHaveTextContent("1 unsaved change"),
+		);
+		expect(undoButton()).toBeDisabled();
 	});
 });

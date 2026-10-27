@@ -1,4 +1,5 @@
 import {
+	ArrowLineDownIcon,
 	CaretDownIcon,
 	CopyIcon,
 	DownloadSimpleIcon,
@@ -109,11 +110,17 @@ interface DataGridProps<TRow> {
 	// The range's rows and columns in the order the grid shows them, whenever they
 	// change; undefined once it is cleared.
 	onCellRangeChange?: (range: CellRange | undefined) => void;
-	// After the wrapper's own Copy, Copy with headers and, with onCellRangeClear,
-	// Clear in the range's right-click menu.
+	// After the wrapper's own Copy, Copy with headers, and Clear and Fill down where
+	// their handlers are given, in the range's right-click menu.
 	menuItems?: DataGridMenuItem[];
 	// Delete or Backspace on the range, or on the focused cell when there is none.
 	onCellRangeClear?: (range: CellRange) => void;
+	// Ctrl/Cmd+D on a range of two or more rows. The grid then keeps the key from the
+	// browser, whose own use of it is to bookmark the page.
+	onCellRangeFillDown?: (range: CellRange) => void;
+	// Ctrl/Cmd+Z in a cell that is not being edited; an editor keeps the key for its
+	// own text.
+	onUndo?: () => void;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -279,6 +286,8 @@ export function DataGrid<TRow>({
 	onCellRangeChange,
 	menuItems = [],
 	onCellRangeClear,
+	onCellRangeFillDown,
+	onUndo,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
@@ -288,6 +297,8 @@ export function DataGrid<TRow>({
 		columns,
 		onChange: (shown) => onCellRangeChange?.(shown),
 		onClear: onCellRangeClear,
+		onFillDown: onCellRangeFillDown,
+		onUndo,
 	});
 	const defaultColDef = useMemo(
 		() =>
@@ -597,6 +608,20 @@ export function DataGrid<TRow>({
 								<EraserIcon />
 								Clear
 								<ContextMenuShortcut>Delete</ContextMenuShortcut>
+							</ContextMenuItem>
+						)}
+						{onCellRangeFillDown !== undefined && (
+							<ContextMenuItem
+								onClick={() => {
+									const shown = range.current();
+									if (shown !== undefined) {
+										onCellRangeFillDown(shown);
+									}
+								}}
+							>
+								<ArrowLineDownIcon />
+								Fill down
+								<ContextMenuShortcut>{COMMAND}D</ContextMenuShortcut>
 							</ContextMenuItem>
 						)}
 						{menuItems.length > 0 && <ContextMenuSeparator />}
