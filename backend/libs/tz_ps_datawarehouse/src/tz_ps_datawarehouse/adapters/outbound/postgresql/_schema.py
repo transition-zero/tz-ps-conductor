@@ -177,6 +177,10 @@ _VALUE_KIND_FILLS_ITS_COLUMNS = (
     " ELSE false END"
 )
 
+_SERIES_HOLDS_ITS_LENGTH = (
+    "length IS NOT DISTINCT FROM CASE value_kind WHEN 'series' THEN cardinality(\"values\") END"
+)
+
 VALUE = Table(
     "value",
     METADATA,
@@ -196,12 +200,15 @@ VALUE = Table(
     Column("boolean_value", Boolean, nullable=True),
     Column("curve_x", ARRAY(Double), nullable=True),
     Column("values", ARRAY(Double), nullable=True),
+    # Read in place of ``cardinality("values")``, which loads the whole series from TOAST.
+    Column("length", Integer, nullable=True),
     *_added_in_a_version(),
     UniqueConstraint("row_id", "network_id"),
     Index(None, "network_id", "component_type", "component_name", "attribute"),
     Index(None, "attribute", "number_value"),
     Index(None, "attribute", "text_value"),
     CheckConstraint(_VALUE_KIND_FILLS_ITS_COLUMNS, name="value_kind"),
+    CheckConstraint(_SERIES_HOLDS_ITS_LENGTH, name="length"),
 )
 
 VALUE_REMOVAL = _removal("value_removal", "value")

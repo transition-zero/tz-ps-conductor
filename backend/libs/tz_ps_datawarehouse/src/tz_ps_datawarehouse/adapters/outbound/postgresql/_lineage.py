@@ -14,6 +14,7 @@ from sqlalchemy import (
     Table,
     and_,
     any_,
+    case,
     exists,
     func,
     literal,
@@ -39,6 +40,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     VALUE_REMOVAL,
     VERSION,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import SERIES
 
 
 class Lineage(NamedTuple):
@@ -134,6 +136,34 @@ def _is_in_segment(number: ColumnElement[int], lineage: Lineage) -> ColumnElemen
     """The keyframe is on the version's ancestor list, and a version's number is always
     above its parent's, so the ancestors newer than the keyframe are those numbered above it."""
     return and_(number == any_(lineage.ancestors), number > lineage.keyframe_number)
+
+
+VALUE_KEY_COLUMNS = (
+    "row_id",
+    "component_type",
+    "component_name",
+    "attribute",
+    "is_unmapped",
+    "is_output",
+    "value_kind",
+)
+
+
+def build_value_keys_in_version_query(lineage: Lineage) -> Select[Any]:
+    """Names each value row in the version and answers none of its numbers."""
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    return select(*(in_version.c[name] for name in VALUE_KEY_COLUMNS))
+
+
+def build_values_in_version_without_series_query(lineage: Lineage) -> Select[Any]:
+    """Every value row in the version, a series with its ``length`` in place of its numbers and a
+    curve's numbers as ``curve_values``."""
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    is_series = in_version.c.value_kind == SERIES
+    return select(
+        *(column for column in in_version.c if column.name != "values"),
+        case((is_series, None), else_=in_version.c["values"]).label("curve_values"),
+    )
 
 
 def build_component_count_query(lineage: Lineage) -> Select[Any]:

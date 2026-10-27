@@ -63,6 +63,9 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   query for the rows in a version, or the counts and the rows can disagree.
 - **An integer is stored in `integer_value` as well as `number_value`,** because a float
   rounds past 2**53.
+- **Only a whole `NetworkModel` save reads a series' numbers out of `values`.** Any other
+  read takes `build_values_in_version_without_series_query` or `read_version_keys`, and
+  the `answered_numbers` fixture fails a test whose statement answers `values`.
 
 ## The SQL adapters
 

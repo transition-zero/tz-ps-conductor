@@ -3,14 +3,10 @@ version reads back, and the rows each save writes, counted in the database itsel
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     SolveResult,
     StorageConfig,
@@ -128,20 +124,11 @@ def _solved(network: NetworkModel) -> NetworkModel:
     return network
 
 
-def _run_sql(url: str, statement: str, parameters: dict[str, Any] | None = None) -> list[Any]:
-    async def run() -> list[Any]:
-        engine = create_async_engine(url, poolclass=NullPool)
-        try:
-            async with engine.connect() as connection:
-                return list((await connection.execute(text(statement), parameters or {})).all())
-        finally:
-            await engine.dispose()
-
-    return asyncio.run(run())
+Reader = Callable[..., list[Any]]
 
 
-def _count_rows(url: str) -> dict[str, int]:
-    return {table: _run_sql(url, f"SELECT count(*) FROM {table}")[0][0] for table in LINEAGE_TABLES}
+def _count_rows(read: Reader, url: str) -> dict[str, int]:
+    return {table: read(url, f"SELECT count(*) FROM {table}")[0][0] for table in LINEAGE_TABLES}
 
 
 def _read_p_nom(warehouse: Warehouse, version_id: VersionId, key: NetworkKey = KEY) -> Any:
@@ -179,7 +166,7 @@ class TestEachBranchReadsItsOwnLineage:
         ]
 
     def test_the_same_row_removed_on_two_branches(
-        self, warehouse: Warehouse, postgresql_url: str
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
     ) -> None:
         # Arrange
         root = warehouse.networks.add(_network(), "create network").version_id
@@ -191,7 +178,7 @@ class TestEachBranchReadsItsOwnLineage:
         )
 
         # Assert
-        removals = _run_sql(
+        removals = read_postgresql(
             postgresql_url,
             "SELECT r.removed_in FROM component_removal r JOIN component c USING (row_id) "
             "WHERE c.name = 'city' ORDER BY r.removed_in",
@@ -235,17 +222,17 @@ def _list_component_keys(network: NetworkModel) -> list[ComponentKey]:
 
 class TestASaveWritesOnlyWhatChanged:
     def test_a_one_attribute_save_writes_exactly_three_rows(
-        self, warehouse: Warehouse, postgresql_url: str
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
     ) -> None:
         # Arrange
         warehouse.networks.add(_network(), "create network")
-        before = _count_rows(postgresql_url)
+        before = _count_rows(read_postgresql, postgresql_url)
 
         # Act
         warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
 
         # Assert
-        after = _count_rows(postgresql_url)
+        after = _count_rows(read_postgresql, postgresql_url)
         written = {table: after[table] - before[table] for table in LINEAGE_TABLES}
         assert written == {
             "version": 1,
@@ -256,17 +243,17 @@ class TestASaveWritesOnlyWhatChanged:
         }
 
     def test_an_unedited_copy_of_a_solved_version_writes_one_version_row(
-        self, warehouse: Warehouse, postgresql_url: str
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
     ) -> None:
         # Arrange
         warehouse.networks.add(_solved(_network()), "create network")
-        before = _count_rows(postgresql_url)
+        before = _count_rows(read_postgresql, postgresql_url)
 
         # Act
         copied = warehouse.networks.update(KEY, _solved(_network()), "copy").version_id
 
         # Assert
-        after = _count_rows(postgresql_url)
+        after = _count_rows(read_postgresql, postgresql_url)
         assert {table: after[table] - before[table] for table in LINEAGE_TABLES} == {
             "version": 1,
             "component": 0,
@@ -280,11 +267,11 @@ class TestASaveWritesOnlyWhatChanged:
         assert (read.status, getattr(held, OUTPUT, None)) == (NetworkStatus.SUCCEEDED, 150.0)
 
     def test_a_solve_removes_each_output_of_its_parent(
-        self, warehouse: Warehouse, postgresql_url: str
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
     ) -> None:
         # Arrange
         parent = warehouse.networks.add(_solved(_network()), "create network").version_id
-        before = _count_rows(postgresql_url)
+        before = _count_rows(read_postgresql, postgresql_url)
 
         # Act
         written = warehouse.networks.update(
@@ -296,7 +283,7 @@ class TestASaveWritesOnlyWhatChanged:
         )
 
         # Assert
-        after = _count_rows(postgresql_url)
+        after = _count_rows(read_postgresql, postgresql_url)
         assert after["value_removal"] - before["value_removal"] == 2
         held = warehouse.networks.get_version(KEY, version_id=written.version_id).network
         gas = held.find_component(GAS)
@@ -304,12 +291,12 @@ class TestASaveWritesOnlyWhatChanged:
         assert getattr(gas, OUTPUT, None) is None
 
     def test_a_refused_guarded_save_leaves_no_row_behind(
-        self, warehouse: Warehouse, postgresql_url: str
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
     ) -> None:
         # Arrange
         read = warehouse.networks.add(_network(), "create network").version_id
         warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "displacing")
-        rows_before = _count_rows(postgresql_url)
+        rows_before = _count_rows(read_postgresql, postgresql_url)
         versions_before = warehouse.networks.list_versions(KEY)
 
         # Act
@@ -319,7 +306,7 @@ class TestASaveWritesOnlyWhatChanged:
             )
 
         # Assert
-        assert _count_rows(postgresql_url) == rows_before
+        assert _count_rows(read_postgresql, postgresql_url) == rows_before
         assert warehouse.networks.list_versions(KEY) == versions_before
 
 
@@ -378,12 +365,12 @@ SELECT s.keyframe_id, k.row_id FROM keyframe s JOIN keyframe_{table} k USING (ke
 """
 
 
-def _read_rows(url: str, statement: str, table: str) -> set[tuple[int, ...]]:
-    return {tuple(row) for row in _run_sql(url, statement.format(table=table))}
+def _read_rows(read: Reader, url: str, statement: str, table: str) -> set[tuple[int, ...]]:
+    return {tuple(row) for row in read(url, statement.format(table=table))}
 
 
-def _read_row_ids(url: str, statement: str, table: str) -> set[int]:
-    return {row[0] for row in _run_sql(url, statement.format(table=table))}
+def _read_row_ids(read: Reader, url: str, statement: str, table: str) -> set[int]:
+    return {row[0] for row in read(url, statement.format(table=table))}
 
 
 _FIRST_KEYFRAME_ROWS = """
@@ -398,15 +385,17 @@ SELECT row_id FROM {table} WHERE added_in = 1
 
 
 def test_the_first_keyframe_lists_every_row_in_the_first_version(
-    warehouse: Warehouse, postgresql_url: str
+    warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
 ) -> None:
     # Act
     warehouse.networks.add(_solved(_network()), "create network")
 
     # Assert
     for table in ("component", "value"):
-        in_version = _read_row_ids(postgresql_url, _ROWS_IN_THE_CURRENT_VERSION, table)
-        keyframe = {row_id for _, row_id in _read_rows(postgresql_url, _KEYFRAME_ROWS, table)}
+        in_version = _read_row_ids(
+            read_postgresql, postgresql_url, _ROWS_IN_THE_CURRENT_VERSION, table
+        )
+        keyframe = _read_row_ids(read_postgresql, postgresql_url, _FIRST_KEYFRAME_ROWS, table)
         assert keyframe == in_version != set()
 
 
@@ -422,7 +411,10 @@ def test_the_first_keyframe_lists_every_row_in_the_first_version(
     ],
 )
 def test_the_first_keyframe_is_unchanged_by_a_later_save(
-    warehouse: Warehouse, postgresql_url: str, save: Callable[[Warehouse], None]
+    warehouse: Warehouse,
+    postgresql_url: str,
+    read_postgresql: Reader,
+    save: Callable[[Warehouse], None],
 ) -> None:
     # Arrange
     warehouse.networks.add(_solved(_network()), "create network")
@@ -432,8 +424,9 @@ def test_the_first_keyframe_is_unchanged_by_a_later_save(
 
     # Assert
     for table in ("component", "value"):
-        first = _read_row_ids(postgresql_url, _FIRST_VERSION_ROWS, table)
-        assert _read_row_ids(postgresql_url, _FIRST_KEYFRAME_ROWS, table) == first
+        first = _read_row_ids(read_postgresql, postgresql_url, _FIRST_VERSION_ROWS, table)
+        found = _read_row_ids(read_postgresql, postgresql_url, _FIRST_KEYFRAME_ROWS, table)
+        assert found == first
 
 
 @pytest.mark.parametrize(
