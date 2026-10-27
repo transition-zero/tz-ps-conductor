@@ -60,7 +60,7 @@ class PostgresqlAttachment:
         return cls(libpq, limits)
 
 
-def stage_series(
+def write_staged_series(
     attachment: PostgresqlAttachment, parquet: StoredObject, staging_key: str
 ) -> dict[SeriesIdentity, int]:
     """One staged row for each series of ``parquet``, in place of any rows a killed call

@@ -37,7 +37,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
-    stage_series,
+    write_staged_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import VersionAt
 from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
@@ -88,7 +88,7 @@ class Staged:
     """A solve's topology document, read before anything was staged."""
 
 
-def stage_content(
+def write_staged_content(
     attachment: PostgresqlAttachment,
     key: NetworkKey,
     content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
@@ -96,13 +96,15 @@ def stage_content(
     """Raises before anything is staged when a solve's status or a series' indexes are
     not valid."""
     if isinstance(content, SolveResult) and content.handover is not None:
-        return _stage_solve(attachment, key, content.handover, content.authored_by.attempt_id)
+        return _write_staged_solve(
+            attachment, key, content.handover, content.authored_by.attempt_id
+        )
     if isinstance(content, SeriesChange):
-        return _stage_series_change(attachment, key, content)
+        return _write_staged_series_change(attachment, key, content)
     return None
 
 
-def _stage_solve(
+def _write_staged_solve(
     attachment: PostgresqlAttachment, key: NetworkKey, handover: NetworkHandover, attempt_id: str
 ) -> Staged:
     """A replay of the attempt stages under the same key, which clears what a killed
@@ -110,7 +112,9 @@ def _stage_solve(
     topology = read_topology(handover)
     _validate_status(topology)
     staging_key = build_attempt_staging_key(key, attempt_id)
-    return Staged(staging_key, stage_series(attachment, handover.series, staging_key), topology)
+    return Staged(
+        staging_key, write_staged_series(attachment, handover.series, staging_key), topology
+    )
 
 
 def build_attempt_staging_key(key: NetworkKey, attempt_id: str) -> str:
@@ -122,12 +126,12 @@ def _validate_status(topology: dict[str, Any]) -> None:
     NetworkStatus(topology["status"])
 
 
-def _stage_series_change(
+def _write_staged_series_change(
     attachment: PostgresqlAttachment, key: NetworkKey, change: SeriesChange
 ) -> Staged:
     staging_key = json.dumps(["change", uuid4().hex])
     try:
-        lengths = stage_series(attachment, change.series_to_write, staging_key)
+        lengths = write_staged_series(attachment, change.series_to_write, staging_key)
     except MisindexedSeriesError as misindexed:
         raise build_misindexed_refusal(key, misindexed) from misindexed
     except UnstorableSeriesError as unstorable:
@@ -222,7 +226,9 @@ async def build_series_change(
     written = build_value_keys(sorted(staged.lengths))
     replaced = in_parent.list_row_ids([*written, *build_value_keys(sorted(removed_series))])
     copied = _build_staged_series(staged, written, parent.row.framework_name)
-    change = Change(removed_values=_merge(in_parent.outputs, replaced), copied_values=copied)
+    change = Change(
+        removed_values=_build_removed_row_ids(in_parent.outputs, replaced), copied_values=copied
+    )
     return change, _build_cleared_fields(parent, request)
 
 
@@ -245,7 +251,7 @@ async def build_solved_change(
     copied = _build_staged_series(staged, written, parent.row.framework_name)
     change = Change(
         added_values=statics,
-        removed_values=_merge(in_parent.outputs, replaced),
+        removed_values=_build_removed_row_ids(in_parent.outputs, replaced),
         copied_values=copied,
     )
     return change, _build_solved_fields(parent, request, solved)
@@ -288,6 +294,6 @@ def _build_solved_fields(
     )
 
 
-def _merge(*row_ids: tuple[int, ...]) -> tuple[int, ...]:
+def _build_removed_row_ids(*row_ids: tuple[int, ...]) -> tuple[int, ...]:
     """A row is removed once, however many reasons name it."""
     return tuple(dict.fromkeys(row_id for each in row_ids for row_id in each))
