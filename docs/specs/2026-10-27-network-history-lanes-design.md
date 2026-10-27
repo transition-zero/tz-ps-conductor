@@ -26,7 +26,8 @@ usual case of no branch.
    lineage (`NetworkLineage`) as muted lines.
 4. **At most two lanes**, drawn as an inline SVG column to the left of the entries.
 5. **Unchanged:** the 8 most recent entries after the current version
-   (`SHOWN_IN_HISTORY`), merged by date; the loading skeleton; the read error line; the
+   (`SHOWN_IN_HISTORY`), merged by date; stored times are whole seconds, so a tie puts
+   a run first and versions by number, highest first; the loading skeleton; the read error line; the
    links on versions and runs; the capability gate on Compare.
 
 ## The lane rule

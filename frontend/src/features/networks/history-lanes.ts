@@ -33,6 +33,14 @@ function newestFirst(a: string, b: string): number {
 	return Date.parse(b) - Date.parse(a);
 }
 
+// Stored times are whole seconds, so two saves often share one. A later version has
+// the higher number, and a run is newer than the version it was made on.
+function sameSecond(entry: HistoryEntry): number {
+	return entry.kind === "run"
+		? Number.MAX_SAFE_INTEGER
+		: (entry.version?.version_number ?? 0);
+}
+
 // A version with no parent recorded takes the nearest lower number, as Compare always
 // has; a true first version has none.
 function parentFinder(versions: readonly NetworkVersion[]) {
@@ -127,7 +135,10 @@ export function layoutHistory(
 	const entries: HistoryEntry[] = [
 		{ kind: "current", version: current },
 		...earlier
-			.sort((a, b) => newestFirst(a.at, b.at))
+			.sort(
+				(a, b) =>
+					newestFirst(a.at, b.at) || sameSecond(b.entry) - sameSecond(a.entry),
+			)
 			.slice(0, SHOWN_IN_HISTORY)
 			.map(({ entry }) => entry),
 	];

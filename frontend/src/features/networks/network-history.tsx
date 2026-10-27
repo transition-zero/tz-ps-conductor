@@ -150,7 +150,7 @@ function Entry({
 			<Gutter row={row} laneCount={laneCount} />
 			<div
 				className={cn(
-					"flex min-w-0 flex-1 flex-col gap-0.5 pb-3 group-last:pb-0",
+					"flex min-w-0 flex-1 flex-col gap-0.5 pb-3 [overflow-wrap:anywhere] group-last:pb-0",
 					isSide && "opacity-60",
 				)}
 			>

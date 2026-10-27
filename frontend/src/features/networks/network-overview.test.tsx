@@ -359,6 +359,40 @@ test("the history orders runs and versions by when they happened, whatever the o
 	expect(entries[2]).toMatch(/^v2 Edit 3 generators/);
 });
 
+test("versions saved in the same second are ordered by number, newest first", async () => {
+	// Arrange
+	arrange([]);
+	const at = "2026-10-22T09:00:00Z";
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				version(1, "Imported", { version_id: "v-1", created_at: at }),
+				version(2, "Edit 3 generators", {
+					version_id: "v-2",
+					parent_version_id: "v-1",
+					created_at: at,
+				}),
+				version(3, "Edit 1 generator", {
+					version_id: "v-3",
+					parent_version_id: "v-2",
+					created_at: at,
+				}),
+			],
+		}),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-3" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const entries = entriesOf(await timeline()).map((item) => item.textContent);
+	expect(entries[1]).toMatch(/^v2 Edit 3 generators/);
+	expect(entries[2]).toMatch(/^v1 Imported/);
+});
+
 test("when the versions cannot be read, the history keeps its runs and says it is incomplete", async () => {
 	// Arrange
 	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
