@@ -397,7 +397,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
             f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
             f'filename="example\x00.nc"\r\nContent-Type: {NETCDF_MEDIA_TYPE}\r\n\r\n'
         ).encode()
-        + _read_upload("example_3.nc")
+        + read_upload("example_3.nc")
         + f"\r\n--{boundary}--\r\n".encode()
     )
     lifecycle_context.response = _client(lifecycle_context).post(
