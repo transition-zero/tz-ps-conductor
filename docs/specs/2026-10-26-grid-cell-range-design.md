@@ -24,15 +24,14 @@ Out of scope:
 ## Why this is not trivial
 
 - **Community has no range selection or clipboard.** Both are Enterprise modules. The wrapper registers Community modules only (`frontend/src/lib/data-grid/edition.ts:31-51`), and grid options never pass through: `DataGrid` sets every `AgGridReact` prop itself (`data-grid.tsx:485-535`). A range must therefore be built in the wrapper as an edition-neutral prop, as `groupBy` and filters are mapped per edition (`columns.ts:60-68,137`). The series editing design already recorded that "ag-grid community has no clipboard or range selection" (`docs/specs/2026-10-11-series-editing-design.md:95`).
-- **The owner already built this once, on Community, in Enso.** `app/gui/src/project-view/components/shared/AgGridTableView/communityCellRange.ts` and `communityClipboard.ts`, in the owner's fork at `develop` 0b40e9aee0, are reusable. They provide:
+- **A range and its clipboard can be built on Community.** That takes:
   - an anchor/focus range store that reports changes;
   - hit-testing from native DOM events, because AG Grid's cell mouse events arrive a tick late;
   - a `cellClassRules` highlight, with a deferred, coalesced `refreshCells`;
   - Shift+Arrow that uses the range's own focus column;
-  - TSV copy;
-  - unit tests.
+  - TSV copy.
 
-  They do not provide setting one value into many cells, clearing, or pasting into a range. Enso's paste anchors at the focused cell and ignores the range.
+  Setting one value into many cells, clearing, and pasting into a range are built on top.
 - **The component draft never holds an invalid value.** A refused edit stays in the editor (`features/components/grid/editors.tsx:126-134`), and `editField` writes only parsed values (`draft/draft.ts:125-173`). A bulk set must therefore parse each cell with `parseValue` (`grid/values.ts:32-73`) and skip and list the cells that fail. The series draft is different: it keeps invalid text and shows it (`series/series-draft.ts:38-58`).
 - **Some cells cannot be written.** `editableIn` excludes deleted rows, series cells and curves (`grid/columns.tsx:497-509`). Names rename and rewrite references (`columns.tsx:409-437`). Bool cells edit through a toggle with no editor (`columns.tsx:348-362`).
 - **A bulk write already exists for one field.** `editMany` writes one field across many rows in one `updateDraft` (`grid/draft-edits.ts:48-60`), and only the cost calculator uses it. Generalised to many fields, it is the write path, and one `updateDraft` is one `draftRevision` bump (`draft/store.ts:102-123,169-180`).
@@ -55,7 +54,7 @@ All nine were answered by @jdunkerley in chat on 2026-10-26.
 
 ### 2. Gestures — **Decided**
 
-Drag, Shift+click, Shift+Arrow, and Ctrl/Cmd+A to select all shown cells. Escape clears the range. Sorting or filtering clears it, as in Enso.
+Drag, Shift+click, Shift+Arrow, and Ctrl/Cmd+A to select all shown cells. Escape clears the range. Sorting or filtering clears it.
 
 **Decided:** all four gestures, and Escape clears, by @jdunkerley (2026-10-26).
 
@@ -92,7 +91,7 @@ The paste is anchored at the range's top-left, or at the focused cell when there
 
 ### 7. Copy a range — **Decided**
 
-Ctrl/Cmd+C copies tab-separated text without headers. **Ctrl/Cmd+Shift+C copies with headers.** Values are written as their text, with Excel-compatible quoting (Enso's `processCellForClipboard`).
+Ctrl/Cmd+C copies tab-separated text without headers. **Ctrl/Cmd+Shift+C copies with headers.** Values are written as their text, with Excel-compatible quoting.
 
 **Decided:** both, the Shift form added by @jdunkerley (2026-10-26).
 
@@ -113,7 +112,7 @@ Both are kept. Delete selected and the bulk cost calculator act on checked rows,
 
 - **`frontend/src/lib/data-grid/`:**
   - `cellRange` / `onCellRangeChange` props, giving `{rowIds, colIds}` in display order;
-  - the range store, ported from Enso's `communityCellRange.ts`, and its hit-testing on the grid's wrapper `div`;
+  - the range store and its hit-testing on the grid's wrapper `div`;
   - the highlight class and its theme token in `ui/styles.css`;
   - keys: Shift+Arrow, Ctrl/Cmd+A, Escape, Delete/Backspace, Ctrl/Cmd+C and Ctrl/Cmd+Shift+C, and Ctrl/Cmd+Enter passed to the editor;
   - TSV copy;
