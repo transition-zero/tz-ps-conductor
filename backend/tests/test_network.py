@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
@@ -429,7 +431,7 @@ class TestTimestepsWhileSeriesAreHeld:
         network = _dispatch_over(("t0", "t1"))
         load = network.find_component(Load, "demand")
         assert load is not None
-        load.p_set = [30.0, 20.0]
+        load.p_set = np.array([30.0, 20.0])
         before = network.model.model_dump()
 
         # Act
@@ -445,7 +447,7 @@ class TestTimestepsWhileSeriesAreHeld:
         network = _dispatch_over(("1", "2"))
         load = network.find_component(Load, "demand")
         assert load is not None
-        load.p_set = [30.0, 20.0]
+        load.p_set = np.array([30.0, 20.0])
 
         # Act
         network.timesteps = [1, 2]
@@ -486,7 +488,7 @@ class TestSlicingTheTimesteps:
         network = _dispatch_over(("t0", "t1", "t2"))
         load = network.find_component(Load, "demand")
         assert load is not None
-        load.p_set = [30.0, 20.0, 10.0]
+        load.p_set = np.array([30.0, 20.0, 10.0])
         return network
 
     def test_every_series_keeps_the_values_at_the_kept_labels(self) -> None:
@@ -500,7 +502,7 @@ class TestSlicingTheTimesteps:
         load = network.find_component(Load, "demand")
         assert load is not None
         assert network.timesteps == ("t0", "t2")
-        assert load.p_set == (30.0, 10.0)
+        np.testing.assert_array_equal(load.p_set, [30.0, 10.0])
         network.model.validate_values()
 
     def test_a_slice_drops_the_results(self) -> None:
@@ -560,27 +562,27 @@ class TestSeries:
 
     def test_series_assigned_on_the_component_is_visible_through_the_network(self) -> None:
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
-        assert self._solar(network).p_max_pu == (0.1, 0.5, 0.9)
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [0.1, 0.5, 0.9])
 
     def test_a_series_set_before_add_survives_add(self) -> None:
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         network.timesteps = ["s0", "s1", "s2"]
         network.add_component("Bus", "zone_1")
         solar = Generator(name="solar", bus="zone_1")
-        solar.p_max_pu = [0.1, 0.5, 0.9]
+        solar.p_max_pu = np.array([0.1, 0.5, 0.9])
         network.add_component(solar)
-        assert self._solar(network).p_max_pu == (0.1, 0.5, 0.9)
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [0.1, 0.5, 0.9])
 
     def test_series_bearing_attributes_are_reported_by_the_component(self) -> None:
         solar = self._solar(self._with_timesteps())
-        solar.p_max_pu = [0.1, 0.5, 0.9]
+        solar.p_max_pu = np.array([0.1, 0.5, 0.9])
         assert [p.attribute for p in solar.parameters] == ["p_max_pu"]
 
-    def test_assigning_a_series_coerces_non_finite_to_sentinels(self) -> None:
+    def test_assigning_a_series_keeps_non_finite_numbers_as_floats(self) -> None:
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [float("nan"), 0.5, float("inf")]
-        assert self._solar(network).p_max_pu == ("NaN", 0.5, "Infinity")
+        self._solar(network).p_max_pu = [float("nan"), 0.5, "Infinity"]  # type: ignore[assignment]
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [math.nan, 0.5, math.inf])
 
     def test_assigning_a_series_to_a_non_capable_attribute_is_rejected(self) -> None:
         network = self._with_timesteps()
@@ -592,9 +594,9 @@ class TestSeries:
     def test_series_survive_a_dump_and_reload(self) -> None:
         # The end-to-end public path: build with a series, dump, reload.
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
         reloaded = Network.parse_model(network.model_dump())
-        assert self._solar(reloaded).p_max_pu == (0.1, 0.5, 0.9)
+        np.testing.assert_array_equal(self._solar(reloaded).p_max_pu, [0.1, 0.5, 0.9])
         assert reloaded == network
 
     def test_removing_a_series_leaves_the_attribute_unset(self) -> None:
@@ -602,24 +604,24 @@ class TestSeries:
         # has one answer whether or not a scalar was there first.
         network = self._with_timesteps()
         self._solar(network).p_max_pu = 0.4
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
         self._solar(network).remove_parameter("p_max_pu")
         assert self._solar(network).p_max_pu is None
 
     def test_assigning_an_empty_list_clears_the_series(self) -> None:
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
-        self._solar(network).p_max_pu = []
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
+        self._solar(network).p_max_pu = []  # type: ignore[assignment]
         assert self._solar(network).p_max_pu is None
 
     def test_replacing_a_component_replaces_its_series(self) -> None:
         # A series rides on its component: the replacement's series wins.
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
         replacement = Generator(name="solar", bus="zone_1")
-        replacement.p_max_pu = [0.2, 0.6, 1.0]
+        replacement.p_max_pu = np.array([0.2, 0.6, 1.0])
         network.add_or_replace_component(replacement)
-        assert self._solar(network).p_max_pu == (0.2, 0.6, 1.0)
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [0.2, 0.6, 1.0])
 
 
 @pytest.mark.usefixtures("acme_framework")
@@ -833,7 +835,7 @@ class TestRename:
         assert network.find_component("Generator", "h") is renamed
         series = renamed.find_parameter("p_max_pu")
         assert series is not None
-        assert series.values == (0.1, 0.2)
+        assert series.values.tolist() == [0.1, 0.2]
 
     def test_a_component_naming_itself_names_its_new_name(self) -> None:
         # Arrange
@@ -1032,7 +1034,7 @@ class TestSetParameter:
         network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
 
         held = generic.find_parameter("p_max_pu")
-        assert held is not None and held.values == (0.4, 0.5)
+        assert held is not None and held.values.tolist() == [0.4, 0.5]
         network.model.validate_values()
 
     def test_a_series_on_an_attribute_the_framework_calls_static_is_refused(self) -> None:
@@ -1107,7 +1109,7 @@ class TestUpdateComponent:
         network.add_component("Load", "demand", bus="zone_1")
         load = network.find_component("Load", "demand")
         assert isinstance(load, Load)
-        load.p_set = [1.0, 2.0, 3.0]
+        load.p_set = np.array([1.0, 2.0, 3.0])
         return network
 
     def test_setting_a_series_attribute_replaces_the_series_with_a_constant(self) -> None:

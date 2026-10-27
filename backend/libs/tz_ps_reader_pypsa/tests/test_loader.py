@@ -618,4 +618,6 @@ def test_a_file_written_by_pypsa_1_4_0_imports_its_start_up_cost_series() -> Non
 
     assert model.timesteps == ("t0", "t1", "t2")
     gas = ComponentKey(name="gas", component_type="Generator")
-    assert model.find_value(gas, "start_up_cost") == (100.0, 200.0, 400.0)
+    start_up_cost = model.find_value(gas, "start_up_cost")
+    assert start_up_cost is not None and not isinstance(start_up_cost, float)
+    assert start_up_cost.tolist() == [100.0, 200.0, 400.0]

@@ -41,6 +41,7 @@ from tz_ps_models.errors import (
     ValueCountError,
     ValueShapeError,
 )
+from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.job import (
     FailureReason,
@@ -140,6 +141,7 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "ExtendedFloat",
+    "FloatArray",
     "NamedModel",
     "validate_addressable_name",
     "StorableText",

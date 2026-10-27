@@ -143,7 +143,7 @@ def _solved_network() -> NetworkModel:
 def _series_of(warehouse: Warehouse, key: ComponentKey, attribute: str) -> Any:
     held = warehouse.networks.get_version(KEY).network.find_component(key)
     assert held is not None
-    return {each.attribute: each.values for each in held.parameters}.get(attribute)
+    return {each.attribute: tuple(each.values.tolist()) for each in held.parameters}.get(attribute)
 
 
 def _solve(
