@@ -20,10 +20,10 @@ import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
 import {
 	type CellRange,
+	cellsOf,
 	DataGrid,
 	type DataGridMenuItem,
 	type PastedCell,
-	pastedCells,
 } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
@@ -53,7 +53,7 @@ import { useDeleteComponents } from "./delete/use-delete-components";
 import { componentBody, type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
-import { inRange, planCells, rangeCells, toastSkipped } from "./grid/bulk-edit";
+import { inRange, planCells, toastSkipped } from "./grid/bulk-edit";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { columnarBodies } from "./grid/columnar-export";
 import {
@@ -278,7 +278,7 @@ export function ComponentTypeGridPage({
 		(row: DraftRow, field: string, text: string, value: unknown) => {
 			const { range, edits } = latest.current;
 			if (inRange(range, row.key, field)) {
-				writeCells(rangeCells(range, text));
+				writeCells(cellsOf(range, () => text));
 			} else {
 				edits.edit(row, field, value);
 			}
@@ -408,18 +408,10 @@ export function ComponentTypeGridPage({
 				focusCell={focusCell}
 				cellRange
 				onCellRangeChange={changeRange}
-				onCellRangeClear={(range) => writeCells(rangeCells(range, ""))}
+				onCellRangeClear={(range) => writeCells(cellsOf(range, () => ""))}
 				menuItems={menuItems}
 				onUndo={undo}
-				onPaste={(text, target) => {
-					const { cells, dropped } = pastedCells(text, target);
-					writeCells(cells);
-					if (dropped > 0) {
-						toast(
-							`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
-						);
-					}
-				}}
+				onPaste={writeCells}
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
@@ -510,7 +502,7 @@ export function ComponentTypeGridPage({
 				onClose={() => setSetting(undefined)}
 				onSet={(text) => {
 					if (setting !== undefined) {
-						writeCells(rangeCells(setting, text));
+						writeCells(cellsOf(setting, () => text));
 					}
 				}}
 			/>

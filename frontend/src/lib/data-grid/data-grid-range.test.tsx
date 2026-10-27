@@ -513,3 +513,26 @@ describe("the right-click menu", () => {
 		).toBeNull();
 	});
 });
+
+describe("pasting", () => {
+	test("a paste gives the page its cells, laid from the range's top-left and repeated across it", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const onPaste = vi.fn();
+		renderRangeGrid({ columns: COLUMNS.slice(0, 2), onPaste });
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+		// Act
+		await user.paste("x");
+
+		// Assert
+		expect(onPaste).toHaveBeenCalledWith([
+			{ rowId: "p1", colId: "name", text: "x" },
+			{ rowId: "p1", colId: "technology", text: "x" },
+			{ rowId: "p2", colId: "name", text: "x" },
+			{ rowId: "p2", colId: "technology", text: "x" },
+		]);
+	});
+});

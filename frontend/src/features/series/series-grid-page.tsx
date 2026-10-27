@@ -7,7 +7,6 @@ import {
 import { Link, notFound } from "@tanstack/react-router";
 import { cn } from "cn";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
 import { TextEditor } from "#/features/components/grid/editors";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
@@ -23,6 +22,7 @@ import { Mono } from "#/features/networks/time-axis-fields";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	type CellRange,
+	cellsOf,
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
@@ -30,8 +30,6 @@ import {
 	type DataGridMenuItem,
 	type GridCell,
 	type PastedCell,
-	type PasteTarget,
-	pastedCells,
 } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
@@ -228,15 +226,6 @@ function valueColumns(
 	return range === undefined || colIds.length === 0
 		? undefined
 		: { rowIds: range.rowIds, colIds };
-}
-
-function cellsOf(
-	{ rowIds, colIds }: CellRange,
-	text: (colId: string) => string,
-): PastedCell[] {
-	return rowIds.flatMap((rowId) =>
-		colIds.map((colId) => ({ rowId, colId, text: text(colId) })),
-	);
 }
 
 const isOutputSeries = (field: FieldDescription) =>
@@ -437,18 +426,6 @@ export function SeriesGridPage({
 
 	const labelList = held?.timesteps ?? [];
 	const [goTo, setGoTo] = useState<GridCell>();
-	const paste = useCallback(
-		(text: string, target: PasteTarget) => {
-			const { cells, dropped } = pastedCells(text, target);
-			write(cells);
-			if (dropped > 0) {
-				toast(
-					`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
-				);
-			}
-		},
-		[write],
-	);
 	const clear = useCallback(
 		(cleared: CellRange) => {
 			const range = valueColumns(cleared, names);
@@ -597,7 +574,7 @@ export function SeriesGridPage({
 							onCellRangeChange={changeRange}
 							menuItems={menuItems}
 							{...(!readOnly && {
-								onPaste: paste,
+								onPaste: write,
 								onCellRangeClear: clear,
 								onCellRangeFillDown: fillDown,
 								onUndo: history.undo,

@@ -19,12 +19,6 @@ interface SkippedCells {
 	cells: number;
 }
 
-export function rangeCells(range: CellRange, text: string): PastedCell[] {
-	return range.rowIds.flatMap((rowId) =>
-		range.colIds.map((colId) => ({ rowId, colId, text })),
-	);
-}
-
 export function inRange(
 	range: CellRange | undefined,
 	key: string,

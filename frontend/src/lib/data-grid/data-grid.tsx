@@ -27,6 +27,8 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { toast } from "sonner";
+import { plural } from "#/lib/format-number";
 import { guardFormula } from "#/lib/formula-guard";
 import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
@@ -46,12 +48,12 @@ import {
 } from "#/ui/components/dropdown-menu";
 import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
-import type { GridCell, PasteTarget } from "./paste";
+import { type GridCell, type PastedCell, pastedCells } from "./paste";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
 import { type CellRange, useCellRange } from "./use-cell-range";
 
-export type { CellRange, GridCell, PasteTarget };
+export type { CellRange, GridCell };
 
 export interface DataGridMenuItem {
 	label: string;
@@ -98,9 +100,10 @@ interface DataGridProps<TRow> {
 	// A click on a row, other than on a control inside it, opens the row.
 	onRowOpen?: (row: TRow) => void;
 	onCellFocused?: (cell: GridCell | undefined) => void;
-	// Text pasted while a cell has focus and no editor is open; `pastedCells` lays it
-	// out over the target.
-	onPaste?: (text: string, target: PasteTarget) => void;
+	// The cells of a paste made while a cell has focus and no editor is open, laid out
+	// from the range's top-left or the focused cell. The wrapper counts the cells past
+	// the grid's edge in a toast.
+	onPaste?: (cells: PastedCell[]) => void;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
 	// Lets a person select a rectangle of cells, by drag, Shift+click, Shift+Arrow or
@@ -416,7 +419,16 @@ export function DataGrid<TRow>({
 						event.target instanceof HTMLTextAreaElement;
 					if (target !== undefined && !typing) {
 						event.preventDefault();
-						onPaste(event.clipboardData.getData("text/plain"), target);
+						const { cells, dropped } = pastedCells(
+							event.clipboardData.getData("text/plain"),
+							target,
+						);
+						onPaste(cells);
+						if (dropped > 0) {
+							toast(
+								`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
+							);
+						}
 					}
 				})
 			}
