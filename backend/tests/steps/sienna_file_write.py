@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -394,6 +395,8 @@ def _prepare_target(directory: Path, target: str) -> Path:
         path.write_text("held", encoding="utf-8")
         path.chmod(0o444)
     else:
+        if sys.platform == "win32":
+            pytest.skip("Windows ignores a directory's read-only attribute, so none refuses a file")
         locked = directory / "locked"
         locked.mkdir()
         locked.chmod(0o555)
@@ -730,7 +733,7 @@ def _(sienna_write_context: SiennaWriteContext) -> None:
 )
 def _(monkeypatch: pytest.MonkeyPatch) -> None:
     held = os.environ.get("PATH", "").split(os.pathsep)
-    kept = [entry for entry in held if not (Path(entry) / "julia").exists()]
+    kept = [entry for entry in held if shutil.which("julia", path=entry) is None]
     monkeypatch.setenv("PATH", os.pathsep.join(kept))
     assert shutil.which("julia") is None
 
