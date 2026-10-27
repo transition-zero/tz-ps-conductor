@@ -46,8 +46,8 @@ modeller writes the network back to a Sienna document, and every part of the doc
 Composer does not model, forecasts included, comes back unchanged.
 
 Composer tells the modeller before a run starts whether the network can be solved as it
-stands: a document can always be imported, edited and written, but it can be solved only
-when it has a time axis and everything that would take part in the dispatch is one of
+stands. A network does not have to be solvable to be imported, edited and written, but
+it can be solved only when it has a time axis and everything that would take part in the dispatch is one of
 the component types this release models. Those are solve preflight problems, distinct
 from the validation problems that block a save.
 
@@ -101,7 +101,9 @@ GenX and any later Julia framework reuse.
   carried data unchanged and the original component ids kept, after any number of saves
   and restarts in between.
 - The modeller can cancel a run, and a Sienna run that is cancelled or whose Composer
-  process stops leaves no runtime process behind.
+  process stops leaves no runtime process behind. The one exception is decision 33's
+  accepted risk: a runtime can outlive Composer when the API process and the solve
+  process are killed at once.
 - A Composer installation without a Sienna solver runtime still imports, edits,
   validates and writes Sienna networks, and tells the modeller how to provision the
   runtime when a run cannot start.
@@ -320,7 +322,7 @@ Feature: Editing a Sienna network
     And the save is refused until the generator is restored
 
   Scenario: The modeller finds and repairs the blocked delete
-    Given a Sienna network in which deleting the generator "gas-1" is refused because carried data references it
+    Given a Sienna network whose save is refused after the generator "gas-1" is deleted, because carried data references it
     When the modeller lists the carried data
     Then the list shows the plant association, its Sienna id and that it references "gas-1"
     When the modeller restores "gas-1" and saves
@@ -358,7 +360,8 @@ as a solve preflight problem, when the network has no time axis or when carried 
 holds a component that would otherwise take part in the dispatch: any injection, branch
 or service type. Carried dynamics, investments, forecasts, supplemental attributes and
 `ext` do not refuse a run. A run can be cancelled, and a cancelled or stopped run leaves
-no runtime process behind.
+no runtime process behind, except when the API process and the solve process are killed
+at once (decision 33).
 
 The solve options are `time_limit` (HiGHS's own limit, in seconds; no limit when
 omitted), `use_slacks`, `solver` (HiGHS only) and `solver_options`. The runtime reports
@@ -760,8 +763,8 @@ Composer can follow the how-to on a clean machine and reach a solved network.
   `tz-ps-composer provision sienna`, and in the `-sienna` image, with one launcher and
   one configuration. With the sysimage, c_sys5 reaches the solving phase within 30 s of
   launch and exits within 45 s, the bound the owner approved at the rung 1 review on the
-  spike's figure from a Mac. The figures on GitHub-hosted Linux, macOS and Windows runners
-  are measured when the rungs are pushed for review.
+  spike's figure from a Mac. The nightly `Sienna runtime` workflow checks the bound in the
+  `-sienna` image on a GitHub-hosted Linux runner. No job measures it on macOS or Windows.
 - **Reuse** (engineering). The epic for the next Julia framework records which runtime
   and licence decisions it reused unchanged.
 
@@ -819,7 +822,7 @@ A framework is three packages found by entry point (checked:
 | Role | Entry point group | Contract | Imports the framework's runtime? |
 | --- | --- | --- | --- |
 | Framework | `tz_ps_composer.frameworks` | `Framework` protocol: `name`, `build_component`, `component_types`, `version`, `solve_options`, `list_network_problems`, `import_network`, `list_parameter_types` | No. PyPSA and Calliope framework packages import no runtime; Calliope's is forbidden by an import contract |
-| Reader | `tz_ps_composer.file_loaders` | `FileLoader = Callable[[Path | str], Any]`, raising `NetworkLoadError(LoadFailureReason, …)` | Only where the file needs it |
+| Reader | `tz_ps_composer.file_loaders` | `FileLoader = Callable[[Path \| str], Any]`, raising `NetworkLoadError(LoadFailureReason, …)` | Only where the file needs it |
 | Solver | `tz_ps_runner.solvers` | `Solver` protocol: `framework`, `is_provisioned()`, `solve(SolveRequest) -> NetworkHandover`; optional `SolveOptionsBuilder` | Lazily, inside `solve` |
 
 The handover is a JSON topology document plus parquet series in the object store
@@ -1195,8 +1198,9 @@ processes, each under `compute.solve_memory_limit_bytes`. The runtime prints a p
 `timed_out` therefore means the solving stretch exceeded its limit, whether HiGHS ended
 the solve itself (exit status 3) or the launcher killed it. The cold-start bound, approved
 by the owner at the rung 1 review on the spike's figure from a Mac: with the sysimage,
-c_sys5 reaches `solving` within 30 s of launch and exits within 45 s. The figures on
-GitHub-hosted runners are measured when the rungs are pushed for review. Cancellation is decision 24.
+c_sys5 reaches `solving` within 30 s of launch and exits within 45 s. The nightly
+`Sienna runtime` workflow checks the bound in the `-sienna` image on a GitHub-hosted Linux
+runner. Cancellation is decision 24.
 
 ### 19. Parity tolerances - **Decided**
 
