@@ -236,6 +236,13 @@ export function useCellRange<TRow>({
 			);
 		}
 
+		function copyRange(grid: GridApi<TRow>, headers: boolean) {
+			const range = rangeOf(grid, store) ?? focusedRange(grid);
+			if (range !== undefined) {
+				copy(grid, range, latest.current.columns, headers);
+			}
+		}
+
 		function rangeCell(event: Event): CellCoord | undefined {
 			const coord = cellCoordFromEvent(event);
 			return coord !== undefined && rangeColumnIds(api()).includes(coord.colId)
@@ -282,10 +289,7 @@ export function useCellRange<TRow>({
 			if (command && key === "a") {
 				selectAll(grid);
 			} else if (command && key === "c") {
-				const range = rangeOf(grid, store) ?? focusedRange(grid);
-				if (range !== undefined) {
-					copy(grid, range, latest.current.columns, event.shiftKey);
-				}
+				copyRange(grid, event.shiftKey);
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
 			} else {
@@ -308,6 +312,12 @@ export function useCellRange<TRow>({
 				: undefined,
 			clear() {
 				changed(store.clear());
+			},
+			copyWithHeaders() {
+				const grid = api();
+				if (grid !== undefined) {
+					copyRange(grid, true);
+				}
 			},
 			sync: report,
 			// Native listeners on the element around the grid. The key listener captures,

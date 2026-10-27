@@ -1,4 +1,8 @@
-import { CaretDownIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
+import {
+	CaretDownIcon,
+	CopyIcon,
+	DownloadSimpleIcon,
+} from "@phosphor-icons/react";
 import type {
 	CellFocusedEvent,
 	GetRowIdParams,
@@ -268,11 +272,15 @@ export function DataGrid<TRow>({
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
+	const [hasRange, setHasRange] = useState(false);
 	const range = useCellRange({
 		api: gridApi,
 		enabled: cellRange,
 		columns,
-		onChange: onCellRangeChange,
+		onChange: (shown) => {
+			setHasRange(shown !== undefined);
+			onCellRangeChange?.(shown);
+		},
 	});
 	const defaultColDef = useMemo(
 		() =>
@@ -375,7 +383,8 @@ export function DataGrid<TRow>({
 		summary !== undefined ||
 		actions !== undefined ||
 		end !== undefined ||
-		exportName !== undefined;
+		exportName !== undefined ||
+		cellRange;
 
 	return (
 		<div
@@ -403,6 +412,18 @@ export function DataGrid<TRow>({
 							<span className="text-muted-foreground text-xs">{summary}</span>
 						)}
 						{actions}
+						{cellRange && (
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={!hasRange}
+								onClick={range.copyWithHeaders}
+								aria-keyshortcuts="Control+Shift+C Meta+Shift+C"
+							>
+								<CopyIcon data-icon="inline-start" />
+								Copy with headers
+							</Button>
+						)}
 						{exportName !== undefined && (
 							<DropdownMenu>
 								<DropdownMenuTrigger

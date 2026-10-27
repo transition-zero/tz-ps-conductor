@@ -13,7 +13,7 @@ In scope:
 - **Setting every cell to one value:** from the cell editor with Ctrl/Cmd+Enter, and from a toolbar button.
 - **Clearing a range:** Delete or Backspace, which resets each cell to its default.
 - **Pasting into a range:** anchored at the range's top-left, with a smaller block tiled across a larger range.
-- **Copying a range:** Ctrl/Cmd+C as tab-separated text without headers, and Ctrl/Cmd+Shift+C with headers.
+- **Copying a range:** Ctrl/Cmd+C as tab-separated text without headers; Ctrl/Cmd+Shift+C, or the toolbar's Copy with headers, with them.
 - **Undo:** one persistent Undo for these bulk edits, shared by both grids.
 
 Out of scope:
@@ -91,7 +91,7 @@ The paste is anchored at the range's top-left, or at the focused cell when there
 
 ### 7. Copy a range — **Decided**
 
-Ctrl/Cmd+C copies tab-separated text without headers. **Ctrl/Cmd+Shift+C copies with headers.** Values are written as their text, with Excel-compatible quoting.
+Ctrl/Cmd+C copies tab-separated text without headers. **Ctrl/Cmd+Shift+C, or the toolbar's Copy with headers, copies with headers.** Chrome and Firefox keep Ctrl/Cmd+Shift+C for their element inspector, so the button is how a browser reaches it. Values are written as their text, with Excel-compatible quoting.
 
 **Decided:** both, the Shift form added by @jdunkerley (2026-10-26).
 
@@ -138,6 +138,6 @@ Both are kept. Delete selected and the bulk cost calculator act on checked rows,
 | The toolbar Set selected cells does the same | the same file |
 | Delete clears to the default, and skips and lists required fields | the same file |
 | Paste anchors at the range's top-left and tiles a smaller block; overflow is counted in a toast | component and series grid page tests, with `userEvent.paste` |
-| Ctrl/Cmd+C copies TSV without headers; Ctrl/Cmd+Shift+C copies with headers | wrapper test, with `navigator.clipboard.writeText` stubbed |
+| Ctrl/Cmd+C copies TSV without headers; Ctrl/Cmd+Shift+C and Copy with headers copy with headers | wrapper test, with `navigator.clipboard.writeText` stubbed |
 | A bulk edit is one draft change, and Undo restores the draft as it was | both grid page tests |
 | Fill down and Set range in the series grid act on the selected range | `series-grid-page.test.tsx` |

@@ -316,6 +316,25 @@ describe("copying", () => {
 		);
 	});
 
+	test("Copy with headers is off until there is a range, then copies it with its headers", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		renderRangeGrid({ columns: COLUMNS.slice(0, 2) });
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		const button = screen.getByRole("button", { name: "Copy with headers" });
+		expect(button).toBeDisabled();
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+		// Act
+		await user.click(button);
+
+		// Assert
+		expect(await navigator.clipboard.readText()).toBe(
+			"Name\tTechnology\nAlqueva\thydro\nCestas\tsolar",
+		);
+	});
+
 	test("a column's export header and value are what it copies", async () => {
 		// Arrange
 		const user = userEvent.setup();
