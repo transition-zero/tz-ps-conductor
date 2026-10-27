@@ -10,6 +10,7 @@ import pytest
 from tz_ps_datawarehouse import (
     SolveResult,
     StorageConfig,
+    VersionConflictError,
     Warehouse,
     WarehouseKind,
     build_warehouse,
@@ -153,12 +154,12 @@ class TestEachBranchReadsItsOwnLineage:
         ).version_id
 
         # Assert
-        assert [_read_p_nom(warehouse, each) for each in (root, edited, removed)] == [
+        assert [_read_p_nom(warehouse, version_id) for version_id in (root, edited, removed)] == [
             100.0,
             200.0,
             100.0,
         ]
-        assert [_holds_city(warehouse, each) for each in (root, edited, removed)] == [
+        assert [_holds_city(warehouse, version_id) for version_id in (root, edited, removed)] == [
             True,
             True,
             False,
@@ -184,7 +185,8 @@ class TestEachBranchReadsItsOwnLineage:
         )
         assert [row[0] for row in removals] == [first.version_number, second.version_number]
         assert [
-            _holds_city(warehouse, each) for each in (root, first.version_id, second.version_id)
+            _holds_city(warehouse, version_id)
+            for version_id in (root, first.version_id, second.version_id)
         ] == [True, False, False]
 
     def test_two_networks_never_read_each_others_rows(self, warehouse: Warehouse) -> None:
@@ -207,7 +209,7 @@ class TestEachBranchReadsItsOwnLineage:
 
         # Assert
         assert [
-            sorted(key.name for key in _list_component_keys(each.network)) for each in read
+            sorted(key.name for key in _list_component_keys(version.network)) for version in read
         ] == [
             ["city", "gas", "wind"],
             ["city", "coal", "gas", "wind"],
@@ -288,9 +290,24 @@ class TestASaveWritesOnlyWhatChanged:
         assert gas is not None
         assert getattr(gas, OUTPUT, None) is None
 
+    def test_a_refused_guarded_save_leaves_no_row_behind(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
+    ) -> None:
+        # Arrange
+        read = warehouse.networks.add(_network(), "create network").version_id
+        warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "displacing")
+        rows_before = _count_rows(read_postgresql, postgresql_url)
+        versions_before = warehouse.networks.list_versions(KEY)
 
-def _save_nothing_more(warehouse: Warehouse) -> None:
-    return None
+        # Act
+        with pytest.raises(VersionConflictError):
+            warehouse.networks.update(
+                KEY, _network(has_city=False), "stale", expected_version_id=read
+            )
+
+        # Assert
+        assert _count_rows(read_postgresql, postgresql_url) == rows_before
+        assert warehouse.networks.list_versions(KEY) == versions_before
 
 
 def _save_an_edit(warehouse: Warehouse) -> None:
@@ -333,7 +350,7 @@ def _save_no_content(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, None, "invalid", status=NetworkStatus.INVALID)
 
 
-_LIVE_ROWS = """
+_ROWS_IN_THE_CURRENT_VERSION = """
 SELECT x.row_id FROM {table} x
 JOIN network n ON n.network_id = x.network_id
 JOIN version v ON v.network_id = n.network_id AND v.version_number = n.current_version_number
@@ -344,17 +361,7 @@ WHERE x.added_in = ANY(v.ancestors)
 """
 
 _KEYFRAME_ROWS = """
-SELECT s.snapshot_id, k.row_id FROM snapshot s JOIN snapshot_{table} k USING (snapshot_id)
-"""
-
-_KEYFRAME_LINEAGE_ROWS = """
-SELECT s.snapshot_id, x.row_id FROM snapshot s
-JOIN version v ON v.network_id = s.network_id AND v.version_number = s.version_number
-JOIN {table} x ON x.network_id = s.network_id
-WHERE x.added_in = ANY(v.ancestors)
-  AND NOT EXISTS (
-    SELECT 1 FROM {table}_removal r WHERE r.row_id = x.row_id AND r.removed_in = ANY(v.ancestors)
-  )
+SELECT s.keyframe_id, k.row_id FROM keyframe s JOIN keyframe_{table} k USING (keyframe_id)
 """
 
 
@@ -366,10 +373,35 @@ def _read_row_ids(read: Reader, url: str, statement: str, table: str) -> set[int
     return {row[0] for row in read(url, statement.format(table=table))}
 
 
+_FIRST_KEYFRAME_ROWS = """
+SELECT s.row_id FROM keyframe_{table} s
+JOIN version v ON v.keyframe_id = s.keyframe_id
+WHERE v.version_number = 1
+"""
+
+_FIRST_VERSION_ROWS = """
+SELECT row_id FROM {table} WHERE added_in = 1
+"""
+
+
+def test_the_first_keyframe_lists_every_row_in_the_first_version(
+    warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
+) -> None:
+    # Act
+    warehouse.networks.add(_solved(_network()), "create network")
+
+    # Assert
+    for table in ("component", "value"):
+        in_version = _read_row_ids(
+            read_postgresql, postgresql_url, _ROWS_IN_THE_CURRENT_VERSION, table
+        )
+        keyframe = _read_row_ids(read_postgresql, postgresql_url, _FIRST_KEYFRAME_ROWS, table)
+        assert keyframe == in_version != set()
+
+
 @pytest.mark.parametrize(
     "save",
     [
-        _save_nothing_more,
         _save_an_edit,
         _save_a_removal,
         _save_onto_an_older_version,
@@ -378,7 +410,7 @@ def _read_row_ids(read: Reader, url: str, statement: str, table: str) -> set[int
         _save_no_content,
     ],
 )
-def test_every_keyframe_is_the_lineage_read_of_its_version(
+def test_the_first_keyframe_is_unchanged_by_a_later_save(
     warehouse: Warehouse,
     postgresql_url: str,
     read_postgresql: Reader,
@@ -389,46 +421,6 @@ def test_every_keyframe_is_the_lineage_read_of_its_version(
 
     # Act
     save(warehouse)
-
-    # Assert
-    for table in ("component", "value"):
-        lineage = _read_rows(read_postgresql, postgresql_url, _KEYFRAME_LINEAGE_ROWS, table)
-        assert _read_rows(read_postgresql, postgresql_url, _KEYFRAME_ROWS, table) == lineage
-
-
-_FIRST_KEYFRAME_ROWS = """
-SELECT s.row_id FROM snapshot_{table} s
-JOIN version v ON v.keyframe_snapshot_id = s.snapshot_id
-WHERE v.version_number = 1
-"""
-
-_FIRST_VERSION_ROWS = """
-SELECT row_id FROM {table} WHERE added_in = 1
-"""
-
-
-def test_the_first_keyframe_lists_every_live_row_of_the_first_version(
-    warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
-) -> None:
-    # Act
-    warehouse.networks.add(_solved(_network()), "create network")
-
-    # Assert
-    for table in ("component", "value"):
-        live = _read_row_ids(read_postgresql, postgresql_url, _LIVE_ROWS, table)
-        keyframe = _read_row_ids(read_postgresql, postgresql_url, _FIRST_KEYFRAME_ROWS, table)
-        assert keyframe == live != set()
-
-
-def test_the_first_keyframe_is_unchanged_by_later_saves(
-    warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
-) -> None:
-    # Arrange
-    warehouse.networks.add(_solved(_network()), "create network")
-
-    # Act
-    for save in (_save_an_edit, _save_onto_an_older_version, _save_a_run_that_lost_the_race):
-        save(warehouse)
 
     # Assert
     for table in ("component", "value"):
@@ -469,4 +461,4 @@ def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Wareh
     # Assert
     counts = {"Generator": 2, "Load": 1}
     assert warehouse.networks.get_record(KEY).component_counts == counts
-    assert [each.component_counts for each in warehouse.networks.list_records()] == [counts]
+    assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]

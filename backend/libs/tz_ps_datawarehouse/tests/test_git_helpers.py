@@ -29,10 +29,7 @@ class TestAssertGitInstalled:
         _git.validate_git_installed()
 
     def test_raises_when_git_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "tz_ps_datawarehouse.adapters.outbound.git_document_store._git.shutil.which",
-            lambda _name: None,
-        )
+        monkeypatch.setattr("shutil.which", lambda _name: None)
         with pytest.raises(GitNotInstalledError):
             _git.validate_git_installed()
 
@@ -105,6 +102,18 @@ class TestResolveCommitIdentity:
         name, email = _git._read_commit_identity(repo)
         assert name == "Ada Lovelace"
         assert email == "ada@example.com"
+
+    def test_a_key_set_twice_answers_its_last_value(self, repo: Path) -> None:
+        # Arrange
+        subprocess.run(["git", "config", "user.name", "Ada Lovelace"], cwd=repo)
+        subprocess.run(["git", "config", "user.email", "old@example.com"], cwd=repo)
+        subprocess.run(["git", "config", "--add", "user.email", "ada@example.com"], cwd=repo)
+
+        # Act
+        identity = _git._read_commit_identity(repo)
+
+        # Assert
+        assert identity == ("Ada Lovelace", "ada@example.com")
 
     def test_falls_back_to_bot_identity_when_name_is_unset(
         self, tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
@@ -358,13 +367,13 @@ class TestTheStatusTrailer:
 def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Path) -> None:
     # A parent's output partitions are gone from the merged document, so extracting them
     # costs a full disk copy for a dataset the write then leaves out again.
-    from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import _parse_partition_pair
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import parse_partition_pair
 
-    assert _parse_partition_pair("component_type=Generator/attribute=p/part-0.parquet") == (
+    assert parse_partition_pair("component_type=Generator/attribute=p/part-0.parquet") == (
         "Generator",
         "p",
     )
-    assert _parse_partition_pair("part-0.parquet") == ("", "")
+    assert parse_partition_pair("part-0.parquet") == ("", "")
 
 
 class TestCachedDocumentsStayWithinTheirByteBudget:

@@ -69,7 +69,6 @@ function arrange() {
 		getListNetworksMockHandler(networkPage([IBERIA])),
 		getListNetworkVersionsMockHandler({
 			items: [version(9, "Edit", { version_id: "v-9" })],
-			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
@@ -170,7 +169,9 @@ test("one click on a bool cell flips it and marks the draft changed", async () =
 
 	// Assert
 	await waitFor(() => expect(box("Committable of solar")).toBeChecked());
-	expect(await cell("solar", "committable")).toHaveClass("bg-warning/25");
+	expect(await cell("solar", "committable")).toHaveClass(
+		"bg-warning-accent/25",
+	);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(storedDraft().entries).toEqual([
 		{

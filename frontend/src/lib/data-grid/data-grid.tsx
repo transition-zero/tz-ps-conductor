@@ -1,4 +1,4 @@
-import { DownloadSimpleIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
 import type {
 	CellFocusedEvent,
 	GetRowIdParams,
@@ -7,6 +7,7 @@ import type {
 	PostSortRowsParams,
 	ProcessCellForExportParams,
 	RowClassParams,
+	RowClickedEvent,
 	RowSelectionOptions,
 	SelectionChangedEvent,
 } from "ag-grid-community";
@@ -15,11 +16,20 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { guardFormula } from "#/lib/formula-guard";
+import { saveFile } from "#/lib/save-file";
 import { Button } from "#/ui/components/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/ui/components/dropdown-menu";
 import { Input } from "#/ui/components/input";
 import { type DataGridColumn, toColDef } from "./columns";
 import { gridEdition } from "./register";
@@ -33,7 +43,16 @@ interface DataGridProps<TRow> {
 	filterPlaceholder?: string;
 	summary?: ReactNode;
 	actions?: ReactNode;
-	exportFileName?: string;
+	// After the Export menu, at the toolbar's end.
+	end?: ReactNode;
+	// The file name, without its extension, of the Export menu's downloads.
+	exportName?: string;
+	// What JSON export writes for each row shown; the row itself by default.
+	exportJson?: (row: TRow) => unknown;
+	// Adds a "JSON (columnar)" item, writing what this makes of the rows shown.
+	exportColumnar?: (rows: TRow[]) => unknown;
+	// False leaves a row the grid shows out of every export.
+	exportRow?: (row: TRow) => boolean;
 	fitRows?: boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
@@ -44,11 +63,15 @@ interface DataGridProps<TRow> {
 	selection?: DataGridSelection;
 	// Rows it holds for stay above the rest under any sort, in the sort's order.
 	first?: (row: TRow) => boolean;
+	// A click on a row, other than on a control inside it, opens the row.
+	onRowOpen?: (row: TRow) => void;
 	onCellFocused?: (cell: GridCell | undefined) => void;
 	// Text pasted while a cell has focus and no editor is open. `rows` holds the ids of
 	// the rows shown from the focused one down, in their order, so a filtered-out row
 	// is never written.
 	onPaste?: (text: string, at: GridCell, rows: string[]) => void;
+	// The grid's width in pixels, once, when it first renders.
+	onMeasured?: (width: number) => void;
 }
 
 export interface GridCell {
@@ -132,22 +155,80 @@ function focusOn(
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
-// A spreadsheet runs a cell that opens with one of these as a formula.
-const FORMULA_START = /^[=+\-@\t\r]/;
+// A click on one of these does its own thing, and does not open the row.
+const OWN_CLICK = "a, button, input, label, [role=menuitem], [role=checkbox]";
+
+const columnId = <TRow,>(column: DataGridColumn<TRow>) =>
+	column.colId ?? String(column.field);
 
 // A processCellCallback replaces the export's own use of a column's valueFormatter.
-function exportCell({
-	value,
-	column,
-	formatValue,
-}: ProcessCellForExportParams) {
+function exportCell<TRow>(
+	{ value, column, node, formatValue }: ProcessCellForExportParams<TRow>,
+	own: DataGridColumn<TRow> | undefined,
+) {
+	if (own?.exportValue !== undefined) {
+		const exported =
+			node?.data === undefined ? null : own.exportValue(node.data);
+		return typeof exported === "string"
+			? guardFormula(exported)
+			: String(exported ?? "");
+	}
 	const text =
 		column.getColDef().valueFormatter === undefined
 			? value
 			: formatValue(value);
-	return typeof value === "string" && FORMULA_START.test(text)
-		? `'${text}`
-		: text;
+	return typeof value === "string" ? guardFormula(text) : text;
+}
+
+function exportCsv<TRow>(
+	api: GridApi<TRow>,
+	columns: DataGridColumn<TRow>[],
+	fileName: string,
+	allColumns: boolean,
+	exportRow: ((row: TRow) => boolean) | undefined,
+) {
+	const byId = new Map(columns.map((column) => [columnId(column), column]));
+	const columnKeys = (
+		allColumns ? api.getColumns() : api.getAllDisplayedColumns()
+	)
+		?.filter((column) => byId.get(column.getColId())?.exported !== false)
+		.map((column) => column.getColId());
+	api.exportDataAsCsv({
+		fileName,
+		columnKeys,
+		shouldRowBeSkipped: ({ node }) =>
+			node.data !== undefined &&
+			exportRow !== undefined &&
+			!exportRow(node.data),
+		processHeaderCallback: ({ column }) =>
+			byId.get(column.getColId())?.exportHeader ??
+			api.getDisplayNameForColumn(column, "csv"),
+		processCellCallback: (params) =>
+			exportCell(params, byId.get(params.column.getColId())),
+	});
+}
+
+function exportJsonOf<TRow>(
+	api: GridApi<TRow>,
+	fileName: string,
+	toJson: (rows: TRow[]) => unknown,
+	exportRow: ((row: TRow) => boolean) | undefined,
+) {
+	const shown: TRow[] = [];
+	api.forEachNodeAfterFilterAndSort((node) => {
+		if (
+			node.data !== undefined &&
+			(exportRow === undefined || exportRow(node.data))
+		) {
+			shown.push(node.data);
+		}
+	});
+	saveFile(
+		fileName,
+		new Blob([JSON.stringify(toJson(shown), null, 2)], {
+			type: "application/json",
+		}),
+	);
 }
 
 // Pass `columns` as a module constant or a memoised array: a new array on every
@@ -161,16 +242,31 @@ export function DataGrid<TRow>({
 	filterPlaceholder,
 	summary,
 	actions,
-	exportFileName,
+	end,
+	exportName,
+	exportJson = (row) => row,
+	exportColumnar,
+	exportRow,
 	fitRows = false,
 	rowClasses,
 	first,
 	focusCell,
 	selection,
+	onRowOpen,
 	onCellFocused,
 	onPaste,
+	onMeasured,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
+	const box = useRef<HTMLDivElement>(null);
+	const measured = useRef(onMeasured);
+	const reported = useRef(false);
+	useLayoutEffect(() => {
+		if (!reported.current && box.current !== null) {
+			reported.current = true;
+			measured.current?.(box.current.clientWidth);
+		}
+	});
 	const [quickFilter, setQuickFilter] = useState("");
 	const edition = gridEdition();
 	const columnDefs = useMemo(
@@ -255,10 +351,13 @@ export function DataGrid<TRow>({
 		filterPlaceholder !== undefined ||
 		summary !== undefined ||
 		actions !== undefined ||
-		exportFileName !== undefined;
+		end !== undefined ||
+		exportName !== undefined;
 
 	return (
 		<div
+			ref={box}
+			data-grid=""
 			className={
 				fitRows
 					? "flex flex-col overflow-hidden rounded-md border bg-background"
@@ -276,26 +375,89 @@ export function DataGrid<TRow>({
 							className="h-7 w-56 text-xs"
 						/>
 					)}
-					{summary !== undefined && (
-						<span className="text-muted-foreground text-xs">{summary}</span>
-					)}
 					<div className="ms-auto flex items-center gap-2">
-						{actions}
-						{exportFileName !== undefined && (
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() =>
-									grid.current?.api.exportDataAsCsv({
-										fileName: exportFileName,
-										processCellCallback: exportCell,
-									})
-								}
-							>
-								<DownloadSimpleIcon data-icon="inline-start" />
-								Export CSV
-							</Button>
+						{summary !== undefined && (
+							<span className="text-muted-foreground text-xs">{summary}</span>
 						)}
+						{actions}
+						{exportName !== undefined && (
+							<DropdownMenu>
+								<DropdownMenuTrigger
+									render={<Button variant="outline" size="sm" />}
+								>
+									<DownloadSimpleIcon data-icon="inline-start" />
+									Export
+									<CaretDownIcon data-icon="inline-end" />
+								</DropdownMenuTrigger>
+								<DropdownMenuContent align="end" className="min-w-48">
+									<DropdownMenuItem
+										onClick={() => {
+											const api = grid.current?.api;
+											if (api !== undefined) {
+												exportJsonOf(
+													api,
+													`${exportName}.json`,
+													(rows) => rows.map(exportJson),
+													exportRow,
+												);
+											}
+										}}
+									>
+										JSON
+									</DropdownMenuItem>
+									{exportColumnar !== undefined && (
+										<DropdownMenuItem
+											onClick={() => {
+												const api = grid.current?.api;
+												if (api !== undefined) {
+													exportJsonOf(
+														api,
+														`${exportName}.json`,
+														exportColumnar,
+														exportRow,
+													);
+												}
+											}}
+										>
+											JSON (columnar)
+										</DropdownMenuItem>
+									)}
+									<DropdownMenuItem
+										onClick={() => {
+											const api = grid.current?.api;
+											if (api !== undefined) {
+												exportCsv(
+													api,
+													columns,
+													`${exportName}.csv`,
+													false,
+													exportRow,
+												);
+											}
+										}}
+									>
+										CSV (selected columns)
+									</DropdownMenuItem>
+									<DropdownMenuItem
+										onClick={() => {
+											const api = grid.current?.api;
+											if (api !== undefined) {
+												exportCsv(
+													api,
+													columns,
+													`${exportName}.csv`,
+													true,
+													exportRow,
+												);
+											}
+										}}
+									>
+										CSV (all columns)
+									</DropdownMenuItem>
+								</DropdownMenuContent>
+							</DropdownMenu>
+						)}
+						{end}
 					</div>
 				</div>
 			)}
@@ -341,6 +503,22 @@ export function DataGrid<TRow>({
 						selection === undefined ? undefined : SELECTION_COLUMN
 					}
 					onSelectionChanged={onSelectionChanged}
+					rowClass={onRowOpen === undefined ? undefined : "cursor-pointer"}
+					onRowClicked={
+						onRowOpen &&
+						(({ data, event }: RowClickedEvent<TRow>) => {
+							const target = event?.target;
+							if (
+								data !== undefined &&
+								!(
+									target instanceof Element &&
+									target.closest(OWN_CLICK) !== null
+								)
+							) {
+								onRowOpen(data);
+							}
+						})
+					}
 					onModelUpdated={({ api }) => {
 						if (focusAfterFilter.current !== undefined) {
 							focusOn(api, focusAfterFilter.current);

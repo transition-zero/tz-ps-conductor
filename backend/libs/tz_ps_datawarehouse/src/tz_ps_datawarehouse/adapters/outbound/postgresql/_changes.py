@@ -1,4 +1,4 @@
-"""What each form of ``update`` content changes against its parent's live rows.
+"""What each form of ``update`` content changes against the rows in its parent.
 
 Only a whole model reads the parent's numbers, because it holds its own to compare them
 with. Every other form names the parent's rows by key, and a series it adds is copied
@@ -13,7 +13,14 @@ from typing import Any
 from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncConnection
-from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, SeriesIdentity, VersionId
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    SeriesIdentity,
+    VersionId,
+)
+from tz_ps_models.constraints import normalise_constraints
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
@@ -35,11 +42,11 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import VersionAt
 from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     Change,
-    LiveKeys,
     VersionFields,
+    VersionKeys,
     build_change,
-    read_live_keys,
-    read_live_rows,
+    read_version_components_and_values,
+    read_version_keys,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import (
     SlicedSeries,
@@ -48,10 +55,11 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._series import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     ValueKey,
-    build_network_content,
+    build_incoming_components_and_values,
     is_output,
 )
 from tz_ps_datawarehouse.warehouse import (
+    ConstraintsChange,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -62,7 +70,7 @@ from tz_ps_datawarehouse.warehouse import (
 @dataclass(frozen=True)
 class UpdateRequest:
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
     title: str
     status: NetworkStatus | None
     description: str
@@ -83,7 +91,7 @@ class Staged:
 def stage_content(
     attachment: PostgresqlAttachment,
     key: NetworkKey,
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
 ) -> Staged | None:
     """Raises before anything is staged when a solve's status or a series' indexes are
     not valid."""
@@ -137,6 +145,7 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
         network_description=document["description"],
         metadata=document["metadata"],
         timesteps=tuple(document["timesteps"]),
+        constraints=tuple(document["constraints"]),
     )
 
 
@@ -145,16 +154,27 @@ async def build_model_change(
 ) -> tuple[Change, VersionFields]:
     written = build_network_as_written(request.key, network, request.status)
     document = written.model_dump(mode="json")
-    live = await read_live_rows(connection, parent.lineage)
-    change = build_change(live, build_network_content(document))
+    in_parent = await read_version_components_and_values(connection, parent.lineage)
+    change = build_change(in_parent, build_incoming_components_and_values(document))
     return change, build_fields(document, request.title, request.description)
 
 
 async def build_change_without_outputs(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest
 ) -> tuple[Change, VersionFields]:
-    live = await read_live_keys(connection, parent.lineage)
-    return Change(removed_values=live.outputs), _build_cleared_fields(parent, request)
+    in_parent = await read_version_keys(connection, parent.lineage)
+    return Change(removed_values=in_parent.outputs), _build_cleared_fields(parent, request)
+
+
+async def build_constraints_change(
+    connection: AsyncConnection,
+    parent: VersionAt,
+    request: UpdateRequest,
+    content: ConstraintsChange,
+) -> tuple[Change, VersionFields]:
+    constraints = normalise_constraints(content.constraints)
+    change, fields = await build_change_without_outputs(connection, parent, request)
+    return change, replace(fields, constraints=tuple(c.model_dump() for c in constraints))
 
 
 def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionFields:
@@ -169,6 +189,7 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         network_description=parent.row.network_description,
         metadata={},
         timesteps=tuple(parent.row.timesteps),
+        constraints=tuple(parent.row.constraints),
     )
 
 
@@ -178,9 +199,11 @@ async def build_sliced_change(
     """Raises ValueError for indexes no slice can take, before anything is written."""
     axis = {"timesteps": list(parent.row.timesteps)}
     kept = build_document_with_kept_timesteps(axis, sliced.keep_indices)["timesteps"]
-    live = await read_live_keys(connection, parent.lineage)
-    copied = SlicedSeries(live.input_series, sliced.keep_indices)
-    change = Change(removed_values=(*live.outputs, *live.input_series), copied_values=copied)
+    in_parent = await read_version_keys(connection, parent.lineage)
+    copied = SlicedSeries(in_parent.input_series, sliced.keep_indices)
+    change = Change(
+        removed_values=(*in_parent.outputs, *in_parent.input_series), copied_values=copied
+    )
     return change, replace(_build_cleared_fields(parent, request), timesteps=tuple(kept))
 
 
@@ -193,13 +216,13 @@ async def build_series_change(
     """Raises SeriesChangeRefusedError, naming every series the parent cannot take."""
     assert isinstance(request.content, SeriesChange)
     removed_series = request.content.removed_series
-    live = await read_live_keys(connection, parent.lineage)
-    document = _build_parent_skeleton(parent, live)
+    in_parent = await read_version_keys(connection, parent.lineage)
+    document = _build_parent_skeleton(parent, in_parent)
     validate_series_lengths(request.key, document, staged.lengths, removed_series)
     written = build_value_keys(sorted(staged.lengths))
-    replaced = live.list_row_ids([*written, *build_value_keys(sorted(removed_series))])
+    replaced = in_parent.list_row_ids([*written, *build_value_keys(sorted(removed_series))])
     copied = _build_staged_series(staged, written, parent.row.framework_name)
-    change = Change(removed_values=_merge(live.outputs, replaced), copied_values=copied)
+    change = Change(removed_values=_merge(in_parent.outputs, replaced), copied_values=copied)
     return change, _build_cleared_fields(parent, request)
 
 
@@ -210,25 +233,27 @@ async def build_solved_change(
     parent holds; a series in the parquet wins over one of the same name in the
     topology."""
     assert staged.topology is not None
-    live = await read_live_keys(connection, parent.lineage)
-    solved = build_solved_document(_build_parent_skeleton(parent, live), staged.topology)
-    written = _list_held_series(staged, live)
+    in_parent = await read_version_keys(connection, parent.lineage)
+    solved = build_solved_document(_build_parent_skeleton(parent, in_parent), staged.topology)
+    written = _list_held_series(staged, in_parent)
     statics = {
         key: value
-        for key, value in build_network_content(solved).values.items()
+        for key, value in build_incoming_components_and_values(solved).values.items()
         if key not in written
     }
-    replaced = live.list_row_ids([*written, *statics])
+    replaced = in_parent.list_row_ids([*written, *statics])
     copied = _build_staged_series(staged, written, parent.row.framework_name)
     change = Change(
-        added_values=statics, removed_values=_merge(live.outputs, replaced), copied_values=copied
+        added_values=statics,
+        removed_values=_merge(in_parent.outputs, replaced),
+        copied_values=copied,
     )
     return change, _build_solved_fields(parent, request, solved)
 
 
-def _list_held_series(staged: Staged, live: LiveKeys) -> tuple[ValueKey, ...]:
+def _list_held_series(staged: Staged, in_parent: VersionKeys) -> tuple[ValueKey, ...]:
     """A solve's series naming a component the parent does not hold is left out."""
-    held = {(key.component_type, key.name) for key in live.components}
+    held = {(key.component_type, key.name) for key in in_parent.components}
     return build_value_keys(sorted(identity for identity in staged.lengths if identity[:2] in held))
 
 
@@ -239,14 +264,14 @@ def _build_staged_series(
     return StagedSeries(staged.staging_key, keys, outputs)
 
 
-def _build_parent_skeleton(parent: VersionAt, live: LiveKeys) -> dict[str, Any]:
+def _build_parent_skeleton(parent: VersionAt, in_parent: VersionKeys) -> dict[str, Any]:
     """The parent's document as far as the components, the framework and the axis go: it
     holds no value, so it holds no number."""
     return {
         "framework_name": parent.row.framework_name,
         "timesteps": list(parent.row.timesteps),
         "components": [
-            {"component_type": key.component_type, "name": key.name} for key in live.components
+            {"component_type": key.component_type, "name": key.name} for key in in_parent.components
         ],
         "parameters": [],
     }

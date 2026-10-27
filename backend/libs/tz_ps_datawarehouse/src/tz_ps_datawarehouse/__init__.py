@@ -19,6 +19,7 @@ from tz_ps_datawarehouse.errors import (
     LastVersionError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
+    NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
@@ -41,6 +42,7 @@ from tz_ps_datawarehouse.factories import (
     build_run_store,
     build_warehouse,
 )
+from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
@@ -49,6 +51,7 @@ from tz_ps_datawarehouse.run_store import (
     AsyncRunStore,
     DurableRunStore,
     RunFilter,
+    RunNameSpan,
     RunRequest,
     RunStore,
     RunSubmission,
@@ -57,6 +60,7 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWarehouse,
+    ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -89,11 +93,13 @@ __all__ = [
     "NetworkWarehouse",
     "ProjectWarehouse",
     "RunFilter",
+    "RunNameSpan",
     "RunRequest",
     "RunStore",
     "RunSubmission",
     "SeriesChange",
     "TimestepsChange",
+    "ConstraintsChange",
     "SolveResult",
     "Warehouse",
     # errors
@@ -104,6 +110,7 @@ __all__ = [
     "ImportNotFoundError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
+    "NetworkRenameNotSupportedError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
     "RefusedSeries",
@@ -125,4 +132,5 @@ __all__ = [
     "build_import_store",
     "build_run_store",
     "build_warehouse",
+    "is_git_installed",
 ]

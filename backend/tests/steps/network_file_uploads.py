@@ -14,12 +14,14 @@ from typing import Any
 import pandas as pd
 import pypsa
 import pytest
+import xarray as xr
 from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.routes import get_import_executor_dependency
 
 from tests.steps.api_client import (
     build_client,
+    build_config,
     create_network,
     create_project,
     get,
@@ -52,7 +54,7 @@ _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed")
 _POLL_TIMEOUT_SECONDS = 120.0
 
 
-def _read_upload(file_name: str) -> bytes:
+def read_upload(file_name: str) -> bytes:
     if file_name == GENERATED_FILE:
         return b"\0" * (_LIMIT_IN_REFUSALS + 1)
     if file_name.lower().endswith((".yaml", ".yml")):
@@ -65,6 +67,8 @@ def _read_upload(file_name: str) -> bytes:
         return _write_network_named(NETWORK_NAME_BY_FILE[file_name])
     if file_name in _GENERATED_FILES:
         return _write_netcdf(_GENERATED_FILES[file_name]())
+    if file_name in _RAW_META_BY_FILE:
+        return _write_netcdf_with_raw_meta(_RAW_META_BY_FILE[file_name])
     return (FIXTURES / file_name).read_bytes()
 
 
@@ -93,6 +97,22 @@ def _write_netcdf(network: pypsa.Network) -> bytes:
         path = Path(directory) / "network.nc"
         network.export_to_netcdf(str(path))
         return path.read_bytes()
+
+
+# PyPSA always writes `meta` as JSON of a dict, so these are written over its attribute.
+_RAW_META_BY_FILE = {"meta-not-json.nc": "{not json", "meta-not-an-object.nc": "[1, 2]"}
+
+
+def _write_netcdf_with_raw_meta(raw: str) -> bytes:
+    with tempfile.TemporaryDirectory() as directory:
+        exported = Path(directory) / "exported.nc"
+        _build_two_generators().export_to_netcdf(str(exported))
+        with xr.open_dataset(exported) as dataset:
+            loaded = dataset.load()
+        loaded.attrs["meta"] = raw
+        rewritten = Path(directory) / "network.nc"
+        loaded.to_netcdf(rewritten)
+        return rewritten.read_bytes()
 
 
 def _build_two_generators() -> pypsa.Network:
@@ -126,6 +146,23 @@ def _build_text_in_a_series() -> pypsa.Network:
     return network
 
 
+def _build_whitespace_in_a_name() -> pypsa.Network:
+    network = pypsa.Network(name="whitespace-in-a-name")
+    network.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", "b0")
+    network.add("Generator", "g\xa0", bus="b0", p_nom=100.0)
+    network.components["generators"].dynamic["p_max_pu"] = pd.DataFrame(
+        {"g\xa0": [1.0, 0.5, 0.25]}, index=network.snapshots
+    )
+    return network
+
+
+def _build_names_the_same_once_stripped() -> pypsa.Network:
+    network = _build_two_generators()
+    network.add("Generator", "g0\xa0", bus="b0", p_nom=10.0)
+    return network
+
+
 def _build_multi_period() -> pypsa.Network:
     network = pypsa.Network(name="multi-period")
     network.add("Bus", "b0")
@@ -138,12 +175,43 @@ def _build_multi_period() -> pypsa.Network:
     return network
 
 
+_CAP = {
+    "name": "cap",
+    "expression": "sum(Generator.p_nom) <= 200",
+    "description": "Fleet capacity",
+}
+_SHARE = {"name": "share", "expression": "sum(Generator.p_nom) >= 0.5 * sum(Generator.p_nom)"}
+_BROKEN = {"name": "broken", "expression": "sum(Foo.p_nom) <= 5"}
+
+
+def _build_with_constraints(constraints: object) -> pypsa.Network:
+    network = _build_two_generators()
+    network.meta["composer"] = {"constraints": constraints}
+    return network
+
+
+def _build_with_composer_list() -> pypsa.Network:
+    network = _build_two_generators()
+    network.meta["composer"] = [_CAP]
+    return network
+
+
 _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
+    "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
+    "null-constraints.nc": lambda: _build_with_constraints(None),
+    "composer-not-an-object.nc": _build_with_composer_list,
+    "constraints-repeated-in-case.nc": lambda: _build_with_constraints(
+        [_CAP, {**_SHARE, "name": "CAP"}]
+    ),
+    "one-bad-constraint.nc": lambda: _build_with_constraints([_CAP, _BROKEN]),
+    "malformed-constraints.nc": lambda: _build_with_constraints("sum(Generator.p_nom) <= 5"),
     "valid-values.nc": _build_two_generators,
     "text-in-a-number.nc": _build_text_in_a_number,
     "text-in-a-series.nc": _build_text_in_a_series,
     "negative-capacity.nc": _build_negative_capacity,
     "multi-period.nc": _build_multi_period,
+    "whitespace-in-a-name.nc": _build_whitespace_in_a_name,
+    "names-the-same-once-stripped.nc": _build_names_the_same_once_stripped,
 }
 
 
@@ -225,9 +293,11 @@ def _(
     lifecycle_context: LifecycleContext,
     held_imports: HeldImports,
     monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, str],
     limit: int,
 ) -> None:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"http_server": {"max_import_bytes": limit}}))
+    config = build_config(default_storage, {"http_server": {"max_import_bytes": limit}})
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     _start_holding_imports(lifecycle_context, held_imports)
 
@@ -283,7 +353,7 @@ def _(register_stub_framework: Callable[[str], object], name: str) -> None:
 def _(
     lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, framework: str
 ) -> None:
-    _upload(lifecycle_context, project, network, framework, file_name, _read_upload(file_name))
+    _upload(lifecycle_context, project, network, framework, file_name, read_upload(file_name))
 
 
 @when(
@@ -308,7 +378,7 @@ def _(lifecycle_context: LifecycleContext, file_name: str, project: str, network
     lifecycle_context.response = _client(lifecycle_context).post(
         _imports_url(project),
         params={"name": network, "framework": "pypsa"},
-        content=_read_upload(file_name),
+        content=read_upload(file_name),
         headers={"Content-Type": NETCDF_MEDIA_TYPE},
     )
 
@@ -339,7 +409,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(
     lifecycle_context: LifecycleContext, file_name: str, project: str, network: str, title: str
 ) -> None:
-    body = _read_upload(file_name)
+    body = read_upload(file_name)
     _upload(lifecycle_context, project, network, "pypsa", file_name, body, title)
 
 
@@ -430,7 +500,7 @@ def _(
 def _(file_name: str) -> None:
     staged = _list_staged_files()
     assert len(staged) == 1, staged
-    assert staged[0].read_bytes() == _read_upload(file_name)
+    assert staged[0].read_bytes() == read_upload(file_name)
 
 
 @then("no file is staged")
@@ -595,3 +665,38 @@ def _(
 def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     listed = get(_client(lifecycle_context), networks_url(project)).json()["items"]
     assert network not in [entry["name"] for entry in listed], listed
+
+
+def _read_constraints(lifecycle_context: LifecycleContext, network: str, project: str) -> list[Any]:
+    response = get(_client(lifecycle_context), network_url(project, network))
+    assert response.status_code == 200, response.text
+    return list(response.json().get("constraints") or [])
+
+
+@then(parsers.parse('network "{network}" of "{project}" holds the constraints "{names}"'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, names: str) -> None:
+    held = _read_constraints(lifecycle_context, network, project)
+    assert [constraint["name"] for constraint in held] == names.split(", "), held
+
+
+@then(parsers.parse('network "{network}" of "{project}" holds no constraints'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    assert _read_constraints(lifecycle_context, network, project) == []
+
+
+@then(
+    parsers.parse(
+        'constraint "{name}" of network "{network}" of "{project}" reads "{expression}" '
+        'described as "{description}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    name: str,
+    network: str,
+    project: str,
+    expression: str,
+    description: str,
+) -> None:
+    held = {c["name"]: c for c in _read_constraints(lifecycle_context, network, project)}
+    assert (held[name]["expression"], held[name]["description"]) == (expression, description), held

@@ -1,6 +1,7 @@
 # Bound to tests/steps/calliope_validation.py and run by tests/test_features.py. "validate()
 # runs" is network_validation's step.
 
+@calliope
 Feature: Checking a Calliope network as a whole
 
   Some of Calliope's rules are about the network as a whole: at most one Global, named global,

@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
 import { shortId } from "#/lib/short-id";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getGetNetworkVersionQueryOptions } from "#/sdk/generated/networks/networks";
@@ -31,12 +35,15 @@ export function ShownVersion({
 	const version = useQuery(
 		getGetNetworkVersionQueryOptions(project, network, versionId),
 	);
+	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	if (version.data === undefined) {
 		return version.isError ? <span>Version {shortId(versionId)}</span> : null;
 	}
 	const { authoring_run_id: run, version_number: number } = version.data;
 	if (run == null) {
-		return <span>Version {number}</span>;
+		return (
+			<span>{isHistoryKept ? `Version ${number}` : "Current version"}</span>
+		);
 	}
 	return (
 		<span>
@@ -44,7 +51,7 @@ export function ShownVersion({
 			<Link to="/runs/$id" params={{ id: run }} className="text-link">
 				{shortId(run)}
 			</Link>
-			, version {number}
+			, {isHistoryKept ? `version ${number}` : "current version"}
 		</span>
 	);
 }

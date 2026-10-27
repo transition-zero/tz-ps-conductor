@@ -73,6 +73,7 @@ import type {
 import type {
   ComponentTypeDescription,
   ComponentTypeSummaryPage,
+  ConstraintVocabulary,
   Error,
   Framework,
   FrameworkPage,
@@ -1061,6 +1062,165 @@ export function useListFrameworkSolveOptionsSuspense<TData = Awaited<ReturnType<
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListFrameworkSolveOptionsSuspenseQueryOptions(framework,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetFrameworkConstraintVocabularyUrl = (framework: string,) => {
+
+
+
+
+  return `/frameworks/${encodeURIComponent(String(framework))}/constraint-vocabulary`
+}
+
+/**
+ * The quantities an expression may name inside `sum(...)`, each with the filter
+ * keys it takes, for a client to offer as completions. A save or a
+ * `check_network_constraints` refuses anything else. Empty for a framework that
+ * publishes none.
+ * @summary Read what a custom constraint of a network on this framework may name.
+ */
+export const getFrameworkConstraintVocabulary = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<ConstraintVocabulary> => {
+
+  return customFetch<ConstraintVocabulary>(getGetFrameworkConstraintVocabularyUrl(framework),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFrameworkConstraintVocabularyQueryKey = (framework: string,) => {
+    return [
+    `/frameworks/${framework}/constraint-vocabulary`
+    ] as const;
+    }
+
+
+export const getGetFrameworkConstraintVocabularyQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkConstraintVocabularyQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>> = ({ signal }) => getFrameworkConstraintVocabulary(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFrameworkConstraintVocabularyQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>>
+export type GetFrameworkConstraintVocabularyQueryError = ErrorType<void | Error>
+
+
+export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>,
+          TError,
+          Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>,
+          TError,
+          Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read what a custom constraint of a network on this framework may name.
+ */
+
+export function useGetFrameworkConstraintVocabulary<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrameworkConstraintVocabularyQueryOptions(framework,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetFrameworkConstraintVocabularySuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrameworkConstraintVocabularyQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>> = ({ signal }) => getFrameworkConstraintVocabulary(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetFrameworkConstraintVocabularySuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>>
+export type GetFrameworkConstraintVocabularySuspenseQueryError = ErrorType<void | Error>
+
+
+export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read what a custom constraint of a network on this framework may name.
+ */
+
+export function useGetFrameworkConstraintVocabularySuspense<TData = Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getFrameworkConstraintVocabulary>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrameworkConstraintVocabularySuspenseQueryOptions(framework,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

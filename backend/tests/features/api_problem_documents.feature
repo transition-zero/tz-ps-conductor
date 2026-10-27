@@ -44,10 +44,10 @@ Feature: Every API error is an RFC 9457 problem document
       | a path with no route                    | 404    | not-found              |
       | a method the path does not serve        | 405    | method-not-allowed     |
 
-  # The record lock is the JSON adapter's. The default warehouse is git-backed, which
-  # reads through refs and opens no lock file, so this case names its adapter.
+  # The record lock is the JSON adapter's, and a versioned warehouse opens no lock file,
+  # so this case names the unversioned one.
   Scenario: storage that refuses its lock file is reported as 503 storage-unavailable
-    Given an API whose warehouse is file-backed
+    Given an API whose warehouse is unversioned
     When the request that provokes storage that refuses its lock file is sent
     Then the failure is 503
     And the failure is served as application/problem+json
@@ -60,8 +60,8 @@ Feature: Every API error is an RFC 9457 problem document
   # path answers from a ref guard rather than from an exists check. A duplicate has to
   # read the same on both backends, or the problem vocabulary depends on a deployment
   # setting the client cannot see.
-  Scenario Outline: <case> is <status> <slug> on a git-backed warehouse
-    Given an API whose warehouse is git-backed
+  Scenario Outline: <case> is <status> <slug> on a versioned warehouse
+    Given an API whose warehouse is versioned
     When the request that provokes <case> is sent
     Then the failure is <status>
     And the failure is served as application/problem+json
@@ -86,16 +86,16 @@ Feature: Every API error is an RFC 9457 problem document
 
     Examples:
       | case                                  | backend     | status | slug              |
-      | a rename to a name already taken      | git-backed  | 409    | project-exists    |
-      | a rename to a name already taken      | file-backed | 409    | project-exists    |
-      | a rename of the unassigned project    | git-backed  | 409    | reserved-project  |
-      | a rename of the unassigned project    | file-backed | 409    | reserved-project  |
-      | a rename of a project that is absent  | git-backed  | 404    | project-not-found |
-      | a rename of a project that is absent  | file-backed | 404    | project-not-found |
-      | a rename to _unassigned               | git-backed  | 422    | validation-failed |
-      | a rename to _unassigned               | file-backed | 422    | validation-failed |
-      | a project change holding only a null  | git-backed  | 422    | validation-failed |
-      | a project change holding only a null  | file-backed | 422    | validation-failed |
+      | a rename to a name already taken      | versioned   | 409    | project-exists    |
+      | a rename to a name already taken      | unversioned | 409    | project-exists    |
+      | a rename of the unassigned project    | versioned   | 409    | reserved-project  |
+      | a rename of the unassigned project    | unversioned | 409    | reserved-project  |
+      | a rename of a project that is absent  | versioned   | 404    | project-not-found |
+      | a rename of a project that is absent  | unversioned | 404    | project-not-found |
+      | a rename to _unassigned               | versioned   | 422    | validation-failed |
+      | a rename to _unassigned               | unversioned | 422    | validation-failed |
+      | a project change holding only a null  | versioned   | 422    | validation-failed |
+      | a project change holding only a null  | unversioned | 422    | validation-failed |
 
   # PostgreSQL cannot store the NUL character, so no backend stores it.
   Scenario Outline: <case> is refused as 422 validation-failed at <location>
@@ -133,7 +133,7 @@ Feature: Every API error is an RFC 9457 problem document
     And the failure lists "body.carrier" as the field that failed
     And the network still has its earlier number of versions
 
-  # A file-backed warehouse keeps one version, so the only refusal it can give is the
+  # An unversioned warehouse keeps one version, so the only refusal it can give is the
   # last version.
   Scenario Outline: A version delete refused for <case> is <status> <slug> on a <backend> warehouse
     Given an API whose warehouse is <backend>
@@ -147,15 +147,15 @@ Feature: Every API error is an RFC 9457 problem document
 
     Examples:
       | case                                  | backend     | status | slug                         |
-      | a delete of the only version          | git-backed  | 409    | last-version                 |
-      | a delete of the only version          | file-backed | 409    | last-version                 |
-      | a delete of the current version       | git-backed  | 409    | current-version              |
-      | a delete of a version others derive from | git-backed | 409  | version-has-derived-versions |
+      | a delete of the only version          | versioned   | 409    | last-version                 |
+      | a delete of the only version          | unversioned | 409    | last-version                 |
+      | a delete of the current version       | versioned   | 409    | current-version              |
+      | a delete of a version others derive from | versioned  | 409  | version-has-derived-versions |
 
   # The warehouse's message tells a Python caller to call update(), which a client over
   # HTTP has no equivalent of.
   Scenario: The current-version refusal names no Python call
-    Given an API whose warehouse is git-backed
+    Given an API whose warehouse is versioned
     When the request that provokes a delete of the current version is sent
     Then the failure is 409
     And the failure detail does not mention "update()"
@@ -260,6 +260,42 @@ Feature: Every API error is an RFC 9457 problem document
     When a generator "wind" on bus "ghost" is created
     Then the failure is 422
     And the server log names "ghost"
+
+  Scenario: An absent network makes one record above DEBUG
+    Given an API to send failing requests to
+    And a stored project holding no network
+    And the server log is captured at DEBUG
+    When a network that is not stored is read
+    Then the failure is 404
+    And the server log holds one record above DEBUG, an INFO from "tz_ps_http.app"
+    And the server log holds a DEBUG record from "tz_ps_datawarehouse"
+
+  Scenario: Each record a request makes names the request
+    Given the server log is written to a file at DEBUG
+    And an API to send failing requests to
+    When the request that provokes an unknown project is sent
+    Then the failure is 404
+    And the server log file holds an INFO from "tz_ps_http.app" naming the failure's request
+    And the server log file holds a DEBUG from "tz_ps_datawarehouse" naming the failure's request
+    And no server log line holds "urn:uuid:"
+
+  # The unmapped failure is answered outside the middleware that names the request.
+  Scenario: An unmapped failure's record names the request
+    Given the server log is written to a file at DEBUG
+    And an API whose warehouse raises an error nobody mapped
+    When the request that provokes an unmapped failure is sent
+    Then the failure is 500
+    And the server log file holds an ERROR from "tz_ps_http.app" naming the failure's request
+    And no server log line holds "urn:uuid:"
+
+  # uvicorn logs the exception the app re-raises, which the app has already logged.
+  Scenario: An unmapped failure under uvicorn is logged once
+    Given the server log is written to a file at DEBUG
+    And an API served by uvicorn whose warehouse raises an error nobody mapped
+    When the request that provokes an unmapped failure is sent to uvicorn, which then stops
+    Then the failure is 500
+    And the only ERROR in the server log file is from "tz_ps_http.app" and names the failure's request
+    And the server log file holds an INFO from "uvicorn.error"
 
   Scenario: Every problem of one HTTP body is listed
     Given an API to send failing requests to

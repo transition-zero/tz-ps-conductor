@@ -64,7 +64,7 @@ e2e:
 
 # Bump the tag and the digest with @playwright/test: the image's browser has to be
 # the one that package drives.
-PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948
+PLAYWRIGHT_IMAGE := mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
 PLAYWRIGHT_SERVER_PORT ?= 3123
 PLAYWRIGHT_PLATFORM ?= linux/amd64
 
@@ -90,7 +90,8 @@ e2e-visual:
 e2e-update-snapshots:
 	$(call run_in_image,--update-snapshots)
 
-# Needs the app and API running; CLAUDE.md's Commands section says how it runs.
+# Audits the app already running at A11Y_BASE_URL (default http://localhost:3000), so
+# start the root `make dev` first.
 a11y-audit:
 	pnpm exec playwright install chromium
 	pnpm a11y-audit

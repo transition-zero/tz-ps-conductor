@@ -99,8 +99,8 @@ Feature: One component, and the version every component route answers
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A create guarded by the version the previous create answered lands on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -115,8 +115,8 @@ Feature: One component, and the version every component route answers
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A list of one type carries the version it was read at on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -128,8 +128,8 @@ Feature: One component, and the version every component route answers
 
     Examples:
       | backend     |
-      | git-backed  |
-      | file-backed |
+      | versioned   |
+      | unversioned |
 
   Scenario: Every component of a network is listed with an ETag
     Given a running API against an empty warehouse

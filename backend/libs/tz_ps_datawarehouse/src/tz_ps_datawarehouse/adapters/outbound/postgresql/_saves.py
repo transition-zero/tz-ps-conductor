@@ -17,8 +17,8 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     VALUES,
     Lineage,
     VersionAt,
-    build_live_rows_query,
-    build_live_value_keys_query,
+    build_rows_in_version_query,
+    build_value_keys_in_version_query,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     COMPONENT,
@@ -30,7 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
-    NetworkContent,
+    IncomingComponentsAndValues,
     StoredValue,
     ValueKey,
     is_output,
@@ -56,6 +56,7 @@ class VersionFields:
     network_description: str
     metadata: Mapping[str, Any]
     timesteps: tuple[str, ...]
+    constraints: tuple[Mapping[str, Any], ...]
     authoring_run_id: str | None = None
     authoring_attempt_id: str | None = None
     restored_from: VersionId | None = None
@@ -96,16 +97,18 @@ class Change:
         )
 
 
-class LiveRows(NamedTuple):
+class VersionComponentsAndValues(NamedTuple):
     components: dict[ComponentKey, int]
     values: dict[ValueKey, tuple[int, StoredValue]]
     outputs: tuple[int, ...]
 
 
-async def read_live_rows(connection: AsyncConnection, lineage: Lineage) -> LiveRows:
-    components = (await connection.execute(build_live_rows_query(COMPONENTS, lineage))).all()
-    values = (await connection.execute(build_live_rows_query(VALUES, lineage))).all()
-    return LiveRows(
+async def read_version_components_and_values(
+    connection: AsyncConnection, lineage: Lineage
+) -> VersionComponentsAndValues:
+    components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_rows_in_version_query(VALUES, lineage))).all()
+    return VersionComponentsAndValues(
         {
             ComponentKey(name=row.name, component_type=row.component_type): row.row_id
             for row in components
@@ -115,17 +118,17 @@ async def read_live_rows(connection: AsyncConnection, lineage: Lineage) -> LiveR
     )
 
 
-class LiveValue(NamedTuple):
+class ValueInVersion(NamedTuple):
     row_id: int
     is_output: bool
     is_series: bool
 
 
-class LiveKeys(NamedTuple):
-    """A version's live rows, named without any of their numbers."""
+class VersionKeys(NamedTuple):
+    """The rows in a version, named without any of their numbers."""
 
     components: dict[ComponentKey, int]
-    values: dict[ValueKey, LiveValue]
+    values: dict[ValueKey, ValueInVersion]
 
     @property
     def outputs(self) -> tuple[int, ...]:
@@ -143,16 +146,18 @@ class LiveKeys(NamedTuple):
         return tuple(self.values[key].row_id for key in keys if key in self.values)
 
 
-async def read_live_keys(connection: AsyncConnection, lineage: Lineage) -> LiveKeys:
-    components = (await connection.execute(build_live_rows_query(COMPONENTS, lineage))).all()
-    values = (await connection.execute(build_live_value_keys_query(lineage))).all()
-    return LiveKeys(
+async def read_version_keys(connection: AsyncConnection, lineage: Lineage) -> VersionKeys:
+    components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_value_keys_in_version_query(lineage))).all()
+    return VersionKeys(
         {
             ComponentKey(name=row.name, component_type=row.component_type): row.row_id
             for row in components
         },
         {
-            _build_value_key(row): LiveValue(row.row_id, row.is_output, row.value_kind == SERIES)
+            _build_value_key(row): ValueInVersion(
+                row.row_id, row.is_output, row.value_kind == SERIES
+            )
             for row in values
         },
     )
@@ -162,7 +167,9 @@ def _build_value_key(row: Row[Any]) -> ValueKey:
     return ValueKey(row.component_type, row.component_name, row.attribute, row.is_unmapped)
 
 
-def build_change(parent: LiveRows, content: NetworkContent) -> Change:
+def build_change(
+    parent: VersionComponentsAndValues, content: IncomingComponentsAndValues
+) -> Change:
     """A changed value is one removal row and one new row; an unchanged one is nothing."""
     held = {key: value for key, (_, value) in parent.values.items()}
     return Change(
@@ -192,7 +199,7 @@ async def create_version(
             network_id=network_id, version_number=number, ancestors=[number, *parent.row.ancestors]
         )
         .values(parent_version_number=parent.row.version_number)
-        .values(keyframe_snapshot_id=parent.row.keyframe_snapshot_id)
+        .values(keyframe_id=parent.row.keyframe_id)
         .values(changes_since_keyframe=parent.row.changes_since_keyframe + change.count)
         .values(serialize_version_fields(fields))
         .returning(*VERSION.c)
@@ -213,6 +220,7 @@ def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:
         "network_description": fields.network_description,
         "metadata": dict(fields.metadata),
         "timesteps": list(fields.timesteps),
+        "constraints": [dict(constraint) for constraint in fields.constraints],
         "authoring_run_id": fields.authoring_run_id,
         "authoring_attempt_id": fields.authoring_attempt_id,
         "restored_from": fields.restored_from,

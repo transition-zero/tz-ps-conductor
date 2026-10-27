@@ -9,7 +9,10 @@ import type { ReactElement, ReactNode } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { FrameworkPicker } from "#/features/frameworks/framework-picker";
 import { projectLabel } from "#/features/projects/reserved-project";
-import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+} from "#/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	Breadcrumb,
@@ -19,12 +22,13 @@ import {
 	BreadcrumbPage,
 	BreadcrumbSeparator,
 } from "#/ui/components/breadcrumb";
+import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
 import { SECTIONS, sectionOf } from "./section";
 import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
-	const { project, name, framework, type, attribute, id } = useParams({
+	const { project, name, framework, type, attribute, id, version } = useParams({
 		strict: false,
 	});
 	const pathname = useLocation({ select: (l) => l.pathname });
@@ -42,7 +46,7 @@ export function ShellBreadcrumbs() {
 
 	return (
 		<Breadcrumb>
-			<BreadcrumbList className="gap-1 text-sm">
+			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
 					{id !== undefined ? (
 						<>
@@ -103,25 +107,25 @@ export function ShellBreadcrumbs() {
 				)}
 				{project !== undefined && name !== undefined && (
 					<Crumb>
-						{type === undefined && !versions ? (
-							<CrumbPage>{name}</CrumbPage>
-						) : (
-							<BreadcrumbLink
-								render={
+						<PickerCrumb
+							label={name}
+							link={
+								type === undefined && !versions ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name"
 										params={{ project, name }}
 									/>
-								}
-							>
-								{name}
-							</BreadcrumbLink>
-						)}
+								)
+							}
+							picker={(label) => (
+								<NetworkPicker project={project} current={name} label={label} />
+							)}
+						/>
 					</Crumb>
 				)}
 				{project !== undefined && name !== undefined && versions && (
 					<Crumb>
-						{comparing ? (
+						{comparing || version !== undefined ? (
 							<BreadcrumbLink
 								render={
 									<Link
@@ -142,32 +146,46 @@ export function ShellBreadcrumbs() {
 						<CrumbPage>Compare</CrumbPage>
 					</Crumb>
 				)}
+				{project !== undefined &&
+					name !== undefined &&
+					version !== undefined && (
+						<Crumb>
+							<CrumbPage>
+								<VersionNumber
+									project={project}
+									network={name}
+									versionId={version}
+								/>
+							</CrumbPage>
+						</Crumb>
+					)}
 				{project !== undefined && name !== undefined && type !== undefined && (
 					<Crumb>
-						{attribute === undefined ? (
-							<CrumbPage>
+						<PickerCrumb
+							label={
 								<NetworkTypeLabel
 									project={project}
 									network={name}
 									urlToken={type}
 								/>
-							</CrumbPage>
-						) : (
-							<BreadcrumbLink
-								render={
+							}
+							link={
+								attribute === undefined ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name/components/$type"
 										params={{ project, name, type }}
 									/>
-								}
-							>
-								<NetworkTypeLabel
+								)
+							}
+							picker={(label) => (
+								<TypePicker
 									project={project}
 									network={name}
-									urlToken={type}
+									current={type}
+									label={label}
 								/>
-							</BreadcrumbLink>
-						)}
+							)}
+						/>
 					</Crumb>
 				)}
 				{attribute !== undefined && (
@@ -190,7 +208,11 @@ function Crumb({ children }: { children: ReactNode }) {
 }
 
 function CrumbPage({ children }: { children: ReactNode }) {
-	return <BreadcrumbPage className="px-2 py-1">{children}</BreadcrumbPage>;
+	return (
+		<BreadcrumbPage className="px-2 py-1 font-semibold">
+			{children}
+		</BreadcrumbPage>
+	);
 }
 
 function PickerCrumb({
@@ -241,4 +263,21 @@ function NetworkTypeLabel({
 	) : (
 		<TypeLabel framework={data.framework} urlToken={urlToken} />
 	);
+}
+
+function VersionNumber({
+	project,
+	network,
+	versionId,
+}: {
+	project: string;
+	network: string;
+	versionId: string;
+}) {
+	const version = useQuery(
+		getGetNetworkVersionQueryOptions(project, network, versionId),
+	);
+	return version.data === undefined
+		? versionId
+		: `v${version.data.version_number}`;
 }

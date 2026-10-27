@@ -4,17 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
+import duckdb
 import numpy as np
 from numpy.typing import NDArray
 from pandas import DataFrame
 from tz_ps_duckdb_filesystem import SERIES_URL
 
-from tz_ps_solver_support._duckdb import encode_sql_literal
-
-if TYPE_CHECKING:
-    import duckdb
+from tz_ps_solver_support._duckdb import build_out_of_memory_error, encode_sql_literal
 
 
 class RaggedSeriesError(ValueError):
@@ -42,8 +39,11 @@ class _TypeAndAttribute:
 def read_wide_frames(
     connection: duckdb.DuckDBPyConnection, timesteps: Sequence[str]
 ) -> Iterator[WideFrame]:
-    for pair in _read_pairs(connection):
-        yield _read_one_frame(connection, pair, timesteps)
+    try:
+        for pair in _read_pairs(connection):
+            yield _read_one_frame(connection, pair, timesteps)
+    except duckdb.OutOfMemoryException as error:
+        raise build_out_of_memory_error(error) from error
 
 
 def _read_pairs(connection: duckdb.DuckDBPyConnection) -> list[_TypeAndAttribute]:

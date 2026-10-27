@@ -3,6 +3,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
+import {
 	type DraftDialog,
 	DraftDialogs,
 } from "#/features/components/draft-dialogs";
@@ -99,6 +103,8 @@ export function RunNetworkButton({
 	const versions = useQuery(
 		getListNetworkVersionsQueryOptions(project, network.name),
 	);
+	const capabilities = useQuery(capabilitiesQueryOptions());
+	const isHistoryKept = keepsHistory(capabilities.data);
 	const solveOptions = useQuery({
 		...getListFrameworkSolveOptionsQueryOptions(network.framework),
 		enabled: open !== undefined,
@@ -280,17 +286,16 @@ export function RunNetworkButton({
 			: draft.baseVersion === network.version_id
 				? "save"
 				: "rebase";
-	const current = findVersion(
-		versions.data?.items,
-		pinned ?? network.version_id,
-	);
+	const current = isHistoryKept
+		? findVersion(versions.data?.items, pinned ?? network.version_id)
+		: undefined;
 	const maps = typeMaps(types.data?.items ?? []);
 
 	return (
 		<>
 			<RunTrigger
 				network={network}
-				inFlight={isInFlight(latest) ? latest?.status : undefined}
+				inFlight={isInFlight(latest) ? latest : undefined}
 				next={next}
 				typesLoaded={types.data !== undefined}
 				compact={compact}
@@ -362,7 +367,7 @@ export function RunNetworkButton({
 							<AlertDialogDescription>
 								{current === undefined
 									? `This solves the current version of ${network.name}.`
-									: `This solves ${versionLabel(current)}, the current version of ${network.name}.`}
+									: `This solves ${versionLabel(current, isHistoryKept)}, the current version of ${network.name}.`}
 							</AlertDialogDescription>
 						</AlertDialogHeader>
 						{changed !== undefined && (

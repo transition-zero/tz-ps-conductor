@@ -13,10 +13,6 @@ from types import ModuleType
 
 import pytest
 
-requires_calliope = pytest.mark.skipif(
-    importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
-)
-
 _SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "generate_calliope_registry.py"
 
 
@@ -35,7 +31,6 @@ def _write(path: Path, body: str) -> Path:
     return path
 
 
-@requires_calliope
 def test_regenerating_from_the_pinned_maths_reproduces_the_artefact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

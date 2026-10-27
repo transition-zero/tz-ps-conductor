@@ -5,7 +5,12 @@ from __future__ import annotations
 import importlib.util
 
 from tz_ps_calliope import FRAMEWORK_NAME
-from tz_ps_ports import NetworkHandover, Solver, SolverDependencies, SolveRequest
+from tz_ps_ports import (
+    NetworkHandover,
+    Solver,
+    SolverDependencies,
+    SolveRequest,
+)
 
 
 def _is_calliope_importable() -> bool:
@@ -24,7 +29,7 @@ class CalliopeSolver(Solver):
     def solve(self, request: SolveRequest) -> NetworkHandover:
         # Imported here so that discovering the entry point and asking whether the solver
         # is provisioned import neither Calliope nor DuckDB.
-        from tz_ps_solver_calliope._solve import solve_handover
+        from tz_ps_solver_calliope.solve import solve_handover
 
         solve_handover(request, self._limits)
         return request.output_handover

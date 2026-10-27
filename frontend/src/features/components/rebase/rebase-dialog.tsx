@@ -1,7 +1,11 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import {
+	capabilitiesQueryOptions,
+	keepsHistory,
+} from "#/features/capabilities/capabilities";
 import { readProblem } from "#/features/forms/problem";
 import { findVersion } from "#/features/versions/version-label";
 import { plural } from "#/lib/format-number";
@@ -90,6 +94,7 @@ export function RebaseDialog({
 	onDiscard: () => void;
 }) {
 	const queryClient = useQueryClient();
+	const isHistoryKept = keepsHistory(useQuery(capabilitiesQueryOptions()).data);
 	// `draft` is the one the rebase was planned on; a newer live draft is re-planned.
 	const [read, setRead] = useState<
 		{ draft: Draft } & (
@@ -143,7 +148,7 @@ export function RebaseDialog({
 	const ready = read !== undefined && "rebase" in read ? read : undefined;
 	const rebase = ready?.rebase;
 	const version =
-		ready?.version === undefined
+		ready?.version === undefined || !isHistoryKept
 			? "the current version"
 			: `v${ready.version.version_number}`;
 	const planned = read?.draft === draft;
@@ -213,9 +218,11 @@ export function RebaseDialog({
 								? `Reading ${network} as it is now…`
 								: ""
 							: `${
-									ready?.version === undefined
-										? "A newer version"
-										: `${version} “${ready.version.title}”`
+									!isHistoryKept
+										? "The current version"
+										: ready?.version === undefined
+											? "A newer version"
+											: `${version} “${ready.version.title}”`
 								} was saved after you started. ${summary(rebase)}`}
 					</DialogDescription>
 				</DialogHeader>
@@ -236,7 +243,7 @@ export function RebaseDialog({
 									typeNames={typeNames}
 									aria-label={`${item.entry.op} ${typeNameOf(typeNames, item.entry.type)} ${item.entry.name}`}
 									className={cn(
-										item.outcome === "flagged" && "bg-warning/10",
+										item.outcome === "flagged" && "bg-warning-accent/10",
 										item.outcome === "dropped" && "text-muted-foreground",
 									)}
 									badgeClassName={cn(
