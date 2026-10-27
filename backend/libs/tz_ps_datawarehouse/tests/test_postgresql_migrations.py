@@ -369,7 +369,7 @@ _ACCEPTED_VALUES: dict[str, dict[str, Any]] = {
     "a boolean": {"value_kind": "scalar", "boolean_value": True},
     "a constant": {"value_kind": "constant", "number_value": 0.5},
     "a curve": {"value_kind": "curve", "curve_x": [0.0, 1.0], "values": [0.0, 0.6]},
-    "a series": {"value_kind": "series", "values": [1.0, 2.0]},
+    "a series": {"value_kind": "series", "values": [1.0, 2.0], "length": 2},
 }
 _REFUSED_VALUES: dict[str, dict[str, Any]] = {
     "an unknown kind": {"value_kind": "matrix", "number_value": 1.0},
@@ -386,7 +386,22 @@ _REFUSED_VALUES: dict[str, dict[str, Any]] = {
         "values": [0.0],
     },
     "a series with no values": {"value_kind": "series"},
-    "a series with breakpoints": {"value_kind": "series", "curve_x": [0.0], "values": [1.0]},
+    "a series with breakpoints": {
+        "value_kind": "series",
+        "curve_x": [0.0],
+        "values": [1.0],
+        "length": 1,
+    },
+}
+_REFUSED_LENGTHS: dict[str, dict[str, Any]] = {
+    "a series with no length": {"value_kind": "series", "values": [1.0, 2.0]},
+    "a series with another length": {"value_kind": "series", "values": [1.0, 2.0], "length": 3},
+    "a curve with a length": {
+        "value_kind": "curve",
+        "curve_x": [0.0, 1.0],
+        "values": [0.0, 0.6],
+        "length": 2,
+    },
 }
 
 
@@ -444,38 +459,90 @@ def test_a_value_row_fills_no_column_its_kind_leaves_empty(
         )
 
 
-def _find_value_kind_check() -> str:
+@pytest.mark.parametrize("columns", _REFUSED_LENGTHS.values(), ids=list(_REFUSED_LENGTHS))
+def test_a_value_row_holds_a_length_only_for_a_series_and_only_its_own(
+    postgresql_url: str, columns: dict[str, Any]
+) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+
+    # Act / Assert
+    with pytest.raises(IntegrityError, match="ck_value_length"):
+        _run_on_the_database(
+            postgresql_url, lambda engine: _insert_value(engine, north.network_id, columns)
+        )
+
+
+def _find_value_check(name: str) -> str:
     check = next(
-        constraint for constraint in VALUE.constraints if isinstance(constraint, CheckConstraint)
+        constraint
+        for constraint in VALUE.constraints
+        if isinstance(constraint, CheckConstraint) and constraint.name == f"ck_value_{name}"
     )
     return str(check.sqltext)
 
 
-async def _read_value_kind_definitions(engine: AsyncEngine) -> list[str]:
+async def _read_value_check_definitions(engine: AsyncEngine, name: str) -> list[str]:
     async with engine.connect() as connection:
         await connection.execute(text("CREATE TEMPORARY TABLE probe (LIKE value)"))
         await connection.execute(
-            text(f"ALTER TABLE probe ADD CONSTRAINT probe_kind CHECK ({_find_value_kind_check()})")
+            text(f"ALTER TABLE probe ADD CONSTRAINT probe_check CHECK ({_find_value_check(name)})")
         )
         definitions = await connection.execute(
             text(
                 "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
-                " WHERE conname IN ('ck_value_value_kind', 'probe_kind')"
-            )
+                " WHERE conname IN (:created, 'probe_check')"
+            ),
+            {"created": f"ck_value_{name}"},
         )
         return [str(definition) for definition in definitions.scalars()]
 
 
-def test_revision_0002_creates_the_value_kind_check_of_the_schema(postgresql_url: str) -> None:
+@pytest.mark.parametrize("name", ["value_kind", "length"])
+def test_the_migrations_create_each_value_check_of_the_schema(
+    postgresql_url: str, name: str
+) -> None:
     """Autogenerate does not compare a check constraint."""
     # Arrange
     migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Act
-    created, declared = _run_on_the_database(postgresql_url, _read_value_kind_definitions)
+    created, declared = _run_on_the_database(
+        postgresql_url, lambda engine: _read_value_check_definitions(engine, name)
+    )
 
     # Assert
     assert created == declared
+
+
+_SERIES_AT_REVISION_0004 = {"value_kind": "series", "values": [1.0, 2.0, 3.0]}
+
+
+async def _read_value_lengths(engine: AsyncEngine) -> list[tuple[Any, ...]]:
+    statement = text("SELECT value_kind, length FROM value ORDER BY row_id")
+    async with engine.connect() as connection:
+        return [tuple(row) for row in await connection.execute(statement)]
+
+
+def test_revision_0005_gives_each_series_written_before_it_its_length(postgresql_url: str) -> None:
+    # Arrange
+    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0004"))
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+    for columns in (_ACCEPTED_VALUES["a number"], _SERIES_AT_REVISION_0004):
+        _run_on_the_database(
+            postgresql_url,
+            lambda engine, row=columns: _insert_value(engine, north.network_id, row),
+        )
+
+    # Act
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+
+    # Assert
+    assert _run_on_the_database(postgresql_url, _read_value_lengths) == [
+        ("scalar", None),
+        ("series", 3),
+    ]
 
 
 def test_a_version_written_at_revision_0002_reads_the_same_at_head(postgresql_url: str) -> None:
