@@ -20,3 +20,14 @@ class ExecutorHeartbeatStore(Protocol):
         """Removes each beat older than ``before``, so the table does not grow with each
         process that ever started."""
         ...
+
+
+class AsyncExecutorHeartbeatStore(Protocol):
+    """Each method keeps the contract that ``ExecutorHeartbeatStore`` documents for its
+    namesake."""
+
+    async def record_beat(self, executor_id: str, beat_at: float) -> None: ...
+
+    async def list_live_executor_ids(self, since: float) -> list[str]: ...
+
+    async def discard_beats_before(self, before: float) -> None: ...
