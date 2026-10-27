@@ -651,6 +651,15 @@ async function texts(rows: readonly number[], components: readonly string[]) {
 
 const BOTH = ["ES1-solar", "ES1-ccgt"];
 
+async function fillDownFromMenu(
+	user: ReturnType<typeof userEvent.setup>,
+	target: HTMLElement,
+) {
+	await user.pointer({ keys: "[MouseRight]", target });
+	const menu = within(await screen.findByRole("menu"));
+	await user.click(menu.getByRole("menuitem", { name: /^Fill down/ }));
+}
+
 async function setFromMenu(
 	user: ReturnType<typeof userEvent.setup>,
 	target: HTMLElement,
@@ -661,7 +670,7 @@ async function setFromMenu(
 }
 
 describe("the selected range", () => {
-	test("Fill down copies the range's first row into the rows below it, in each selected column", async () => {
+	test("Fill down in the right-click menu copies the range's first row into the rows below it, in each selected column", async () => {
 		// Arrange
 		arrangeSeries();
 		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
@@ -670,7 +679,7 @@ describe("the selected range", () => {
 		await select(user, [0, "ES1-solar"], [1, "ES1-ccgt"]);
 
 		// Act
-		await user.click(screen.getByRole("button", { name: "Fill down" }));
+		await fillDownFromMenu(user, await cell(1, "ES1-ccgt"));
 
 		// Assert
 		expect(await screen.findByText("2 cells edited")).toBeInTheDocument();
@@ -704,22 +713,17 @@ describe("the selected range", () => {
 		},
 	);
 
-	test("Fill down is disabled until the range holds more than one row", async () => {
+	test("the toolbar holds no Fill down button", async () => {
 		// Arrange
 		arrangeSeries();
 		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-		await renderPage();
-		const user = userEvent.setup();
-		const fill = await screen.findByRole("button", { name: "Fill down" });
-		expect(fill).toBeDisabled();
-		await user.click(await cell(0, "ES1-solar"));
-		expect(fill).toBeDisabled();
 
 		// Act
-		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+		await renderPage();
+		await cell(0, "ES1-solar");
 
 		// Assert
-		expect(fill).toBeEnabled();
+		expect(screen.queryByRole("button", { name: "Fill down" })).toBeNull();
 	});
 
 	test("Set selected cells… in the right-click menu writes one value into every selected cell, past the timestep column", async () => {
@@ -878,7 +882,7 @@ describe("the selected range", () => {
 		await editCell(0, "ES1-ccgt", "9");
 		const user = userEvent.setup();
 		await select(user, [0, "ES1-solar"], [2, "ES1-ccgt"]);
-		await user.click(screen.getByRole("button", { name: "Fill down" }));
+		await fillDownFromMenu(user, await cell(2, "ES1-ccgt"));
 		expect(await screen.findByText("5 cells edited")).toBeInTheDocument();
 
 		// Act

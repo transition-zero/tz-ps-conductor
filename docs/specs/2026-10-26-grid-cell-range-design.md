@@ -117,7 +117,7 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
 - **Items:** Copy, Copy with headers; Clear and Fill down where the page takes them; on the component grid, Set selected cells… and Delete.
 - **Delete** deletes the checked rows when any are checked, and otherwise the rows the range covers.
 - **A right-click outside the range** makes the clicked cell the range, as a spreadsheet does; inside it, the range stays. Off the range's columns no menu opens.
-- Set selected cells, Copy with headers and Delete leave the toolbar.
+- Set selected cells, Copy with headers and Delete leave the toolbar, and so does the series grid's Fill down.
 
 **Decided:** all five, by @jdunkerley (2026-10-27).
 
@@ -137,7 +137,7 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
   - `editCells(cells)` replaces the one-field `editMany`, as one `updateDraft`;
   - a bulk planner that parses each cell, skips the ones that cannot take the value, and lists them;
   - Set selected cells, clear and paste on the component grid page.
-- **`frontend/src/features/series/`:** `RangeDialog`'s typed range gives way to the selected range for Fill down and Set range, and Ctrl/Cmd+D fills down as the button does; paste fills the range; the page-local history moves to the shared undo.
+- **`frontend/src/features/series/`:** `RangeDialog`'s typed range gives way to the selected range for Fill down and Set range, and Ctrl/Cmd+D fills down as the menu's Fill down does; paste fills the range; the page-local history moves to the shared undo.
 - **A shared undo hook** for bulk edits, in `features/` beside the drafts, with its button in each grid's draft bar.
 - **`frontend/CLAUDE.md`:** a row in Shared pieces for the range and bulk planner, and a Grids rule that a range is the wrapper's.
 - **`docs/specs/2026-10-26-grid-cell-range-design.md`:** this design.
@@ -156,4 +156,4 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
 | A right-click outside the range selects the cell; the menu's items act on the range; off the range's columns no menu opens | `data-grid-range.test.tsx` |
 | Delete in the menu deletes the checked rows, else the range's rows | `component-type-grid-page.test.tsx` |
 | A bulk edit is one draft change, and Undo restores the draft as it was | both grid page tests |
-| Fill down, by its button or Ctrl/Cmd+D, and Set range in the series grid act on the selected range | `series-grid-page.test.tsx` |
+| Fill down, from the menu or Ctrl/Cmd+D, and Set range in the series grid act on the selected range | `series-grid-page.test.tsx` |

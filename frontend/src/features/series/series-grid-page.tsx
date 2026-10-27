@@ -1,6 +1,5 @@
 import {
 	ArrowCounterClockwiseIcon,
-	ArrowLineDownIcon,
 	CursorTextIcon,
 } from "@phosphor-icons/react";
 import {
@@ -621,15 +620,6 @@ export function SeriesGridPage({
 								<>
 									{!readOnly && (
 										<>
-											<Button
-												variant="outline"
-												size="sm"
-												disabled={(range?.rowIds.length ?? 0) < 2}
-												onClick={() => range && fillDown(range)}
-											>
-												<ArrowLineDownIcon data-icon="inline-start" />
-												Fill down
-											</Button>
 											<Button
 												variant="outline"
 												size="sm"
