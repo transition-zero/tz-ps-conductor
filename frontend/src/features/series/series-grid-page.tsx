@@ -1,7 +1,4 @@
-import {
-	ArrowCounterClockwiseIcon,
-	CursorTextIcon,
-} from "@phosphor-icons/react";
+import { CursorTextIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
@@ -9,14 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
 import { cn } from "cn";
-import {
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { TextEditor } from "#/features/components/grid/editors";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
@@ -27,6 +17,7 @@ import {
 	typeLabel,
 	typeMaps,
 } from "#/features/components/type-label";
+import { useUndoHistory } from "#/features/components/undo-history";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
@@ -52,7 +43,6 @@ import {
 } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Badge } from "#/ui/components/badge";
-import { Button } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
@@ -60,7 +50,6 @@ import {
 	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
-import { Separator } from "#/ui/components/separator";
 import { Skeleton } from "#/ui/components/skeleton";
 import { readValue } from "./csv";
 import {
@@ -69,12 +58,12 @@ import {
 	changedSeries,
 	fallbackOf,
 	type SeriesCells,
-	type SeriesDraft,
 	withEdits,
 } from "./series-draft";
 import { SeriesDraftBar } from "./series-draft-bar";
 import {
 	editSeriesDraft,
+	readSeriesDraft,
 	useSeriesDraft,
 	writeSeriesDraft,
 } from "./series-draft-store";
@@ -320,30 +309,25 @@ export function SeriesGridPage({
 		[held, sources, edits],
 	);
 	const base = held?.version_id;
-	// The drafts before each action on this page, for Undo. They are whole drafts of
-	// one network, so a move to another network (the page stays mounted) drops them.
-	const [history, setHistory] = useState<(SeriesDraft | undefined)[]>([]);
-	const [historyOf, setHistoryOf] = useState({ project, network });
-	if (historyOf.project !== project || historyOf.network !== network) {
-		setHistoryOf({ project, network });
-		setHistory([]);
-	}
-	useEffect(() => {
-		if (draft === undefined) {
-			setHistory([]);
-		}
-	}, [draft]);
+	const history = useUndoHistory(
+		`${project}/${network}`,
+		draft,
+		() => readSeriesDraft(project, network)?.draft,
+		(before) => writeSeriesDraft(project, network, before),
+	);
+	const { undoable } = history;
 	const apply = useCallback(
 		(edits: readonly CellEdit[]) => {
 			if (base === undefined || edits.length === 0) {
 				return;
 			}
-			editSeriesDraft(project, network, (current) => {
-				setHistory((past) => [...past.slice(-19), current]);
-				return withEdits(current, base, type, attribute, edits);
-			});
+			undoable(() =>
+				editSeriesDraft(project, network, (current) =>
+					withEdits(current, base, type, attribute, edits),
+				),
+			);
 		},
-		[base, project, network, type, attribute],
+		[undoable, base, project, network, type, attribute],
 	);
 	const names = useMemo(
 		() => sources.map(({ component }) => component),
@@ -526,6 +510,7 @@ export function SeriesGridPage({
 					network={networkRead}
 					draft={draft}
 					typeNames={typeNames}
+					history={history}
 				/>
 			)}
 			<PageBody>
@@ -615,35 +600,17 @@ export function SeriesGridPage({
 								onPaste: paste,
 								onCellRangeClear: clear,
 								onCellRangeFillDown: fillDown,
+								onUndo: history.undo,
 							})}
 							actions={
 								<>
-									{!readOnly && (
-										<>
-											<Button
-												variant="outline"
-												size="sm"
-												disabled={history.length === 0}
-												onClick={() => {
-													writeSeriesDraft(project, network, history.at(-1));
-													setHistory((past) => past.slice(0, -1));
-												}}
-											>
-												<ArrowCounterClockwiseIcon data-icon="inline-start" />
-												Undo
-											</Button>
-										</>
-									)}
 									{field !== undefined && (
 										<>
 											{!readOnly && (
-												<>
-													<Separator orientation="vertical" className="h-5" />
-													<WideTemplateButton
-														template={wideTemplate(type, field, names)}
-														labels={networkRead.timesteps ?? []}
-													/>
-												</>
+												<WideTemplateButton
+													template={wideTemplate(type, field, names)}
+													labels={networkRead.timesteps ?? []}
+												/>
 											)}
 											<DownloadAllButton
 												network={networkRead}

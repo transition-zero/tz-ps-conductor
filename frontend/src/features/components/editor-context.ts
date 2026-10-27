@@ -7,19 +7,23 @@ export interface CellTarget {
 	field: string;
 }
 
-// What a refused save left for the grids to show, held by the components layout so
-// that it outlives the dialog and a move between types.
+// What a refused save left for the grids to show, and the draft's Undo history, held by
+// the components layout so that they outlive the dialog and a move between types.
 export interface ComponentsEditor {
 	refusals: readonly BatchRefusal[];
 	// Without a field, clears every refusal of the entry.
 	clearRefusal: (type: string, key: string, field?: string) => void;
 	focus: CellTarget | undefined;
+	undoable: (change: () => void) => void;
+	undo: () => void;
 }
 
 const NOTHING: ComponentsEditor = {
 	refusals: [],
 	clearRefusal: () => {},
 	focus: undefined,
+	undoable: (change) => change(),
+	undo: () => {},
 };
 
 export const ComponentsEditorContext = createContext(NOTHING);
