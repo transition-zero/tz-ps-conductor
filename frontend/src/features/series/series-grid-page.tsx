@@ -480,9 +480,9 @@ export function SeriesGridPage({
 		},
 		[names, sources, write],
 	);
-	const fillDown = () => {
-		const [first] = range?.rowIds ?? [];
-		if (range === undefined || first === undefined) {
+	const fillDown = (range: CellRange) => {
+		const [first] = range.rowIds;
+		if (first === undefined) {
 			return;
 		}
 		write(
@@ -599,7 +599,11 @@ export function SeriesGridPage({
 							focusCell={goTo}
 							cellRange
 							onCellRangeChange={changeRange}
-							{...(!readOnly && { onPaste: paste, onCellRangeClear: clear })}
+							{...(!readOnly && {
+								onPaste: paste,
+								onCellRangeClear: clear,
+								onCellRangeFillDown: fillDown,
+							})}
 							actions={
 								<>
 									{!readOnly && (
@@ -616,7 +620,7 @@ export function SeriesGridPage({
 												variant="outline"
 												size="sm"
 												disabled={(range?.rowIds.length ?? 0) < 2}
-												onClick={fillDown}
+												onClick={() => range && fillDown(range)}
 											>
 												<ArrowLineDownIcon data-icon="inline-start" />
 												Fill down

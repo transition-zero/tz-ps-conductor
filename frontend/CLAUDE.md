@@ -258,10 +258,10 @@ them is a review finding. Paths are under `src/`.
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
-| A rectangle of grid cells a person selects and copies, reported as its row and column ids in display order; Delete or Backspace on it; its right-click menu, with a page's own items | `DataGrid`'s `cellRange`, `onCellRangeChange`, `CellRange`, `onCellRangeClear`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
+| A rectangle of grid cells a person selects and copies, reported as its row and column ids in display order; Delete or Backspace on it; Ctrl/Cmd+D on it; its right-click menu, with a page's own items | `DataGrid`'s `cellRange`, `onCellRangeChange`, `CellRange`, `onCellRangeClear`, `onCellRangeFillDown`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
 | A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted | `DataGrid`'s `onPaste`, `PasteTarget`, `pastedCells` | `lib/data-grid` |
 | Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `rangeCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
-| A grid's toolbar button that sets every selected cell to one typed value | `SetCellsButton` | `features/components/grid/set-cells-button` |
+| A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |
 | A bool field's checkbox | `BoolToggle` | `features/components/bool-toggle` |
 | A pop-out tool beside a field's input | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |

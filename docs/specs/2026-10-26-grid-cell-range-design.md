@@ -137,7 +137,7 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
   - `editCells(cells)` replaces the one-field `editMany`, as one `updateDraft`;
   - a bulk planner that parses each cell, skips the ones that cannot take the value, and lists them;
   - Set selected cells, clear and paste on the component grid page.
-- **`frontend/src/features/series/`:** `RangeDialog`'s typed range gives way to the selected range for Fill down and Set range; paste fills the range; the page-local history moves to the shared undo.
+- **`frontend/src/features/series/`:** `RangeDialog`'s typed range gives way to the selected range for Fill down and Set range, and Ctrl/Cmd+D fills down as the button does; paste fills the range; the page-local history moves to the shared undo.
 - **A shared undo hook** for bulk edits, in `features/` beside the drafts, with its button in each grid's draft bar.
 - **`frontend/CLAUDE.md`:** a row in Shared pieces for the range and bulk planner, and a Grids rule that a range is the wrapper's.
 - **`docs/specs/2026-10-26-grid-cell-range-design.md`:** this design.
@@ -156,4 +156,4 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
 | A right-click outside the range selects the cell; the menu's items act on the range; off the range's columns no menu opens | `data-grid-range.test.tsx` |
 | Delete in the menu deletes the checked rows, else the range's rows | `component-type-grid-page.test.tsx` |
 | A bulk edit is one draft change, and Undo restores the draft as it was | both grid page tests |
-| Fill down and Set range in the series grid act on the selected range | `series-grid-page.test.tsx` |
+| Fill down, by its button or Ctrl/Cmd+D, and Set range in the series grid act on the selected range | `series-grid-page.test.tsx` |

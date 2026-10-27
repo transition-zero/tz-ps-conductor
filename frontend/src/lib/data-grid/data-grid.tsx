@@ -114,6 +114,9 @@ interface DataGridProps<TRow> {
 	menuItems?: DataGridMenuItem[];
 	// Delete or Backspace on the range, or on the focused cell when there is none.
 	onCellRangeClear?: (range: CellRange) => void;
+	// Ctrl/Cmd+D on a range of two or more rows. The grid then keeps the key from the
+	// browser, whose own use of it is to bookmark the page.
+	onCellRangeFillDown?: (range: CellRange) => void;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -279,6 +282,7 @@ export function DataGrid<TRow>({
 	onCellRangeChange,
 	menuItems = [],
 	onCellRangeClear,
+	onCellRangeFillDown,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
@@ -288,6 +292,7 @@ export function DataGrid<TRow>({
 		columns,
 		onChange: (shown) => onCellRangeChange?.(shown),
 		onClear: onCellRangeClear,
+		onFillDown: onCellRangeFillDown,
 	});
 	const defaultColDef = useMemo(
 		() =>

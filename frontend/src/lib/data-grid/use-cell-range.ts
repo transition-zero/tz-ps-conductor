@@ -154,6 +154,7 @@ interface CellRangeOptions<TRow> {
 	columns: DataGridColumn<TRow>[];
 	onChange: ((range: CellRange | undefined) => void) | undefined;
 	onClear: ((range: CellRange) => void) | undefined;
+	onFillDown: ((range: CellRange) => void) | undefined;
 }
 
 export function useCellRange<TRow>({
@@ -162,11 +163,12 @@ export function useCellRange<TRow>({
 	columns,
 	onChange,
 	onClear,
+	onFillDown,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() => cellRangeStore(() => rangeColumnIds(api())));
-	const latest = useRef({ columns, onChange, onClear });
+	const latest = useRef({ columns, onChange, onClear, onFillDown });
 	useLayoutEffect(() => {
-		latest.current = { columns, onChange, onClear };
+		latest.current = { columns, onChange, onClear, onFillDown };
 	});
 	const reported = useRef<string>("null");
 	const repaintQueued = useRef(false);
@@ -321,11 +323,16 @@ export function useCellRange<TRow>({
 			const command = (event.ctrlKey || event.metaKey) && !event.altKey;
 			const key = event.key.toLowerCase();
 			const step = ARROWS[event.key];
-			const clear = latest.current.onClear;
+			const { onClear: clear, onFillDown: fillDown } = latest.current;
 			if (command && key === "a") {
 				selectAll(grid);
 			} else if (command && key === "c") {
 				copyRange(grid, event.shiftKey);
+			} else if (fillDown !== undefined && command && key === "d") {
+				const range = rangeOf(grid, store);
+				if (range !== undefined && range.rowIds.length > 1) {
+					fillDown(range);
+				}
 			} else if (
 				clear !== undefined &&
 				!command &&

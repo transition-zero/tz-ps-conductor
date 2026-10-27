@@ -672,6 +672,29 @@ describe("the selected range", () => {
 		]);
 	});
 
+	test.each(["Control", "Meta"])(
+		"%s+D fills the range down, as Fill down does",
+		async (modifier) => {
+			// Arrange
+			arrangeSeries();
+			serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
+			await renderPage();
+			const user = userEvent.setup();
+			await select(user, [0, "ES1-solar"], [1, "ES1-ccgt"]);
+
+			// Act
+			await user.keyboard(`{${modifier}>}d{/${modifier}}`);
+
+			// Assert
+			expect(await screen.findByText("2 cells edited")).toBeInTheDocument();
+			expect(await texts([0, 1, 2], BOTH)).toEqual([
+				["0.1", "4"],
+				["0.1", "4"],
+				["0.3", "6"],
+			]);
+		},
+	);
+
 	test("Fill down is disabled until the range holds more than one row", async () => {
 		// Arrange
 		arrangeSeries();
