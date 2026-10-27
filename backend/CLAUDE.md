@@ -602,6 +602,7 @@ test skips it (owner, 2026-10-23).
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
 | `cancel_` | Ask running work to stop | raises when absent | ending a process-wide resource, which is `stop_` |
+| `run_` | Carry out work in this process to its end, and answer its result | raises when the work it names is absent | scheduling work off the caller's thread, which is `submit_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
@@ -614,11 +615,13 @@ there is nothing that can be absent. The column answers one question only: what 
 does when the thing it names is not there. It does not say whether the call can fail for
 some other reason, and any call that touches the disk can still raise.
 
-Three notes on the table.
+Four notes on the table.
 
 - **`record` is also a noun here.** `NetworkRecord` and `_paths.record_lock` hold the noun.
   The verb row applies to a method that writes an outcome, such as
   `RunStore.record_outcome`.
+- **`run` is also a noun here.** `Run` and `RunStore` hold the noun. The verb row applies
+  to a call that carries out work, such as `StepRecorder.run_step`.
 - **A read that substitutes a default is neither `get_` nor `find_`.** It never fails and
   it never answers `None`, so neither row describes it. Name it for the answer it always
   gives. `get_framework_or_fallback` is one of these, and **The exceptions to every rule
