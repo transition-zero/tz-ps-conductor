@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Annotated, Any, TypeAlias
 
 import numpy as np
@@ -12,7 +12,7 @@ from pydantic import (
     TypeAdapter,
     ValidatorFunctionWrapHandler,
 )
-from pydantic_core import core_schema
+from pydantic_core import InitErrorDetails, ValidationError, core_schema
 
 NON_FINITE_BY_SPELLING: Mapping[str, float] = {
     "NaN": math.nan,
@@ -20,6 +20,9 @@ NON_FINITE_BY_SPELLING: Mapping[str, float] = {
     "-Infinity": -math.inf,
 }
 """How JSON spells a number no JSON number can hold, as ``ExtendedFloat`` publishes it."""
+
+_KINDS_WITH_NO_FLOAT64_FORM = frozenset({"c", "M", "m"})
+"""numpy's dtype kinds for a complex number, a date and a duration."""
 
 
 def build_float_array(values: object) -> npt.NDArray[np.float64]:
@@ -36,30 +39,44 @@ def _validate_float_array(
 ) -> npt.NDArray[np.float64]:
     """A read-only float64 copy of ``values``. A JSON ``null`` reads as NaN, as the readers of
     a stored series accept it."""
+    _validate_float64_form(values)
     try:
-        array = _build_real_float_array(values)
+        array = np.array(values, dtype=np.float64)
     except (TypeError, ValueError):
         # numpy does not say which item it refused, and pydantic does.
         numbers = validate_numbers(np.asarray(values, dtype=object).tolist())
         array = np.array(numbers, dtype=np.float64)
     if array.ndim != 1:
         raise ValueError(f"values must be one-dimensional, and these have {array.ndim} dimensions")
+    return _build_read_only_view(array)
+
+
+def _validate_float64_form(values: object) -> None:
+    # numpy casts a complex number to its real part, and a date or a duration to its count of
+    # units, and pydantic reads a numpy scalar of each the same way.
+    try:
+        array = np.asarray(values)
+    except ValueError:
+        return
+    if array.dtype.kind in _KINDS_WITH_NO_FLOAT64_FORM and array.size > 0:
+        raise ValidationError.from_exception_data(
+            "FloatArray",
+            [InitErrorDetails(type="float_type", loc=(0,), input=array.flat[0])],
+        )
+
+
+def _build_read_only_view(array: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    # numpy lets a caller turn writes back on for an array that owns its data, but not for a
+    # view of a read-only array.
     array.flags.writeable = False
-    return array
+    return array.view()
 
 
-def _build_real_float_array(values: object) -> npt.NDArray[np.float64]:
-    # numpy casts a complex array to float64 by dropping the imaginary part, with only a warning.
-    if getattr(getattr(values, "dtype", None), "kind", None) == "c":
-        raise TypeError("a complex number has no float64 form")
-    return np.array(values, dtype=np.float64)
-
-
-def set_arrays_read_only(values: Iterable[object]) -> None:
+def set_arrays_read_only(held: MutableMapping[str, object]) -> None:
     """A copy, a deep copy and an unpickled array are writeable whatever the original was."""
-    for value in values:
+    for key, value in list(held.items()):
         if isinstance(value, np.ndarray):
-            value.flags.writeable = False
+            held[key] = _build_read_only_view(value)
 
 
 def serialize_json_numbers(array: npt.NDArray[np.float64]) -> list[float | str]:

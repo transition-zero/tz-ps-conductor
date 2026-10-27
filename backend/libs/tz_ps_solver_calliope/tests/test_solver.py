@@ -100,11 +100,6 @@ def test_a_missing_calliope_reports_the_solver_not_provisioned(
 
 
 @requires_calliope
-def test_calliope_installed_reports_the_solver_provisioned() -> None:
-    assert _solver().is_provisioned() is True
-
-
-@requires_calliope
 def test_a_handover_breaking_a_rule_fails_before_the_model_is_built(
     monkeypatch: pytest.MonkeyPatch, build_solve_request: Any
 ) -> None:

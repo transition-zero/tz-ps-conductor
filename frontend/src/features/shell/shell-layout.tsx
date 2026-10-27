@@ -1,5 +1,6 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import { Explorer } from "#/features/explorer/explorer";
+import { FeedbackButton } from "#/features/feedback/feedback-button";
 import { ImportNetworksHost } from "#/features/networks/import-networks-dialog";
 import { NetworkDrop } from "#/features/networks/network-drop";
 import { UpdateBanner } from "#/features/updates/update-banner";
@@ -21,7 +22,12 @@ export function ShellLayout() {
 				}
 				rail={<Explorer />}
 				breadcrumbs={<ShellBreadcrumbs />}
-				actions={<ThemeToggle />}
+				actions={
+					<div className="flex items-center gap-1">
+						<FeedbackButton />
+						<ThemeToggle />
+					</div>
+				}
 				banner={<UpdateBanner />}
 			>
 				<Outlet />

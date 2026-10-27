@@ -252,12 +252,12 @@ class Parameter(BaseModel):
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
         copied = super().__deepcopy__(memo)
-        set_arrays_read_only((copied.x_values, copied.values))
+        set_arrays_read_only(copied.__dict__)
         return copied
 
     def __setstate__(self, state: dict[Any, Any]) -> None:
         super().__setstate__(state)
-        set_arrays_read_only((self.x_values, self.values))
+        set_arrays_read_only(self.__dict__)
 
     @model_validator(mode="after")
     def _only_a_curve_carries_x_values(self) -> Parameter:

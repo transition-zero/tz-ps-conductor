@@ -273,7 +273,8 @@ class ComponentModel(NamedModel):
         self._set_held_arrays_read_only()
 
     def _set_held_arrays_read_only(self) -> None:
-        set_arrays_read_only((*self.__dict__.values(), *(self.__pydantic_extra__ or {}).values()))
+        set_arrays_read_only(self.__dict__)
+        set_arrays_read_only(self.__pydantic_extra__ or {})
 
     def __eq__(self, other: object) -> bool:
         """Two components are equal when they hold the same data.

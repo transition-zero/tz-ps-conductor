@@ -243,7 +243,7 @@ export function RebaseDialog({
 									typeNames={typeNames}
 									aria-label={`${item.entry.op} ${typeNameOf(typeNames, item.entry.type)} ${item.entry.name}`}
 									className={cn(
-										item.outcome === "flagged" && "bg-warning/10",
+										item.outcome === "flagged" && "bg-warning-accent/10",
 										item.outcome === "dropped" && "text-muted-foreground",
 									)}
 									badgeClassName={cn(

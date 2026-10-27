@@ -70,13 +70,13 @@ async function openDialog(listed = networkPage([])) {
 			await screen.findAllByRole("button", { name: "New network" })
 		)[0] as HTMLElement,
 	);
-	return screen.findByRole("dialog", { name: "New network in Sandbox" });
+	return screen.findByRole("dialog", { name: "New network" });
 }
 
 async function openLoadDialog(listed = networkPage([])) {
 	const dialog = await openDialog(listed);
 	await userEvent.click(
-		within(dialog).getByRole("tab", { name: "Load a model" }),
+		within(dialog).getByRole("tab", { name: "Load a network" }),
 	);
 	return dialog;
 }
@@ -96,20 +96,20 @@ test("a file dropped anywhere on the dialog fills the model file and the name", 
 
 	// Act
 	dropOn(
-		within(dialog).getByRole("heading", { name: "New network in Sandbox" }),
+		within(dialog).getByRole("heading", { name: "New network" }),
 		drop(fakeFile("example_3.nc")),
 	);
 
 	// Assert
 	expect(within(dialog).getByText("example_3.nc")).toBeVisible();
 	expect(
-		within(dialog).getByRole("button", { name: "Model file Choose another" }),
+		within(dialog).getByRole("button", { name: "Network file Choose another" }),
 	).toBeVisible();
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("example_3 2");
 
 	// Act
 	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Import model" }),
+		within(dialog).getByRole("button", { name: "Import network" }),
 	);
 
 	// Assert
@@ -117,7 +117,7 @@ test("a file dropped anywhere on the dialog fills the model file and the name", 
 	expect(sent[0]).toEqual({ name: "example_3 2", fileName: "example_3.nc" });
 });
 
-test("a file dropped on New empty model changes the tab to Load a model", async () => {
+test("a file dropped on New empty network changes the tab to Load a network", async () => {
 	// Arrange
 	const dialog = await openDialog();
 
@@ -126,7 +126,7 @@ test("a file dropped on New empty model changes the tab to Load a model", async 
 
 	// Assert
 	expect(
-		within(dialog).getByRole("tab", { name: "Load a model" }),
+		within(dialog).getByRole("tab", { name: "Load a network" }),
 	).toHaveAttribute("aria-selected", "true");
 	expect(within(dialog).getByText("example_3.nc")).toBeVisible();
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("example_3");
@@ -144,7 +144,7 @@ test("a dropped file that is not .nc is refused, and the name stays", async () =
 		await within(dialog).findByText("notes.csv is not a .nc file."),
 	).toBeVisible();
 	expect(
-		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
 	).toHaveAttribute("aria-invalid", "true");
 	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 1");
 	for (const name of [/Choose file/, "Choose folder"]) {
@@ -220,7 +220,7 @@ test("a drop while the dialog submits changes nothing", async () => {
 	const dialog = await openLoadDialog();
 	dropOn(dialog, drop(fakeFile("example_3.nc")));
 	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Import model" }),
+		within(dialog).getByRole("button", { name: "Import network" }),
 	);
 	await within(dialog).findByRole("button", { name: "Continue in background" });
 
@@ -280,7 +280,7 @@ test("a drag of text over the dialog is not taken for a file", async () => {
 	// Assert
 	expect(dialog).toBeInTheDocument();
 	expect(
-		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
 	).toHaveAttribute("aria-invalid", "false");
 });
 
@@ -291,7 +291,7 @@ test("a dialog closed during a drag opens again with Choose file", async () => {
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("dialog", { name: "New network in Sandbox" }),
+			screen.queryByRole("dialog", { name: "New network" }),
 		).not.toBeInTheDocument(),
 	);
 
@@ -302,10 +302,10 @@ test("a dialog closed during a drag opens again with Choose file", async () => {
 		)[0] as HTMLElement,
 	);
 	const reopened = await screen.findByRole("dialog", {
-		name: "New network in Sandbox",
+		name: "New network",
 	});
 	await userEvent.click(
-		within(reopened).getByRole("tab", { name: "Load a model" }),
+		within(reopened).getByRole("tab", { name: "Load a network" }),
 	);
 
 	// Assert
@@ -323,17 +323,17 @@ test("the model file's buttons are named by its label", async () => {
 
 	// Assert
 	expect(
-		within(dialog).getByRole("button", { name: "Model file Choose file" }),
+		within(dialog).getByRole("button", { name: "Network file Choose file" }),
 	).toBeVisible();
 
 	// Act
 	await userEvent.upload(
-		within(dialog).getByLabelText("Model file", { selector: "input" }),
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
 		fakeFile("example_3.nc"),
 	);
 
 	// Assert
 	expect(
-		within(dialog).getByRole("button", { name: "Model file Choose another" }),
+		within(dialog).getByRole("button", { name: "Network file Choose another" }),
 	).toBeVisible();
 });

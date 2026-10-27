@@ -150,7 +150,8 @@ jobs:
       - name: Run the Node tests
         run: pnpm exec playwright test --project node
 
-      # The standalone Python with Composer and Calliope installed from the lock. Of the
+      # The standalone Python with Composer installed from the lock, and no Calliope,
+      # which the wheel leaves out too. Of the
       # runner's own tools the app uses only git, which every runner image has.
       - name: Build the payload
         run: node scripts/payload.ts ${WHEEL_VERSION:+--version "$WHEEL_VERSION"}

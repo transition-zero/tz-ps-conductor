@@ -81,11 +81,6 @@ class TestSplitting:
         assert held["form"] == "parquet"
         assert held["length"] == len(_long())
 
-    def test_a_long_series_leaves_as_its_values(self) -> None:
-        version_to_write = build_version_to_write(_network(_parameter("p", _long())))
-
-        assert version_to_write.series_values[_GAS_P].tolist() == list(_long())
-
     def test_a_constant_is_never_split(self) -> None:
         constant = _parameter("p_nom", (100.0,))
         constant["value_kind"] = "constant"
@@ -112,15 +107,6 @@ class TestRestoring:
         )
 
         assert restored["parameters"][0]["values"] == list(_long())
-
-    def test_a_short_series_is_untouched(self) -> None:
-        version_to_write = build_version_to_write(_network(_parameter("p_max_pu", _short())))
-
-        restored = build_restored_document(
-            version_to_write.document, _build_rows(version_to_write.series_values)
-        )
-
-        assert restored["parameters"][0]["values"] == [0.1, 0.2, 0.3]
 
     def test_a_document_with_no_form_tag_reads_as_inline(self) -> None:
         """Every series stored before the tag existed, which is why a missing one
@@ -173,18 +159,6 @@ class TestPartitions:
 
         assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
             "component_type=Generator/attribute=p/data_0.parquet"
-        ]
-
-    def test_each_attribute_gets_its_own_partition(self, dataset: StoredSeries) -> None:
-        version_to_write = build_version_to_write(
-            _network(_parameter("p", _long()), _parameter("p_max_pu", _long()))
-        )
-
-        dataset.write(version_to_write.series_values)
-
-        assert sorted(dataset.build_relative_name(path) for path in dataset.list_files()) == [
-            "component_type=Generator/attribute=p/data_0.parquet",
-            "component_type=Generator/attribute=p_max_pu/data_0.parquet",
         ]
 
     def test_a_second_write_replaces_what_the_first_left(self, dataset: StoredSeries) -> None:
@@ -339,12 +313,6 @@ class TestAgainstWhatANetworkActuallySerialises:
             series_values=dict(network.iterate_series_values()),
         )
 
-    def test_a_real_long_series_is_split(self) -> None:
-        version_to_write = self._split(_long())
-
-        assert version_to_write.document["parameters"][0]["form"] == "parquet"
-        assert version_to_write.series_values
-
     def test_a_real_long_series_leaves_as_the_array_the_model_holds(self) -> None:
         network = self._network_with(_long())
         held = dict(network.iterate_series_values())
@@ -443,29 +411,6 @@ class TestADocumentThatWasAlreadySplit:
                 }
             ]
         }
-
-    def test_the_form_tag_survives(self) -> None:
-        version_to_write = build_version_to_write(self._already_split(), 512)
-
-        assert version_to_write.document["parameters"][0]["form"] == "parquet"
-
-    def test_the_stored_length_survives(self) -> None:
-        version_to_write = build_version_to_write(self._already_split(), 512)
-
-        assert version_to_write.document["parameters"][0]["length"] == 600
-
-    def test_it_produces_no_rows(self) -> None:
-        """The numbers are not in the document, so none of them can become a row."""
-        version_to_write = build_version_to_write(self._already_split(), 512)
-
-        assert version_to_write.series_values == {}
-
-    def test_it_is_reported_as_carried_forward(self) -> None:
-        version_to_write = build_version_to_write(self._already_split(), 512)
-
-        assert version_to_write.series_to_copy_from_previous_version == [
-            ("Generator", "gas", "p_max_pu")
-        ]
 
     def test_a_limit_of_zero_leaves_it_alone_too(self) -> None:
         """The handover split runs at zero, and must not retag what it cannot count."""

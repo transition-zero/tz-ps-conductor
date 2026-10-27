@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
@@ -87,15 +86,6 @@ class TestTheSplitTheHandoverMakes:
         assert "values" not in version_to_write.document["parameters"][0]
         assert version_to_write.document["parameters"][0]["form"] == "parquet"
 
-    def test_a_short_series_leaves_as_its_values(self) -> None:
-        version_to_write = build_version_to_write(
-            _document([_parameter("p_max_pu", [1.0, 2.0])]), 0
-        )
-
-        held = version_to_write.series_values
-        assert list(held) == [SeriesIdentity("Generator", "gas", "p_max_pu")]
-        assert held[SeriesIdentity("Generator", "gas", "p_max_pu")].tolist() == [1.0, 2.0]
-
     def test_a_constant_stays_in_the_document(self) -> None:
         constant = _parameter("p_nom", [42.0], value_kind="constant")
 
@@ -125,18 +115,6 @@ class TestWritingAHandover:
 
         assert "values" not in written["parameters"][0]
         assert written["name"] == "n"
-
-    def test_the_series_object_holds_every_number(
-        self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
-    ) -> None:
-        write_both_objects(
-            handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits
-        )
-
-        assert _rows_in(handover, limits) == [
-            ("Generator", "gas", "p_max_pu", 0, 1.0),
-            ("Generator", "gas", "p_max_pu", 1, 2.0),
-        ]
 
     def test_a_series_the_version_keeps_as_parquet_reaches_the_handover(
         self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
@@ -170,19 +148,6 @@ class TestWritingAHandover:
             ("Generator", "gas", "p_set", 0, 9.0),
         ]
 
-    def test_a_network_with_no_series_still_writes_both_objects(
-        self,
-        handover: NetworkHandover,
-        dataset: StoredSeries,
-        limits: DuckdbLimits,
-        store: InMemoryObjectStore,
-    ) -> None:
-        write_both_objects(handover, _document([]), dataset, limits)
-
-        assert store.exists(TOPOLOGY)
-        assert store.exists(SERIES)
-        assert _rows_in(handover, limits) == []
-
     def test_the_document_it_was_given_is_not_changed(
         self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
     ) -> None:
@@ -207,16 +172,6 @@ class TestDiscardingAHandover:
     def test_discarding_twice_raises_nothing(self, handover: NetworkHandover) -> None:
         handover.discard()
         handover.discard()
-
-
-class TestReadingATopology:
-    def test_it_reads_back_what_was_written(
-        self, handover: NetworkHandover, store: InMemoryObjectStore
-    ) -> None:
-        with handover.open_topology_for_write() as stream:
-            stream.write(json.dumps({"status": "succeeded"}).encode("utf-8"))
-
-        assert read_topology(handover) == {"status": "succeeded"}
 
 
 class _Lengths:

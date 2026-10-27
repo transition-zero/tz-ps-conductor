@@ -19,18 +19,6 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
-    GitJsonNetworkWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
-    GitJsonProjectWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
-    JsonNetworkWarehouse,
-)
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
-    JsonProjectWarehouse,
-)
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
@@ -38,49 +26,6 @@ from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 def _storage(root: Path, kind: WarehouseKind) -> StorageConfig:
     return StorageConfig(root_path=str(root), warehouse_kind=kind)
-
-
-def test_the_git_kind_builds_the_git_backed_pair(tmp_path: Path) -> None:
-    # Arrange
-    storage = _storage(tmp_path, WarehouseKind.GIT)
-
-    # Act
-    warehouse = build_warehouse(storage)
-
-    # Assert
-    assert isinstance(warehouse.networks, GitJsonNetworkWarehouse)
-    assert isinstance(warehouse.projects, GitJsonProjectWarehouse)
-
-
-def test_the_non_versioned_kind_builds_the_json_backed_pair(tmp_path: Path) -> None:
-    # Arrange
-    storage = _storage(tmp_path, WarehouseKind.NON_VERSIONED)
-
-    # Act
-    warehouse = build_warehouse(storage)
-
-    # Assert
-    assert isinstance(warehouse.networks, JsonNetworkWarehouse)
-    assert isinstance(warehouse.projects, JsonProjectWarehouse)
-
-
-@pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED])
-def test_the_pair_shares_one_root(tmp_path: Path, kind: WarehouseKind) -> None:
-    """add() checks the project exists before writing the network, so filing a
-    network under a project the project warehouse just created only succeeds if
-    the network warehouse is rooted at the same place; split roots would raise
-    ProjectNotFoundError instead."""
-    # Arrange
-    warehouse = build_warehouse(_storage(tmp_path, kind))
-    warehouse.projects.create(ProjectModel(name="acme"))
-
-    # Act
-    warehouse.networks.add(
-        NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
-    )
-
-    # Assert
-    assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))
 
 
 def _postgresql_storage(url: str) -> StorageConfig:

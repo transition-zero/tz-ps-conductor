@@ -58,6 +58,8 @@ _COPIES: dict[str, Callable[[Any], Any]] = {
     "pickle": lambda model: pickle.loads(pickle.dumps(model)),
 }
 
+_HOLDERS: dict[str, Callable[[Any], Any]] = {"original": lambda model: model, **_COPIES}
+
 
 class TestAParameterHoldsAReadOnlyFloat64Array:
     def test_the_three_strings_load_as_floats(self) -> None:
@@ -94,6 +96,24 @@ class TestAParameterHoldsAReadOnlyFloat64Array:
         with pytest.raises(ValidationError, match="valid number"):
             Parameter(attribute="p_max_pu", values=np.array([1.0 + 2.0j, 3.0 + 0.0j]))
 
+    def test_a_list_of_complex_numbers_is_refused_rather_than_cut_to_its_real_part(self) -> None:
+        with pytest.raises(ValidationError, match="valid number"):
+            Parameter(attribute="p_max_pu", values=[np.complex128(1.0 + 2.0j), np.complex128(3.0)])
+
+    @pytest.mark.parametrize(
+        "written",
+        [
+            np.array(["2020-01-01", "2020-01-02"], dtype="datetime64[ns]"),
+            np.array([1, 2], dtype="timedelta64[s]"),
+            np.array([1, 2], dtype="timedelta64[ns]"),
+            [np.datetime64("2020-01-01", "ns")],
+        ],
+        ids=["dates", "durations", "nanosecond durations", "a list of dates"],
+    )
+    def test_a_time_is_refused_rather_than_cut_to_its_count_of_units(self, written: Any) -> None:
+        with pytest.raises(ValidationError, match="valid number"):
+            Parameter(attribute="p_max_pu", values=written)
+
     def test_a_table_of_values_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="one-dimensional"):
             Parameter(attribute="p_max_pu", values=[[1.0, 2.0]])
@@ -129,6 +149,15 @@ class TestAParameterHoldsAReadOnlyFloat64Array:
         assert _is_read_only_float64(copied.values)
         assert _is_read_only_float64(copied.x_values)
         assert copied == curve
+
+    @pytest.mark.parametrize("build_copy", _HOLDERS.values(), ids=_HOLDERS.keys())
+    def test_no_holder_lets_writes_be_turned_back_on(
+        self, build_copy: Callable[[Any], Any]
+    ) -> None:
+        held = build_copy(Parameter(attribute="p_max_pu", values=[0.5, 1.0])).values
+
+        with pytest.raises(ValueError, match="WRITEABLE"):
+            held.flags.writeable = True
 
 
 class TestTwoParametersAreEqualWhenTheirValuesAre:
@@ -280,6 +309,15 @@ class TestAComponentHoldsEachSeriesAsAReadOnlyArray:
 
         assert _is_read_only_float64(copied.p_max_pu)
         assert _is_read_only_float64(copied.find_parameter("p_nom").values)
+
+    @pytest.mark.parametrize("build_copy", _HOLDERS.values(), ids=_HOLDERS.keys())
+    def test_no_holder_lets_writes_be_turned_back_on(
+        self, build_copy: Callable[[Any], Any]
+    ) -> None:
+        held = build_copy(_build_generator(p_max_pu=[0.5, 1.0])).find_value("p_max_pu")
+
+        with pytest.raises(ValueError, match="WRITEABLE"):
+            held.flags.writeable = True
 
     def test_every_copy_of_a_network_holds_read_only_arrays(self) -> None:
         network = _build_network(_build_generator(p_max_pu=[0.5, 1.0, 1.0]))

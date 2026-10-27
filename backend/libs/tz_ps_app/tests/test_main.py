@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -280,8 +281,11 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
     output = served.output.read_text(encoding="utf-8", errors="replace")
     assert status == 200
     assert f"Serving Composer at http://127.0.0.1:{served.port}/" in output
-    assert "Application shutdown complete." in output
-    assert (served.root / "logs" / "tz-ps-composer.log").is_file()
+    assert "INFO uvicorn.error Application shutdown complete." in _read_log_file(served.root)
+
+
+def _read_log_file(root: Path) -> str:
+    return (root / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.usefixtures("_unset_config_variable")
@@ -406,7 +410,8 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
     start_serve: Callable[..., _Process], tmp_path: Path
 ) -> None:
     # Arrange
-    served = start_serve(tmp_path / "root", "--port", "0", "--stop-on-stdin-close")
+    root = tmp_path / "root"
+    served = start_serve(root, "--port", "0", "--stop-on-stdin-close")
     _read_listening_url(served)
     assert served.process.stdin is not None
 
@@ -416,9 +421,55 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
 
     # Assert
     assert returncode == 0
-    error = served.read_stderr()
-    assert "DBOS successfully shut down" in error
-    assert "Application shutdown complete." in error
+    written = _read_log_file(root)
+    assert "INFO dbos DBOS successfully shut down" in written
+    assert "INFO uvicorn.error Application shutdown complete." in written
+
+
+def test_serve_reports_listening_as_one_json_event_on_stdout(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    served = start_serve(tmp_path / "root", "--port", "0")
+
+    # Act
+    url = _read_listening_url(served)
+
+    # Assert
+    events = [json.loads(line) for line in served.read_stdout().splitlines() if line[:1] == "{"]
+    assert events == [{"event": "listening", "url": url}]
+
+
+def test_serve_writes_no_line_in_uvicorns_own_format(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    served = start_serve(tmp_path / "root", "--port", "0")
+
+    # Act
+    _read_listening_url(served)
+
+    # Assert
+    assert re.findall(r"^[A-Z]+: +.*$", served.read_stderr(), re.MULTILINE) == []
+
+
+def test_serve_on_a_bound_port_exits_with_the_startup_code_and_says_the_port_is_taken(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+
+        # Act
+        refused = start_serve(tmp_path / "root", "--port", str(port))
+        returncode = refused.process.wait(timeout=_STARTUP_TIMEOUT_SECONDS)
+
+    # Assert
+    assert returncode == STARTUP_FAILURE
+    # desktop/src/supervisor.ts's PORT_TAKEN.
+    assert re.search(r"error while attempting to bind on address", refused.read_stderr())
 
 
 def test_a_second_serve_on_the_same_root_is_refused(

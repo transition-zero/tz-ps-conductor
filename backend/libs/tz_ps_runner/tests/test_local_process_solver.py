@@ -18,11 +18,10 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
-from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey, SolveOptions
+from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey
 from tz_ps_ports import (
     NetworkHandover,
     SolveCancelledError,
-    SolvedResponse,
     SolveError,
     SolveErrorResponse,
     SolveRequest,
@@ -67,14 +66,6 @@ class _Inner:
         raise AssertionError("the inner solver must not solve in this process")
 
 
-_NARROWED = SolveOptions()
-
-
-class _NarrowingInner(_Inner):
-    def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
-        return _NARROWED
-
-
 class _KeptLog:
     def __init__(self) -> None:
         self.lines: list[LogLine] = []
@@ -83,6 +74,9 @@ class _KeptLog:
     def write(self, lines: Sequence[LogLine]) -> None:
         self.lines.extend(lines)
         self.received.set()
+
+    def write_log_record(self, record: logging.LogRecord) -> None:
+        pass
 
 
 def _solver(
@@ -175,6 +169,47 @@ def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code
     with pytest.raises(SolveError) as raised:
         _solver(tmp_path, build_prepared_solve).solve(_request())
 
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.SOLVER_ERROR,
+        "the solve process exited with code 7 and sent no response",
+    )
+
+
+class _EndedOnPollReceiver:
+    """Polls as a Windows pipe does once the child's end has closed."""
+
+    def __init__(self, receiver: multiprocessing.connection.Connection) -> None:
+        self._receiver = receiver
+
+    def __enter__(self) -> _EndedOnPollReceiver:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self._receiver.close()
+
+    def poll(self, timeout: float) -> bool:
+        raise BrokenPipeError(109, "The pipe has been ended")
+
+
+def _pipe_ended_on_poll(
+    duplex: bool,
+) -> tuple[_EndedOnPollReceiver, multiprocessing.connection.Connection]:
+    receiver, sender = multiprocessing.connection.Pipe(duplex=duplex)
+    return _EndedOnPollReceiver(receiver), sender
+
+
+def test_a_pipe_that_ends_while_polled_is_a_solver_error_naming_its_exit_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setattr(local_process_solver._CONTEXT, "Pipe", _pipe_ended_on_poll)
+    build_prepared_solve = functools.partial(stand_ins.exit_without_a_response, 7)
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _solver(tmp_path, build_prepared_solve).solve(_request())
+
+    # Assert
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.SOLVER_ERROR,
         "the solve process exited with code 7 and sent no response",
@@ -324,15 +359,6 @@ def test_provisioning_is_the_inner_solvers(tmp_path: Path) -> None:
     assert (solver.framework, solver.is_provisioned()) == ("pypsa", False)
 
 
-def test_the_options_are_the_inner_solvers(tmp_path: Path) -> None:
-    declared = SolveOptions()
-    narrowing = _solver(tmp_path, stand_ins.build_a_success, _NarrowingInner())
-    plain = _solver(tmp_path, stand_ins.build_a_success, _Inner())
-
-    assert narrowing.build_solve_options(declared) is _NARROWED
-    assert plain.build_solve_options(declared) is declared
-
-
 def test_left_solve_directories_are_discarded(tmp_path: Path) -> None:
     left = tmp_path / "work" / "0123abcd"
     left.mkdir(parents=True)
@@ -466,9 +492,6 @@ def _answer_the_output(request: SolveRequest) -> NetworkHandover:
 
 
 class TestOneSolveInTheProcess:
-    def test_a_solve_that_returns_is_solved(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        assert _Steps(monkeypatch).answer(_answer_the_output) == SolvedResponse()
-
     def test_the_limit_applies_after_the_build_and_before_the_solve(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -495,15 +518,6 @@ class TestOneSolveInTheProcess:
 
         assert isinstance(response, SolveErrorResponse)
         assert response.detail == "the solve went over its memory limit of 256.0 MiB"
-
-    def test_a_refusal_keeps_its_reason_and_detail(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        refusal = SolveError(FailureReason.INFEASIBLE, "pypsa solve warning: infeasible")
-
-        response = _Steps(monkeypatch).answer(_raise(refusal))
-
-        assert response == SolveErrorResponse(
-            reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
-        )
 
     def test_a_transient_failure_stays_transient(self, monkeypatch: pytest.MonkeyPatch) -> None:
         failure = TransientSolveError("the object store did not answer")

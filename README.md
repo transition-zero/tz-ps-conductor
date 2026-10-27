@@ -162,9 +162,8 @@ fail: **Help → Releases Page** opens the releases for a manual download.
 **Help → Update Channel → Nightly**. Choose **Stable** to go back: the app then offers the
 newest stable release, even when it is older than the nightly you run. A nightly build
 starts on the Nightly channel. The choice is kept by the app, not in the Composer config.
-Nightlies for Windows and Linux are built each night that `main` has moved, and for macOS
-on Tuesdays only, so most nightlies have no `.dmg`; a Mac on Nightly is offered the newest
-release that has one.
+A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
+backend's tests pass on all three.
 
 Only one Composer can use `~/tz-ps-composer` at a time. If `tz-ps-composer serve` is
 running on it, the app says so and quits; close the other one and open the app again. Logs
@@ -193,8 +192,9 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
   (for example `winget install ezwinports.make`) and run `make` from Git Bash, or work
   in WSL.
 - [**uv**](https://docs.astral.sh/uv/) — manages the backend's Python version, virtual
-  environment, and dependencies. It installs a suitable Python itself (3.13),
-  so no separate Python is needed. Install it via uv's
+  environment, and dependencies. It installs a suitable Python itself (3.13,
+  named in `backend/.python-version`; the backend also runs on 3.14), so no separate
+  Python is needed. Install it via uv's
   [installation instructions](https://docs.astral.sh/uv/getting-started/installation/).
 - [**Node.js**](https://nodejs.org/) 22.18 or later (23.6 or later on the 23 line; CI
   uses 22) and [**pnpm**](https://pnpm.io/) 12 — the frontend's runtime and package
@@ -356,6 +356,15 @@ stops. The next visit starts a fresh, seeded instance.
 The one-off Google Cloud setup and the repository variables are in the header of
 `.github/workflows/preview.yml`.
 
+## Continuous integration
+
+A pull request, and a push to `main`, runs the backend's tests on Linux with the oldest
+Python the backend supports (3.13), only when it touches `backend/` or `contracts/`. The
+Calliope tests run in a shard of their own on that leg alone; every other leg installs no
+Calliope. Windows, macOS and the newer Python (3.14) run in the nightly, and gate the
+nightly release. A PR from this repository labelled `windows` or `macos` also runs the
+backend's tests on Windows or on the self-hosted Mac, with 3.13 and without Calliope.
+
 ## Releases
 
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
@@ -367,8 +376,12 @@ leaves no tag. The release then calls the Pages deploy.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
-since the last nightly. It builds Windows and Linux every night and macOS on Tuesdays (UTC)
-only, because a macOS runner minute costs ten times a Linux one. It publishes a
+since the last nightly. It then runs the backend's tests on Linux with every Python the
+backend supports (3.13 and 3.14), and on Windows and the self-hosted Mac with 3.13; see
+[Continuous integration](#continuous-integration). Only when every one passes does it build
+the wheel and the desktop app for Windows, Linux and macOS. A failure, or a Mac that is
+offline as the nightly starts, releases nothing that night and opens or updates the issue
+labelled `nightly-tests`, which the next passing night closes. A passing night publishes a
 pre-release `vX.Y.(Z+1)-nightly.YYYYMMDD`, posts the notes to Slack when
 `SLACK_NIGHTLY_WEBHOOK_URL` is set, then deletes the nightlies older than the newest 7,
 with their tags.
@@ -390,8 +403,9 @@ pre-releases. `desktop.yml` fails a build whose metadata is missing or names ano
 version.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
-builds and smoke-tests the wheel and every desktop target (a dispatched nightly always
-includes macOS), and creates no release, tag, Slack post or prune. The installers and
+builds and smoke-tests the wheel and every desktop target, and creates no release, tag,
+Slack post or prune. A nightly dry run runs the backend's tests first and builds only if
+they pass, as a scheduled night does, and never touches the `nightly-tests` issue. The installers and
 metadata stay as workflow artifacts for 14 days.
 
 ```bash

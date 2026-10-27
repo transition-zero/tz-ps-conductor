@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -80,6 +81,25 @@ def test_a_finished_job_is_left_alone(store: SqliteRunStore) -> None:
     store.record_outcome(job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
 
     assert mark_stranded_jobs_failed(store, RecordingCompletion(store)) == []
+
+
+def test_the_sweep_logs_one_warning_with_the_count_and_the_first_id(
+    store: SqliteRunStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    job_ids = [store.create_job(RUN) for _ in range(3)]
+
+    # Act
+    with caplog.at_level(logging.DEBUG, logger="tz_ps_durable_runner.sweep"):
+        stranded = mark_stranded_jobs_failed(store, RecordingCompletion(store))
+
+    # Assert
+    warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    message = warnings[0].getMessage()
+    assert "3" in message
+    assert stranded[0] in message
+    assert all(job_id not in message for job_id in stranded[1:])
+    assert sorted(stranded) == sorted(job_ids)
 
 
 def test_nothing_pending_means_nothing_failed(store: SqliteRunStore) -> None:

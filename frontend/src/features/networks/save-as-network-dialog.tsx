@@ -1,39 +1,20 @@
-import { CaretUpDownIcon, WarningIcon } from "@phosphor-icons/react";
-import { useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import {
 	type ComponentProps,
 	type ReactNode,
 	useEffect,
 	useState,
 } from "react";
-import { toast } from "sonner";
-import {
-	capabilitiesQueryOptions,
-	keepsHistory,
-} from "#/features/capabilities/capabilities";
-import { useDraft } from "#/features/components/use-draft";
-import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { useAppForm } from "#/features/forms/app-form";
 import {
 	FieldControl,
 	FieldMessage,
 	MessageInput,
 } from "#/features/forms/field-message";
-import { nameInUse, nameRefusal, nextNewName } from "#/features/forms/names";
+import { nameRefusal } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
-import { projectLabel } from "#/features/projects/reserved-project";
-import { ProjectPickerList } from "#/features/shell/project-picker";
-import { versionLabel } from "#/features/versions/version-label";
 import type { Network } from "#/sdk/generated/model/network";
-import {
-	getGetNetworkQueryOptions,
-	getListNetworksQueryKey,
-	getListNetworksQueryOptions,
-	getListNetworkVersionsQueryOptions,
-	useCopyNetwork,
-} from "#/sdk/generated/networks/networks";
+import { getListNetworksQueryOptions } from "#/sdk/generated/networks/networks";
 import { Button } from "#/ui/components/button";
 import {
 	Dialog,
@@ -49,35 +30,18 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "#/ui/components/popover";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/ui/components/select";
-import { Skeleton } from "#/ui/components/skeleton";
 import { Textarea } from "#/ui/components/textarea";
-
-type CopyField = "project" | "name" | "version_id" | "description";
-
-const FIELDS: readonly CopyField[] = [
-	"project",
-	"name",
-	"version_id",
-	"description",
-];
-
-function suggestName(source: string, names: readonly string[]): string {
-	return nameInUse(source, names) === undefined
-		? source
-		: nextNewName(source, names);
-}
+import {
+	COPY_FIELDS,
+	type CopyField,
+	DraftNotCopied,
+	suggestName,
+	useCopyNetworkInto,
+} from "./copy-network";
+import {
+	DestinationFields,
+	useDestinationProject,
+} from "./destination-project";
 
 interface SaveAsNetworkDialogProps {
 	project: string;
@@ -134,7 +98,7 @@ export function SaveAsNetworkDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent className="sm:max-w-lg">
 				{open && (
 					<SaveAsNetworkForm
 						project={project}
@@ -150,7 +114,7 @@ export function SaveAsNetworkDialog({
 }
 
 function SaveAsNetworkForm({
-	project,
+	project: source,
 	name,
 	versionId,
 	onSubmittingChange,
@@ -162,79 +126,54 @@ function SaveAsNetworkForm({
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
-	const queryClient = useQueryClient();
-	const navigate = useNavigate();
-	const copyNetwork = useCopyNetwork();
-	const draft = useDraft(project, name);
-	const [picking, setPicking] = useState(false);
-	const { refusal, reset, refuse, clear } = useRefusal<CopyField>();
-
-	const source = useQuery(getGetNetworkQueryOptions(project, name));
-	const current = source.data?.version_id ?? "";
-	const initialVersion = versionId ?? current;
-	const versions = useQuery(getListNetworkVersionsQueryOptions(project, name));
-	const capabilities = useQuery(capabilitiesQueryOptions());
-	const isHistoryKept = keepsHistory(capabilities.data);
-	const versionItems = [...(versions.data?.items ?? [])]
-		.reverse()
-		.map((version) => ({
-			value: version.version_id,
-			label: versionLabel(version, isHistoryKept),
-		}));
+	const { copy, land } = useCopyNetworkInto();
+	const { refusal, reset, refuse, show, clear } = useRefusal<
+		CopyField | "projectName"
+	>();
+	const {
+		project,
+		setProject,
+		projectNames,
+		projectSuggestion,
+		ensure: createChosenProject,
+	} = useDestinationProject(source, () => form.state.values.projectName, show);
 
 	const form = useAppForm({
 		defaultValues: {
-			project,
 			name: "",
-			versionId: initialVersion,
 			description: "",
+			projectName: projectSuggestion,
 		},
 		onSubmit: async ({ value }) => {
-			const description = value.description.trim();
 			reset();
 			onSubmittingChange(true);
 			try {
-				let created: Network;
-				try {
-					created = await copyNetwork.mutateAsync({
-						project,
-						name,
-						data: {
-							name: value.name.trim(),
-							project: value.project,
-							...(value.versionId === ""
-								? {}
-								: { version_id: value.versionId }),
-							...(description === "" ? {} : { description }),
-						},
-					});
-				} catch (error) {
-					refuse(error, FIELDS);
+				const target = await createChosenProject();
+				if (target === undefined) {
 					return;
 				}
-				await Promise.all(
-					[project, created.project].map((listed) =>
-						queryClient.invalidateQueries({
-							queryKey: getListNetworksQueryKey(listed),
-						}),
-					),
-				);
-				toast.success(
-					`Created ${created.name} in ${projectLabel(created.project)}.`,
-				);
-				onDone();
-				await navigate({
-					to: "/projects/$project/networks/$name",
-					params: { project: created.project, name: created.name },
-				});
+				let created: Network;
+				try {
+					created = await copy(
+						{ project: source, name },
+						{ ...value, project: target, versionId },
+					);
+				} catch (error) {
+					refuse(error, COPY_FIELDS);
+					return;
+				}
+				await land(created, source, onDone);
 			} finally {
 				onSubmittingChange(false);
 			}
 		},
 	});
 
-	const target = useStore(form.store, (state) => state.values.project);
-	const listed = useQuery(getListNetworksQueryOptions(target));
+	const listed = useQuery(
+		getListNetworksQueryOptions(project ?? "", {
+			query: { enabled: project !== undefined },
+		}),
+	);
 	const names = listed.data?.items.map((network) => network.name) ?? [];
 	const suggestion = suggestName(name, names);
 
@@ -252,12 +191,6 @@ function SaveAsNetworkForm({
 		}
 	}, [form, listed.data]);
 
-	useEffect(() => {
-		if (initialVersion !== "" && !form.getFieldMeta("versionId")?.isDirty) {
-			form.setFieldValue("versionId", initialVersion, { dontUpdateMeta: true });
-		}
-	}, [form, initialVersion]);
-
 	return (
 		<form
 			noValidate
@@ -270,66 +203,35 @@ function SaveAsNetworkForm({
 			<DialogHeader>
 				<DialogTitle>Save as new network</DialogTitle>
 				<DialogDescription>
-					Copies a version of {name} into a new network, in this project or
-					another. Results are not copied.
+					Copies {name} into a new network, in this project or another. Results
+					are not copied.
 				</DialogDescription>
 			</DialogHeader>
-			{draft !== undefined && draft.entries.length > 0 && (
-				<p className="flex items-center gap-1.5 text-sm text-warning">
-					<WarningIcon aria-hidden className="size-4 shrink-0" />
-					Your unsaved draft on {name} is not copied.
-				</p>
-			)}
+			<DraftNotCopied project={source} name={name} />
 			{refusal.form !== undefined && <FieldError>{refusal.form}</FieldError>}
 			<FieldGroup>
-				<form.Field name="project">
-					{(field) => {
-						const message = refusal.fields.project;
-						return (
-							<Field data-invalid={message !== undefined}>
-								<FieldLabel htmlFor="save-as-project">Project</FieldLabel>
-								<Popover open={picking} onOpenChange={setPicking}>
-									<FieldControl error={message}>
-										<PopoverTrigger
-											role="combobox"
-											render={
-												<Button
-													id="save-as-project"
-													type="button"
-													variant="outline"
-													className="w-full justify-between font-normal"
-												/>
-											}
-										>
-											{projectLabel(field.state.value)}
-											<CaretUpDownIcon className="text-muted-foreground" />
-										</PopoverTrigger>
-									</FieldControl>
-									<PopoverContent
-										align="start"
-										className="w-(--anchor-width) p-0"
-									>
-										<ProjectsBoundary
-											fallback={<Skeleton className="m-2 h-8" />}
-										>
-											<ProjectPickerList
-												current={field.state.value}
-												currentNote="selected"
-												onPick={(picked) => {
-													setPicking(false);
-													clear("project");
-													clear("name");
-													field.handleChange(picked);
-												}}
-											/>
-										</ProjectsBoundary>
-									</PopoverContent>
-								</Popover>
-								<FieldMessage description="The project the new network goes into." />
-							</Field>
-						);
-					}}
-				</form.Field>
+				<form.Subscribe selector={(state) => state.isSubmitting}>
+					{(submitting) => (
+						<DestinationFields
+							form={form}
+							fields={{ projectName: "projectName" }}
+							idPrefix="save-as"
+							project={project}
+							projectNames={projectNames}
+							suggestion={projectSuggestion}
+							disabled={submitting}
+							projectRefusal={refusal.fields.project}
+							nameRefusal={refusal.fields.projectName}
+							onChoose={(next) => {
+								clear("project");
+								clear("projectName");
+								clear("name");
+								setProject(next);
+							}}
+							onEditName={() => clear("projectName")}
+						/>
+					)}
+				</form.Subscribe>
 				<form.Field
 					name="name"
 					validators={{
@@ -351,38 +253,6 @@ function SaveAsNetworkForm({
 										field.handleChange(event.target.value);
 									}}
 								/>
-							</Field>
-						);
-					}}
-				</form.Field>
-				<form.Field name="versionId">
-					{(field) => {
-						const message = refusal.fields.version_id;
-						return (
-							<Field data-invalid={message !== undefined}>
-								<FieldLabel htmlFor="save-as-version">From version</FieldLabel>
-								<Select
-									value={field.state.value === "" ? null : field.state.value}
-									onValueChange={(next) => {
-										clear("version_id");
-										field.handleChange(next ?? "");
-									}}
-									items={versionItems}
-								>
-									<FieldControl error={message}>
-										<SelectTrigger id="save-as-version" className="w-full">
-											<SelectValue placeholder="The current version" />
-										</SelectTrigger>
-									</FieldControl>
-									<SelectContent>
-										{versionItems.map((item) => (
-											<SelectItem key={item.value} value={item.value}>
-												{item.label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-								<FieldMessage description="The current version unless you choose another." />
 							</Field>
 						);
 					}}
