@@ -16,6 +16,7 @@ from tz_ps_models import (
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
+    validate_storable_text,
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -45,6 +46,7 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         migrate(self._engine)
 
     def create(self, run_id: str, request: WorkflowRunRequest) -> WorkflowRunRecord:
+        validate_storable_text(run_id)
         created = WorkflowRunRecord(
             run_id=run_id,
             request=request,

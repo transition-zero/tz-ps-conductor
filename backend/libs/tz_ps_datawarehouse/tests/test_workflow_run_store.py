@@ -14,6 +14,7 @@ from tz_ps_datawarehouse import (
     build_workflow_run_store,
 )
 from tz_ps_models import (
+    NulCharacterError,
     RecordResult,
     StepRecord,
     StepStatus,
@@ -72,6 +73,18 @@ def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
         store.create(_RUN, _REQUEST.model_copy(update={"code_hash": "other"}))
 
     assert store.get(_RUN).request == _REQUEST
+
+
+def test_a_run_id_that_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Act
+    with pytest.raises(NulCharacterError):
+        store.create("run\x00", _REQUEST)
+
+    # Assert
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get("run")
 
 
 @pytest.mark.parametrize(
