@@ -233,6 +233,7 @@ export function ComponentTypeGridPage({
 		type,
 		typeNames,
 		incoming,
+		undoable,
 		onDeleted: clearSelection,
 	});
 	const selectedRows = useMemo(() => {

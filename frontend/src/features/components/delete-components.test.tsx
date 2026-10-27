@@ -587,3 +587,27 @@ test("with no row checked, Delete in the right-click menu deletes the rows the r
 		"delete Generator ES3-solar",
 	]);
 });
+
+test("Undo takes a delete back as one step", async () => {
+	// Arrange
+	arrange();
+	await renderGrid("carriers");
+	await deleteFromMenu("solar");
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Delete carrier solar?" }),
+		).getByRole("button", { name: "Delete 1 component" }),
+	);
+	await waitFor(() => expect(isStruck("solar")).toBe(true));
+	const undo = within(screen.getByRole("region", { name: "Draft" })).getByRole(
+		"button",
+		{ name: "Undo" },
+	);
+
+	// Act
+	await userEvent.click(undo);
+
+	// Assert
+	await waitFor(() => expect(isStruck("solar")).toBe(false));
+	expect(storedDraft()?.entries ?? []).toEqual([]);
+});
