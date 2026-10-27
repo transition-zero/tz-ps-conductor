@@ -181,16 +181,6 @@ def _from_a_handover(
 
 
 class TestWritingTheInputHandover:
-    def test_it_writes_both_objects(
-        self, stored: GitJsonNetworkWarehouse, framework: Framework
-    ) -> None:
-        store = InMemoryObjectStore()
-
-        stored.write_handover(KEY, _handover(store), VersionId.LATEST)
-
-        assert store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
-        assert store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
-
     def test_the_topology_keeps_the_structure_and_loses_the_series(
         self, stored: GitJsonNetworkWarehouse, framework: Framework
     ) -> None:

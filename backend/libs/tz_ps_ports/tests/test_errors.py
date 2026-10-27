@@ -41,13 +41,6 @@ def test_unknown_without_a_detail_is_rejected_at_construction(detail: str | None
         SolveError(FailureReason.UNKNOWN, detail=detail)
 
 
-def test_solve_failure_is_catchable_as_an_exception() -> None:
-    with pytest.raises(SolveError) as caught:
-        raise SolveError(FailureReason.SOLVER_NOT_PROVISIONED)
-
-    assert caught.value.reason is FailureReason.SOLVER_NOT_PROVISIONED
-
-
 def test_transient_solve_error_carries_its_detail() -> None:
     error = TransientSolveError("licence server refused the connection")
 

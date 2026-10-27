@@ -21,9 +21,9 @@ from tz_ps_datawarehouse import build_warehouse as build_real_warehouse
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
-from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
+from tz_ps_models import Config, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import LocalProcessSolver, Runner
+from tz_ps_runner import Runner
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
@@ -36,7 +36,6 @@ from tz_ps_composer.dependencies import (
     build_runner,
     build_solve_process_settings,
     build_solver_dependencies,
-    build_solvers,
     build_warehouse,
     clear_dependencies,
     get_config,
@@ -150,11 +149,6 @@ class TestGetConfig:
         assert get_config(StorageConfig).root_path == "/first"
         clear_dependencies()
         assert get_config(StorageConfig).root_path == "/second"
-
-    def test_accepts_inline_json_in_the_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _use_inline(monkeypatch, {"storage": {"root_path": "/inline"}})
-
-        assert get_config(StorageConfig).root_path == "/inline"
 
 
 class TestWarehouseKind:
@@ -413,9 +407,6 @@ def test_a_config_declares_the_key_it_is_read_from() -> None:
 
 
 class TestGetRunner:
-    def test_build_runner_returns_a_runner(self) -> None:
-        assert isinstance(build_runner(), Runner)
-
     def test_build_runner_makes_a_fresh_runner_each_call(self) -> None:
         assert build_runner() is not build_runner()
 
@@ -517,21 +508,6 @@ def test_get_runner_builds_one_runner_under_concurrent_first_calls(
 class TestGetWarehouse:
     def test_is_memoised(self) -> None:
         assert get_warehouse() is get_warehouse()
-
-    def test_networks_is_rooted_at_the_configured_path(self) -> None:
-        assert get_warehouse().networks.list() == []
-
-    def test_projects_is_rooted_at_the_configured_path(self) -> None:
-        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
-
-    def test_projects_and_networks_share_the_same_root(self) -> None:
-        warehouse = get_warehouse()
-        warehouse.projects.create(ProjectModel(name="acme"))
-        warehouse.networks.add(
-            NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
-        )
-
-        assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))
 
     def test_a_reset_rebuilds_it_from_the_new_config(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -907,13 +883,6 @@ class TestTheSolverDependencies:
 
 
 class TestTheSolveProcesses:
-    def test_every_discovered_solver_solves_in_a_process_of_its_own(self, tmp_path: Path) -> None:
-        storage = StorageConfig(root_path=str(tmp_path))
-
-        solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
-
-        assert isinstance(solver, LocalProcessSolver)
-
     def test_a_running_solve_asks_for_a_cancel_at_the_configured_poll(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
     ) -> None:

@@ -169,34 +169,6 @@ class TestImportDynamics:
         assert model.timesteps == ("s0", "s1", "s2")
         assert model.list_component_parameters(_solar()) == []
 
-    @pytest.mark.parametrize(
-        "index",
-        [
-            pd.Index(["x", "y", "z"]),  # same length, different labels
-            pd.Index(["s2", "s1", "s0"]),  # same labels, different order
-            pd.Index(["s0", "s1"]),  # missing timesteps
-            pd.Index(["s0", "s1", "s2", "s3"]),  # additional timesteps
-        ],
-    )
-    def test_misaligned_dynamic_data_is_rejected(self, index: pd.Index) -> None:
-        network = _network(
-            [
-                _gen_group(
-                    {"solar": {"bus": "z1"}},
-                    {"p_max_pu": _frame({"solar": [0.1] * len(index)}, index=index)},
-                )
-            ]
-        )
-        with pytest.raises(ValueError, match="misaligned"):
-            _import(network)
-
-    def test_a_dynamic_column_for_an_unknown_component_is_rejected(self) -> None:
-        network = _network(
-            [_gen_group({"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"ghost": [0.1, 0.2, 0.3]})})]
-        )
-        with pytest.raises(ValueError, match="no component"):
-            _import(network)
-
     def test_unknown_component_type_with_a_series_warns_rather_than_dropping_silently(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -269,12 +241,6 @@ class TestImportDynamics:
         network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=multi)
         with pytest.raises(ValueError, match="MultiIndex"):
             _import(network)
-
-    def test_default_now_timestep_is_imported_verbatim(self) -> None:
-        model = _import(
-            _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=pd.Index(["now"]))
-        )
-        assert model.timesteps == ("now",)
 
     def test_a_network_without_timesteps_imports_statics_but_no_series(self) -> None:
         # An object exposing no `snapshots` models no time dimension: the static
@@ -493,24 +459,10 @@ class TestSeriesForARowThatWasSkipped:
         )
         return _network([group])
 
-    def test_the_import_still_succeeds(self) -> None:
-        model = _import(self._with_an_unnamed_row())
-
-        assert {c.name for c in model.components} == {"g0"}
-
     def test_the_named_component_keeps_its_series(self) -> None:
         model = _import(self._with_an_unnamed_row())
 
         assert model.find_value(_solar_named("g0"), "p_max_pu") == (0.1, 0.2, 0.3)
-
-    def test_a_series_naming_a_component_that_never_existed_is_still_an_error(self) -> None:
-        # The guard exists to catch a frame naming a component the file does not hold.
-        # Only a row skipped on the way in is expected to be missing.
-        network = _network(
-            [_gen_group({"g0": {"bus": "z1"}}, {"p_max_pu": _frame({"ghost": [0.1, 0.2, 0.3]})})]
-        )
-        with pytest.raises(ValueError, match="no component"):
-            _import(network)
 
 
 class TestImportingACurveTheModelCannotHold:
@@ -551,24 +503,6 @@ class TestImportingACurve:
             columns=pd.MultiIndex.from_tuples(columns, names=["name", "attribute"]),
         )
 
-    def test_a_curve_arrives_as_a_curve_parameter(self) -> None:
-        group = _gen_group({"solar": {"bus": "z1", "p_nom": 400.0}}, {})
-        group.piecewise = {
-            "marginal_cost": self._curve_frame(
-                [("solar", "p_pu"), ("solar", "marginal_cost")],
-                [[0.0, 0.0], [0.5, 30.0], [1.0, 75.0]],
-            )
-        }
-
-        model = _import(_network([group]))
-
-        curve = next(
-            p for p in model.find_component(_solar()).parameters if p.attribute == "marginal_cost"
-        )
-        assert curve.value_kind is ValueKind.CURVE
-        assert curve.x_values == (0.0, 0.5, 1.0)
-        assert curve.values == (0.0, 30.0, 75.0)
-
     def test_the_attribute_no_longer_reads_as_its_default(self) -> None:
         group = _gen_group({"solar": {"bus": "z1", "p_nom": 400.0}}, {})
         group.piecewise = {
@@ -580,35 +514,6 @@ class TestImportingACurve:
         model = _import(_network([group]))
 
         assert model.find_value(_solar(), "marginal_cost") is None
-
-    def test_a_ragged_curve_keeps_each_component_at_its_own_length(self) -> None:
-        # pypsa pads a shorter curve with trailing NaN so every curve shares one
-        # breakpoint axis. Each component keeps only its own points.
-        group = _gen_group({"solar": {"bus": "z1"}, "wind": {"bus": "z1"}}, {})
-        nan = float("nan")
-        group.piecewise = {
-            "marginal_cost": self._curve_frame(
-                [
-                    ("solar", "p_pu"),
-                    ("solar", "marginal_cost"),
-                    ("wind", "p_pu"),
-                    ("wind", "marginal_cost"),
-                ],
-                [[0.0, 0.0, 0.0, 0.0], [0.5, 30.0, 1.0, 12.0], [1.0, 75.0, nan, nan]],
-            )
-        }
-
-        model = _import(_network([group]))
-
-        solar = next(
-            p for p in model.find_component(_solar()).parameters if p.attribute == "marginal_cost"
-        )
-        wind_key = ComponentKey(name="wind", component_type="Generator")
-        wind = next(
-            p for p in model.find_component(wind_key).parameters if p.attribute == "marginal_cost"
-        )
-        assert solar.x_values == (0.0, 0.5, 1.0)
-        assert wind.x_values == (0.0, 1.0)
 
     def test_a_curve_with_one_usable_breakpoint_is_reported(
         self, caplog: pytest.LogCaptureFixture

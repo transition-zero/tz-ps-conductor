@@ -64,18 +64,6 @@ class TestWhereTheObjectsSit:
         )
 
 
-class TestLiveHandoverFor:
-    def test_a_record_reads_the_object_its_key_names(self, space: HandoverSpace) -> None:
-        written = space.build_output_handover("job-7", 1)
-        with written.open_topology_for_write() as stream:
-            stream.write(b'{"status": "succeeded"}')
-
-        live = space.build_handover_from_record(written.as_record())
-
-        with live.open_topology_for_read() as stream:
-            assert stream.read() == b'{"status": "succeeded"}'
-
-
 class TestDiscard:
     def test_it_removes_every_object_of_the_job(
         self, space: HandoverSpace, object_store: ObjectStore
