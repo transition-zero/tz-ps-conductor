@@ -75,7 +75,9 @@ class TakeOver:
             return
         if not self.submit_taken_over_run(run.run_id):
             logger.error("workflow run %r failed: %s", run.run_id, _ENDED_WITHOUT_ITS_END)
-            store.record_outcome(run.run_id, WorkflowRunStatus.FAILED, note=_ENDED_WITHOUT_ITS_END)
+            store.record_outcome(
+                run.run_id, self.executor_id, WorkflowRunStatus.FAILED, note=_ENDED_WITHOUT_ITS_END
+            )
 
     def _leave_run(self, run: WorkflowRunRecord, package: str) -> None:
         note = f"waiting for a process with step package {package!r}"

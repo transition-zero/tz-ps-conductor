@@ -570,7 +570,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
 - **Each process has an executor id of its own, and takes over the work of a process that
   stopped** (owner, decision 29 and #966 decisions 1, 2 and 6). Each launch of the durable
   runtime makes a random executor id, writes a beat to the `executor_heartbeats` table of
-  `jobs.sqlite` (`ExecutorHeartbeatStore`, built by `build_heartbeat_store`) before DBOS
+  `jobs.sqlite` (`ExecutorHeartbeatStore`, built by `build_heartbeat_store`, whose async form
+  `AsyncExecutorHeartbeatStore` no adapter implements yet) before DBOS
   launches, and then every `durable.heartbeat_seconds` (10). Each cycle of `TakeOverLoop`
   (`tz_ps_durable_runner.takeover`) treats an executor with no beat in the last
   `durable.takeover_seconds` (300) as stopped, and recovers its pending workflows with
@@ -590,7 +591,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   with the note `its durable workflow ended before the run recorded its end`, because
   `resume_workflow` leaves an ended workflow as it is. A process without a package writes
   the note `waiting for a process with step package '<name>'` with `record_note`, guarded
-  on the owner it read, and leaves the run. A process has a step's package when an entry point announces the
+  on the owner it read, and leaves the run. The engine passes `record_outcome` the executor
+  the record named when the run started, so a process that resumes after another took its
+  run over records no end. A process has a step's package when an entry point announces the
   step's module, the module imports cleanly, and the installed step's version is the one
   `WorkflowRunRequest.steps` recorded or newer (`StepRegistry.can_run`). SQLite revision 0014
   adds the beats, the run's `executor_id` and its `steps`.
