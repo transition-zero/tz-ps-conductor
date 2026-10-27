@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import type { ProblemMapping } from "#/features/forms/problem";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { useRefusal } from "#/features/forms/refusal";
@@ -332,20 +332,18 @@ export const VersionTextFields = withFieldGroup({
 							<FieldLabel htmlFor={`${idPrefix}-title`}>
 								Version title
 							</FieldLabel>
-							<Input
-								id={`${idPrefix}-title`}
-								value={field.state.value}
-								aria-invalid={refusal.fields.title !== undefined}
-								onBlur={field.handleBlur}
-								onChange={(event) => {
-									onEdit("title");
-									field.handleChange(event.target.value);
-								}}
-							/>
-							<FieldMessage
-								error={refusal.fields.title}
-								description="Left blank, the server titles the version."
-							/>
+							<FieldControl error={refusal.fields.title}>
+								<Input
+									id={`${idPrefix}-title`}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										onEdit("title");
+										field.handleChange(event.target.value);
+									}}
+								/>
+							</FieldControl>
+							<FieldMessage description="Left blank, the server titles the version." />
 						</Field>
 					)}
 				</group.Field>
@@ -358,17 +356,18 @@ export const VersionTextFields = withFieldGroup({
 									(optional)
 								</span>
 							</FieldLabel>
-							<Textarea
-								id={`${idPrefix}-description`}
-								value={field.state.value}
-								placeholder="What changed and why"
-								onBlur={field.handleBlur}
-								onChange={(event) => {
-									onEdit("description");
-									field.handleChange(event.target.value);
-								}}
-							/>
-							<FieldMessage error={refusal.fields.description} />
+							<FieldControl error={refusal.fields.description} place="top-end">
+								<Textarea
+									id={`${idPrefix}-description`}
+									value={field.state.value}
+									placeholder="What changed and why"
+									onBlur={field.handleBlur}
+									onChange={(event) => {
+										onEdit("description");
+										field.handleChange(event.target.value);
+									}}
+								/>
+							</FieldControl>
 						</Field>
 					)}
 				</group.Field>

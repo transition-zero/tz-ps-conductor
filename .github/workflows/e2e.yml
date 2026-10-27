@@ -39,7 +39,7 @@ jobs:
     # The image the visual baselines are taken in. Bump it with @playwright/test and
     # PLAYWRIGHT_IMAGE in frontend/Makefile.
     container:
-      image: mcr.microsoft.com/playwright:v1.60.0-noble@sha256:9bd26ad900bb5e0f4dee75839e957a89ae89c2b7ab1e76050e559790e946b948
+      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
       options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,14 +54,14 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
-      - name: Resolve supported Python versions
+      - name: Resolve the Python version
         id: resolve
         working-directory: backend
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-      - name: Set up Python ${{ steps.resolve.outputs.latest }}
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
         working-directory: backend
-        run: uv python install ${{ steps.resolve.outputs.latest }}
+        run: uv python install ${{ steps.resolve.outputs.version }}
 
       # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
       - name: Sync what serve needs

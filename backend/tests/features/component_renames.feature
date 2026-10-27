@@ -88,7 +88,7 @@ Feature: Renaming a component
     And the component carries "name" as "demand"
 
   Scenario: A rename is titled as a rename of the component
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When "buses/zone_1" of "acme"/"baseline" is patched with {"name": "north"}
     And the version the body reports is remembered as "renamed"
@@ -96,7 +96,7 @@ Feature: Renaming a component
     Then the version body is titled "rename buses zone_1 to north"
 
   Scenario: A rename and a change in one patch are one version, titled as both
-    Given a running API against an empty git-backed warehouse
+    Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
     When "generators/gas" of "acme"/"baseline" is patched with {"name": "coal", "marginal_cost": 40.0}
     Then the API answers 200

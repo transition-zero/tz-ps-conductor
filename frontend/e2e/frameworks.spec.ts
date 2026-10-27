@@ -15,7 +15,7 @@ test("the Frameworks home lists PyPSA @visual", async ({ page }) => {
 	).toBeVisible();
 	await expect(main.getByText("1 framework installed")).toBeVisible();
 	const row = main.getByRole("row").filter({ hasText: "PyPSA" });
-	await expect(row.getByRole("gridcell")).toHaveText(["PyPSA", "1.3.0", "15"]);
+	await expect(row.getByRole("gridcell")).toHaveText(["PyPSA", "1.4.0", "15"]);
 	await expectScreen(page, "frameworks-home");
 });
 
@@ -129,21 +129,21 @@ test("Link's type page shows its port families", async ({ page }) => {
 	await expect(family("bus").getByRole("gridcell")).toHaveText([
 		"bus",
 		"bus1",
-		"^bus(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+		"bus2, bus3, …",
 		"Input",
 		/^Bus\s?required$/,
 	]);
 	await expect(family("efficiency").getByRole("gridcell")).toHaveText([
 		"efficiency",
 		"efficiency",
-		"^efficiency(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+		"efficiency2, efficiency3, …",
 		"Input",
 		"—",
 	]);
 	await expect(family("p").getByRole("gridcell")).toHaveText([
 		"p",
 		"p1",
-		"^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+		"p2, p3, …",
 		"Output",
 		"—",
 	]);

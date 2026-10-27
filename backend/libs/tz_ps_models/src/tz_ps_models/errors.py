@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
+    from tz_ps_models.constraints import ConstraintProblem
     from tz_ps_models.references import UnresolvedReference
 
 
@@ -141,3 +142,39 @@ class InvalidNetworkValuesError(ModelsError):
         tuple[tuple[UnresolvedReference | Inconsistency, ...]],
     ]:
         return (type(self), (self.problems,))
+
+
+class InvalidConstraintsError(ModelsError):
+    def __init__(self, problems: Iterable[ConstraintProblem]) -> None:
+        self.problems = tuple(problems)
+        if not self.problems:
+            raise ValueError("an InvalidConstraintsError needs at least one problem")
+        listed = "; ".join(_describe_constraint_problem(problem) for problem in self.problems)
+        super().__init__(f"{self.summary}: {listed}")
+
+    @property
+    def summary(self) -> str:
+        names = ", ".join(sorted({repr(problem.name) for problem in self.problems}))
+        count = len(self.problems)
+        return f"{count} constraint problem{'' if count == 1 else 's'}, in {names}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidConstraintsError], tuple[tuple[ConstraintProblem, ...]]]:
+        return (type(self), (self.problems,))
+
+
+def _describe_constraint_problem(problem: ConstraintProblem) -> str:
+    where = "" if problem.position is None else f" (at position {problem.position})"
+    return f"{problem.name!r} {problem.message}{where}"
+
+
+class ConstraintsNotSupportedError(ModelsError):
+    def __init__(self, framework_name: str) -> None:
+        self.framework_name = framework_name
+        super().__init__(f"the {framework_name} framework takes no custom constraints")
+
+    def __reduce__(self) -> tuple[type[ConstraintsNotSupportedError], tuple[str]]:
+        return (type(self), (self.framework_name,))

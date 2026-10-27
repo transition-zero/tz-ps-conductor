@@ -1,17 +1,32 @@
 import {
 	type QueryClient,
+	useQuery,
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import {
+	capabilitiesQueryOptions,
+	loadCapabilities,
+} from "#/features/capabilities/capabilities";
 import { invalidateLanded } from "#/features/networks/latest-run";
 import { SaveAsNetworkButton } from "#/features/networks/save-as-network-dialog";
 import { projectLabel } from "#/features/projects/reserved-project";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
+import {
+	type VersionRef,
+	versionBodyQueryOptions,
+} from "#/features/versions/version-body";
 import { VersionName } from "#/features/versions/version-name";
+import { prefetchVersionGrid } from "#/features/versions/version-type-rail";
+import { fetchFresh } from "#/lib/fetch-fresh";
 import { shortId } from "#/lib/short-id";
 import type { Run } from "#/sdk/generated/model/run";
+import {
+	getGetNetworkQueryKey,
+	getNetwork,
+} from "#/sdk/generated/networks/networks";
 import { getGetRunSuspenseQueryOptions } from "#/sdk/generated/runs/runs";
 import {
 	PageBody,
@@ -27,17 +42,23 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/ui/components/tooltip";
+import { CancelRunButton } from "./cancel-run";
 import { DownloadResults } from "./download-results";
-import { formatMoment, isInFlight } from "./run-format";
+import { formatMoment, formatNetworkAsRead, isInFlight } from "./run-format";
 import { RunLog } from "./run-log";
 import { PreviewedRunPill } from "./run-log-preview";
 import { RunResults } from "./run-results";
 import { RUN_POLL_MS } from "./run-status";
 import { formatSolveParam } from "./solve-options";
-import { solvedFrom } from "./solved";
-import { prefetchRunResults } from "./solved-components";
+import {
+	currentNetworkQueryOptions,
+	isReplacedProblem,
+	solvedFrom,
+} from "./solved";
 
 type RunTab = "log" | "results";
+
+const NO_NETWORK: VersionRef = { project: "", network: "", version: "" };
 
 // With no tab, the page opens on the tab the run's status suggests.
 export interface RunPageSearch {
@@ -76,12 +97,36 @@ export async function loadRunPage(
 	} catch (error) {
 		throw notFoundFrom(error, { run: id });
 	}
+	const { network_history: history } = await loadCapabilities(queryClient);
 	const solved = solvedFrom(run);
+	if (
+		solved !== undefined &&
+		!history.is_available &&
+		(await isReplacedOnLoad(queryClient, solved))
+	) {
+		return;
+	}
 	if (solved !== undefined && search.tab !== "log") {
 		// A read that fails here is left for the results pane, which reports it.
-		await prefetchRunResults(queryClient, solved, search.type).catch(
+		await prefetchVersionGrid(queryClient, solved, search.type).catch(
 			() => undefined,
 		);
+	}
+}
+
+async function isReplacedOnLoad(
+	queryClient: QueryClient,
+	solved: VersionRef,
+): Promise<boolean> {
+	try {
+		const current = await fetchFresh(
+			queryClient,
+			getGetNetworkQueryKey(solved.project, solved.network),
+			() => getNetwork(solved.project, solved.network),
+		);
+		return current.version_id !== solved.version;
+	} catch {
+		return false;
 	}
 }
 
@@ -101,6 +146,22 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 	const succeeded = run.status === "succeeded";
 	const tab: RunTab = succeeded ? (search.tab ?? "results") : "log";
 	const solved = solvedFrom(run);
+	const {
+		data: { network_history: history },
+	} = useSuspenseQuery(capabilitiesQueryOptions());
+	const watched = solved !== undefined && !history.is_available;
+	const current = useQuery({
+		...currentNetworkQueryOptions(solved ?? NO_NETWORK),
+		enabled: watched,
+	});
+	const movedOn =
+		current.data !== undefined && current.data.version_id !== solved?.version;
+	const output = useQuery({
+		...versionBodyQueryOptions(solved ?? NO_NETWORK),
+		enabled: watched && !movedOn,
+	});
+	const replaced = watched && (movedOn || isReplacedProblem(output.error));
+	const offered = replaced ? undefined : solved;
 
 	return (
 		<PageBody>
@@ -127,25 +188,37 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 								>
 									{projectLabel(run.network.project)} / {run.network.name}
 								</Link>
-								<VersionName network={run.network} />
+								{history.is_available ? (
+									<VersionName network={run.network} link="version" />
+								) : (
+									<span>{formatNetworkAsRead(run)}</span>
+								)}
 							</>
 						)}
 						<span aria-hidden>·</span>
 						<span>submitted {formatMoment(run.submitted_at)}</span>
 					</PageHeaderSubtitle>
-					<SolveParams params={run.solve_params} />
+					<PageHeaderSubtitle>
+						<SolveParams params={run.solve_params} />
+					</PageHeaderSubtitle>
 				</PageHeaderHeading>
-				{solved !== undefined && (
+				{isInFlight(run) ? (
 					<PageHeaderActions>
-						<SaveAsNetworkButton
-							project={solved.project}
-							name={solved.network}
-							versionId={solved.version}
-						>
-							Save as new network…
-						</SaveAsNetworkButton>
-						<DownloadResults run={run} solved={solved} />
+						<CancelRunButton run={run} />
 					</PageHeaderActions>
+				) : (
+					offered !== undefined && (
+						<PageHeaderActions>
+							<SaveAsNetworkButton
+								project={offered.project}
+								name={offered.network}
+								versionId={offered.version}
+							>
+								Save as new network…
+							</SaveAsNetworkButton>
+							<DownloadResults run={run} solved={offered} history={history} />
+						</PageHeaderActions>
+					)
 				)}
 			</PageHeader>
 			<Tabs
@@ -181,7 +254,13 @@ export function RunPage({ id, search }: { id: string; search: RunPageSearch }) {
 				</TabsContent>
 				<TabsContent value="results" className="flex min-h-0 flex-col gap-4">
 					{succeeded && (
-						<RunResults run={run} solved={solved} type={search.type} />
+						<RunResults
+							run={run}
+							solved={solved}
+							type={search.type}
+							history={history}
+							replaced={replaced}
+						/>
 					)}
 				</TabsContent>
 			</Tabs>

@@ -300,3 +300,21 @@ def test_a_value_calliope_refuses_fails_the_run_as_a_solver_error(
 
     assert raised.value.reason is FailureReason.SOLVER_ERROR
     assert "nope" in str(raised.value)
+
+
+@requires_calliope
+@pytest.mark.parametrize("target", ["calliope.model.read_dict", "calliope.model.Model.build"])
+def test_running_out_of_memory_in_calliope_is_not_a_solver_error(
+    monkeypatch: pytest.MonkeyPatch,
+    load_calliope_fixture: Any,
+    build_solve_request: Any,
+    target: str,
+) -> None:
+    def _exhaust(*args: Any, **kwargs: Any) -> None:
+        raise MemoryError
+
+    monkeypatch.setattr(target, _exhaust)
+    request = build_solve_request(load_calliope_fixture("national_scale"))
+
+    with pytest.raises(MemoryError):
+        _solver().solve(request)

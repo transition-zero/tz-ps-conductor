@@ -1,6 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import { writeDraft } from "#/features/components/draft/store";
+import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import type { Run } from "#/sdk/generated/model/run";
 import {
 	getGetNetworkMockHandler,
@@ -42,6 +43,7 @@ import {
 	within,
 } from "#/test/render";
 import { FakeLog } from "#/test/run-log";
+import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
 
 const PAGE = "/projects/Iberia%202035/networks/iberia-base";
@@ -83,13 +85,20 @@ async function tick(ms = 5_000) {
 }
 
 // Answers the listing with each page in turn, then the last one for every later read.
+// `reads` holds the latest-run reads (limit 1), each answered with the next page; a
+// longer listing, such as the history's, is answered with the page last given.
 function arrangeRuns(...pages: Run[][]) {
 	const reads: URL[] = [];
+	const pageAt = (read: number) =>
+		pages[Math.max(0, Math.min(read, pages.length - 1))] ?? [];
 	server.use(
 		http.get("*/runs", ({ request }) => {
-			reads.push(new URL(request.url));
-			const items = pages[Math.min(reads.length - 1, pages.length - 1)] ?? [];
-			return HttpResponse.json(runPage(items));
+			const url = new URL(request.url);
+			if (url.searchParams.get("limit") !== "1") {
+				return HttpResponse.json(runPage(pageAt(reads.length - 1)));
+			}
+			reads.push(url);
+			return HttpResponse.json(runPage(pageAt(reads.length - 1)));
 		}),
 	);
 	return reads;
@@ -107,7 +116,6 @@ function arrangeNetwork({ landed }: { landed?: () => boolean } = {}) {
 				version(9, "Edit 1 generator", { version_id: "v-9" }),
 				version(8, "Edit 4 generators", { version_id: "v-8" }),
 			],
-			keeps_history: true,
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
 		getListFrameworkComponentTypesMockHandler(
@@ -367,6 +375,55 @@ const EDIT = {
 	before: { p_nom: 3300 },
 } as const;
 
+test("Save and run… with a series draft on the same base runs the version the series save returned", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeGenerators();
+	const log: string[] = [];
+	const posted = arrangeCreate(log);
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/components\\:batch", () => {
+			log.push("batch");
+			return HttpResponse.json({
+				version_id: "v-9",
+				components: [],
+				warnings: [],
+				removed: [],
+			});
+		}),
+	);
+	serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+	capturePatches(() => {
+		log.push("series");
+		return undefined;
+	});
+	storeDraft([EDIT]);
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-8",
+		changes: {
+			generators: {
+				p_max_pu: { "ES1-ccgt": { 0: "0.5", 1: "0.5", 2: "0.5" } },
+			},
+		},
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and run…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and run" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and run" }));
+
+	// Assert
+	expect(await pill()).toHaveTextContent("Queued");
+	expect(log).toEqual(["batch", "series", "run"]);
+	expect(posted[0]?.ifMatch).toBe('"v-10"');
+});
+
 function arrangeGenerators() {
 	server.use(
 		http.get("*/frameworks/:framework/component-types/:type", () =>
@@ -473,7 +530,7 @@ test("a run whose version was overtaken says the network changed since the dialo
 	);
 	expect(await pill()).toHaveTextContent("Queued");
 	expect(tags).toEqual(['"v-8"', '"v-10"']);
-	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
 test("Save and run… whose save was overtaken before the run says so, and runs the current version when asked", async () => {
@@ -552,8 +609,8 @@ test("a draft discarded from its dialogs does not reopen them when the next draf
 	expect(
 		await screen.findByRole("button", { name: "Save and run…" }),
 	).toBeInTheDocument();
-	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 test("a failed read of the latest run says the run status is unavailable", async () => {
@@ -629,6 +686,57 @@ test("while a run is in flight, Run is disabled", async () => {
 	).not.toBeInTheDocument();
 });
 
+test("while a run is in flight, Cancel run… beside Running… asks first, cancels it, and one toast says so", async () => {
+	// Arrange
+	arrangeNetwork();
+	const cancelled = run("r-1", { ...RUNNING, status: "cancelled" });
+	const posted: string[] = [];
+	server.use(
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage([posted.length > 0 ? cancelled : RUNNING])),
+		),
+		http.post("*/runs/:id/cancel", ({ params }) => {
+			posted.push(String(params.id));
+			return HttpResponse.json(cancelled, { status: 202 });
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel run…" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", { name: "Cancel this run?" }),
+		).getByRole("button", { name: "Cancel run" }),
+	);
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Run…" })).toBeEnabled();
+	expect(posted).toEqual(["r-1"]);
+	expect(await screen.findByText("Run cancelled.")).toBeInTheDocument();
+	expect(screen.getAllByText("Run cancelled.")).toHaveLength(1);
+	expect(
+		screen.queryByRole("button", { name: "Cancel run…" }),
+	).not.toBeInTheDocument();
+});
+
+test("with no run in flight, the network offers no Cancel run…", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([SUCCEEDED]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Run…" })).toBeEnabled();
+	expect(
+		screen.queryByRole("button", { name: "Cancel run…" }),
+	).not.toBeInTheDocument();
+});
+
 test("a run that finishes refreshes the network's version and toasts with a link to the run", async () => {
 	// Arrange
 	pollEveryTick();
@@ -650,11 +758,87 @@ test("a run that finishes refreshes the network's version and toasts with a link
 
 	// Assert
 	expect(await screen.findByText("Results of run r-1")).toBeInTheDocument();
-	const toast = await screen.findByText(
-		"Run finished · objective 1.234 × 10⁹.",
-	);
-	expect(toast).toBeInTheDocument();
+	expect(
+		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+	).toBeInTheDocument();
+	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
 	expect(screen.getByRole("button", { name: "Open run" })).toBeInTheDocument();
+});
+
+test("a run that lands on the component type page refreshes its components and toasts", async () => {
+	// Arrange
+	pollEveryTick();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	arrangeGenerators();
+	let componentReads = 0;
+	server.use(
+		http.get("*/runs", () =>
+			HttpResponse.json(runPage(landed ? [SUCCEEDED] : [RUNNING])),
+		),
+		http.get("*/projects/:project/networks/:name/components/:type", () => {
+			componentReads += 1;
+			return HttpResponse.json(
+				componentPage([component("Generator", "ES1-ccgt", { p_nom: 3300 })], {
+					versionId: landed ? "v-10" : "v-8",
+				}),
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${PAGE}/components/generators` });
+	expect(await pill()).toHaveTextContent("Running");
+	await waitFor(() => expect(componentReads).toBeGreaterThan(0));
+	const readsBefore = componentReads;
+
+	// Act
+	landed = true;
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("Run finished · objective 1.234 × 10⁹."),
+	).toBeInTheDocument();
+	expect(screen.getAllByText(/^Run finished/)).toHaveLength(1);
+	await waitFor(() => expect(componentReads).toBeGreaterThan(readsBefore));
+});
+
+test("a started run joins the history, and its landing updates it", async () => {
+	// Arrange
+	pollEveryTick();
+	const posted = arrangeCreate();
+	let landed = false;
+	arrangeNetwork({ landed: () => landed });
+	server.use(
+		http.get("*/runs", () =>
+			HttpResponse.json(
+				runPage(landed ? [SUCCEEDED] : posted.length > 0 ? [QUEUED] : []),
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const history = within(
+		await screen.findByRole("region", { name: "History" }),
+	);
+	expect(await history.findByText("v9")).toBeInTheDocument();
+	expect(history.queryByText(/^Run /)).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Run…" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Run",
+		}),
+	);
+
+	// Assert
+	expect(await history.findByText("Run queued")).toBeInTheDocument();
+
+	// Act
+	landed = true;
+	await tick();
+
+	// Assert
+	expect(await history.findByText("Run succeeded")).toBeInTheDocument();
 });
 
 test("a run that fails toasts the reason in words", async () => {
@@ -686,7 +870,7 @@ test("a failed run's pill shows the reason, links to the run, and an already fin
 	const link = await pill();
 	expect(link).toHaveTextContent("Failed · solver not provisioned");
 	expect(link).toHaveAttribute("href", "/runs/r-1");
-	expect(screen.queryByText(/^Run failed/)).not.toBeInTheDocument();
+	expect(screen.queryByText(/^Run failed ·/)).not.toBeInTheDocument();
 });
 
 test("a non-finite objective is named, not formatted", async () => {
@@ -1238,6 +1422,99 @@ test("a solve option the server refuses is shown on its field, and the dialog st
 	]);
 	expect(keys[1]).toMatch(/.+/);
 	expect(keys[1]).not.toBe(keys[0]);
+});
+
+test("a checkbox option the server refuses carries the refusal as its own description", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/invalid-solve-params",
+					title: "Invalid solve params",
+					status: 422,
+					detail: "the solve params hold 1 problem(s)",
+					errors: [
+						{
+							location: "body.solve_params.assign_all_duals",
+							message: "not with this solver",
+						},
+					],
+				},
+				{
+					status: 422,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+	await userEvent.click(
+		dialog.getByRole("checkbox", { name: "Assign all duals" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	const checkbox = await dialog.findByRole("checkbox", {
+		name: "Assign all duals",
+		description: "not with this solver",
+	});
+	expect(checkbox).toHaveAttribute("aria-invalid", "true");
+});
+
+test("raw solver options the server refuses carry the refusal on each row's inputs", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRuns([]);
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () =>
+			HttpResponse.json(
+				{
+					type: "/problems/invalid-solve-params",
+					title: "Invalid solve params",
+					status: 422,
+					detail: "the solve params hold 1 problem(s)",
+					errors: [
+						{
+							location: "body.solve_params.solver_options",
+							message: "presolve takes on or off",
+						},
+					],
+				},
+				{
+					status: 422,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const dialog = await openRunDialog();
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Advanced" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Add option" }));
+	await userEvent.type(dialog.getByLabelText("Option name 1"), "presolve");
+	await userEvent.type(dialog.getByLabelText("Option value 1"), "maybe");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Run" }));
+
+	// Assert
+	await dialog.findByText("presolve takes on or off");
+	for (const name of ["Option name 1", "Option value 1"]) {
+		const input = dialog.getByLabelText(name);
+		expect(input).toHaveAccessibleDescription("presolve takes on or off");
+		expect(input).toHaveAttribute("aria-invalid", "true");
+	}
 });
 
 test("a threads count below its minimum is refused before posting", async () => {

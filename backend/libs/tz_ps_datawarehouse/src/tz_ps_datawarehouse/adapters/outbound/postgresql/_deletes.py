@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import NetworkKey, VersionId
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import HeldNetwork
-from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import SNAPSHOT, VERSION
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import KEYFRAME, VERSION
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     LastVersionError,
@@ -53,8 +53,8 @@ async def delete_version(connection: AsyncConnection, version: Row[Any]) -> None
         )
     )
     await connection.execute(
-        delete(SNAPSHOT).where(
-            SNAPSHOT.c.snapshot_id == version.keyframe_snapshot_id,
-            SNAPSHOT.c.version_number == version.version_number,
+        delete(KEYFRAME).where(
+            KEYFRAME.c.keyframe_id == version.keyframe_id,
+            KEYFRAME.c.version_number == version.version_number,
         )
     )

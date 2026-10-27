@@ -6,7 +6,7 @@ import { type TypeNames, typeNameOf } from "./type-label";
 
 const OP_BADGE = {
 	create: "bg-success/15 text-success",
-	update: "bg-warning/20 text-warning",
+	update: "bg-warning-accent/20 text-warning",
 	delete: "bg-destructive/15 text-destructive",
 } as const;
 

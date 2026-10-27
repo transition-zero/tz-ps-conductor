@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
+import random
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.pool import NullPool
+from sqlalchemy.sql.compiler import SQLCompiler
+from sqlalchemy.sql.expression import ClauseElement, Executable
 from tz_ps_datawarehouse import (
-    SeriesChange,
     SolveResult,
     StorageConfig,
     TimestepsChange,
     Warehouse,
     WarehouseKind,
     build_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    build_values_in_version_without_series_query,
+    find_version,
 )
 from tz_ps_models import (
     ComponentKey,
@@ -35,9 +45,8 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
-from tz_ps_ports import NetworkHandover, StoredObject
+from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
-from tz_ps_testing.series_parquet import write_series_parquet
 from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "series_rows_fw"
@@ -263,37 +272,11 @@ class TestAVersionWritesOnlyWhatChanged:
         assert (written["value"], written["value_removal"]) == (0, 0)
 
 
-def _change(warehouse: Warehouse) -> None:
-    parquet = StoredObject(InMemoryObjectStore(), ObjectKey("upload/change-1/series.parquet"))
-    write_series_parquet(parquet, {SeriesIdentity("Generator", "gas", "p_max_pu"): (7.0,) * 3})
-    warehouse.networks.update(KEY, SeriesChange(parquet), "write series")
-
-
 def _slice(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, TimestepsChange((0, 2)), "slice timesteps")
 
 
-def _solve_onto_the_first_version(warehouse: Warehouse) -> None:
-    _solve(warehouse, "job-1")
-
-
-def _solve_after_a_person_saved(warehouse: Warehouse) -> None:
-    _change(warehouse)
-    handover = NetworkHandover(
-        InMemoryObjectStore(),
-        topology=ObjectKey("handover/job-9/0/output/topology.json"),
-        series=ObjectKey("handover/job-9/0/output/series.parquet"),
-    )
-    write_solved_handover(handover, series={SeriesIdentity("Generator", "gas", "p"): (1.0,) * 3})
-    warehouse.networks.update(
-        KEY,
-        SolveResult(RunAttempt(run_id=RUN, attempt_id="job-9"), handover),
-        "results",
-        parent_version_id=VersionId("1"),
-    )
-
-
-_LIVE_ROWS = """
+_ROWS_IN_THE_CURRENT_VERSION = """
 SELECT x.row_id FROM {table} x
 JOIN network n ON n.network_id = x.network_id
 JOIN version v ON v.network_id = n.network_id AND v.version_number = n.current_version_number
@@ -302,42 +285,6 @@ WHERE x.added_in = ANY(v.ancestors)
     SELECT 1 FROM {table}_removal r WHERE r.row_id = x.row_id AND r.removed_in = ANY(v.ancestors)
   )
 """
-
-_KEYFRAME_ROWS = """
-SELECT s.snapshot_id, k.row_id FROM snapshot s JOIN snapshot_{table} k USING (snapshot_id)
-"""
-
-_KEYFRAME_LINEAGE_ROWS = """
-SELECT s.snapshot_id, x.row_id FROM snapshot s
-JOIN version v ON v.network_id = s.network_id AND v.version_number = s.version_number
-JOIN {table} x ON x.network_id = s.network_id
-WHERE x.added_in = ANY(v.ancestors)
-  AND NOT EXISTS (
-    SELECT 1 FROM {table}_removal r WHERE r.row_id = x.row_id AND r.removed_in = ANY(v.ancestors)
-  )
-"""
-
-
-@pytest.mark.parametrize(
-    "save", [_change, _slice, _solve_onto_the_first_version, _solve_after_a_person_saved]
-)
-def test_every_keyframe_is_the_lineage_read_after_each_series_save(
-    warehouse: Warehouse,
-    postgresql_url: str,
-    read_postgresql: Callable[..., list[Any]],
-    save: Callable[[Warehouse], None],
-) -> None:
-    # Arrange
-    warehouse.networks.add(_network(), "create network")
-
-    # Act
-    save(warehouse)
-
-    # Assert
-    for table in ("component", "value"):
-        lineage = read_postgresql(postgresql_url, _KEYFRAME_LINEAGE_ROWS.format(table=table))
-        listed = read_postgresql(postgresql_url, _KEYFRAME_ROWS.format(table=table))
-        assert {tuple(row) for row in listed} == {tuple(row) for row in lineage}
 
 
 class TestASliceCutsEachInputSeries:
@@ -364,12 +311,28 @@ class TestASliceCutsEachInputSeries:
         """Counted in the rows, because a model read as never run drops its outputs itself."""
         # Act
         outputs = read_postgresql(
-            postgresql_url, _LIVE_ROWS.format(table="value") + "AND is_output"
+            postgresql_url, _ROWS_IN_THE_CURRENT_VERSION.format(table="value") + "AND is_output"
         )
 
         # Assert
         assert sliced.networks.get_record(KEY).version.status is NetworkStatus.NOT_RUN
         assert outputs == []
+
+
+def test_a_slice_past_the_end_of_a_short_series_is_refused_and_writes_no_version(
+    warehouse: Warehouse,
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(gas=(0.5, -1.0)), "create network")
+    current = warehouse.networks.get_record(KEY).version.version_id
+
+    # Act
+    with pytest.raises(ValueError, match="shorter than the slice"):
+        _slice(warehouse)
+
+    # Assert
+    assert warehouse.networks.get_record(KEY).version.version_id == current
+    assert _series_of(warehouse, GAS, "p_max_pu") == (0.5, -1.0)
 
 
 def test_the_index_lists_each_input_series_with_its_length(warehouse: Warehouse) -> None:
@@ -384,6 +347,67 @@ def test_the_index_lists_each_input_series_with_its_length(warehouse: Warehouse)
         (SeriesIdentity("Generator", "gas", "p_max_pu"), 3),
         (SeriesIdentity("Generator", "wind", "p_max_pu"), 3),
     ]
+
+
+# A series past this many bytes leaves its row for TOAST, so 2,048 doubles always do.
+_TOASTED_LENGTH = 2048
+_TOASTED_SERIES_COUNT = 100
+
+
+def _network_of_toasted_series() -> NetworkModel:
+    numbers = random.Random(0)
+    network = NetworkModel(
+        project_name=KEY.project,
+        name=KEY.name,
+        framework_name=FRAMEWORK,
+        timesteps=tuple(f"t{step}" for step in range(_TOASTED_LENGTH)),
+    )
+    for number in range(_TOASTED_SERIES_COUNT):
+        generator = ComponentModel(name=f"gen{number}", component_type="Generator")
+        network.add_or_replace(generator)
+        values = tuple(numbers.random() for _ in range(_TOASTED_LENGTH))
+        generator.set_parameter(Parameter(attribute="p_max_pu", values=values), capable=CAPABLE)
+    return network
+
+
+class _Explain(Executable, ClauseElement):
+    inherit_cache = False
+
+    def __init__(self, statement: Any) -> None:
+        self.statement = statement
+
+
+@compiles(_Explain)
+def _compile_explain(element: _Explain, compiler: SQLCompiler, **kw: Any) -> str:
+    return "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + compiler.process(element.statement, **kw)
+
+
+def _count_buffers_of_the_index_read(url: str) -> int:
+    async def run() -> int:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                found = await find_version(connection, 1, 1)
+                assert found is not None
+                query = build_values_in_version_without_series_query(found.lineage)
+                (plan,) = (await connection.execute(_Explain(query))).scalar_one()
+                return int(plan["Plan"]["Shared Hit Blocks"] + plan["Plan"]["Shared Read Blocks"])
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
+
+
+def test_the_index_reads_no_series_out_of_toast(warehouse: Warehouse, postgresql_url: str) -> None:
+    """Each toasted series takes at least one page, so a read of them all passes the count."""
+    # Arrange
+    warehouse.networks.add(_network_of_toasted_series(), "create network")
+
+    # Act
+    buffers = _count_buffers_of_the_index_read(postgresql_url)
+
+    # Assert
+    assert buffers < _TOASTED_SERIES_COUNT
 
 
 def _save_no_content(warehouse: Warehouse) -> None:

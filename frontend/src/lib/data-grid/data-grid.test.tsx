@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { renderWithQuery, screen, userEvent, waitFor } from "#/test/render";
 import {
@@ -7,7 +7,7 @@ import {
 	type DataGridEditorProps,
 	gridEdition,
 } from ".";
-import { gridTestId } from "./testing";
+import { gridTestId, stubGridWidth } from "./testing";
 
 interface Plant {
 	id: string;
@@ -191,6 +191,11 @@ test("a grid sized to its rows grows with them instead of scrolling", async () =
 	expect(container.querySelector(".ag-layout-auto-height")).not.toBeNull();
 });
 
+async function exportAs(item: string) {
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
 describe("export", () => {
 	const downloads = captureDownloads();
 
@@ -202,7 +207,7 @@ describe("export", () => {
 				rows={PLANTS}
 				rowId={plantId}
 				filterPlaceholder="Filter…"
-				exportFileName="plants.csv"
+				exportName="plants"
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
@@ -214,7 +219,7 @@ describe("export", () => {
 		);
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
@@ -230,29 +235,156 @@ describe("export", () => {
 		// Arrange
 		const rows: Plant[] = [
 			{ id: "p1", name: "=HYPERLINK(1)", technology: "@solar", capacity: -5 },
+			{ id: "p2", name: "'=quoted", technology: "\nhydro", capacity: 1 },
 		];
 		renderWithQuery(
 			<DataGrid
 				columns={COLUMNS}
 				rows={rows}
 				rowId={plantId}
-				exportFileName="plants.csv"
+				exportName="plants"
 			/>,
 		);
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 
 		// Act
-		await userEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+		await exportAs("CSV (selected columns)");
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
-		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+		expect((await downloads[0]?.text)?.split("\r\n")).toEqual([
 			'"Name","Technology","Capacity"',
+			`"''=quoted","'\nhydro","1"`,
 			`"'=HYPERLINK(1)","'@solar","-5"`,
 		]);
 	});
 
-	test("a grid with no file name offers no export", async () => {
+	test("a column's export header and value replace its own, and a row exportRow refuses is left out", async () => {
+		// Arrange
+		const columns: DataGridColumn<Plant>[] = [
+			{ field: "name", headerName: "Name", exportHeader: "name" },
+			{
+				field: "technology",
+				headerName: "Technology",
+				exportValue: (plant) =>
+					plant.technology === "wind" ? null : `=${plant.technology}`,
+			},
+			{ field: "capacity", headerName: "Capacity" },
+		];
+		renderWithQuery(
+			<DataGrid
+				columns={columns}
+				rows={PLANTS}
+				rowId={plantId}
+				exportName="plants"
+				exportRow={(plant) => plant.id !== "p2"}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("CSV (selected columns)");
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(2));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","Technology","Capacity"',
+			`"Alqueva","'=hydro","520"`,
+			'"Tarifa","","90"',
+		]);
+		expect(JSON.parse((await downloads[1]?.text) ?? "")).toEqual([
+			PLANTS[0],
+			PLANTS[2],
+		]);
+	});
+
+	test("CSV of all columns includes a hidden one, and neither CSV a column not exported", async () => {
+		// Arrange
+		const columns: DataGridColumn<Plant>[] = [
+			{ field: "name", headerName: "Name" },
+			{ field: "technology", headerName: "Technology", hide: true },
+			{ colId: "tools", headerName: "", exported: false },
+		];
+		renderWithQuery(
+			<DataGrid
+				columns={columns}
+				rows={PLANTS.slice(0, 1)}
+				rowId={plantId}
+				exportName="plants"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("CSV (selected columns)");
+		await exportAs("CSV (all columns)");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(2));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name"',
+			'"Alqueva"',
+		]);
+		expect((await downloads[1]?.text)?.split(/\r?\n/)).toEqual([
+			'"Name","Technology"',
+			'"Alqueva","hydro"',
+		]);
+	});
+
+	test("JSON holds the rows the grid shows, in its order", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS}
+				rowId={plantId}
+				filterPlaceholder="Filter…"
+				exportName="plants"
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await userEvent.type(screen.getByRole("textbox", { name: "Filter…" }), "d");
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.cell("p2", "name")),
+			).not.toBeInTheDocument(),
+		);
+
+		// Act
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(downloads[0]?.fileName).toBe("plants.json");
+		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual([
+			PLANTS[0],
+			PLANTS[2],
+		]);
+	});
+
+	test("JSON holds what exportJson makes of each row", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={COLUMNS}
+				rows={PLANTS.slice(0, 1)}
+				rowId={plantId}
+				exportName="plants"
+				exportJson={(plant) => plant.name}
+			/>,
+		);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+		// Act
+		await exportAs("JSON");
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(JSON.parse((await downloads[0]?.text) ?? "")).toEqual(["Alqueva"]);
+	});
+
+	test("a grid with no export name offers no export", async () => {
 		// Act
 		renderWithQuery(
 			<DataGrid
@@ -266,7 +398,7 @@ describe("export", () => {
 		// Assert
 		await screen.findByTestId(gridTestId.cell("p1", "name"));
 		expect(
-			screen.queryByRole("button", { name: "Export CSV" }),
+			screen.queryByRole("button", { name: "Export" }),
 		).not.toBeInTheDocument();
 	});
 });
@@ -315,6 +447,31 @@ test("no rows shows the empty slot instead of the grid", () => {
 	// Assert
 	expect(screen.getByText("No plants yet")).toBeInTheDocument();
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+});
+
+test("a grid first shown empty reports its width once, when its rows arrive", async () => {
+	// Arrange
+	stubGridWidth(640);
+	const onMeasured = vi.fn();
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			columns={COLUMNS}
+			rows={rows}
+			rowId={plantId}
+			empty={<p>No plants yet</p>}
+			onMeasured={onMeasured}
+		/>
+	);
+	const { rerender } = renderWithQuery(grid([]));
+
+	// Act
+	rerender(grid(PLANTS.slice(0, 1)));
+	await screen.findByTestId(gridTestId.rowNode("p1"));
+	rerender(grid(PLANTS));
+	await screen.findByTestId(gridTestId.rowNode("p2"));
+
+	// Assert
+	expect(onMeasured).toHaveBeenCalledExactlyOnceWith(640);
 });
 
 describe("editing", () => {

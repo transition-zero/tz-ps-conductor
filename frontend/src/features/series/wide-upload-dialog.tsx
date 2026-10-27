@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import { singular, typeLabel } from "#/features/components/type-label";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import { readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
@@ -257,31 +257,31 @@ function WideUpload({
 						{(field) => (
 							<Field data-invalid={problem !== undefined}>
 								<FieldLabel htmlFor="wide-upload-file">CSV file</FieldLabel>
-								<Input
-									id="wide-upload-file"
-									type="file"
-									accept=".csv,text/csv"
-									aria-invalid={problem !== undefined}
-									disabled={target === undefined}
-									onBlur={field.handleBlur}
-									onChange={(event) => {
-										const chosen = event.target.files?.[0];
-										field.handleChange(chosen);
-										form.setFieldValue("read", undefined);
-										void chosen
-											?.text()
-											.then(readWideCsv, () => ({
-												problem: "Could not read the file. Choose it again.",
-											}))
-											.then((read) => {
-												if (form.getFieldValue("file") === chosen) {
-													form.setFieldValue("read", read);
-												}
-											});
-									}}
-								/>
+								<FieldControl error={problem}>
+									<Input
+										id="wide-upload-file"
+										type="file"
+										accept=".csv,text/csv"
+										disabled={target === undefined}
+										onBlur={field.handleBlur}
+										onChange={(event) => {
+											const chosen = event.target.files?.[0];
+											field.handleChange(chosen);
+											form.setFieldValue("read", undefined);
+											void chosen
+												?.text()
+												.then(readWideCsv, () => ({
+													problem: "Could not read the file. Choose it again.",
+												}))
+												.then((read) => {
+													if (form.getFieldValue("file") === chosen) {
+														form.setFieldValue("read", read);
+													}
+												});
+										}}
+									/>
+								</FieldControl>
 								<FieldMessage
-									error={problem}
 									description={`A timestep column, then one column per ${noun.one} headed by its name, as the template has.`}
 								/>
 							</Field>

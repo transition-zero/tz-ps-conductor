@@ -29,6 +29,9 @@ from typing import Any, Protocol
 
 from tz_ps_models import (
     CopiedFrom,
+    CustomConstraint,
+    NamedModel,
+    NetworkAlias,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -47,6 +50,7 @@ from tz_ps_models import (
     VersionInfo,
     VersionMatch,
     VersionQuery,
+    validate_addressable_name,
     validate_project_name,
     validate_storable_text,
 )
@@ -125,8 +129,15 @@ class TimestepsChange:
     keep_indices: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class ConstraintsChange:
+    """The content of a version a person authored by replacing the custom constraints."""
+
+    constraints: tuple[CustomConstraint, ...]
+
+
 def validate_update_arguments(
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
     expected_version_id: VersionId | None = None,
@@ -223,6 +234,11 @@ def validate_renameable(
         validate_storable_text(description)
 
 
+def validate_network_name(name: str) -> None:
+    NamedModel(name=name)
+    validate_addressable_name(name)
+
+
 def validate_version_text(title: str, description: str) -> None:
     for text in (title, description):
         validate_storable_text(text)
@@ -310,6 +326,10 @@ class ProjectWarehouse(Protocol):
         """Whether a project record currently exists for this name."""
         ...
 
+    def list_aliases(self) -> list[ProjectAlias]:
+        """Every rename of a project, in the order they were recorded."""
+        ...
+
     def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]:
         """Every network filed under this project (by name or ProjectModel), each as its
         record at its current version.
@@ -374,7 +394,12 @@ class NetworkWarehouse(Protocol):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -385,7 +410,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of four
+        ``content`` says where the new version's content comes from, in one of five
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``SolveResult`` is a run's version: its handover names two objects in
         an object store, and the version is the parent carrying that handover's outputs
@@ -401,7 +426,10 @@ class NetworkWarehouse(Protocol):
         the parent cut to the timesteps it keeps, every series with it, again with the
         outputs dropped; parquet is filtered and renumbered parquet to parquet, and
         indexes that are empty, not strictly increasing or past the parent's axis raise
-        ValueError before anything is written. None is the parent with
+        ValueError before anything is written. A ``ConstraintsChange`` is the parent's
+        document with its constraints replaced and its outputs dropped; the parent's input
+        partitions are carried as they are, neither read nor written again, and a name
+        held twice raises ValueError before anything is written. None is the parent with
         its outputs dropped. A call giving neither numbers nor ``status`` asks for nothing
         and raises ValueError.
 
@@ -635,6 +663,32 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        """Move the network, every version and its results to ``new_name`` within its
+        project, answering its record at the current version.
+
+        Keeps ``created_at`` and every version id, so a run's ``output_version_id`` still
+        names its results, and records a ``NetworkAlias``. A backend that keeps history
+        adds a version for the rename, as a project rename does; one that keeps one
+        version writes none. ``new_name == key.name`` writes nothing. Given,
+        ``expected_version_id`` must still name the current version.
+
+        Holds the project lock, then both network locks ordered by record path, then the
+        network alias lock, to the end. ``renamed_at`` must fall after the last read that
+        could reach ``key`` and before the locks are released, or a run that read ``key``
+        during the rename resolves to nothing. A stop part way is finished by the next
+        construction, or by the next ``add`` or ``rename`` in the project.
+
+        Raises NetworkNotFoundError for an absent ``key`` before checking ``new_name``;
+        ValueError for a ``new_name`` NetworkModel refuses; NetworkAlreadyExistsError when
+        ``new_name`` is taken in the project; VersionConflictError when the current
+        version is not ``expected_version_id``; NetworkRenameNotSupportedError on a
+        backend that cannot rename a network. A refused rename moves nothing.
+        """
+        ...
+
     def delete(self, key: NetworkKey) -> None:
         """Delete a network record and all its version history.
 
@@ -662,6 +716,10 @@ class NetworkWarehouse(Protocol):
 
     # Anything annotated `list[...]` must sit above `def list`, here and in every
     # implementer: after it, `list` in an annotation resolves to the method.
+    def list_aliases(self) -> list[NetworkAlias]:
+        """Every rename of a network, in the order they were recorded."""
+        ...
+
     def list_records(self, project: str | ProjectModel | None = None) -> list[NetworkRecord]:
         """The same networks as ``list``, with each one's record-level facts.
 
@@ -699,6 +757,8 @@ class AsyncProjectWarehouse(Protocol):
 
     async def exists(self, name: str) -> bool: ...
 
+    async def list_aliases(self) -> list[ProjectAlias]: ...
+
     async def list_network_records(self, project: str | ProjectModel) -> list[NetworkRecord]: ...
 
     async def list(self) -> list[ProjectRecord]: ...
@@ -723,7 +783,12 @@ class AsyncNetworkWarehouse(Protocol):
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -776,11 +841,17 @@ class AsyncNetworkWarehouse(Protocol):
         parent_version_id: VersionId | None = None,
     ) -> list[VersionInfo]: ...
 
+    async def rename(
+        self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord: ...
+
     async def delete(self, key: NetworkKey) -> None: ...
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None: ...
 
     async def exists(self, key: NetworkKey) -> bool: ...
+
+    async def list_aliases(self) -> list[NetworkAlias]: ...
 
     async def list_records(
         self, project: str | ProjectModel | None = None

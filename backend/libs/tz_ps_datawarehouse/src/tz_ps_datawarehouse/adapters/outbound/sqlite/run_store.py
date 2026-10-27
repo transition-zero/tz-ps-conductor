@@ -5,13 +5,14 @@ transaction and a read-modify-write here would be last-write-wins across process
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection
+from sqlalchemy import Connection, Insert, func, literal, select, true
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     Job,
@@ -28,6 +29,7 @@ from tz_ps_models import (
     validate_storable_text,
 )
 from tz_ps_models.run import validate_a_pinned_version
+from tz_ps_ports import set_log_context
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._run_log_statements import (
@@ -42,11 +44,13 @@ from tz_ps_datawarehouse.adapters.outbound._run_records import (
     build_run,
     build_run_request,
     build_run_view,
+    log_the_submission,
     report_refused_dispatch,
     report_refused_outcome,
     serialize_model,
 )
 from tz_ps_datawarehouse.adapters.outbound._run_statements import (
+    LIVE_STATUSES,
     NewRun,
     RunClosing,
     RunStatements,
@@ -70,17 +74,19 @@ from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest
 logger = logging.getLogger(__name__)
 
 
-def _build_now_timestamp() -> str:
-    return datetime.now(UTC).isoformat()
+def _serialize_time(at: datetime) -> str:
+    return at.astimezone(UTC).isoformat()
 
 
-_STATEMENTS = RunStatements(RUNS, JOBS, _build_now_timestamp)
+_STATEMENTS = RunStatements(RUNS, JOBS, _serialize_time)
 
 _DEFAULT_LOG_CAP = LogCap()
 
 _LOG_STATEMENTS = RunLogStatements(
     RunLogTables(RUN_LOG_LINES, RUN_LOG_RESTARTS), datetime.isoformat
 )
+
+_APPENDED_FIELDS = ("at", "source", "text")
 
 
 class SqliteRunStore(DurableRunStore):
@@ -122,6 +128,8 @@ class SqliteRunStore(DurableRunStore):
             job_id: str = connection.execute(
                 _STATEMENTS.build_first_job_id_query(row.run_id)
             ).scalar_one()
+        with set_log_context(run=row.run_id, job=job_id):
+            logger.info("run %r answered a replayed idempotency key", row.run_id)
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)
 
     def _create_run(self, request: RunRequest, idempotency_key: str | None) -> RunSubmission:
@@ -130,8 +138,10 @@ class SqliteRunStore(DurableRunStore):
         with self._engine.begin() as connection:
             _create_run_row(connection, NewRun(run_id, request, idempotency_key))
             _create_job_row(connection, run_id, job_id)
-        logger.info("submitted run %r as job %r", run_id, job_id)
-        return RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
+        submission = RunSubmission(run_id=run_id, job_id=job_id, is_new=True)
+        with set_log_context(run=run_id, job=job_id):
+            log_the_submission(logger, submission, request.network)
+        return submission
 
     def get(self, run_id: str) -> Run:
         with self._engine.connect() as connection:
@@ -184,8 +194,22 @@ class SqliteRunStore(DurableRunStore):
             if not connection.execute(_STATEMENTS.build_job_start(job_id)).rowcount:
                 # A late or redelivered 'started' must not resurrect a finished job.
                 return self._get_job(connection, job_id).status
-        logger.info("job %r is running", job_id)
+        logger.debug("job %r is running", job_id)
         return JobStatus.RUNNING
+
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        with self._engine.begin() as connection:
+            if connection.execute(_STATEMENTS.build_publish_mark(job_id)).rowcount:
+                logger.info("job %r is publishing its results", job_id)
+            return self._get_job(connection, job_id).status
+
+    def mark_cancelled(self, job_id: str) -> JobStatus:
+        with self._engine.begin() as connection:
+            if connection.execute(_STATEMENTS.build_job_cancel(job_id)).rowcount:
+                closing = RunClosing(is_finished=False, output_version_id=None, measurements=None)
+                connection.execute(_STATEMENTS.build_run_close(job_id, closing))
+                logger.info("job %r is cancelled", job_id)
+            return self._get_job(connection, job_id).status
 
     def record_outcome(
         self,
@@ -198,7 +222,7 @@ class SqliteRunStore(DurableRunStore):
         values = {
             "status": outcome.status.value,
             "outcome_json": serialize_model(outcome),
-            "finished_at": _build_now_timestamp(),
+            "finished_at": _serialize_time(datetime.now(UTC)),
         }
         with self._engine.begin() as connection:
             if not _advance(connection, job_id, values):
@@ -211,10 +235,12 @@ class SqliteRunStore(DurableRunStore):
     def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
         with self._engine.begin() as connection:
             logged = LoggedAttempt(self._get_job(connection, job_id).run_id, job_id, attempt)
-            if lines:
-                connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, lines))
+            written = connection.execute(_build_append_to_a_live_job(logged, lines)).rowcount
+            if written:
                 _drop_the_lines_past_the_cap(connection, logged, self._log_cap)
-        logger.debug("logged %d lines for job %r attempt %d", len(lines), job_id, attempt)
+        logger.debug(
+            "logged %d of %d lines for job %r attempt %d", written, len(lines), job_id, attempt
+        )
 
     def restart_log(self, job_id: str, attempt: int) -> None:
         with self._engine.begin() as connection:
@@ -301,6 +327,34 @@ class SqliteRunStore(DurableRunStore):
         if row is None:
             raise_logged(logger, UnknownJobError(job_id))
         return build_job(row)
+
+
+def _build_append_to_a_live_job(logged: LoggedAttempt, lines: Sequence[LogLine]) -> Insert:
+    """One statement, so a line that arrives after the job ended is not kept."""
+    appended = func.json_each(_serialize_appended_lines(lines)).table_valued("key", "value")
+    rows = (
+        select(
+            JOBS.c.run_id,
+            JOBS.c.job_id,
+            literal(logged.attempt),
+            *(func.json_extract(appended.c.value, f"$.{name}") for name in _APPENDED_FIELDS),
+        )
+        .select_from(JOBS.join(appended, true()))
+        .where(JOBS.c.job_id == logged.job_id, JOBS.c.status.in_(LIVE_STATUSES))
+        .order_by(appended.c.key)
+    )
+    return RUN_LOG_LINES.insert().from_select(
+        ["run_id", "job_id", "attempt", *_APPENDED_FIELDS], rows
+    )
+
+
+def _serialize_appended_lines(lines: Sequence[LogLine]) -> str:
+    return json.dumps(
+        [
+            {"at": line.at.isoformat(), "source": line.source.value, "text": line.text}
+            for line in lines
+        ]
+    )
 
 
 def _create_run_row(connection: Connection, run: NewRun) -> None:

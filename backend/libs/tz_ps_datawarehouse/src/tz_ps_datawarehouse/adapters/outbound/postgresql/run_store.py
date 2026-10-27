@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Select
+from sqlalchemy import Row, Select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
@@ -26,6 +26,7 @@ from tz_ps_models import (
     validate_storable_text,
 )
 from tz_ps_models.run import validate_a_pinned_version
+from tz_ps_ports import set_log_context
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._run_log_statements import (
@@ -40,11 +41,13 @@ from tz_ps_datawarehouse.adapters.outbound._run_records import (
     build_run,
     build_run_request,
     build_run_view,
+    log_the_submission,
     report_refused_dispatch,
     report_refused_outcome,
     serialize_model,
 )
 from tz_ps_datawarehouse.adapters.outbound._run_statements import (
+    LIVE_STATUSES,
     NewRun,
     RunClosing,
     RunStatements,
@@ -80,15 +83,11 @@ from tz_ps_datawarehouse.run_store import (
 logger = logging.getLogger(__name__)
 
 
-def _build_now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _serialize_time(at: datetime) -> datetime:
     return at
 
 
-_STATEMENTS = RunStatements(RUNS, JOBS, _build_now)
+_STATEMENTS = RunStatements(RUNS, JOBS, _serialize_time)
 
 _LOG_STATEMENTS = RunLogStatements(RunLogTables(RUN_LOG_LINES, RUN_LOG_RESTARTS), _serialize_time)
 
@@ -151,6 +150,8 @@ class PostgresqlRunStore(AsyncDurableRunStore):
                 raise_logged(logger, IdempotencyConflictError(idempotency_key))
             first_job = await connection.execute(_STATEMENTS.build_first_job_id_query(row.run_id))
             job_id: str = first_job.scalar_one()
+        with set_log_context(run=row.run_id, job=job_id):
+            logger.info("run %r answered a replayed idempotency key", row.run_id)
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)
 
     async def _create_run(self, run: NewRun) -> RunSubmission:
@@ -158,8 +159,10 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         async with self._engine.begin() as connection:
             await connection.execute(_STATEMENTS.build_run_insert(run))
             await connection.execute(_STATEMENTS.build_job_insert(run.run_id, job_id))
-        logger.info("submitted run %r as job %r", run.run_id, job_id)
-        return RunSubmission(run_id=run.run_id, job_id=job_id, is_new=True)
+        submission = RunSubmission(run_id=run.run_id, job_id=job_id, is_new=True)
+        with set_log_context(run=run.run_id, job=job_id):
+            log_the_submission(logger, submission, run.request.network)
+        return submission
 
     async def get(self, run_id: str) -> Run:
         async with self._engine.connect() as connection:
@@ -215,8 +218,22 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             if not (await connection.execute(_STATEMENTS.build_job_start(job_id))).rowcount:
                 # A late or redelivered 'started' must not resurrect a finished job.
                 return (await _get_job(connection, job_id)).status
-        logger.info("job %r is running", job_id)
+        logger.debug("job %r is running", job_id)
         return JobStatus.RUNNING
+
+    async def mark_publishing(self, job_id: str) -> JobStatus:
+        async with self._engine.begin() as connection:
+            if (await connection.execute(_STATEMENTS.build_publish_mark(job_id))).rowcount:
+                logger.info("job %r is publishing its results", job_id)
+            return (await _get_job(connection, job_id)).status
+
+    async def mark_cancelled(self, job_id: str) -> JobStatus:
+        closing = RunClosing(is_finished=False, output_version_id=None, measurements=None)
+        async with self._engine.begin() as connection:
+            if (await connection.execute(_STATEMENTS.build_job_cancel(job_id))).rowcount:
+                await connection.execute(_STATEMENTS.build_run_close(job_id, closing))
+                logger.info("job %r is cancelled", job_id)
+            return (await _get_job(connection, job_id)).status
 
     async def record_outcome(
         self,
@@ -229,7 +246,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         values = {
             "status": outcome.status.value,
             "outcome_json": serialize_model(outcome),
-            "finished_at": _build_now(),
+            "finished_at": datetime.now(UTC),
         }
         closing = RunClosing(outcome.is_success, output_version_id, measurements)
         close = _STATEMENTS.build_run_close(job_id, closing)
@@ -242,15 +259,26 @@ class PostgresqlRunStore(AsyncDurableRunStore):
 
     async def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
         async with self._engine.begin() as connection:
-            logged = await _lock_attempt(connection, job_id, attempt)
-            if lines:
-                await connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, lines))
+            locked = await _lock_job(connection, job_id)
+            # The job row is locked, so no cancel or outcome lands between this check and
+            # the insert, and a line that arrives after the job ended is not kept.
+            written = lines if locked.status in LIVE_STATUSES else ()
+            logged = LoggedAttempt(locked.run_id, job_id, attempt)
+            if written:
+                await connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, written))
                 await _drop_the_lines_past_the_cap(connection, logged, self._log_cap)
-        logger.debug("logged %d lines for job %r attempt %d", len(lines), job_id, attempt)
+        logger.debug(
+            "logged %d of %d lines for job %r attempt %d",
+            len(written),
+            len(lines),
+            job_id,
+            attempt,
+        )
 
     async def restart_log(self, job_id: str, attempt: int) -> None:
         async with self._engine.begin() as connection:
-            logged = await _lock_attempt(connection, job_id, attempt)
+            locked = await _lock_job(connection, job_id)
+            logged = LoggedAttempt(locked.run_id, job_id, attempt)
             deleted = await connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged))
             if deleted.rowcount:
                 await connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
@@ -342,13 +370,13 @@ async def _advance(connection: AsyncConnection, job_id: str, values: dict[str, A
     return bool(advanced.rowcount)
 
 
-async def _lock_attempt(connection: AsyncConnection, job_id: str, attempt: int) -> LoggedAttempt:
+async def _lock_job(connection: AsyncConnection, job_id: str) -> Row[Any]:
     """Locks the job row, so two writes to one attempt's log run one after the other."""
     locked = await connection.execute(_STATEMENTS.build_job_query(job_id).with_for_update())
-    row = locked.one_or_none()
+    row: Row[Any] | None = locked.one_or_none()
     if row is None:
         raise_logged(logger, UnknownJobError(job_id))
-    return LoggedAttempt(row.run_id, job_id, attempt)
+    return row
 
 
 async def _count_a_restart(connection: AsyncConnection, logged: LoggedAttempt) -> None:

@@ -26,7 +26,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.values import normalise_extended_float
 
-from tz_ps_datawarehouse.run_store import RunRequest
+from tz_ps_datawarehouse.run_store import RunRequest, RunSubmission
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,9 @@ ModelType = TypeVar("ModelType", bound=BaseModel)
 # The stored value stays in the log, not on the wire, matching how an unmapped error is
 # reported.
 _UNREADABLE_DETAIL = "the stored outcome could not be read"
+
+_MAX_LOGGED_PROBLEMS = 5
+_MAX_LOGGED_PROBLEM_CHARACTERS = 300
 
 
 def serialize_model(model: BaseModel | None) -> str | None:
@@ -50,9 +53,28 @@ def parse_model_or_none(
         return None
     try:
         return model_type.model_validate_json(raw)
-    except ValidationError:
-        logger.error("%s has an unreadable %s: %s", record, model_type.__name__, raw)
+    except ValidationError as invalid:
+        logger.error(
+            "%s has an unreadable %s: %s",
+            record,
+            model_type.__name__,
+            _build_problem_summary(invalid),
+        )
         return None
+
+
+def _build_problem_summary(invalid: ValidationError) -> str:
+    # The stored text is not logged, and pydantic's own message quotes it.
+    found = invalid.errors(include_input=False, include_url=False, include_context=False)
+    problems = "; ".join(
+        f"{'.'.join(map(str, problem['loc']))}: {problem['msg']}"
+        for problem in found[:_MAX_LOGGED_PROBLEMS]
+    )
+    if len(problems) > _MAX_LOGGED_PROBLEM_CHARACTERS:
+        problems = problems[:_MAX_LOGGED_PROBLEM_CHARACTERS] + "..."
+    if len(found) > _MAX_LOGGED_PROBLEMS:
+        problems += f"; and {len(found) - _MAX_LOGGED_PROBLEMS} more"
+    return problems
 
 
 def build_run(row: Row[Any]) -> Run:
@@ -95,14 +117,42 @@ def build_job_attempt(row: Row[Any] | None) -> JobAttempt | None:
     return None if row is None else JobAttempt(job_id=row.job_id, attempt=row.attempt)
 
 
+def log_the_submission(
+    store_logger: logging.Logger, submission: RunSubmission, network: NetworkRef | None
+) -> None:
+    run_id, job_id = submission.run_id, submission.job_id
+    if network is None:
+        store_logger.info("submitted run %r as job %r for a network never saved", run_id, job_id)
+        return
+    store_logger.info(
+        "submitted run %r as job %r for network %r (project %r) at version %s",
+        run_id,
+        job_id,
+        network.name,
+        network.project,
+        network.version_id,
+    )
+
+
 def report_refused_dispatch(job: Job) -> RecordResult:
-    logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
+    if job.status is JobStatus.CANCELLED:
+        logger.info("job %r was cancelled before its dispatch", job.job_id)
+        return RecordResult.CANCELLED
+    if job.workflow_id is None:
+        logger.info("job %r ended before its dispatch", job.job_id)
+    else:
+        logger.info("job %r is already dispatched as workflow %r", job.job_id, job.workflow_id)
     return RecordResult.DUPLICATE
 
 
 def report_refused_outcome(job: Job, outcome: Outcome) -> RecordResult:
     if outcome.status is job.status:
         return RecordResult.DUPLICATE
+    if job.status is JobStatus.CANCELLED:
+        logger.info(
+            "job %r was cancelled; its %s outcome is dropped", job.job_id, outcome.status.value
+        )
+        return RecordResult.CANCELLED
     logger.error(
         "conflicting outcome for job %r: recorded %s, refused %s",
         job.job_id,
@@ -160,8 +210,10 @@ def _build_outcome(row: Row[Any]) -> Outcome | None:
 
 
 def _build_stand_in_outcome(status: JobStatus) -> Outcome | None:
-    """The status column is authoritative: a failed job still reports a failure, while a
-    succeeded one has lost the reference to its results and can report none."""
+    """The status column is authoritative: a failed or cancelled job still reports so,
+    while a succeeded one has lost the reference to its results and can report none."""
+    if status is JobStatus.CANCELLED:
+        return Outcome.build_cancelled()
     if status is not JobStatus.FAILED:
         return None
     return Outcome.build_failure(FailureReason.UNKNOWN, detail=_UNREADABLE_DETAIL)

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
-from tz_ps_models import LogLine, SolveOptions
+from tz_ps_models import FailureReason, LogLine, SolveOptions
 
-from tz_ps_ports.network_handover import NetworkHandover
+from tz_ps_ports.network_handover import NetworkHandover, NetworkHandoverRecord
 from tz_ps_ports.object_store import ObjectStore
 
 
@@ -64,6 +64,19 @@ class _DiscardedLog:
         pass
 
 
+class SolveCancellation(Protocol):
+    def is_cancelled(self) -> bool:
+        """An implementer may read storage, so a solver asks at most once per poll. It
+        must not raise: a solve does not fail because the answer could not be read.
+        """
+        ...
+
+
+class _NeverCancelled:
+    def is_cancelled(self) -> bool:
+        return False
+
+
 @dataclass(frozen=True)
 class SolveRequest:
     solve_id: str
@@ -83,6 +96,75 @@ class SolveRequest:
     log: SolverLog = _DiscardedLog()
     """Where the solver writes its output while it solves, for this attempt alone. A
     solver may ignore it."""
+
+    log_context: Mapping[str, str] = field(default_factory=dict)
+    """The ids each log record of this solve names, as ``set_log_context`` takes them. A
+    solver that solves in another process sets them there."""
+
+    cancellation: SolveCancellation = _NeverCancelled()
+    """A solver that can stop part way may ask it while it solves. When it answers
+    True, the solver stops, writes no output handover and raises
+    ``SolveCancelledError``. A solver may ignore it."""
+
+    def build_record(self, framework: str) -> SolveRequestRecord:
+        return SolveRequestRecord(
+            framework=framework,
+            solve_id=self.solve_id,
+            params=dict(self.params),
+            input_handover=self.input_handover.as_record(),
+            output_handover=self.output_handover.as_record(),
+            log_context=dict(self.log_context),
+        )
+
+    @classmethod
+    def build_from_record(
+        cls, record: SolveRequestRecord, object_store: ObjectStore, log: SolverLog
+    ) -> SolveRequest:
+        return cls(
+            solve_id=record.solve_id,
+            params=record.params,
+            input_handover=NetworkHandover.build_from_record(record.input_handover, object_store),
+            output_handover=NetworkHandover.build_from_record(record.output_handover, object_store),
+            log=log,
+            log_context=record.log_context,
+        )
+
+
+@dataclass(frozen=True)
+class SolveRequestRecord:
+    """A solve request for a solve that runs in another process or on another machine:
+    keys and values only, so it can travel as JSON. ``framework`` says which solver takes
+    it."""
+
+    framework: str
+    solve_id: str
+    params: dict[str, object]
+    input_handover: NetworkHandoverRecord
+    output_handover: NetworkHandoverRecord
+    log_context: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SolvedResponse:
+    kind: Literal["solved"] = "solved"
+
+
+@dataclass(frozen=True)
+class SolveErrorResponse:
+    reason: FailureReason
+    detail: str | None = None
+    kind: Literal["solve_error"] = "solve_error"
+
+
+@dataclass(frozen=True)
+class TransientSolveErrorResponse:
+    detail: str
+    kind: Literal["transient_solve_error"] = "transient_solve_error"
+
+
+SolveResponse = SolvedResponse | SolveErrorResponse | TransientSolveErrorResponse
+"""How a solve that ran elsewhere responds, as JSON can carry it: that ``Solver.solve``
+returned, or which of the port's two errors it raised. ``kind`` tells them apart."""
 
 
 class Solver(Protocol):

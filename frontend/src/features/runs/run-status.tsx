@@ -1,8 +1,8 @@
 import type { useRender } from "@base-ui/react/use-render";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunStatus } from "#/sdk/generated/model/runStatus";
-import { StatusPill, type Tone } from "#/ui/components/status";
+import { StatusDot, StatusPill, type Tone } from "#/ui/components/status";
 import {
 	failureWords,
 	formatElapsed,
@@ -52,6 +52,15 @@ function describe(run: Run) {
 		case "cancelled":
 			return "Cancelled";
 	}
+}
+
+export function RunDot({
+	run,
+	...props
+}: Omit<ComponentProps<"span">, "children"> & { run: Run }) {
+	return (
+		<StatusDot tone={TONE[run.status]} pulse={isInFlight(run)} {...props} />
+	);
 }
 
 export function RunPill({

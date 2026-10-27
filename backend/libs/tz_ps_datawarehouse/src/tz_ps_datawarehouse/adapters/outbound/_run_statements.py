@@ -4,14 +4,27 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any, NamedTuple
 
-from sqlalchemy import ColumnElement, Insert, ScalarSelect, Select, Table, Update, func, select
-from tz_ps_models import JobStatus, NetworkRef, RunMeasurements, VersionId
+from sqlalchemy import (
+    ColumnElement,
+    Insert,
+    ScalarSelect,
+    Select,
+    Table,
+    Update,
+    and_,
+    false,
+    func,
+    or_,
+    select,
+)
+from tz_ps_models import JobStatus, NetworkRef, Outcome, RunMeasurements, VersionId
 
-from tz_ps_datawarehouse.run_store import RunFilter, RunRequest
+from tz_ps_datawarehouse.run_store import RunFilter, RunNameSpan, RunRequest
 
-_LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
+LIVE_STATUSES = [status.value for status in JobStatus if not status.is_terminal]
 
 
 class NewRun(NamedTuple):
@@ -27,13 +40,20 @@ class RunClosing(NamedTuple):
 
 
 class RunStatements:
-    """``build_now`` answers the time to stamp, in the form the database's column takes."""
+    """``serialize_time`` answers a time in the form the database's time columns take. On
+    SQLite that is UTC ``isoformat`` text, which orders as time only because every stamp
+    is written that way."""
 
-    def __init__(self, runs: Table, jobs: Table, build_now: Callable[[], object]) -> None:
+    def __init__(
+        self, runs: Table, jobs: Table, serialize_time: Callable[[datetime], object]
+    ) -> None:
         self._runs = runs
         self._jobs = jobs
         self._latest_job = jobs.alias("latest_job")
-        self._build_now = build_now
+        self._serialize_time = serialize_time
+
+    def _build_now(self) -> object:
+        return self._serialize_time(datetime.now(UTC))
 
     def build_run_insert(self, run: NewRun) -> Insert:
         return self._runs.insert().values(
@@ -90,7 +110,7 @@ class RunStatements:
 
     def build_pending_dispatches_query(self) -> Select[Any]:
         jobs = self._jobs
-        return select(jobs).where(jobs.c.status.in_(_LIVE_STATUSES)).order_by(jobs.c.sequence)
+        return select(jobs).where(jobs.c.status.in_(LIVE_STATUSES)).order_by(jobs.c.sequence)
 
     def build_run_view_query(self, run_id: str) -> Select[Any]:
         query = self.build_runs_with_their_latest_job_query(None)
@@ -129,19 +149,41 @@ class RunStatements:
         running = {"status": JobStatus.RUNNING.value, "started_at": started_at}
         return self.build_job_advance(job_id, running)
 
-    def build_job_advance(self, job_id: str, values: dict[str, Any]) -> Update:
+    def build_job_advance(
+        self, job_id: str, values: dict[str, Any], *guards: ColumnElement[bool]
+    ) -> Update:
         jobs = self._jobs
         return (
             jobs.update()
-            .where(jobs.c.job_id == job_id, jobs.c.status.in_(_LIVE_STATUSES))
+            .where(jobs.c.job_id == job_id, jobs.c.status.in_(LIVE_STATUSES), *guards)
             .values(**values)
         )
+
+    def build_publish_mark(self, job_id: str) -> Update:
+        """Keeps the first time, so a replayed publish does not move it."""
+        started = func.coalesce(self._jobs.c.version_write_started_at, self._build_now())
+        return self.build_job_advance(job_id, {"version_write_started_at": started})
+
+    def build_job_cancel(self, job_id: str) -> Update:
+        """Refused once the job began to publish, so a cancelled run never has a result
+        version."""
+        cancelled = {
+            "status": JobStatus.CANCELLED.value,
+            "outcome_json": Outcome.build_cancelled().model_dump_json(),
+            "finished_at": self._build_now(),
+        }
+        publishing = self._jobs.c.version_write_started_at
+        return self.build_job_advance(job_id, cancelled, publishing.is_(None))
 
     def build_dispatch_claim(self, job_id: str, workflow_id: str) -> Update:
         jobs = self._jobs
         return (
             jobs.update()
-            .where(jobs.c.job_id == job_id, jobs.c.workflow_id.is_(None))
+            .where(
+                jobs.c.job_id == job_id,
+                jobs.c.status.in_(LIVE_STATUSES),
+                jobs.c.workflow_id.is_(None),
+            )
             .values(workflow_id=workflow_id)
         )
 
@@ -191,7 +233,22 @@ class RunStatements:
             runs.c.network_name: filter.network,
             runs.c.network_version_id: filter.version_id,
         }
-        return [column == value for column, value in named.items() if value is not None]
+        columns = [column == value for column, value in named.items() if value is not None]
+        if filter.spans is not None:
+            inside = (self._build_columns_inside(span) for span in filter.spans)
+            columns.append(or_(false(), *inside))
+        return columns
+
+    def _build_columns_inside(self, span: RunNameSpan) -> ColumnElement[bool]:
+        runs = self._runs
+        columns = [runs.c.network_project == span.project]
+        if span.network is not None:
+            columns.append(runs.c.network_name == span.network)
+        if span.created_from is not None:
+            columns.append(runs.c.created_at >= self._serialize_time(span.created_from))
+        if span.created_before is not None:
+            columns.append(runs.c.created_at < self._serialize_time(span.created_before))
+        return and_(*columns)
 
 
 def _serialize_measurements(measurements: RunMeasurements | None) -> dict[str, Any]:

@@ -73,7 +73,7 @@ class LifecycleContext:
 
 
 @pytest.fixture
-def lifecycle_context() -> Generator[LifecycleContext, None, None]:
+def lifecycle_context() -> Generator[LifecycleContext]:
     with ExitStack() as stack:
         yield LifecycleContext(stack)
 
@@ -120,6 +120,9 @@ class _InlineExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
+
+    def cancel_solve(self, job_id: str) -> None:
+        return None
 
     def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         assert self._worker is not None, "no worker bound"
@@ -229,8 +232,14 @@ def _(unregister_framework: Callable[[str], None], name: str) -> None:
 
 
 @given(parsers.parse("a running API against an empty {backend} warehouse"))
-def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
-    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, backend))
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, str]],
+    backend: str,
+) -> None:
+    client = build_client_on(lifecycle_context.stack, monkeypatch, storage_by_backend[backend])
+    _start(lifecycle_context, client)
 
 
 def _start(context: LifecycleContext, client: TestClient) -> None:
@@ -913,6 +922,13 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.parse('generator "{name}" reports a p of {first:f} then {second:f}'))
 def _(lifecycle_context: LifecycleContext, name: str, first: float, second: float) -> None:
     assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second]
+
+
+@then(parsers.parse('generator "{name}" reports a p of {first:f}, {second:f} then {third:f}'))
+def _(
+    lifecycle_context: LifecycleContext, name: str, first: float, second: float, third: float
+) -> None:
+    assert _body(lifecycle_context)["outputs"]["generators"]["p"][name] == [first, second, third]
 
 
 @then("every output is one number or one value per snapshot")

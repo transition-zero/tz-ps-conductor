@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import shutil
+import sys
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -18,6 +21,7 @@ from tz_ps_datawarehouse import (
     build_run_store,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -31,6 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
 
 
@@ -221,6 +226,92 @@ def test_the_postgresql_kind_keeps_its_runs_in_the_warehouse_database(
 
 
 _RUN_IDS = "SELECT run_id FROM runs"
+
+
+@pytest.fixture
+def _restore_the_git_on_the_path() -> Iterator[None]:
+    yield
+    _git.configure_git(None)
+
+
+@pytest.mark.usefixtures("_restore_the_git_on_the_path")
+def test_a_git_path_that_names_no_git_is_refused(tmp_path: Path) -> None:
+    # Arrange
+    missing = tmp_path / "bundled" / "git"
+    storage = StorageConfig(root_path=str(tmp_path / "root"), git_path=str(missing))
+
+    # Act
+    with pytest.raises(GitNotInstalledError) as raised:
+        build_warehouse(storage)
+
+    # Assert
+    assert str(missing) in str(raised.value)
+
+
+def _write_stand_in_git(directory: Path, calls: Path) -> Path:
+    real_git = shutil.which("git")
+    assert real_git is not None
+    stand_in = directory / "bundled" / "git"
+    stand_in.parent.mkdir()
+    # Refusing --exec-path keeps every later command on the stand-in.
+    stand_in.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--exec-path" ]; then exit 1; fi\n'
+        f'echo "$1" >> "{calls}"\n'
+        f'exec "{real_git}" "$@"\n',
+        encoding="utf-8",
+    )
+    stand_in.chmod(0o755)
+    return stand_in
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in git is a shell script")
+@pytest.mark.usefixtures("_restore_the_git_on_the_path")
+def test_the_git_warehouse_runs_the_configured_git(tmp_path: Path) -> None:
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    stand_in = _write_stand_in_git(tmp_path, calls)
+    storage = StorageConfig(root_path=str(tmp_path / "root"), git_path=str(stand_in))
+
+    # Act
+    warehouse = build_warehouse(storage)
+    warehouse.projects.create(ProjectModel(name="acme"))
+
+    # Assert
+    assert calls.read_text(encoding="utf-8").split()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in git is a shell script")
+@pytest.mark.usefixtures("_restore_the_git_on_the_path")
+def test_a_relative_git_path_runs_whatever_the_repository_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    _write_stand_in_git(tmp_path, calls)
+    monkeypatch.chdir(tmp_path)
+    storage = StorageConfig(root_path=str(tmp_path / "root"), git_path="bundled/git")
+
+    # Act
+    warehouse = build_warehouse(storage)
+    warehouse.projects.create(ProjectModel(name="acme"))
+
+    # Assert
+    assert calls.read_text(encoding="utf-8").split()
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.POSTGRESQL])
+def test_a_git_path_is_refused_for_a_warehouse_without_git(
+    tmp_path: Path, kind: WarehouseKind
+) -> None:
+    # Arrange
+    url = "postgresql+asyncpg://localhost/composer" if kind is WarehouseKind.POSTGRESQL else None
+
+    # Act
+    with pytest.raises(ValidationError, match="git_path"):
+        StorageConfig(
+            root_path=str(tmp_path), warehouse_kind=kind, warehouse_url=url, git_path="/opt/git"
+        )
 
 
 _ADAPTERS_AND_DRIVER_ERRORS = [

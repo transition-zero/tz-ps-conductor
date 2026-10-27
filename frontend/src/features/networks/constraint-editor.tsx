@@ -1,0 +1,275 @@
+import { useQuery } from "@tanstack/react-query";
+import { cn } from "cn";
+import {
+	type KeyboardEvent,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
+import type { Network } from "#/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import { Textarea } from "#/ui/components/textarea";
+import {
+	accept,
+	type Completion,
+	completionAt,
+	offersFor,
+	underlined,
+	utf16Offset,
+} from "./constraint-expression";
+
+interface Offer {
+	text: string;
+	hint?: string;
+}
+
+// The textarea's box, repeated so the underline lands under the characters it marks.
+const BOX =
+	"rounded-lg border px-2.5 py-2 font-mono text-base md:text-sm whitespace-pre-wrap break-words";
+
+export function ConstraintEditor({
+	id,
+	network,
+	vocabulary,
+	value,
+	onChange,
+	onBlur,
+	problemAt,
+	className,
+	"aria-invalid": invalid,
+	"aria-describedby": describedBy,
+}: {
+	id: string;
+	network: Network;
+	vocabulary: readonly ConstraintQuantity[];
+	value: string;
+	onChange: (value: string) => void;
+	onBlur: () => void;
+	/** In code points, as the API counts. */
+	problemAt?: number;
+	className?: string;
+	"aria-invalid"?: boolean;
+	"aria-describedby"?: string;
+}) {
+	const listId = useId();
+	const box = useRef<HTMLTextAreaElement>(null);
+	const pendingCursor = useRef<number | undefined>(undefined);
+	const [cursor, setCursor] = useState(value.length);
+	const [open, setOpen] = useState(false);
+	const [selected, setSelected] = useState(0);
+	const completion = open ? completionAt(value, cursor) : undefined;
+	const values = useValues(network, completion);
+	const offers = useMemo(
+		() => offersOf(completion, vocabulary, values),
+		[completion, vocabulary, values],
+	);
+	const showing = completion !== undefined && offers.length > 0;
+	const active = Math.min(selected, offers.length - 1);
+
+	useLayoutEffect(() => {
+		if (pendingCursor.current !== undefined && box.current !== null) {
+			box.current.setSelectionRange(
+				pendingCursor.current,
+				pendingCursor.current,
+			);
+			pendingCursor.current = undefined;
+		}
+	});
+
+	const pick = (offer: Offer | undefined) => {
+		if (completion === undefined || offer === undefined) {
+			return;
+		}
+		const next = accept(value, cursor, completion, offer.text);
+		pendingCursor.current = next.cursor;
+		setCursor(next.cursor);
+		setOpen(false);
+		onChange(next.text);
+	};
+
+	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if (event.ctrlKey && event.code === "Space") {
+			event.preventDefault();
+			setCursor(event.currentTarget.selectionStart);
+			setSelected(0);
+			setOpen(true);
+			return;
+		}
+		if (!showing) {
+			return;
+		}
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			event.preventDefault();
+			const step = event.key === "ArrowDown" ? 1 : -1;
+			setSelected((active + step + offers.length) % offers.length);
+		} else if (event.key === "Enter" || event.key === "Tab") {
+			event.preventDefault();
+			pick(offers[active]);
+		} else if (event.key === "Escape") {
+			// The dialog closes on an Escape that reaches it; this one closes only the list.
+			event.stopPropagation();
+			setOpen(false);
+		}
+	};
+
+	const mark =
+		problemAt === undefined
+			? undefined
+			: underlined(value, utf16Offset(value, problemAt));
+
+	return (
+		<div className="relative">
+			<Textarea
+				ref={box}
+				id={id}
+				rows={4}
+				spellCheck={false}
+				autoComplete="off"
+				role="combobox"
+				aria-autocomplete="list"
+				aria-expanded={showing}
+				aria-controls={showing ? listId : undefined}
+				aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+				aria-invalid={invalid}
+				aria-describedby={describedBy}
+				className={cn("relative font-mono", className)}
+				value={value}
+				onChange={(event) => {
+					setCursor(event.target.selectionStart);
+					setSelected(0);
+					setOpen(true);
+					onChange(event.target.value);
+				}}
+				onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
+				onKeyDown={onKeyDown}
+				onBlur={() => {
+					setOpen(false);
+					onBlur();
+				}}
+			/>
+			{mark !== undefined && (
+				<div
+					aria-hidden
+					className={cn(
+						BOX,
+						"pointer-events-none absolute inset-0 overflow-hidden border-transparent text-transparent",
+					)}
+				>
+					{value.slice(0, mark.start)}
+					<span
+						data-testid="expression-underline"
+						className="underline decoration-2 decoration-destructive decoration-wavy"
+					>
+						{mark.end > mark.start ? value.slice(mark.start, mark.end) : " "}
+					</span>
+					{value.slice(mark.end)}
+				</div>
+			)}
+			{showing && (
+				<div
+					id={listId}
+					role="listbox"
+					aria-label="Completions"
+					className="absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground text-sm shadow-md ring-1 ring-foreground/10"
+				>
+					{offers.map((offer, index) => (
+						<div
+							key={offer.text}
+							id={`${listId}-${index}`}
+							role="option"
+							tabIndex={-1}
+							aria-selected={index === active}
+							data-selected={index === active || undefined}
+							className="flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 font-mono data-selected:bg-muted"
+							onMouseDown={(event) => {
+								event.preventDefault();
+								pick(offer);
+							}}
+						>
+							{offer.text}
+							{offer.hint !== undefined && (
+								<span className="ms-auto font-sans text-muted-foreground text-xs">
+									{offer.hint}
+								</span>
+							)}
+						</div>
+					))}
+				</div>
+			)}
+		</div>
+	);
+}
+
+function offersOf(
+	completion: Completion | undefined,
+	vocabulary: readonly ConstraintQuantity[],
+	values: readonly string[],
+): Offer[] {
+	if (completion === undefined) {
+		return [];
+	}
+	if (completion.kind === "quantity") {
+		const kinds = new Map(vocabulary.map(({ name, kind }) => [name, kind]));
+		return offersFor(completion, [...kinds.keys()]).map((text) => ({
+			text,
+			hint: kinds.get(text),
+		}));
+	}
+	if (completion.kind === "key") {
+		const quantity = vocabulary.find(
+			({ name }) => name === completion.quantity,
+		);
+		return offersFor(completion, quantity?.filter_keys ?? []).map((text) => ({
+			text,
+		}));
+	}
+	return offersFor(completion, values).map((text) => ({ text }));
+}
+
+// The values the quantity's components hold for the filter key being completed, read
+// from the type's rows at the network's version.
+function useValues(
+	network: Network,
+	completion: Completion | undefined,
+): string[] {
+	const wanted = completion?.kind === "value" ? completion : undefined;
+	const typeName = wanted?.quantity.split(".")[0];
+	const types = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(network.framework),
+		enabled: wanted !== undefined,
+	});
+	const token = types.data?.items.find(
+		({ component_type }) => component_type === typeName,
+	)?.url_token;
+	const rows = useQuery({
+		...componentRowsQueryOptions(
+			network.project,
+			network.name,
+			token ?? "",
+			network.version_id ?? undefined,
+		),
+		enabled: token !== undefined,
+	});
+	return useMemo(() => {
+		if (wanted === undefined || rows.data === undefined) {
+			return [];
+		}
+		const held = rows.data.items.flatMap((row) => heldValues(row, wanted.key));
+		return [...new Set(held)].sort((a, b) => a.localeCompare(b));
+	}, [wanted, rows.data]);
+}
+
+// A type with no `bus` is filtered by its `bus0`, as the API reads the key; `bus0`
+// and `bus1` each read their own end.
+function heldValues(row: ComponentBody, key: string): string[] {
+	if (key === "name") {
+		return [row.name];
+	}
+	const held = key === "bus" ? (row.bus ?? row.bus0) : row[key];
+	return typeof held === "string" && held !== "" ? [held] : [];
+}

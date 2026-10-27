@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import pypsa
@@ -77,6 +77,9 @@ def _build_pypsa_value(parameter: Parameter) -> Any:
 class SolveMeasurements:
     objective: float
     seconds: float
+    constraints: Mapping[str, float | bool] = field(default_factory=dict)
+    """Each custom constraint's dual and whether it binds, under the network metadata keys
+    ``tz_ps_models`` names."""
 
 
 def build_solved_network(
@@ -98,7 +101,11 @@ def _build_output_document(
 ) -> dict[str, Any]:
     return build_output_document(
         framework_name=model.framework_name,
-        metadata={OBJECTIVE: outcome.objective, SOLVE_TIME: outcome.seconds},
+        metadata={
+            **outcome.constraints,
+            OBJECTIVE: outcome.objective,
+            SOLVE_TIME: outcome.seconds,
+        },
         timesteps=[str(snapshot) for snapshot in solved.snapshots],
         parameters=(
             SolvedParameter(component.component_type, component.name, parameter)

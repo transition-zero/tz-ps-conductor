@@ -54,9 +54,13 @@ class StorageConfig(Config):
     keyframe_interval: int = Field(default=DEFAULT_KEYFRAME_INTERVAL, ge=1)
     """How many changed rows a ``POSTGRESQL`` warehouse lets a version's read apply past
     its nearest keyframe. Lower, and an old version reads faster and each keyframe costs
-    another copy of the network's live rows."""
+    another copy of the rows in a version."""
 
     root_path: str = DEFAULT_ROOT_PATH
+
+    git_path: str | None = None
+    """The git a ``GIT`` warehouse runs, such as one bundled with the desktop app, in place
+    of the one on the path."""
 
     max_inline_series_length: int = DEFAULT_MAX_INLINE_SERIES_LENGTH
     """Longer than this and a series is stored as parquet beside the network document.
@@ -92,6 +96,12 @@ class StorageConfig(Config):
         is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
         if not is_postgresql and "postgresql_limits" in self.model_fields_set:
             raise ValueError("postgresql_limits is read only when warehouse_kind is POSTGRESQL")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_git_path(self) -> Self:
+        if self.warehouse_kind is not WarehouseKind.GIT and self.git_path is not None:
+            raise ValueError("git_path is read only when warehouse_kind is GIT")
         return self
 
     @property

@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88
+# Registry source: PyPSA/PyPSA v1.4.0
+# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Line component model (input fields only)."""
@@ -205,16 +205,17 @@ class Line(ComponentModel):
     v_ang_min: ExtendedFloat | None = Field(
         default=None,
         description=(
-            "Minimum voltage angle difference across the line.  Placeholder attribute "
-            "not currently used."
+            "Deprecated and ignored. `v_ang_max` applies symmetrically as an absolute "
+            "voltage angle difference limit."
         ),
         json_schema_extra={"registry_default": "-Infinity"},
     )
     v_ang_max: ExtendedFloat | None = Field(
         default=None,
         description=(
-            "Maximum voltage angle difference across the line. Placeholder attribute "
-            "not currently used."
+            "Maximum magnitude of the voltage angle difference across the line in "
+            "degrees. Enforced in the optimisation as a symmetric cap on the line's "
+            "angle difference. Ignored when inf."
         ),
         json_schema_extra={"registry_default": "Infinity"},
     )

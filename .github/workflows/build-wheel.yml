@@ -40,13 +40,13 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Resolve the newest supported Python
+      - name: Resolve the Python version
         id: python
         working-directory: backend
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-      - name: Set up Python ${{ steps.python.outputs.latest }}
-        run: uv python install ${{ steps.python.outputs.latest }}
+      - name: Set up Python ${{ steps.python.outputs.version }}
+        run: uv python install ${{ steps.python.outputs.version }}
 
       # `make release` reaches the backend through `uv run`, which would rewrite a stale
       # lock rather than fail on it.

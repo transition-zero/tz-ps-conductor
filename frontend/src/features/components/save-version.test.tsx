@@ -1,6 +1,11 @@
 import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import {
+	readSeriesDraft,
+	writeSeriesDraft,
+} from "#/features/series/series-draft-store";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
@@ -13,6 +18,7 @@ import {
 import { getListFrameworkComponentTypesMockHandler } from "#/sdk/generated/registry/registry.msw";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
+	capabilities,
 	component,
 	componentPage,
 	componentTypeDescription,
@@ -26,6 +32,7 @@ import {
 import { renderComponentGrid } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
+import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
 
 const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
@@ -38,7 +45,11 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
 		referenced_by: [
-			{ component_type: "Generator", field: "bus", port_family: false },
+			{
+				component_type: "Generator",
+				field: "bus",
+				pattern: null,
+			},
 		],
 	}),
 };
@@ -107,7 +118,6 @@ function arrange(answer: () => Response | ComponentBatchWrite) {
 				version(9, "Edit", { version_id: "v-9" }),
 				version(8, "Update series", { version_id: "v-8" }),
 			],
-			keeps_history: true,
 		}),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
@@ -731,4 +741,117 @@ test("a save the server warns about says how many, and what", async () => {
 	expect(
 		screen.getByText("Generator.ES1-ccgt.carrier: names no Carrier"),
 	).toBeInTheDocument();
+});
+
+test("on storage that keeps one version, the saved toast names the current version", async () => {
+	// Arrange
+	arrange(() => written());
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("one version")),
+		getListNetworkVersionsMockHandler({
+			items: [version(1, "", { version_id: "v-9" })],
+		}),
+	);
+	storeDraft([updateCcgt(3450)]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Saved the current version."),
+	).toBeInTheDocument();
+	expect(screen.queryByText(/Saved v/)).toBeNull();
+});
+
+describe("the series draft", () => {
+	const CELLS = { 0: "0.5", 1: "0.6", 2: "0.7" };
+
+	function storeSeriesDraft(baseVersion: string) {
+		const draft = {
+			baseVersion,
+			changes: { generators: { p_max_pu: { "ES1-ccgt": CELLS } } },
+		};
+		writeSeriesDraft("Iberia 2035", "iberia-base", draft);
+		return draft;
+	}
+
+	test("a save with no series draft writes the components alone", async () => {
+		// Arrange
+		const sent = arrange(() => written());
+		const patches = capturePatches();
+		storeDraft([updateCcgt(3450)]);
+		await renderComponentGrid();
+		const dialog = await openSave();
+		expect(dialog.queryByText(/series draft/)).toBeNull();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		expect(sent).toHaveLength(1);
+		expect(patches).toEqual([]);
+		expect(screen.queryByText(/series/)).toBeNull();
+	});
+
+	test("a series draft on another base is left for its own bar", async () => {
+		// Arrange
+		arrange(() => written());
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+		const patches = capturePatches();
+		const stale = storeSeriesDraft("v-7");
+		storeDraft([updateCcgt(3450)]);
+		await renderComponentGrid();
+		const dialog = await openSave();
+		expect(dialog.queryByText(/series draft/)).toBeNull();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(await screen.findByText("Saved v9.")).toBeInTheDocument();
+		expect(patches).toEqual([]);
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toBe(stale);
+	});
+
+	test("a refused series save keeps the series draft on the new version, and says so", async () => {
+		// Arrange
+		arrange(() => written());
+		serveTypeSeries({ "ES1-ccgt": [1, 1, 1] }, LABELS, "v-9");
+		const patches = capturePatches(() =>
+			problemResponse(422, "invalid-series", "p_max_pu must be at most 1."),
+		);
+		storeSeriesDraft("v-8");
+		storeDraft([updateCcgt(3450)]);
+		await renderComponentGrid();
+		const dialog = await openSave();
+		expect(
+			dialog.getByText(
+				"Then 1 series from your series draft is saved as the next version.",
+			),
+		).toBeInTheDocument();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+		// Assert
+		expect(
+			await screen.findByText("The series draft was not saved."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				"p_max_pu must be at most 1. Its edits are kept, with their own Save bar on the series page.",
+			),
+		).toBeInTheDocument();
+		expect(screen.getByText("Saved v9.")).toBeInTheDocument();
+		expect(patches.map(({ ifMatch }) => ifMatch)).toEqual(['"v-9"']);
+		expect(storedDraft()).toBeNull();
+		expect(readSeriesDraft("Iberia 2035", "iberia-base")?.draft).toEqual({
+			baseVersion: "v-9",
+			changes: { generators: { p_max_pu: { "ES1-ccgt": CELLS } } },
+		});
+	});
 });

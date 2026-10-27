@@ -10,6 +10,7 @@ reporting that it never finished.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import NamedTuple, Protocol
 
 from pydantic import BaseModel, ConfigDict, JsonValue
@@ -39,16 +40,30 @@ class RunRequest(BaseModel):
     solve_params: Mapping[str, JsonValue] = {}
 
 
+class RunNameSpan(BaseModel):
+    """The runs submitted under ``project``, and ``network`` when given, created at or
+    after ``created_from`` and before ``created_before``. A bound left None is open."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    network: str | None = None
+    created_from: datetime | None = None
+    created_before: datetime | None = None
+
+
 class RunFilter(BaseModel):
     """Each field given narrows the runs to those whose network matches it; a field left
     None narrows nothing, so a filter naming a network but no project matches that name in
-    every project."""
+    every project. ``spans`` keeps the runs inside any one of them, so an empty tuple
+    keeps none."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
     network: str | None = None
     version_id: VersionId | None = None
+    spans: tuple[RunNameSpan, ...] | None = None
 
 
 class RunSubmission(NamedTuple):
@@ -138,6 +153,24 @@ class RunStore(Protocol):
         """
         ...
 
+    def mark_publishing(self, job_id: str) -> JobStatus:
+        """Record that the job began to write its results, the first time only, and
+        return its status after the call.
+
+        A job that is not live is left untouched. From this call on, a cancel of the job
+        is refused, so a cancelled run never has a result version. Raises
+        UnknownJobError if the job is absent.
+        """
+        ...
+
+    def mark_cancelled(self, job_id: str) -> JobStatus:
+        """Record a cancelled outcome on a live job that has not begun to publish, and
+        return the job's status after the call.
+
+        Any other job is left untouched. Raises UnknownJobError if the job is absent.
+        """
+        ...
+
     def record_outcome(
         self,
         job_id: str,
@@ -164,9 +197,10 @@ class RunStore(Protocol):
         solve of a model that was never saved, which has no network to author.
 
         APPLIED when written; DUPLICATE if the same terminal status was already
-        recorded (first write stands); CONFLICT if a *different* terminal status was
-        refused — a genuine fault the adapter logs, which an out-of-process caller
-        should alert on and ack, never retry. Raises UnknownJobError if absent.
+        recorded (first write stands); CANCELLED if the job was cancelled first, which
+        is not a fault; CONFLICT if a *different* terminal status was refused — a
+        genuine fault the adapter logs, which an out-of-process caller should alert on
+        and ack, never retry. Raises UnknownJobError if absent.
         """
         ...
 
@@ -175,7 +209,9 @@ class RunStore(Protocol):
         ``LogCap``.
 
         Past the cap the lines between the head and the tail are dropped, and one
-        ``COMPOSER`` line where they were counts them. Raises UnknownJobError if absent.
+        ``COMPOSER`` line where they were counts them. Writes nothing, and does not raise,
+        once the job has ended, in the statement that writes, so a line a cancelled solve
+        sends late is not kept. Raises UnknownJobError if absent.
         """
         ...
 
@@ -243,7 +279,8 @@ class DurableRunStore(RunStore, Protocol):
         APPLIED when this call claimed the job. DUPLICATE when a workflow already
         holds it, and then the caller must not enqueue: two callers can read one job
         as undispatched at the same time, and this claim is the only thing that stops
-        both of them starting a workflow for it. Raises UnknownJobError if absent.
+        both of them starting a workflow for it. A job that has ended is never claimed:
+        CANCELLED when a cancel ended it, else DUPLICATE. Raises UnknownJobError if absent.
         """
         ...
 
@@ -279,6 +316,10 @@ class AsyncRunStore(Protocol):
     async def get_latest_job(self, run_id: str) -> Job: ...
 
     async def mark_running(self, job_id: str) -> JobStatus: ...
+
+    async def mark_publishing(self, job_id: str) -> JobStatus: ...
+
+    async def mark_cancelled(self, job_id: str) -> JobStatus: ...
 
     async def record_outcome(
         self,

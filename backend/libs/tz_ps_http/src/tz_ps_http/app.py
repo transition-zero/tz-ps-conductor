@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +19,7 @@ from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
+    NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ReservedProjectError,
@@ -30,6 +31,9 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
+    ConstraintProblem,
+    ConstraintsNotSupportedError,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     InvalidSolveParamsError,
     UnknownComponentTypeError,
@@ -37,7 +41,13 @@ from tz_ps_models import (
     ValueCountError,
     ValueShapeError,
 )
-from tz_ps_runner import RunNotFinishedError
+from tz_ps_ports import set_log_context
+from tz_ps_runner import (
+    RunCancelledError,
+    RunFinishedError,
+    RunNotFinishedError,
+    RunWritingResultsError,
+)
 
 from tz_ps_composer import (
     ComponentHasReferrersError,
@@ -61,10 +71,13 @@ from tz_ps_composer import (
     get_import_store,
     get_runner,
     get_warehouse,
+    start_root_lock,
     stop_persistence,
+    stop_root_lock,
     stop_runner,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
+from tz_ps_composer.release import get_release
 from tz_ps_composer.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
@@ -86,6 +99,7 @@ from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
     LocatedError,
+    PositionedError,
     build_problem_schemas,
     build_series_patch_schemas,
 )
@@ -116,11 +130,12 @@ class _NamesARecord(Protocol):
 
 
 class _CarriesRunId(Protocol):
-    """The shape of the two errors that know which run they are about.
+    """The shape of the errors that know which run they are about.
 
-    An exception handler is only ever handed a plain ``Exception``, so the two functions
-    below cannot read ``run_id`` off it without help. Both ``RunNotFoundError`` and
-    ``RunNotFinishedError`` set ``run_id`` in their ``__init__`` and are the only errors
+    An exception handler is only ever handed a plain ``Exception``, so the functions
+    below cannot read ``run_id`` off it without help. ``RunNotFoundError``,
+    ``RunNotFinishedError``, ``RunCancelledError``, ``RunFinishedError`` and
+    ``RunWritingResultsError`` set ``run_id`` in their ``__init__`` and are the only errors
     routed to those functions, so the cast below is always safe.
     """
 
@@ -143,6 +158,20 @@ def _no_such_run(exc: Exception) -> str:
 
 def _run_has_no_results(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
+
+
+def _build_run_was_cancelled_detail(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} was cancelled, so it has no results"
+
+
+def _build_run_has_finished_detail(exc: Exception) -> str:
+    return f"run {cast(_CarriesRunId, exc).run_id!r} has finished, so it cannot be cancelled"
+
+
+def _build_run_is_writing_results_detail(exc: Exception) -> str:
+    return (
+        f"run {cast(_CarriesRunId, exc).run_id!r} is writing its results, so it cannot be cancelled"
+    )
 
 
 def _results_cannot_be_read(_exc: Exception) -> str:
@@ -270,6 +299,22 @@ def _build_network_values_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_invalid_constraints_detail(exc: Exception) -> str:
+    return cast(InvalidConstraintsError, exc).summary
+
+
+def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
+    problems = cast(InvalidConstraintsError, exc).problems
+    return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
+
+
+def _build_constraint_error(problem: ConstraintProblem) -> LocatedError:
+    location = _build_location(("body", "constraints", problem.index, "expression"))
+    if problem.position is None:
+        return LocatedError(location=location, message=problem.message)
+    return PositionedError(location=location, message=problem.message, position=problem.position)
+
+
 def _build_refused_solve_params_detail(exc: Exception) -> str:
     count = len(cast(InvalidSolveParamsError, exc).failures)
     return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
@@ -314,13 +359,12 @@ class Problem:
     def respond(
         self, request: Request, detail: str, *, logged: str | None = None, **members: Any
     ) -> JSONResponse:
-        correlation_id = get_correlation_id(request)
-        self.log(detail if logged is None else logged, correlation_id)
-        return self.build_document(detail, correlation_id, **members)
+        self.log(detail if logged is None else logged)
+        return self.build_document(detail, get_correlation_id(request), **members)
 
-    def log(self, detail: str, correlation_id: str) -> None:
+    def log(self, detail: str) -> None:
         level = logging.ERROR if self.status >= 500 else logging.INFO
-        logger.log(level, "%s %s: %s [urn:uuid:%s]", self.status, self.slug, detail, correlation_id)
+        logger.log(level, "%s %s: %s", self.status, self.slug, detail)
 
     def build_document(self, detail: str, correlation_id: str, **members: Any) -> JSONResponse:
         body = {
@@ -387,6 +431,18 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
     RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    RunCancelledError: Problem(
+        409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
+    ),
+    RunFinishedError: Problem(
+        409, "run-finished", "Run has finished", _build_run_has_finished_detail
+    ),
+    RunWritingResultsError: Problem(
+        409,
+        "run-writing-results",
+        "Run is writing its results",
+        _build_run_is_writing_results_detail,
+    ),
     UnknownResultError: Problem(
         409, "results-expired", "Run results are no longer available", _results_cannot_be_read
     ),
@@ -433,6 +489,17 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         _build_network_values_problems,
         log_detail=str,
     ),
+    InvalidConstraintsError: Problem(
+        422,
+        "invalid-constraints",
+        "Invalid constraints",
+        _build_invalid_constraints_detail,
+        _build_constraint_problems,
+        log_detail=str,
+    ),
+    ConstraintsNotSupportedError: Problem(
+        422, "constraints-not-supported", "Framework takes no constraints"
+    ),
     InvalidSolveParamsError: Problem(
         422,
         "invalid-solve-params",
@@ -462,6 +529,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
+    ),
+    NetworkRenameNotSupportedError: Problem(
+        501, "network-rename-not-supported", "This server cannot rename a network"
     ),
 }
 
@@ -547,10 +617,28 @@ async def _handle_http_exception(request: Request, exc: Exception) -> JSONRespon
 
 async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
     correlation_id = get_correlation_id(request)
-    # exception() rather than INTERNAL_ERROR.log(): the traceback is the only record of
-    # what actually failed, since the wire gets fixed wording.
-    logger.exception("%s [urn:uuid:%s]", INTERNAL_ERROR.slug, correlation_id)
+    # Starlette calls this from outside CorrelationIdMiddleware, which has already reset
+    # the request's id. exception() rather than INTERNAL_ERROR.log(): the traceback is
+    # the only record of what actually failed, since the wire gets fixed wording.
+    with set_log_context(request=correlation_id):
+        logger.exception("%s", INTERNAL_ERROR.slug)
     return INTERNAL_ERROR.build_document(UNMAPPED_DETAIL, correlation_id)
+
+
+# uvicorn's wording; a scenario fails when uvicorn changes it.
+_UVICORN_APP_EXCEPTION = "Exception in ASGI application"
+
+
+class _DropUvicornCopyOfAnUnexpectedError(logging.Filter):
+    """Starlette re-raises each exception _handle_unexpected has logged, and uvicorn logs it
+    again without the request's id."""
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not str(record.msg).startswith(_UVICORN_APP_EXCEPTION)
+
+
+logging.getLogger("uvicorn.error").addFilter(_DropUvicornCopyOfAnUnexpectedError())
 
 
 @asynccontextmanager
@@ -567,6 +655,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
     try:
+        # Before anything opens the root, so a second process on it touches nothing.
+        start_root_lock()
         # A versioned backend opens its storage here, so an unusable root stops
         # startup before the runner recovers jobs against it.
         get_warehouse()
@@ -593,14 +683,17 @@ async def _stop_dependencies() -> None:
         try:
             await asyncio.to_thread(stop_persistence)
         finally:
-            await asyncio.to_thread(stop_telemetry)
+            try:
+                await asyncio.to_thread(stop_telemetry)
+            finally:
+                stop_root_lock()
 
 
 async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_persistence, stop_telemetry):
+    for stop in (stop_runner, stop_persistence, stop_telemetry, stop_root_lock):
         try:
             await asyncio.to_thread(stop)
         except Exception:
@@ -612,7 +705,7 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
-        version="0.1.0",
+        version=get_release().version,
         lifespan=_build_dependencies,
         openapi_url=f"{API_PREFIX}/openapi.json",
         docs_url=f"{API_PREFIX}/docs",

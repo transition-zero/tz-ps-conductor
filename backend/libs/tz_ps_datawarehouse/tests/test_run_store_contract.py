@@ -14,6 +14,7 @@ import pytest
 from tz_ps_datawarehouse import (
     IdempotencyConflictError,
     RunFilter,
+    RunNameSpan,
     RunNotFoundError,
     RunRequest,
     RunStore,
@@ -165,6 +166,89 @@ def test_the_count_is_the_filtered_total_whatever_page_is_listed(run_store: RunS
     assert len(page) == 1
     assert run_store.read_count(_naming(BASELINE)) == 3
     assert run_store.read_count() == 4
+
+
+def _submit_at_created(run_store: RunStore, network: NetworkRef) -> tuple[str, datetime]:
+    run_id = run_store.submit(RunRequest(network=network)).run_id
+    return run_id, run_store.get(run_id).created_at
+
+
+def test_a_span_keeps_the_runs_under_its_names_submitted_before_its_bound(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    before, _ = _submit_at_created(run_store, BASELINE)
+    _, bound = _submit_at_created(run_store, BASELINE)
+    run_store.submit(RunRequest(network=EXPANSION))
+    span = RunNameSpan(project="acme", network="baseline", created_before=bound)
+
+    # Act
+    listed = run_store.list(RunFilter(spans=(span,)))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [before]
+
+
+def test_a_span_leaves_out_the_runs_submitted_before_it_opens(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(RunRequest(network=BASELINE))
+    after, opened = _submit_at_created(run_store, BASELINE)
+    span = RunNameSpan(project="acme", network="baseline", created_from=opened)
+
+    # Act
+    listed = run_store.list(RunFilter(spans=(span,)))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [after]
+
+
+def test_a_span_naming_no_network_keeps_every_network_of_the_project(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    first = run_store.submit(RunRequest(network=BASELINE)).run_id
+    second = run_store.submit(RunRequest(network=EXPANSION)).run_id
+    run_store.submit(RunRequest(network=BASELINE.model_copy(update={"project": "zenith"})))
+
+    # Act
+    listed = run_store.list(RunFilter(spans=(RunNameSpan(project="acme"),)))
+
+    # Assert
+    assert {view.run.run_id for view in listed} == {first, second}
+
+
+def test_spans_keep_the_runs_inside_any_one_of_them_and_the_count_agrees(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    renamed = BASELINE.model_copy(update={"name": "renamed"})
+    first = run_store.submit(RunRequest(network=BASELINE)).run_id
+    second = run_store.submit(RunRequest(network=renamed)).run_id
+    run_store.submit(RunRequest(network=EXPANSION))
+    spans = (
+        RunNameSpan(project="acme", network="baseline"),
+        RunNameSpan(project="acme", network="renamed"),
+    )
+
+    # Act
+    listed = run_store.list(RunFilter(spans=spans))
+    counted = run_store.read_count(RunFilter(spans=spans))
+
+    # Assert
+    assert [view.run.run_id for view in listed] == [second, first]
+    assert counted == 2
+
+
+def test_no_spans_keep_no_runs(run_store: RunStore) -> None:
+    # Arrange
+    run_store.submit(RunRequest(network=BASELINE))
+
+    # Act
+    listed = run_store.list(RunFilter(spans=()))
+
+    # Assert
+    assert listed == []
+    assert run_store.read_count(RunFilter(spans=())) == 0
 
 
 def test_a_replayed_idempotency_key_returns_the_first_run(run_store: RunStore) -> None:
@@ -687,6 +771,35 @@ def test_appending_to_an_unknown_job_raises(run_store: RunStore) -> None:
         run_store.append_log("no-such-job", 1, _build_lines("lost"))
 
 
+@pytest.mark.parametrize(
+    "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.INFEASIBLE)]
+)
+def test_appending_to_a_finished_job_writes_nothing(run_store: RunStore, outcome: Outcome) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("before the end"))
+    run_store.record_outcome(submission.job_id, outcome)
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("after the end"))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=10)) == ["before the end"]
+
+
+def test_appending_to_a_cancelled_job_writes_nothing(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    run_store.append_log(submission.job_id, 1, _build_lines("before the cancel"))
+    run_store.mark_cancelled(submission.job_id)
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("after the cancel"))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=10)) == ["before the cancel"]
+
+
 def test_restarting_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.restart_log("no-such-job", 1)
@@ -864,3 +977,106 @@ def test_a_logged_line_holding_the_nul_character_keeps_its_other_characters(
     # Assert
     log = run_store.read_log(submission.run_id, limit=10)
     assert _read_texts(log) == ["iteration�12", "next"]
+
+
+def test_a_cancel_of_a_live_job_is_applied(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+
+    status = run_store.mark_cancelled(job_id)
+
+    job = run_store.get_job(job_id)
+    assert (status, job.status, job.outcome) == (
+        JobStatus.CANCELLED,
+        JobStatus.CANCELLED,
+        Outcome.build_cancelled(),
+    )
+    assert job.finished_at is not None
+
+
+def test_a_cancelled_attempt_leaves_its_run_unfinished(run_store: RunStore) -> None:
+    submission = run_store.submit(RunRequest())
+
+    run_store.mark_cancelled(submission.job_id)
+
+    assert run_store.get(submission.run_id).finished_at is None
+
+
+def test_a_second_cancel_answers_cancelled(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    assert run_store.mark_cancelled(job_id) is JobStatus.CANCELLED
+
+
+@pytest.mark.parametrize(
+    "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.INFEASIBLE)]
+)
+def test_a_cancel_of_a_finished_job_is_refused(run_store: RunStore, outcome: Outcome) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.record_outcome(job_id, outcome)
+
+    assert run_store.mark_cancelled(job_id) is outcome.status
+    assert run_store.get_job(job_id).outcome == outcome
+
+
+def test_a_cancel_of_a_job_that_began_to_publish_is_refused(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+    run_store.mark_publishing(job_id)
+
+    assert run_store.mark_cancelled(job_id) is JobStatus.RUNNING
+    assert run_store.get_job(job_id).outcome is None
+
+
+def test_a_job_that_began_to_publish_still_takes_its_own_outcome(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_publishing(job_id)
+
+    assert run_store.record_outcome(job_id, Outcome.build_success()) is RecordResult.APPLIED
+
+
+@pytest.mark.parametrize(
+    "outcome", [Outcome.build_success(), Outcome.build_failure(FailureReason.RETRIES_EXHAUSTED)]
+)
+def test_an_outcome_after_a_cancel_is_dropped_without_a_conflict(
+    run_store: RunStore, caplog: pytest.LogCaptureFixture, outcome: Outcome
+) -> None:
+    # Arrange
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    # Act
+    with caplog.at_level(logging.ERROR):
+        result = run_store.record_outcome(job_id, outcome)
+
+    # Assert
+    assert (result, run_store.get_job(job_id).status) == (
+        RecordResult.CANCELLED,
+        JobStatus.CANCELLED,
+    )
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+def test_mark_publishing_answers_the_status_of_a_live_job(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_running(job_id)
+
+    assert run_store.mark_publishing(job_id) is JobStatus.RUNNING
+
+
+def test_mark_publishing_answers_cancelled_for_a_cancelled_job(run_store: RunStore) -> None:
+    job_id = run_store.create_job(RUN)
+    run_store.mark_cancelled(job_id)
+
+    assert run_store.mark_publishing(job_id) is JobStatus.CANCELLED
+
+
+def test_mark_publishing_on_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.mark_publishing("no-such-job")
+
+
+def test_mark_cancelled_on_an_unknown_job_raises(run_store: RunStore) -> None:
+    with pytest.raises(UnknownJobError):
+        run_store.mark_cancelled("no-such-job")

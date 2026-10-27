@@ -1,0 +1,90 @@
+import { WarningIcon } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
+import { useDraft } from "#/features/components/use-draft";
+import { nameInUse, nextNewName } from "#/features/forms/names";
+import { projectLabel } from "#/features/projects/reserved-project";
+import type { Network } from "#/sdk/generated/model/network";
+import {
+	getListNetworksQueryKey,
+	useCopyNetwork,
+} from "#/sdk/generated/networks/networks";
+
+export type CopyField = "project" | "name" | "description";
+
+export const COPY_FIELDS: readonly CopyField[] = [
+	"project",
+	"name",
+	"description",
+];
+
+export interface CopySource {
+	project: string;
+	name: string;
+}
+
+export function suggestName(base: string, names: readonly string[]): string {
+	return nameInUse(base, names) === undefined ? base : nextNewName(base, names);
+}
+
+export function useCopyNetworkInto() {
+	const queryClient = useQueryClient();
+	const navigate = useNavigate();
+	const copyNetwork = useCopyNetwork();
+
+	return {
+		copy: (
+			source: CopySource,
+			value: {
+				name: string;
+				project: string;
+				versionId?: string;
+				description: string;
+			},
+		) => {
+			const description = value.description.trim();
+			return copyNetwork.mutateAsync({
+				...source,
+				data: {
+					name: value.name.trim(),
+					project: value.project,
+					...(value.versionId === undefined
+						? {}
+						: { version_id: value.versionId }),
+					...(description === "" ? {} : { description }),
+				},
+			});
+		},
+		land: async (created: Network, from: string, onDone: () => void) => {
+			await Promise.all(
+				[from, created.project].map((listed) =>
+					queryClient.invalidateQueries({
+						queryKey: getListNetworksQueryKey(listed),
+					}),
+				),
+			);
+			toast.success(
+				`Created ${created.name} in ${projectLabel(created.project)}.`,
+			);
+			onDone();
+			await navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project: created.project, name: created.name },
+			});
+		},
+	};
+}
+
+export function DraftNotCopied({ project, name }: CopySource) {
+	const draft = useDraft(project, name);
+	return draft !== undefined && draft.entries.length > 0 ? (
+		<p className="flex items-center gap-1.5 text-sm text-warning">
+			<WarningIcon
+				aria-hidden
+				className="size-4 shrink-0 text-warning-accent"
+			/>
+			Your unsaved draft on {name} is not copied.
+		</p>
+	) : null;
+}
