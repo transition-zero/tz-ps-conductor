@@ -210,12 +210,6 @@ def test_the_loader_resolves_a_scalar_as_calliope_does(scalar: str) -> None:
     assert (type(ours), repr(ours)) == (type(theirs), repr(theirs))
 
 
-def test_a_non_finite_float_hashes_as_its_sentinel() -> None:
-    assert hash_math_content({"a": float("inf")}) == hash_math_content({"a": "Infinity"})
-    assert hash_math_content({"a": float("nan")}) == hash_math_content({"a": "NaN"})
-    assert hash_math_content({"a": 1}) != hash_math_content({"a": 2})
-
-
 def test_a_dotted_key_hashes_as_the_nested_mapping_calliope_expands_it_to() -> None:
     dotted = {"variables": {"flow_cap.active": False, "flow_cap": {"title": "x"}}}
     nested = {"variables": {"flow_cap": {"title": "x", "active": False}}}

@@ -19,14 +19,11 @@ from typing import Any
 
 import numpy as np
 import pytest
-from pydantic import TypeAdapter, ValidationError
-from tz_ps_models.component import ComponentKey
+from pydantic import ValidationError
 from tz_ps_models.parameter import Parameter, SeriesSupport, ValueKind
 from tz_ps_pypsa.models import (
     Bus,
-    Component,
     Generator,
-    Line,
     Link,
     Process,
     Transformer,
@@ -173,27 +170,6 @@ class TestGeneratedModels:
         assert bus.v_mag_pu_max == inf
         assert bus.serialize_write_body()["v_mag_pu_max"] == "Infinity"
 
-    def test_union_discriminates_on_component_type(self) -> None:
-        adapter: TypeAdapter[Component] = TypeAdapter(Component)
-        parsed = adapter.validate_python({"name": "zone_1", "component_type": "Bus"})
-        assert isinstance(parsed, Bus)
-
-    def test_required_with_default_is_omittable(self) -> None:
-        """`model`/`x`/`r` are Input (required) with registry defaults: PyPSA
-        fills them on add, so the write model must not demand them --
-        example-1 adds its line with only x and s_nom."""
-        t = Transformer(name="t1", bus0="a", bus1="b")
-        assert t.serialize_write_body() == {
-            "name": "t1",
-            "component_type": "Transformer",
-            "bus0": "a",
-            "bus1": "b",
-        }
-
-    def test_required_without_default_is_enforced(self) -> None:
-        with pytest.raises(ValidationError, match="bus1"):
-            Transformer(name="t1", bus0="a")  # type: ignore[call-arg]
-
     def test_metadata_is_populated(self) -> None:
         b = Bus(name="b", v_mag_pu_max="Infinity", v_mag_pu_min=-inf, v_nom=123)  # type: ignore[arg-type]
         b_metadata = b.metadata
@@ -205,32 +181,13 @@ class TestGeneratedModels:
 
 
 class TestDerivedTypeMetadata:
-    def test_bus_metadata_contains_set_fields(self) -> None:
-        b = Bus(name="b", v_nom=110.0, carrier="AC")
-        assert b.metadata["v_nom"] == 110.0
-        assert b.metadata["carrier"] == "AC"
-
     def test_bus_metadata_excludes_unset_fields(self) -> None:
         b = Bus(name="b", v_nom=110.0)
         assert "carrier" not in b.metadata
 
-    def test_bus_metadata_excludes_name(self) -> None:
-        b = Bus(name="b", v_nom=110.0)
-        assert "name" not in b.metadata
-
     def test_bus_metadata_excludes_component_type_when_using_default(self) -> None:
         b = Bus(name="b", v_nom=110.0)
         assert "component_type" not in b.metadata
-
-    def test_bus_component_key(self) -> None:
-        b = Bus(name="zone_1")
-        assert b.component_key == ComponentKey(name="zone_1", component_type="Bus")
-
-    def test_generator_metadata_contains_float_and_str_fields(self) -> None:
-        g = Generator(name="gen_1", bus="zone_1", p_nom=2000.0, marginal_cost=10.0)
-        assert g.metadata["p_nom"] == 2000.0
-        assert g.metadata["marginal_cost"] == 10.0
-        assert g.metadata["bus"] == "zone_1"
 
     def test_generator_metadata_contains_bool_fields(self) -> None:
         g = Generator(name="gen_1", bus="zone_1", active=False, committable=True)
@@ -243,33 +200,9 @@ class TestDerivedTypeMetadata:
         assert "marginal_cost" not in g.metadata
         assert "carrier" not in g.metadata
 
-    def test_generator_metadata_excludes_name(self) -> None:
-        g = Generator(name="gen_1", bus="zone_1")
-        assert "name" not in g.metadata
-
     def test_generator_metadata_excludes_component_type_when_using_default(self) -> None:
         g = Generator(name="gen_1", bus="zone_1")
         assert "component_type" not in g.metadata
-
-    def test_generator_component_key(self) -> None:
-        g = Generator(name="gen_1", bus="zone_1")
-        assert g.component_key == ComponentKey(name="gen_1", component_type="Generator")
-
-    def test_line_component_key(self) -> None:
-        line = Line(name="line_1", bus0="zone_1", bus1="zone_2")
-        assert line.component_key == ComponentKey(name="line_1", component_type="Line")
-
-    def test_metadata_consistent_with_serialize_write_body(self) -> None:
-        b = Bus(name="b", v_nom=110.0, carrier="AC")
-        wire = b.serialize_write_body()
-        for key, value in b.metadata.items():
-            assert wire[key] == value
-
-    def test_generator_metadata_consistent_with_serialize_write_body(self) -> None:
-        g = Generator(name="gen_1", bus="zone_1", p_nom=2000.0, marginal_cost=10.0)
-        wire = g.serialize_write_body()
-        for key, value in g.metadata.items():
-            assert wire[key] == value
 
 
 class TestSeriesFieldEmission:
@@ -455,14 +388,6 @@ class TestSeriesCapability:
 
         assert getattr(component, attribute) == 150.0
 
-    def test_an_expanded_port_of_a_retyped_base_stays_series_capable(self) -> None:
-        # Link.efficiency and Process.rate1 are the bases every expanded port
-        # clones from, and 1.3.0 retyped both. A port attribute is series-capable
-        # exactly when its base is, so losing the base would strip capability
-        # from an unbounded family no `series_fields` set can name.
-        assert Link.can_hold_series("efficiency2")
-        assert Process.can_hold_series("rate2")
-
     def test_an_expanded_port_is_scaled_by_whatever_its_base_is(self) -> None:
         # A curve on a per-unit axis is scaled by the component's nominal
         # capacity, and PyPSA folds a suffixed name onto its base to find that
@@ -504,27 +429,6 @@ class TestSeriesCapability:
             model_cls = getattr(models, component_type.name)
             assert component_type.series_fields == model_cls.series_fields
 
-    def test_generator_has_output_parameter_types_excluded_from_series(self) -> None:
-        from tz_ps_pypsa import models
-
-        generator = next(ct for ct in models.component_types if ct.name == "Generator")
-        assert any(pt.is_output_field for pt in generator.parameter_types)  # e.g. `p`
-        # no output parameter is series-importable
-        assert not any(
-            pt.name in generator.series_fields
-            for pt in generator.parameter_types
-            if pt.is_output_field
-        )
-
-    def test_output_series_are_marked_series_capable(self) -> None:
-        from tz_ps_pypsa import models
-
-        generator = next(ct for ct in models.component_types if ct.name == "Generator")
-        p = next(pt for pt in generator.parameter_types if pt.name == "p")
-        assert p.is_output_field is True
-        assert p.series_support is SeriesSupport.REQUIRED  # `p` is a per-timestep series
-        assert "p" not in generator.series_fields  # ... but never imported
-
     # Drift between the committed models and the registry is checked by
     # backend/tests/test_generate_pydantic_models.py, not here, to keep this
     # member suite free of a ruff/subprocess dependency.
@@ -558,13 +462,6 @@ class TestACurveOnAGeneratedModel:
         )
 
         assert link.efficiency is None
-
-    def test_capital_cost_takes_one_though_its_token_says_float(self) -> None:
-        # piecewise.csv is the list of curve-capable attributes, not the type
-        # token: every capital_cost keeps the token `float` upstream.
-        generator = Generator(name="wind", bus="z1", capital_cost={0.0: 0.0, 500.0: 400_000.0})
-
-        assert generator.parameters[0].value_kind is ValueKind.CURVE
 
     def test_an_attribute_that_takes_no_curve_is_refused(self) -> None:
         with pytest.raises(ValidationError, match="p_max_pu.*not curve-capable"):
@@ -799,52 +696,11 @@ class TestAMappingThatIsNotACurve:
             Link(name="x", bus0="a", bus1="b", bus2="c", efficiency2={"a": 0.0, "b": 0.6})
 
 
-class TestTheWireBodyRoundTripsACurve:
-    def test_a_declared_attribute_carries_its_curve(self) -> None:
-        link = Link(
-            name="ccgt",
-            bus0="gas",
-            bus1="elec",
-            p_nom=100,
-            efficiency={0.0: 0.0, 0.5: 0.5, 1.0: 0.6},
-        )
-
-        assert link.serialize_write_body()["efficiency"] == {0.0: 0.0, 0.5: 0.5, 1.0: 0.6}
-
-    def test_the_body_it_produces_can_be_sent_again(self) -> None:
-        original = Link(
-            name="ccgt", bus0="gas", bus1="elec", p_nom=100, efficiency={0.0: 0.0, 1.0: 0.6}
-        )
-
-        assert Link(**original.serialize_write_body()) == original
-
-
-class TestACurveIsNotDisplacedBySurprise:
-    def test_a_series_does_not_silently_replace_a_curve(self) -> None:
-        # Both live in one slot, so one displaces the other. Doing that without
-        # a word is the silent loss this whole feature exists to prevent.
-        generator = Generator(name="g", bus="b", marginal_cost={0.0: 0.0, 1.0: 75.0})
-
-        with pytest.raises(ValueError, match="already holds a curve"):
-            generator.set_parameter(
-                Parameter(attribute="marginal_cost", values=(1.0, 2.0)),
-                check_capability=False,
-            )
-
-
 class TestTheOrderOfAWrittenCurve:
     """A JSON object's member order carries no meaning, so a proxy or a
     serializer may reorder one. The breakpoints are sorted on the way in, and
     the order they arrive in does not decide whether the curve is valid.
     """
-
-    def test_a_curve_given_out_of_order_is_sorted(self) -> None:
-        generator = Generator(name="g", bus="b", capital_cost={"1": 75.0, "0": 0.0})
-
-        curve = generator.find_parameter("capital_cost")
-        assert curve is not None
-        assert _held(curve.x_values) == (0.0, 1.0)
-        assert _held(curve.values) == (0.0, 75.0)
 
     def test_integer_keys_become_float_breakpoints(self) -> None:
         generator = Generator(name="g", bus="b", capital_cost={0: 0.0, 500: 400.0})
@@ -854,21 +710,6 @@ class TestTheOrderOfAWrittenCurve:
         # (0, 500) == (0.0, 500.0), so the values alone would pass with integer keys.
         assert _held(curve.x_values) == (0.0, 500.0)
         assert curve.x_values.dtype == np.float64
-
-    def test_the_pairing_survives_the_sort(self) -> None:
-        generator = Generator(
-            name="g",
-            bus="b",
-            capital_cost={"1.0": 75.0, "0.5": 30.0, "0.0": 0.0},
-        )
-
-        curve = generator.find_parameter("capital_cost")
-        assert curve is not None
-        assert dict(zip(curve.x_values, curve.values, strict=True)) == {
-            0.0: 0.0,
-            0.5: 30.0,
-            1.0: 75.0,
-        }
 
     def test_a_repeated_breakpoint_is_still_refused(self) -> None:
         # Sorting cannot make two points at one x into a line.

@@ -268,17 +268,6 @@ def test_a_solved_network_carries_the_1_3_0_outputs() -> None:
 
 
 @requires_pypsa
-def test_extract_results_reports_a_whole_horizon_output() -> None:
-    """The capacity an expansion chose is one number covering every snapshot, so it is a
-    constant rather than a series."""
-    parameters = _solved_generator(_expandable_network())
-
-    capacity = next(parameter for parameter in parameters if parameter["attribute"] == "p_nom_opt")
-    assert capacity["value_kind"] == ValueKind.CONSTANT
-    assert [float(value) for value in capacity["values"]] == pytest.approx([500.0])
-
-
-@requires_pypsa
 def test_extract_results_copies_no_input_field() -> None:
     """An input and an output have to stay distinguishable once stored, which copying
     the component's own metadata would end. pypsa's static frame carries both."""

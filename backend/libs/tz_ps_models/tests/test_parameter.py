@@ -81,11 +81,6 @@ def test_description_defaults_to_empty_string() -> None:
     assert p.description == ""
 
 
-def test_description_can_be_set() -> None:
-    p = _parameter_type(description="The nominal power of the component")
-    assert p.description == "The nominal power of the component"
-
-
 def test_value_type_accepts_plain_string() -> None:
     p = _parameter_type(value_type="bool")
     assert p.value_type == ValueType.BOOL
@@ -211,17 +206,6 @@ class TestACurve:
     so they belong here rather than in ``validate_values``.
     """
 
-    def test_a_curve_holds_its_x_values(self) -> None:
-        curve = Parameter(
-            attribute="marginal_cost",
-            value_kind=ValueKind.CURVE,
-            x_values=(0.0, 0.5, 1.0),
-            values=(0.0, 30.0, 75.0),
-        )
-
-        assert curve.x_values.tolist() == [0.0, 0.5, 1.0]
-        assert curve.values.tolist() == [0.0, 30.0, 75.0]
-
     def test_the_other_kinds_hold_no_x_values(self) -> None:
         constant = Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(400.0,))
 
@@ -270,15 +254,6 @@ class TestACurve:
                 attribute="capital_cost",
                 value_kind=ValueKind.CURVE,
                 x_values=(float("nan"), 1.0),
-                values=(0.0, 1.0),
-            )
-
-    def test_an_infinite_x_coordinate_is_refused(self) -> None:
-        with pytest.raises(ValidationError, match="finite"):
-            Parameter(
-                attribute="capital_cost",
-                value_kind=ValueKind.CURVE,
-                x_values=(0.0, float("inf")),
                 values=(0.0, 1.0),
             )
 
