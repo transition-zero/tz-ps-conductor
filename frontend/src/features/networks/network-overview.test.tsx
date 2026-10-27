@@ -153,7 +153,24 @@ test("a network never run says so in the latest run card", async () => {
 	).not.toBeInTheDocument();
 });
 
-test("the history leads with the current version, then lists runs and earlier versions newest first", async () => {
+async function timeline() {
+	await screen.findByRole("region", { name: "History" });
+	return region("History").findByRole("list");
+}
+
+function entriesOf(list: HTMLElement) {
+	return within(list).getAllByRole("listitem");
+}
+
+function entryAt(list: HTMLElement, index: number) {
+	const entry = entriesOf(list)[index];
+	if (entry === undefined) {
+		throw new Error(`no entry ${index}`);
+	}
+	return entry;
+}
+
+test("the history is one timeline, newest first, led by the current version", async () => {
 	// Arrange
 	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
 
@@ -161,30 +178,153 @@ test("the history leads with the current version, then lists runs and earlier ve
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await screen.findByRole("region", { name: "History" });
+	const entries = entriesOf(await timeline()).map((item) => item.textContent);
+	expect(entries).toHaveLength(3);
+	expect(entries[0]).toMatch(/^v2 Edit 3 generators\s*current/);
+	expect(entries[0]).toMatch(/22 Oct 2026/);
+	expect(entries[1]).toMatch(/^Run succeeded/);
+	expect(entries[2]).toMatch(/^v1 Imported/);
+	expect(
+		region("History").getByRole("link", { name: "View results" }),
+	).toHaveAttribute("href", "/runs/r-1?tab=results");
+});
+
+test("a version shows its date without Saved", async () => {
+	// Arrange
+	arrange([]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const list = await timeline();
+	const current = entryAt(list, 0);
+	const earlier = entryAt(list, 1);
+	expect(within(current).getByText("22 Oct 2026")).toBeInTheDocument();
+	expect(within(earlier).getByText("12 Oct 2026")).toBeInTheDocument();
+	expect(region("History").queryByText(/Saved/)).not.toBeInTheDocument();
+});
+
+test("Compare and Version history are buttons beside the heading", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [V1, { ...V2, parent_version_id: "v-1" }],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await timeline();
 	const history = region("History");
-	const current = within(
-		await history.findByRole("region", { name: "Current version" }),
-	);
-	expect(current.getByText("v2")).toBeInTheDocument();
-	expect(current.getByText("Edit 3 generators")).toBeInTheDocument();
-	expect(current.getByText(/22 Oct 2026/)).toBeInTheDocument();
-	expect(
-		current.getByRole("link", { name: "Version history" }),
-	).toHaveAttribute("href", `${PAGE}/versions`);
-	expect(
-		current.getByRole("link", { name: "Compare versions" }),
-	).toHaveAttribute("href", `${PAGE}/versions/compare?from=v-1&to=v-2`);
-	const entries = within(history.getByRole("list", { name: "Earlier" }))
-		.getAllByRole("listitem")
-		.map((item) => item.textContent);
-	expect(entries).toHaveLength(2);
-	expect(entries[0]).toMatch(/^Run succeeded/);
-	expect(entries[1]).toMatch(/^v1 Imported/);
-	expect(history.getByRole("link", { name: "View results" })).toHaveAttribute(
+	const compare = history.getByRole("button", { name: "Compare" });
+	const versions = history.getByRole("button", { name: "Version history" });
+	expect(compare).toHaveAttribute(
 		"href",
-		"/runs/r-1?tab=results",
+		`${PAGE}/versions/compare?from=v-1&to=v-2`,
 	);
+	expect(versions).toHaveAttribute("href", `${PAGE}/versions`);
+	const heading = history.getByRole("heading", { name: "History" });
+	expect(heading.parentElement).toContainElement(compare);
+	expect(heading.parentElement).toContainElement(versions);
+});
+
+test("a linear history draws one lane", async () => {
+	// Arrange
+	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [V1, { ...V2, parent_version_id: "v-1" }],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const list = await timeline();
+	expect(list.dataset.lanes).toBe("1");
+	expect(entriesOf(list).map((item) => item.dataset.lane)).toEqual([
+		"0",
+		"0",
+		"0",
+	]);
+	expect(within(list).queryByText(/side branch/)).not.toBeInTheDocument();
+	expect(within(list).queryByText(/from v/)).not.toBeInTheDocument();
+});
+
+test("a version off the current line, and its run, sit on a side branch", async () => {
+	// Arrange
+	const onVersion = (versionId: string, submittedAt: string) =>
+		run(`r-${versionId}`, {
+			status: "succeeded",
+			submitted_at: submittedAt,
+			finished_at: "2026-10-22T09:00:00Z",
+			network: {
+				project: "Iberia 2035",
+				name: "iberia-base",
+				version_id: versionId,
+			},
+		});
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("kept")),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-4" }),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [
+				version(2, "Fix line limits", {
+					version_id: "v-2",
+					created_at: "2026-10-20T09:00:00Z",
+				}),
+				version(3, "Higher gas price", {
+					version_id: "v-3",
+					parent_version_id: "v-2",
+					created_at: "2026-10-21T09:00:00Z",
+				}),
+				version(4, "Add storage", {
+					version_id: "v-4",
+					parent_version_id: "v-2",
+					created_at: "2026-10-23T09:00:00Z",
+				}),
+			],
+		}),
+		getListRunsMockHandler(
+			runPage([
+				onVersion("v-3", "2026-10-21T10:00:00Z"),
+				onVersion("v-2", "2026-10-20T10:00:00Z"),
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const list = await timeline();
+	const entries = entriesOf(list);
+	expect(list.dataset.lanes).toBe("2");
+	expect(
+		entries.map((item) => [item.textContent?.slice(0, 10), item.dataset.lane]),
+	).toEqual([
+		["v4 Add sto", "0"],
+		["Run succee", "1"],
+		["v3 Higher ", "1"],
+		["Run succee", "0"],
+		["v2 Fix lin", "0"],
+	]);
+	expect(
+		within(entryAt(list, 1)).getByText("On a side branch from v2."),
+	).toHaveClass("sr-only");
+	expect(
+		within(entryAt(list, 2)).getByText("On a side branch from v2."),
+	).toBeInTheDocument();
+	expect(entries[2]).toHaveTextContent("21 Oct 2026 · from v2");
+	expect(entries[0]).not.toHaveTextContent(/from v|side branch/);
+	expect(entries[3]).not.toHaveTextContent(/side branch/);
 });
 
 test("the history orders runs and versions by when they happened, whatever the offset", async () => {
@@ -213,15 +353,10 @@ test("the history orders runs and versions by when they happened, whatever the o
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await screen.findByRole("region", { name: "History" });
-	const earlier = await region("History").findByRole("list", {
-		name: "Earlier",
-	});
-	const entries = within(earlier)
-		.getAllByRole("listitem")
-		.map((item) => item.textContent);
-	expect(entries[0]).toMatch(/^Run succeeded/);
-	expect(entries[1]).toMatch(/^v2 Edit 3 generators/);
+	const entries = entriesOf(await timeline()).map((item) => item.textContent);
+	expect(entries[0]).toMatch(/^v3 Edit 1 generator/);
+	expect(entries[1]).toMatch(/^Run succeeded/);
+	expect(entries[2]).toMatch(/^v2 Edit 3 generators/);
 });
 
 test("when the versions cannot be read, the history keeps its runs and says it is incomplete", async () => {
@@ -237,19 +372,17 @@ test("when the versions cannot be read, the history keeps its runs and says it i
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await screen.findByRole("region", { name: "History" });
-	const history = region("History");
+	const list = await timeline();
 	expect(
-		await history.findByText("The history could not be read."),
+		region("History").getByText("The history could not be read."),
 	).toBeInTheDocument();
-	const entries = within(history.getByRole("list", { name: "Earlier" }))
-		.getAllByRole("listitem")
-		.map((item) => item.textContent);
-	expect(entries).toHaveLength(1);
-	expect(entries[0]).toMatch(/^Run succeeded/);
+	const entries = entriesOf(list).map((item) => item.textContent);
+	expect(entries).toHaveLength(2);
+	expect(entries[0]).toMatch(/^Version unavailable/);
+	expect(entries[1]).toMatch(/^Run succeeded/);
 });
 
-test("with no parent recorded, Compare versions compares the version just before the current one", async () => {
+test("with no parent recorded, Compare compares the version just before the current one", async () => {
 	// Arrange
 	arrange([]);
 	server.use(
@@ -265,9 +398,9 @@ test("with no parent recorded, Compare versions compares the version just before
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await screen.findByRole("region", { name: "History" });
+	await timeline();
 	expect(
-		await region("History").findByRole("link", { name: "Compare versions" }),
+		region("History").getByRole("button", { name: "Compare" }),
 	).toHaveAttribute("href", `${PAGE}/versions/compare?from=v-2&to=v-3`);
 });
 
@@ -300,13 +433,10 @@ test("on storage that keeps one version, the history names the current version a
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await screen.findByRole("region", { name: "History" });
-	const current = within(
-		await region("History").findByRole("region", { name: "Current version" }),
-	);
-	expect(current.getByText("Current version")).toBeInTheDocument();
+	const current = entryAt(await timeline(), 0);
+	expect(within(current).getByText("Current version")).toBeInTheDocument();
 	expect(
-		current.queryByRole("link", { name: "Compare versions" }),
+		region("History").queryByRole("button", { name: "Compare" }),
 	).not.toBeInTheDocument();
 });
 
