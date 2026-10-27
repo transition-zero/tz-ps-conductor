@@ -232,6 +232,90 @@ test("Compare and Version history are buttons beside the heading", async () => {
 	expect(heading.parentElement).toContainElement(versions);
 });
 
+const RUN_ID = "1e0f38df89f0422780d95e37df3bb000";
+
+function resultsOf(versionNumber: number, parent: string) {
+	return version(versionNumber, `results of run ${RUN_ID}`, {
+		version_id: `v-${versionNumber}`,
+		parent_version_id: parent,
+		authoring_run_id: RUN_ID,
+		created_at: "2026-10-22T09:05:00Z",
+	});
+}
+
+test("a run's results version is folded into the run's entry", async () => {
+	// Arrange
+	arrange([solved(RUN_ID, "v-2", "2026-10-22T09:01:00Z")]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				V1,
+				{ ...V2, created_at: "2026-10-22T09:00:00Z", parent_version_id: "v-1" },
+				resultsOf(3, "v-2"),
+				version(4, "Add storage", {
+					version_id: "v-4",
+					parent_version_id: "v-3",
+					created_at: "2026-10-23T09:00:00Z",
+				}),
+			],
+		}),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-4" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const list = await timeline();
+	const entries = entriesOf(list).map((item) => item.textContent);
+	expect(entries).toHaveLength(4);
+	expect(entries[0]).toMatch(/^v4 Add storage/);
+	expect(entries[1]).toMatch(/^Run succeeded/);
+	expect(entries[2]).toMatch(/^v2 Edit 3 generators/);
+	expect(entries[3]).toMatch(/^v1 Imported/);
+	expect(within(list).queryByText(/results of run/i)).not.toBeInTheDocument();
+	expect(within(list).queryByText(/from /)).not.toBeInTheDocument();
+	expect(list.dataset.lanes).toBe("1");
+	expect(entriesOf(list)[0]?.dataset.lane).toBe("0");
+});
+
+test("a current results version leads the history under a short title, with its run folded in", async () => {
+	// Arrange
+	arrange([solved(RUN_ID, "v-2", "2026-10-22T09:01:00Z")]);
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				V1,
+				{ ...V2, created_at: "2026-10-22T09:00:00Z", parent_version_id: "v-1" },
+				resultsOf(3, "v-2"),
+			],
+		}),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "v-3" }),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const list = await timeline();
+	const entries = entriesOf(list).map((item) => item.textContent);
+	expect(entries).toHaveLength(3);
+	expect(entries[0]).toMatch(/^v3 Results of run 1e0f38df\s*current/);
+	expect(entries[1]).toMatch(/^v2 Edit 3 generators/);
+	expect(entries[2]).toMatch(/^v1 Imported/);
+	expect(
+		within(list).queryByText(RUN_ID, { exact: false }),
+	).not.toBeInTheDocument();
+	expect(within(list).queryByText("Run succeeded")).not.toBeInTheDocument();
+	expect(
+		within(entryAt(list, 0)).getByRole("link", { name: "View results" }),
+	).toHaveAttribute("href", `/runs/${RUN_ID}?tab=results`);
+});
+
 test("a linear history draws one lane", async () => {
 	// Arrange
 	arrange([solved("r-1", "v-1", "2026-10-13T09:00:00Z")]);

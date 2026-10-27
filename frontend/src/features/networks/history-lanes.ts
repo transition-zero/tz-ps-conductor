@@ -5,7 +5,12 @@ import { SHOWN_IN_HISTORY } from "./latest-run";
 export type Lane = 0 | 1;
 
 export type HistoryEntry =
-	| { kind: "current"; version: NetworkVersion | undefined }
+	| {
+			kind: "current";
+			version: NetworkVersion | undefined;
+			/** The run that wrote the current version, folded into its entry. */
+			run: Run | undefined;
+	  }
 	| { kind: "version"; version: NetworkVersion }
 	| { kind: "run"; run: Run };
 
@@ -16,10 +21,10 @@ export interface HistoryRow {
 	below: Lane[];
 	/** A side branch ends in this row's lane-0 dot. */
 	joins: boolean;
-	/** The parent's number, when the parent is not the next version down its lane. */
-	from: number | undefined;
-	/** On a side branch, the number of the current-line version it left from. */
-	branchFrom: number | undefined;
+	/** The parent, when it is not the next entry down this entry's lane. */
+	from: string | undefined;
+	/** On a side branch, the current-line version it left from. */
+	branchFrom: string | undefined;
 }
 
 export interface HistoryLayout {
@@ -29,12 +34,16 @@ export interface HistoryLayout {
 	parent: string | undefined;
 }
 
+export function shortRunId(runId: string): string {
+	return runId.slice(0, 8);
+}
+
 function newestFirst(a: string, b: string): number {
 	return Date.parse(b) - Date.parse(a);
 }
 
 // Stored times are whole seconds, so two saves often share one. A later version has
-// the higher number, and a run is newer than the version it was made on.
+// the higher number, and a run is newer than the version it ran on.
 function sameSecond(entry: HistoryEntry): number {
 	return entry.kind === "run"
 		? Number.MAX_SAFE_INTEGER
@@ -61,6 +70,23 @@ function parentFinder(versions: readonly NetworkVersion[]) {
 	};
 }
 
+// A results version is shown by its run's entry, so it is named by its run.
+function versionLabel(version: NetworkVersion): string {
+	return version.authoring_run_id == null
+		? `v${version.version_number}`
+		: `run ${shortRunId(version.authoring_run_id)}`;
+}
+
+// The current entry keeps one key, so its version queries are not mounted afresh when
+// the listing settles: a fresh mount refetches a failed listing, in a loop.
+export function entryKey(entry: HistoryEntry): string {
+	return entry.kind === "current"
+		? "current"
+		: entry.kind === "run"
+			? `run-${entry.run.id}`
+			: `version-${entry.version.version_id}`;
+}
+
 export function layoutHistory(
 	versions: readonly NetworkVersion[],
 	runs: readonly Run[],
@@ -69,8 +95,10 @@ export function layoutHistory(
 	const byId = new Map(
 		versions.map((version) => [version.version_id, version]),
 	);
+	const runsById = new Map(runs.map((run) => [run.id, run]));
 	const parentOf = parentFinder(versions);
 	const current = byId.get(currentId ?? "");
+	const foldedRun = runsById.get(current?.authoring_run_id ?? "");
 
 	const currentLine = new Set<string>();
 	for (
@@ -85,102 +113,133 @@ export function layoutHistory(
 			? 0
 			: 1;
 
-	const nextDown = new Map<string, string>();
-	const byLane: [NetworkVersion[], NetworkVersion[]] = [[], []];
-	for (const version of [...versions].sort(
-		(a, b) =>
-			newestFirst(a.created_at, b.created_at) ||
-			b.version_number - a.version_number,
-	)) {
-		const lane = byLane[versionLane(version.version_id)];
-		const above = lane.at(-1);
-		if (above !== undefined) {
-			nextDown.set(above.version_id, version.version_id);
+	// The entry a version is drawn as: undefined when it is not listed, null when it is
+	// listed but has no entry, as a results version whose run is not among the runs read.
+	const nodeOf = (id: string | undefined): string | null | undefined => {
+		const version = byId.get(id ?? "");
+		if (version === undefined) {
+			return undefined;
 		}
-		lane.push(version);
-	}
-	const fromNumber = (version: NetworkVersion): number | undefined => {
-		const parent = parentOf(version);
-		return parent === undefined || nextDown.get(version.version_id) === parent
-			? undefined
-			: byId.get(parent)?.version_number;
+		if (version.version_id === currentId) {
+			return "current";
+		}
+		if (version.authoring_run_id == null) {
+			return `version-${version.version_id}`;
+		}
+		const run = runsById.get(version.authoring_run_id);
+		return run === undefined ? null : `run-${run.id}`;
 	};
-	const branchOrigin = (id: string): number | undefined => {
+	const targetOf = (entry: HistoryEntry): string | undefined =>
+		entry.kind === "run"
+			? (entry.run.network?.version_id ?? undefined)
+			: entry.version === undefined
+				? undefined
+				: parentOf(entry.version);
+	const laneOf = (entry: HistoryEntry): Lane =>
+		entry.kind === "current"
+			? 0
+			: versionLane(
+					entry.kind === "run"
+						? entry.run.network?.version_id
+						: entry.version.version_id,
+				);
+
+	const earlier = [
+		...runs
+			.filter((run) => run !== foldedRun)
+			.map((run) => ({ at: run.submitted_at, entry: { kind: "run", run } })),
+		...versions
+			.filter(
+				(version) =>
+					version.version_id !== currentId && version.authoring_run_id == null,
+			)
+			.map((version) => ({
+				at: version.created_at,
+				entry: { kind: "version", version },
+			})),
+	] as { at: string; entry: HistoryEntry }[];
+	const all: HistoryEntry[] = [
+		{ kind: "current", version: current, run: foldedRun },
+		...earlier
+			.sort(
+				(a, b) =>
+					newestFirst(a.at, b.at) || sameSecond(b.entry) - sameSecond(a.entry),
+			)
+			.map(({ entry }) => entry),
+	];
+
+	const nextDown = new Map<string, string>();
+	const lastInLane: [string | undefined, string | undefined] = [
+		undefined,
+		undefined,
+	];
+	// A run stands in this order only for the results version it wrote.
+	const wroteVersion = new Set(
+		versions.flatMap((version) => version.authoring_run_id ?? []),
+	);
+	for (const entry of all) {
+		if (entry.kind === "run" && !wroteVersion.has(entry.run.id)) {
+			continue;
+		}
+		const lane = laneOf(entry);
+		const above = lastInLane[lane];
+		if (above !== undefined) {
+			nextDown.set(above, entryKey(entry));
+		}
+		lastInLane[lane] = entryKey(entry);
+	}
+	const fromLabel = (entry: HistoryEntry): string | undefined => {
+		if (entry.kind === "run") {
+			return undefined;
+		}
+		const parent = byId.get(targetOf(entry) ?? "");
+		return parent === undefined ||
+			nodeOf(parent.version_id) === nextDown.get(entryKey(entry))
+			? undefined
+			: versionLabel(parent);
+	};
+	const branchOrigin = (id: string | null | undefined): string | undefined => {
 		const seen = new Set<string>();
 		for (
-			let at = byId.get(id);
+			let at = byId.get(id ?? "");
 			at !== undefined && !seen.has(at.version_id);
 			at = byId.get(parentOf(at) ?? "")
 		) {
 			if (currentLine.has(at.version_id)) {
-				return at.version_number;
+				return versionLabel(at);
 			}
 			seen.add(at.version_id);
 		}
 		return undefined;
 	};
 
-	const earlier = [
-		...runs.map((run) => ({
-			at: run.submitted_at,
-			entry: { kind: "run", run },
-		})),
-		...versions
-			.filter((version) => version.version_id !== currentId)
-			.map((version) => ({
-				at: version.created_at,
-				entry: { kind: "version", version },
-			})),
-	] as { at: string; entry: HistoryEntry }[];
-	const entries: HistoryEntry[] = [
-		{ kind: "current", version: current },
-		...earlier
-			.sort(
-				(a, b) =>
-					newestFirst(a.at, b.at) || sameSecond(b.entry) - sameSecond(a.entry),
-			)
-			.slice(0, SHOWN_IN_HISTORY)
-			.map(({ entry }) => entry),
-	];
-
-	const versionOf = (entry: HistoryEntry): string | undefined =>
-		entry.kind === "run"
-			? (entry.run.network?.version_id ?? undefined)
-			: entry.version?.version_id;
-	const rows: HistoryRow[] = entries.map((entry) => {
-		const id = versionOf(entry);
-		const lane = entry.kind === "current" ? 0 : versionLane(id);
+	const rows: HistoryRow[] = all.slice(0, SHOWN_IN_HISTORY + 1).map((entry) => {
+		const lane = laneOf(entry);
 		return {
 			entry,
 			lane,
 			above: [],
 			below: [],
 			joins: false,
-			from:
-				entry.kind !== "run" && entry.version !== undefined
-					? fromNumber(entry.version)
-					: undefined,
-			branchFrom: lane === 1 && id !== undefined ? branchOrigin(id) : undefined,
+			from: fromLabel(entry),
+			branchFrom:
+				lane === 0
+					? undefined
+					: branchOrigin(
+							entry.kind === "run"
+								? entry.run.network?.version_id
+								: entry.version?.version_id,
+						),
 		};
 	});
 
-	const rowOfVersion = new Map<string, number>();
+	const rowOf = new Map(rows.map((row, index) => [entryKey(row.entry), index]));
 	rows.forEach((row, index) => {
-		if (row.entry.kind !== "run" && row.entry.version !== undefined) {
-			rowOfVersion.set(row.entry.version.version_id, index);
-		}
-	});
-	rows.forEach((row, index) => {
-		const target =
-			row.entry.kind === "run"
-				? versionOf(row.entry)
-				: row.entry.version === undefined
-					? undefined
-					: parentOf(row.entry.version);
-		if (target === undefined || !byId.has(target)) {
+		const node = nodeOf(targetOf(row.entry));
+		if (node === undefined) {
 			return;
 		}
-		const end = rowOfVersion.get(target) ?? rows.length;
+		const end = (node === null ? undefined : rowOf.get(node)) ?? rows.length;
 		if (end <= index) {
 			return;
 		}

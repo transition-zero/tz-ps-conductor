@@ -27,8 +27,17 @@ usual case of no branch.
 4. **At most two lanes**, drawn as an inline SVG column to the left of the entries.
 5. **Unchanged:** the 8 most recent entries after the current version
    (`SHOWN_IN_HISTORY`), merged by date; stored times are whole seconds, so a tie puts
-   a run first and versions by number, highest first; the loading skeleton; the read error line; the
-   links on versions and runs; the capability gate on Compare.
+   a run first and versions by number, highest first; the loading skeleton; the read
+   error line; the links on versions and runs; the capability gate on Compare.
+6. **A run's results version folds into the run's entry.** A version whose
+   `authoring_run_id` names a run is not an entry of its own: the run's entry stands for
+   it, and its "View results" link goes there. The 8 entries are counted after folding.
+   When the current version is a results version it stays the top entry, marked
+   `current`, titled "Results of run" and the run id's first 8 characters, with the run's
+   link; that run is not listed again below it. Decided by the owner, 2026-10-27.
+7. **Duplicate version numbers stay.** `version_number` counts depth, so two children of
+   v2 are both v3. The title, always shown, and the lanes tell them apart. Decided by the
+   owner, 2026-10-27.
 
 ## The lane rule
 
@@ -42,8 +51,13 @@ usual case of no branch.
 - **Lane 1 is every other version among the shown entries, and the runs made on it.**
   Its entries are faded and its lines dashed. Several side branches share it.
 - A line runs from each entry down to what it came from: a version to its parent, a run
-  to its version. A lane-1 line that reaches a lane-0 version joins into that version's
-  dot. A line whose target is listed but outside the shown window runs off the bottom.
+  to its version. A results version is the same node as its run, so a version made on
+  top of one runs to that run's entry, in the run's lane. A lane-1 line that reaches a
+  lane-0 entry joins into its dot. A line whose target is listed but outside the shown
+  window, or is a results version whose run is not among the runs read, runs off the
+  bottom.
+- "from" names the parent when it is not the next version, or run standing for one,
+  down the entry's lane: "from v2", or "from run 1e0f38df" for a results version.
 - With no lane-1 entry shown, the column is one lane wide.
 - When the current version is not in the listing, or the listing fails, every entry is
   in lane 0.

@@ -20,7 +20,13 @@ import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
-import { type HistoryRow, type Lane, layoutHistory } from "./history-lanes";
+import {
+	entryKey,
+	type HistoryRow,
+	type Lane,
+	layoutHistory,
+	shortRunId,
+} from "./history-lanes";
 import { RunLink, runFacts, runHistoryQueryOptions } from "./latest-run";
 import { NetworkLineage } from "./network-lineage";
 
@@ -100,11 +106,16 @@ export function NetworkHistory({
 			)}
 			<ol data-lanes={layout.laneCount} className="flex flex-col text-sm">
 				{(isPending ? layout.rows.slice(0, 1) : layout.rows).map((row) => (
-					<Entry key={entryKey(row)} row={row} laneCount={layout.laneCount}>
+					<Entry
+						key={entryKey(row.entry)}
+						row={row}
+						laneCount={layout.laneCount}
+					>
 						{row.entry.kind === "current" ? (
 							<CurrentEntry
 								network={network}
 								version={row.entry.version}
+								run={row.entry.run}
 								from={row.from}
 								isHistoryKept={isHistoryKept}
 							/>
@@ -123,16 +134,6 @@ export function NetworkHistory({
 			{isPending && <Skeleton className="h-24 w-full" />}
 		</PageSection>
 	);
-}
-
-// The current entry keeps one key, so its version queries are not mounted afresh when
-// the listing settles: a fresh mount refetches a failed listing, in a loop.
-function entryKey({ entry }: HistoryRow): string {
-	return entry.kind === "run"
-		? `run-${entry.run.id}`
-		: entry.kind === "current"
-			? "current"
-			: `version-${entry.version.version_id}`;
 }
 
 function Entry({
@@ -159,7 +160,7 @@ function Entry({
 					<span className="sr-only">
 						{row.branchFrom === undefined
 							? "On a side branch."
-							: `On a side branch from v${row.branchFrom}.`}
+							: `On a side branch from ${row.branchFrom}.`}
 					</span>
 				)}
 			</div>
@@ -233,27 +234,40 @@ function Dot({ row }: { row: HistoryRow }) {
 	);
 }
 
-function dateFrom(createdAt: string, from: number | undefined): string {
+function dateFrom(createdAt: string, from: string | undefined): string {
 	return from === undefined
 		? formatDate(createdAt)
-		: `${formatDate(createdAt)} · from v${from}`;
+		: `${formatDate(createdAt)} · from ${from}`;
 }
 
 function CurrentEntry({
 	network,
 	version,
+	run,
 	from,
 	isHistoryKept,
 }: {
 	network: Network;
 	version: NetworkVersion | undefined;
-	from: number | undefined;
+	run: Run | undefined;
+	from: string | undefined;
 	isHistoryKept: boolean;
 }) {
+	const authoringRun = version?.authoring_run_id;
 	return (
 		<>
 			<div className="flex items-center gap-2 font-medium">
-				<VersionName network={network} link="versions" />
+				{isHistoryKept && version !== undefined && authoringRun != null ? (
+					<Link
+						to="/projects/$project/networks/$name/versions"
+						params={{ project: network.project, name: network.name }}
+						className="text-link"
+					>
+						v{version.version_number} Results of run {shortRunId(authoringRun)}
+					</Link>
+				) : (
+					<VersionName network={network} link="versions" />
+				)}
 				{isHistoryKept && version !== undefined && (
 					<Badge variant="outline">current</Badge>
 				)}
@@ -263,6 +277,7 @@ function CurrentEntry({
 					{dateFrom(version.created_at, from)}
 				</span>
 			)}
+			{run !== undefined && <RunLink run={run} />}
 			{version?.description && (
 				<span className="text-muted-foreground">{version.description}</span>
 			)}
@@ -294,7 +309,7 @@ function VersionEntry({
 }: {
 	network: Network;
 	version: NetworkVersion;
-	from: number | undefined;
+	from: string | undefined;
 }) {
 	return (
 		<>
