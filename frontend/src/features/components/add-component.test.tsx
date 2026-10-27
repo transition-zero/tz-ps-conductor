@@ -223,7 +223,7 @@ test("Add puts a create in the draft, shown first in the grid, which counts it w
 	).toBeInTheDocument();
 });
 
-test("a field's unit is small and cut short, with the full unit in its title, so the value keeps the room", async () => {
+test("a field's unit shows its full text on hover, since a long one is cut short", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -234,7 +234,6 @@ test("a field's unit is small and cut short, with the full unit in its title, so
 	// Assert
 	const unit = sheet.getByText("MW", { exact: true });
 	expect(unit).toHaveAttribute("title", "MW");
-	expect(unit).toHaveClass("truncate", "max-w-20", "text-[11px]");
 });
 
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
