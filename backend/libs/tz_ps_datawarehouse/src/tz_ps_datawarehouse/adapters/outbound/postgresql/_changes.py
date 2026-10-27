@@ -70,9 +70,10 @@ async def build_model_change(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, network: NetworkModel
 ) -> tuple[Change, VersionFields]:
     written = build_network_as_written(request.key, network, request.status)
-    document = written.model_dump(mode="json")
+    document = written.serialize_with_series_lengths()
+    incoming = build_incoming_components_and_values(document, dict(written.iterate_series_values()))
     in_parent = await read_version_components_and_values(connection, parent.lineage)
-    change = build_change(in_parent, build_incoming_components_and_values(document))
+    change = build_change(in_parent, incoming)
     return change, build_fields(document, request.title, request.description)
 
 
