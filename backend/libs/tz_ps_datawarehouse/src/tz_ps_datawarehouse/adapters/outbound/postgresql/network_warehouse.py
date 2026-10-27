@@ -310,7 +310,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             await asyncio.to_thread(
                 write_handover_objects, self._attachment, handover, topology, series
             )
-            await self._confirm_still_held(key, rows.found)
+            await self._validate_still_held(key, rows.found)
         except Exception:
             handover.discard()
             raise
@@ -332,13 +332,13 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         ]
         try:
             await asyncio.to_thread(copy_series, self._attachment, target, selected)
-            await self._confirm_still_held(key, rows.found)
+            await self._validate_still_held(key, rows.found)
         except Exception:
             target.discard()
             raise
         return rows.build_record(key)
 
-    async def _confirm_still_held(self, key: NetworkKey, found: VersionAt) -> None:
+    async def _validate_still_held(self, key: NetworkKey, found: VersionAt) -> None:
         """A copy runs after its read's transaction ends, so a delete in between takes rows
         the copy then lacks. A deleted version never comes back, and its number is never
         given again."""
