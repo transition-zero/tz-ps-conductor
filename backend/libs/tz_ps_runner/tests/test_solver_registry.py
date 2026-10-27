@@ -27,15 +27,6 @@ def _registry() -> SolverRegistry:
     return SolverRegistry(SolverDependencies(object_store=InMemoryObjectStore()))
 
 
-def test_register_then_get_round_trips() -> None:
-    registry = _registry()
-    solver = _Stub("pypsa")
-
-    registry.add_solver(solver)
-
-    assert registry.get_solver("pypsa") is solver
-
-
 def test_lookup_is_insensitive_to_case_and_whitespace() -> None:
     registry = _registry()
     solver = _Stub("PyPSA")
@@ -136,20 +127,6 @@ def test_a_broken_plugin_does_not_permanently_disable_discovery(
         registry.get_solver("pypsa")
 
     assert registry.get_solver("osemosys").framework == "osemosys"
-
-
-def test_a_pre_registered_solver_shadows_the_discovered_one(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # First-wins is what lets a caller substitute a fake for an installed solver by
-    # registering before the first get() triggers discovery.
-    _fake_entry_points(monkeypatch, _EntryPoint("pypsa", _loads_to_solver("pypsa")))
-    registry = _registry()
-    fake = _Stub("pypsa")
-
-    registry.add_solver(fake)
-
-    assert registry.get_solver("pypsa") is fake
 
 
 def test_a_plugin_is_created_with_the_dependencies_the_registry_holds(

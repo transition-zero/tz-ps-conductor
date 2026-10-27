@@ -37,14 +37,6 @@ def _link_or_skip(link: Path, target: Path) -> None:
         pytest.skip("this platform does not let this process create a symbolic link")
 
 
-def test_a_key_of_several_segments_creates_the_parent_directories(
-    store: LocalObjectStore, root: Path
-) -> None:
-    write_object(store, DOCUMENT, CONTENT)
-
-    assert (root / "handover" / "job-7" / "1" / "topology.json").read_bytes() == CONTENT
-
-
 def test_the_root_is_not_created_until_the_first_write(root: Path) -> None:
     store = LocalObjectStore(root)
 

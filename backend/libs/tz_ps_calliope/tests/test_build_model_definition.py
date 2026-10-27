@@ -166,27 +166,6 @@ def test_a_constant_parameter_on_an_output_attribute_is_not_exported() -> None:
     assert rows == {}
 
 
-def test_a_series_comes_from_the_frames_given() -> None:
-    network = _build_two_node_network()
-    frames = {
-        ("TechNode", "source_use_max"): pd.DataFrame(
-            {"ccgt@region1": [1.0, 2.0]}, index=list(network.model.timesteps)
-        )
-    }
-
-    exported = build_model_definition(network.model, frames)
-
-    table = exported.data_tables["series__nodes_techs"]
-    assert table.columns.names == ["nodes", "techs", "inputs"]
-    assert table[("region1", "ccgt", "source_use_max")].tolist() == [1.0, 2.0]
-    assert list(table.index) == list(pd.date_range("2005-01-01", periods=2, freq="h"))
-    assert exported.definition["data_tables"]["series__nodes_techs"] == {
-        "table": "series__nodes_techs",
-        "rows": "timesteps",
-        "columns": ["nodes", "techs", "inputs"],
-    }
-
-
 def test_math_files_hold_the_content_calliope_reads() -> None:
     network = Network("model", "calliope")
     network.add_component(

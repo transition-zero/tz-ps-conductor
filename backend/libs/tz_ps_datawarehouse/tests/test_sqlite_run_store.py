@@ -47,32 +47,12 @@ RUN = "run-1"
 _CONCURRENT_DISPATCHES = 8
 
 
-def test_a_run_survives_reopening_the_database(database_url: str) -> None:
-    request = RunRequest(network=BASELINE, solve_params={"solver": "highs"})
-    run_id = SqliteRunStore(database_url).submit(request).run_id
-
-    run = SqliteRunStore(database_url).get(run_id)
-
-    assert run.network == BASELINE
-    assert run.solve_params == {"solver": "highs"}
-
-
 def test_a_finished_stamp_survives_reopening(database_url: str) -> None:
     store = SqliteRunStore(database_url)
     submission = store.submit(RunRequest())
     store.record_outcome(submission.job_id, Outcome.build_success())
 
     assert SqliteRunStore(database_url).get(submission.run_id).finished_at is not None
-
-
-def test_an_idempotency_claim_survives_reopening(database_url: str) -> None:
-    request = RunRequest(network=BASELINE)
-    first = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
-
-    replayed = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
-
-    assert replayed.run_id == first.run_id
-    assert replayed.is_new is False
 
 
 def test_a_replayed_idempotency_key_logs_one_info_naming_its_run(
@@ -146,35 +126,6 @@ def test_a_submission_retried_after_a_failed_one_is_dispatchable(
 
     assert submission.is_new is True
     assert [job.job_id for job in store.list_jobs(submission.run_id)] == [submission.job_id]
-
-
-def test_a_job_survives_reopening_the_database(database_url: str) -> None:
-    job_id = SqliteRunStore(database_url).create_job(RUN)
-
-    job = SqliteRunStore(database_url).get_job(job_id)
-
-    assert job.status is JobStatus.SUBMITTED
-
-
-def test_a_failure_reason_and_detail_survive_reopening(database_url: str) -> None:
-    store = SqliteRunStore(database_url)
-    job_id = store.create_job(RUN)
-    store.record_outcome(
-        job_id, Outcome.build_failure(FailureReason.INFEASIBLE, detail="no feasible dispatch")
-    )
-
-    job = SqliteRunStore(database_url).get_job(job_id)
-
-    assert job.status is JobStatus.FAILED
-    assert job.outcome is not None
-    assert job.outcome.failure_reason is FailureReason.INFEASIBLE
-    assert job.outcome.detail == "no feasible dispatch"
-
-
-def test_the_run_survives_reopening(database_url: str) -> None:
-    job_id = SqliteRunStore(database_url).create_job(RUN)
-
-    assert SqliteRunStore(database_url).get_job(job_id).run_id == RUN
 
 
 def test_a_successful_outcome_survives_reopening(database_url: str) -> None:

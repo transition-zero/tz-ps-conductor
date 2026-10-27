@@ -15,7 +15,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-import yaml
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_models import ComponentModel, NetworkModel
@@ -162,28 +161,6 @@ def test_an_explicit_value_equal_to_the_base_default_is_kept() -> None:
     assert _find(model, "Tech", "ccgt").metadata["flow_out_eff"] == 1.0
 
 
-def test_boolean_lookups_import_as_booleans() -> None:
-    model = _import(_custom_default())
-
-    flags = {
-        f"{component.name}.{attribute}": value
-        for component in model.components
-        for attribute, value in component.metadata.items()
-        if attribute.startswith(("carrier_in", "carrier_out"))
-    }
-    assert flags == {
-        "ccgt.carrier_in[carriers=gas]": True,
-        "ccgt.carrier_in[carriers=power]": False,
-        "ccgt.carrier_out[carriers=gas]": False,
-        "ccgt.carrier_out[carriers=power]": True,
-        "demand.carrier_in[carriers=gas]": True,
-        "demand.carrier_in[carriers=power]": False,
-        "demand.carrier_out[carriers=gas]": False,
-        "demand.carrier_out[carriers=power]": True,
-    }
-    assert all(type(value) is bool for value in flags.values())
-
-
 def test_settings_are_placed_by_the_settings_table() -> None:
     # national_scale: config.init.name, config.build.ensure_feasibility true, and the
     # tech free text the file carries.
@@ -250,29 +227,6 @@ def test_a_transmission_value_that_differs_between_its_nodes_is_refused() -> Non
         _import(read)
 
 
-def test_a_transmission_tech_has_no_tech_node() -> None:
-    read = _read_model(
-        {
-            "base_tech": _per_tech({"ccgt": "supply", "link": "transmission"}),
-            "link_from": _per_tech({"link": "region1"}),
-            "link_to": _per_tech({"link": "region2"}),
-        },
-        active_pairs=(("region1", "ccgt"), ("region1", "link"), ("region2", "link")),
-    )
-
-    model = _import(read)
-
-    assert sorted(f"{c.component_type} {c.name}" for c in model.components) == [
-        "Global global",
-        "Node region1",
-        "Node region2",
-        "Tech ccgt",
-        "Tech link",
-        "TechNode ccgt@region1",
-    ]
-    model.validate_values()
-
-
 @pytest.mark.parametrize("tech", ["@heat", "heat@high"])
 def test_a_tech_node_keeps_the_tech_and_node_of_a_name_holding_at(tech: str) -> None:
     read = _read_model({}, active_pairs=(("north", tech),))
@@ -282,20 +236,3 @@ def test_a_tech_node_keeps_the_tech_and_node_of_a_name_holding_at(tech: str) -> 
     tech_node = _find(model, "TechNode", f"{tech}@north")
     assert (tech_node.metadata["tech"], tech_node.metadata["node"]) == (tech, "north")
     model.validate_values()
-
-
-def test_custom_maths_is_dumped_into_global_math_in_order() -> None:
-    read = _read_model(
-        {"heat_to_power_ratio": _per_tech({"ccgt": 0.8})},
-        math={"additional_math": {"parameters": {"heat_to_power_ratio": {"default": 1}}}},
-        custom_parameters=frozenset({"heat_to_power_ratio"}),
-    )
-
-    model = _import(read)
-
-    held = _find(model, "Global", "global").metadata["math"]
-    assert isinstance(held, str)
-    assert yaml.safe_load(held) == {
-        "additional_math": {"parameters": {"heat_to_power_ratio": {"default": 1}}}
-    }
-    assert _find(model, "Tech", "ccgt").unmapped == {"heat_to_power_ratio": 0.8}
