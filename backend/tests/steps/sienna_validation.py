@@ -342,8 +342,8 @@ def _(sienna_context: SiennaContext) -> None:
 
 @given(
     parsers.parse(
-        'a Sienna network in which deleting the generator "{name}" is refused because carried '
-        "data references it"
+        'a Sienna network whose save is refused after the generator "{name}" is deleted, '
+        "because carried data references it"
     )
 )
 def _(sienna_context: SiennaContext, name: str) -> None:

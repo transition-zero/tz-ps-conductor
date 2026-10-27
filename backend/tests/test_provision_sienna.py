@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import sys
 import tarfile
 import tomllib
 from collections.abc import Mapping, Sequence
@@ -24,6 +25,8 @@ _JULIAUP_URL = "https://example.invalid/juliaup.tar.gz"
 _JULIA_URL = "https://example.invalid/julia.tar.gz"
 _JULIA_VERSION = "1.13.2"
 _PROFILES = (".profile", ".bashrc", ".bash_profile", ".zshrc", ".zprofile")
+# On Windows the layout looks for juliaup.exe and julia.exe.
+_EXE = ".exe" if sys.platform == "win32" else ""
 
 
 def _build_archive(members: Mapping[str, bytes]) -> bytes:
@@ -37,8 +40,10 @@ def _build_archive(members: Mapping[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-_JULIAUP_ARCHIVE = _build_archive({"./juliaup": b"#!/bin/sh\n", "./julia": b"#!/bin/sh\n"})
-_JULIA_ARCHIVE = _build_archive({f"julia-{_JULIA_VERSION}/bin/julia": b"#!/bin/sh\n"})
+_JULIAUP_ARCHIVE = _build_archive(
+    {f"./juliaup{_EXE}": b"#!/bin/sh\n", f"./julia{_EXE}": b"#!/bin/sh\n"}
+)
+_JULIA_ARCHIVE = _build_archive({f"julia-{_JULIA_VERSION}/bin/julia{_EXE}": b"#!/bin/sh\n"})
 
 
 def _write_pins(path: Path, *, juliaup: bytes, julia: bytes) -> Path:
