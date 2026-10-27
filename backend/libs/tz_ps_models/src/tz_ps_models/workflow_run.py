@@ -49,18 +49,6 @@ class StepRecord(BaseModel):
     detail: StorableText | None = None
 
 
-class RequiredStep(BaseModel):
-    """A step that a run calls, as the process that started the run had it: ``package`` is
-    the distribution whose entry point announced ``module``."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    name: StorableText
-    version: int
-    module: StorableText
-    package: StorableText
-
-
 def _validate_storable_values(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     _validate_storable_json(dict(values))
     return values
@@ -76,6 +64,18 @@ def _validate_storable_json(value: JsonValue) -> None:
         for key, element in value.items():
             validate_storable_text(key)
             _validate_storable_json(element)
+
+
+class RequiredStep(BaseModel):
+    """A step that a run calls, as the process that started the run had it: ``package`` is
+    the distribution whose entry point announced ``module``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: StorableText
+    version: int
+    module: StorableText
+    package: StorableText
 
 
 class WorkflowRunRequest(BaseModel):
