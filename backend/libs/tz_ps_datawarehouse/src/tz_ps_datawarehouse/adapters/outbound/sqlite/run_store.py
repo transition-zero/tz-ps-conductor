@@ -103,20 +103,24 @@ class SqliteRunStore(DurableRunStore):
             validate_storable_text(idempotency_key)
         if idempotency_key is None:
             return self._create_run(request, None)
-        replayed = self._replay(idempotency_key, request)
-        return replayed if replayed is not None else self._claim(idempotency_key, request)
+        replayed = self._find_replayed_submission(idempotency_key, request)
+        return (
+            replayed if replayed is not None else self._submit_keyed_run(idempotency_key, request)
+        )
 
-    def _claim(self, idempotency_key: str, request: RunRequest) -> RunSubmission:
+    def _submit_keyed_run(self, idempotency_key: str, request: RunRequest) -> RunSubmission:
         """Take the key, or yield to whoever took it between our read and our insert."""
         try:
             return self._create_run(request, idempotency_key)
         except IntegrityError:
-            replayed = self._replay(idempotency_key, request)
+            replayed = self._find_replayed_submission(idempotency_key, request)
             if replayed is None:
                 raise
             return replayed
 
-    def _replay(self, idempotency_key: str, request: RunRequest) -> RunSubmission | None:
+    def _find_replayed_submission(
+        self, idempotency_key: str, request: RunRequest
+    ) -> RunSubmission | None:
         with self._engine.connect() as connection:
             row = connection.execute(
                 _STATEMENTS.build_claimed_run_query(idempotency_key)
@@ -225,7 +229,7 @@ class SqliteRunStore(DurableRunStore):
             "finished_at": _serialize_time(datetime.now(UTC)),
         }
         with self._engine.begin() as connection:
-            if not _advance(connection, job_id, values):
+            if not _update_live_job(connection, job_id, values):
                 return report_refused_outcome(self._get_job(connection, job_id), outcome)
             closing = RunClosing(outcome.is_success, output_version_id, measurements)
             connection.execute(_STATEMENTS.build_run_close(job_id, closing))
@@ -237,7 +241,7 @@ class SqliteRunStore(DurableRunStore):
             logged = LoggedAttempt(self._get_job(connection, job_id).run_id, job_id, attempt)
             written = connection.execute(_build_append_to_a_live_job(logged, lines)).rowcount
             if written:
-                _drop_the_lines_past_the_cap(connection, logged, self._log_cap)
+                _discard_the_lines_past_the_cap(connection, logged, self._log_cap)
         logger.debug(
             "logged %d of %d lines for job %r attempt %d", written, len(lines), job_id, attempt
         )
@@ -248,7 +252,7 @@ class SqliteRunStore(DurableRunStore):
             dropped = connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged)).rowcount
             if dropped:
                 connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
-                _count_a_restart(connection, logged)
+                _record_a_restart(connection, logged)
         logger.info(
             "restarted the log of job %r attempt %d: %d lines dropped", job_id, attempt, dropped
         )
@@ -271,7 +275,7 @@ class SqliteRunStore(DurableRunStore):
                 return RunLog(attempt=None, lines=[])
             window = _LOG_STATEMENTS.build_window_query(run_id, chosen, after, limit)
             rows = list(connection.execute(window))
-            restarts = _count_the_restarts(connection, chosen)
+            restarts = _read_restart_count(connection, chosen)
         lines = sorted((build_log_line(row) for row in rows), key=lambda line: line.seq)
         logger.debug("read %d log lines of run %r", len(lines), run_id)
         return RunLog(attempt=chosen._replace(restart=restarts), lines=lines)
@@ -361,14 +365,14 @@ def _create_run_row(connection: Connection, run: NewRun) -> None:
     connection.execute(_STATEMENTS.build_run_insert(run))
 
 
-def _count_a_restart(connection: Connection, logged: LoggedAttempt) -> None:
+def _record_a_restart(connection: Connection, logged: LoggedAttempt) -> None:
     """Call inside the transaction that drops the attempt's lines, which holds SQLite's one
     write lock, so no other restart writes between the update and the insert."""
     if not connection.execute(_LOG_STATEMENTS.build_restart_count_update(logged)).rowcount:
         connection.execute(_LOG_STATEMENTS.build_first_restart_insert(logged))
 
 
-def _count_the_restarts(connection: Connection, attempt: JobAttempt) -> int:
+def _read_restart_count(connection: Connection, attempt: JobAttempt) -> int:
     count = connection.execute(_LOG_STATEMENTS.build_restart_count_query(attempt)).scalar()
     return count or 0
 
@@ -378,7 +382,7 @@ def _find_latest_attempt(connection: Connection, run_id: str) -> JobAttempt | No
     return build_job_attempt(latest.one_or_none())
 
 
-def _drop_the_lines_past_the_cap(
+def _discard_the_lines_past_the_cap(
     connection: Connection, logged: LoggedAttempt, cap: LogCap
 ) -> None:
     """Runs after the append's insert, so its reads see this transaction's write lock and
@@ -408,5 +412,5 @@ def _create_job_row(connection: Connection, run_id: str, job_id: str) -> None:
     connection.execute(_STATEMENTS.build_job_insert(run_id, job_id))
 
 
-def _advance(connection: Connection, job_id: str, values: dict[str, Any]) -> bool:
+def _update_live_job(connection: Connection, job_id: str, values: dict[str, Any]) -> bool:
     return bool(connection.execute(_STATEMENTS.build_job_advance(job_id, values)).rowcount)

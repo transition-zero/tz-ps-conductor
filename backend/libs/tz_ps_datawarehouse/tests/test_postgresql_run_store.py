@@ -108,13 +108,13 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
     submission = runs.submit(RunRequest())
     line = LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="first try")
     runs.append_log(submission.job_id, 1, [line])
-    count_the_restarts = postgresql_run_store._count_the_restarts
+    count_the_restarts = postgresql_run_store._read_restart_count
 
     async def restart_then_count(connection: AsyncConnection, attempt: JobAttempt) -> int:
         other.restart_log(submission.job_id, 1)
         return await count_the_restarts(connection, attempt)
 
-    monkeypatch.setattr(postgresql_run_store, "_count_the_restarts", restart_then_count)
+    monkeypatch.setattr(postgresql_run_store, "_read_restart_count", restart_then_count)
 
     # Act
     log = runs.read_log(submission.run_id, limit=10)

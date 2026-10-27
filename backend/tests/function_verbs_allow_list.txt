@@ -160,13 +160,7 @@ tz_ps_datawarehouse.adapters.outbound.sqlite._migrations.env:_apply_migrations
 tz_ps_datawarehouse.adapters.outbound.sqlite._migrations.env:run_migrations_online
 tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_advance
 tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_report_refused_outcome
-tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:SqliteRunStore._claim
-tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:SqliteRunStore._replay
 tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:SqliteRunStore.exists
-tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:_advance
-tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:_count_a_restart
-tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:_count_the_restarts
-tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:_drop_the_lines_past_the_cap
 tz_ps_datawarehouse.adapters.outbound._run_records:report_refused_dispatch
 tz_ps_datawarehouse.adapters.outbound._run_records:report_refused_outcome
 tz_ps_datawarehouse.adapters.outbound.sync_wrappers:SyncDurableRunStore.exists

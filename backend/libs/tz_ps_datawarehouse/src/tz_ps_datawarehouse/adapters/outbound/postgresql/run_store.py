@@ -6,7 +6,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, override
 
 from sqlalchemy import Row, Select
 from sqlalchemy.exc import IntegrityError
@@ -124,23 +124,25 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             validate_storable_text(idempotency_key)
         if idempotency_key is None:
             return await self._create_run(NewRun(uuid.uuid4().hex, request, None))
-        replayed = await self._replay(idempotency_key, request)
+        replayed = await self._find_replayed_submission(idempotency_key, request)
         if replayed is not None:
             return replayed
-        return await self._claim(NewRun(uuid.uuid4().hex, request, idempotency_key))
+        return await self._submit_keyed_run(NewRun(uuid.uuid4().hex, request, idempotency_key))
 
-    async def _claim(self, run: NewRun) -> RunSubmission:
+    async def _submit_keyed_run(self, run: NewRun) -> RunSubmission:
         """Take the key, or yield to whoever took it between our read and our insert."""
         assert run.idempotency_key is not None
         try:
             return await self._create_run(run)
         except IntegrityError:
-            replayed = await self._replay(run.idempotency_key, run.request)
+            replayed = await self._find_replayed_submission(run.idempotency_key, run.request)
             if replayed is None:
                 raise
             return replayed
 
-    async def _replay(self, idempotency_key: str, request: RunRequest) -> RunSubmission | None:
+    async def _find_replayed_submission(
+        self, idempotency_key: str, request: RunRequest
+    ) -> RunSubmission | None:
         async with self._engine.connect() as connection:
             claimed = await connection.execute(_STATEMENTS.build_claimed_run_query(idempotency_key))
             row = claimed.one_or_none()
@@ -181,6 +183,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         logger.debug("read run %r with its latest attempt", run_id)
         return build_run_view(row)
 
+    @override
     async def exists(self, run_id: str) -> bool:
         async with self._engine.connect() as connection:
             found = await connection.execute(_STATEMENTS.build_run_id_query(run_id))
@@ -251,7 +254,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         closing = RunClosing(outcome.is_success, output_version_id, measurements)
         close = _STATEMENTS.build_run_close(job_id, closing)
         async with self._engine.begin() as connection:
-            if not await _advance(connection, job_id, values):
+            if not await _update_live_job(connection, job_id, values):
                 return report_refused_outcome(await _get_job(connection, job_id), outcome)
             await connection.execute(close)
         logger.info("job %r finished %s", job_id, outcome.status.value)
@@ -259,14 +262,14 @@ class PostgresqlRunStore(AsyncDurableRunStore):
 
     async def append_log(self, job_id: str, attempt: int, lines: Sequence[LogLine]) -> None:
         async with self._engine.begin() as connection:
-            locked = await _lock_job(connection, job_id)
+            locked = await _read_locked_job(connection, job_id)
             # The job row is locked, so no cancel or outcome lands between this check and
             # the insert, and a line that arrives after the job ended is not kept.
             written = lines if locked.status in LIVE_STATUSES else ()
             logged = LoggedAttempt(locked.run_id, job_id, attempt)
             if written:
                 await connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, written))
-                await _drop_the_lines_past_the_cap(connection, logged, self._log_cap)
+                await _discard_the_lines_past_the_cap(connection, logged, self._log_cap)
         logger.debug(
             "logged %d of %d lines for job %r attempt %d",
             len(written),
@@ -277,12 +280,12 @@ class PostgresqlRunStore(AsyncDurableRunStore):
 
     async def restart_log(self, job_id: str, attempt: int) -> None:
         async with self._engine.begin() as connection:
-            locked = await _lock_job(connection, job_id)
+            locked = await _read_locked_job(connection, job_id)
             logged = LoggedAttempt(locked.run_id, job_id, attempt)
             deleted = await connection.execute(_LOG_STATEMENTS.build_attempt_delete(logged))
             if deleted.rowcount:
                 await connection.execute(_LOG_STATEMENTS.build_restart_marker_insert(logged))
-                await _count_a_restart(connection, logged)
+                await _record_a_restart(connection, logged)
         logger.info(
             "restarted the log of job %r attempt %d: %d lines dropped",
             job_id,
@@ -312,7 +315,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
                 return RunLog(attempt=None, lines=[])
             window = _LOG_STATEMENTS.build_window_query(run_id, chosen, after, limit)
             rows = (await connection.execute(window)).all()
-            restarts = await _count_the_restarts(connection, chosen)
+            restarts = await _read_restart_count(connection, chosen)
         lines = sorted((build_log_line(row) for row in rows), key=lambda line: line.seq)
         logger.debug("read %d log lines of run %r", len(lines), run_id)
         return RunLog(attempt=chosen._replace(restart=restarts), lines=lines)
@@ -365,12 +368,14 @@ async def _get_job(connection: AsyncConnection, job_id: str) -> Job:
     return build_job(row)
 
 
-async def _advance(connection: AsyncConnection, job_id: str, values: dict[str, Any]) -> bool:
+async def _update_live_job(
+    connection: AsyncConnection, job_id: str, values: dict[str, Any]
+) -> bool:
     advanced = await connection.execute(_STATEMENTS.build_job_advance(job_id, values))
     return bool(advanced.rowcount)
 
 
-async def _lock_job(connection: AsyncConnection, job_id: str) -> Row[Any]:
+async def _read_locked_job(connection: AsyncConnection, job_id: str) -> Row[Any]:
     """Locks the job row, so two writes to one attempt's log run one after the other."""
     locked = await connection.execute(_STATEMENTS.build_job_query(job_id).with_for_update())
     row: Row[Any] | None = locked.one_or_none()
@@ -379,7 +384,7 @@ async def _lock_job(connection: AsyncConnection, job_id: str) -> Row[Any]:
     return row
 
 
-async def _count_a_restart(connection: AsyncConnection, logged: LoggedAttempt) -> None:
+async def _record_a_restart(connection: AsyncConnection, logged: LoggedAttempt) -> None:
     """Call with the job row locked, so no other restart writes between the update and the
     insert."""
     counted = await connection.execute(_LOG_STATEMENTS.build_restart_count_update(logged))
@@ -387,7 +392,7 @@ async def _count_a_restart(connection: AsyncConnection, logged: LoggedAttempt) -
         await connection.execute(_LOG_STATEMENTS.build_first_restart_insert(logged))
 
 
-async def _count_the_restarts(connection: AsyncConnection, attempt: JobAttempt) -> int:
+async def _read_restart_count(connection: AsyncConnection, attempt: JobAttempt) -> int:
     count = await connection.execute(_LOG_STATEMENTS.build_restart_count_query(attempt))
     return count.scalar() or 0
 
@@ -397,7 +402,7 @@ async def _find_latest_attempt(connection: AsyncConnection, run_id: str) -> JobA
     return build_job_attempt(latest.one_or_none())
 
 
-async def _drop_the_lines_past_the_cap(
+async def _discard_the_lines_past_the_cap(
     connection: AsyncConnection, logged: LoggedAttempt, cap: LogCap
 ) -> None:
     """A later drop takes the lines after the marker and adds to its count."""
