@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -8,6 +9,10 @@ from typing import Any, NamedTuple
 
 import pytest
 from embedded_postgres.postgres_server import PostgresServer
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     DurableRunStore,
     LogCap,
@@ -57,6 +62,43 @@ def restartable_postgresql_server() -> Iterator[PostgresServer]:
 @pytest.fixture()
 def restartable_postgresql_url(restartable_postgresql_server: PostgresServer) -> Iterator[str]:
     yield from create_test_database(build_server_url(restartable_postgresql_server))
+
+
+@pytest.fixture()
+def answered_numbers() -> Iterator[list[str]]:
+    """Every statement whose answer held the column of series numbers, ``values``."""
+    statements: list[str] = []
+
+    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if "values" in [column[0] for column in cursor.description or ()]:
+            statements.append(statement)
+
+    event.listen(Engine, "after_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "after_cursor_execute", record)
+
+
+@pytest.fixture()
+def read_postgresql() -> Callable[..., list[Any]]:
+    """Runs one statement on its own connection, beside the warehouse's own."""
+    return _read_postgresql
+
+
+def _read_postgresql(
+    url: str, statement: str, parameters: dict[str, Any] | None = None
+) -> list[Any]:
+    async def run() -> list[Any]:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                found = await connection.execute(text(statement), parameters or {})
+                return list(found.all())
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(run())
 
 
 @pytest.fixture()
@@ -148,6 +190,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
     storage = StorageConfig(
         warehouse_kind=WarehouseKind.POSTGRESQL,
         warehouse_url=request.getfixturevalue("postgresql_url"),
+        root_path=str(root),
     )
     warehouse = build_warehouse(storage)
     request.addfinalizer(warehouse.stop)

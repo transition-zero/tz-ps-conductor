@@ -1017,7 +1017,6 @@ class TestGetRecord:
             networks.get_record(KEY)
 
 
-@pytest.mark.usefixtures("needs_series")
 class TestGetDocument:
     """A comparison reads two versions of a network that may each hold a year of series,
     so the document is answered as stored, with no model built and no partition read."""

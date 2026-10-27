@@ -162,6 +162,7 @@ erDiagram
         boolean boolean_value
         float8[] curve_x
         float8[] values "one number for each timestep"
+        int length "a series' count of values"
         int added_in FK "version number"
     }
     VALUE_REMOVAL {
@@ -282,6 +283,7 @@ CREATE TABLE value (
   boolean_value   boolean,
   curve_x         float8[],
   values          float8[],
+  length          int,                        -- a series' count of values
   added_in        int NOT NULL,
   UNIQUE (row_id, network_id),
   FOREIGN KEY (network_id, added_in) REFERENCES version ON DELETE CASCADE,
@@ -295,7 +297,9 @@ CREATE TABLE value (
       AND num_nonnulls(number_value, integer_value, text_value, boolean_value) = 0
     WHEN 'series' THEN "values" IS NOT NULL
       AND num_nonnulls(number_value, integer_value, text_value, boolean_value, curve_x) = 0
-    ELSE false END)
+    ELSE false END),
+  CONSTRAINT ck_value_length CHECK (length IS NOT DISTINCT FROM
+    CASE value_kind WHEN 'series' THEN cardinality("values") END)
 );
 CREATE INDEX ON value (network_id, added_in);
 CREATE INDEX ON value (network_id, component_type, component_name, attribute);
@@ -313,6 +317,8 @@ CREATE TABLE value_removal (
 ```
 
 A value row holds one attribute, so a change to `p_nom` writes one row and not the component's whole body. Every series is a value row, short or long. The 512-value limit, `max_inline_series_length`, exists for JSON files, and this backend does not apply it. An output row is the same shape with `is_output` true, so the indexes serve a search on an output scalar such as `p_nom_opt` the same way they serve an input.
+
+A series row also holds its `length`. PostgreSQL keeps a long array in TOAST, its separate storage for large values, and `cardinality("values")` must load the whole array from there to count it. A read that needs only the length, such as the series index, reads `length` and leaves the numbers in TOAST. The check `ck_value_length` keeps the two in agreement.
 
 A removal row carries `network_id` so that its foreign keys can name the version that removed the row and a row of the same network; the version's key is the network and the number together. A keyframe row carries it for the same reason, so that a keyframe lists only rows of its own network. The two keys cost about 0.2 s on a bulk save of 200,000 values, and about 1 s on each keyframe of 200,000 rows.
 
