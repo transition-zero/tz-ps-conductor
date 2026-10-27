@@ -600,6 +600,7 @@ export function SeriesGridPage({
 								onPaste: paste,
 								onCellRangeClear: clear,
 								onCellRangeFillDown: fillDown,
+								onUndo: history.undo,
 							})}
 							actions={
 								<>

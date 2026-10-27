@@ -921,6 +921,28 @@ test("Undo takes back the last action", async () => {
 	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.9");
 });
 
+test("Ctrl+Z in the grid undoes the last action", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	const user = userEvent.setup();
+	await user.click(await cell(0, "ES1-solar"));
+	await user.paste("0.4\n0.5");
+	await waitFor(async () =>
+		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5"),
+	);
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(1, "ES1-solar")).toHaveTextContent("0.2"),
+	);
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+});
+
 test("Undo forgets the actions taken on another network", async () => {
 	// Arrange
 	arrangeSeries();

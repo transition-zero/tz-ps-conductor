@@ -213,7 +213,7 @@ export function ComponentTypeGridPage({
 		[type],
 	);
 	const clearSelection = useCallback(() => select([]), [select]);
-	const { clearRefusal, focus, undoable } = useComponentsEditor();
+	const { clearRefusal, focus, undoable, undo } = useComponentsEditor();
 	const focusCell = useMemo(
 		() =>
 			focus?.type === type
@@ -410,6 +410,7 @@ export function ComponentTypeGridPage({
 				onCellRangeChange={changeRange}
 				onCellRangeClear={(range) => writeCells(rangeCells(range, ""))}
 				menuItems={menuItems}
+				onUndo={undo}
 				onPaste={(text, target) => {
 					const { cells, dropped } = pastedCells(text, target);
 					writeCells(cells);

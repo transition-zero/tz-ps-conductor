@@ -138,7 +138,7 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
   - a bulk planner that parses each cell, skips the ones that cannot take the value, and lists them;
   - Set selected cells, clear and paste on the component grid page.
 - **`frontend/src/features/series/`:** `RangeDialog`'s typed range gives way to the selected range for Fill down and Set range, and Ctrl/Cmd+D fills down as the menu's Fill down does; paste fills the range; the page-local history moves to the shared undo.
-- **A shared undo hook** for bulk edits, in `features/` beside the drafts, with its button in each grid's draft bar.
+- **A shared undo hook** for bulk edits, in `features/` beside the drafts, with its button in each grid's draft bar, and Ctrl/Cmd+Z in either grid while no cell is being edited; an editor keeps the key for its own text.
 - **`frontend/CLAUDE.md`:** a row in Shared pieces for the range and bulk planner, and a Grids rule that a range is the wrapper's.
 - **`docs/specs/2026-10-26-grid-cell-range-design.md`:** this design.
 
@@ -155,5 +155,5 @@ The toolbar grew Set selected cells, Copy with headers and Delete beside the fil
 | Ctrl/Cmd+C copies TSV without headers; Ctrl/Cmd+Shift+C and Copy with headers copy with headers | wrapper test, with `navigator.clipboard.writeText` stubbed |
 | A right-click outside the range selects the cell; the menu's items act on the range; off the range's columns no menu opens | `data-grid-range.test.tsx` |
 | Delete in the menu deletes the checked rows, else the range's rows | `component-type-grid-page.test.tsx` |
-| A bulk edit is one draft change, and Undo restores the draft as it was | both grid page tests |
+| A bulk edit is one draft change, and Undo, by its button or Ctrl/Cmd+Z, restores the draft as it was | both grid page tests |
 | Fill down, from the menu or Ctrl/Cmd+D, and Set range in the series grid act on the selected range | `series-grid-page.test.tsx` |

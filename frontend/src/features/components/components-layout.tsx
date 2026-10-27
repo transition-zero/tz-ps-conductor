@@ -68,11 +68,11 @@ export function ComponentsLayout({
 		() => readDraft(project, network),
 		(before) => writeDraft(project, network, before),
 	);
-	const { undoable } = history;
+	const { undoable, undo } = history;
 
 	const editor = useMemo<ComponentsEditor>(
-		() => ({ refusals: refused, clearRefusal, focus, undoable }),
-		[refused, clearRefusal, focus, undoable],
+		() => ({ refusals: refused, clearRefusal, focus, undoable, undo }),
+		[refused, clearRefusal, focus, undoable, undo],
 	);
 
 	return (

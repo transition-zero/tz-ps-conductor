@@ -15,6 +15,7 @@ export interface ComponentsEditor {
 	clearRefusal: (type: string, key: string, field?: string) => void;
 	focus: CellTarget | undefined;
 	undoable: (change: () => void) => void;
+	undo: () => void;
 }
 
 const NOTHING: ComponentsEditor = {
@@ -22,6 +23,7 @@ const NOTHING: ComponentsEditor = {
 	clearRefusal: () => {},
 	focus: undefined,
 	undoable: (change) => change(),
+	undo: () => {},
 };
 
 export const ComponentsEditorContext = createContext(NOTHING);

@@ -118,6 +118,9 @@ interface DataGridProps<TRow> {
 	// Ctrl/Cmd+D on a range of two or more rows. The grid then keeps the key from the
 	// browser, whose own use of it is to bookmark the page.
 	onCellRangeFillDown?: (range: CellRange) => void;
+	// Ctrl/Cmd+Z in a cell that is not being edited; an editor keeps the key for its
+	// own text.
+	onUndo?: () => void;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -284,6 +287,7 @@ export function DataGrid<TRow>({
 	menuItems = [],
 	onCellRangeClear,
 	onCellRangeFillDown,
+	onUndo,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
@@ -294,6 +298,7 @@ export function DataGrid<TRow>({
 		onChange: (shown) => onCellRangeChange?.(shown),
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
+		onUndo,
 	});
 	const defaultColDef = useMemo(
 		() =>

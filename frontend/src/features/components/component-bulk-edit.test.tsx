@@ -362,6 +362,49 @@ describe("undoing", () => {
 		expect(undoButton()).toBeDisabled();
 	});
 
+	test.each(["Control", "Meta"])(
+		"%s+Z in the grid undoes, as the Undo button does",
+		async (modifier) => {
+			// Arrange
+			const user = await renderGenerators();
+			await user.click(cell("solar", "p_nom"));
+			await user.keyboard("{Shift>}");
+			await user.click(cell("ccgt", "p_max_pu"));
+			await user.keyboard("{/Shift}");
+			await user.paste("7\t8");
+			await waitFor(() =>
+				expect(patches()).toMatchObject({ ccgt: { p_max_pu: 7 } }),
+			);
+
+			// Act
+			await user.keyboard(`{${modifier}>}z{/${modifier}}`);
+
+			// Assert
+			await waitFor(() => expect(patches()).toEqual({ hydro: "delete" }));
+			expect(undoButton()).toBeDisabled();
+		},
+	);
+
+	test("Ctrl+Z while a cell is being edited undoes the typing, not the draft", async () => {
+		// Arrange
+		const user = await renderGenerators();
+		await user.click(cell("solar", "p_nom"));
+		await user.paste("7");
+		await waitFor(() =>
+			expect(patches()).toMatchObject({ solar: { p_nom: 7 } }),
+		);
+		await user.click(cell("ccgt", "p_nom"));
+		await user.keyboard("{Enter}");
+		await screen.findByRole("textbox", { name: "P Nom" });
+
+		// Act
+		await user.keyboard("{Control>}z{/Control}");
+
+		// Assert
+		expect(patches()).toMatchObject({ solar: { p_nom: 7 } });
+		expect(undoButton()).toBeEnabled();
+	});
+
 	test("Undo takes back a single cell's edit", async () => {
 		// Arrange
 		const user = await renderGenerators();
