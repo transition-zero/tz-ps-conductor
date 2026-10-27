@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Annotated, Any, TypeAlias
 
 import numpy as np
@@ -40,26 +40,47 @@ def _validate_float_array(
         array = _build_real_float_array(values)
     except (TypeError, ValueError):
         # numpy does not say which item it refused, and pydantic does.
-        numbers = validate_numbers(np.asarray(values, dtype=object).tolist())
+        numbers = validate_numbers(_list_items(values))
         array = np.array(numbers, dtype=np.float64)
     if array.ndim != 1:
         raise ValueError(f"values must be one-dimensional, and these have {array.ndim} dimensions")
-    array.flags.writeable = False
-    return array
+    return _build_read_only_view(array)
 
 
 def _build_real_float_array(values: object) -> npt.NDArray[np.float64]:
-    # numpy casts a complex array to float64 by dropping the imaginary part, with only a warning.
-    if getattr(getattr(values, "dtype", None), "kind", None) == "c":
+    if _is_complex(values):
         raise TypeError("a complex number has no float64 form")
     return np.array(values, dtype=np.float64)
 
 
-def set_arrays_read_only(values: Iterable[object]) -> None:
+def _list_items(values: object) -> object:
+    # pydantic reads a numpy complex scalar as its real part, and refuses a Python complex number.
+    if _is_complex(values):
+        return np.asarray(values).tolist()
+    return np.asarray(values, dtype=object).tolist()
+
+
+def _is_complex(values: object) -> bool:
+    # numpy casts a complex number to float64 by dropping the imaginary part, with only a warning,
+    # and a list of numpy complex scalars has no dtype of its own to check.
+    try:
+        return np.asarray(values).dtype.kind == "c"
+    except ValueError:
+        return False
+
+
+def _build_read_only_view(array: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
+    # numpy lets a caller turn writes back on for an array that owns its data, but not for a
+    # view of a read-only array.
+    array.flags.writeable = False
+    return array.view()
+
+
+def set_arrays_read_only(held: MutableMapping[str, object]) -> None:
     """A copy, a deep copy and an unpickled array are writeable whatever the original was."""
-    for value in values:
+    for key, value in list(held.items()):
         if isinstance(value, np.ndarray):
-            value.flags.writeable = False
+            held[key] = _build_read_only_view(value)
 
 
 def serialize_json_numbers(array: npt.NDArray[np.float64]) -> list[float | str]:
