@@ -14,6 +14,7 @@ import {
 } from "./cell-range";
 import { toTsv, writeClipboard } from "./clipboard";
 import { columnId, type DataGridColumn } from "./columns";
+import type { GridCell, PasteTarget } from "./paste";
 
 export interface CellRange {
 	rowIds: string[];
@@ -82,6 +83,17 @@ function rangeOf(api: GridApi, store: CellRangeStore): CellRange | undefined {
 		: { rowIds, colIds: shown.colIds };
 }
 
+function shownFrom(api: GridApi, rowIndex: number): string[] {
+	const ids: string[] = [];
+	for (let index = rowIndex; index < api.getDisplayedRowCount(); index++) {
+		const id = api.getDisplayedRowAtIndex(index)?.id;
+		if (id !== undefined) {
+			ids.push(id);
+		}
+	}
+	return ids;
+}
+
 function focusedRange(api: GridApi): CellRange | undefined {
 	const focused = focusedCoord(api);
 	const rowId =
@@ -141,6 +153,9 @@ interface CellRangeOptions<TRow> {
 	enabled: boolean;
 	columns: DataGridColumn<TRow>[];
 	onChange: ((range: CellRange | undefined) => void) | undefined;
+	onClear: ((range: CellRange) => void) | undefined;
+	onFillDown: ((range: CellRange) => void) | undefined;
+	onUndo: (() => void) | undefined;
 }
 
 export function useCellRange<TRow>({
@@ -148,11 +163,14 @@ export function useCellRange<TRow>({
 	enabled,
 	columns,
 	onChange,
+	onClear,
+	onFillDown,
+	onUndo,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() => cellRangeStore(() => rangeColumnIds(api())));
-	const latest = useRef({ columns, onChange });
+	const latest = useRef({ columns, onChange, onClear, onFillDown, onUndo });
 	useLayoutEffect(() => {
-		latest.current = { columns, onChange };
+		latest.current = { columns, onChange, onClear, onFillDown, onUndo };
 	});
 	const reported = useRef<string>("null");
 	const repaintQueued = useRef(false);
@@ -307,10 +325,36 @@ export function useCellRange<TRow>({
 			const command = (event.ctrlKey || event.metaKey) && !event.altKey;
 			const key = event.key.toLowerCase();
 			const step = ARROWS[event.key];
+			const {
+				onClear: clear,
+				onFillDown: fillDown,
+				onUndo: undo,
+			} = latest.current;
 			if (command && key === "a") {
 				selectAll(grid);
 			} else if (command && key === "c") {
 				copyRange(grid, event.shiftKey);
+			} else if (
+				undo !== undefined &&
+				command &&
+				key === "z" &&
+				!event.shiftKey
+			) {
+				undo();
+			} else if (fillDown !== undefined && command && key === "d") {
+				const range = rangeOf(grid, store);
+				if (range !== undefined && range.rowIds.length > 1) {
+					fillDown(range);
+				}
+			} else if (
+				clear !== undefined &&
+				!command &&
+				(event.key === "Delete" || event.key === "Backspace")
+			) {
+				const range = rangeOf(grid, store) ?? focusedRange(grid);
+				if (range !== undefined) {
+					clear(range);
+				}
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
 			} else {
@@ -347,6 +391,35 @@ export function useCellRange<TRow>({
 					: (rangeOf(grid, store) ?? focusedRange(grid));
 			},
 			sync: report,
+			pasteTarget(): PasteTarget | undefined {
+				const grid = api();
+				if (grid === undefined) {
+					return undefined;
+				}
+				const range = rangeOf(grid, store);
+				const top = store.rectangle()?.rowIndices[0];
+				const start =
+					range === undefined || top === undefined
+						? focusedCoord(grid)
+						: { rowIndex: top, colId: range.colIds[0] ?? "" };
+				const rowId =
+					start === undefined
+						? undefined
+						: grid.getDisplayedRowAtIndex(start.rowIndex)?.id;
+				if (start === undefined || rowId === undefined) {
+					return undefined;
+				}
+				const ids = rangeColumnIds(grid);
+				const at: GridCell = { rowId, colId: start.colId };
+				return {
+					at,
+					rows: shownFrom(grid, start.rowIndex),
+					columns: ids.includes(at.colId)
+						? ids.slice(ids.indexOf(at.colId))
+						: [],
+					range,
+				};
+			},
 			// Native listeners on the element around the grid. The key listener captures,
 			// so a key the range takes never reaches ag-grid's own navigation.
 			attach(element: HTMLElement | null) {

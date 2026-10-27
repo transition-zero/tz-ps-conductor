@@ -1,11 +1,16 @@
-import { PlusIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import {
+	CursorTextIcon,
+	PlusIcon,
+	TrashIcon,
+	UploadSimpleIcon,
+} from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
@@ -13,7 +18,13 @@ import { NetworkButtons } from "#/features/networks/network-buttons";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
-import { DataGrid } from "#/lib/data-grid";
+import {
+	type CellRange,
+	DataGrid,
+	type DataGridMenuItem,
+	type PastedCell,
+	pastedCells,
+} from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import {
@@ -42,6 +53,7 @@ import { useDeleteComponents } from "./delete/use-delete-components";
 import { componentBody, type DraftRow, overlayRows } from "./draft/draft";
 import { useComponentsEditor } from "./editor-context";
 import type { FieldHelper } from "./field-helper";
+import { inRange, planCells, rangeCells, toastSkipped } from "./grid/bulk-edit";
 import { ColumnChooser, useColumnChoice } from "./grid/column-chooser";
 import { columnarBodies } from "./grid/columnar-export";
 import {
@@ -53,6 +65,7 @@ import {
 } from "./grid/columns";
 import { draftEdits } from "./grid/draft-edits";
 import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
+import { SetCellsDialog } from "./grid/set-cells-dialog";
 import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
 import { componentRowsQueryOptions } from "./rows/component-rows";
@@ -200,7 +213,7 @@ export function ComponentTypeGridPage({
 		[type],
 	);
 	const clearSelection = useCallback(() => select([]), [select]);
-	const { clearRefusal, focus } = useComponentsEditor();
+	const { clearRefusal, focus, undoable, undo } = useComponentsEditor();
 	const focusCell = useMemo(
 		() =>
 			focus?.type === type
@@ -228,9 +241,76 @@ export function ComponentTypeGridPage({
 	}, [rows, selected]);
 
 	const edits = useMemo(
-		() => draftEdits({ project, network, base, type, incoming, clearRefusal }),
-		[project, network, base, type, incoming, clearRefusal],
+		() =>
+			draftEdits({
+				project,
+				network,
+				base,
+				type,
+				incoming,
+				clearRefusal,
+				undoable,
+			}),
+		[project, network, base, type, incoming, clearRefusal, undoable],
 	);
+	const [shownRange, setShownRange] = useState<{
+		type: string;
+		range: CellRange | undefined;
+	}>({ type, range: undefined });
+	const range = shownRange.type === type ? shownRange.range : undefined;
+	const changeRange = useCallback(
+		(range: CellRange | undefined) => setShownRange({ type, range }),
+		[type],
+	);
+	// Read through a ref so the editors' Ctrl/Cmd+Enter does not rebuild the columns
+	// on every change of range.
+	const latest = useRef({ rows, fields, series, range, edits });
+	useLayoutEffect(() => {
+		latest.current = { rows, fields, series, range, edits };
+	});
+	const writeCells = useCallback((cells: readonly PastedCell[]) => {
+		const { rows, fields, series, edits } = latest.current;
+		const { writes, skipped } = planCells(cells, rows, fields, series);
+		edits.editCells(writes);
+		toastSkipped(skipped);
+	}, []);
+	const setRange = useCallback(
+		(row: DraftRow, field: string, text: string, value: unknown) => {
+			const { range, edits } = latest.current;
+			if (inRange(range, row.key, field)) {
+				writeCells(rangeCells(range, text));
+			} else {
+				edits.edit(row, field, value);
+			}
+		},
+		[writeCells],
+	);
+	const [setting, setSetting] = useState<CellRange>();
+	const deleting = useMemo(() => {
+		if (selectedRows.length > 0 || range === undefined) {
+			return selectedRows;
+		}
+		const ids = new Set(range.rowIds);
+		return rows.filter((row) => ids.has(row.key) && row.status !== "deleted");
+	}, [rows, selectedRows, range]);
+	const menuItems = useMemo(
+		(): DataGridMenuItem[] => [
+			{
+				label: "Set selected cells…",
+				icon: <CursorTextIcon />,
+				onSelect: setSetting,
+			},
+			{
+				label: `Delete ${plural(deleting.length, "component")}`,
+				icon: <TrashIcon />,
+				variant: "destructive",
+				disabled: deleting.length === 0 || deletes.reading,
+				onSelect: () => void deletes.start(deleting),
+			},
+		],
+		[deleting, deletes.reading, deletes.start],
+	);
+
 	const costField = fields.find((field) =>
 		costCalculatorHelper.offers(field, type),
 	);
@@ -256,6 +336,7 @@ export function ComponentTypeGridPage({
 				series,
 				openSeries,
 				...edits,
+				setRange,
 				duplicate: (row) => setSourced({ mode: "duplicate", row }),
 				editRow: (row) => setSourced({ mode: "edit", row }),
 				remove: (row) => void deletes.start([row]),
@@ -272,6 +353,7 @@ export function ComponentTypeGridPage({
 			series,
 			openSeries,
 			edits,
+			setRange,
 			deletes.start,
 		],
 	);
@@ -325,6 +407,19 @@ export function ComponentTypeGridPage({
 				rowClasses={DRAFT_ROW_CLASSES}
 				focusCell={focusCell}
 				cellRange
+				onCellRangeChange={changeRange}
+				onCellRangeClear={(range) => writeCells(rangeCells(range, ""))}
+				menuItems={menuItems}
+				onUndo={undo}
+				onPaste={(text, target) => {
+					const { cells, dropped } = pastedCells(text, target);
+					writeCells(cells);
+					if (dropped > 0) {
+						toast(
+							`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
+						);
+					}
+				}}
 				filterPlaceholder="Filter rows…"
 				exportName={`${network}-${type}`}
 				exportJson={componentBody}
@@ -335,15 +430,6 @@ export function ComponentTypeGridPage({
 				summary={summaryOf(count, selected.length, seriesIndex.isError)}
 				actions={
 					<>
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={selectedRows.length === 0 || deletes.reading}
-							onClick={() => void deletes.start(selectedRows)}
-						>
-							<TrashIcon data-icon="inline-start" />
-							Delete
-						</Button>
 						{costField !== undefined && (
 							<BulkCostCalculatorButton
 								disabled={selectedRows.length === 0}
@@ -355,13 +441,24 @@ export function ComponentTypeGridPage({
 									? {}
 									: { lengthLabel: costLength.display_name })}
 								timesteps={networkRead.timesteps ?? NONE}
-								onApply={(writes) =>
-									edits.editMany(
-										selectedRows,
-										costField.name,
-										new Map(writes.map(({ key, value }) => [key, value])),
-									)
-								}
+								onApply={(writes) => {
+									const values = new Map(
+										writes.map(({ key, value }) => [key, value]),
+									);
+									edits.editCells(
+										selectedRows.flatMap((row) =>
+											values.has(row.key)
+												? [
+														{
+															row,
+															field: costField.name,
+															value: values.get(row.key),
+														},
+													]
+												: [],
+										),
+									);
+								}}
 							/>
 						)}
 						<ColumnChooser
@@ -405,6 +502,15 @@ export function ComponentTypeGridPage({
 				onOpenChange={(open) => {
 					if (!open) {
 						setSeriesOf(undefined);
+					}
+				}}
+			/>
+			<SetCellsDialog
+				open={setting !== undefined}
+				onClose={() => setSetting(undefined)}
+				onSet={(text) => {
+					if (setting !== undefined) {
+						writeCells(rangeCells(setting, text));
 					}
 				}}
 			/>

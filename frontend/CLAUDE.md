@@ -254,11 +254,15 @@ them is a review finding. Paths are under `src/`.
 | A series' side sheet | `SeriesSheet` | `features/series/series-sheet` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's series draft | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/series/series-draft-store` |
-| A paste as cell edits, Fill down or Set range, cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
+| A series grid's cells that are not numbers | `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
-| A rectangle of grid cells a person selects and copies, reported as its row and column ids in display order; its right-click menu, with a page's own items | `DataGrid`'s `cellRange`, `onCellRangeChange`, `CellRange`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
+| A rectangle of grid cells a person selects and copies, reported as its row and column ids in display order; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items | `DataGrid`'s `cellRange`, `onCellRangeChange`, `CellRange`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
+| A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted | `DataGrid`'s `onPaste`, `PasteTarget`, `pastedCells` | `lib/data-grid` |
+| Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `rangeCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
+| A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |
+| A draft's Undo, 20 whole drafts deep, and its button in the draft bar; a change made around it, another network or an emptied draft clears it | `useUndoHistory`, `UndoHistory`, `UndoButton` | `features/components/undo-history` |
 | A bool field's checkbox | `BoolToggle` | `features/components/bool-toggle` |
 | A pop-out tool beside a field's input | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
