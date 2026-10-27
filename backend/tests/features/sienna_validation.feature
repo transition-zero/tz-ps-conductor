@@ -73,7 +73,7 @@ Feature: Sienna validation
   # back the component the delete answered, which keeps its Sienna id. An association row
   # has no Sienna id of its own in schema 0.2.0.
   Scenario: The modeller finds and repairs the blocked delete
-    Given a Sienna network in which deleting the generator "gas-1" is refused because carried data references it
+    Given a Sienna network whose save is refused after the generator "gas-1" is deleted, because carried data references it
     When the modeller lists the carried data of the saved network
     Then the list shows the plant association, with no Sienna id, and that it references "gas-1"
     When the modeller restores "gas-1" and saves
