@@ -105,9 +105,10 @@ class TestAParameterHoldsAReadOnlyFloat64Array:
         [
             np.array(["2020-01-01", "2020-01-02"], dtype="datetime64[ns]"),
             np.array([1, 2], dtype="timedelta64[s]"),
+            np.array([1, 2], dtype="timedelta64[ns]"),
             [np.datetime64("2020-01-01", "ns")],
         ],
-        ids=["dates", "durations", "a list of dates"],
+        ids=["dates", "durations", "nanosecond durations", "a list of dates"],
     )
     def test_a_time_is_refused_rather_than_cut_to_its_count_of_units(self, written: Any) -> None:
         with pytest.raises(ValidationError, match="valid number"):
