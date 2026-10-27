@@ -26,7 +26,10 @@ test.describe("a type opened from the tree", () => {
 		);
 		const main = page.getByRole("main");
 		await expect(
-			main.getByRole("heading", { name: "Generator 12", level: 1 }),
+			main.getByRole("heading", { name: "Generator", level: 1 }),
+		).toBeVisible();
+		await expect(
+			main.getByText("12 components", { exact: true }),
 		).toBeVisible();
 		await expect(
 			main.getByRole("columnheader", { name: "P Nom MW" }),
@@ -104,7 +107,7 @@ test("the columns chosen persist across a reload, and Default columns restores t
 	).toBeVisible();
 });
 
-test("the quick filter, a column sort and Export CSV work on the rows shown", async ({
+test("the quick filter, a column sort and the CSV export work on the rows shown", async ({
 	page,
 	request,
 }, testInfo) => {
@@ -140,13 +143,14 @@ test("the quick filter, a column sort and Export CSV work on the rows shown", as
 
 	// Act
 	const download = page.waitForEvent("download");
-	await main.getByRole("button", { name: "Export CSV" }).click();
+	await main.getByRole("button", { name: "Export" }).click();
+	await page.getByRole("menuitem", { name: "CSV (selected columns)" }).click();
 
 	// Assert
 	const file = await (await download).path();
 	const lines = (await readFile(file, "utf8")).trim().split(/\r?\n/);
 	expect(lines).toHaveLength(3);
-	expect(lines[0]).toContain("Name");
+	expect(lines[0]).toMatch(/^"?name"?,/);
 	expect(lines[1]).toMatch(/^"?fr-nuclear"?,/);
 	expect(lines[2]).toMatch(/^"?es-nuclear"?,/);
 });

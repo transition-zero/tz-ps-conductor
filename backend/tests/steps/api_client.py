@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_http.app import build_app
 from tz_ps_http.routes import JSON_MEDIA_TYPE
 
@@ -99,29 +98,35 @@ _POLL_TIMEOUT_SECONDS = 120.0
 
 
 def build_client(
-    stack: ExitStack, overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None
+    stack: ExitStack,
+    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
+    allowed_origins: Sequence[str] = (),
 ) -> TestClient:
     """A client over a fresh app. Server exceptions are returned rather than raised, so a
     scenario can read the problem document the catch-all handler writes."""
-    app = build_app()
+    app = build_app(allowed_origins=allowed_origins)
     for dependency, replacement in (overrides or {}).items():
         app.dependency_overrides[dependency] = replacement
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
-_WAREHOUSE_KIND_BY_BACKEND = {
-    "git-backed": WarehouseKind.GIT,
-    "file-backed": WarehouseKind.NON_VERSIONED,
-}
-
-
 # Through the config, not a dependency override, so the app's runner shares the routes'
 # backend.
-def build_client_on(stack: ExitStack, monkeypatch: pytest.MonkeyPatch, backend: str) -> TestClient:
-    kind = _WAREHOUSE_KIND_BY_BACKEND[backend]
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"warehouse_kind": kind.value}}))
+def build_client_on(
+    stack: ExitStack, monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]
+) -> TestClient:
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
     clear_dependencies()
     return build_client(stack)
+
+
+def build_config(
+    default_storage: Mapping[str, str], sections: Mapping[str, Mapping[str, object]]
+) -> dict[str, object]:
+    """``sections`` over the run's default storage, so a test that writes its own config
+    keeps the run's warehouse."""
+    storage = {**default_storage, **sections.get("storage", {})}
+    return {**sections, "storage": storage} if storage else dict(sections)
 
 
 # TestClient's own return type resolves to Any under strict mypy, so pin it in one place.

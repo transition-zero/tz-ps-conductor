@@ -53,8 +53,9 @@
  */
 import type { NetworkVersion } from './networkVersion.ts';
 
+/**
+ * A file-backed warehouse lists one version with no parent; `GET /capabilities` says whether this server keeps history.
+ */
 export interface NetworkVersionPage {
   items: NetworkVersion[];
-  /** Whether the storage keeps a version a write replaces. False on a file-backed warehouse, which lists one version with no parent. */
-  keeps_history: boolean;
 }

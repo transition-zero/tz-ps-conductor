@@ -45,16 +45,18 @@ class StoredValue:
 
 
 @dataclass(frozen=True)
-class NetworkContent:
+class IncomingComponentsAndValues:
     components: frozenset[ComponentKey]
     values: Mapping[ValueKey, StoredValue]
 
 
-def build_network_content(document: Mapping[str, Any]) -> NetworkContent:
+def build_incoming_components_and_values(
+    document: Mapping[str, Any],
+) -> IncomingComponentsAndValues:
     components = [_build_component_key(body) for body in document.get("components") or ()]
     values = dict(_iterate_body_values(document.get("components") or ()))
     values.update(_iterate_parameter_values(document.get("parameters") or ()))
-    return NetworkContent(frozenset(components), values)
+    return IncomingComponentsAndValues(frozenset(components), values)
 
 
 def _build_component_key(body: Mapping[str, Any]) -> ComponentKey:
@@ -144,6 +146,9 @@ def serialize_stored_value(value: StoredValue) -> dict[str, Any]:
         "boolean_value": value.boolean_value,
         "curve_x": None if value.curve_x is None else list(value.curve_x),
         "values": None if value.values is None else [float(number) for number in value.values],
+        "length": len(value.values)
+        if value.value_kind == SERIES and value.values is not None
+        else None,
     }
 
 
@@ -172,8 +177,9 @@ def build_document_without_series(
     value_rows: Iterable[Row[Any]],
 ) -> dict[str, Any]:
     """The document as stored, which a handover's topology also holds: ``value_rows`` are
-    those of ``build_live_values_without_series_query``, so each series is named as held
-    in parquet. Raises KeyError when a value names a component the version does not hold."""
+    those of ``build_values_in_version_without_series_query``, so each series is named as
+    held in parquet. Raises KeyError when a value names a component the version does not
+    hold."""
     rows = _Rows(key, version, component_rows, value_rows)
     return _build_document(rows, _build_parameter_without_series)
 
@@ -189,17 +195,21 @@ def _build_document(
     rows: _Rows, build_parameter: Callable[[Row[Any]], dict[str, Any]]
 ) -> dict[str, Any]:
     bodies = {
-        (row.component_type, row.name): {"component_type": row.component_type, "name": row.name}
+        ComponentKey(row.name, row.component_type): {
+            "component_type": row.component_type,
+            "name": row.name,
+        }
         for row in rows.components
     }
     parameters: list[dict[str, Any]] = []
     for row in rows.values:
-        body = bodies[(row.component_type, row.component_name)]
+        body = bodies[ComponentKey(row.component_name, row.component_type)]
         if row.value_kind == SCALAR:
             target = body.setdefault(UNMAPPED, {}) if row.is_unmapped else body
             target[row.attribute] = _as_scalar(row)
         else:
             parameters.append(build_parameter(row))
+    # Sorted, so a list of one type answers in the same order on every backend.
     components = [bodies[key] for key in sorted(bodies)]
     return _build_network_document(rows, components, parameters)
 
@@ -215,6 +225,7 @@ def _build_network_document(
         "status": rows.version.status,
         "metadata": rows.version.metadata,
         "timesteps": list(rows.version.timesteps),
+        "constraints": rows.version.constraints,
         "components": components,
         "parameters": parameters,
     }

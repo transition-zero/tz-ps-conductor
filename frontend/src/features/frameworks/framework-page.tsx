@@ -13,15 +13,15 @@ import {
 	getGetFrameworkSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
 } from "#/sdk/generated/registry/registry";
-import { Badge } from "#/ui/components/badge";
 import {
 	PageBody,
 	PageHeader,
+	PageHeaderActions,
 	PageHeaderHeading,
-	PageHeaderSubtitle,
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { WRAPPED } from "./columns";
+import { FrameworkVersion } from "./framework-version";
 
 export async function loadFrameworkPage(
 	queryClient: QueryClient,
@@ -56,20 +56,17 @@ export function FrameworkPage({ framework }: { framework: string }) {
 			<PageHeader>
 				<PageHeaderHeading>
 					<PageHeaderTitle>{described.name}</PageHeaderTitle>
-					<PageHeaderSubtitle className="flex items-center gap-2">
-						{described.version !== null && (
-							<Badge variant="outline">{described.version}</Badge>
-						)}
-						<span>Component types</span>
-					</PageHeaderSubtitle>
 				</PageHeaderHeading>
+				<PageHeaderActions>
+					<FrameworkVersion framework={framework} />
+				</PageHeaderActions>
 			</PageHeader>
 			<DataGrid
 				columns={columns}
 				rows={types.items}
 				rowId={typeId}
 				filterPlaceholder="Filter component types…"
-				exportFileName={`${framework}-component-types.csv`}
+				exportName={`${framework}-component-types`}
 			/>
 		</PageBody>
 	);

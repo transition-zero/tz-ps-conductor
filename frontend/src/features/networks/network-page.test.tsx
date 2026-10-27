@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetComponentReferrersQueryKey,
 	getListAllComponentsQueryKey,
@@ -33,6 +34,7 @@ import {
 } from "#/sdk/generated/registry/registry.msw";
 import { storeDraft, storedDraft } from "#/test/draft";
 import {
+	capabilities,
 	componentPage,
 	componentTypeDescription,
 	componentTypeSummary,
@@ -64,7 +66,6 @@ test("the network page shows its name, framework and version", async () => {
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(7, "Battery cost -18%")],
-			keeps_history: true,
 		}),
 	);
 
@@ -81,46 +82,59 @@ test("the network page shows its name, framework and version", async () => {
 	expect(await screen.findByText("Battery cost -18%")).toBeInTheDocument();
 });
 
-test.each([
-	[
-		"monthly",
-		["2030-01-01T00:00", "2030-02-01T00:00", "2030-03-01T00:00"],
-		"3 timesteps, 2030-01-01T00:00 to 2030-03-01T00:00, monthly",
-	],
-	[
-		"quarterly",
-		["2030-01-01T00:00", "2030-04-01T00:00", "2030-07-01T00:00"],
-		"3 timesteps, 2030-01-01T00:00 to 2030-07-01T00:00, quarterly",
-	],
-])(
-	"the network page's header summarises the current version's %s time axis and components",
-	async (_, timesteps, summary) => {
-		// Arrange
-		server.use(
-			getGetNetworkMockHandler(
-				network("Iberia 2035", "iberia-base", {
-					timesteps,
-					component_counts: { generators: 32, buses: 2 },
-				}),
-			),
-			getListFrameworkComponentTypesMockHandler(
-				componentTypeSummaryPage([
-					componentTypeSummary("Bus", "buses"),
-					componentTypeSummary("Generator", "generators"),
-				]),
-			),
-		);
+test("on storage that keeps one version, the network page names it the current version", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("one version")),
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", { version_id: "a1b2c3" }),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [version(1, "", { version_id: "a1b2c3" })],
+		}),
+	);
 
-		// Act
-		await renderWithRouter({
-			initialLocation: "/projects/Iberia%202035/networks/iberia-base",
-		});
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
 
-		// Assert
-		expect(await screen.findByText(summary)).toBeVisible();
-		expect(await screen.findByText("2 buses, 32 generators")).toBeVisible();
-	},
-);
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Current version" }),
+	).toBeVisible();
+	expect(screen.queryByRole("link", { name: /^v1/ })).toBeNull();
+});
+
+test("the network page's framework sits beside the breadcrumbs, its version in the page, with no summary line", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				timesteps: ["2030-01-01T00:00", "2030-02-01T00:00"],
+				component_counts: { generators: 32, buses: 2 },
+			}),
+		),
+		getListNetworkVersionsMockHandler({
+			items: [version(1, "", { version_id: "iberia-base-v1" })],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+	});
+
+	// Assert
+	const banner = within(await screen.findByRole("banner"));
+	expect(await banner.findByRole("link", { name: "PyPSA" })).toBeVisible();
+	expect(banner.getByRole("button", { name: "Network actions" })).toBeVisible();
+	expect(
+		await within(screen.getByRole("main")).findByRole("link", { name: /^v1/ }),
+	).toBeVisible();
+	expect(screen.queryByText(/timesteps, 2030-01-01T00:00 to/)).toBeNull();
+	expect(screen.queryByText("2 buses, 32 generators")).toBeNull();
+});
 
 test("the network page's framework links to that framework's component types", async () => {
 	// Arrange
@@ -178,10 +192,11 @@ test("the network page counts its components by type, each linking to its grid",
 		"href",
 		"/projects/Iberia%202035/networks/iberia-base/components/generators",
 	);
-	expect(summary.getAllByRole("link").map((link) => link.textContent)).toEqual([
-		"Bus2",
-		"Generator4",
-	]);
+	expect(
+		summary
+			.getAllByRole("link")
+			.map((link) => link.textContent?.match(/^\D+\d+/)?.[0]),
+	).toEqual(["Bus2", "Generator4"]);
 	expect(summary.queryByRole("link", { name: /^Line/ })).toBeNull();
 });
 
@@ -255,7 +270,6 @@ test("a version listing without the network's version says the version is unknow
 		),
 		getListNetworkVersionsMockHandler({
 			items: [version(6, "Baseline")],
-			keeps_history: true,
 		}),
 	);
 
@@ -265,8 +279,11 @@ test("a version listing without the network's version says the version is unknow
 	});
 
 	// Assert
-	expect(await screen.findByText("Unknown version")).toBeInTheDocument();
-	expect(screen.queryByText("Baseline")).not.toBeInTheDocument();
+	const current = within(
+		await screen.findByRole("region", { name: "Current version" }),
+	);
+	expect(await current.findByText("Unknown version")).toBeInTheDocument();
+	expect(current.queryByText("Baseline")).not.toBeInTheDocument();
 });
 
 test("a version listing that fails says the version is unavailable", async () => {
@@ -308,7 +325,7 @@ function describedBase(description: string) {
 		}),
 		getListNetworkVersionsMockHandler(() => {
 			state.versionListings += 1;
-			return { items: [], keeps_history: true };
+			return { items: [] };
 		}),
 		http.get("*/projects/:project/networks/:name", () =>
 			Response.json(state.stored),

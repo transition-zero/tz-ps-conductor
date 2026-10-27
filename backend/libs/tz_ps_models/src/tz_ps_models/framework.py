@@ -4,11 +4,18 @@ import hashlib
 import json
 import warnings
 from abc import abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
+from tz_ps_models.constraints import (
+    ConstraintProblem,
+    ConstraintVocabulary,
+    CustomConstraint,
+    QuantityMatchCount,
+    list_syntax_problems,
+)
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -174,6 +181,8 @@ class Framework(Protocol):
                 component_type.model_dump(mode="json") for component_type in self.component_types
             ],
             "solve_options": self.solve_options.model_dump(mode="json"),
+            "supports_constraints": self.supports_constraints,
+            "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -200,6 +209,38 @@ class Framework(Protocol):
         raise for any network the framework can describe, whatever value kind a generic
         component holds.
         """
+        return []
+
+    @property
+    def supports_constraints(self) -> bool:
+        """Whether a network of this framework may hold custom constraints. A network
+        holding any is refused at save while this is False."""
+        return False
+
+    @property
+    def constraint_vocabulary(self) -> ConstraintVocabulary:
+        """The quantities a constraint may name and the filter keys each takes, which a
+        client offers as completions. Empty for a framework that publishes none."""
+        return ConstraintVocabulary()
+
+    def check_constraints(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[ConstraintProblem]:
+        """Every problem of ``constraints`` on ``network``, with no refusal raised, so a
+        check that saves nothing can report them too. Called only while
+        ``supports_constraints`` is True.
+
+        An override adds the framework's own checks of names and filter keys to this
+        one, which finds what the shared grammar refuses.
+        """
+        return list_syntax_problems(constraints)
+
+    def count_constraint_matches(
+        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
+    ) -> list[QuantityMatchCount]:
+        """How many components of ``network`` each quantity matches, in the order the
+        quantities are written, for each constraint ``check_constraints`` finds no error
+        in. Called only while ``supports_constraints`` is True, and must not raise."""
         return []
 
     @abstractmethod

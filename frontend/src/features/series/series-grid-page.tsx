@@ -165,7 +165,7 @@ const CELL_CLASSES: Record<CellState, string | undefined> = {
 	held: undefined,
 	fallback: "text-muted-foreground",
 	empty: undefined,
-	edited: "bg-warning/15! font-semibold",
+	edited: "bg-warning-accent/15! font-semibold",
 	invalid:
 		"bg-destructive/15! font-semibold text-destructive ring-1 ring-destructive ring-inset",
 };
@@ -432,7 +432,7 @@ export function SeriesGridPage({
 				<PageHeader>
 					<PageHeaderHeading>
 						<PageHeaderTitle className="flex items-baseline gap-2">
-							<Mono>{attribute}</Mono>
+							<Mono>{attribute}</Mono>{" "}
 							<span className="font-normal text-base text-muted-foreground">
 								by timestep,{" "}
 								{plural(

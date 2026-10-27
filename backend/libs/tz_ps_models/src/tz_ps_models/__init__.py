@@ -1,3 +1,5 @@
+import logging
+
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentKey,
@@ -8,10 +10,21 @@ from tz_ps_models.component import (
     StandardType,
 )
 from tz_ps_models.config import Config
+from tz_ps_models.constraints import (
+    ConstraintCheck,
+    ConstraintProblem,
+    ConstraintQuantity,
+    ConstraintVocabulary,
+    CustomConstraint,
+    ProblemSeverity,
+    QuantityMatchCount,
+)
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    ConstraintsNotSupportedError,
     Inconsistency,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     InvalidObjectKeyError,
     InvalidSolveParamsError,
@@ -44,10 +57,12 @@ from tz_ps_models.network import (
     NetworkModel,
     NetworkRecord,
     NetworkVersion,
+    build_document_with_constraints,
     document_without_results,
     list_component_keys,
     list_output_parameters,
     normalise_timesteps,
+    parse_network_without_series,
 )
 from tz_ps_models.network_import import (
     ImportFailureReason,
@@ -71,6 +86,7 @@ from tz_ps_models.parameter import (
 )
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
+    NetworkAlias,
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
@@ -87,7 +103,15 @@ from tz_ps_models.references import (
 )
 from tz_ps_models.run import NetworkRef, Run, RunAttempt, RunMeasurements, RunView
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
-from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME, RunAttribute, RunResult
+from tz_ps_models.run_result import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    ConstraintResult,
+    RunAttribute,
+    RunResult,
+    build_constraint_binding_key,
+    build_constraint_dual_key,
+)
 from tz_ps_models.search import Comparison, ValueCondition, VersionMatch, VersionQuery
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
@@ -113,6 +137,8 @@ from tz_ps_models.types import (
 )
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
 
+logging.getLogger(__name__).addHandler(logging.NullHandler())
+
 __all__ = [
     "ExtendedFloat",
     "NamedModel",
@@ -129,9 +155,12 @@ __all__ = [
     "NetworkDocument",
     "NetworkVersion",
     "normalise_timesteps",
+    "build_document_with_constraints",
     "document_without_results",
     "list_component_keys",
     "list_output_parameters",
+    "parse_network_without_series",
+    "NetworkAlias",
     "ProjectAlias",
     "ProjectModel",
     "ProjectRecord",
@@ -141,11 +170,20 @@ __all__ = [
     "ComponentModelType",
     "ComponentKey",
     "Config",
+    "ConstraintCheck",
+    "ConstraintProblem",
+    "ConstraintQuantity",
+    "ConstraintVocabulary",
+    "ConstraintsNotSupportedError",
+    "CustomConstraint",
+    "ProblemSeverity",
+    "QuantityMatchCount",
     "ComponentType",
     "CurveSupport",
     "FieldReference",
     "AttachedComponentRenameError",
     "Inconsistency",
+    "InvalidConstraintsError",
     "InvalidNetworkValuesError",
     "InvalidObjectKeyError",
     "InvalidSolveParamsError",
@@ -188,6 +226,9 @@ __all__ = [
     "SOLVE_TIME",
     "RunAttribute",
     "RunResult",
+    "ConstraintResult",
+    "build_constraint_binding_key",
+    "build_constraint_dual_key",
     "SERIES_COLUMNS",
     "HeldSeries",
     "SeriesIdentity",

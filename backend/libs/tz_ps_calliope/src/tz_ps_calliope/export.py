@@ -53,14 +53,18 @@ class _Row:
 
 
 def build_model_definition(
-    model: NetworkModel, series: Mapping[SeriesKey, pd.DataFrame]
+    model: NetworkModel,
+    series: Mapping[SeriesKey, pd.DataFrame],
+    appended_math: Mapping[str, Mapping[str, Any]] | None = None,
+    appended_data: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> CalliopeModelDefinition:
     """Series come from ``series`` alone, as frames with a column per component and a
-    row per timestep; a series the model holds is ignored."""
+    row per timestep; a series the model holds is ignored. ``appended_math`` is applied
+    after the network's own maths, and ``appended_data`` becomes ``data_definitions``."""
     by_type = _group_by_type(model)
     held = _collect_inputs(model, by_type, series)
     settings = _find_global(by_type)
-    math = build_math_export(settings.get("math"), str(settings.get("mode", "base")))
+    math = build_math_export(settings.get("math"), str(settings.get("mode", "base")), appended_math)
     rows = _build_rows(by_type, held)
     tables, entries = _build_tables(rows, pd.DatetimeIndex(model.timesteps))
     definition: dict[str, Any] = {
@@ -70,6 +74,8 @@ def build_model_definition(
     }
     if entries:
         definition["data_tables"] = entries
+    if appended_data:
+        definition["data_definitions"] = dict(appended_data)
     return CalliopeModelDefinition(definition, tables, math.math_files)
 
 

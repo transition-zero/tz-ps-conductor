@@ -1,4 +1,4 @@
-import { http } from "msw";
+import { delay, http } from "msw";
 import {
 	getDeleteNetworkMockHandler,
 	getListNetworksMockHandler,
@@ -25,7 +25,7 @@ export function serveIberiaWithBase() {
 		getListNetworksMockHandler(() =>
 			networkPage(state.deleted ? [other] : [base, other]),
 		),
-		getListNetworkVersionsMockHandler({ items: [], keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		http.get("*/projects/:project/networks/:name", () => {
 			if (!state.deleted) {
 				return Response.json(base);
@@ -38,6 +38,29 @@ export function serveIberiaWithBase() {
 		}),
 	);
 	return state;
+}
+
+export type ReservedListing = "a network" | "no network" | "loading" | "failed";
+
+// Serve it after any handler for every project's listing: the handler served last wins.
+export function serveReservedListing(listing: ReservedListing) {
+	server.use(
+		http.get("*/projects/_unassigned/networks", async () => {
+			if (listing === "loading") {
+				await delay("infinite");
+			}
+			if (listing === "failed") {
+				return Response.json({}, { status: 500 });
+			}
+			return Response.json(
+				networkPage(
+					listing === "a network"
+						? [network("_unassigned", "loose-network")]
+						: [],
+				),
+			);
+		}),
+	);
 }
 
 export async function renderComponentGrid(type = "generators") {

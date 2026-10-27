@@ -64,7 +64,7 @@ def test_a_member_dependency_added_without_regenerating_fails_the_check(
     workspace = _copy_workspace(tmp_path)
     member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
     member.write_text(
-        member.read_text("utf-8").replace('"pydantic>=2.7"', '"pydantic>=2.7", "rich>=13"'),
+        member.read_text("utf-8").replace('"pydantic>=2.10"', '"pydantic>=2.10", "rich>=13"'),
         encoding="utf-8",
     )
     monkeypatch.setattr(gen, "BACKEND_DIR", workspace)
@@ -110,6 +110,8 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
         "tz_ps_composer.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
         "tz_ps_composer.file_loaders": {"pypsa": "tz_ps_reader_pypsa.loader:load_pypsa_network"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
+        "tz_ps_composer.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
+        "tz_ps_composer.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
     }
 
 
@@ -211,7 +213,9 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
-@pytest.mark.parametrize("version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "$(rm)"])
+@pytest.mark.parametrize(
+    "version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "1.2.3.dev", "1.2.3.dev1x", "$(rm)"]
+)
 def test_staging_refuses_a_version_the_release_flow_does_not_make(
     tmp_path: Path, version: str
 ) -> None:
@@ -224,7 +228,7 @@ def test_staging_refuses_a_version_the_release_flow_does_not_make(
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("version", ["1.2.3", "0.1.0+nightly.20261005", "0.0.0+pr459.596f3f9"])
+@pytest.mark.parametrize("version", ["1.2.3", "0.1.1.dev20261005", "0.0.0+pr459.596f3f9"])
 def test_the_version_check_accepts_every_version_the_release_flow_makes(version: str) -> None:
     assert gen.main(["--validate-version", version]) == 0
 
@@ -260,7 +264,11 @@ def test_the_drift_check_runs_in_ci() -> None:
     workflow = _BACKEND.parent / ".github" / "workflows" / "backend.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     running = {
-        name: [step for step in job["steps"] if "release-manifest-check" in str(step.get("run"))]
+        name: [
+            step
+            for step in job.get("steps", [])
+            if "release-manifest-check" in str(step.get("run"))
+        ]
         for name, job in jobs.items()
     }
     holders = [name for name, steps in running.items() if steps]

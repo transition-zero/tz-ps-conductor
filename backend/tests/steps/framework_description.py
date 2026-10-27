@@ -19,6 +19,7 @@ from tz_ps_models import (
     Framework,
     NetworkModel,
     ParameterType,
+    PortFamily,
     ReferenceKind,
     StandardType,
     ValueType,
@@ -176,6 +177,11 @@ def _(lifecycle_context: LifecycleContext, name: str, version: str) -> None:
     _assert_names(_response(lifecycle_context).json(), name, version)
 
 
+@then(parsers.parse('the framework body\'s revision is not "{revision}"'))
+def _(lifecycle_context: LifecycleContext, revision: str) -> None:
+    assert _response(lifecycle_context).json()["revision"] != revision
+
+
 @then("the ETag is the framework's revision")
 def _(lifecycle_context: LifecycleContext) -> None:
     response = _response(lifecycle_context)
@@ -287,6 +293,54 @@ def _(
     target_type = ComponentType(name=target, url_token=target_token, framework_name=framework)
     _install_stub(
         framework_read_context, monkeypatch, _StubFramework(framework, (*declared, target_type))
+    )
+
+
+@given(
+    parsers.parse(
+        'a stub framework "{framework}" declaring a "{component_type}" at "{url_token}" '
+        'with a port family "{family}" based on "{base}"'
+    )
+)
+def _(
+    framework_read_context: FrameworkReadContext,
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    family: str,
+    base: str,
+) -> None:
+    declared = ComponentType(
+        name=component_type,
+        url_token=url_token,
+        framework_name=framework,
+        parameter_types=(_build_parameter_type(framework, base, "the base"),),
+        port_families=(
+            PortFamily(name=family, base=base, input=True, pattern=rf"^{family}\d+(?![\s\S])"),
+        ),
+    )
+    _install_stub(framework_read_context, monkeypatch, _StubFramework(framework, (declared,)))
+
+
+@when(
+    parsers.parse('the stub framework\'s port family "{family}" lists its members as "{members}"')
+)
+def _(framework_read_context: FrameworkReadContext, family: str, members: str) -> None:
+    stub = framework_read_context.stub
+    assert stub is not None, "no stub framework was installed"
+    stub.declared = tuple(
+        declared.model_copy(
+            update={
+                "port_families": tuple(
+                    listed.model_copy(update={"members": members})
+                    if listed.name == family
+                    else listed
+                    for listed in declared.port_families
+                )
+            }
+        )
+        for declared in stub.declared
     )
 
 
@@ -497,7 +551,7 @@ def _list_referrers(context: LifecycleContext) -> list[str]:
     return [
         f"{referrer['component_type']}.{referrer['field']}"
         for referrer in _response(context).json()["referenced_by"]
-        if not referrer["port_family"]
+        if referrer["pattern"] is None
     ]
 
 
@@ -511,9 +565,38 @@ def _(lifecycle_context: LifecycleContext, family: str, first: str, second: str)
     families = [
         referrer["component_type"]
         for referrer in listed
-        if referrer["port_family"] and referrer["field"] == family
+        if referrer["pattern"] is not None and referrer["field"] == family
     ]
     assert families == [first, second], listed
+
+
+@then(
+    parsers.parse(
+        'the "{family}" port family of "{component_type}" is listed among the referrers '
+        "with its pattern"
+    )
+)
+def _(lifecycle_context: LifecycleContext, family: str, component_type: str) -> None:
+    declared = Framework.get("pypsa").get_component_type(component_type).port_families
+    pattern = next(port.pattern for port in declared if port.name == family)
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    expected = {
+        "component_type": component_type,
+        "field": family,
+        "pattern": pattern,
+    }
+    assert expected in listed, listed
+
+
+@then(parsers.parse('the referrer "{component_type}.{field}" carries no pattern'))
+def _(lifecycle_context: LifecycleContext, component_type: str, field: str) -> None:
+    listed = _response(lifecycle_context).json()["referenced_by"]
+    expected = {
+        "component_type": component_type,
+        "field": field,
+        "pattern": None,
+    }
+    assert expected in listed, listed
 
 
 @then(parsers.re(r'the type is referenced by (?P<referrers>"[^"]+"(?:, "[^"]+")*)$'))
@@ -542,13 +625,13 @@ def _(lifecycle_context: LifecycleContext) -> None:
     def rank(referrer: dict[str, Any]) -> tuple[str, int]:
         declared = framework.get_component_type(referrer["component_type"])
         names = [parameter_type.name for parameter_type in declared.parameter_types]
-        if referrer["port_family"]:
+        if referrer["pattern"] is not None:
             families = [family.name for family in declared.port_families]
             return declared.url_token, len(names) + families.index(referrer["field"])
         return declared.url_token, names.index(referrer["field"])
 
     listed = _response(lifecycle_context).json()["referenced_by"]
-    assert any(referrer["port_family"] for referrer in listed), listed
+    assert any(referrer["pattern"] is not None for referrer in listed), listed
     assert listed == sorted(listed, key=rank)
 
 
@@ -619,6 +702,14 @@ def _(
     assert family in families, sorted(families)
     family_pattern_context.pattern = families[family].get("pattern", "")
     assert re.fullmatch(family_pattern_context.pattern, member), families[family]
+
+
+@then(parsers.parse('its family "{family}" lists its members as "{members}"'))
+def _(lifecycle_context: LifecycleContext, family: str, members: str) -> None:
+    assert _response(lifecycle_context).status_code == 200
+    families = {listed["name"]: listed for listed in _port_families(lifecycle_context)}
+    assert family in families, sorted(families)
+    assert families[family].get("members") == members, families[family]
 
 
 @then(parsers.parse('the pattern does not match "{non_member}"'))

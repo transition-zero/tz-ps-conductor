@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from importlib.resources import files
 from pathlib import Path
+from typing import override
 
 from fastapi import FastAPI
 from starlette.requests import Request
@@ -30,6 +31,7 @@ class _FrontendRoute(Route):
     """Matches nothing under the API prefix, not even partially: a match here, whatever
     the method, would beat the API's own 405 and trailing-slash redirect."""
 
+    @override
     def matches(self, scope: Scope) -> tuple[Match, Scope]:
         match, child_scope = super().matches(scope)
         if match is not Match.NONE and _is_api_path(f"/{child_scope['path_params']['path']}"):

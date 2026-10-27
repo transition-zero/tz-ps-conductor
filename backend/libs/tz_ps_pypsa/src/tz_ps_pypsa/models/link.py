@@ -1,7 +1,7 @@
 # GENERATED FILE -- DO NOT EDIT.
 # Projected from the component registry by backend/ci_scripts/generate_pydantic_models.py.
-# Registry source: PyPSA/PyPSA v1.3.0
-# Registry hash: sha256:65ca94b6810d0564f6f878dfed316a5c2a38b90457e44d30cee34ae69e12eb88
+# Registry source: PyPSA/PyPSA v1.4.0
+# Registry hash: sha256:cc2f0c22c4d1b9331ad31b55626367cae47cb50dd0697bfeb9dae91d409c0256
 # Regenerate with `make models`; CI runs `make models-check`.
 
 """Link component model (input fields only)."""
@@ -33,7 +33,9 @@ class Link(ComponentModel):
             "p_set",
             "ramp_limit_down",
             "ramp_limit_up",
+            "shut_down_cost",
             "stand_by_cost",
+            "start_up_cost",
         }
     )
 
@@ -272,14 +274,20 @@ class Link(ComponentModel):
         ),
         json_schema_extra={"registry_default": 1},
     )
-    start_up_cost: float | None = Field(
+    start_up_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
-        description="Cost to start up the link. Only used if `committable=True`.",
+        description=(
+            "Cost to start up the link. Only used if `committable=True`. A static "
+            "scalar, or a per-timestep series with one value per timestep."
+        ),
         json_schema_extra={"registry_default": 0},
     )
-    shut_down_cost: float | None = Field(
+    shut_down_cost: float | Sequence[ExtendedFloat] | None = Field(
         default=None,
-        description="Cost to shut down the link. Only used if `committable=True`.",
+        description=(
+            "Cost to shut down the link. Only used if `committable=True`. A static "
+            "scalar, or a per-timestep series with one value per timestep."
+        ),
         json_schema_extra={"registry_default": 0},
     )
     min_up_time: int | None = Field(
@@ -301,18 +309,20 @@ class Link(ComponentModel):
     up_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the link was online before network.snapshots "
-            "start. Only read if `committable=True` and `min_up_time>0`. Does not "
-            "consider snapshot weightings."
+            "Number of snapshots that the link was online before the first optimized "
+            "snapshot. Replaced by the solved status if earlier snapshots were "
+            "already optimized. Only used if `committable=True`. Does not consider "
+            "snapshot weightings."
         ),
         json_schema_extra={"registry_default": 1},
     )
     down_time_before: int | None = Field(
         default=None,
         description=(
-            "Number of snapshots that the link was offline before network.snapshots "
-            "start. Only read if `committable=True` and `min_down_time>0`. Does not "
-            "consider snapshot weightings."
+            "Number of snapshots that the link was offline before the first optimized "
+            "snapshot. Replaced by the solved status if earlier snapshots were "
+            "already optimized. Takes precedence over `up_time_before` if positive. "
+            "Only used if `committable=True`. Does not consider snapshot weightings."
         ),
         json_schema_extra={"registry_default": 0},
     )
@@ -411,8 +421,8 @@ class Link(ComponentModel):
             maintenance_duration: float | None = ...,
             maintenance_pu: float | None = ...,
             maintenance_events: int | None = ...,
-            start_up_cost: float | None = ...,
-            shut_down_cost: float | None = ...,
+            start_up_cost: float | Sequence[ExtendedFloat] | None = ...,
+            shut_down_cost: float | Sequence[ExtendedFloat] | None = ...,
             min_up_time: int | None = ...,
             min_down_time: int | None = ...,
             up_time_before: int | None = ...,

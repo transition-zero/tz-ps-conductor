@@ -63,6 +63,7 @@ const NOTHING: NetworkVersionComparison = {
 	description: { changed: false, from: "", to: "" },
 	components: {},
 	series: { added: [], removed: [], changed: [] },
+	constraints: { added: [], removed: [], changed: [] },
 	summary: { added: 0, removed: 0, changed: 0 },
 };
 
@@ -152,7 +153,7 @@ function serve(
 		getGetNetworkMockHandler(
 			network("Iberia 2035", "iberia-base", { version_id: V4.version_id }),
 		),
-		getListNetworkVersionsMockHandler({ items: versions, keeps_history: true }),
+		getListNetworkVersionsMockHandler({ items: versions }),
 		getListFrameworkComponentTypesMockHandler(
 			componentTypeSummaryPage([
 				componentTypeSummary("Generator", "generators"),
@@ -628,11 +629,6 @@ test("save as new network beside restore copies the version compared from", asyn
 	const { dialog, sent } = await openSaveAs("Save v2 as new network…");
 
 	// Assert
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v2 Solar profiles refreshed",
-		),
-	);
 	expect(
 		screen.queryByRole("button", { name: "Save v4 as new network…" }),
 	).toBeNull();

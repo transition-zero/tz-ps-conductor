@@ -1,0 +1,521 @@
+import { homedir } from "node:os";
+import path from "node:path";
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	type IpcMainInvokeEvent,
+	ipcMain,
+	Menu,
+	type MenuItemConstructorOptions,
+	Notification,
+	shell,
+	type WebContents,
+	type WebPreferences,
+} from "electron";
+import electronUpdater from "electron-updater";
+import { pathCache } from "./path-cache.ts";
+import { portFile } from "./port-memory.ts";
+import { Preferences } from "./preferences.ts";
+import { readSettings } from "./settings.ts";
+import {
+	BackendSupervisor,
+	type ReadyBackend,
+	RootInUseError,
+} from "./supervisor.ts";
+import {
+	GITHUB_VARIABLE,
+	isRunInProgress,
+	readGhToken,
+	type UpdateChannel,
+	UpdateController,
+	type Updater,
+	type UpdateState,
+} from "./updates.ts";
+
+const PRODUCT_NAME = "TZ Power System Composer";
+const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+const STABLE_AFTER_MS = 60_000;
+// A cold storage root takes about 17 s to report listening.
+const READY_TIMEOUT_MS = 180_000;
+const STOP_TIMEOUT_MS = 15_000;
+const PORT_FILE = "backend.json";
+const LOGIN_PATH_FILE = "login-path.json";
+const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
+const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+
+const webPreferences: WebPreferences = {
+	preload: path.join(import.meta.dirname, "preload.cjs"),
+	contextIsolation: true,
+	nodeIntegration: false,
+	sandbox: true,
+};
+
+if (app.requestSingleInstanceLock()) {
+	run();
+} else {
+	app.quit();
+}
+
+function run(): void {
+	const settings = readSettings(process.env, {
+		resourcesPath: process.resourcesPath,
+		home: homedir(),
+		platform: process.platform,
+		loginPath: pathCache(
+			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
+			app.getVersion(),
+		),
+	});
+	let window: BrowserWindow | undefined;
+	let backendOrigin: string | undefined;
+	let offeringLog = false;
+	let stopped = false;
+	let stopping = false;
+	let restartAfterInstall = false;
+	const offered = new Set<string>();
+	const github = process.env[GITHUB_VARIABLE] || undefined;
+	const preferences = new Preferences(
+		path.join(app.getPath("userData"), "preferences.json"),
+		app.getVersion(),
+	);
+	const updater = createUpdater();
+	const updates = new UpdateController({
+		platform: process.platform,
+		currentVersion: app.getVersion(),
+		channel: preferences.updateChannel,
+		updater,
+		github,
+		readToken: () => readGhToken(settings.backend(0).env ?? process.env),
+		runInProgress: async () =>
+			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
+		openExternal: (url) => shell.openExternal(url),
+		onState: (state) => void showUpdateState(state),
+		log: (message) => console.log(message),
+	});
+
+	const supervisor = new BackendSupervisor(settings.backend, {
+		backoffMs: BACKOFF_MS,
+		stableAfterMs: STABLE_AFTER_MS,
+		readyTimeoutMs: READY_TIMEOUT_MS,
+		stopTimeoutMs: STOP_TIMEOUT_MS,
+		ports: portFile(path.join(app.getPath("userData"), PORT_FILE)),
+		output: (stream, text) => process[stream].write(text),
+		listener: {
+			ready: (backend) => showBackend(backend),
+			crashed: (exit, restartInMs) => {
+				console.error(
+					`Backend stopped (code ${exit.code}, signal ${exit.signal}); restarting in ${restartInMs} ms`,
+				);
+				backendOrigin = undefined;
+				void window?.loadURL(statusPage("Composer stopped. Restarting…"));
+				void offerLog();
+			},
+			failed: (error) => void failed(error),
+		},
+	});
+
+	function showBackend({ url, pid }: ReadyBackend): void {
+		console.log(`Backend ${pid} listening at ${url}`);
+		backendOrigin = new URL(url).origin;
+		void window?.loadURL(url);
+	}
+
+	async function offerLog(): Promise<void> {
+		if (offeringLog || window === undefined) {
+			return;
+		}
+		offeringLog = true;
+		const { response } = await dialog.showMessageBox(window, {
+			type: "warning",
+			message: "Composer stopped unexpectedly",
+			detail: "It is restarting. The log may say why it stopped.",
+			buttons: ["Open the log folder", "Close"],
+			defaultId: 1,
+			cancelId: 1,
+		});
+		offeringLog = false;
+		if (response === 0) {
+			await shell.openPath(settings.logDirectory);
+		}
+	}
+
+	async function failed(error: Error): Promise<void> {
+		console.error(error.message);
+		const rootInUse = error instanceof RootInUseError;
+		const options = {
+			type: "error" as const,
+			message: rootInUse
+				? "Composer is already running"
+				: "Composer could not start",
+			detail: rootInUse
+				? `${error.message}.\n\nClose the other Composer, then open this one again.`
+				: error.message,
+			buttons: rootInUse ? ["Quit"] : ["Open the log folder", "Quit"],
+			defaultId: 0,
+			cancelId: rootInUse ? 0 : 1,
+		};
+		const { response } =
+			window === undefined
+				? await dialog.showMessageBox(options)
+				: await dialog.showMessageBox(window, options);
+		if (!rootInUse && response === 0) {
+			await shell.openPath(settings.logDirectory);
+		}
+		app.quit();
+	}
+
+	async function showUpdateState(state: UpdateState): Promise<void> {
+		for (const shown of BrowserWindow.getAllWindows()) {
+			shown.webContents.send("updates:state", state);
+		}
+		buildMenu();
+		const version = state.version;
+		const offer =
+			process.platform === "darwin"
+				? state.status === "available"
+				: state.status === "ready";
+		if (!offer || version === undefined || offered.has(version)) {
+			return;
+		}
+		offered.add(version);
+		if (process.platform !== "darwin") {
+			if (Notification.isSupported()) {
+				new Notification({
+					title: `Composer ${version} is ready`,
+					body: "It installs when you quit Composer.",
+				}).show();
+			}
+			return;
+		}
+		await offerDownload(version);
+	}
+
+	async function offerDownload(version: string): Promise<void> {
+		const response = await showMessage({
+			type: "info",
+			message: `Composer ${version} is available`,
+			detail:
+				"This Mac cannot install it in place. Download it from its release page, then replace the app.",
+			buttons: ["Open the download page", "Later"],
+			defaultId: 0,
+			cancelId: 1,
+		});
+		if (response === 0) {
+			await updates.openDownload();
+		}
+	}
+
+	async function showMessage(
+		options: Electron.MessageBoxOptions,
+	): Promise<number> {
+		const { response } =
+			window === undefined
+				? await dialog.showMessageBox(options)
+				: await dialog.showMessageBox(window, options);
+		return response;
+	}
+
+	async function checkFromMenu(): Promise<void> {
+		const offeredBefore = offered.size;
+		await updates.check();
+		const { status, version, releasesUrl } = updates.state;
+		if (
+			status === "available" &&
+			process.platform === "darwin" &&
+			version !== undefined
+		) {
+			// The check itself offered a release it had not offered before.
+			if (offered.size === offeredBefore) {
+				await offerDownload(version);
+			}
+		} else if (status === "ready") {
+			const response = await showMessage({
+				type: "info",
+				message: `Composer ${version} is ready`,
+				detail: "It installs when you quit Composer, or now if you restart.",
+				buttons: ["Restart to install", "Later"],
+				defaultId: 0,
+				cancelId: 1,
+			});
+			if (response === 0) {
+				await restartToInstall();
+			}
+		} else if (status === "unavailable" || status === "error") {
+			const response = await showMessage({
+				type: "warning",
+				message:
+					status === "unavailable"
+						? "Composer cannot check for updates"
+						: "The update check failed",
+				detail:
+					status !== "unavailable"
+						? "New versions are on the releases page."
+						: updater === undefined && process.platform !== "darwin"
+							? "This build cannot update itself. New versions are on the releases page."
+							: "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page.",
+				buttons: ["Open the releases page", "Close"],
+				defaultId: 0,
+				cancelId: 1,
+			});
+			if (response === 0) {
+				await shell.openExternal(releasesUrl);
+			}
+		} else if (status === "idle") {
+			await showMessage({
+				type: "info",
+				message: "Composer is up to date",
+				detail: `${app.getVersion()} is the newest ${updates.state.channel} version.`,
+				buttons: ["Close"],
+			});
+		} else if (status === "available" || status === "downloading") {
+			await showMessage({
+				type: "info",
+				message: `Composer ${version} is downloading`,
+				detail: "It installs when you quit Composer once the download is done.",
+				buttons: ["Close"],
+			});
+		}
+	}
+
+	async function restartToInstall(): Promise<void> {
+		if (updates.state.status !== "ready") {
+			return;
+		}
+		if (!(await updates.shouldInstallOnQuit())) {
+			await showMessage({
+				type: "info",
+				message: "A run is in progress",
+				detail: `Composer ${updates.state.version} installs when you quit with no run in progress.`,
+				buttons: ["Close"],
+			});
+			return;
+		}
+		restartAfterInstall = true;
+		app.quit();
+	}
+
+	async function chooseChannel(channel: UpdateChannel): Promise<void> {
+		preferences.updateChannel = channel;
+		await updates.setChannel(channel);
+	}
+
+	function buildMenu(): void {
+		const { status, version, channel, releasesUrl } = updates.state;
+		const updateItems: MenuItemConstructorOptions[] = [
+			{
+				id: "check-for-updates",
+				label: "Check for Updates…",
+				click: () => void checkFromMenu(),
+			},
+		];
+		if (status === "ready") {
+			updateItems.push({
+				label: `Restart to Install ${version}`,
+				click: () => void restartToInstall(),
+			});
+		}
+		if (status === "available" && process.platform === "darwin") {
+			updateItems.push({
+				label: `Download ${version}…`,
+				click: () => void updates.openDownload(),
+			});
+		}
+		updateItems.push(
+			{
+				label: "Update Channel",
+				submenu: (["stable", "nightly"] as const).map((choice) => ({
+					label: choice === "stable" ? "Stable" : "Nightly",
+					type: "radio" as const,
+					checked: channel === choice,
+					click: () => void chooseChannel(choice),
+				})),
+			},
+			{ type: "separator" },
+			{
+				id: "releases-page",
+				label: "Releases Page",
+				click: () => void shell.openExternal(releasesUrl),
+			},
+			{
+				id: "open-logs",
+				label: "Open Logs",
+				click: () => void shell.openPath(settings.logDirectory),
+			},
+		);
+		Menu.setApplicationMenu(
+			Menu.buildFromTemplate([
+				...(process.platform === "darwin"
+					? [{ role: "appMenu" as const }]
+					: []),
+				{ role: "fileMenu" },
+				{ role: "editMenu" },
+				{ role: "viewMenu" },
+				{ role: "windowMenu" },
+				{ role: "help", submenu: updateItems },
+			]),
+		);
+	}
+
+	function handleUpdates(): void {
+		const fromBackend =
+			<T>(handler: (...args: unknown[]) => T) =>
+			(event: IpcMainInvokeEvent, ...args: unknown[]): T => {
+				if (!isBackend(event.senderFrame?.url ?? "")) {
+					throw new Error("Only Composer's own pages may use the updater");
+				}
+				return handler(...args);
+			};
+		ipcMain.handle(
+			"updates:get-state",
+			fromBackend(() => updates.state),
+		);
+		ipcMain.handle(
+			"updates:check",
+			fromBackend(() => updates.check()),
+		);
+		ipcMain.handle(
+			"updates:set-channel",
+			fromBackend((channel) =>
+				channel === "stable" || channel === "nightly"
+					? chooseChannel(channel)
+					: Promise.reject(new Error(`No update channel ${String(channel)}`)),
+			),
+		);
+		ipcMain.handle(
+			"updates:restart-to-install",
+			fromBackend(() => restartToInstall()),
+		);
+		ipcMain.handle(
+			"updates:open-download",
+			fromBackend(() => updates.openDownload()),
+		);
+	}
+
+	async function quit(): Promise<void> {
+		let install = false;
+		try {
+			install = await updates.shouldInstallOnQuit();
+		} finally {
+			updates.dispose();
+			await supervisor.stop();
+			stopped = true;
+			if (install) {
+				updates.install(restartAfterInstall);
+			}
+			app.quit();
+		}
+	}
+
+	function isBackend(url: string): boolean {
+		try {
+			return (
+				backendOrigin !== undefined && new URL(url).origin === backendOrigin
+			);
+		} catch {
+			return false;
+		}
+	}
+
+	function openExternally(url: string): void {
+		try {
+			if (EXTERNAL_PROTOCOLS.has(new URL(url).protocol)) {
+				void shell.openExternal(url);
+			}
+		} catch {}
+	}
+
+	function keepToBackend(contents: WebContents): void {
+		contents.on("will-navigate", (event, url) => {
+			if (!isBackend(url)) {
+				event.preventDefault();
+				openExternally(url);
+			}
+		});
+		contents.setWindowOpenHandler(({ url }) => {
+			if (isBackend(url)) {
+				return {
+					action: "allow",
+					overrideBrowserWindowOptions: { webPreferences },
+				};
+			}
+			openExternally(url);
+			return { action: "deny" };
+		});
+	}
+
+	function createWindow(): BrowserWindow {
+		const created = new BrowserWindow({
+			title: PRODUCT_NAME,
+			width: 1440,
+			height: 900,
+			minWidth: 960,
+			minHeight: 600,
+			...(app.isPackaged ? {} : { icon: DEV_ICON }),
+			webPreferences,
+		});
+		void created.loadURL(statusPage("Starting Composer…"));
+		created.on("closed", () => {
+			window = undefined;
+		});
+		return created;
+	}
+
+	app.on("web-contents-created", (_event, contents) => keepToBackend(contents));
+
+	app.on("second-instance", () => {
+		if (window === undefined) {
+			return;
+		}
+		if (window.isMinimized()) {
+			window.restore();
+		}
+		window.show();
+		window.focus();
+	});
+
+	app.on("window-all-closed", () => app.quit());
+
+	app.on("before-quit", (event) => {
+		if (stopped) {
+			return;
+		}
+		event.preventDefault();
+		if (stopping) {
+			return;
+		}
+		stopping = true;
+		void quit();
+	});
+
+	void app.whenReady().then(() => {
+		if (!app.isPackaged) {
+			app.dock?.setIcon(DEV_ICON);
+		}
+		handleUpdates();
+		buildMenu();
+		window = createWindow();
+		supervisor.start();
+		// Unpackaged, the app is a developer's checkout, with nothing to update to.
+		if (app.isPackaged || github !== undefined) {
+			updates.start();
+		}
+	});
+}
+
+/** In place on Windows and in an AppImage. electron-updater's MacUpdater needs a signed
+ * app, and a Linux build that is not an AppImage has nothing to replace. */
+function createUpdater(): Updater | undefined {
+	if (process.platform === "win32" && app.isPackaged) {
+		return new electronUpdater.NsisUpdater();
+	}
+	if (process.platform === "linux" && process.env.APPIMAGE) {
+		return new electronUpdater.AppImageUpdater();
+	}
+	return undefined;
+}
+
+function statusPage(message: string): string {
+	const html = `<!doctype html><html><head><meta charset="utf-8"><title>${PRODUCT_NAME}</title><style>:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{display:grid;place-items:center;height:100vh;margin:0}</style></head><body><p role="status">${message}</p></body></html>`;
+	return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}

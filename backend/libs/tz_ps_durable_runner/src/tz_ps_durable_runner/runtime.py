@@ -6,11 +6,12 @@ something the composition root can hold an instance of.
 from __future__ import annotations
 
 import concurrent.futures
+import logging
 import threading
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import NoReturn, Protocol, override
 
 from dbos import DBOS, DBOSConfig, Queue
 from tz_ps_models import FailureReason, ImportOutcome, NetworkRef, Outcome, RecordResult
@@ -21,6 +22,7 @@ from tz_ps_ports import (
     SolveSteps,
     SolveTask,
     TransientSolveError,
+    set_log_context,
 )
 
 from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
@@ -30,6 +32,8 @@ from tz_ps_durable_runner.errors import (
     PublishFailedError,
     SystemDatabaseMismatchError,
 )
+
+logger = logging.getLogger(__name__)
 
 APP_NAME = "tz-ps-composer"
 QUEUE_NAME = "tz-ps-solve"
@@ -44,13 +48,17 @@ IMPORT_QUEUE_NAME = "tz-ps-import"
 # 7: import_durably joins, which a process on 6 has not registered.
 # 8: ImportOutcome, the recorded result of import_durably's import step, gains warnings.
 # 9: NetworkFileWarning, held in ImportOutcome.warnings, gains value_left_out.
-APPLICATION_VERSION = "9"
+# 10: Outcome, held in SolveAttempt and Published, replaces is_success with status.
+APPLICATION_VERSION = "10"
 
 _SUFFIX_LENGTH = 8
 
 # DBOS's default is 1.0. Its listener thread sleeps this long between polls, and
 # DBOS.destroy() joins it, so every stop waits up to one interval.
 _NOTIFICATION_POLL_SECONDS = 0.05
+
+# The name dbos._logger.init_logger gives the handler.
+_DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
 
 
 class JobCompletion(Protocol):
@@ -90,6 +98,7 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
             try:
                 DBOS(config=_dbos_config(runtime.system_database_url))
                 DBOS.launch()
+                _remove_the_dbos_console_handler()
                 # register_queue refuses to run on a thread with a running event loop.
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                     pool.submit(_register_queues, runtime.config.worker_concurrency).result()
@@ -105,6 +114,36 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
                 _runtime.system_database_url, runtime.system_database_url
             )
         _runtime = runtime
+
+
+def _remove_the_dbos_console_handler() -> None:
+    """DBOS gives its logger a console handler in its own format, and stops it propagating,
+    whenever the logger has no handler; whoever configures logging decides where it goes."""
+    dbos_logger = logging.getLogger("dbos")
+    for handler in list(dbos_logger.handlers):
+        if handler.name == _DBOS_CONSOLE_HANDLER_NAME:
+            dbos_logger.removeHandler(handler)
+            dbos_logger.propagate = True
+
+
+_LOGGED_MARK = "_tz_ps_durable_runner_logged"
+
+
+def _raise_logged(error: Exception, message: str, *args: object) -> NoReturn:
+    """A workflow raises its failure through this, or DBOS logs it a second time."""
+    logger.error(message, *args)
+    setattr(error, _LOGGED_MARK, True)
+    raise error
+
+
+class _DropDbosCopyOfALoggedError(logging.Filter):
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not getattr(error, _LOGGED_MARK, False)
+
+
+logging.getLogger("dbos").addFilter(_DropDbosCopyOfALoggedError())
 
 
 def stop_durable_runtime() -> None:
@@ -171,11 +210,18 @@ def solve_durably(
 ) -> None:
     """Do not record before publishing: the order is what makes ``finished_at`` mean
     the results are readable."""
-    solved = _solve_until_it_answers(job_id, network, params, retries)
-    published = _publish_until_it_stores(job_id, solved, storage_retries)
-    _record_outcome(job_id, published)
-    if published.is_storage_failure:
-        raise PublishFailedError(job_id, published.outcome.detail or "")
+    with set_log_context(job=job_id):
+        solved = _solve_until_it_answers(job_id, network, params, retries)
+        published = _publish_until_it_stores(job_id, solved, storage_retries)
+        _record_outcome(job_id, published)
+        if published.is_storage_failure:
+            detail = published.outcome.detail or ""
+            _raise_logged(
+                PublishFailedError(job_id, detail),
+                "job %r could not store its results: %s",
+                job_id,
+                detail,
+            )
 
 
 def _solve_until_it_answers(
@@ -197,7 +243,14 @@ def _publish_until_it_stores(job_id: str, solved: SolveAttempt, retries: RetryPo
         published = _publish_attempt(job_id, solved)
         if not published.is_storage_failure or retries.is_final_attempt(attempt):
             return published
-        DBOS.sleep(retries.calculate_backoff_seconds(attempt))
+        backoff = retries.calculate_backoff_seconds(attempt)
+        logger.warning(
+            "job %r could not store its results on publish attempt %d, retrying in %g seconds",
+            job_id,
+            attempt,
+            backoff,
+        )
+        DBOS.sleep(backoff)
 
 
 @DBOS.step()
@@ -233,8 +286,22 @@ def _wait_or_record_exhausted(
 ) -> None:
     if retries.is_final_attempt(attempt):
         _record_retries_exhausted(job_id, failure.detail)
-        raise failure
-    DBOS.sleep(retries.calculate_backoff_seconds(attempt))
+        _raise_logged(
+            failure,
+            "job %r failed transiently on all %d attempts: %s",
+            job_id,
+            attempt,
+            failure.detail,
+        )
+    backoff = retries.calculate_backoff_seconds(attempt)
+    logger.warning(
+        "job %r attempt %d failed transiently, retrying in %g seconds: %s",
+        job_id,
+        attempt,
+        backoff,
+        failure.detail,
+    )
+    DBOS.sleep(backoff)
 
 
 @DBOS.workflow()

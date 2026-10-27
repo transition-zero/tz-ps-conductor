@@ -344,5 +344,13 @@ maintainability_report.md
 # superpowers scratch: ledgers, briefs and review packages
 /.superpowers
 
+# electron-builder's installers and unpacked apps
+/desktop/release/
+!/desktop/build/
+
+# The embedded Python `make -C desktop payload` builds, and its downloads
+/desktop/payload/
+/desktop/payload-build/
+
 # The built frontend `make bundle` copies into the app package
 /backend/libs/tz_ps_app/src/tz_ps_app/static/

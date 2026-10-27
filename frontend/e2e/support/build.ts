@@ -11,9 +11,8 @@ export interface ComponentSpec {
 export async function newProject(page: Page, name: string) {
 	await page.goto("/projects");
 	await page
-		.getByRole("main")
+		.getByRole("banner")
 		.getByRole("button", { name: "New project" })
-		.first()
 		.click();
 	const dialog = page.getByRole("dialog", { name: "New project" });
 	await dialog.getByLabel("Name").fill(name);
@@ -29,9 +28,8 @@ export async function newNetwork(
 	axis?: { start: string; end: string },
 ) {
 	await page
-		.getByRole("main")
+		.getByRole("banner")
 		.getByRole("button", { name: "New network" })
-		.first()
 		.click();
 	const dialog = page.getByRole("dialog", { name: "New network" });
 	await dialog.getByLabel("Name").fill(name);
@@ -132,19 +130,19 @@ export async function runToResults(
 	network: string,
 	timeout: number,
 ) {
-	const main = page.getByRole("main");
+	const header = page.getByRole("banner");
 	await openNetworkPage(page, network);
-	await main.getByRole("button", { name: "Run…" }).click();
+	await header.getByRole("button", { name: "Run…" }).click();
 	await page
 		.getByRole("alertdialog", { name: `Run ${network}?` })
 		.getByRole("button", { name: "Run", exact: true })
 		.click();
 	await page.getByRole("link", { name: /^(Queued|Running)/ }).click();
-	await expect(main.getByText(/^(Succeeded|Failed)/).first()).toBeVisible({
+	await expect(header.getByText(/^(Succeeded|Failed)/).first()).toBeVisible({
 		timeout,
 	});
-	await expect(main.getByText(/^Succeeded/).first()).toBeVisible();
-	await main.getByRole("tab", { name: "Results" }).click();
+	await expect(header.getByText(/^Succeeded/).first()).toBeVisible();
+	await page.getByRole("main").getByRole("tab", { name: "Results" }).click();
 }
 
 export function numberIn(text: string): number {

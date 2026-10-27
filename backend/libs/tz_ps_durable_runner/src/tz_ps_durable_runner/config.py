@@ -46,6 +46,8 @@ class DurableConfig(Config):
     log_tail_lines: int = Field(default=_DEFAULT_LOG_CAP.tail_lines, ge=1)
     log_poll_seconds: float = Field(default=DEFAULT_LOG_POLL_SECONDS, gt=0.0)
 
+    cancel_poll_seconds: float = Field(default=1.0, gt=0.0)
+
     @property
     def retry_policy(self) -> RetryPolicy:
         return RetryPolicy(self.max_attempts, self.backoff_seconds, self.backoff_rate)

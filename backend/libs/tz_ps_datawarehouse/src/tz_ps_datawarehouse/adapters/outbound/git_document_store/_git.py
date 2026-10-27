@@ -6,7 +6,7 @@ directly - never a working tree or content-mutating porcelain commands
 like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
- -`git init` (ensure_repo, to create the repository)
+ -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to set `core.longpaths`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -34,8 +33,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
-from pathlib import Path, PurePosixPath
-from typing import NamedTuple
+from pathlib import Path
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -55,6 +54,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_restored_document,
     build_version_to_write,
     holds_a_partition,
+    parse_partition_pair,
+    parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
@@ -71,6 +72,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import CorruptRecordError, GitCommandError, GitNotInstalledError
+from tz_ps_datawarehouse.git_installed import is_git_installed
 
 logger = logging.getLogger(__name__)
 
@@ -113,10 +115,27 @@ _RECONCILED_TITLE = "Imported an update made outside git"
 newest edit wins, committed as a new version rather than left stale or discarded."""
 
 
+_PATH_GIT = "git"
+_git_launcher = _PATH_GIT
+
+
+def configure_git(git_path: str | None) -> None:
+    """Process-wide, as the binary the exec path names is: the last GIT warehouse built
+    decides which git every adapter in the process runs."""
+    global _git_launcher
+    launcher = os.path.expanduser(git_path) if git_path else _PATH_GIT
+    if os.path.dirname(launcher):
+        # Git runs with the repository as its working directory, so a relative path is
+        # pinned to the process's here.
+        launcher = os.path.abspath(launcher)
+    _git_launcher = launcher
+    _find_exec_path_git.cache_clear()
+
+
 def validate_git_installed() -> None:
-    """Raise GitNotInstalledError if the `git` binary isn't on PATH."""
-    if shutil.which("git") is None:
-        raise_logged(logger, GitNotInstalledError())
+    if not is_git_installed(_git_launcher):
+        configured = None if _git_launcher == _PATH_GIT else _git_launcher
+        raise_logged(logger, GitNotInstalledError(configured))
     logger.debug("git binary found")
 
 
@@ -286,7 +305,11 @@ def _run_git(
 
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(
-        ["git", *args], cwd=cwd, input=input_bytes, capture_output=True, env=full_environment
+        _build_git_command(args),
+        cwd=cwd,
+        input=input_bytes,
+        capture_output=True,
+        env=full_environment,
     )
     if result.returncode != 0 and not on_error_raise:
         logger.debug("git %s exited %d", args[0], result.returncode)
@@ -302,8 +325,31 @@ def write_git_output(args: list[str], *, cwd: Path, destination: Path) -> None:
     logger.debug("running git %s into %s (cwd=%s)", " ".join(args), destination, cwd)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with destination.open("wb") as sink:
-        result = subprocess.run(["git", *args], cwd=cwd, stdout=sink, stderr=subprocess.PIPE)
+        result = subprocess.run(
+            _build_git_command(args), cwd=cwd, stdout=sink, stderr=subprocess.PIPE
+        )
     _raise_when_git_failed(args, result.returncode, result.stderr)
+
+
+def _build_git_command(args: list[str]) -> list[str]:
+    return [_find_exec_path_git() or _git_launcher, *args]
+
+
+@lru_cache(maxsize=1)
+def _find_exec_path_git() -> str | None:
+    """The git binary in ``git --exec-path``, which the ``git`` on PATH may only launch:
+    Git for Windows' ``bin`` and ``cmd`` ``git.exe`` start it as a second process, and
+    macOS's ``/usr/bin/git`` goes through ``xcrun``. Called directly, Git for Windows'
+    binary sets the ``MSYSTEM``, ``PATH`` and ``HOME`` its launcher would."""
+    try:
+        result = subprocess.run([_git_launcher, "--exec-path"], capture_output=True)
+    except OSError:
+        return None
+    if result.returncode != 0:
+        return None
+    exec_path = Path(result.stdout.decode("utf-8").strip()).absolute()
+    binary = exec_path / ("git.exe" if os.name == "nt" else "git")
+    return str(binary) if binary.is_file() else None
 
 
 def _raise_when_git_failed(args: list[str], returncode: int, stderr: bytes) -> None:
@@ -325,8 +371,8 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
     Never mixes one real value with a fake one - if either is unset, both
     fall back together.
     """
-    name = _find_config_value(root, "user.name")
-    email = _find_config_value(root, "user.email")
+    held = _read_config_values(root, r"^user\.(name|email)$")
+    name, email = held.get("user.name"), held.get("user.email")
     if name and email:
         logger.debug("using configured git identity %s <%s>", name, email)
         return CommitIdentity(name, email)
@@ -346,6 +392,21 @@ def _find_config_value(root: Path, key: str) -> str | None:
     result = _run_git(["config", "--get", key], cwd=root, on_error_raise=False)
     value = result.decode("utf-8").strip()
     return value or None
+
+
+def _read_config_values(root: Path, pattern: str) -> dict[str, str]:
+    """Each key matching ``pattern`` with its last value, which is the one ``git config
+    --get`` answers, in one call. Git names a key in lower case, and leaves out the
+    newline when the key holds no value."""
+    output = _run_git(
+        ["config", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    values: dict[str, str] = {}
+    for entry in output.split("\0"):
+        if entry:
+            key, _, value = entry.partition("\n")
+            values[key] = value.strip()
+    return values
 
 
 def write_object(root: Path, data: bytes) -> str:
@@ -396,10 +457,9 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
-    content = json.dumps(version_to_write.document, indent=2) + "\n"
     with tempfile.TemporaryDirectory() as scratch:
         document = Path(scratch) / f"{name_segment}.json"
-        document.write_bytes(content.encode("utf-8"))
+        document.write_bytes(_serialize_document(version_to_write.document))
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
             version_to_write.rows,
@@ -417,6 +477,35 @@ def write_network_tree(
         ]
         blobs = write_objects_from_files(root, [document, *partitions])
         return write_tree(root, dict(zip(names, blobs, strict=True)))
+
+
+def write_network_tree_over_partitions(
+    root: Path, name_segment: str, document: dict[str, Any], partitions_from: str
+) -> str:
+    """A version's document and the partitions of commit ``partitions_from`` it still
+    names, each carried by its blob sha, so no partition is read or written. ``document``
+    must name no partition that commit does not hold."""
+    wanted = parse_partition_pairs(document)
+    entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
+    for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
+        if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
+            entries[path] = blob_sha
+    return write_tree(root, entries)
+
+
+def _serialize_document(document: dict[str, Any]) -> bytes:
+    return (json.dumps(document, indent=2) + "\n").encode("utf-8")
+
+
+def list_blobs_under(root: Path, commit_sha: str, directory: str) -> list[tuple[str, str]]:
+    """Each file under ``directory`` as its path and blob sha."""
+    found = _run_git(["ls-tree", "-r", "-z", commit_sha, "--", f"{directory}/"], cwd=root)
+    blobs = []
+    for entry in found.decode("utf-8").split("\0"):
+        if entry:
+            header, path = entry.split("\t", 1)
+            blobs.append((path, header.split(" ")[2]))
+    return blobs
 
 
 def write_tree(root: Path, entries: Mapping[str, str]) -> str:
@@ -762,19 +851,10 @@ def extract_series(
     dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
     for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
         relative = path[len(SERIES_DIRECTORY) + 1 :]
-        if wanted is not None and _parse_partition_pair(relative) not in wanted:
+        if wanted is not None and parse_partition_pair(relative) not in wanted:
             continue
         extract_blob(root, commit_sha, path, dataset.build_path(relative))
     return dataset
-
-
-def _parse_partition_pair(relative: str) -> tuple[str, str]:
-    """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
-    that stops being hive-partitioned answers empty strings and so matches nothing."""
-    held = dict(
-        segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
-    )
-    return held.get("component_type", ""), held.get("attribute", "")
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
@@ -783,6 +863,24 @@ def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
 
 def read_blob(root: Path, sha: str) -> bytes:
     return _run_git(["cat-file", "-p", sha], cwd=root)
+
+
+def _read_document_blob(root: Path, commit_sha: str, entry_name: str) -> bytes:
+    """A version written before its network was renamed holds its document under the name
+    it had then, so a missing entry reads the commit's one top-level document instead."""
+    try:
+        return read_blob_at_path(root, commit_sha, entry_name)
+    except GitCommandError:
+        if not entry_name.endswith(".json"):
+            raise
+    documents = [
+        entry.name
+        for entry in list_tree_entries(root, commit_sha)
+        if entry.kind == "blob" and entry.name.endswith(".json")
+    ]
+    if len(documents) != 1:
+        raise_logged(logger, CorruptRecordError(f"{root}@{commit_sha}:{entry_name}"))
+    return read_blob_at_path(root, commit_sha, documents[0])
 
 
 _CACHED_COMMITS = 1024
@@ -833,7 +931,8 @@ class _DocumentCache:
 
 
 class CachedReads:
-    """One warehouse's reads of what an object id names, which no write can change.
+    """One warehouse's reads of what an object id names, which no write can change. Its
+    network and project adapters share one when they share a root.
 
     Never add a read that resolves a ref here: another process can move the ref, and
     the cache would go on answering the object it named before. The commit identity is
@@ -851,7 +950,7 @@ class CachedReads:
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
         self._blobs_at_path = _DocumentCache(
-            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
         )
@@ -951,13 +1050,17 @@ def is_mirror_unchanged_since_publish(root: Path, ref: str, mtime_ns: int) -> bo
     mirror since", which is what decides whether there is an edit to import. Whether
     the publish completed for git's current tip is the reverse pass's question.
     """
+    recorded = find_mirror_publish(root, ref)
+    return recorded is not None and recorded.mtime_ns == mtime_ns
+
+
+def find_mirror_publish(root: Path, ref: str) -> MirrorPublish | None:
     sha = find_ref_sha(root, ref)
     if sha is None:
-        return False
-    recorded = _parse_mirror_publish(
+        return None
+    return _parse_mirror_publish(
         _run_git(["cat-file", "-p", sha], cwd=root).decode("utf-8", errors="replace")
     )
-    return recorded is not None and recorded.mtime_ns == mtime_ns
 
 
 _CURRENT_REF = "current"
@@ -1081,7 +1184,7 @@ def _parse_batch(output: bytes) -> dict[str, str]:
         if len(header) < 3:
             continue
         sha, size = header[0], int(header[2])
-        # Tolerant, like the single-blob read in mirror_unchanged_since_publish: the
+        # Tolerant, like the single-blob read in is_mirror_unchanged_since_publish: the
         # ref decides which blob this is, so its bytes are only as trustworthy as the
         # ref. `_parse_mirror_publish` already answers None for a payload nothing here
         # wrote, and raising in front of it would fail construction instead.
@@ -1163,7 +1266,7 @@ def _migrate_network_file(
     The key comes from the document alone, read the same cheap way a listing does -
     with no series joined and no model built. A key git already holds a ref for costs
     one more cheap check - the mirror's current mtime against the one recorded the
-    last time this warehouse published to it (`mirror_unchanged_since_publish`) -
+    last time this warehouse published to it (`is_mirror_unchanged_since_publish`) -
     rather than a full load: only a record that has genuinely changed since pays for
     the document (and its parquet).
 

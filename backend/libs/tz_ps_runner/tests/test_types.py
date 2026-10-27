@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_runner import FailureReason, JobStatus, Outcome
 
 
@@ -40,3 +41,32 @@ def test_unknown_reason_requires_a_custom_detail() -> None:
     outcome = Outcome.build_failure(FailureReason.UNKNOWN, detail="solver segfaulted")
     assert outcome.failure_reason is FailureReason.UNKNOWN
     assert outcome.detail == "solver segfaulted"
+
+
+def test_a_cancel_neither_succeeds_nor_fails() -> None:
+    outcome = Outcome.build_cancelled()
+
+    assert (outcome.status, outcome.is_success, outcome.is_failure, outcome.failure_reason) == (
+        JobStatus.CANCELLED,
+        False,
+        False,
+        None,
+    )
+
+
+@pytest.mark.parametrize("status", ["submitted", "running"])
+def test_an_outcome_that_has_not_ended_is_refused(status: str) -> None:
+    with pytest.raises(ValidationError):
+        Outcome.model_validate({"status": status})
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        Outcome.build_success(),
+        Outcome.build_failure(FailureReason.INFEASIBLE),
+        Outcome.build_cancelled(),
+    ],
+)
+def test_an_outcome_round_trips_through_json(outcome: Outcome) -> None:
+    assert Outcome.model_validate_json(outcome.model_dump_json()) == outcome
