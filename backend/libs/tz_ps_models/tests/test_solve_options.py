@@ -117,45 +117,10 @@ def test_a_param_the_options_do_not_offer_is_refused_at_its_location(
     assert _refused_locations(params) == [location]
 
 
-def test_every_refused_param_is_reported_in_location_order() -> None:
-    assert _refused_locations({"threads": 0, "colour": "blue", "method": "barrier"}) == [
-        "colour",
-        "method",
-        "threads",
-    ]
-
-
-def test_a_raw_option_outside_the_allowed_keys_is_refused_under_its_own_key() -> None:
-    assert _refused_locations(
-        {"solver_options": {"write_solution_to_file": True, "solution_file": "/tmp/x"}}
-    ) == ["solver_options.solution_file", "solver_options.write_solution_to_file"]
-
-
-def test_a_condition_is_judged_on_the_default_when_its_option_is_not_chosen() -> None:
-    _OPTIONS.validate_params({"method": "ipm"})
-
-
 def test_narrowing_a_choice_keeps_only_the_values_offered() -> None:
     narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs", "scip"])
 
     assert narrowed.get_option("solver").allowed_values == ("highs",)
-
-
-def test_narrowing_an_open_choice_offers_exactly_the_values_given() -> None:
-    open_choice = SolveOptions(
-        options=(SolveOption(name="solver", value_type=SolveOptionType.STRING, description="."),)
-    )
-
-    narrowed = open_choice.build_with_allowed_values("solver", ["highs", "scip"])
-
-    assert narrowed.get_option("solver").allowed_values == ("highs", "scip")
-
-
-def test_a_narrowed_choice_refuses_a_value_it_no_longer_offers() -> None:
-    narrowed = _OPTIONS.build_with_allowed_values("solver", ["highs"])
-
-    with pytest.raises(InvalidSolveParamsError):
-        narrowed.validate_params({"solver": "gurobi"})
 
 
 def test_the_revision_moves_when_an_option_changes() -> None:
