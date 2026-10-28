@@ -29,9 +29,10 @@ export async function applySettings(
 	file: string,
 	document: ConfigDocument,
 ): Promise<ApplyResult> {
-	const previous = readPrevious(file);
 	await backend.stop();
+	let previous: Buffer | undefined;
 	try {
+		previous = readPrevious(file);
 		writeConfigDocument(file, document);
 	} catch (error) {
 		backend.start();
