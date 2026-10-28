@@ -19,7 +19,7 @@ class PeakRssSampler:
         self._process = psutil.Process()
         self._is_stopped = threading.Event()
         self.peak = self.read_rss()
-        self._thread = threading.Thread(target=self._sample, daemon=True)
+        self._thread = threading.Thread(target=self._update_peak_until_stopped, daemon=True)
 
     def read_rss(self) -> int:
         return int(self._process.memory_info().rss)
@@ -32,7 +32,7 @@ class PeakRssSampler:
         self._thread.join()
         return self.peak
 
-    def _sample(self) -> None:
+    def _update_peak_until_stopped(self) -> None:
         while not self._is_stopped.is_set():
             self.peak = max(self.peak, self.read_rss())
             time.sleep(_SAMPLE_SECONDS)
