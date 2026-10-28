@@ -5,7 +5,7 @@ from typing import Any
 
 import yaml
 
-from tests.test_sienna_runtime_memory_limit import RUNTIME_REQUIRED_VARIABLE
+from tests.support.sienna_provisioned import RUNTIME_REQUIRED_VARIABLE
 
 _WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "sienna-runtime.yml"
 

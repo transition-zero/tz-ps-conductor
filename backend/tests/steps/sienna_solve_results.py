@@ -29,6 +29,7 @@ from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT
 from tests.steps.sienna_solve import SiennaSolveContext, configure, wait_for_the_outcome
 from tests.support import sienna_fixtures as fixtures
 from tests.support.sienna_files import C_SYS5, SiennaSystem, read_c_sys5
+from tests.support.sienna_provisioned import NOT_PROVISIONED, report_no_runtime
 from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import clear_dependencies, get_config, get_runner
 
@@ -36,10 +37,6 @@ from tz_ps_composer.dependencies import clear_dependencies, get_config, get_runn
 # an empty directory: the runtime these scenarios start is the one provisioned here.
 _PROVISIONED_HOME = Path.home()
 _RUNTIME_HOME = Path("tz-ps-composer") / "runtimes" / "sienna"
-_NOT_PROVISIONED = (
-    "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
-    "sienna`, as the sienna-runtime workflow does"
-)
 _LOCK = Path(tempfile.gettempdir()) / "tz-ps-composer-sienna-runtime.lock"
 _DIRECT_SOLVE = Path(__file__).resolve().parents[1] / "support" / "sienna_direct_solve.jl"
 _DIRECT_TIMEOUT_SECONDS = 900.0
@@ -166,7 +163,7 @@ def _read_inputs(network: Network) -> dict[tuple[str, str, str], object]:
 
 def _solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[str, Any]:
     runtime = _find_provisioned_runtime()
-    assert runtime is not None and runtime.sysimage is not None, _NOT_PROVISIONED
+    assert runtime is not None and runtime.sysimage is not None, NOT_PROVISIONED
     # Not beside the document, which may be a committed fixture.
     output = scratch / "direct.json"
     completed = subprocess.run(
@@ -226,7 +223,7 @@ def _(one_sienna_runtime_at_a_time: None, monkeypatch: pytest.MonkeyPatch) -> No
     have put it. Where a link cannot be made, as on Windows without developer mode, the
     scenario's home is the real one, and the storage root stays the scenario's own."""
     if _find_provisioned_runtime() is None:
-        pytest.skip(_NOT_PROVISIONED)
+        report_no_runtime()
     link = Path.home() / _RUNTIME_HOME
     link.parent.mkdir(parents=True, exist_ok=True)
     try:

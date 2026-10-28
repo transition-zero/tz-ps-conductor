@@ -5,7 +5,6 @@ import json
 import os
 import shutil
 from pathlib import Path
-from typing import Final, NoReturn
 
 import pytest
 from tz_ps_models import ObjectKey
@@ -16,6 +15,11 @@ from tz_ps_solver_sienna.runtime import MINIMUM_SOLVE_MEMORY_LIMIT_BYTES
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
+from tests.support.sienna_provisioned import (
+    NOT_PROVISIONED,
+    RUNTIME_REQUIRED_VARIABLE,
+    report_no_runtime,
+)
 from tz_ps_composer.compute_config import ComputeConfig
 
 _BACKEND = Path(__file__).resolve().parents[1]
@@ -26,19 +30,6 @@ _C_SYS5 = _BACKEND / "tests" / "fixtures" / "sienna" / "c_sys5.json"
 # Read when the module is collected, before the autouse isolated_home fixture points HOME at
 # an empty directory: the runtime this test starts is the one provisioned on this machine.
 _PROVISIONED_HOME = Path.home()
-_NOT_PROVISIONED = (
-    "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
-    "sienna`, as the sienna-runtime workflow does"
-)
-# Set by the sienna-runtime workflow, which provisions the runtime first, so a missing one
-# there is a broken provision. Every other CI job runs these tests with no runtime.
-RUNTIME_REQUIRED_VARIABLE: Final = "TZ_PS_SIENNA_RUNTIME_REQUIRED"
-
-
-def _report_no_runtime() -> NoReturn:
-    if os.environ.get(RUNTIME_REQUIRED_VARIABLE):
-        pytest.fail(_NOT_PROVISIONED)
-    pytest.skip(_NOT_PROVISIONED)
 
 
 def test_a_runtime_missing_where_one_is_required_fails_the_test(
@@ -50,11 +41,11 @@ def test_a_runtime_missing_where_one_is_required_fails_the_test(
 
     # Act
     with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as reported:
-        _report_no_runtime()
+        report_no_runtime()
 
     # Assert
     assert reported.type is pytest.fail.Exception
-    assert str(reported.value) == _NOT_PROVISIONED
+    assert str(reported.value) == NOT_PROVISIONED
 
 
 def test_a_runtime_missing_on_a_ci_job_that_requires_none_skips_the_test(
@@ -66,11 +57,11 @@ def test_a_runtime_missing_on_a_ci_job_that_requires_none_skips_the_test(
 
     # Act
     with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as reported:
-        _report_no_runtime()
+        report_no_runtime()
 
     # Assert
     assert reported.type is pytest.skip.Exception
-    assert str(reported.value) == _NOT_PROVISIONED
+    assert str(reported.value) == NOT_PROVISIONED
 
 
 def test_a_runtime_missing_elsewhere_skips_the_test(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,10 +71,10 @@ def test_a_runtime_missing_elsewhere_skips_the_test(monkeypatch: pytest.MonkeyPa
 
     # Act
     with pytest.raises(pytest.skip.Exception) as skipped:
-        _report_no_runtime()
+        report_no_runtime()
 
     # Assert
-    assert str(skipped.value) == _NOT_PROVISIONED
+    assert str(skipped.value) == NOT_PROVISIONED
 
 
 def _read_section(heading: str) -> str:
@@ -137,7 +128,7 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
     monkeypatch.setenv("USERPROFILE", str(_PROVISIONED_HOME))
     runtime = SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_runtime()
     if runtime is None:
-        _report_no_runtime()
+        report_no_runtime()
     compute = ComputeConfig()
     run_directory = _build_c_sys5_run_directory(tmp_path / "run")
     command = runtime.build_command(run_directory, heap_size_hint_bytes=compute.memory_limit_bytes)
