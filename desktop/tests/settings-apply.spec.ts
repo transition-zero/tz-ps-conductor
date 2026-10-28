@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -161,5 +162,51 @@ test("removes the document again when there was none before a refused one", asyn
 	// Assert
 	expect(result.outcome).toBe("rolled back");
 	expect(existsSync(configFile())).toBe(false);
+	await supervisor.stop();
+});
+
+test("starts the backend again, on the old document, when the new one cannot be written", async () => {
+	// Arrange
+	writeConfig(PREVIOUS);
+	mkdirSync(`${configFile()}.${process.pid}.tmp`);
+	const { supervisor, recorded } = await startBackend();
+
+	// Act
+	const applying = applySettings(supervisor, configFile(), {
+		fake_backend: { mode: "serve" },
+	});
+	await expect(applying).rejects.toThrow();
+	await expect.poll(() => recorded.ready.length).toBe(2);
+
+	// Assert
+	expect(readFileSync(configFile(), "utf8")).toBe(PREVIOUS);
+	expect(recorded.ready[1]?.url).toBe(recorded.ready[0]?.url);
+	await supervisor.stop();
+});
+
+test("puts the previous document back by replacing the file, not by writing into it", async () => {
+	// Arrange
+	writeConfig(PREVIOUS);
+	const { supervisor, recorded } = await startBackend();
+	let during: number | undefined;
+	const watching = {
+		start: () => supervisor.start(),
+		stop: () => supervisor.stop(),
+		startTrial: async () => {
+			const trial = await supervisor.startTrial();
+			during = statSync(configFile()).ino;
+			return trial;
+		},
+	};
+
+	// Act
+	await applySettings(watching, configFile(), {
+		fake_backend: { mode: "config-error" },
+	});
+	await expect.poll(() => recorded.ready.length).toBe(2);
+
+	// Assert
+	expect(readFileSync(configFile(), "utf8")).toBe(PREVIOUS);
+	expect(statSync(configFile()).ino).not.toBe(during);
 	await supervisor.stop();
 });

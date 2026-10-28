@@ -175,6 +175,12 @@ export function applyChanges(
 		if (!Object.hasOwn(changes, key)) {
 			continue;
 		}
+		if (
+			key === "logging.file.level" &&
+			readAt(changed, ["logging", "file"]) === null
+		) {
+			continue;
+		}
 		const value = changes[key];
 		if (value === DEFAULT_SETTINGS[key]) {
 			removeAt(changed, key.split("."));
@@ -188,16 +194,20 @@ export function applyChanges(
 	return changed;
 }
 
-/** Written beside the file, then renamed over it, so a crash never leaves half a
- * document. The formatting of the old file is not kept. */
+/** Written beside the file, then renamed over it, so a crash never leaves half of it. */
+export function writeFileAtomically(file: string, data: string | Buffer): void {
+	mkdirSync(path.dirname(file), { recursive: true });
+	const partial = `${file}.${process.pid}.tmp`;
+	writeFileSync(partial, data);
+	renameSync(partial, file);
+}
+
+/** The formatting of the old file is not kept. */
 export function writeConfigDocument(
 	file: string,
 	document: ConfigDocument,
 ): void {
-	mkdirSync(path.dirname(file), { recursive: true });
-	const partial = `${file}.${process.pid}.tmp`;
-	writeFileSync(partial, `${JSON.stringify(document, null, 2)}\n`);
-	renameSync(partial, file);
+	writeFileAtomically(file, `${JSON.stringify(document, null, 2)}\n`);
 }
 
 /** The backend's rule for a solve's default limits, which a test on each side pins to

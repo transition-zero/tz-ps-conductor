@@ -613,6 +613,34 @@ test("finds a run in progress on a later page of runs, and none once every run h
 	await idle.close();
 });
 
+test("answers that a run is in progress from the first page, though a later page fails", async () => {
+	// Arrange
+	const server = createServer((request, response) => {
+		const offset = Number(
+			new URL(request.url ?? "/", "http://runs").searchParams.get("offset"),
+		);
+		response.statusCode = offset === 0 ? 200 : 500;
+		response.setHeader("content-type", "application/json");
+		response.end(
+			JSON.stringify({
+				items: [{ id: "run-0", status: "running" }],
+				total: 1000,
+			}),
+		);
+	});
+	await new Promise<void>((resolve) =>
+		server.listen(0, "127.0.0.1", () => resolve()),
+	);
+	const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+	// Act
+	const found = await isRunInProgress(origin);
+
+	// Assert
+	expect(found).toBe(true);
+	await new Promise((resolve) => server.close(resolve));
+});
+
 test("counts the runs queued or running across every page of runs", async () => {
 	// Arrange
 	const finished = Array.from({ length: 450 }, () => "succeeded");

@@ -136,6 +136,22 @@ test("turns file logging off with null, and back on by removing the key", () => 
 	expect(on).toEqual({});
 });
 
+test("keeps file logging off when the same save changes the log detail", () => {
+	// Act
+	const together = saved(
+		{},
+		{ "logging.file": null, "logging.file.level": "DEBUG" },
+	);
+	const later = saved(
+		{ logging: { file: null } },
+		{ "logging.file.level": "DEBUG" },
+	);
+
+	// Assert
+	expect(together).toEqual({ logging: { file: null } });
+	expect(later).toEqual({ logging: { file: null } });
+});
+
 test("reads the owned keys from the document, and the default for each it leaves out", () => {
 	// Arrange
 	writeDefaultConfig(

@@ -1,5 +1,9 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { type ConfigDocument, writeConfigDocument } from "./config-document.ts";
+import { readFileSync, rmSync } from "node:fs";
+import {
+	type ConfigDocument,
+	writeConfigDocument,
+	writeFileAtomically,
+} from "./config-document.ts";
 import type { ReadyBackend, TrialStart } from "./supervisor.ts";
 
 export type RestartableBackend = {
@@ -27,7 +31,12 @@ export async function applySettings(
 ): Promise<ApplyResult> {
 	const previous = readPrevious(file);
 	await backend.stop();
-	writeConfigDocument(file, document);
+	try {
+		writeConfigDocument(file, document);
+	} catch (error) {
+		backend.start();
+		throw error;
+	}
 	const result = await backend.startTrial();
 	if (result.outcome === "listening") {
 		return { outcome: "applied", backend: result.backend };
@@ -38,7 +47,7 @@ export async function applySettings(
 	if (previous === undefined) {
 		rmSync(file, { force: true });
 	} else {
-		writeFileSync(file, previous);
+		writeFileAtomically(file, previous);
 	}
 	backend.start();
 	return { outcome: "rolled back", error: result.error };
