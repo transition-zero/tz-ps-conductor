@@ -68,6 +68,24 @@ if (mode === "config-error") {
 	process.exit(2);
 }
 
+if (mode === "long-traceback") {
+	const frames = (count) =>
+		Array.from(
+			{ length: count },
+			(_, index) => `  File "frame_${index}.py", line ${index}, in handler`,
+		);
+	process.stderr.write(
+		[
+			...frames(200),
+			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			...frames(400),
+			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
+			"",
+		].join("\n"),
+	);
+	process.exit(3);
+}
+
 // The tail of what the backend prints, and its exit code, when the app's lifespan
 // refuses to start. FAKE_BACKEND_REFUSE names a top-level key of the config document
 // that the lifespan refuses.

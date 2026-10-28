@@ -490,6 +490,19 @@ test("gives the exception a refused start-up raised as its reason, not uvicorn's
 	);
 });
 
+test("keeps the exception a refused start-up raised however much traceback surrounds it", async () => {
+	// Arrange
+	const { supervisor } = supervise("long-traceback");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"invalid 'compute' config: 1 validation error for ComputeConfig",
+	);
+});
+
 test("supervises a trial start that listens as any other start", async () => {
 	// Arrange
 	const { supervisor, recorded } = supervise("crash-once", {
