@@ -543,9 +543,11 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **Add no memory bound for the results read path:** a results read makes a Python object
-  per number by design. The input series read has its own bound
-  (`tests/test_series_read_memory.py`).
+- **Add no memory bound for the results response:** a results route answers JSON, so it
+  makes a Python object per number by design. Below it, a version's load holds its series
+  as arrays, with no Python object per number.
+  `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
+  `tests/test_series_read_memory.py` bounds the input series read.
 
 #### The warehouse side of a handover
 
