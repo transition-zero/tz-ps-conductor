@@ -33,7 +33,13 @@ The Sienna packages are not in the release wheel, so you install them from a che
 
    This takes about 20 to 25 minutes. It installs Julia, the Julia packages and a sysimage under `~/tz-ps-composer/runtimes/sienna/`, and it writes nothing outside that directory. Use `--no-sync` here and in every `uv run` that follows. A plain `uv run` makes the environment match the default packages again, and that removes the Sienna packages.
 
-4. Solve `c_sys5` as section 3 shows. A run on a machine without the runtime fails with `solver_not_provisioned`, and its detail names the command in step 3.
+4. Copy the two files of `c_sys5` into `backend`, where sections 2 and 3 read them.
+
+   ```text
+   cp tests/fixtures/sienna/c_sys5.json tests/fixtures/sienna/c_sys5.h5 .
+   ```
+
+5. Solve `c_sys5` as section 3 shows. A run on a machine without the runtime fails with `solver_not_provisioned`, and its detail names the command in step 3.
 
 To run the notebook, install the notebook tools too: `uv sync --all-packages --all-extras`. Then start the notebook with the backend's environment as its kernel.
 

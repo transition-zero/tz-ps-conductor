@@ -9,9 +9,13 @@ from typing import Any
 import pytest
 from pytest_bdd import given, then, when
 
-from tests.support.sienna_example import report_the_example, skip_without_a_runtime
+from tests.support.sienna_example import report_the_example
 from tests.support.sienna_files import read_c_sys5
-from tests.support.sienna_provisioned import find_provisioned_runtime, hold_the_runtime
+from tests.support.sienna_provisioned import (
+    find_provisioned_runtime,
+    hold_the_runtime,
+    report_no_runtime,
+)
 
 
 @dataclass
@@ -29,7 +33,7 @@ def sienna_comparison_context() -> SiennaComparisonContext:
 def _(sienna_comparison_context: SiennaComparisonContext) -> None:
     with hold_the_runtime():
         if find_provisioned_runtime() is None:
-            skip_without_a_runtime()
+            report_no_runtime()
         sienna_comparison_context.report = report_the_example()
 
 

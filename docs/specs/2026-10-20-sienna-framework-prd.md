@@ -731,9 +731,10 @@ Feature: Writing a Sienna network file
   `tz-ps-composer provision sienna`, because the Sienna packages are not in the release
   wheel.
 - **Tutorial notebook.** `c_sys5` run end to end under `docs/examples/sienna/`, tested
-  on a machine where the solver runtime is provisioned. No CI job runs it, because a
-  provision takes about 25 minutes. RTS-GMLC as a round-trip example (import, edit,
-  write; it does not solve in this release), run nightly.
+  on a machine where the solver runtime is provisioned. The nightly sienna-runtime
+  workflow runs it, and no pull request job does, because a provision takes about 25
+  minutes. RTS-GMLC as a round-trip example (import, edit, write; it does not solve in
+  this release), run nightly.
 - **Reference.** The thirteen component types and their attributes, the units
   convention and why Composer does not check it, which carried types refuse a run, how
   forecasts are carried, and how the runtime is provisioned on a laptop and in the

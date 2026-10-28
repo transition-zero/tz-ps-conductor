@@ -14,8 +14,12 @@ from tz_ps_models import Framework
 from tz_ps_sienna.preflight import DISPATCHED_CARRIED_TYPES
 
 from tests.support import sienna_example
-from tests.support.sienna_example import report_the_example, skip_without_a_runtime
-from tests.support.sienna_provisioned import find_provisioned_runtime, hold_the_runtime
+from tests.support.sienna_example import report_the_example
+from tests.support.sienna_provisioned import (
+    find_provisioned_runtime,
+    hold_the_runtime,
+    report_no_runtime,
+)
 
 _DIRECTORY: Final = Path(__file__).resolve().parents[2] / "docs" / "examples" / "sienna"
 _PAGES: Final = {
@@ -165,7 +169,7 @@ def test_the_known_differences_page_states_the_agreement_the_comparison_measures
     # Arrange
     with hold_the_runtime():
         if find_provisioned_runtime() is None:
-            skip_without_a_runtime()
+            report_no_runtime()
 
         # Act
         report = report_the_example()

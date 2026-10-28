@@ -12,14 +12,13 @@ import functools
 import json
 import os
 from pathlib import Path
-from typing import Any, Final, NoReturn
+from typing import Any, Final
 from unittest import mock
 
 import nbformat
-import pytest
 from nbclient import NotebookClient
 
-from tests.support.sienna_provisioned import NOT_PROVISIONED, PROVISIONED_HOME
+from tests.support.sienna_provisioned import PROVISIONED_HOME
 
 EXAMPLES: Final = Path(__file__).resolve().parents[3] / "docs" / "examples"
 NOTEBOOK: Final = EXAMPLES / "sienna" / "c_sys5_in_sienna_and_pypsa.ipynb"
@@ -48,11 +47,6 @@ print(json.dumps({
     'pypsa_objective': float(pypsa_objective),
 }))
 """
-
-
-def skip_without_a_runtime() -> NoReturn:
-    """The notebook runs only where a person has provisioned the runtime: no CI job runs it."""
-    pytest.skip(NOT_PROVISIONED)
 
 
 @functools.cache
