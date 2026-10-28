@@ -168,7 +168,9 @@ def _build_quantity(node: Any) -> Quantity:
     filters = reference.filters()
     return Quantity(
         component_type=component_type.getText(),
-        filters=() if filters is None else tuple(_build_filter(one) for one in filters.filter_()),
+        filters=()
+        if filters is None
+        else tuple(_build_filter(filter_node) for filter_node in filters.filter_()),
         attribute=attribute.getText(),
         position=node.start.start,
         component_type_position=component_type.start.start,
