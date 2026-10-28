@@ -41,8 +41,11 @@ class _CaseLookup:
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return self._facts.get(f"{component_type}.{attribute}")
 
-    def list_matches(self, quantity: Quantity) -> frozenset[str] | None:
-        return None
+    def has_network(self) -> bool:
+        return False
+
+    def list_matches(self, quantity: Quantity) -> list[str]:
+        return []
 
 
 @pytest.mark.parametrize("case", _load_constraint_cases())
@@ -87,3 +90,25 @@ def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, An
 
     # Assert
     assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}
+
+
+class _NetworkCaseLookup(_CaseLookup):
+    def has_network(self) -> bool:
+        return True
+
+    def list_matches(self, quantity: Quantity) -> list[str]:
+        return list(quantity.filters[0].values)
+
+
+def test_a_lookup_without_a_network_skips_the_alignment_check() -> None:
+    # Arrange
+    parsed = parse_constraint('Link[carrier="a"].p_nom == Link[carrier="b"].p_nom')
+
+    # Act
+    shape = build_constraint_shape(parsed, _CaseLookup())
+    with pytest.raises(ConstraintCheckError) as raised:
+        build_constraint_shape(parsed, _NetworkCaseLookup())
+
+    # Assert
+    assert shape.has_components
+    assert raised.value.message.startswith("The two sides share no component.")

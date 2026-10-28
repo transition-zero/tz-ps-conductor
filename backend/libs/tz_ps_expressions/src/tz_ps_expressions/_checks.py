@@ -39,9 +39,12 @@ class ConstraintLookup(Protocol):
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None: ...
 
-    def list_matches(self, quantity: Quantity) -> frozenset[str] | None:
-        """The names of the components ``quantity``'s selection admits, or None where no
-        network is at hand, which skips the alignment check."""
+    def has_network(self) -> bool:
+        """False where no network is at hand, which skips the alignment check."""
+        ...
+
+    def list_matches(self, quantity: Quantity) -> list[str]:
+        """The sorted names of the components ``quantity``'s selection admits."""
         ...
 
 
@@ -153,10 +156,13 @@ def _build_checked_quantity(node: Quantity, lookup: ConstraintLookup) -> _Checke
     if facts.kind is AttributeKind.RESULT:
         raise _build_result_error(lookup, owner, node.attribute, node.attribute_position)
     has_components = not _is_one_name(node.filters)
+    names = (
+        frozenset(lookup.list_matches(node)) if has_components and lookup.has_network() else None
+    )
     return _Checked(
         Shape(has_components, facts.is_over_time),
         name if facts.kind is AttributeKind.VARIABLE else None,
-        lookup.list_matches(node) if has_components else None,
+        names,
     )
 
 
