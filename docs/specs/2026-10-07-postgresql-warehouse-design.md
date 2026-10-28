@@ -600,6 +600,8 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 
 The warehouse and the run store that `build_persistence` builds share one engine, so these values size one pool for the process. `build_warehouse` and `build_run_store` called alone each start an engine of their own.
 
+A solve's publish holds the advisory lock on its attempt for the whole call. It holds that lock on a connection that a second engine opens outside the pool, with the same connect and command timeouts. The second engine starts and stops with the first. A publish therefore needs one pooled connection, and a pool of one still serves it. The server needs one more connection for each publish that runs.
+
 When a call of the sync form passes a limit, it raises `StorageTimeoutError`, a subclass of `TimeoutError`. The cause holds the timeout that the driver or the wait raised.
 
 This part leaves three items to a later part:
