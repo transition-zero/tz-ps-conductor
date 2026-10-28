@@ -103,8 +103,10 @@ def test_discard_removes_the_run_values_object_too() -> None:
 
 
 def test_a_handover_refuses_the_run_values_key_for_another_object() -> None:
-    with pytest.raises(DuplicateHandoverKeyError, match=str(SERIES)):
+    with pytest.raises(DuplicateHandoverKeyError, match=str(SERIES)) as refusal:
         NetworkHandover(_Store(), topology=TOPOLOGY, series=SERIES, run_values=SERIES)
+
+    assert str(refusal.value) == f"a handover's objects cannot share the key {str(SERIES)!r}"
 
 
 def test_a_record_reaches_the_same_two_objects() -> None:

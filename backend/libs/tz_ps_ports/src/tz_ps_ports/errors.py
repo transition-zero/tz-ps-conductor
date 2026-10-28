@@ -128,4 +128,4 @@ class DuplicateHandoverKeyError(Exception):
         self.key = key
 
     def __str__(self) -> str:
-        return f"a handover's topology and series cannot both be {str(self.key)!r}"
+        return f"a handover's objects cannot share the key {str(self.key)!r}"
