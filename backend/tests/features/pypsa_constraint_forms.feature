@@ -46,6 +46,19 @@ Feature: PyPSA checks the new forms of a custom constraint by their kinds and sh
       | a reference to nothing       | Generator[\"gas\"].carrier.co2_emissions >= 0       | 17       | Generator `gas` names carrier `gas`, which the network does not hold.                                                    |
       | sides that share no link     | Link[carrier=\"battery charger\"].p_nom == Link[carrier=\"battery discharger\"].p_nom | 38 | The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row. |
 
+  Scenario Outline: A check refuses a link whose bus names nothing the network holds, <case>
+    Given a running API against an empty warehouse
+    And project "acme" holds the battery network "baseline"
+    And network "baseline" of "acme" is given {"component_type": "Link", "name": "orphan", "bus0": "nowhere", "bus1": "zone_2"} below HTTP
+    When the constraints [{"name": "c", "expression": "<expression>"}] are checked against the network
+    Then the API answers 200
+    And the check refuses "Link `orphan` names bus0 `nowhere`, which the network does not hold." at position <position>
+
+    Examples:
+      | case              | expression                          | position |
+      | a step in a value through bus0 | Link.bus0.v_nom >= 1        | 5        |
+      | a step in a filter through bus | Link[bus.v_nom >= 1].p_nom <= 5 | 5    |
+
   # Only one name written alone drops the component dimension; a filter that happens to
   # match one link keeps it, so the shape never depends on the data.
   Scenario: One named link has no component dimension, while a filter matching one link keeps it

@@ -78,6 +78,8 @@ class NetworkLookup:
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         declared = _find_type(component_type)
+        if declared is not None:
+            attribute = build_filter_attributes(declared).get(attribute, attribute)
         found = None if declared is None else declared.find_parameter_type(attribute)
         if found is None:
             return None
@@ -264,6 +266,8 @@ def _list_empty_references(
 ) -> list[Finding]:
     """The first component whose reference names nothing the network holds."""
     declared = _find_type(component_type)
+    if declared is not None:
+        attribute = build_filter_attributes(declared).get(attribute, attribute)
     target = None if declared is None else _find_target(declared.find_parameter_type(attribute))
     if target is None:
         return []
