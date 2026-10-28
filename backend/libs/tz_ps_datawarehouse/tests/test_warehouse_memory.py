@@ -45,6 +45,13 @@ straight into an array, it measured about 140."""
 _READ_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
 
+_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 18.8
+"""The higher of two runs on one Apple Silicon Mac, one for each kind, which measured 18.5 and
+18.8 bytes."""
+
+_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE = 24
+"""Raise it only with a new measurement in ``_MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE``."""
+
 _BYTES_PER_PYTHON_FLOAT = 32
 """24 for the float object and 8 for the reference to it."""
 
@@ -123,7 +130,13 @@ def test_each_value_a_read_adds_holds_a_few_bytes(tmp_path: Path, kind: Warehous
     growth = _measure_each_added_value(tmp_path, kind, ["add", "get_version"])
 
     # Assert
-    assert growth.bytes <= _READ_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+    assert growth.bytes <= _read_limit(), growth.description
+
+
+def _read_limit() -> int:
+    if sys.platform == "darwin":
+        return _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE
+    return _READ_BYTES_FOR_EACH_ADDED_VALUE
 
 
 @pytest.mark.parametrize(
@@ -131,8 +144,12 @@ def test_each_value_a_read_adds_holds_a_few_bytes(tmp_path: Path, kind: Warehous
     [
         (_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE, _WRITE_BYTES_FOR_EACH_ADDED_VALUE),
         (_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE, _READ_BYTES_FOR_EACH_ADDED_VALUE),
+        (
+            _MEASURED_MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE,
+            _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
     ],
-    ids=["write", "read"],
+    ids=["write", "read", "macos-read"],
 )
 def test_one_more_python_float_for_each_value_would_fail(measured: float, limit: int) -> None:
     assert measured + _BYTES_PER_PYTHON_FLOAT > limit
