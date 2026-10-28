@@ -28,8 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
+        os: [macos-self-hosted, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 120
     # A test that needs the runtime fails here when it is missing, and skips on every other job.
     env:

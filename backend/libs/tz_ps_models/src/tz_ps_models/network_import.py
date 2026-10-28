@@ -6,6 +6,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
+from tz_ps_models.types import StorableText
 from tz_ps_models.version import VersionId
 
 
@@ -135,7 +136,7 @@ class ImportRequest(BaseModel):
     title: str | None = None
     description: str | None = None
     staged_series_file: str | None = None
-    series_file_name: str | None = None
+    series_file_name: StorableText | None = None
 
 
 class NetworkImport(BaseModel):

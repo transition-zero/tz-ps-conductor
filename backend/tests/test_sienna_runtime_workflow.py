@@ -32,7 +32,12 @@ def test_the_runtime_suite_runs_on_macos_arm_linux_and_windows() -> None:
     image = jobs["image"]
 
     # Assert
-    assert set(runtime["strategy"]["matrix"]["os"]) == {"macos-15", "ubuntu-24.04", "windows-2025"}
+    assert set(runtime["strategy"]["matrix"]["os"]) == {
+        "macos-self-hosted",
+        "ubuntu-24.04",
+        "windows-2025",
+    }
+    assert '["self-hosted", "macOS", "ARM64"]' in runtime["runs-on"]
     provision = _index_of(runtime, "tz-ps-composer provision sienna")
     suite = _index_of(runtime, "runtimes/sienna/test/runtests.jl")
     memory = _index_of(runtime, "tests/test_sienna_runtime_memory_limit.py")

@@ -313,7 +313,8 @@ class _Schemas:
                 target = _resolve(index, entry["$ref"])
                 if self.names.setdefault(target, name) != name:
                     raise RegistryError(f"{target} is named both {self.names[target]} and {name}")
-                self.targets[name] = target
+                if self.targets.setdefault(name, target) != target:
+                    raise RegistryError(f"{name} names both {self.targets[name]} and {target}")
 
     def read(self, target: Target) -> Any:
         path, fragment = target

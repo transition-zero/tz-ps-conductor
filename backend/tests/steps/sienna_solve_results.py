@@ -26,11 +26,11 @@ from tests.steps.sienna_solve import SiennaSolveContext, configure, wait_for_the
 from tests.support import sienna_fixtures as fixtures
 from tests.support.sienna_files import C_SYS5, SiennaSystem, read_c_sys5
 from tests.support.sienna_provisioned import (
-    NOT_PROVISIONED,
     PROVISIONED_HOME,
     RUNTIME_HOME,
     find_provisioned_runtime,
     hold_the_runtime,
+    report_no_runtime,
     solve_directly,
 )
 from tz_ps_composer import Network, Project
@@ -171,7 +171,7 @@ def _(one_sienna_runtime_at_a_time: None, monkeypatch: pytest.MonkeyPatch) -> No
     have put it. Where a link cannot be made, as on Windows without developer mode, the
     scenario's home is the real one, and the storage root stays the scenario's own."""
     if find_provisioned_runtime() is None:
-        pytest.skip(NOT_PROVISIONED)
+        report_no_runtime()
     link = Path.home() / RUNTIME_HOME
     link.parent.mkdir(parents=True, exist_ok=True)
     try:

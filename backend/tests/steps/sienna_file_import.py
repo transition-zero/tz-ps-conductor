@@ -725,15 +725,37 @@ def _build_notes_part() -> _Part:
     return "notes", (None, b"uploaded by a scenario", None)
 
 
+def _encode_raw_form(parts: list[_Part]) -> tuple[bytes, str]:
+    boundary = "scenario-boundary"
+    chunks: list[bytes] = []
+    for part_name, (file_name, content, media_type) in parts:
+        disposition = f'form-data; name="{part_name}"'
+        if file_name is not None:
+            disposition += f'; filename="{file_name}"'
+        head = f"--{boundary}\r\nContent-Disposition: {disposition}\r\n"
+        if media_type is not None:
+            head += f"Content-Type: {media_type}\r\n"
+        chunks += [f"{head}\r\n".encode(), content, b"\r\n"]
+    chunks.append(f"--{boundary}--\r\n".encode())
+    return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
+
+
 def _send(context: SiennaImportContext, parts: list[_Part], framework: str = FRAMEWORK) -> None:
     """Posts the parts in the order given and, once the import is accepted, polls it until it
     ends."""
     client = context.held_client
-    response: Response = client.post(
-        f"/api/projects/{PROJECT}/networks:import",
-        params={"name": NETWORK, "framework": framework},
-        files=parts,
-    )
+    url = f"/api/projects/{PROJECT}/networks:import"
+    params = {"name": NETWORK, "framework": framework}
+    response: Response
+    if any(file_name and "\0" in file_name for _, (file_name, _, _) in parts):
+        # httpx percent-encodes a NUL in a file name, so the body is written by hand, as a
+        # client sending the raw byte would.
+        body, content_type = _encode_raw_form(parts)
+        response = client.post(
+            url, params=params, content=body, headers={"content-type": content_type}
+        )
+    else:
+        response = client.post(url, params=params, files=parts)
     context.response = response
     if response.status_code != 202:
         return
@@ -831,6 +853,10 @@ def _(
         ],
         "a series_file part and no file part": [series],
         "a file part and a series_file part larger than max_import_bytes": [document, series],
+        "a file part and a series_file part uploaded under a name holding NUL": [
+            document,
+            _build_series_part(sienna_import_context, "c_sys5\0.h5"),
+        ],
     }
     _start_api(sienna_import_context, monkeypatch)
     if parts == "the document as the only file part":
@@ -916,6 +942,14 @@ def _(sienna_import_context: SiennaImportContext) -> None:
     response = sienna_import_context.response
     assert response is not None and response.status_code == 422, response
     assert "a file part named 'file' is required" in response.text, response.text
+
+
+@then("the response is 422, names the NUL character, and nothing is staged or recorded")
+def _(sienna_import_context: SiennaImportContext) -> None:
+    response = sienna_import_context.response
+    assert response is not None and response.status_code == 422, response
+    assert "NUL" in response.text, response.text
+    _assert_nothing_is_staged_or_recorded()
 
 
 def _assert_nothing_is_staged_or_recorded() -> None:

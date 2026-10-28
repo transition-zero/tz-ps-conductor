@@ -8,14 +8,16 @@ here.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NoReturn
 
+import pytest
 from tz_ps_solver_sienna.pins import read_pins
 from tz_ps_solver_sienna.runtime import PROJECT as RUNTIME_PROJECT
 from tz_ps_solver_sienna.runtime import Runtime, RuntimeLayout, find_runtime
@@ -88,3 +90,9 @@ def solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[s
     assert completed.returncode == 0, completed.stderr[-4000:]
     loaded: dict[str, Any] = json.loads(output.read_text(encoding="utf-8"))
     return loaded
+
+
+def report_no_runtime() -> NoReturn:
+    if os.environ.get(RUNTIME_REQUIRED_VARIABLE):
+        pytest.fail(NOT_PROVISIONED)
+    pytest.skip(NOT_PROVISIONED)

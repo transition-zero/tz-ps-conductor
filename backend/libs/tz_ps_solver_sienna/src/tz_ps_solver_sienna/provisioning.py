@@ -59,7 +59,10 @@ class SubprocessRunner:
     """Leaves the output on this process's console, so the engineer sees Julia's progress."""
 
     def run(self, command: Sequence[str], environment: Mapping[str, str]) -> None:
-        completed = subprocess.run(list(command), env=dict(environment), check=False)
+        try:
+            completed = subprocess.run(list(command), env=dict(environment), check=False)
+        except OSError as error:
+            raise ProvisioningError(f"could not run {' '.join(command)}: {error}") from error
         if completed.returncode != 0:
             raise ProvisioningError(f"{' '.join(command)} exited with code {completed.returncode}")
 

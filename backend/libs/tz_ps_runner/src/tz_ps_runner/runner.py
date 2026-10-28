@@ -109,7 +109,17 @@ class Runner:
     def _submit_unless_refused(
         self, job_id: str, network: NetworkRef, params: Mapping[str, JsonValue]
     ) -> None:
-        problems = self._list_solve_problems(network)
+        try:
+            problems = self._list_solve_problems(network)
+        except Exception as failure:
+            logger.exception("could not check job %r before dispatch", job_id)
+            self.record_outcome(
+                job_id,
+                Outcome.build_failure(
+                    FailureReason.DISPATCH_ERROR, detail=f"{type(failure).__name__}: {failure}"
+                ),
+            )
+            return
         if problems:
             self.record_outcome(
                 job_id, Outcome.build_failure(FailureReason.INVALID, detail="; ".join(problems))
