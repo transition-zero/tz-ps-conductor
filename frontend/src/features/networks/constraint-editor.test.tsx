@@ -353,16 +353,16 @@ test("inside [bus1= and [bus= a link's bus1 and bus0 values are offered", async 
 function countChecks() {
 	const sent: string[] = [];
 	server.use(
-		http.post(`${CONSTRAINTS}\\:check`, async ({ request }) => {
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
 			const { constraints } = (await request.json()) as NetworkConstraints;
 			sent.push(...constraints.map(({ expression }) => expression));
-			return HttpResponse.json({
+			return {
 				constraints: constraints.map(({ name }) => ({
 					name,
 					problems: [],
 					quantities: [],
 				})),
-			});
+			};
 		}),
 	);
 	return sent;
