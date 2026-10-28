@@ -194,6 +194,87 @@ test("inside [carrier= the carriers the type's components hold are offered", asy
 	expect(box).toHaveValue('sum(Generator[carrier="wind"');
 });
 
+test("a reference written bare, with no function around it, completes its type and attribute", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "Li");
+
+	// Assert
+	expect(optionTexts()).toEqual(["Line", "Link"]);
+	await userEvent.type(box, "nk.p");
+	expect(optionTexts()).toEqual(["p_nom", "p0", "p1"]);
+});
+
+test("after over= the dimensions a function collapses are offered", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "sum(Generator.p, over=");
+
+	// Assert
+	expect(optionTexts()).toEqual(["components", "time"]);
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+	expect(box).toHaveValue("sum(Generator.p, over=time");
+});
+
+test("after each filter operator the type's values are offered, and after a comma its keys", async () => {
+	// Arrange
+	serveNetwork();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		getListComponentsMockHandler(() =>
+			componentPage([
+				component("Generator", "sun-1", { carrier: "solar" }),
+				component("Generator", "wind-1", { carrier: "wind" }),
+			]),
+		),
+	);
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "Generator[[carrier != ");
+
+	// Assert
+	await waitFor(() => expect(optionTexts()).toEqual(["solar", "wind"]));
+	await userEvent.clear(box);
+	await userEvent.type(box, "Generator[[carrier not in (");
+	await waitFor(() => expect(optionTexts()).toEqual(["solar", "wind"]));
+	await userEvent.clear(box);
+	await userEvent.type(box, 'Generator[[carrier like "w');
+	await waitFor(() => expect(optionTexts()).toEqual(["wind"]));
+	await userEvent.clear(box);
+	await userEvent.type(box, "Generator[[carrier=wind, ");
+	expect(optionTexts()).toEqual(["name", "carrier", "bus"]);
+});
+
+test("a key or an attribute read one step through a reference is not offered the type's own", async () => {
+	// Arrange
+	serveNetwork();
+	const { box } = await openAddDialog();
+
+	// Act
+	await userEvent.type(box, "Generator[[bus.");
+
+	// Assert
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+	await userEvent.clear(box);
+	await userEvent.type(box, "Generator.bus.");
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+});
+
 test("Ctrl+Space opens the completions for the word at the cursor", async () => {
 	// Arrange
 	serveNetwork();
@@ -380,7 +461,7 @@ test("a syntax error is underlined at its position, with its message, and no che
 	// Assert
 	expect(
 		await within(dialog).findByText(
-			"Expected `+`, `-` or the end of the constraint, but found `5`.",
+			"Expected `+`, `-`, `*`, `/` or the end of the constraint, but found `5`.",
 		),
 	).toBeInTheDocument();
 	const underline = within(dialog).getByTestId("expression-underline");

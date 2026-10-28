@@ -12,8 +12,8 @@ import {
 import { ExpressionLexer } from "./generated/ExpressionLexer";
 import {
 	ExpressionParser,
+	FactorContext,
 	SenseContext,
-	TermContext,
 } from "./generated/ExpressionParser";
 import messages from "./generated/messages.json";
 
@@ -139,7 +139,7 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 		if (key !== undefined && node.start !== null) {
 			yield { message: refusal(key), position: node.start.start };
 		}
-	} else if (node instanceof TermContext) {
+	} else if (node instanceof FactorContext) {
 		const number = node.NUMBER();
 		if (number !== null && !Number.isFinite(Number(number.getText()))) {
 			yield {
@@ -164,16 +164,6 @@ function syntaxError(
 	const found = error.token;
 	const previous =
 		found.tokenIndex > 0 ? stream.get(found.tokenIndex - 1).type : undefined;
-	// Only a quantity ends in `)` before a `*`; a filter's `in (…)` is followed by `,` or `]`.
-	if (
-		found.type === ExpressionParser.STAR &&
-		previous === ExpressionParser.RPAR
-	) {
-		const after = stream.get(found.tokenIndex + 1).type;
-		const key =
-			after === ExpressionParser.SUM ? "product" : "number_after_quantity";
-		return { message: refusal(key), position: found.start };
-	}
 	return {
 		message: syntaxMessage(
 			error.expected,

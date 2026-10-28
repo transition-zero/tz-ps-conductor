@@ -22,6 +22,8 @@ import type { Network } from "#/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Textarea } from "#/ui/components/textarea";
 
+const DIMENSIONS = ["components", "time"];
+
 interface Offer {
 	text: string;
 	hint?: string;
@@ -217,6 +219,9 @@ function offersOf(
 	if (completion.kind === "type") {
 		const types = [...new Set(quantities.map(({ type }) => type))];
 		return offersFor(completion, types).map((text) => ({ text }));
+	}
+	if (completion.kind === "over") {
+		return offersFor(completion, DIMENSIONS).map((text) => ({ text }));
 	}
 	const held = quantities.filter(({ type }) => type === completion.type);
 	if (completion.kind === "attribute") {

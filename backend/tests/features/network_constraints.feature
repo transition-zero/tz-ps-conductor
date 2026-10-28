@@ -172,7 +172,7 @@ Feature: A network's custom constraints
       | case                 | expression                                    | position | message                      |
       | a strict inequality  | sum(Generator.p_nom) > 5                      | 21       | Use `>=`                     |
       | a missing right side | sum(Generator.p_nom) <=                       | 23       | but found the end            |
-      | the old spelling     | sum(Generator.p_nom[carrier=\"wind\"]) >= 5    | 19       | Expected `)`, but found `[`. |
+      | the old spelling     | sum(Generator.p_nom[carrier=\"wind\"]) >= 5    | 19       | Expected `,` or `)`, but found `[`. |
 
   Scenario Outline: A list that is not a set of named constraints is refused, <case>
     Given a running API against an empty warehouse
