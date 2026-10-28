@@ -49,6 +49,8 @@ _FIXED_SOURCE_ROOTS: tuple[Path, ...] = (
 )
 
 _LIB_PACKAGE_GLOB = "libs/*/src/*"
+# Generated code is graded by its generator, not by us: `make grammar` writes this one.
+_GENERATED_DIRECTORY = "_generated"
 
 
 def _source_roots() -> tuple[Path, ...]:
@@ -250,7 +252,12 @@ def main() -> int:
     source_roots = _source_roots()
     roots = ", ".join(str(root) for root in source_roots)
     try:
-        paths = sorted(path for root in source_roots for path in root.rglob("*.py"))
+        paths = sorted(
+            path
+            for root in source_roots
+            for path in root.rglob("*.py")
+            if _GENERATED_DIRECTORY not in path.relative_to(root).parts
+        )
         files = [_score_file(path) for path in paths]
     except Exception as exc:  # noqa: BLE001 - report any failure to the PR comment, then fail CI
         report_path.write_text(_render_failure(str(exc), traceback.format_exc()), encoding="utf-8")
