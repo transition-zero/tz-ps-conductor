@@ -1,5 +1,5 @@
 """A single version's delete (design section 6.4). The foreign keys remove the rows the
-version added and the removals it made; the code removes the keyframe it owns."""
+version added, the removals it made and the keyframe it owns."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import NetworkKey, VersionId
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import HeldNetwork
-from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import KEYFRAME, VERSION
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import VERSION
 from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     LastVersionError,
@@ -45,16 +45,11 @@ async def _read_version_counts(connection: AsyncConnection, version: Row[Any]) -
 
 
 async def delete_version(connection: AsyncConnection, version: Row[Any]) -> None:
-    """The version row goes first, because it names its keyframe."""
+    """The keyframe's foreign key to ``version`` cascades at once, so it removes the
+    keyframe that the version owns."""
     await connection.execute(
         delete(VERSION).where(
             VERSION.c.network_id == version.network_id,
             VERSION.c.version_number == version.version_number,
-        )
-    )
-    await connection.execute(
-        delete(KEYFRAME).where(
-            KEYFRAME.c.keyframe_id == version.keyframe_id,
-            KEYFRAME.c.version_number == version.version_number,
         )
     )

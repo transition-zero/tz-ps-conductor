@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy.engine import URL
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     SeriesChange,
@@ -29,6 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql import _crossings as _post
 from tz_ps_datawarehouse.adapters.outbound.postgresql import (
     network_warehouse as postgresql_network_warehouse,
 )
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentKey,
@@ -849,3 +851,32 @@ def _delete_before_the_copy(
         copy_series(*args)
 
     monkeypatch.setattr(module, "copy_series", delete_then_copy)
+
+
+PASSWORD = "S3cretPassw0rd"
+CLOSED_PORT = 1
+
+
+def test_a_failed_attach_keeps_the_password_out_of_the_error(tmp_path: Path) -> None:
+    import duckdb
+
+    # Arrange
+    url = URL.create(
+        "postgresql+asyncpg",
+        username="composer",
+        password=PASSWORD,
+        host="127.0.0.1",
+        port=CLOSED_PORT,
+        database="composer",
+    )
+    attachment = _postgresql_crossings.PostgresqlAttachment.build(
+        url, DuckdbLimits.build_default(tmp_path)
+    )
+    target = StoredObject(InMemoryObjectStore(), ObjectKey("export/series.parquet"))
+
+    # Act
+    with pytest.raises(duckdb.Error) as raised:
+        _postgresql_crossings.copy_series(attachment, target, [1])
+
+    # Assert
+    assert PASSWORD not in str(raised.value)
