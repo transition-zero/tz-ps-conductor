@@ -193,7 +193,10 @@ input attribute: an edit that sets, changes or clears it is refused by name, and
 `validate()` reports two components, modelled or carried, sharing an id. A component created
 in Composer gets its id when it is added: one above the highest id the network has ever
 given, over modelled and carried components together and across every version, including
-after a restore. An id is never given twice in a network's history. A write copies the ids
+after a restore. An id is never given twice along one line of versions. A save of a model
+older than the current version starts a sibling version, as it does for PyPSA, and two
+siblings can each give the same id, as two siblings of a PyPSA network can each add a
+component of the same name. A write copies the ids
 it finds, so every write of one version gives the same ids. A document with two components
 of one type and one name is refused at import with `duplicate-component-name`.
 
@@ -899,7 +902,9 @@ bullets above where they differ:
 - A write copies the ids it finds, so every write of one version gives the same ids.
 - A freed id is never reused. The counter is kept per network, across every version and
   after a restore, so a component added after a restore never gets an id that a discarded
-  later version gave out.
+  later version gave out. A model saved onto an older parent gives ids from that parent's
+  counter, so its version and a sibling can give the same id; the next add on either
+  line gets an id above both.
 - The counter is `NetworkModel.id_counters: Mapping[str, int]` in the version document,
   left out when it is empty. On every write, the warehouse sets each counter to the larger
   of the incoming value and the current version's value. The write paths that copy the
@@ -1004,7 +1009,10 @@ content, as a follow-up issue.
 - **The framework page.** Sienna on the frameworks page is checked through the API it
   renders, because the frontend names no framework.
 - **References.** Every Sienna reference to a modelled type is required, as PyPSA's
-  references that a solve needs are.
+  references that a solve needs are. A modelled reference to an id the document does not
+  model imports as it stands, as a dangling PyPSA reference does: it holds the placeholder
+  `id-<the id>`, and `validate()` reports it, so a save, a write or a run is refused until
+  it is put right.
 
 ### Conventions the owner chose
 

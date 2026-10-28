@@ -178,3 +178,9 @@ def test_postgresql_limits_for_a_kind_that_reads_none_are_refused(kind: Warehous
     # Act / Assert
     with pytest.raises(ValidationError, match="postgresql_limits is read only"):
         StorageConfig(warehouse_kind=kind, postgresql_limits=PostgresqlLimits(pool_size=20))
+
+
+def test_a_negative_attachment_cap_is_refused() -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="attachment_cap_bytes"):
+        StorageConfig(attachment_cap_bytes=-1)
