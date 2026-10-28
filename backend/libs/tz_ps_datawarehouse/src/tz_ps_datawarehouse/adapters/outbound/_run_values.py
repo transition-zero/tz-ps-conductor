@@ -4,16 +4,33 @@ warehouses keep beside the version's series and copy across without reading."""
 from __future__ import annotations
 
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from tz_ps_models import RunValueKind, RunValueName
+from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    RunValueGroup,
+    RunValueKind,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
+)
 from tz_ps_ports import ObjectNotFoundError, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
-RUN_VALUES_FILE = "run_values.parquet"
+if TYPE_CHECKING:
+    import duckdb
+
+RUN_VALUES_FILE = "run_held.parquet"
+
+_COMPONENTS = "components"
+
+_IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: "component_type", COMPONENT_KEY: "name"}
 
 
 def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bool:
@@ -46,3 +63,104 @@ def read_run_value_names(path: Path | None, limits: DuckdbLimits) -> list[RunVal
             f"FROM read_parquet({encode_sql_literal(path.as_posix())}) ORDER BY kind, name"
         ).fetchall()
     return [RunValueName(RunValueKind(kind), str(name)) for kind, name in rows]
+
+
+def read_run_value_table(
+    path: Path | None, document: Mapping[str, Any], query: RunValuesQuery, limits: DuckdbLimits
+) -> RunValueTable:
+    """The query answered off one version's run values file and its stored document, from
+    which a component's grouping and filter values are read."""
+    framework_name = str(document.get("framework_name") or "")
+    timesteps = tuple(str(label) for label in document.get("timesteps") or ())
+    groups: tuple[RunValueGroup, ...] = ()
+    if path is not None and path.is_file():
+        groups = _read_groups(path, document, query, limits)
+    return RunValueTable(framework_name, timesteps, groups)
+
+
+def _read_groups(
+    path: Path, document: Mapping[str, Any], query: RunValuesQuery, limits: DuckdbLimits
+) -> tuple[RunValueGroup, ...]:
+    keys = list(dict.fromkeys([*query.group_by, *query.filters]))
+    columns = {key: f"key_{position}" for position, key in enumerate(keys)}
+    with _open_connection(limits) as connection:
+        _create_component_table(connection, document, keys, columns)
+        statement, parameters = _build_group_query(path, query, columns)
+        rows = connection.execute(statement, parameters).fetchall()
+    return tuple(
+        RunValueGroup(
+            name=str(row[0]),
+            group=tuple(None if value is None else str(value) for value in row[1:-2]),
+            total=float(row[-2]),
+            values=None if row[-1] is None else tuple(float(value) for value in row[-1]),
+        )
+        for row in rows
+    )
+
+
+def _create_component_table(
+    connection: duckdb.DuckDBPyConnection,
+    document: Mapping[str, Any],
+    keys: list[str],
+    columns: Mapping[str, str],
+) -> None:
+    """One row per component, holding the text of each key the query names. The identity
+    keys read the component's own type and name."""
+    declared = ["component_type", "component_name", *(columns[key] for key in keys)]
+    connection.execute(
+        f"CREATE TABLE {_COMPONENTS} ({', '.join(f'{column} VARCHAR' for column in declared)})"
+    )
+    rows = [
+        (
+            str(component.get("component_type")),
+            str(component.get("name")),
+            *(_read_key_text(component, key) for key in keys),
+        )
+        for component in document.get("components") or ()
+    ]
+    if rows:
+        connection.executemany(
+            f"INSERT INTO {_COMPONENTS} VALUES ({', '.join('?' * len(declared))})", rows
+        )
+
+
+def _read_key_text(component: Mapping[str, Any], key: str) -> str | None:
+    held = component.get(_IDENTITY_FIELDS.get(key, key))
+    if isinstance(held, bool) or not isinstance(held, (str, int, float)):
+        return None
+    return str(held)
+
+
+def _build_group_query(
+    path: Path, query: RunValuesQuery, columns: Mapping[str, str]
+) -> tuple[str, list[Any]]:
+    """Each component's rows are summed into its group per timestep, then each group's
+    timesteps are gathered in order beside its total."""
+    grouped = [columns[key] for key in query.group_by]
+    conditions = ["held.kind = ?"]
+    parameters: list[Any] = [query.kind.value]
+    if query.names:
+        conditions.append("list_contains(?, held.name)")
+        parameters.append(sorted(query.names))
+    for key, kept in query.filters.items():
+        conditions.append(f"list_contains(?, {_COMPONENTS}.{columns[key]})")
+        parameters.append(sorted(kept))
+    if not query.is_over_time:
+        conditions.append("held.timestep_index IS NULL")
+    selected = "".join(f", {_COMPONENTS}.{column} AS {column}" for column in grouped)
+    group_columns = "".join(f", {column}" for column in grouped)
+    statement = (
+        f"WITH joined AS (SELECT held.name, held.timestep_index, held.value{selected} "
+        f"FROM read_parquet({_encode_sql_literal(path.as_posix())}) AS held "
+        f"LEFT JOIN {_COMPONENTS} ON {_COMPONENTS}.component_type = held.component_type "
+        f"AND {_COMPONENTS}.component_name = held.component_name "
+        f"WHERE {' AND '.join(conditions)}), "
+        f"summed AS (SELECT name{group_columns}, timestep_index, sum(value) AS value "
+        f"FROM joined GROUP BY ALL) "
+        f"SELECT name{group_columns}, "
+        "sum(value) FILTER (WHERE timestep_index IS NULL) AS total, "
+        "list(value ORDER BY timestep_index) FILTER (WHERE timestep_index IS NOT NULL) "
+        f"FROM summed GROUP BY ALL "
+        f"ORDER BY name{''.join(f', {column} NULLS FIRST' for column in grouped)}"
+    )
+    return statement, parameters

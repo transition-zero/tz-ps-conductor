@@ -15,6 +15,11 @@ test_a_taken_name_refuses_the_description_sent_with_it_on_a_backend_warehouse[ve
 test_every_version_moves_with_the_network_on_a_backend_warehouse[versioned-2]
 
 ## the PostgreSQL warehouse keeps no run values yet (decision 29 of the expressions design)
+test_a_measure_no_framework_declares_is_refused
+test_a_query_by_carrier_and_bus_sums_the_component_rows_on_a_backend_warehouse[versioned]
+test_a_query_naming_no_measure_answers_every_measure_the_framework_provides
+test_a_query_over_time_answers_each_groups_values_per_timestep
+test_a_static_measure_has_no_values_per_timestep
 test_a_versioned_warehouse_keeps_the_measures_a_run_computes
 
 ## PostgreSQL gives a network created again the version ids of the deleted one (#1412)

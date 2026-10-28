@@ -57,6 +57,7 @@ from tests.steps.run_cancellations import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
 from tests.steps.run_listings import *  # noqa: F401, F403
 from tests.steps.run_logs import *  # noqa: F401, F403
+from tests.steps.run_measures import *  # noqa: F401, F403
 from tests.steps.run_submission import *  # noqa: F401, F403
 from tests.steps.series_csv import *  # noqa: F401, F403
 from tests.steps.series_index import *  # noqa: F401, F403

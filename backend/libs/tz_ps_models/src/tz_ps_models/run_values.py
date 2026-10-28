@@ -3,6 +3,8 @@ computed and, later, the per-cell duals of its constraints."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -32,3 +34,47 @@ class RunValueName(NamedTuple):
 
     kind: RunValueKind
     name: str
+
+
+COMPONENT_TYPE_KEY = "component_type"
+
+COMPONENT_KEY = "component"
+
+
+@dataclass(frozen=True)
+class RunValuesQuery:
+    """Which run values a read keeps, and how it groups them.
+
+    A key in ``filters`` or ``group_by`` is ``COMPONENT_TYPE_KEY``, ``COMPONENT_KEY`` or
+    an attribute the components hold as one value, such as ``carrier`` or ``bus``, read
+    as text. A component that does not hold it groups under None, and no filter keeps
+    it. ``filters`` keeps the components holding one of the values given under every key.
+    An empty ``names`` keeps every name.
+    """
+
+    kind: RunValueKind = RunValueKind.MEASURE
+    names: frozenset[str] = frozenset()
+    filters: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    group_by: tuple[str, ...] = (COMPONENT_TYPE_KEY, COMPONENT_KEY)
+    is_over_time: bool = False
+    """Whether each group carries its values per timestep beside its total."""
+
+
+@dataclass(frozen=True)
+class RunValueGroup:
+    """The sum of one run value over the components of one group."""
+
+    name: str
+    group: tuple[str | None, ...]
+    """One value per key of the query's ``group_by``, in its order."""
+    total: float
+    values: tuple[float, ...] | None
+    """Per timestep, or None when the query asked for none or the value does not vary
+    over time."""
+
+
+@dataclass(frozen=True)
+class RunValueTable:
+    framework_name: str
+    timesteps: tuple[str, ...]
+    groups: tuple[RunValueGroup, ...]

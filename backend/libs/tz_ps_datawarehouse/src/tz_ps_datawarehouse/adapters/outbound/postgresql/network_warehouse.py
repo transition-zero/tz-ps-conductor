@@ -31,6 +31,8 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -669,6 +671,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
+        raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
         raise_logged(logger, RunValuesNotKeptError(key))
 
     async def list_versions(

@@ -124,6 +124,7 @@ from tz_ps_http.errors import (
     PreconditionFailedError,
     UnsupportedMediaTypeError,
 )
+from tz_ps_http.measures import build_run_measures, build_run_values_query
 from tz_ps_http.multipart import FORM_MEDIA_TYPE, open_file_part
 from tz_ps_http.results import build_constraint_results, build_outputs, get_objective
 
@@ -2980,6 +2981,26 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
         outputs=build_outputs(result),
         constraints=build_constraint_results(result),
     )
+
+
+@router.post(
+    "/runs/{id}/measures:query",
+    operation_id="query_run_measures",
+    response_model=schemas.RunMeasures,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["runs"],
+    description=(
+        "Sums the measures the run's solve computed per component into the groups the "
+        "body names, keeping the components its filters match, and answers each "
+        "measure with its unit. A run whose solve computed no measures answers each "
+        "measure with no rows."
+    ),
+)
+def query_run_measures(
+    run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
+) -> schemas.RunMeasures:
+    table = runner.read_run_values(run_id, build_run_values_query(body))
+    return build_run_measures(run_id, body, table)
 
 
 _RUN_STATUS_BY_JOB_STATUS = {

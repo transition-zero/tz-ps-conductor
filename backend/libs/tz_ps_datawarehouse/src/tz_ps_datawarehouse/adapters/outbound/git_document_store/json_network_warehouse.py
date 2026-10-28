@@ -50,6 +50,8 @@ from tz_ps_models import (
     NetworkVersion,
     ProjectModel,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -77,6 +79,7 @@ from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
     read_run_value_names,
+    read_run_value_table,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -932,6 +935,23 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             names = read_run_value_names(held, self._limits)
         logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
         return names
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        with self._hold_existing_record(key) as path:
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            name = find_run_values_name(payload)
+            table = read_run_value_table(
+                None if name is None else build_run_values_path(path, name),
+                self._build_document(payload, path),
+                query,
+                self._limits,
+            )
+        logger.debug("read the run values of network %r (project %r)", key.name, key.project)
+        return table
 
     def list_versions(
         self,

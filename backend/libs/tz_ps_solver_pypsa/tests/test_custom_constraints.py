@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -17,7 +18,6 @@ from tz_ps_models import (
     build_constraint_dual_key,
 )
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies, SolveRequest
-from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa._custom_constraints import add_compiled_constraints, compile_constraints
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import build_pypsa_network
@@ -41,107 +41,6 @@ _BATTERY_RATIO = (
 )
 
 _WIND_SHARE = 'sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)'
-
-
-def _three_node_components() -> list[dict[str, Any]]:
-    """VIC and SA joined by an extendable link, and a battery at VIC charged and discharged
-    through two links. Wind costs more to build than solar and gas, so a solve with no
-    constraint builds little of it, and the discharger is cheaper than the charger."""
-    return [
-        {"component_type": "Bus", "name": "VIC"},
-        {"component_type": "Bus", "name": "VIC battery"},
-        {"component_type": "Bus", "name": "SA"},
-        {"component_type": "Load", "name": "vic_load", "bus": "VIC", "p_set": list(_VIC_LOAD)},
-        {"component_type": "Load", "name": "sa_load", "bus": "SA", "p_set": list(_SA_LOAD)},
-        {
-            "component_type": "Generator",
-            "name": "vic_gas",
-            "bus": "VIC",
-            "carrier": "gas",
-            "p_nom_extendable": True,
-            "capital_cost": 5.0,
-            "marginal_cost": 60.0,
-        },
-        {
-            "component_type": "Generator",
-            "name": "vic_wind",
-            "bus": "VIC",
-            "carrier": "wind",
-            "p_nom_extendable": True,
-            "capital_cost": 100.0,
-            "p_max_pu": [0.9, 0.1, 0.5],
-        },
-        {
-            "component_type": "Generator",
-            "name": "sa_solar",
-            "bus": "SA",
-            "carrier": "solar",
-            "p_nom_extendable": True,
-            "capital_cost": 30.0,
-            "p_max_pu": [0.0, 0.8, 0.6],
-        },
-        {
-            "component_type": "Generator",
-            "name": "sa_gas",
-            "bus": "SA",
-            "carrier": "gas",
-            "p_nom": 200.0,
-            "marginal_cost": 70.0,
-        },
-        {
-            "component_type": "Link",
-            "name": "vic_sa",
-            "bus0": "VIC",
-            "bus1": "SA",
-            "p_nom_extendable": True,
-            "p_min_pu": -1.0,
-            "capital_cost": 2.0,
-        },
-        {
-            "component_type": "Store",
-            "name": "vic_battery",
-            "bus": "VIC battery",
-            "e_nom_extendable": True,
-            "e_cyclic": True,
-            "capital_cost": 1.0,
-        },
-        {
-            "component_type": "Link",
-            "name": "vic_charger",
-            "bus0": "VIC",
-            "bus1": "VIC battery",
-            "carrier": "battery charger",
-            "efficiency": 0.9,
-            "p_nom_extendable": True,
-            "capital_cost": 3.0,
-        },
-        {
-            "component_type": "Link",
-            "name": "vic_discharger",
-            "bus0": "VIC battery",
-            "bus1": "VIC",
-            "carrier": "battery discharger",
-            "efficiency": 0.9,
-            "p_nom_extendable": True,
-            "capital_cost": 1.0,
-        },
-    ]
-
-
-def _three_node_network(
-    *constraints: tuple[str, str], extra: tuple[dict[str, Any], ...] = ()
-) -> NetworkModel:
-    return NetworkModel.model_validate(
-        {
-            "name": "three-node",
-            "framework_name": FRAMEWORK_NAME,
-            "timesteps": list(_TIMESTEPS),
-            "components": [*_three_node_components(), *extra],
-            "constraints": [
-                {"name": name, "expression": expression} for name, expression in constraints
-            ],
-        }
-    )
 
 
 def _request_for(model: NetworkModel) -> SolveRequest:
@@ -215,9 +114,11 @@ def _metadata(handover: NetworkHandover) -> dict[str, Any]:
 
 
 @requires_pypsa
-def test_without_the_constraints_the_network_breaks_both() -> None:
+def test_without_the_constraints_the_network_breaks_both(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Act
-    written = _solve(_three_node_network())
+    written = _solve(build_three_node_network())
 
     # Assert
     assert _battery_ratio(written) != pytest.approx(0.95, abs=1e-3)
@@ -225,27 +126,33 @@ def test_without_the_constraints_the_network_breaks_both() -> None:
 
 
 @requires_pypsa
-def test_the_battery_ratio_holds_in_the_capacities_chosen() -> None:
+def test_the_battery_ratio_holds_in_the_capacities_chosen(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Act
-    written = _solve(_three_node_network(("battery_ratio", _BATTERY_RATIO)))
+    written = _solve(build_three_node_network(("battery_ratio", _BATTERY_RATIO)))
 
     # Assert
     assert _battery_ratio(written) == pytest.approx(0.95, abs=1e-6)
 
 
 @requires_pypsa
-def test_the_wind_share_holds_in_the_energy_dispatched() -> None:
+def test_the_wind_share_holds_in_the_energy_dispatched(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Act
-    written = _solve(_three_node_network(("wind_share", _WIND_SHARE)))
+    written = _solve(build_three_node_network(("wind_share", _WIND_SHARE)))
 
     # Assert
     assert _wind_share(written) == pytest.approx(0.3, abs=1e-6)
 
 
 @requires_pypsa
-def test_a_binding_constraint_reports_its_dual_and_that_it_binds() -> None:
+def test_a_binding_constraint_reports_its_dual_and_that_it_binds(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Act
-    metadata = _metadata(_solve(_three_node_network(("wind_share", _WIND_SHARE))))
+    metadata = _metadata(_solve(build_three_node_network(("wind_share", _WIND_SHARE))))
 
     # Assert
     assert metadata[build_constraint_binding_key("wind_share")] is True
@@ -253,9 +160,11 @@ def test_a_binding_constraint_reports_its_dual_and_that_it_binds() -> None:
 
 
 @requires_pypsa
-def test_the_objective_and_duals_are_those_an_lp_file_solve_gives() -> None:
+def test_the_objective_and_duals_are_those_an_lp_file_solve_gives(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
-    model = _three_node_network(("battery_ratio", _BATTERY_RATIO), ("wind_share", _WIND_SHARE))
+    model = build_three_node_network(("battery_ratio", _BATTERY_RATIO), ("wind_share", _WIND_SHARE))
     network = build_pypsa_network(model)
     compiled = compile_constraints(network, model.constraints)
     network.optimize(
@@ -280,12 +189,14 @@ def test_the_objective_and_duals_are_those_an_lp_file_solve_gives() -> None:
 
 
 @requires_pypsa
-def test_a_slack_constraint_reports_a_zero_dual_and_that_it_does_not_bind() -> None:
+def test_a_slack_constraint_reports_a_zero_dual_and_that_it_does_not_bind(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     loose = ("loose", "sum(Generator.p_nom) <= 100000")
 
     # Act
-    metadata = _metadata(_solve(_three_node_network(loose)))
+    metadata = _metadata(_solve(build_three_node_network(loose)))
 
     # Assert
     assert metadata[build_constraint_binding_key("loose")] is False
@@ -293,10 +204,14 @@ def test_a_slack_constraint_reports_a_zero_dual_and_that_it_does_not_bind() -> N
 
 
 @requires_pypsa
-def test_every_constraint_is_reported_by_its_own_name() -> None:
+def test_every_constraint_is_reported_by_its_own_name(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Act
     metadata = _metadata(
-        _solve(_three_node_network(("battery_ratio", _BATTERY_RATIO), ("wind_share", _WIND_SHARE)))
+        _solve(
+            build_three_node_network(("battery_ratio", _BATTERY_RATIO), ("wind_share", _WIND_SHARE))
+        )
     )
 
     # Assert
@@ -309,13 +224,15 @@ def test_every_constraint_is_reported_by_its_own_name() -> None:
 
 
 @requires_pypsa
-def test_a_fixed_capacity_counts_as_a_constant() -> None:
+def test_a_fixed_capacity_counts_as_a_constant(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     """sa_gas is fixed at 200, so the gas capacity built at VIC is pushed to 50."""
     # Arrange
     gas = ("gas", 'sum(Generator[carrier="gas"].p_nom) >= 250')
 
     # Act
-    written = _solve(_three_node_network(gas))
+    written = _solve(build_three_node_network(gas))
 
     # Assert
     assert _whole_horizon_output(written, "Generator", "vic_gas", "p_nom_opt") == pytest.approx(
@@ -324,21 +241,25 @@ def test_a_fixed_capacity_counts_as_a_constant() -> None:
 
 
 @requires_pypsa
-def test_a_links_far_end_counts_its_flow_after_the_efficiency() -> None:
+def test_a_links_far_end_counts_its_flow_after_the_efficiency(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     """The discharger delivers 0.9 of what it draws, so delivering at most 18 draws at most
     20, which the cheap wind at t0 makes it draw."""
     # Arrange
     delivered = ("delivered", 'sum(Link[name="vic_discharger"].p1) >= -18')
 
     # Act
-    written = _solve(_three_node_network(delivered))
+    written = _solve(build_three_node_network(delivered))
 
     # Assert
     assert sum(_series_of(written, "Link", "p0", "vic_discharger")) == pytest.approx(20.0, abs=1e-6)
 
 
 @requires_pypsa
-def test_an_inactive_component_is_left_out() -> None:
+def test_an_inactive_component_is_left_out(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     idle_wind = {
         "component_type": "Generator",
@@ -348,7 +269,7 @@ def test_an_inactive_component_is_left_out() -> None:
         "p_nom_extendable": True,
         "active": False,
     }
-    model = _three_node_network(
+    model = build_three_node_network(
         ("wind_floor", 'sum(Generator[carrier="wind"].p_nom) >= 10'), extra=(idle_wind,)
     )
 
@@ -362,13 +283,15 @@ def test_an_inactive_component_is_left_out() -> None:
 
 
 @requires_pypsa
-def test_a_constraint_of_constants_alone_fails_the_run_as_invalid_naming_it() -> None:
+def test_a_constraint_of_constants_alone_fails_the_run_as_invalid_naming_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     fixed = ("fixed_only", 'sum(Load.p_set) + sum(Generator[name="sa_gas"].p_nom) >= 10')
 
     # Act
     with pytest.raises(SolveError) as raised:
-        _solve(_three_node_network(fixed))
+        _solve(build_three_node_network(fixed))
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
@@ -376,7 +299,9 @@ def test_a_constraint_of_constants_alone_fails_the_run_as_invalid_naming_it() ->
 
 
 @requires_pypsa
-def test_an_input_with_no_value_at_a_timestep_fails_the_run_as_invalid_naming_it() -> None:
+def test_an_input_with_no_value_at_a_timestep_fails_the_run_as_invalid_naming_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     peaker = {
         "component_type": "Generator",
@@ -389,7 +314,7 @@ def test_an_input_with_no_value_at_a_timestep_fails_the_run_as_invalid_naming_it
 
     # Act
     with pytest.raises(SolveError) as raised:
-        _solve(_three_node_network(gap, extra=(peaker,)))
+        _solve(build_three_node_network(gap, extra=(peaker,)))
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
@@ -400,7 +325,9 @@ def test_an_input_with_no_value_at_a_timestep_fails_the_run_as_invalid_naming_it
 
 
 @requires_pypsa
-def test_a_quantity_that_matches_nothing_counts_as_zero() -> None:
+def test_a_quantity_that_matches_nothing_counts_as_zero(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     with_nothing = (
         "with_nothing",
@@ -408,7 +335,7 @@ def test_a_quantity_that_matches_nothing_counts_as_zero() -> None:
     )
 
     # Act
-    written = _solve(_three_node_network(with_nothing))
+    written = _solve(build_three_node_network(with_nothing))
 
     # Assert
     assert _whole_horizon_output(written, "Generator", "vic_wind", "p_nom_opt") == pytest.approx(
@@ -417,10 +344,12 @@ def test_a_quantity_that_matches_nothing_counts_as_zero() -> None:
 
 
 @requires_pypsa
-def test_dispatch_and_input_sums_are_weighted_by_the_snapshot_weightings() -> None:
+def test_dispatch_and_input_sums_are_weighted_by_the_snapshot_weightings(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     """A network holds no weightings yet, so this sets them on the PyPSA network itself."""
     # Arrange
-    model = _three_node_network(("wind_share", _WIND_SHARE))
+    model = build_three_node_network(("wind_share", _WIND_SHARE))
     network = build_pypsa_network(model)
     weights = [1.0, 3.0, 1.0]
     network.snapshot_weightings["generators"] = weights
@@ -446,7 +375,9 @@ def test_dispatch_and_input_sums_are_weighted_by_the_snapshot_weightings() -> No
 
 
 @requires_pypsa
-def test_a_milp_reports_whether_a_constraint_binds_and_no_dual() -> None:
+def test_a_milp_reports_whether_a_constraint_binds_and_no_dual(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     committable = {
         "component_type": "Generator",
@@ -458,7 +389,7 @@ def test_a_milp_reports_whether_a_constraint_binds_and_no_dual() -> None:
         "p_min_pu": 0.2,
         "marginal_cost": 80.0,
     }
-    model = _three_node_network(("wind_share", _WIND_SHARE), extra=(committable,))
+    model = build_three_node_network(("wind_share", _WIND_SHARE), extra=(committable,))
 
     # Act
     metadata = _metadata(_solve(model))
@@ -469,13 +400,15 @@ def test_a_milp_reports_whether_a_constraint_binds_and_no_dual() -> None:
 
 
 @requires_pypsa
-def test_terms_that_cancel_fail_the_run_as_invalid_naming_it() -> None:
+def test_terms_that_cancel_fail_the_run_as_invalid_naming_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     cancelling = ("cancelling", "sum(Generator.p_nom) - sum(Generator.p_nom) <= 5")
 
     # Act
     with pytest.raises(SolveError) as raised:
-        _solve(_three_node_network(cancelling))
+        _solve(build_three_node_network(cancelling))
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
@@ -483,7 +416,9 @@ def test_terms_that_cancel_fail_the_run_as_invalid_naming_it() -> None:
 
 
 @requires_pypsa
-def test_terms_that_cancel_up_to_rounding_fail_the_run_as_invalid_naming_it() -> None:
+def test_terms_that_cancel_up_to_rounding_fail_the_run_as_invalid_naming_it(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     cancelling = (
         "rounding",
@@ -492,7 +427,7 @@ def test_terms_that_cancel_up_to_rounding_fail_the_run_as_invalid_naming_it() ->
 
     # Act
     with pytest.raises(SolveError) as raised:
-        _solve(_three_node_network(cancelling))
+        _solve(build_three_node_network(cancelling))
 
     # Assert
     assert raised.value.reason is FailureReason.INVALID
@@ -500,7 +435,9 @@ def test_terms_that_cancel_up_to_rounding_fail_the_run_as_invalid_naming_it() ->
 
 
 @requires_pypsa
-def test_terms_on_the_same_variables_combine() -> None:
+def test_terms_on_the_same_variables_combine(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     doubled_less_one = (
         "solar_cap",
@@ -508,7 +445,7 @@ def test_terms_on_the_same_variables_combine() -> None:
     )
 
     # Act
-    written = _solve(_three_node_network(doubled_less_one))
+    written = _solve(build_three_node_network(doubled_less_one))
 
     # Assert
     assert _whole_horizon_output(written, "Generator", "sa_solar", "p_nom_opt") == pytest.approx(
@@ -517,12 +454,14 @@ def test_terms_on_the_same_variables_combine() -> None:
 
 
 @requires_pypsa
-def test_a_binding_upper_cap_reports_a_negative_dual() -> None:
+def test_a_binding_upper_cap_reports_a_negative_dual(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
     cap = ("solar_cap", 'sum(Generator[name="sa_solar"].p_nom) <= 5')
 
     # Act
-    metadata = _metadata(_solve(_three_node_network(cap)))
+    metadata = _metadata(_solve(build_three_node_network(cap)))
 
     # Assert
     assert metadata[build_constraint_binding_key("solar_cap")] is True
@@ -530,9 +469,11 @@ def test_a_binding_upper_cap_reports_a_negative_dual() -> None:
 
 
 @requires_pypsa
-def test_a_custom_constraint_is_still_held_and_reported_with_limits_as_bounds() -> None:
+def test_a_custom_constraint_is_still_held_and_reported_with_limits_as_bounds(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
     # Arrange
-    model = _three_node_network(("wind_share", _WIND_SHARE))
+    model = build_three_node_network(("wind_share", _WIND_SHARE))
     request = replace(_request_for(model), params={"limits_as_bounds": True})
     plain = _metadata(_solve(model))
 

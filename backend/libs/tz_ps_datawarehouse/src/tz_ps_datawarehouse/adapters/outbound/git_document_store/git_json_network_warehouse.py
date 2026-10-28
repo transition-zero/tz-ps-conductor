@@ -55,6 +55,8 @@ from tz_ps_models import (
     ProjectModel,
     RunAttempt,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -83,6 +85,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_values import (
     RUN_VALUES_FILE,
     copy_run_values,
     read_run_value_names,
+    read_run_value_table,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import ValidatedSeriesReader
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -1510,6 +1513,21 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
         logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
         return names
+
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        with TemporaryDirectory() as scratch:
+            table = read_run_value_table(
+                _git.find_run_values(self._root, commit_sha, Path(scratch)),
+                self._read_document_at_commit(name, commit_sha),
+                query,
+                self._limits,
+            )
+        logger.debug("read the run values of network %r (project %r)", key.name, key.project)
+        return table
 
     def list_versions(
         self,

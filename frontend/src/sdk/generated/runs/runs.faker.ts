@@ -63,6 +63,7 @@ import type {
   Run,
   RunLogAttempt,
   RunLogPage,
+  RunMeasures,
   RunNetwork,
   RunPage,
   RunResults
@@ -96,4 +97,8 @@ export const getGetRunResultsResponseMock = (overrideResponse: Partial<Extract<R
       }
       }
       }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), binding: faker.datatype.boolean()})), undefined]), ...overrideResponse})
+
+export const getQueryRunMeasuresResponseMock = (overrideResponse: Partial<Extract<RunMeasures, object>> = {}): RunMeasures => ({run_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), group_by: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), measures: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({group: {
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,])
+      }, total: faker.number.float({fractionDigits: 2}), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),null,])}))})), ...overrideResponse})
 

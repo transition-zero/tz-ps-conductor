@@ -1,0 +1,83 @@
+"""The measures PyPSA provides, computed with its own ``statistics`` once the solve ends."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pypsa
+from tz_ps_expressions import Measure, list_framework_measures
+from tz_ps_models import RUN_VALUES_COLUMNS, RunValueKind
+from tz_ps_pypsa import FRAMEWORK_NAME
+
+_COMPONENT = "component"
+
+_NAME = "name"
+
+
+def build_measure_values(network: pypsa.Network) -> pd.DataFrame:
+    """One row per measure, component and timestep, and one more per measure and
+    component holding its total over the horizon, in ``RUN_VALUES_COLUMNS``.
+
+    A component a measure does not apply to, such as a load's supply, has no rows for it.
+    Within a component that has, a timestep PyPSA leaves empty is a zero, as a unit that
+    did not run supplied nothing.
+    """
+    frames = [
+        frame
+        for measure in list_framework_measures(FRAMEWORK_NAME)
+        for frame in _build_measure_frames(network, measure)
+    ]
+    if not frames:
+        return pd.DataFrame(columns=list(RUN_VALUES_COLUMNS))
+    return pd.concat(frames, ignore_index=True)[list(RUN_VALUES_COLUMNS)]
+
+
+def _build_measure_frames(network: pypsa.Network, measure: Measure) -> list[pd.DataFrame]:
+    statistic = getattr(network.statistics, measure.name)
+    totals = statistic(groupby=False, nice_names=False).dropna()
+    frames = [_build_total_rows(measure.name, totals)]
+    if measure.is_over_time:
+        over_time = statistic(groupby=False, aggregate_time=False, nice_names=False)
+        kept = over_time.loc[over_time.index.isin(totals.index)].fillna(0.0)
+        frames.append(_build_timestep_rows(measure.name, kept))
+    return frames
+
+
+def _build_total_rows(name: str, totals: pd.Series) -> pd.DataFrame:
+    count = len(totals)
+    return pd.DataFrame(
+        {
+            "kind": _build_repeated(RunValueKind.MEASURE.value, count),
+            "name": _build_repeated(name, count),
+            "component_type": totals.index.get_level_values(_COMPONENT).astype(str),
+            "component_name": totals.index.get_level_values(_NAME).astype(str),
+            "timestep_index": pd.array([pd.NA] * count, dtype="Int32"),
+            "value": totals.to_numpy(dtype=np.float64),
+        }
+    )
+
+
+def _build_timestep_rows(name: str, over_time: pd.DataFrame) -> pd.DataFrame:
+    """Built from the frame's buffer, so no solved number becomes a Python float."""
+    components, timesteps = over_time.shape
+    count = components * timesteps
+    return pd.DataFrame(
+        {
+            "kind": _build_repeated(RunValueKind.MEASURE.value, count),
+            "name": _build_repeated(name, count),
+            "component_type": np.repeat(
+                over_time.index.get_level_values(_COMPONENT).astype(str).to_numpy(), timesteps
+            ),
+            "component_name": np.repeat(
+                over_time.index.get_level_values(_NAME).astype(str).to_numpy(), timesteps
+            ),
+            "timestep_index": pd.array(
+                np.tile(np.arange(timesteps, dtype=np.int32), components), dtype="Int32"
+            ),
+            "value": over_time.to_numpy(dtype=np.float64).ravel(),
+        }
+    )
+
+
+def _build_repeated(value: str, count: int) -> pd.Categorical[str]:
+    return pd.Categorical.from_codes(np.zeros(count, dtype=np.int8), categories=pd.Index([value]))

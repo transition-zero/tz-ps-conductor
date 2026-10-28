@@ -140,7 +140,16 @@ from tz_ps_models.run_result import (
     build_constraint_binding_key,
     build_constraint_dual_key,
 )
-from tz_ps_models.run_values import RUN_VALUES_COLUMNS, RunValueKind, RunValueName
+from tz_ps_models.run_values import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    RUN_VALUES_COLUMNS,
+    RunValueGroup,
+    RunValueKind,
+    RunValueName,
+    RunValuesQuery,
+    RunValueTable,
+)
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -286,6 +295,11 @@ __all__ = [
     "RUN_VALUES_COLUMNS",
     "RunValueKind",
     "RunValueName",
+    "RunValueGroup",
+    "RunValuesQuery",
+    "RunValueTable",
+    "COMPONENT_KEY",
+    "COMPONENT_TYPE_KEY",
     "RunAttribute",
     "RunResult",
     "ConstraintResult",

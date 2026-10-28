@@ -48,6 +48,8 @@ from tz_ps_models import (
     ProjectRecord,
     RunAttempt,
     RunValueName,
+    RunValuesQuery,
+    RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -783,6 +785,21 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable:
+        """The run values one stored version holds, kept and grouped as ``query`` says,
+        with the version's framework and time axis. A version holding none answers no
+        groups.
+
+        The groups are sorted by name and then by their group values, None first. An
+        implementer sums parquet in place, and reads a component's grouping and filter
+        values off the version's stored document; it builds no ``NetworkModel``.
+
+        Raises as ``list_run_value_names`` does.
+        """
+        ...
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -1013,6 +1030,10 @@ class AsyncNetworkWarehouse(Protocol):
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]: ...
+
+    async def read_run_values(
+        self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
+    ) -> RunValueTable: ...
 
     async def list_versions(
         self,
