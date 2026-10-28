@@ -187,6 +187,38 @@ test("the log folder is the folder of a log file the document names", () => {
 	expect(logDirectory).toBe(path.join(home, "logs"));
 });
 
+test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
+	// Arrange
+	writeDefaultConfig({});
+	const { backend } = readSettings({}, { resourcesPath, home, platform });
+	const first = backend(0);
+	writeDefaultConfig({ storage: { root_path: "~/elsewhere" } });
+
+	// Act
+	const relaunched = backend(0);
+
+	// Assert
+	expect([first.cwd, relaunched.cwd]).toEqual([
+		path.join(home, "tz-ps-composer"),
+		path.join(home, "elsewhere"),
+	]);
+	expect(existsSync(path.join(home, "elsewhere"))).toBe(true);
+});
+
+test("the log folder of a relative log file path is under the storage folder", () => {
+	// Arrange
+	writeDefaultConfig({
+		storage: { root_path: "~/elsewhere" },
+		logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+	});
+
+	// Act
+	const { logDirectory } = readSettings({}, { resourcesPath, home, platform });
+
+	// Assert
+	expect(logDirectory).toBe(path.join(home, "elsewhere", "diagnostics"));
+});
+
 test.describe("on macOS", () => {
 	test.skip(windows, "The fake login shell is a POSIX shell script");
 

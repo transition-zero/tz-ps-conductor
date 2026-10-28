@@ -3,6 +3,7 @@ import {
 	accessSync,
 	constants,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -77,6 +78,28 @@ export function readSettings(
 		}
 		return storage;
 	};
+	const rootOf = (document: ConfigDocument | undefined): string => {
+		const configured = storageOf(document).root_path;
+		return expandHome(
+			typeof configured === "string" ? configured : DEFAULT_ROOT,
+			installation.home,
+		);
+	};
+	// The backend reads a relative `logging.file.path` against its working folder, so it
+	// starts in the storage root. A root that cannot be made is left for the backend to
+	// report.
+	const startingFolder = (): string | undefined => {
+		const folder = rootOf(readDocument());
+		if (!path.isAbsolute(folder)) {
+			return undefined;
+		}
+		try {
+			mkdirSync(folder, { recursive: true });
+		} catch {
+			return undefined;
+		}
+		return folder;
+	};
 	const atPort = (port: number) => {
 		const document = readDocument();
 		if (document === undefined && env[CONFIG_VARIABLE] !== undefined) {
@@ -105,11 +128,13 @@ export function readSettings(
 	return {
 		backend: (port) => {
 			const { args, env } = atPort(port);
+			const cwd = startingFolder();
 			return python === undefined
 				? {
 						command: override ?? DEFAULT_BACKEND,
 						args: [...serve, ...args],
 						env,
+						cwd,
 					}
 				: {
 						command: python,
@@ -117,6 +142,7 @@ export function readSettings(
 						// written, so a signed bundle is never modified.
 						args: ["-I", "-B", "-m", "tz_ps_app", ...serve, ...args],
 						env,
+						cwd,
 					};
 		},
 		get logDirectory() {
@@ -126,18 +152,11 @@ export function readSettings(
 				typeof named === "string"
 					? expandHome(named, installation.home)
 					: undefined;
-			// The backend reads a relative path against its own working folder.
-			if (file !== undefined && path.isAbsolute(file)) {
-				return path.dirname(file);
+			const root = rootOf(document);
+			if (file !== undefined) {
+				return path.dirname(path.resolve(root, file));
 			}
-			const configured = storageOf(document).root_path;
-			return path.join(
-				expandHome(
-					typeof configured === "string" ? configured : DEFAULT_ROOT,
-					installation.home,
-				),
-				LOG_DIRECTORY,
-			);
+			return path.join(root, LOG_DIRECTORY);
 		},
 	};
 }

@@ -1552,3 +1552,35 @@ test("Log detail reaches the real backend's log file, which follows a folder cha
 	await expect.poll(() => openedPaths(app)).toEqual([path.join(fresh, "logs")]);
 	await app.close();
 });
+
+test("A relative log file path writes under the storage folder, and Open Logs opens its folder", async () => {
+	// Arrange
+	const root = path.join(scratch, "root");
+	writeFileSync(
+		settingsFile(),
+		JSON.stringify({
+			storage: { root_path: root },
+			logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+		}),
+	);
+
+	// Act
+	const { app, page } = await launch({
+		[ROOT_VARIABLE]: undefined,
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+
+	// Assert
+	const log = path.join(root, "diagnostics", "composer.log");
+	await expect
+		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
+		.toMatch(/ DEBUG /);
+	await recordOpenedPaths(app);
+	const settings = await openSettings(app, "Diagnostics");
+	await settings.getByRole("button", { name: "Open Logs" }).click();
+	await expect
+		.poll(() => openedPaths(app))
+		.toEqual([path.join(root, "diagnostics")]);
+	await app.close();
+});
