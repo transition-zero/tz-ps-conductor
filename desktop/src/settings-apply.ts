@@ -21,18 +21,27 @@ export type ApplyResult =
 	/** Stopped before it listened, as when the app quits: the new document stays. */
 	| { readonly outcome: "stopped" };
 
+/** A config file's bytes, kept to roll back to; `undefined` when there was no file. */
+export type KeptDocument = { readonly bytes: Buffer | undefined };
+
+export function keepDocument(file: string): KeptDocument {
+	return { bytes: readPrevious(file) };
+}
+
 /** Stops the backend, writes `document` to `file`, and starts the backend on it. One that
  * exits before it listens, with any code, gets the previous file back, byte for byte, and
- * is started again, with the supervisor's usual handling. */
+ * is started again, with the supervisor's usual handling. `kept` is that previous file
+ * when it is not what `file` holds now, as when an earlier save already wrote it. */
 export async function applySettings(
 	backend: RestartableBackend,
 	file: string,
 	document: ConfigDocument,
+	kept?: KeptDocument,
 ): Promise<ApplyResult> {
 	await backend.stop();
 	let previous: Buffer | undefined;
 	try {
-		previous = readPrevious(file);
+		previous = (kept ?? keepDocument(file)).bytes;
 		writeConfigDocument(file, document);
 	} catch (error) {
 		backend.start();

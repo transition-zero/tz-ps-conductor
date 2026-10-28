@@ -85,6 +85,7 @@ def _solve_to_its_outcome(runner: Runner, network: NetworkRef) -> tuple[str, str
 def _read_log_lines() -> list[str]:
     log_file = build_logging_config().file
     assert log_file is not None
+    assert log_file.path is not None
     return Path(log_file.path).read_text(encoding="utf-8").splitlines()
 
 

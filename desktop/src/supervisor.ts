@@ -18,6 +18,7 @@ export interface BackendCommand {
 	readonly command: string;
 	readonly args: readonly string[];
 	readonly env?: NodeJS.ProcessEnv;
+	readonly cwd?: string;
 }
 
 /** The backend command that asks for this port, 0 for any. */
@@ -143,9 +144,10 @@ export class BackendSupervisor {
 	#launch(): void {
 		const { listener, output, ports } = this.#options;
 		const port = this.#port;
-		const { command, args, env } = this.#commandFor(port);
+		const { command, args, env, cwd } = this.#commandFor(port);
 		const backend = spawn(command, args, {
 			env,
+			cwd,
 			stdio: ["pipe", "pipe", "pipe"],
 			windowsHide: true,
 		});

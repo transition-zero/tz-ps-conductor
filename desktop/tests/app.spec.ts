@@ -825,7 +825,7 @@ async function launchOnFakeBackend(
 /** Opens the window, once it shows the document, on `tab`. */
 async function openSettings(
 	app: ElectronApplication,
-	tab: "Storage" | "Solving" = "Storage",
+	tab: "Storage" | "Solving" | "Diagnostics" | "Advanced" = "Storage",
 ): Promise<Page> {
 	const known = new Set(app.windows());
 	await app.evaluate(({ Menu }) =>
@@ -1040,6 +1040,59 @@ test("with solves queued or running, Save warns with the count and restarts only
 	await app.close();
 });
 
+/** The config document each fake backend started on, in order. */
+function documentsStarted(): unknown[] {
+	return readFileSync(
+		path.join(scratch, "fake-backend-state", "events"),
+		"utf8",
+	)
+		.split("\n")
+		.map((line) => /^\d+ document (.*)$/.exec(line)?.[1])
+		.filter((document) => document !== undefined)
+		.map((document) => JSON.parse(document));
+}
+
+test("Apply when they finish writes the settings, shows them waiting, and restarts once the solves finish", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{},
+		{ FAKE_BACKEND_RUNS: "queued,running" },
+	);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+	const warning = settings.getByRole("alertdialog");
+	await expect(warning.getByRole("button")).toHaveText([
+		"Cancel",
+		"Apply when they finish",
+		"Restart now",
+	]);
+
+	// Act
+	await warning.getByRole("button", { name: "Apply when they finish" }).click();
+
+	// Assert
+	await expect(settings.getByRole("status")).toHaveText(
+		"Settings are waiting to apply. 2 solves are running.",
+		{ timeout: 5_000 },
+	);
+	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	await expect(
+		settings.getByRole("button", { name: "Save and restart" }),
+	).toBeDisabled();
+	expect(backendPids()).toHaveLength(1);
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(settings.getByRole("status")).toBeHidden();
+	await expect(page.getByText("fake backend")).toBeVisible();
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(documentsStarted().at(-1)).toMatchObject({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
 test("a save the backend refuses is rolled back, and the window says why", async () => {
 	// Arrange
 	const { app, page, backendPids } = await launchOnFakeBackend(
@@ -1061,6 +1114,62 @@ test("a save the backend refuses is rolled back, and the window says why", async
 	await expect.poll(() => backendPids().length).toBe(2);
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
+	await app.close();
+});
+
+test("a pending save the backend refuses once the solves finish is rolled back, and a message box says why when the window is closed", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ FAKE_BACKEND_RUNS: "running", FAKE_BACKEND_REFUSE: "durable" },
+	);
+	await app.evaluate(({ dialog }) => {
+		const seen = globalThis as { shown?: Electron.MessageBoxOptions[] };
+		seen.shown = [];
+		dialog.showMessageBox = (async (
+			...args: Parameters<typeof dialog.showMessageBox>
+		) => {
+			seen.shown?.push(args.at(-1) as Electron.MessageBoxOptions);
+			return { response: 0, checkboxChecked: false };
+		}) as typeof dialog.showMessageBox;
+	});
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	await expect(settings.getByRole("status")).toContainText("waiting to apply", {
+		timeout: 5_000,
+	});
+	await settings.close();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+
+	// Assert
+	await expect
+		.poll(
+			() =>
+				app.evaluate(
+					() =>
+						(globalThis as { shown?: Electron.MessageBoxOptions[] }).shown ??
+						[],
+				),
+			{ timeout: 30_000 },
+		)
+		.toEqual([
+			expect.objectContaining({
+				message: "Composer went back to the previous settings",
+				detail: expect.stringContaining(
+					"invalid 'compute' config: 1 validation error for ComputeConfig",
+				),
+			}),
+		]);
+	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
 	await app.close();
 });
 
@@ -1360,5 +1469,229 @@ test("a folder other than the default says where the settings are kept, and Show
 
 	// Assert
 	await expect.poll(() => openedPaths(app)).toEqual([fresh, old]);
+	await app.close();
+});
+
+/** Saves, and waits for the settings window to close on success. */
+async function saveSettings(app: ElectronApplication, settings: Page) {
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await expect.poll(() => app.windows().length).toBe(1);
+}
+
+test("Write a log file Off writes a null file and takes Log detail away, and On removes the null", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Diagnostics");
+	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
+	await expect(logFile).toBeChecked();
+	await expect(settings.getByLabel("Log detail")).toHaveValue("INFO");
+
+	// Act
+	await logFile.uncheck();
+	await expect(settings.getByLabel("Log detail")).toBeDisabled();
+	await saveSettings(app, settings);
+	const off = readSettingsFile();
+	const reopened = await openSettings(app, "Diagnostics");
+	await expect(
+		reopened.getByRole("checkbox", { name: "Write a log file" }),
+	).not.toBeChecked();
+	await reopened.getByRole("checkbox", { name: "Write a log file" }).check();
+	await saveSettings(app, reopened);
+
+	// Assert
+	expect(off).toEqual({ logging: { file: null } });
+	expect(readSettingsFile()).toEqual({});
+	await app.close();
+});
+
+test("Log detail sets the level beside a hand-set log file, and Off then On again changes nothing", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		logging: { file: { path: "/var/log/composer.log" } },
+	});
+	const settings = await openSettings(app, "Diagnostics");
+	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
+	const save = settings.getByRole("button", { name: "Save and restart" });
+
+	// Act
+	await logFile.uncheck();
+	await logFile.check();
+	await expect(save).toBeDisabled();
+	await settings.getByLabel("Log detail").selectOption("Debug");
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+	});
+	await app.close();
+});
+
+test("usage data stays off until an endpoint is set under Advanced, and says so on its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Diagnostics");
+	const usage = settings.getByRole("checkbox", { name: "Usage data" });
+	await expect(usage).toBeDisabled();
+	await expect(usage).toHaveAccessibleDescription(
+		"Set an endpoint under Advanced first",
+	);
+
+	// Act
+	await settings.getByRole("tab", { name: "Advanced" }).click();
+	await settings
+		.getByLabel("Telemetry endpoint")
+		.fill("https://otel.example.org");
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await usage.check();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		telemetry: { enabled: true, endpoint: "https://otel.example.org" },
+	});
+	await app.close();
+});
+
+test("an endpoint with credentials, a query string or a fragment is refused on its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Advanced");
+	const endpoint = settings.getByLabel("Telemetry endpoint");
+	const save = settings.getByRole("button", { name: "Save and restart" });
+	const refused = [
+		[
+			"https://user:pass@otel.example.org", // trufflehog:ignore
+			"Put credentials in OTEL_EXPORTER_OTLP_HEADERS, not the URL",
+		],
+		[
+			"https://otel.example.org/?token=x",
+			"Leave out the query string and fragment",
+		],
+		[
+			"https://otel.example.org/#part",
+			"Leave out the query string and fragment",
+		],
+	];
+
+	for (const [typed, message] of refused) {
+		// Act
+		await endpoint.fill(typed as string);
+
+		// Assert
+		await expect(endpoint).toHaveAttribute("aria-invalid", "true");
+		await expect(endpoint).toHaveAccessibleDescription(message as string);
+		await expect(save).toBeDisabled();
+	}
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await expect(
+		settings.getByRole("checkbox", { name: "Usage data" }),
+	).toBeDisabled();
+	await app.close();
+});
+
+test("attempts and backoff are checked on their controls, and saved when they differ from the default", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Advanced");
+	const attempts = settings.getByLabel("Attempts");
+	const backoff = settings.getByLabel("Backoff", { exact: true });
+	const rate = settings.getByLabel("Backoff rate");
+	await expect(attempts).toHaveValue("3");
+	await expect(backoff).toHaveValue("2");
+	await expect(rate).toHaveValue("2");
+
+	// Act
+	await attempts.fill("0");
+	await rate.fill("0.5");
+
+	// Assert
+	await expect(attempts).toHaveAccessibleDescription(
+		"Use a whole number, at least 1",
+	);
+	await expect(rate).toHaveAccessibleDescription("Use 1 or more");
+	await expect(
+		settings.getByRole("button", { name: "Save and restart" }),
+	).toBeDisabled();
+	await attempts.fill("5");
+	await backoff.fill("10");
+	await rate.fill("1.5");
+	await saveSettings(app, settings);
+	expect(readSettingsFile()).toEqual({
+		durable: { max_attempts: 5, backoff_seconds: 10, backoff_rate: 1.5 },
+	});
+	await app.close();
+});
+
+test("Log detail reaches the real backend's log file, which follows a folder change, and Open Logs opens its folder", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const fresh = path.join(scratch, "new");
+	mkdirSync(fresh);
+	writeFileSync(
+		settingsFile(),
+		JSON.stringify({ storage: { root_path: old } }),
+	);
+	const { app, page, backendPids } = await launch({
+		[ROOT_VARIABLE]: undefined,
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+	const settings = await openSettings(app);
+	await chooseFolder(app, fresh);
+	await settings.getByRole("button", { name: "Change…" }).click();
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await settings.getByLabel("Log detail").selectOption("Debug");
+
+	// Act
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expectProjectsPage(page);
+	expect(readSettingsFile()).toEqual({
+		storage: { root_path: fresh },
+		logging: { file: { level: "DEBUG" } },
+	});
+	const log = path.join(fresh, "logs", "tz-ps-composer.log");
+	await expect
+		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
+		.toMatch(/ DEBUG /);
+	await recordOpenedPaths(app);
+	const reopened = await openSettings(app, "Diagnostics");
+	await reopened.getByRole("button", { name: "Open Logs" }).click();
+	await expect.poll(() => openedPaths(app)).toEqual([path.join(fresh, "logs")]);
+	await app.close();
+});
+
+test("A relative log file path writes under the storage folder, and Open Logs opens its folder", async () => {
+	// Arrange
+	const root = path.join(scratch, "root");
+	writeFileSync(
+		settingsFile(),
+		JSON.stringify({
+			storage: { root_path: root },
+			logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+		}),
+	);
+
+	// Act
+	const { app, page } = await launch({
+		[ROOT_VARIABLE]: undefined,
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+
+	// Assert
+	const log = path.join(root, "diagnostics", "composer.log");
+	await expect
+		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
+		.toMatch(/ DEBUG /);
+	await recordOpenedPaths(app);
+	const settings = await openSettings(app, "Diagnostics");
+	await settings.getByRole("button", { name: "Open Logs" }).click();
+	await expect
+		.poll(() => openedPaths(app))
+		.toEqual([path.join(root, "diagnostics")]);
 	await app.close();
 });

@@ -262,6 +262,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _() -> None:
     log_file = build_logging_config().file
     assert log_file is not None
+    assert log_file.path is not None
     lines = Path(log_file.path).read_text(encoding="utf-8").splitlines()
     named = [
         index

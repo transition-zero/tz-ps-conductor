@@ -12,6 +12,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { CONFIG_VARIABLE, DEFAULT_SETTINGS } from "../src/config-document.ts";
 import { ROOT_VARIABLE } from "../src/settings.ts";
+import type { Pending, SaveResult } from "../src/settings-window/bridge.ts";
 import { SettingsController } from "../src/settings-window/controller.ts";
 import {
 	BackendStartError,
@@ -26,15 +27,22 @@ const LISTENING: TrialStart = {
 	backend: { url: "http://127.0.0.1:8123/", pid: 1 },
 };
 
+const POLL_MS = 5;
+
 let scratch: string;
 let home: string;
+let controllers: SettingsController[];
 
 test.beforeEach(() => {
 	scratch = mkdtempSync(path.join(tmpdir(), "desktop-settings-controller-"));
 	home = path.join(scratch, "home");
+	controllers = [];
 });
 
 test.afterEach(() => {
+	for (const controller of controllers) {
+		controller.dropPending();
+	}
 	rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -57,10 +65,13 @@ function control({
 	trial = LISTENING,
 }: {
 	env?: NodeJS.ProcessEnv;
-	runs?: number;
+	/** Undefined while the backend is down. */
+	runs?: number | undefined | (() => number | undefined);
 	trial?: TrialStart;
 } = {}) {
 	const calls: string[] = [];
+	const started: unknown[] = [];
+	const pending: [Pending | undefined, SaveResult | undefined][] = [];
 	const controller = new SettingsController({
 		env,
 		home,
@@ -70,16 +81,24 @@ function control({
 			start: () => calls.push("start"),
 			startTrial: async () => {
 				calls.push("start trial");
+				started.push(existsSync(configFile()) ? readConfig() : undefined);
 				return trial;
 			},
 			stop: async () => {
 				calls.push("stop");
 			},
 		},
-		countRuns: async () => runs,
+		countRuns: async () => (typeof runs === "function" ? runs() : runs),
 		onApplying: () => calls.push("applying"),
+		onPending: (shown, result) => pending.push([shown, result]),
+		pollMs: POLL_MS,
 	});
-	return { controller, calls };
+	controllers.push(controller);
+	return { controller, calls, started, pending };
+}
+
+function polls(count: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, count * POLL_MS));
 }
 
 test("shows the document's settings over the defaults, and the machine, from a file it may write", () => {
@@ -451,4 +470,216 @@ test("turning version history off removes the git path", async () => {
 	expect(readConfig()).toEqual({
 		storage: { warehouse_kind: "NON_VERSIONED", other: 1 },
 	});
+});
+
+test("shows a bad hand-set log level, endpoint or retry setting on its control, whatever the save changes", () => {
+	// Arrange
+	writeConfig({
+		logging: { file: { level: "LOUD" } },
+		telemetry: { endpoint: "https://otel.example.org/?token=x" },
+		durable: { max_attempts: 0, backoff_seconds: -1, backoff_rate: 0.5 },
+	});
+	const { controller } = control();
+
+	// Act
+	const { errors } = controller.check({ "durable.worker_concurrency": 3 });
+
+	// Assert
+	expect(Object.keys(errors).sort()).toEqual([
+		"durable.backoff_rate",
+		"durable.backoff_seconds",
+		"durable.max_attempts",
+		"logging.file.level",
+		"telemetry.endpoint",
+	]);
+});
+
+test("log detail writes the file's level beside a hand-set path, and alone when there is none", async () => {
+	// Arrange
+	writeConfig({ logging: { file: { path: "/var/log/composer.log" } } });
+	const { controller } = control();
+
+	// Act
+	await controller.save({ "logging.file.level": "DEBUG" }, false);
+	const beside = readConfig();
+	writeConfig({});
+	await controller.save({ "logging.file.level": "ERROR" }, false);
+	const alone = readConfig();
+
+	// Assert
+	expect(beside).toEqual({
+		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+	});
+	expect(alone).toEqual({ logging: { file: { level: "ERROR" } } });
+});
+
+test("Apply when they finish writes the file, does not restart, and shows the settings waiting", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	const { controller, calls } = control({ runs: 2 });
+
+	// Act
+	const result = await controller.saveWhenFinished({
+		"durable.worker_concurrency": 3,
+	});
+	await polls(4);
+
+	// Assert
+	const waiting = { waitingFor: "runs", count: 2 };
+	expect(result).toEqual({ outcome: "waiting", pending: waiting });
+	expect(readConfig()).toEqual({
+		other: { kept: true },
+		durable: { worker_concurrency: 3 },
+	});
+	expect(calls).toEqual([]);
+	expect(controller.view().pending).toEqual(waiting);
+});
+
+test("restarts the backend once, with the new document, when no solve is queued or running", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, started, pending } = control({
+		runs: () => runs,
+	});
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+	await polls(4);
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+	expect(started).toEqual([{ durable: { worker_concurrency: 3 } }]);
+	expect(pending.at(-1)).toEqual([undefined, { outcome: "applied" }]);
+	expect(controller.view().pending).toBeUndefined();
+});
+
+test("a second save while waiting replaces the pending document, and one restart follows", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, started } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	await controller.saveWhenFinished({ "compute.solve_memory_fraction": 0.5 });
+	runs = 0;
+
+	// Assert
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+	await polls(4);
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+	expect(started).toEqual([
+		{
+			durable: { worker_concurrency: 3 },
+			compute: { solve_memory_fraction: 0.5 },
+		},
+	]);
+});
+
+test("a hand edit to a key the window does not own, made while waiting, survives the restart", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, started } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+	writeConfig({ ...readConfig(), custom: { kept: true } });
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+	expect(started).toEqual([
+		{ durable: { worker_concurrency: 3 }, custom: { kept: true } },
+	]);
+});
+
+test("waits for the backend while it is down, and restarts once it is up with nothing running", async () => {
+	// Arrange
+	let runs: number | undefined = 1;
+	const { controller, calls, pending } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	runs = undefined;
+
+	// Assert
+	await expect
+		.poll(() => controller.view().pending)
+		.toEqual({ waitingFor: "backend" });
+	expect(pending.at(-1)).toEqual([{ waitingFor: "backend" }, undefined]);
+	await polls(4);
+	expect(calls).toEqual([]);
+	runs = 0;
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+});
+
+test("a quit drops the pending restart", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	controller.dropPending();
+	runs = 0;
+	await polls(6);
+
+	// Assert
+	expect(calls).toEqual([]);
+	expect(controller.view().pending).toBeUndefined();
+	expect(readConfig()).toEqual({ durable: { worker_concurrency: 3 } });
+});
+
+test("a pending restart the backend refuses puts back the document from before the first save", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	let runs = 1;
+	const { controller, pending } = control({
+		runs: () => runs,
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("invalid 'durable' config"),
+		},
+	});
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+	await controller.saveWhenFinished({ "durable.max_attempts": 5 });
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect
+		.poll(() => pending.at(-1))
+		.toEqual([
+			undefined,
+			{ outcome: "rolled back", message: "invalid 'durable' config" },
+		]);
+	expect(readConfig()).toEqual({ other: { kept: true } });
+});
+
+test("Save and restart while waiting restarts at once, and drops the pending restart", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	const { controller, calls } = control({
+		runs: 1,
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("invalid 'durable' config"),
+		},
+	});
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+
+	// Act
+	const result = await controller.save({ "durable.max_attempts": 5 }, true);
+	await polls(4);
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "rolled back",
+		message: "invalid 'durable' config",
+	});
+	expect(readConfig()).toEqual({ other: { kept: true } });
+	expect(calls).toEqual(["applying", "stop", "start trial", "start"]);
+	expect(controller.view().pending).toBeUndefined();
 });
