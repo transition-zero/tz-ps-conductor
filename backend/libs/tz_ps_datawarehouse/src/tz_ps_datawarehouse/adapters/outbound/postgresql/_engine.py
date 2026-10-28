@@ -25,11 +25,21 @@ def build_engine(url: str, limits: PostgresqlLimits) -> AsyncEngine:
         pool_pre_ping=True,
         pool_size=limits.pool_size,
         max_overflow=limits.max_overflow,
-        connect_args={
-            "timeout": limits.connect_timeout_seconds,
-            "command_timeout": limits.command_timeout_seconds,
-        },
+        connect_args=_build_connect_arguments(limits),
     )
+
+
+def build_unpooled_engine(url: str, limits: PostgresqlLimits) -> AsyncEngine:
+    return create_async_engine(
+        url, poolclass=NullPool, connect_args=_build_connect_arguments(limits)
+    )
+
+
+def _build_connect_arguments(limits: PostgresqlLimits) -> dict[str, float]:
+    return {
+        "timeout": limits.connect_timeout_seconds,
+        "command_timeout": limits.command_timeout_seconds,
+    }
 
 
 def migrate_to_head(url: str, limits: PostgresqlLimits) -> None:

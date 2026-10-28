@@ -51,13 +51,19 @@ class PostgresqlAttachment:
     url: str
     """A libpq connection URL: DuckDB's extension reads it, and never the driver's."""
 
+    masked_url: str
+
     limits: DuckdbLimits
 
     @classmethod
     def build(cls, url: URL, limits: DuckdbLimits) -> PostgresqlAttachment:
         """libpq reads ``PGPASSWORD`` or a password file itself, as the driver does."""
-        libpq = url.set(drivername=_LIBPQ_DRIVER).render_as_string(hide_password=False)
-        return cls(libpq, limits)
+        libpq = url.set(drivername=_LIBPQ_DRIVER)
+        return cls(
+            libpq.render_as_string(hide_password=False),
+            libpq.render_as_string(hide_password=True),
+            limits,
+        )
 
 
 def write_staged_series(
@@ -126,7 +132,18 @@ def _open_attached(
     with _open_connection(attachment.limits, parquet) as connection:
         connection.execute("INSTALL postgres")
         connection.execute("LOAD postgres")
+        _attach(connection, attachment)
+        yield connection
+
+
+def _attach(connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment) -> None:
+    """DuckDB's error names the URL with its password, so ``from None`` also keeps the
+    original error out of the traceback."""
+    import duckdb
+
+    try:
         connection.execute(
             f"ATTACH {_encode_sql_literal(attachment.url)} AS {ATTACHED} (TYPE postgres)"
         )
-        yield connection
+    except duckdb.Error as error:
+        raise type(error)(str(error).replace(attachment.url, attachment.masked_url)) from None
