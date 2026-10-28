@@ -39,7 +39,7 @@ from tz_ps_runner import (
 )
 
 from tz_ps_composer.capabilities import Capabilities, CapabilityReason, build_network_history
-from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
 from tz_ps_composer.durability import (
     DurableRunnerDependencies,
     start_durable_runner,
@@ -51,6 +51,7 @@ from tz_ps_composer.logging_config import FileLoggingConfig, LoggingConfig, conf
 from tz_ps_composer.root_lock import RootLock
 from tz_ps_composer.series_patch import SeriesStagingSpace
 from tz_ps_composer.telemetry import stop_telemetry
+from tz_ps_composer.visible_memory import read_visible_memory_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -345,7 +346,7 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
     return SolveProcessSettings(
         build_prepared_solve=functools.partial(build_prepared_solve, storage),
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
-        memory_limit_bytes=get_config(ComputeConfig).solve_memory_limit_bytes,
+        memory_limit_bytes=build_memory_limits().solve_memory_limit_bytes,
         poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
     )
 
@@ -354,8 +355,16 @@ def build_solver_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> SolverDependencies:
     """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
-    limits = get_config(ComputeConfig).build_limits(storage.resolved_root_path)
+    limits = build_memory_limits().build_limits(storage.resolved_root_path)
     return SolverDependencies(object_store, limits, get_config(DurableConfig).log_poll_seconds)
+
+
+def build_memory_limits() -> MemoryLimits:
+    """The solve process calls this too, through the config it inherits, so it must read
+    nothing that process cannot."""
+    return get_config(ComputeConfig).calculate_memory_limits(
+        get_config(DurableConfig).worker_concurrency, read_visible_memory_bytes()
+    )
 
 
 def _build_durable_runner_dependencies(

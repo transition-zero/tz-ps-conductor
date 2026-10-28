@@ -30,7 +30,6 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_composer import dependencies, solve_process
-from tz_ps_composer.compute_config import DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES
 from tz_ps_composer.dependencies import ENV_VAR
 from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
@@ -148,17 +147,22 @@ class TestBuildPreparedSolve:
             _record("output"),
         )
 
-    def test_the_solve_spills_into_its_own_directory_under_the_query_limit(
+    def test_the_solve_spills_into_its_own_directory_under_the_query_limit_the_api_derives(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 2 * 1024**3)
+
+        # Act
         _, registry, _ = _build_with(monkeypatch, tmp_path)
 
-        (dependencies,) = registry.dependencies
-        assert dependencies.limits is not None
-        assert (dependencies.limits.spill_directory, dependencies.limits.memory_limit_bytes) == (
-            tmp_path,
-            DEFAULT_COMPUTE_MEMORY_LIMIT_BYTES,
-        )
+        # Assert
+        (solver_dependencies,) = registry.dependencies
+        assert solver_dependencies.limits is not None
+        assert (
+            solver_dependencies.limits.spill_directory,
+            solver_dependencies.limits.memory_limit_bytes,
+        ) == (tmp_path, 214_748_364)
 
 
 class _Stop(Exception):
