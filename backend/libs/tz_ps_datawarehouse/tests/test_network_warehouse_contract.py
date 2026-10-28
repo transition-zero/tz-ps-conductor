@@ -48,7 +48,7 @@ from tz_ps_models import (
     ValueKind,
     VersionId,
     VersionInfo,
-    parse_network_outline,
+    parse_network_no_series,
 )
 from tz_ps_ports import NetworkHandover
 
@@ -1203,7 +1203,7 @@ class TestGetDocument:
             networks.get_document(KEY)
 
 
-class TestNetworkOutline:
+class TestNetworkNoSeries:
     """A listing of components is built from the document, so the document must hold
     every component as the full read restores it, short of its series."""
 
@@ -1236,19 +1236,19 @@ class TestNetworkOutline:
         stored.update(KEY, self._with_every_kind_of_value(), "add every kind of value")
 
         # Act
-        outline = parse_network_outline(stored.get_document(KEY))
+        no_series = parse_network_no_series(stored.get_document(KEY))
 
         # Assert
         full = stored.get_version(KEY).network
-        assert [component.serialize_write_body() for component in outline.components] == [
+        assert [component.serialize_write_body() for component in no_series.components] == [
             component.serialize_write_body() for component in full.components
         ]
         assert [
             (parameter.attribute, parameter.value_kind)
-            for component in outline.components
+            for component in no_series.components
             for parameter in component.parameters
         ] == [("efficiency", ValueKind.CURVE), ("p_nom", ValueKind.CONSTANT)]
-        assert outline.series == (
+        assert no_series.series == (
             HeldSeries(
                 SeriesIdentity("Generator", "gas", "p_max_pu"),
                 DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,

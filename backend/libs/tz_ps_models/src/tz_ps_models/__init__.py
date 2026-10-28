@@ -73,7 +73,7 @@ from tz_ps_models.network_import import (
     NetworkFileWarning,
     NetworkImport,
 )
-from tz_ps_models.network_outline import NetworkOutline, parse_network_outline
+from tz_ps_models.network_no_series import NetworkNoSeries, parse_network_no_series
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.parameter import (
     CurveSupport,
@@ -162,8 +162,8 @@ __all__ = [
     "list_component_keys",
     "list_output_parameters",
     "parse_network_without_series",
-    "NetworkOutline",
-    "parse_network_outline",
+    "NetworkNoSeries",
+    "parse_network_no_series",
     "NetworkAlias",
     "ProjectAlias",
     "ProjectModel",

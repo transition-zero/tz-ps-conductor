@@ -15,7 +15,7 @@ from tz_ps_models.series_table import HeldSeries
 
 
 @dataclass(frozen=True)
-class NetworkOutline:
+class NetworkNoSeries:
     """One stored version of a network without its series' numbers: each component with
     its constants and curves, and each input series by its length alone.
 
@@ -59,7 +59,7 @@ class NetworkOutline:
         )
 
 
-def parse_network_outline(stored: NetworkDocument) -> NetworkOutline:
-    return NetworkOutline(
+def parse_network_no_series(stored: NetworkDocument) -> NetworkNoSeries:
+    return NetworkNoSeries(
         stored.record, stored.series, parse_network_without_series(stored.document)
     )

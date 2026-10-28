@@ -98,8 +98,8 @@ def _(
 
 @dataclass(frozen=True)
 class _FullLoad:
-    """Answers each call a component read makes of an outline from a whole ``Network``,
-    so a read answered this way is the read as it stood before outlines."""
+    """Answers each call a component read makes of a no-series network from a whole ``Network``,
+    so a read answered this way is the read as it stood before the no-series read."""
 
     record: NetworkRecord
     network: Network
@@ -132,7 +132,7 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
             project.get_network(name, version_id=version_id),
         )
 
-    monkeypatch.setattr(Project, "get_network_outline", from_a_full_load)
+    monkeypatch.setattr(Project, "get_network_no_series", from_a_full_load)
 
 
 @then("both answers hold the same bytes")
