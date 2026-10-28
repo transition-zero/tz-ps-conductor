@@ -265,7 +265,14 @@ function CellControl({
 			/>
 			{(field.unit !== null || helpers.length > 0) && (
 				<InputGroupAddon align="inline-end">
-					{field.unit !== null && <InputGroupText>{field.unit}</InputGroupText>}
+					{field.unit !== null && (
+						<InputGroupText
+							title={field.unit}
+							className="block max-w-20 truncate text-[11px]"
+						>
+							{field.unit}
+						</InputGroupText>
+					)}
 					{helpers.map((helper) => (
 						<FieldHelperButton
 							key={helper.label}

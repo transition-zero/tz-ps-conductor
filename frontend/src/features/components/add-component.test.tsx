@@ -223,6 +223,19 @@ test("Add puts a create in the draft, shown first in the grid, which counts it w
 	).toBeInTheDocument();
 });
 
+test("a field's unit shows its full text on hover, since a long one is cut short", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+
+	// Act
+	const sheet = await openSheet();
+
+	// Assert
+	const unit = sheet.getByText("MW", { exact: true });
+	expect(unit).toHaveAttribute("title", "MW");
+});
+
 test("a type with no saved components stays in the tree while the draft creates one", async () => {
 	// Arrange
 	arrange();
