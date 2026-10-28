@@ -249,13 +249,14 @@ export class SettingsController {
 		}
 		this.dropPending();
 		this.#options.onApplying();
+		const current = readConfigSource(this.#options.env, this.#options.home);
 		let result: SaveResult;
 		try {
 			result = saveResult(
 				await applySettings(
 					this.#options.backend,
 					pending.file,
-					pending.document,
+					current.kind === "file" ? current.document : pending.document,
 					pending.kept,
 				),
 			);

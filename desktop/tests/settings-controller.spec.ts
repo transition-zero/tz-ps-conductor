@@ -577,6 +577,23 @@ test("a second save while waiting replaces the pending document, and one restart
 	]);
 });
 
+test("a hand edit to a key the window does not own, made while waiting, survives the restart", async () => {
+	// Arrange
+	let runs = 1;
+	const { controller, calls, started } = control({ runs: () => runs });
+	await controller.saveWhenFinished({ "durable.worker_concurrency": 3 });
+	writeConfig({ ...readConfig(), custom: { kept: true } });
+
+	// Act
+	runs = 0;
+
+	// Assert
+	await expect.poll(() => calls).toEqual(["applying", "stop", "start trial"]);
+	expect(started).toEqual([
+		{ durable: { worker_concurrency: 3 }, custom: { kept: true } },
+	]);
+});
+
 test("waits for the backend while it is down, and restarts once it is up with nothing running", async () => {
 	// Arrange
 	let runs: number | undefined = 1;
