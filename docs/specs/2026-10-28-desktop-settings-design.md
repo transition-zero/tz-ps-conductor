@@ -69,10 +69,11 @@ backend's settings only by editing that JSON by hand. Two of those settings now 
    - **Storage:** version history on or off (`storage.warehouse_kind`: `GIT` or
      `NON_VERSIONED`), and `storage.git_path`, shown when history is on.
    - **Diagnostics:**
-     - log detail (`logging.console_level`) and the log file settings (`logging.file`);
+     - log detail and the log file (`logging.file`; decision 14 below says which keys);
      - the existing "Open Logs";
      - usage data (`telemetry.enabled`), and its `telemetry.endpoint` under Advanced.
-   - **Advanced:** solve retries (`durable.max_attempts` and the backoff).
+   - **Advanced:** solve retries (`durable.max_attempts`, `durable.backoff_seconds` and
+     `durable.backoff_rate`).
 
 ## The window
 
@@ -85,7 +86,9 @@ backend's settings only by editing that JSON by hand. Two of those settings now 
 
 - **Buttons:** Cancel and Save and restart. Save is disabled until something changes.
 - **Inline validation** sits on each control, as `frontend/CLAUDE.md` asks: a folder that
-  cannot be written to, a percentage outside 10–95, solves at once below 1.
+  cannot be written to, a percentage outside 10–95, solves at once below 1. It copies
+  `FieldControl`'s look, a coloured border and an icon whose tooltip holds the message, not
+  its code.
 - **No help text** beyond what a control needs (owner's standing preference).
 
 ## Where the settings are kept
@@ -100,6 +103,10 @@ The window writes into the same config document `serve` reads:
 - **Our call:** in that file, not the app's own `preferences.json`. If
   `TZ_PS_COMPOSER_CONFIG` holds JSON rather than a path, the window is read-only and says
   why.
+- **Each launch reads the document again,** a restart after a crash as well as one after a
+  save, and works out the log folder from it then. The app once read it at start only, so a
+  restart would have run with the old settings, and Open Logs would have opened the old
+  folder after a folder change.
 
 **The memory budget is stored as a fraction** (for example `compute.solve_memory_fraction`).
 The per-solve bytes are worked out at start, so the setting stays right on another machine
@@ -127,26 +134,41 @@ and after the number of parallel solves changes.
      naming the memory it saw.
 4. **The window's preview reads `os.totalmem()`.** The desktop app's backend runs on the
    same machine, so no endpoint is needed. It shows decimal GB to one decimal place.
-   - **The rule:** budget = fraction × memory; per solve = budget ÷ solves at once; query
-     limit = min(1 GiB, per solve ÷ 4). The floor: per solve = max(that, min(4 GiB, 80% of
-     the memory)). The 80% in the floor is fixed, not the fraction.
+   - **The rule:** per solve = max(fraction × memory ÷ solves at once, min(4 GiB, 80% of
+     the memory)); query limit = min(1 GiB, per solve ÷ 4). The 80% in the floor is fixed,
+     not the fraction (owner, 2026-10-28).
+   - When solves at once × per solve passes 80% of the memory, the Solving tab warns. When a
+     solve would get less than 256 MiB, the count is refused on its control, as the backend
+     refuses it at start.
    - The window and the backend each implement it, and a test on each side pins the same
-     three example machines.
+     example machines: 8, 16 and 32 GiB, and the 4 GiB machine and 2 GiB container.
+   - Not a backend endpoint: that would be a contract change, and it shows nothing while the
+     backend is down, which is when a rollback or a wait leaves the window open.
 5. **Keys:**
    - The window writes `compute.solve_memory_fraction`, `durable.worker_concurrency` and
-     the other keys it owns, only when they differ from the default. It removes a key that
-     is set back to its default.
+     the other keys it owns only for a control the user changed, and only when the value
+     differs from the default. It removes a key that is set back to its default. Writing
+     every owned key on each save would pin today's defaults into the file, so a later
+     default would never reach that user.
    - **When the file sets `compute.solve_memory_limit_bytes` by hand,** the memory control
      shows that value as fixed, "set in the config file", with a **Use a share of memory**
      button that removes the key.
-   - The builder reads `logging.file`'s sub-keys from `LoggingConfig`.
+   - The builder reads `logging.file`'s sub-keys (`path`, `level`) from
+     `FileLoggingConfig`.
+   - Two keys mean something different missing and set:
+     - with no `storage.warehouse_kind` the backend falls back to `NON_VERSIONED` when git
+       is missing, and a `GIT` the document names does not. A kind the user did not touch
+       is left as it is.
+     - `NON_VERSIONED` refuses `storage.git_path`, so turning history Off removes it.
 6. **When the window is read-only, or creates the file:**
-   - If `TZ_PS_COMPOSER_CONFIG` holds inline JSON, the whole window is read-only.
+   - If `TZ_PS_COMPOSER_CONFIG` holds inline JSON, the whole window is read-only. "Inline"
+     is the test the app already uses: the value parses as JSON.
    - If `TZ_PS_COMPOSER_DESKTOP_ROOT` is set, the folder control is disabled, naming the
-     variable.
-   - A missing file is created at the default path.
+     variable, which overrides `storage.root_path`.
+   - A missing file is created at `~/tz-ps-composer/config.json`, the backend's own default.
    - An unreadable file makes the window read-only, with the parse error and Open in
-     Editor.
+     Editor. The app does not write a copy beside it, which would hide the user's broken
+     edit.
    - A rewrite keeps every key, but not the formatting.
 7. **"Apply when they finish":**
    - The file is written on Save. A crash restart before the solves finish therefore picks
@@ -158,35 +180,81 @@ and after the number of parallel solves changes.
      backend".
 8. **A failed restart rolls back.**
    - Before writing, the app keeps the previous document.
-   - If the backend then exits with code 2 (refused config) or 4 (folder held by another
-     Composer), the app restores the previous document, starts the backend again, and
-     shows why: "That folder is in use by another Composer", or the backend's message.
-9. **The port is kept across the restart** (`PortMemory`), so the web app keeps its
-   browser storage. A new storage folder does not change the origin.
+   - If the restarted backend exits before it listens, with any code, the app restores the
+     previous document, starts the backend again, and shows why: "That folder is in use by
+     another Composer", or the backend's last error line. The app does not quit.
+   - Any code, not only 2 and 4: most of the keys the window writes are read in uvicorn's
+     lifespan, and a refusal there exits with 3, uvicorn's `STARTUP_FAILURE`, as a folder
+     that cannot be used does. A real crash just after a save is rolled back too, which
+     costs only that save. `serve`'s exit codes are unchanged.
+9. **The port is kept across the restart.** The restart is a stop, then a start, which
+   recalls the port from `PortMemory`, so the web app keeps its browser storage. A new
+   storage folder does not change the origin. If the port was taken in the meantime, the
+   supervisor retries once on any port, the only case where the origin changes.
 10. **The window checks the folder before saving:**
     - it exists, or can be created;
     - it can be written to;
     - it is not inside the old folder, nor the old folder inside it.
 
-    "Held by another Composer" is caught by the rollback in 8.
+    "Held by another Composer" is caught by the rollback in 8, not checked twice: the lock
+    can still be taken between the check and the restart.
 
-## Left to the builder
+## The desktop app (decided by the owner, 2026-10-28)
 
-- **How the desktop app asks the backend whether solves are running:**
-  - through the HTTP API (a runs listing filtered by status), or through the run store;
-  - how it polls while settings wait to apply.
-- **How the window is built:**
-  - a second `BrowserWindow` loading a small page bundled with the desktop app, its
-    preload and IPC;
-  - and how it shares styling with the frontend without depending on it. Read
-    `desktop/CLAUDE.md` for the dependency rule.
-- **Reading the memory the backend can see,** in Python without a new dependency, on macOS,
-  Linux (with cgroups) and Windows. If none works without a dependency, ask before adding
-  `psutil`.
-- **The restart:** `desktop/src/supervisor.ts` already restarts after a crash; a deliberate
-  restart reuses that.
-- **Tests:**
-  - the backend default, a unit test of `ComputeConfig` at its public boundary, with a
-    fake cgroup file and a fake machine total;
-  - the window, with the desktop suite's existing tools: the config written, the keys kept,
-    the wait-then-apply flow.
+11. **How the window is built:** a second `BrowserWindow` loading a small page in
+    `desktop/src/settings-window/`.
+    - Plain HTML, CSS and TypeScript, with no framework, compiled by `tsc` and loaded with
+      `loadFile`. A renderer tsconfig adds DOM to its `lib`, and the build copies the
+      `.html` and `.css` into `dist/`.
+    - Its own sandboxed preload (`.cts`, as `preload.cts` must be) exposes
+      `window.settings`. Its IPC handlers answer only that page's `file://` URL, and
+      `keepToBackend` lets that URL through.
+    - One instance: the menu item focuses it when it is already open.
+    - No new dependency, and it works while the backend is down. Not a route in the web
+      app, which the backend it restarts serves and the hosted version must never show.
+12. **How it shares the frontend's look:** a small stylesheet of its own, copying the
+    frontend's colour tokens and radius (`frontend/src/ui/styles.css`). It switches light
+    and dark with `prefers-color-scheme` and uses the system font. A token change in the
+    frontend reaches the window only when someone copies it.
+13. **Log detail sets `logging.file.level`,** which is what the user reads through Open
+    Logs; the console goes to the app's stdout, which a user never sees.
+    - The backend makes `logging.file.path` optional, so `{level}` alone logs under the
+      storage root and follows a folder change.
+    - Write a log file On removes `logging.file`, or keeps a hand-set path; Off writes
+      `"file": null`.
+14. **Usage data needs an endpoint.** `telemetry.enabled` with no `telemetry.endpoint` is
+    refused at start, and the endpoint has no default. The toggle under Diagnostics is
+    disabled until an endpoint is set under Advanced, with the reason on the control.
+15. **Where Settings… sits:** on macOS, the app menu written out in full, with Settings… ⌘,
+    after About. On Windows and Linux, the File menu written out in full, with Settings…
+    Ctrl+, above Quit (or Exit). The roles `appMenu` and `fileMenu` take no extra item.
+16. **How the app counts queued and running solves:** `countRunsInProgress` reads every
+    page of `GET /api/runs`, as the update-on-quit check did, and that check is built on
+    it. One request per 200 runs on each poll; a `status` filter on the endpoint is a
+    follow-up if the paging shows up.
+17. **The window checks each key it owns** against the backend models' rules, and the
+    rollback in 8 catches the rest, such as a bad hand edit to a key it does not own:
+    - `durable.worker_concurrency` and `durable.max_attempts` at least 1,
+      `durable.backoff_seconds` at least 0, `durable.backoff_rate` at least 1;
+    - `compute.solve_memory_fraction` from 0.1 to 0.95;
+    - a log level the backend knows;
+    - an HTTP endpoint with no credentials, query string or fragment;
+    - `storage.git_path` only with history on.
+
+    Not a `check-config` subcommand: that is a Python start-up on each Save, and one more
+    exit contract to keep.
+18. **Solves at once runs from 1 to the logical CPU count** (`os.availableParallelism()`).
+19. **The settings file stays inside the default storage folder.** When the folder is
+    switched away from the default, the window says "Settings are kept in
+    ~/tz-ps-composer/config.json" beside Show in Finder, so deleting the old folder does
+    not surprise the user. Not Electron's `userData`: that would split the settings from
+    what `serve` reads.
+
+## Tests
+
+- The backend default: a unit test of `ComputeConfig` at its public boundary, with a fake
+  cgroup file and a fake machine total.
+- The desktop app, with the desktop suite's existing tools: the document read and written
+  (`config-document.spec.ts`), a restart that reads it again (`settings.spec.ts`), a
+  rollback after an exit before listening, with codes 2, 3 and 4 (`settings-apply.spec.ts`,
+  against the fake backend), the window and its wait-then-apply flow (`app.spec.ts`).
