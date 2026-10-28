@@ -1117,6 +1117,62 @@ test("a save the backend refuses is rolled back, and the window says why", async
 	await app.close();
 });
 
+test("a pending save the backend refuses once the solves finish is rolled back, and a message box says why when the window is closed", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ FAKE_BACKEND_RUNS: "running", FAKE_BACKEND_REFUSE: "durable" },
+	);
+	await app.evaluate(({ dialog }) => {
+		const seen = globalThis as { shown?: Electron.MessageBoxOptions[] };
+		seen.shown = [];
+		dialog.showMessageBox = (async (
+			...args: Parameters<typeof dialog.showMessageBox>
+		) => {
+			seen.shown?.push(args.at(-1) as Electron.MessageBoxOptions);
+			return { response: 0, checkboxChecked: false };
+		}) as typeof dialog.showMessageBox;
+	});
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	await expect(settings.getByRole("status")).toContainText("waiting to apply", {
+		timeout: 5_000,
+	});
+	await settings.close();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+
+	// Assert
+	await expect
+		.poll(
+			() =>
+				app.evaluate(
+					() =>
+						(globalThis as { shown?: Electron.MessageBoxOptions[] }).shown ??
+						[],
+				),
+			{ timeout: 30_000 },
+		)
+		.toEqual([
+			expect.objectContaining({
+				message: "Composer went back to the previous settings",
+				detail: expect.stringContaining(
+					"invalid 'compute' config: 1 validation error for ComputeConfig",
+				),
+			}),
+		]);
+	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	await app.close();
+});
+
 test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend(
