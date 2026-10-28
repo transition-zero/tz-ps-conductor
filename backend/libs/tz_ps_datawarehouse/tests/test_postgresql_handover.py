@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 from sqlalchemy.engine import URL
 from tz_ps_datawarehouse import (
     NetworkNotFoundError,
+    PostgresqlLimits,
     SeriesChange,
     SeriesChangeRefusedError,
     SolveResult,
@@ -123,11 +125,18 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 @pytest.fixture()
 def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
+    with _start_warehouse(postgresql_url, tmp_path, PostgresqlLimits()) as built:
+        yield built
+
+
+@contextmanager
+def _start_warehouse(url: str, root: Path, limits: PostgresqlLimits) -> Iterator[Warehouse]:
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_url=postgresql_url,
-            root_path=str(tmp_path),
+            warehouse_url=url,
+            root_path=str(root),
+            postgresql_limits=limits,
         )
     )
     try:
@@ -848,6 +857,23 @@ def _delete_before_the_copy(
         copy_series(*args)
 
     monkeypatch.setattr(module, "copy_series", delete_then_copy)
+
+
+ONE_CONNECTION = PostgresqlLimits(pool_size=1, max_overflow=0, call_timeout_seconds=10.0)
+"""The call timeout ends a publish that waits on the pool sooner than the pool's own 30
+seconds."""
+
+
+def test_a_publish_succeeds_on_a_pool_of_one_connection(
+    postgresql_url: str, tmp_path: Path
+) -> None:
+    # Arrange
+    with _start_warehouse(postgresql_url, tmp_path, ONE_CONNECTION) as warehouse:
+        # Act
+        published = _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))
+
+    # Assert
+    assert published.version_id == VersionId("2")
 
 
 PASSWORD = "S3cretPassw0rd"
