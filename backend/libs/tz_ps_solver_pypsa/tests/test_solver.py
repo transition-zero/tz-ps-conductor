@@ -797,15 +797,18 @@ def _arguments_without_log_fn(calls: list[dict[str, object]]) -> list[dict[str, 
     return [{key: value for key, value in call.items() if key != "log_fn"} for call in calls]
 
 
+_DEFAULT_CALL = {"io_api": "direct", "set_names": False, "include_objective_constant": False}
+
+
 @requires_pypsa
-def test_a_solve_with_no_params_calls_optimize_as_it_always_has(
+def test_a_solve_with_no_params_calls_optimize_with_the_defaults(
     tmp_path: Path, optimize_calls: list[dict[str, object]]
 ) -> None:
     # Act
     _solve_with({}, tmp_path)
 
     # Assert
-    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+    assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
 
 
 @requires_pypsa
@@ -816,7 +819,7 @@ def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
     _solve_with({"colour": "blue", "multi_investment_periods": True}, tmp_path)
 
     # Assert
-    assert _arguments_without_log_fn(optimize_calls) == [{"include_objective_constant": False}]
+    assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
 
 
 @requires_pypsa
@@ -854,6 +857,8 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
                 "time_limit": 60,
                 "mip_rel_gap": 0.01,
             },
+            "io_api": "direct",
+            "set_names": False,
             "include_objective_constant": True,
             "linearized_unit_commitment": False,
             "transmission_losses": 0,
@@ -861,6 +866,32 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
             "compute_infeasibilities": False,
         }
     ]
+
+
+@pytest.fixture
+def problem_files(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Each file linopy writes the model to, before the real write runs."""
+    import linopy
+
+    written: list[object] = []
+    to_file = linopy.Model.to_file
+
+    def record(self: linopy.Model, fn: object, *args: Any, **kwargs: Any) -> object:
+        written.append(fn)
+        return to_file(self, fn, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(linopy.Model, "to_file", record)
+    return written
+
+
+@requires_pypsa
+def test_a_highs_solve_writes_no_problem_file(tmp_path: Path, problem_files: list[object]) -> None:
+    # Act
+    log = _solve_with({}, tmp_path)
+
+    # Assert
+    assert problem_files == []
+    assert log.count(LogSource.SOLVER, "Model status        : Optimal") == 1
 
 
 @requires_pypsa
@@ -906,7 +937,7 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     assert log.lines[0].source is LogSource.COMPOSER
     assert log.lines[0].text == (
         "Solving with optimize(solver_options={'solver': 'ipm', 'threads': 1}, "
-        "include_objective_constant=False)"
+        "io_api='direct', set_names=False, include_objective_constant=False)"
     )
 
 
@@ -916,7 +947,9 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
     log = _solve_with({}, tmp_path)
 
     # Assert
-    assert log.lines[0].text == "Solving with optimize(include_objective_constant=False)"
+    assert log.lines[0].text == (
+        "Solving with optimize(io_api='direct', set_names=False, include_objective_constant=False)"
+    )
 
 
 @requires_pypsa
