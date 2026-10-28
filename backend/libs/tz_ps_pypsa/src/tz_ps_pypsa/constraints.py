@@ -316,14 +316,14 @@ _Finding = tuple[str, int, ProblemSeverity]
 def _check_quantity(network: NetworkModel, quantity: Quantity) -> list[_Finding]:
     definition = find_quantity_definition(quantity.name)
     if definition is None:
-        return [_describe_unknown_quantity(quantity)]
+        return [_build_unknown_quantity_finding(quantity)]
     errors = _list_key_errors(definition, quantity)
     if errors:
         return errors
     return _list_unmatched(definition, quantity, _list_component_values(network, definition))
 
 
-def _describe_unknown_quantity(quantity: Quantity) -> _Finding:
+def _build_unknown_quantity_finding(quantity: Quantity) -> _Finding:
     type_name = quantity.component_type
     if not any(declared.name == type_name for declared in component_types):
         message = f"PyPSA has no component type `{type_name}`."
