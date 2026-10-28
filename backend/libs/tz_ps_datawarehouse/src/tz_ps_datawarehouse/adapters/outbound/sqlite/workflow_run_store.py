@@ -95,6 +95,8 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
 
     def record_outcome(self, run_id: str, status: WorkflowRunStatus) -> RecordResult:
+        if not status.is_terminal:
+            raise ValueError(f"{status.value} is not an end of a workflow run")
         ended = {"status": status.value, "finished_at": _build_now_timestamp()}
         with self._engine.begin() as connection:
             if not _advance(connection, run_id, ended):

@@ -150,6 +150,23 @@ def test_an_ended_run_reads_its_status_and_when_it_ended(store: WorkflowRunStore
     assert run.finished_at is not None
 
 
+@pytest.mark.parametrize("status", [WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING])
+def test_a_status_that_is_not_an_end_is_refused_and_writes_nothing(
+    store: WorkflowRunStore, status: WorkflowRunStatus
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST)
+    store.mark_running(_RUN)
+
+    # Act
+    with pytest.raises(ValueError, match="not an end"):
+        store.record_outcome(_RUN, status)
+
+    # Assert
+    run = store.get(_RUN)
+    assert (run.status, run.finished_at) == (WorkflowRunStatus.RUNNING, None)
+
+
 @pytest.mark.parametrize(
     ("second", "expected"),
     [
