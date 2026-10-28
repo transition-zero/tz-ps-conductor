@@ -69,7 +69,7 @@ backend's settings only by editing that JSON by hand. Two of those settings now 
    - **Storage:** version history on or off (`storage.warehouse_kind`: `GIT` or
      `NON_VERSIONED`), and `storage.git_path`, shown when history is on.
    - **Diagnostics:**
-     - log detail and the log file (`logging.file`; decision 14 below says which keys);
+     - log detail and the log file (`logging.file`; decision 13 below says which keys);
      - the existing "Open Logs";
      - usage data (`telemetry.enabled`), and its `telemetry.endpoint` under Advanced.
    - **Advanced:** solve retries (`durable.max_attempts`, `durable.backoff_seconds` and
