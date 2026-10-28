@@ -54,7 +54,14 @@ if (config !== undefined) {
 	}
 }
 
-if (mode === "root-in-use") {
+// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Composer holds.
+const held = process.env.FAKE_BACKEND_ROOT_IN_USE;
+if (
+	mode === "root-in-use" ||
+	(held !== undefined &&
+		config !== undefined &&
+		JSON.parse(config).storage?.root_path === held)
+) {
 	process.stderr.write(
 		"tz-ps-composer: error: Composer is already running on the storage root /tmp/root; stop that process, or use another root\n",
 	);
@@ -68,10 +75,52 @@ if (mode === "config-error") {
 	process.exit(2);
 }
 
-// What uvicorn prints, and its exit code, when the app's lifespan refuses to start.
-if (mode === "startup-failure") {
+if (mode === "long-traceback") {
+	const frames = (count) =>
+		Array.from(
+			{ length: count },
+			(_, index) => `  File "frame_${index}.py", line ${index}, in handler`,
+		);
 	process.stderr.write(
-		"ERROR:    Traceback (most recent call last):\nERROR:    Application startup failed. Exiting.\n",
+		[
+			...frames(200),
+			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			...frames(400),
+			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
+			"",
+		].join("\n"),
+	);
+	process.exit(3);
+}
+
+// The tail of what the backend prints, and its exit code, when the app's lifespan
+// refuses to start. FAKE_BACKEND_REFUSE names a top-level key of the config document
+// that the lifespan refuses.
+const refused = process.env.FAKE_BACKEND_REFUSE;
+if (
+	mode === "startup-failure" ||
+	(refused !== undefined &&
+		config !== undefined &&
+		JSON.parse(config)[refused] !== undefined)
+) {
+	process.stderr.write(
+		[
+			"2026-10-28 15:21:06,096 ERROR uvicorn.error Traceback (most recent call last):",
+			'  File "dependencies.py", line 177, in get_config',
+			"pydantic_core._pydantic_core.ValidationError: 1 validation error for ComputeConfig",
+			"",
+			"The above exception was the direct cause of the following exception:",
+			"",
+			"Traceback (most recent call last):",
+			'  File "dependencies.py", line 179, in get_config',
+			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"solve_memory_fraction",
+			"  Input should be less than or equal to 0.95 [type=less_than_equal, input_value=2, input_type=int]",
+			"    For further information visit https://errors.pydantic.dev/2.14/v/less_than_equal",
+			"",
+			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
+			"",
+		].join("\n"),
 	);
 	process.exit(3);
 }
@@ -80,14 +129,24 @@ if (mode === "exit-before-listening") {
 	process.exit(1);
 }
 
-// FAKE_BACKEND_RUNS lists the statuses `GET /api/runs` answers, comma-separated.
-const runs = (process.env.FAKE_BACKEND_RUNS ?? "")
-	.split(",")
-	.filter(Boolean)
-	.map((status, index) => ({ id: `run-${index}`, status }));
+// FAKE_BACKEND_RUNS lists the statuses `GET /api/runs` answers, comma-separated. A
+// `runs` file in FAKE_BACKEND_STATE, in the same form, replaces it while it exists.
+function listRuns() {
+	let listed = process.env.FAKE_BACKEND_RUNS ?? "";
+	if (state !== undefined) {
+		try {
+			listed = readFileSync(path.join(state, "runs"), "utf8");
+		} catch {}
+	}
+	return listed
+		.split(",")
+		.filter(Boolean)
+		.map((status, index) => ({ id: `run-${index}`, status }));
+}
 
 const server = createServer((request, response) => {
 	if (request.url?.startsWith("/api/runs")) {
+		const runs = listRuns();
 		response.setHeader("content-type", "application/json");
 		response.end(
 			JSON.stringify({

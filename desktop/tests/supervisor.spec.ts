@@ -466,6 +466,19 @@ for (const [mode, code, errorType] of [
 
 test("gives the backend's last error line as a trial start's reason", async () => {
 	// Arrange
+	const { supervisor } = supervise("config-error");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"--port cannot be used while TZ_PS_COMPOSER_CONFIG is set",
+	);
+});
+
+test("gives the exception a refused start-up raised as its reason, not uvicorn's last line", async () => {
+	// Arrange
 	const { supervisor } = supervise("startup-failure");
 
 	// Act
@@ -473,7 +486,20 @@ test("gives the backend's last error line as a trial start's reason", async () =
 
 	// Assert
 	expect(result.outcome === "refused" && result.error.message).toBe(
-		"ERROR:    Application startup failed. Exiting.",
+		"invalid 'compute' config: 1 validation error for ComputeConfig",
+	);
+});
+
+test("keeps the exception a refused start-up raised however much traceback surrounds it", async () => {
+	// Arrange
+	const { supervisor } = supervise("long-traceback");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"invalid 'compute' config: 1 validation error for ComputeConfig",
 	);
 });
 

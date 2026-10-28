@@ -1,0 +1,26 @@
+import type { SettingsBridge } from "./bridge.ts";
+
+// Sandboxed, so CommonJS: a sandboxed preload cannot be an ES module.
+const { contextBridge, ipcRenderer } =
+	require("electron") as typeof import("electron");
+
+const settings: SettingsBridge = {
+	view: () => ipcRenderer.invoke("settings:view"),
+	check: (changes) => ipcRenderer.invoke("settings:check", changes),
+	save: (changes, restartNow) =>
+		ipcRenderer.invoke("settings:save", changes, restartNow),
+	saveWhenFinished: (changes) =>
+		ipcRenderer.invoke("settings:save-when-finished", changes),
+	onPending: (listener) => {
+		ipcRenderer.on("settings:pending", (_event, pending, result) =>
+			listener(pending, result),
+		);
+	},
+	openFile: () => ipcRenderer.invoke("settings:open-file"),
+	chooseFolder: (current) =>
+		ipcRenderer.invoke("settings:choose-folder", current),
+	showFolder: (folder) => ipcRenderer.invoke("settings:show-folder", folder),
+	openLogs: () => ipcRenderer.invoke("settings:open-logs"),
+};
+
+contextBridge.exposeInMainWorld("settings", settings);

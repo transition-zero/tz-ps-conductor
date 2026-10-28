@@ -184,6 +184,25 @@ test("starts the backend again, on the old document, when the new one cannot be 
 	await supervisor.stop();
 });
 
+test("starts the backend again when the previous document cannot be read", async () => {
+	// Arrange
+	writeConfig(PREVIOUS);
+	const { supervisor, recorded } = await startBackend();
+	rmSync(configFile());
+	mkdirSync(configFile());
+
+	// Act
+	const applying = applySettings(supervisor, configFile(), {
+		fake_backend: { mode: "serve" },
+	});
+	await expect(applying).rejects.toThrow();
+	await expect.poll(() => recorded.ready.length).toBe(2);
+
+	// Assert
+	expect(recorded.ready[1]?.url).toBe(recorded.ready[0]?.url);
+	await supervisor.stop();
+});
+
 test("puts the previous document back by replacing the file, not by writing into it", async () => {
 	// Arrange
 	writeConfig(PREVIOUS);
