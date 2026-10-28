@@ -387,15 +387,22 @@ when the solve starts. Left out, the limit is worked out when the service starts
 process can see, divided by `durable.worker_concurrency`. The memory the process can see is
 the container's cgroup limit when one is set (v2 `memory.max`, v1
 `memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
-than 256 MiB, the service does not start, and its error names the memory it saw.
+than 256 MiB, the service does not start, and its error names the memory it saw. A solve
+gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
+`solve_memory_fraction` is), so all the solves together may use more than the fraction.
+Only the process's own cgroup files are read. On a host that limits Composer through a
+systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
+`compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
+refused, since a quarter of it would leave the queries no memory.
 
 `compute.memory_limit_bytes` is the memory a solve's queries may use before they spill to
 disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 
 | Memory the process can see | Each solve (2 at once) | Its queries |
 | --- | --- | --- |
-| 2 GiB container | 0.8 GiB | 204.8 MiB |
-| 8 GiB machine | 3.2 GiB | 819.2 MiB |
+| 2 GiB container | 1.6 GiB | 409.6 MiB |
+| 8 GiB machine | 4 GiB | 1 GiB |
+| 16 GiB machine | 6.4 GiB | 1 GiB |
 | 32 GiB machine | 12.8 GiB | 1 GiB |
 
 A solve fails with reason `out_of_memory`, and is not retried, when an allocation fails in

@@ -930,7 +930,7 @@ class TestTheSolveProcesses:
 
         # Assert
         assert limits is not None
-        assert limits.memory_limit_bytes == 214_748_364
+        assert limits.memory_limit_bytes == 429_496_729
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

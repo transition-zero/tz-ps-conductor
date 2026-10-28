@@ -24,6 +24,10 @@ QUERY_LIMITS_PER_SOLVE_LIMIT = 4
 SMALLEST_DERIVED_SOLVE_LIMIT_BYTES = 268_435_456
 """256 MiB: start-up refuses a derived limit below it, as a sign the machine is too small."""
 
+SOLVE_LIMIT_FLOOR_BYTES = 4_294_967_296
+"""4 GiB: the least a solve gets by default, unless that is more than 80% of the visible
+memory. The 80% is fixed, whatever ``solve_memory_fraction`` is."""
+
 SPILL_DIRECTORY = "solve-spill"
 SOLVE_PROCESS_DIRECTORY = "solve-processes"
 
@@ -52,11 +56,12 @@ class ComputeConfig(Config):
     Left unset, DuckDB takes about 80% of the machine, so a large query grows until the
     operating system stops the process."""
 
-    solve_memory_limit_bytes: int | None = None
+    solve_memory_limit_bytes: int | None = Field(default=None, ge=QUERY_LIMITS_PER_SOLVE_LIMIT)
 
     solve_memory_fraction: float = Field(default=0.8, ge=0.1, le=0.95)
     """The share of the visible memory that every running solve together may use, when
-    ``solve_memory_limit_bytes`` is unset."""
+    ``solve_memory_limit_bytes`` is unset. A solve gets at least 4 GiB, within 80% of the
+    visible memory, so all the solves together may use more than this."""
 
     @model_validator(mode="after")
     def _refuse_a_solve_limit_at_or_below_the_query_limit(self) -> ComputeConfig:
@@ -72,7 +77,8 @@ class ComputeConfig(Config):
         solve_limit = self.solve_memory_limit_bytes
         if solve_limit is None:
             budget = int(self.solve_memory_fraction * visible_memory_bytes)
-            solve_limit = budget // worker_concurrency
+            floor = min(SOLVE_LIMIT_FLOOR_BYTES, int(0.8 * visible_memory_bytes))
+            solve_limit = max(budget // worker_concurrency, floor)
             if solve_limit < SMALLEST_DERIVED_SOLVE_LIMIT_BYTES:
                 raise InvalidConfigError(
                     f"a solve would get {solve_limit} bytes, below the "

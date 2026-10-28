@@ -43,13 +43,15 @@ backend's settings only by editing that JSON by hand. Two of those settings now 
    Mockup A at `.superpowers/brainstorm/24190-1793185083/content/settings-layout.html`.
 2. **Memory is a budget for all solves together.**
    - The default is 80% of the memory the backend can see, shared across the parallel
-     solves. Each solve gets budget ÷ parallel solves.
+     solves. Each solve gets budget ÷ parallel solves, but at least 4 GiB, with the floor
+     capped at 80% of the memory the backend can see (owner, 2026-10-28). The solves
+     together may then use more than the budget.
    - The window shows the budget, and under it a live line: "Each solve may use up to
      12.8 GB."
 3. **Parallel solves (`durable.worker_concurrency`) default to 2,** not 4.
 4. **The backend computes the default,** not the desktop app. When no
    `compute.solve_memory_limit_bytes` is set, it is 80% of the memory the process can see,
-   divided by `durable.worker_concurrency`.
+   divided by `durable.worker_concurrency`, and at least min(4 GiB, 80% of that memory).
    - In a container, "the memory it can see" is the cgroup limit: v2 `memory.max`, v1
      `memory.limit_in_bytes`. Otherwise it is the machine's total.
    - `compute.memory_limit_bytes` must stay below the solve limit, as
@@ -118,14 +120,16 @@ and after the number of parallel solves changes.
 2. **The default of 2 applies to every deployment.** It is `DurableConfig`'s default, as
    the owner chose the backend over the desktop app (decision 4).
 3. **The query limit** (`compute.memory_limit_bytes`), when unset, is the smaller of 1 GiB
-   and a quarter of the solve limit.
+   and a quarter of the solve limit. A set `solve_memory_limit_bytes` is otherwise kept as
+   given, but one below 4 bytes is refused, as a quarter of it would be 0.
    - A set value at or above the solve limit is refused at start, as today, naming both.
    - When the visible memory leaves a solve under 256 MiB, start-up refuses with a message
      naming the memory it saw.
 4. **The window's preview reads `os.totalmem()`.** The desktop app's backend runs on the
    same machine, so no endpoint is needed. It shows decimal GB to one decimal place.
    - **The rule:** budget = fraction × memory; per solve = budget ÷ solves at once; query
-     limit = min(1 GiB, per solve ÷ 4).
+     limit = min(1 GiB, per solve ÷ 4). The floor: per solve = max(that, min(4 GiB, 80% of
+     the memory)). The 80% in the floor is fixed, not the fraction.
    - The window and the backend each implement it, and a test on each side pins the same
      three example machines.
 5. **Keys:**

@@ -37,12 +37,14 @@ def _use_config(
 @pytest.mark.parametrize(
     ("visible_memory", "solve_limit", "query_limit"),
     [
-        pytest.param(8 * GIB, 3_435_973_836, 858_993_459, id="8 GiB machine"),
+        pytest.param(8 * GIB, 4 * GIB, GIB, id="8 GiB machine"),
+        pytest.param(16 * GIB, 6_871_947_673, GIB, id="16 GiB machine"),
         pytest.param(32 * GIB, 13_743_895_347, GIB, id="32 GiB machine"),
-        pytest.param(2 * GIB, 858_993_459, 214_748_364, id="2 GiB container"),
+        pytest.param(4 * GIB, 3_435_973_836, 858_993_459, id="4 GiB machine"),
+        pytest.param(2 * GIB, 1_717_986_918, 429_496_729, id="2 GiB container"),
     ],
 )
-def test_the_default_limits_share_80_percent_of_the_memory_between_the_solves(
+def test_the_default_limits_share_80_percent_of_the_memory_with_a_floor_of_4_gib(
     visible_memory: int, solve_limit: int, query_limit: int
 ) -> None:
     limits = ComputeConfig().calculate_memory_limits(_SOLVES_AT_ONCE, visible_memory)
@@ -57,6 +59,14 @@ def test_the_fraction_sets_the_share_of_the_memory() -> None:
     limits = config.calculate_memory_limits(1, 8 * GIB)
 
     assert limits.solve_memory_limit_bytes == 4 * GIB
+
+
+def test_the_floor_ignores_a_lower_fraction_and_is_capped_at_80_percent_of_the_memory() -> None:
+    config = ComputeConfig(solve_memory_fraction=0.5)
+
+    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, 2 * GIB)
+
+    assert limits.solve_memory_limit_bytes == 1_717_986_918
 
 
 def test_a_set_solve_limit_wins_over_the_fraction() -> None:
@@ -96,14 +106,14 @@ def test_a_set_query_limit_at_or_above_the_derived_solve_limit_is_refused_naming
 def test_a_derived_solve_limit_under_256_mib_is_refused_naming_the_memory_seen() -> None:
     config = ComputeConfig()
 
-    with pytest.raises(InvalidConfigError, match="536870912"):
-        config.calculate_memory_limits(_SOLVES_AT_ONCE, 512 * MIB)
+    with pytest.raises(InvalidConfigError, match="209715200"):
+        config.calculate_memory_limits(_SOLVES_AT_ONCE, 200 * MIB)
 
 
 def test_a_set_solve_limit_under_256_mib_is_accepted() -> None:
     config = ComputeConfig(memory_limit_bytes=MIB, solve_memory_limit_bytes=4 * MIB)
 
-    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, 512 * MIB)
+    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, 200 * MIB)
 
     assert limits.solve_memory_limit_bytes == 4 * MIB
 
@@ -197,3 +207,9 @@ def test_a_solve_limit_just_above_the_query_limit_is_accepted() -> None:
     config = ComputeConfig(memory_limit_bytes=2048, solve_memory_limit_bytes=2049)
 
     assert config.solve_memory_limit_bytes == 2049
+
+
+@pytest.mark.parametrize("solve_limit", [-1, 0, 3])
+def test_a_solve_limit_too_small_for_a_query_limit_is_refused(solve_limit: int) -> None:
+    with pytest.raises(ValueError, match="solve_memory_limit_bytes"):
+        ComputeConfig(solve_memory_limit_bytes=solve_limit)

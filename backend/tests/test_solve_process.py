@@ -162,7 +162,7 @@ class TestBuildPreparedSolve:
         assert (
             solver_dependencies.limits.spill_directory,
             solver_dependencies.limits.memory_limit_bytes,
-        ) == (tmp_path, 214_748_364)
+        ) == (tmp_path, 429_496_729)
 
 
 class _Stop(Exception):
