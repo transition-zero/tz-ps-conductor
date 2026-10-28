@@ -303,9 +303,10 @@ class LocalSolveWorker:
             # reaches its record step.
             logger.exception("could not read the run of job %r", job_id)
             return Published(_build_storage_failure(failure), None)
-        if job.started_at is None and job.outcome is not None:
-            # Cancelled before its solve started: like a preflight refusal, it writes no
-            # version and leaves the network's status alone.
+        if job.outcome is not None:
+            # Another path, such as a cancel, recorded the outcome first, and the first
+            # outcome wins: like a preflight refusal, it writes no version and leaves the
+            # network's status alone.
             return Published(job.outcome, None)
         if run.network is None or run.network.version_id is None:
             return Published(attempt.outcome, None)
