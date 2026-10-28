@@ -279,3 +279,44 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
 
     with pytest.raises(MisindexedSeriesError, match="gas"):
         ParquetSeriesReader(handover.series, DuckdbLimits.build_default(tmp_path)).read_lengths()
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[(0, "1.0"), (1, "2.0"), (2, "NULL")], [(0, "NULL"), (1, "NULL")]],
+    ids=["one-value-short", "no-value-held"],
+)
+def test_a_handover_series_with_a_null_value_is_not_published(
+    store: InMemoryObjectStore, rows: list[tuple[int, str]], tmp_path: Path
+) -> None:
+    # read_lengths counts the NULL row and read_values skips it, so the version would hold
+    # a short inline series, or tag as parquet a series nothing copies.
+    import duckdb
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+        IncompleteSeriesError,
+        ParquetSeriesReader,
+        VersionToWrite,
+        build_version_with_incoming_series,
+    )
+    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+
+    handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
+    values = ", ".join(
+        f"('Generator', 'gas', 'p', {index}, {value}::DOUBLE)" for index, value in rows
+    )
+    connection = duckdb.connect()
+    connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
+    connection.execute(
+        "CREATE TABLE s AS SELECT * FROM (VALUES "
+        f"{values}) AS t(component_type, component_name, attribute, timestep_index, value)"
+    )
+    connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
+    document: dict[str, Any] = {
+        "name": "n",
+        "components": [{"component_type": "Generator", "name": "gas"}],
+        "parameters": [],
+    }
+    reader = ParquetSeriesReader(handover.series, DuckdbLimits.build_default(tmp_path))
+
+    with pytest.raises(IncompleteSeriesError, match="gas"):
+        build_version_with_incoming_series(VersionToWrite(document, {}, None, []), reader)

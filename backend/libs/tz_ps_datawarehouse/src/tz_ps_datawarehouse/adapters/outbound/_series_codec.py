@@ -610,7 +610,9 @@ def build_version_with_incoming_series(
     lengths = _build_lengths_of_held_components(version_to_write.document, reader.read_lengths())
     document = _build_document_without_dropped(version_to_write.document, set(lengths))
     claimed = [identity for identity, length in lengths.items() if length > limit]
-    inline = reader.read_values(sorted(set(lengths) - set(claimed)))
+    inline = _read_whole_values(
+        reader, {identity: length for identity, length in lengths.items() if length <= limit}
+    )
     parameters = document.setdefault(_PARAMETERS, [])
     for identity, length in lengths.items():
         parameters.append(_build_supplied_parameter(identity, length, inline.get(identity)))
@@ -624,6 +626,19 @@ def build_version_with_incoming_series(
             if identity not in lengths
         ],
     )
+
+
+def _read_whole_values(
+    reader: SeriesReader, lengths: Mapping[SeriesIdentity, int]
+) -> dict[SeriesIdentity, FloatArray]:
+    """Raises IncompleteSeriesError for a series that holds a NULL value: ``read_lengths``
+    counts its row, and ``read_values`` skips it."""
+    values = reader.read_values(sorted(lengths))
+    for identity, length in lengths.items():
+        found = values[identity].size if identity in values else 0
+        if found != length:
+            raise IncompleteSeriesError(identity, length, found)
+    return values
 
 
 def build_version_without_removed_series(

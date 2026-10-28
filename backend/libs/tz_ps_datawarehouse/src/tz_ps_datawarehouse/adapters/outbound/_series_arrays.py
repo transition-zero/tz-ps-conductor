@@ -67,14 +67,13 @@ def read_series_arrays(
     arrays = _SeriesArrays.build_empty(held)
     for file_name, row_count in _list_files(connection, pattern):
         for low in range(0, row_count, PART_VALUE_COUNT):
-            arrays.set_part(_read_part(connection, source, file_name, low))
+            arrays.set_part(_read_part(connection, file_name, low))
     return arrays.build_series_values()
 
 
 def _build_source(pattern: str) -> str:
     return (
-        f"read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true, "
-        "filename=true, file_row_number=true)"
+        f"read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true, file_row_number=true)"
     )
 
 
@@ -127,17 +126,15 @@ class _Part(NamedTuple):
     values: npt.NDArray[np.float64]
 
 
-def _read_part(
-    connection: duckdb.DuckDBPyConnection, source: str, file_name: str, low: int
-) -> _Part:
-    """The filters on ``filename`` and ``file_row_number`` let DuckDB skip every other file
-    and row group."""
+def _read_part(connection: duckdb.DuckDBPyConnection, file_name: str, low: int) -> _Part:
+    """Reads the one file, not the pattern, so a version of N files scans each file once.
+    The filter on ``file_row_number`` lets DuckDB skip every other row group."""
     found = connection.execute(
         f"SELECT {_HELD}.start + stored.timestep_index AS position, stored.value "
-        f"FROM {source} AS stored JOIN {_HELD} USING ({_IDENTITY_COLUMNS}) "
-        "WHERE stored.filename = ? AND stored.file_row_number >= ? "
+        f"FROM {_build_source(file_name)} AS stored JOIN {_HELD} USING ({_IDENTITY_COLUMNS}) "
+        "WHERE stored.file_row_number >= ? "
         f"AND stored.file_row_number < ? AND {_IS_HELD}",
-        [file_name, low, low + PART_VALUE_COUNT],
+        [low, low + PART_VALUE_COUNT],
     ).fetchnumpy()
     return _Part(
         np.asarray(found["position"], dtype=np.int64), np.asarray(found["value"], dtype=np.float64)
