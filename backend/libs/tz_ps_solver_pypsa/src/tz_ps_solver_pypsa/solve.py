@@ -11,11 +11,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import SolveError, SolveLimits, SolveRequest, SolverLog
 from tz_ps_pypsa.solve_options import HIGHS, LIMITS_AS_BOUNDS, SPARSE_KIRCHHOFF
 from tz_ps_solver_support import write_output_handover
 
+from tz_ps_solver_pypsa._constraint_values import build_constraint_values
 from tz_ps_solver_pypsa._custom_constraints import (
     AddedConstraint,
     CompiledConstraints,
@@ -38,7 +40,6 @@ from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
 if TYPE_CHECKING:
     import linopy
-    import pandas as pd
     import pypsa
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,11 @@ def solve_handover(
     )
     solved = build_solved_network(read.model, read.network, outcome)
     if request.output_handover.run_values is not None:
-        solved = replace(solved, run_values=build_measure_values(read.network))
+        run_values = pd.concat(
+            [build_measure_values(read.network), build_constraint_values(read.network, added)],
+            ignore_index=True,
+        )
+        solved = replace(solved, run_values=run_values)
     write_output_handover(request.output_handover, solved, limits)
 
 

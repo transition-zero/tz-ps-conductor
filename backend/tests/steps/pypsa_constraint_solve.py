@@ -28,13 +28,22 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
 @then(parsers.re(r"the results report the constraints (?P<constraints>\[.*\])$"))
 def _(lifecycle_context: LifecycleContext, constraints: str) -> None:
     reported = _body(lifecycle_context)["constraints"]
-    expected = json.loads(constraints)
-    assert [(each["name"], each["binding"]) for each in reported] == [
-        (each["name"], each["binding"]) for each in expected
-    ], reported
-    assert [each["dual"] for each in reported] == pytest.approx(
-        [each["dual"] for each in expected], abs=1e-6
-    ), reported
+    assert _is_close(reported, json.loads(constraints)), reported
+
+
+def _is_close(reported: object, expected: object) -> bool:
+    """Equal, with each number within 1e-6."""
+    if isinstance(expected, dict) and isinstance(reported, dict):
+        return reported.keys() == expected.keys() and all(
+            _is_close(reported[key], expected[key]) for key in expected
+        )
+    if isinstance(expected, list) and isinstance(reported, list):
+        return len(reported) == len(expected) and all(
+            _is_close(held, wanted) for held, wanted in zip(reported, expected, strict=True)
+        )
+    if isinstance(expected, float) and not isinstance(reported, bool):
+        return isinstance(reported, (int, float)) and reported == pytest.approx(expected, abs=1e-6)
+    return reported == expected
 
 
 @then(parsers.parse('the run failed as "{reason}" naming "{named}"'))

@@ -1,5 +1,6 @@
 """The long table a run's values are handed over and stored as: the measures a solve
-computed and, later, the per-cell duals of its constraints."""
+computed, and the duals of its constraints that have a row per cell, with whether each
+cell binds."""
 
 from __future__ import annotations
 
@@ -25,8 +26,12 @@ value that does not vary over time has that row alone. ``component_type`` and
 
 
 class RunValueKind(StrEnum):
+    """A ``BINDING`` value is 1 where the cell binds and 0 where it does not, so a total
+    counts the cells that bind."""
+
     MEASURE = "measure"
     DUAL = "dual"
+    BINDING = "binding"
 
 
 class RunValueName(NamedTuple):

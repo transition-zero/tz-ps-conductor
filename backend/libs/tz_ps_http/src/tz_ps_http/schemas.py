@@ -22,6 +22,7 @@ from tz_ps_expressions import AttributeKind, find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    Dimension,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
@@ -352,10 +353,22 @@ class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
 
 
+class CellRow(BaseModel):
+    component_type: str | None
+    component: str | None
+    total: float
+    values: list[float] | None
+
+
+class CellValues(BaseModel):
+    dimensions: list[Dimension]
+    rows: list[CellRow]
+
+
 class ConstraintResult(BaseModel):
     name: str
-    dual: float | None
-    binding: bool
+    dual: float | CellValues | None
+    binding: bool | CellValues
 
 
 class NetworkResults(BaseModel):

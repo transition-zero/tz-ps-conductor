@@ -60,6 +60,7 @@ import {
   FailureReason
 } from '../model';
 import type {
+  CellValues,
   Run,
   RunLogAttempt,
   RunLogPage,
@@ -90,13 +91,15 @@ export const getGetRunLogResponseRunLogAttemptMock = (overrideResponse: Partial<
 
 export const getGetRunLogResponseMock = (overrideResponse: Partial<Extract<RunLogPage, object>> = {}): RunLogPage => ({lines: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({seq: faker.number.int(), at: faker.date.past().toISOString().slice(0, 19) + 'Z', source: faker.helpers.arrayElement(['solver','pypsa','linopy','composer'] as const), text: faker.string.alpha({length: {min: 10, max: 20}})})), next_after: faker.helpers.arrayElement([faker.number.int(), null]), complete: faker.datatype.boolean(), attempt: faker.helpers.arrayElement([{...getGetRunLogResponseRunLogAttemptMock()},null,]), ...overrideResponse})
 
+export const getGetRunResultsResponseCellValuesMock = (overrideResponse: Partial<CellValues> = {}): CellValues => ({...{dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), component: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), total: faker.number.float({fractionDigits: 2}), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),null,])}))}, ...overrideResponse});
+
 export const getGetRunResultsResponseMock = (overrideResponse: Partial<Extract<RunResults, object>> = {}): RunResults => ({run_id: faker.string.alpha({length: {min: 10, max: 20}}), objective: faker.number.float({fractionDigits: 2}), snapshots: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), outputs: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),])
       }
       }
-      }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), binding: faker.datatype.boolean()})), undefined]), ...overrideResponse})
+      }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),{...getGetRunResultsResponseCellValuesMock()},null,]), binding: faker.helpers.arrayElement([faker.datatype.boolean(),{...getGetRunResultsResponseCellValuesMock()},])})), undefined]), ...overrideResponse})
 
 export const getQueryRunMeasuresResponseMock = (overrideResponse: Partial<Extract<RunMeasures, object>> = {}): RunMeasures => ({run_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), group_by: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), measures: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({group: {
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),null,])

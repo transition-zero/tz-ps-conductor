@@ -962,6 +962,37 @@ describe("Constraints", () => {
 		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
 	});
 
+	test("a constraint with a row per cell shows how many of its cells bind", async () => {
+		// Arrange
+		const byHour = (values: number[]) => ({
+			dimensions: ["time" as const],
+			rows: [
+				{
+					component_type: null,
+					component: null,
+					total: values.reduce((sum, value) => sum + value, 0),
+					values,
+				},
+			],
+		});
+		arrangeConstraints([
+			{
+				name: "Hourly wind",
+				dual: byHour([4, 0, 2]),
+				binding: byHour([1, 0, 1]),
+			},
+		]);
+
+		// Act
+		await renderRun();
+		const table = await screen.findByRole("table", { name: "Constraints" });
+
+		// Assert
+		const row = within(table).getByRole("row", { name: /Hourly wind/ });
+		expect(within(row).getByText("Binding in 2 of 3")).toBeInTheDocument();
+		expect(within(row).getAllByRole("cell")[1]).toHaveTextContent("—");
+	});
+
 	test("a run with no constraints shows no table", async () => {
 		// Arrange
 		arrangeConstraints([]);

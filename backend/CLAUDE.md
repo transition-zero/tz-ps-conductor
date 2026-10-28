@@ -643,9 +643,10 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
 
 - **A solver writes the objective and the solve time into the output document's
   `metadata`, under `OBJECTIVE` and `SOLVE_TIME` (`tz_ps_models.run_result`),** and each
-  custom constraint's result under `build_constraint_binding_key` and
-  `build_constraint_dual_key`. The runner reads them only from the version the run
-  authored, never off the solve.
+  single-row custom constraint's result under `build_constraint_binding_key` and
+  `build_constraint_dual_key`. A constraint with a row per cell writes its result to the
+  run values instead (`RunValueKind.DUAL` and `BINDING`), and no metadata key. The runner
+  reads them only from the version the run authored, never off the solve.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since.

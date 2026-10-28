@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     import pandas as pd
     import pypsa
 
-_BINDING_TOLERANCE = 1e-6
+BINDING_TOLERANCE = 1e-6
 """Relative to the right-hand side, and above HiGHS's default primal feasibility
 tolerance of 1e-7, so a constraint the solver holds at its bound reads as binding."""
 
@@ -158,10 +158,10 @@ def _build_without_cancelled(expression: linopy.LinearExpression) -> linopy.Line
 def _find_broken_fixed_rows(fixed: xr.DataArray, sense: str) -> xr.DataArray:
     """A row with no variable reads ``constant <sense> 0``; NaN marks a row with one."""
     if sense == "<=":
-        return fixed > _BINDING_TOLERANCE
+        return fixed > BINDING_TOLERANCE
     if sense == ">=":
-        return fixed < -_BINDING_TOLERANCE
-    return abs(fixed) > _BINDING_TOLERANCE
+        return fixed < -BINDING_TOLERANCE
+    return abs(fixed) > BINDING_TOLERANCE
 
 
 def build_constraint_metadata(
@@ -169,19 +169,19 @@ def build_constraint_metadata(
 ) -> dict[str, float | bool]:
     """Each single-row constraint's dual and whether it binds."""
     metadata: dict[str, float | bool] = {}
-    has_duals = _has_duals(network.model)
+    is_dual_kept = has_duals(network.model)
     for constraint in added:
         held = network.model.constraints[constraint.model_name]
         if held.labels.ndim:
             continue
         metadata[build_constraint_binding_key(constraint.name)] = _is_binding(held, constraint)
-        dual = _read_dual(held) if has_duals else None
+        dual = _read_dual(held) if is_dual_kept else None
         if dual is not None:
             metadata[build_constraint_dual_key(constraint.name)] = dual
     return metadata
 
 
-def _has_duals(model: linopy.Model) -> bool:
+def has_duals(model: linopy.Model) -> bool:
     """HiGHS reports a dual of 0 for every row of a MILP, which is no dual at all."""
     return not model.type.startswith(("MI", "I"))
 
@@ -192,7 +192,7 @@ def _is_binding(held: linopy.Constraint, constraint: AddedConstraint) -> bool:
     activity = float(held.lhs.solution.item())
     right_hand_side = float(held.rhs.item())
     slack = abs(activity - right_hand_side)
-    return slack <= _BINDING_TOLERANCE * max(1.0, abs(right_hand_side))
+    return slack <= BINDING_TOLERANCE * max(1.0, abs(right_hand_side))
 
 
 def _read_dual(held: linopy.Constraint) -> float | None:

@@ -232,7 +232,10 @@ class Runner:
             authored = self.networks.get_version(key, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone
-        return build_run_result(authored.network)
+        return build_run_result(
+            authored.network,
+            lambda query: self.networks.read_run_values(key, query, version_id=version),
+        )
 
     def read_run_values(self, run_id: str, query: RunValuesQuery) -> RunValueTable:
         """The run values the run's version holds, as ``query`` keeps and groups them.

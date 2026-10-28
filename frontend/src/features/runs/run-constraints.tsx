@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { VersionRef } from "#/features/versions/version-body";
 import { formatNumber } from "#/lib/format-number";
+import type { CellValues, ConstraintResult } from "#/sdk/generated/model";
 import { getGetNetworkResultsQueryOptions } from "#/sdk/generated/networks/networks";
 import { Badge } from "#/ui/components/badge";
 import { PageSection } from "#/ui/components/page-header";
@@ -38,10 +39,10 @@ export function RunConstraints({ solved }: { solved: VersionRef }) {
 							<tr key={name} className="border-t">
 								<td className="px-3 py-1.5 font-mono">{name}</td>
 								<td className="px-3 py-1.5 text-end tabular-nums">
-									{dual === null ? "—" : formatNumber(dual)}
+									{typeof dual === "number" ? formatNumber(dual) : "—"}
 								</td>
 								<td className="px-3 py-1.5">
-									{binding && <Badge variant="secondary">Binding</Badge>}
+									<BindingBadge binding={binding} />
 								</td>
 							</tr>
 						))}
@@ -50,4 +51,27 @@ export function RunConstraints({ solved }: { solved: VersionRef }) {
 			</div>
 		</PageSection>
 	);
+}
+
+function BindingBadge({ binding }: Pick<ConstraintResult, "binding">) {
+	if (typeof binding === "boolean") {
+		return binding && <Badge variant="secondary">Binding</Badge>;
+	}
+	const binds = sumTotals(binding);
+	if (binds === 0) {
+		return null;
+	}
+	return (
+		<Badge variant="secondary">
+			Binding in {formatNumber(binds)} of {formatNumber(countCells(binding))}
+		</Badge>
+	);
+}
+
+function sumTotals({ rows }: CellValues) {
+	return rows.reduce((sum, row) => sum + row.total, 0);
+}
+
+function countCells({ rows }: CellValues) {
+	return rows.reduce((sum, row) => sum + (row.values?.length ?? 1), 0);
 }

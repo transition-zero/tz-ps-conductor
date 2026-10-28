@@ -40,6 +40,35 @@ Feature: Solving a PyPSA network with custom constraints
     And generator "gas" reports a p_nom_opt of 40.0
     And the results report the constraints [{"name": "gas_floor", "dual": 100.0, "binding": true}]
 
+  Scenario: A constraint with a row per component reports each component's dual and whether it binds
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework
+    And the expansion components are added to "acme"/"baseline"
+    And the constraints of the network are replaced with [{"name": "gas_floor", "expression": "Generator.p_nom >= 40"}]
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the results report the constraints [{"name": "gas_floor", "dual": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 10.0, "values": null}]}, "binding": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 1.0, "values": null}]}}]
+    When the results of network "baseline" of "acme" are fetched
+    Then the API answers 200
+    And the results report the constraints [{"name": "gas_floor", "dual": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 10.0, "values": null}]}, "binding": {"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 1.0, "values": null}]}}]
+
+  Scenario: A constraint with a row per timestep reports a dual and whether it binds at each one
+    Given a running API against an empty warehouse
+    When project "acme" is created
+    And network "baseline" is created in "acme" on the "pypsa" framework with timesteps "now, later"
+    And the expansion components are added to "acme"/"baseline"
+    And the constraints of the network are replaced with [{"name": "spare", "expression": "sum(Generator.p, over=components) >= 0.5 * sum(Load.p_set, over=components)"}]
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When the run's results are read
+    Then the API answers 200
+    And the results report the constraints [{"name": "spare", "dual": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 0.0, "values": [0.0, 0.0]}]}, "binding": {"dimensions": ["time"], "rows": [{"component_type": null, "component": null, "total": 0.0, "values": [0.0, 0.0]}]}}]
+
   Scenario: A solved network's results report its custom constraints
     Given a running API against an empty warehouse
     When project "acme" is created

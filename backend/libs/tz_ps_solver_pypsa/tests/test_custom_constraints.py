@@ -725,3 +725,110 @@ def test_a_row_of_fixed_values_that_breaks_fails_the_run_as_invalid_naming_it(
         "Custom constraint `gas_floor` cannot hold for `sa_gas`: it holds no decision "
         "variable there, and its fixed values break it."
     )
+
+
+_HOURLY_WIND = (
+    "hourly_wind",
+    'sum(Generator[carrier="wind"].p, over=components) >= 0.3 * sum(Load.p_set, over=components)',
+)
+
+
+def _solve_keeping_run_values(model: NetworkModel) -> NetworkHandover:
+    store = InMemoryObjectStore()
+    source = NetworkHandover(
+        store, topology=ObjectKey("in/topology.json"), series=ObjectKey("in/series.parquet")
+    )
+    write_input_handover(source, model)
+    output = NetworkHandover(
+        store,
+        topology=ObjectKey("out/topology.json"),
+        series=ObjectKey("out/series.parquet"),
+        run_values=ObjectKey("out/run_values.parquet"),
+    )
+    return PyPSASolver(SolverDependencies(object_store=store)).solve(
+        SolveRequest("run-1", {}, source, output)
+    )
+
+
+def _constraint_rows(
+    handover: NetworkHandover, kind: str, name: str
+) -> list[tuple[str | None, str | None, int | None, float]]:
+    with open_connection(handover, None) as connection:
+        found = connection.execute(
+            "SELECT component_type, component_name, timestep_index, value "
+            "FROM read_parquet('handover://run_values') WHERE kind = ? AND name = ? "
+            "ORDER BY component_name NULLS FIRST, timestep_index NULLS FIRST",
+            [kind, name],
+        ).fetchall()
+    return [(held[0], held[1], held[2], float(held[3])) for held in found]
+
+
+@requires_pypsa
+def test_a_per_timestep_constraint_reports_a_dual_per_snapshot_and_their_total(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Act
+    rows = _constraint_rows(
+        _solve_keeping_run_values(build_three_node_network(_HOURLY_WIND)), "dual", "hourly_wind"
+    )
+
+    # Assert
+    assert [(held[0], held[1], held[2]) for held in rows] == [
+        (None, None, None),
+        (None, None, 0),
+        (None, None, 1),
+        (None, None, 2),
+    ]
+    assert rows[0][3] == pytest.approx(sum(held[3] for held in rows[1:]), abs=1e-9)
+    assert max(held[3] for held in rows[1:]) > 1.0
+
+
+@requires_pypsa
+def test_a_per_timestep_constraint_reports_where_it_binds_and_how_often(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Arrange
+    written = _solve_keeping_run_values(build_three_node_network(_HOURLY_WIND))
+    wind = _series_of(written, "Generator", "p", "vic_wind")
+    loads = [vic + sa for vic, sa in zip(_VIC_LOAD, _SA_LOAD, strict=True)]
+    expected = [
+        1.0 if held == pytest.approx(0.3 * load, abs=1e-6) else 0.0
+        for held, load in zip(wind, loads, strict=True)
+    ]
+
+    # Act
+    rows = _constraint_rows(written, "binding", "hourly_wind")
+
+    # Assert
+    assert [held[3] for held in rows] == [sum(expected), *expected]
+    assert 1.0 in expected
+
+
+@requires_pypsa
+def test_a_per_component_constraint_reports_each_component_s_dual(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    """sa_gas is fixed, so its row holds no variable and reports nothing."""
+    # Arrange
+    floor = ("gas_floor", 'Generator[carrier="gas"].p_nom >= 100')
+
+    # Act
+    rows = _constraint_rows(
+        _solve_keeping_run_values(build_three_node_network(floor)), "dual", "gas_floor"
+    )
+
+    # Assert
+    assert [(held[0], held[1], held[2]) for held in rows] == [("Generator", "vic_gas", None)]
+    assert rows[0][3] > 1.0
+
+
+@requires_pypsa
+def test_a_single_row_constraint_keeps_its_dual_in_the_metadata_alone(
+    build_three_node_network: Callable[..., NetworkModel],
+) -> None:
+    # Act
+    written = _solve_keeping_run_values(build_three_node_network(("wind_share", _WIND_SHARE)))
+
+    # Assert
+    assert _constraint_rows(written, "dual", "wind_share") == []
+    assert build_constraint_dual_key("wind_share") in _metadata(written)

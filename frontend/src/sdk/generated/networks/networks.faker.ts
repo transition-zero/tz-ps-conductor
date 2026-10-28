@@ -60,6 +60,7 @@ import {
   ProblemSeverity
 } from '../model';
 import type {
+  CellValues,
   ConstraintCheck,
   CopiedFrom,
   Network,
@@ -163,13 +164,15 @@ export const getRestoreNetworkVersionResponseCopiedFromMock = (overrideResponse:
 
 export const getRestoreNetworkVersionResponseMock = (overrideResponse: Partial<Extract<NetworkVersion, object>> = {}): NetworkVersion => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), restored_from: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), copied_from: faker.helpers.arrayElement([{...getRestoreNetworkVersionResponseCopiedFromMock()},null,]), ...overrideResponse})
 
+export const getGetNetworkResultsResponseCellValuesMock = (overrideResponse: Partial<CellValues> = {}): CellValues => ({...{dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), component: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), total: faker.number.float({fractionDigits: 2}), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),null,])}))}, ...overrideResponse});
+
 export const getGetNetworkResultsResponseMock = (overrideResponse: Partial<Extract<NetworkResults, object>> = {}): NetworkResults => ({version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), objective: faker.number.float({fractionDigits: 2}), snapshots: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), outputs: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.float({fractionDigits: 2}))),])
       }
       }
-      }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), binding: faker.datatype.boolean()})), undefined]), ...overrideResponse})
+      }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),{...getGetNetworkResultsResponseCellValuesMock()},null,]), binding: faker.helpers.arrayElement([faker.datatype.boolean(),{...getGetNetworkResultsResponseCellValuesMock()},])})), undefined]), ...overrideResponse})
 
 export const getGetNetworkOutputSeriesResponseMock = (overrideResponse: Partial<Extract<NetworkSeries, object>> = {}): NetworkSeries => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), series: {
         [faker.string.alphanumeric(5)]: {
