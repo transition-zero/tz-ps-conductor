@@ -132,10 +132,12 @@ Line references are on `main` (d9766c992).
   read back after the solve (`statics.py:124-138`). Custom-constraint duals go into network
   metadata (`run_result.py:26-39`; `_custom_constraints.py:187-198`) and are folded into
   results (`tz_ps_runner/fold.py:36-52`).
-- **The stored objective leaves out PyPSA's constant by default.** Composer calls
+- **The stored objective is the total by default.** Composer calls
   `optimize(include_objective_constant=False)` unless the run says otherwise
-  (`_optimize_call.py:3-4, 35`), and stores `n.objective` (`solve.py:77-84`). `objective()`
-  includes the constant, so the solve stores the constant too.
+  (`_optimize_call.py:3-4, 35`), which keeps the fixed costs inside `n.objective` and leaves
+  `n.objective_constant` at 0. A run that sets it to true moves the fixed part into the
+  constant. `objective()` is their sum, so it is the total either way, and the solve stores
+  both (`solve.py:77-84`).
 - **Timesteps are weighted 1 today.** The network sets snapshots and no weightings
   (`statics.py:36-39`). Sums use the `generators` weighting (`_custom_constraints.py:33`) and
   Calliope `timestep_weights` (`tz_ps_solver_calliope/_custom_constraints.py:31`). Until
@@ -248,7 +250,9 @@ constant, since the call leaves it out by default (`_optimize_call.py:35`).
 ### 7. Name shorthand — **Decided**
 
 - **Option A: `Type["name"]` and `Type["a", "b"]` stand for the name filter.** The quotes are
-  required, and the shorthand is never mixed with other filters.
+  required, and the shorthand is never mixed with other filters. A string takes either quote.
+  `\"`, `\'` and `\\` are its only escapes, and any other backslash is kept as written, so
+  `"C:\path"` is `C:\path`.
 - **Option B: `name=` only,** as today.
 
 **Decided:** A, by @jdunkerley in chat (2026-10-27). An expression that names exactly one
@@ -537,8 +541,8 @@ duals meanwhile.
 
 - **Option A: numpy, with DuckDB only for reading.** The warehouse reads just the attributes,
   components and measures an expression names (DuckDB over parquet, as today); the evaluator
-  works on numpy arrays of component × time, with left-out cells as a mask. numpy is already
-  a dependency (`tz_ps_models/pyproject.toml`).
+  works on numpy arrays of component × time, with left-out cells as a mask.
+  The evaluator's package declares `numpy>=2`, which the owner approved on 2026-10-28.
 - **Option B: compile to DuckDB SQL now.** Alignment, weighting and masks are much harder to
   get right and to test.
 - **Option C: pandas.** A new dependency on the API server (`tz_ps_http/pyproject.toml`).
