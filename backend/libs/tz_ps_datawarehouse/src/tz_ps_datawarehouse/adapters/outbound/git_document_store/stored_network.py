@@ -102,8 +102,8 @@ def build_split_record(
 
 
 def build_unsplit_record(document: dict[str, Any], created_at: datetime) -> SplitRecord:
-    """A record holding ``document`` as it stands, for a version that keeps the partitions
-    its parent wrote: ``document`` is already split, and names them."""
+    """A record holding ``document`` as it stands: ``document`` is already split, and the
+    caller supplies the partitions it names."""
     return SplitRecord(_build_payload(document, created_at), [])
 
 
