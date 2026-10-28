@@ -1207,6 +1207,15 @@ describe("several names", () => {
 			name: "Undo",
 		});
 
+	const gridCell = (row: string, column: string) =>
+		screen.queryByTestId(gridTestId.cell(row, column));
+
+	const addedRowsGone = () =>
+		waitFor(() => {
+			expect(gridCell("New generator 2", "name")).toBeNull();
+			expect(gridCell("New generator 3", "name")).toBeNull();
+		});
+
 	test("the add's toast has no Undo, and the draft bar's Undo restores the draft", async () => {
 		// Arrange
 		arrange();
@@ -1224,6 +1233,8 @@ describe("several names", () => {
 
 		// Assert
 		expect(storedDraft().entries).toEqual([existing]);
+		await addedRowsGone();
+		expect(gridCell("G0", "name")).not.toBeNull();
 	});
 
 	test("Ctrl+Z restores the draft as it was before a multi-add", async () => {
@@ -1244,6 +1255,7 @@ describe("several names", () => {
 
 		// Assert
 		await waitFor(() => expect(storedDraft().entries).toEqual([existing]));
+		await addedRowsGone();
 	});
 
 	test("an edit after a multi-add, then two Undos, takes back the edit and then the add", async () => {
@@ -1270,8 +1282,39 @@ describe("several names", () => {
 			expect(newGenerator().body).not.toHaveProperty("p_nom"),
 		);
 		expect(storedDraft().entries).toHaveLength(3);
+		await waitFor(() =>
+			expect(gridCell("New generator 2", "p_nom")).not.toHaveTextContent("7"),
+		);
 		await userEvent.click(draftUndo());
 		await waitFor(() => expect(storedDraft().entries).toEqual([existing]));
+		await addedRowsGone();
+	});
+
+	test("an edit before a multi-add survives the add's Undo, and the next Undo takes it back", async () => {
+		// Arrange
+		arrange();
+		storeDraft([existing]);
+		await renderComponentGrid();
+		await userEvent.click(
+			await screen.findByTestId(gridTestId.cell("G0", "p_nom")),
+		);
+		await userEvent.paste("7");
+		await waitFor(() => expect(gridCell("G0", "p_nom")).toHaveTextContent("7"));
+		await addTwo(await openSheet());
+		await waitFor(() => expect(storedDraft().entries).toHaveLength(3));
+		await waitFor(() => expect(draftUndo()).toBeEnabled());
+
+		// Act
+		await userEvent.click(draftUndo());
+
+		// Assert
+		await addedRowsGone();
+		expect(gridCell("G0", "p_nom")).toHaveTextContent("7");
+		await userEvent.click(draftUndo());
+		await waitFor(() =>
+			expect(gridCell("G0", "p_nom")).not.toHaveTextContent("7"),
+		);
+		expect(storedDraft().entries).toEqual([existing]);
 	});
 
 	test("a single add gets no toast", async () => {
