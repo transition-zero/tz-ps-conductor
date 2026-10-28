@@ -135,7 +135,7 @@ def test_a_later_start_takes_its_own_concurrency(
     start_durable_runtime(runtime_for(recording_work()))
     stop_durable_runtime()
 
-    later = DurableConfig(worker_concurrency=2)
+    later = DurableConfig(worker_concurrency=3)
     start_durable_runtime(runtime_for(recording_work(), config=later))
     try:
         queue = find_solve_queue()
