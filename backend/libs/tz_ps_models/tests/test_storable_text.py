@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models import (
     ComponentModel,
+    ImportRequest,
     NamedModel,
     NetworkModel,
     NulCharacterError,
@@ -75,6 +76,17 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         ),
         pytest.param(
             lambda: Parameter(attribute=f"p{NUL}", values=(1.0,)), id="a parameter attribute"
+        ),
+        pytest.param(
+            lambda: ImportRequest(
+                project="acme",
+                name="baseline",
+                framework="sienna",
+                file_name="system.json",
+                staged_file="staged",
+                series_file_name=f"series{NUL}.h5",
+            ),
+            id="an import's series file name",
         ),
     ],
 )
