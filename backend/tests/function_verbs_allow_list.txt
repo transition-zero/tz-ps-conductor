@@ -76,7 +76,6 @@ tz_ps_constraints._parser:_lex
 tz_ps_constraints._parser:_negate
 tz_ps_constraints._parser:_position
 tz_ps_constraints._parser:_replay
-tz_ps_datawarehouse.adapters.outbound._series_codec:_split_one_parameter
 tz_ps_datawarehouse.adapters.outbound.event_loop_thread:EventLoopThread._run
 tz_ps_datawarehouse.adapters.outbound.event_loop_thread:EventLoopThread.run_until_complete
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_DocumentCache._keep

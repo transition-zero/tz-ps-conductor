@@ -9,20 +9,20 @@ series in a stored version.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
-from tz_ps_models import SERIES_COLUMNS
+from tz_ps_models import SERIES_COLUMNS, FloatArray, SeriesIdentity
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    Row,
     StoredSeries,
-    _build_column_declarations,
-    _encode_sql_literal,
-    _open_connection,
     build_version_to_write,
+    open_series_connection,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW
+from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 HANDOVER_INLINE_LIMIT = 0
@@ -47,7 +47,7 @@ def write_both_objects(
     """
     version_to_write = build_version_to_write(document, HANDOVER_INLINE_LIMIT)
     _write_topology(handover, version_to_write.document)
-    _write_series(handover, version_to_write.rows, stored, limits)
+    _write_series(handover, version_to_write.series_values, stored, limits)
 
 
 def read_topology(handover: NetworkHandover) -> dict[str, Any]:
@@ -62,25 +62,23 @@ def _write_topology(handover: NetworkHandover, document: dict[str, Any]) -> None
 
 
 def _write_series(
-    handover: NetworkHandover, rows: list[Row], stored: StoredSeries, limits: DuckdbLimits
+    handover: NetworkHandover,
+    series_values: Mapping[SeriesIdentity, FloatArray],
+    stored: StoredSeries,
+    limits: DuckdbLimits,
 ) -> None:
-    with _open_connection(limits, handover.series) as connection:
-        connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
-        if rows:
-            connection.executemany(
-                f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})", rows
-            )
+    with open_series_connection(limits, series_values, handover.series) as connection:
         connection.execute(
             f"COPY ({_build_series_query(stored)}) "
-            f"TO {_encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
+            f"TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
         )
 
 
 def _build_series_query(stored: StoredSeries) -> str:
-    source = "SELECT * FROM series"
+    source = f"SELECT * FROM {SERIES_VIEW}"
     if not stored.list_files():
         return source
-    partitions = _encode_sql_literal(f"{stored.location.as_posix()}/**/*.parquet")
+    partitions = encode_sql_literal(f"{stored.location.as_posix()}/**/*.parquet")
     return (
         f"{source} UNION ALL BY NAME SELECT {', '.join(SERIES_COLUMNS)} "
         f"FROM read_parquet({partitions}, hive_partitioning=true)"

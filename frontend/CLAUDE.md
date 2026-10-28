@@ -254,10 +254,15 @@ them is a review finding. Paths are under `src/`.
 | A series' side sheet | `SeriesSheet` | `features/series/series-sheet` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's series draft | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/series/series-draft-store` |
-| A paste as cell edits, Fill down or Set range, cells that are not numbers | `pastedEdits`, `RangeDialog`, `CellProblems` | `features/series/series-grid-tools` |
+| A series grid's cells that are not numbers | `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
+| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
+| A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text | `DataGrid`'s `onPaste`, `PastedCell`, `cellsOf` | `lib/data-grid` |
+| Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
+| A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |
+| A draft's Undo, 20 whole drafts deep, and its button in the draft bar; a change made around it, another network or an emptied draft clears it | `useUndoHistory`, `UndoHistory`, `UndoButton` | `features/components/undo-history` |
 | A bool field's checkbox | `BoolToggle` | `features/components/bool-toggle` |
 | A pop-out tool beside a field's input | `FieldHelper`, `helpersFor`, `FieldHelperButton` | `features/components/field-helper` |
 | A `capital_cost` from an overnight cost | `annuity`, `calculateCost`, `CostCalculatorPanel`, `costCalculatorHelper`, `BulkCostCalculatorButton` | `features/costs/annuity`, `cost-calculation`, `cost-calculator-panel`, `cost-calculator-helper` |
@@ -277,6 +282,11 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
   not hand the grid API to features through the column context. If a second grid wants
   the same control, move it into the wrapper as a column option.
 - Add a module to `edition.ts` when a wrapper option needs it.
+- **A cell range is the wrapper's, and edition-neutral.** Community has no range
+  selection or clipboard, so the wrapper keeps the range and copies it itself. A page
+  never holds a copy of it: an editor gets it as `DataGridEditorProps.range`, and a menu
+  item is built from it by `menuItems`. Never ag-grid's `cellSelection` or clipboard
+  options, so a licensed fork may map the same props onto them.
 - **The wrapper imports nothing from `src/sdk`,** so a licensed fork that replaces
   `edition.ts` alone takes its key from a build-time `import.meta.env` value; a key the
   API serves also changes `register.ts` or `main.tsx`.

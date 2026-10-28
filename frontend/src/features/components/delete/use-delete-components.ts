@@ -36,6 +36,7 @@ export function useDeleteComponents({
 	type,
 	typeNames,
 	incoming,
+	undoable,
 	onDeleted,
 }: {
 	project: string;
@@ -45,6 +46,7 @@ export function useDeleteComponents({
 	type: string;
 	typeNames: TypeNames;
 	incoming: readonly IncomingField[];
+	undoable: (change: () => void) => void;
 	onDeleted: () => void;
 }) {
 	const queryClient = useQueryClient();
@@ -67,16 +69,18 @@ export function useDeleteComponents({
 
 	const apply = useCallback(
 		({ readings, created, references }: Pending) => {
-			updateDraft(project, network, base, (current) =>
-				applyDeletePlan(
-					current,
-					planDeletes(current, readings, created, references),
-					incoming,
+			undoable(() =>
+				updateDraft(project, network, base, (current) =>
+					applyDeletePlan(
+						current,
+						planDeletes(current, readings, created, references),
+						incoming,
+					),
 				),
 			);
 			onDeleted();
 		},
-		[project, network, base, incoming, onDeleted],
+		[project, network, base, incoming, undoable, onDeleted],
 	);
 
 	const start = useCallback(
