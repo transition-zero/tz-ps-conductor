@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import time
 from collections.abc import Mapping, Sequence
@@ -61,6 +62,7 @@ def solve_handover(
         seconds,
         build_constraint_metadata(read.network, compiled),
     )
+    _release_model(read.network)
     logger.info(
         "run %r solved: objective %s in %.3f seconds",
         request.solve_id,
@@ -82,6 +84,16 @@ def _get_objective(pypsa_network: pypsa.Network) -> float:
             FailureReason.SOLVER_ERROR, detail="pypsa solved but reported no objective"
         )
     return float(objective)
+
+
+def _release_model(pypsa_network: pypsa.Network) -> None:
+    """Frees the linopy model and the solver instance it keeps, which together hold most of
+    the solve's peak, before the output handover is built. PyPSA has already copied the
+    solution and the duals it assigns onto the network's frames, so nothing later reads
+    ``n.model``. The model's own reference cycles hold its arrays until a collection."""
+    pypsa_network.model.solver = None
+    del pypsa_network.model
+    gc.collect()
 
 
 def _optimize(pypsa_network: pypsa.Network, log_file: Path, arguments: Mapping[str, Any]) -> float:

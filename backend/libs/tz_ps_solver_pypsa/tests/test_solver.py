@@ -6,6 +6,7 @@ import json
 import logging
 import math
 import threading
+import weakref
 from collections import namedtuple
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, override
 
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
@@ -397,6 +398,77 @@ def test_a_write_that_fails_part_way_leaves_no_object_behind() -> None:
         request.output_handover.open_topology_for_read()
     with pytest.raises(ObjectNotFoundError):
         request.output_handover.open_series_for_read()
+
+
+class _WatchingWrites(InMemoryObjectStore):
+    """Records, as each object is opened for write, which watched objects are alive."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.watched: dict[str, weakref.ref[Any]] = {}
+        self.alive_at_write: dict[ObjectKey, list[str]] = {}
+
+    @contextmanager
+    def open_for_write(self, key: ObjectKey) -> Iterator[WritableBinaryStream]:
+        self.alive_at_write[key] = [name for name, ref in self.watched.items() if ref() is not None]
+        with super().open_for_write(key) as stream:
+            yield stream
+
+
+class _FormattingArguments(logging.Filter):
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg, record.args = record.getMessage(), None
+        return True
+
+
+@pytest.fixture
+def watching_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[_WatchingWrites]:
+    """Watches the linopy model and the HiGHS instance of each solve, from the moment
+    ``optimize`` returns.
+
+    linopy logs its result, which holds the HiGHS instance, as a record argument, and
+    pytest's capture keeps every record. The service's handlers format a record and drop
+    it, so linopy's records are formatted before pytest sees them."""
+    from pypsa.optimization.optimize import OptimizationAccessor
+
+    store = _WatchingWrites()
+    optimize = OptimizationAccessor.__call__
+
+    def watch(self: OptimizationAccessor, **kwargs: Any) -> tuple[str, str]:
+        outcome = optimize(self, **kwargs)
+        model = self._n.model
+        store.watched = {"linopy model": weakref.ref(model)}
+        store.watched["HiGHS"] = weakref.ref(model.solver_model)
+        return outcome
+
+    monkeypatch.setattr(OptimizationAccessor, "__call__", watch)
+    formatting = _FormattingArguments()
+    linopy_constants = logging.getLogger("linopy.constants")
+    linopy_constants.addFilter(formatting)
+    yield store
+    linopy_constants.removeFilter(formatting)
+
+
+@requires_pypsa
+def test_the_solver_is_released_before_the_output_handover_is_written(
+    watching_store: _WatchingWrites,
+) -> None:
+    # Arrange
+    source = NetworkHandover(
+        watching_store,
+        topology=ObjectKey("in/topology.json"),
+        series=ObjectKey("in/series.parquet"),
+    )
+    write_input_handover(source, _single_bus_network(generator_capacity=2000))
+    written = (ObjectKey("out/topology.json"), ObjectKey("out/series.parquet"))
+    output = NetworkHandover(watching_store, topology=written[0], series=written[1])
+
+    # Act
+    _solver().solve(SolveRequest("run-1", {}, source, output))
+
+    # Assert
+    assert [watching_store.alive_at_write[key] for key in written] == [[], []]
 
 
 def test_ambiguous_infeasibility_maps_to_infeasible() -> None:
