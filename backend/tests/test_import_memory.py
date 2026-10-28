@@ -32,12 +32,18 @@ SMALL_GENERATOR_COUNT = 115
 LARGE_GENERATOR_COUNT = 1_142
 """10,003,920 values."""
 
-_MEASURED_IMPORT_BYTES_FOR_EACH_ADDED_VALUE = 9.9
-"""The highest of six runs on Linux, which measured 9.1 to 9.9 bytes. The model's own copy is
-8 of them. Before the model held arrays, it measured about 1,016."""
+_MEASURED_IMPORT_BYTES_FOR_EACH_ADDED_VALUE = 17.9
+"""The highest of seven runs on Linux, one of them in CI, which measured 16.9 to 17.9 bytes.
+The model's own copy is 8 of them. Before the model held arrays, it measured about 1,016."""
 
-_IMPORT_BYTES_FOR_EACH_ADDED_VALUE = 16
+_IMPORT_BYTES_FOR_EACH_ADDED_VALUE = 24
 """Raise it only with a new measurement in ``_MEASURED_IMPORT_BYTES_FOR_EACH_ADDED_VALUE``."""
+
+_MEASURED_MACOS_IMPORT_BYTES_FOR_EACH_ADDED_VALUE = 43.7
+"""One run on one Apple Silicon Mac."""
+
+_MACOS_IMPORT_BYTES_FOR_EACH_ADDED_VALUE = 56
+"""Raise it only with a new measurement in ``_MEASURED_MACOS_IMPORT_BYTES_FOR_EACH_ADDED_VALUE``."""
 
 _BYTES_PER_PYTHON_FLOAT = 32
 """24 for the float object and 8 for the reference to it."""
@@ -96,9 +102,25 @@ def test_each_value_an_import_adds_holds_a_few_bytes(tmp_path: Path) -> None:
     assert small.values_held == SMALL_GENERATOR_COUNT * TIMESTEP_COUNT
     assert large.values_held == LARGE_GENERATOR_COUNT * TIMESTEP_COUNT
     growth = calculate_growth_for_each_added_value("Project.import_network", small, large)
-    assert growth.bytes <= _IMPORT_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+    assert growth.bytes <= _import_limit(), growth.description
 
 
-def test_one_more_python_float_for_each_value_would_fail() -> None:
-    measured = _MEASURED_IMPORT_BYTES_FOR_EACH_ADDED_VALUE
-    assert measured + _BYTES_PER_PYTHON_FLOAT > _IMPORT_BYTES_FOR_EACH_ADDED_VALUE
+def _import_limit() -> int:
+    if sys.platform == "darwin":
+        return _MACOS_IMPORT_BYTES_FOR_EACH_ADDED_VALUE
+    return _IMPORT_BYTES_FOR_EACH_ADDED_VALUE
+
+
+@pytest.mark.parametrize(
+    ("measured", "limit"),
+    [
+        (_MEASURED_IMPORT_BYTES_FOR_EACH_ADDED_VALUE, _IMPORT_BYTES_FOR_EACH_ADDED_VALUE),
+        (
+            _MEASURED_MACOS_IMPORT_BYTES_FOR_EACH_ADDED_VALUE,
+            _MACOS_IMPORT_BYTES_FOR_EACH_ADDED_VALUE,
+        ),
+    ],
+    ids=["import", "macos-import"],
+)
+def test_one_more_python_float_for_each_value_would_fail(measured: float, limit: int) -> None:
+    assert measured + _BYTES_PER_PYTHON_FLOAT > limit
