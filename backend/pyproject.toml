@@ -161,7 +161,7 @@ mypy_path = [
     "libs/tz_ps_reader_calliope/src",
     "libs/tz_ps_solver_support/src",
     "libs/tz_ps_solver_calliope/src",
-    "libs/tz_ps_constraints/src",
+    "libs/tz_ps_expressions/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
 # stays the only place that names a version.
@@ -217,7 +217,7 @@ root_packages = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
-    "tz_ps_constraints",
+    "tz_ps_expressions",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
@@ -286,7 +286,7 @@ layers = [
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
     "tz_ps_models",
-    "tz_ps_constraints",
+    "tz_ps_expressions",
 ]
 
 # The solver and the warehouse read and write the same object store after #208, so a
@@ -416,7 +416,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "the constraint grammar does not know about frameworks"
 type = "forbidden"
-source_modules = ["tz_ps_constraints"]
+source_modules = ["tz_ps_expressions"]
 forbidden_modules = ["pypsa", "calliope", "linopy"]
 
 [tool.coverage.run]
@@ -439,7 +439,7 @@ source = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
-    "tz_ps_constraints",
+    "tz_ps_expressions",
 ]
 branch = true
 
@@ -468,4 +468,4 @@ tz-ps-reader-support = { workspace = true }
 tz-ps-reader-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
-tz-ps-constraints = { workspace = true }
+tz-ps-expressions = { workspace = true }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_constraints import (
+from tz_ps_expressions import (
     Constant,
     ConstraintSyntaxError,
     Filter,

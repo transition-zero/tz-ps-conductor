@@ -6,7 +6,7 @@ from enum import StrEnum
 from functools import cache
 from typing import Protocol
 
-from tz_ps_constraints import (
+from tz_ps_expressions import (
     Constant,
     ConstraintSyntaxError,
     Filter,

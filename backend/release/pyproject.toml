@@ -72,10 +72,10 @@ artifacts = [
 packages = [
     "src/tz_ps_composer",
     "libs/tz_ps_app/src/tz_ps_app",
-    "libs/tz_ps_constraints/src/tz_ps_constraints",
     "libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse",
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
     "libs/tz_ps_durable_runner/src/tz_ps_durable_runner",
+    "libs/tz_ps_expressions/src/tz_ps_expressions",
     "libs/tz_ps_http/src/tz_ps_http",
     "libs/tz_ps_local_objectstore/src/tz_ps_local_objectstore",
     "libs/tz_ps_models/src/tz_ps_models",

@@ -8,8 +8,8 @@ from lark import Lark, Token, Transformer, Tree
 from lark.exceptions import UnexpectedCharacters, UnexpectedToken
 from lark.parsers.lalr_interactive_parser import InteractiveParser
 
-from tz_ps_constraints._tree import Constant, Filter, ParsedConstraint, Quantity, Sense, Term
-from tz_ps_constraints.errors import ConstraintSyntaxError
+from tz_ps_expressions._tree import Constant, Filter, ParsedConstraint, Quantity, Sense, Term
+from tz_ps_expressions.errors import ConstraintSyntaxError
 
 # `>`, `<` and `=` are senses here only so that the lexer reads them and `_feed` can refuse
 # each with its own message; a tree never holds one.
