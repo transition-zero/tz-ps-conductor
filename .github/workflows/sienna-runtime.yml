@@ -28,8 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
+        os: [macos-self-hosted, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
