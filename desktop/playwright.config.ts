@@ -18,6 +18,8 @@ export default defineConfig({
 			testMatch: [
 				"supervisor.spec.ts",
 				"settings.spec.ts",
+				"config-document.spec.ts",
+				"settings-apply.spec.ts",
 				"payload.spec.ts",
 				"updates.spec.ts",
 				"preferences.spec.ts",

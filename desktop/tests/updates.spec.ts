@@ -10,6 +10,7 @@ import { expect, test } from "@playwright/test";
 import electronUpdater from "electron-updater";
 import {
 	type CheckResult,
+	countRunsInProgress,
 	type FeedOptions,
 	isRunInProgress,
 	OWNER,
@@ -610,6 +611,25 @@ test("finds a run in progress on a later page of runs, and none once every run h
 	expect(found).toEqual([true, false]);
 	await busy.close();
 	await idle.close();
+});
+
+test("counts the runs queued or running across every page of runs", async () => {
+	// Arrange
+	const finished = Array.from({ length: 450 }, () => "succeeded");
+	const busy = await serveRuns([
+		"running",
+		...finished,
+		"queued",
+		"failed",
+		"running",
+	]);
+
+	// Act
+	const count = await countRunsInProgress(busy.origin);
+
+	// Assert
+	expect(count).toBe(3);
+	await busy.close();
 });
 
 test("reads the token gh prints, and none from a gh that is logged out or missing", () => {

@@ -440,3 +440,69 @@ test("asks for the remembered port inside the config document, and for any port 
 	await supervisor.stop();
 	held.close();
 });
+
+for (const [mode, code, errorType] of [
+	["config-error", 2, BackendStartError],
+	["startup-failure", 3, BackendStartError],
+	["root-in-use", 4, RootInUseError],
+] as const) {
+	test(`hands a trial start that exits with ${code} before listening back to its caller, without restarting or failing`, async () => {
+		// Arrange
+		const { supervisor, recorded } = supervise(mode, { backoffMs: [20] });
+
+		// Act
+		const result = await supervisor.startTrial();
+
+		// Assert
+		expect(result.outcome).toBe("refused");
+		expect(result.outcome === "refused" && result.error).toBeInstanceOf(
+			errorType,
+		);
+		expect(recorded.crashed).toEqual([]);
+		expect(recorded.failed).toEqual([]);
+		expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
+	});
+}
+
+test("gives the backend's last error line as a trial start's reason", async () => {
+	// Arrange
+	const { supervisor } = supervise("startup-failure");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"ERROR:    Application startup failed. Exiting.",
+	);
+});
+
+test("supervises a trial start that listens as any other start", async () => {
+	// Arrange
+	const { supervisor, recorded } = supervise("crash-once", {
+		backoffMs: [20],
+	});
+
+	// Act
+	const result = await supervisor.startTrial();
+	await expect.poll(() => recorded.ready.length).toBe(2);
+
+	// Assert
+	expect(result).toEqual({ outcome: "listening", backend: recorded.ready[0] });
+	expect(recorded.crashed).toHaveLength(1);
+	await supervisor.stop();
+});
+
+test("settles a trial start that a stop ends before it listens", async () => {
+	// Arrange
+	const { supervisor, recorded } = supervise("never-listen");
+	const trial = supervisor.startTrial();
+	await expect.poll(() => events().length).toBeGreaterThan(0);
+
+	// Act
+	await supervisor.stop();
+
+	// Assert
+	expect(await trial).toEqual({ outcome: "stopped" });
+	expect(recorded.failed).toEqual([]);
+});

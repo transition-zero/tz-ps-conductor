@@ -139,6 +139,40 @@ test("leaves a config document it cannot read for the backend to report", () => 
 	expect(backend.env?.[CONFIG_VARIABLE]).toBe(missing);
 });
 
+test("reads the config document again at each launch", () => {
+	// Arrange
+	writeDefaultConfig({ durable: { worker_concurrency: 2 } });
+	const { backend } = readSettings({}, { resourcesPath, home, platform });
+	backend(0);
+	writeDefaultConfig({ durable: { worker_concurrency: 4 } });
+
+	// Act
+	const relaunched = backend(0);
+
+	// Assert
+	expect(JSON.parse(relaunched.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
+		durable: { worker_concurrency: 4 },
+		http_server: { port: 0 },
+	});
+});
+
+test("works out the log folder from the document as it is now", () => {
+	// Arrange
+	writeDefaultConfig({});
+	const settings = readSettings({}, { resourcesPath, home, platform });
+	const before = settings.logDirectory;
+	writeDefaultConfig({ storage: { root_path: "~/elsewhere" } });
+
+	// Act
+	const after = settings.logDirectory;
+
+	// Assert
+	expect([before, after]).toEqual([
+		path.join(home, "tz-ps-composer", "logs"),
+		path.join(home, "elsewhere", "logs"),
+	]);
+});
+
 test.describe("on macOS", () => {
 	test.skip(windows, "The fake login shell is a POSIX shell script");
 

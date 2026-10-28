@@ -1,0 +1,56 @@
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { type ConfigDocument, writeConfigDocument } from "./config-document.ts";
+import type { ReadyBackend, TrialStart } from "./supervisor.ts";
+
+export type RestartableBackend = {
+	start(): void;
+	startTrial(): Promise<TrialStart>;
+	stop(): Promise<void>;
+};
+
+export type ApplyResult =
+	| { readonly outcome: "applied"; readonly backend: ReadyBackend }
+	/** The previous document is back and the backend starting on it. A `RootInUseError`
+	 * means another Composer holds the folder; any other error's message is the
+	 * backend's last error line. */
+	| { readonly outcome: "rolled back"; readonly error: Error }
+	/** Stopped before it listened, as when the app quits: the new document stays. */
+	| { readonly outcome: "stopped" };
+
+/** Stops the backend, writes `document` to `file`, and starts the backend on it. One that
+ * exits before it listens, with any code, gets the previous file back, byte for byte, and
+ * is started again, with the supervisor's usual handling. */
+export async function applySettings(
+	backend: RestartableBackend,
+	file: string,
+	document: ConfigDocument,
+): Promise<ApplyResult> {
+	const previous = readPrevious(file);
+	await backend.stop();
+	writeConfigDocument(file, document);
+	const result = await backend.startTrial();
+	if (result.outcome === "listening") {
+		return { outcome: "applied", backend: result.backend };
+	}
+	if (result.outcome === "stopped") {
+		return result;
+	}
+	if (previous === undefined) {
+		rmSync(file, { force: true });
+	} else {
+		writeFileSync(file, previous);
+	}
+	backend.start();
+	return { outcome: "rolled back", error: result.error };
+}
+
+function readPrevious(file: string): Buffer | undefined {
+	try {
+		return readFileSync(file);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			return undefined;
+		}
+		throw error;
+	}
+}

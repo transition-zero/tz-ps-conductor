@@ -5,9 +5,13 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 
-const mode = process.env.FAKE_BACKEND_MODE ?? "serve";
 const state = process.env.FAKE_BACKEND_STATE;
 const config = process.env.TZ_PS_COMPOSER_CONFIG;
+// A config document's `fake_backend.mode` wins, so a restart can change the behaviour.
+const mode =
+	(config === undefined ? undefined : JSON.parse(config).fake_backend?.mode) ??
+	process.env.FAKE_BACKEND_MODE ??
+	"serve";
 const portFlag = process.argv.indexOf("--port");
 const port =
 	config === undefined
@@ -41,6 +45,7 @@ record(`start ${start} ${process.argv.slice(2).join(" ")}`);
 
 if (config !== undefined) {
 	record(`config port ${port}`);
+	record(`document ${config}`);
 	if (portFlag !== -1) {
 		process.stderr.write(
 			"tz-ps-composer: error: --port cannot be used with TZ_PS_COMPOSER_CONFIG\n",
@@ -61,6 +66,14 @@ if (mode === "config-error") {
 		"tz-ps-composer: error: --port cannot be used while TZ_PS_COMPOSER_CONFIG is set\n",
 	);
 	process.exit(2);
+}
+
+// What uvicorn prints, and its exit code, when the app's lifespan refuses to start.
+if (mode === "startup-failure") {
+	process.stderr.write(
+		"ERROR:    Traceback (most recent call last):\nERROR:    Application startup failed. Exiting.\n",
+	);
+	process.exit(3);
 }
 
 if (mode === "exit-before-listening") {

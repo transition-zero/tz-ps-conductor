@@ -30,6 +30,11 @@ export interface ReadyBackend {
 	readonly pid: number;
 }
 
+export type TrialStart =
+	| { readonly outcome: "listening"; readonly backend: ReadyBackend }
+	| { readonly outcome: "refused"; readonly error: Error }
+	| { readonly outcome: "stopped" };
+
 export interface SupervisorListener {
 	ready(backend: ReadyBackend): void;
 	crashed(exit: BackendExit, restartInMs: number): void;
@@ -78,6 +83,7 @@ export class BackendSupervisor {
 	#crashesInARow = 0;
 	#stopping = false;
 	#port = 0;
+	#trial: ((result: TrialStart) => void) | undefined;
 
 	constructor(commandFor: BackendLaunch, options: SupervisorOptions) {
 		this.#commandFor = commandFor;
@@ -91,12 +97,23 @@ export class BackendSupervisor {
 		this.#launch();
 	}
 
+	/** Starts as `start` does, but an exit before listening, with any code, settles the
+	 * promise instead of reaching the listener, and is not restarted. Once the backend
+	 * listens, it is supervised as after `start`. */
+	startTrial(): Promise<TrialStart> {
+		return new Promise((resolve) => {
+			this.#trial = resolve;
+			this.start();
+		});
+	}
+
 	async stop(): Promise<void> {
 		this.#stopping = true;
 		clearTimeout(this.#restart);
 		const backend = this.#backend;
 		const exited = this.#exited;
 		if (backend === undefined || exited === undefined) {
+			this.#settleTrial({ outcome: "stopped" });
 			return;
 		}
 		backend.stdin.end();
@@ -110,6 +127,14 @@ export class BackendSupervisor {
 			backend.kill("SIGKILL");
 			await exited;
 		}
+		this.#settleTrial({ outcome: "stopped" });
+	}
+
+	#settleTrial(result: TrialStart): boolean {
+		const settle = this.#trial;
+		this.#trial = undefined;
+		settle?.(result);
+		return settle !== undefined;
 	}
 
 	#launch(): void {
@@ -147,7 +172,9 @@ export class BackendSupervisor {
 				if (this.#port !== port) {
 					ports?.remember(this.#port);
 				}
-				listener.ready({ url, pid: backend.pid ?? 0 });
+				const ready = { url, pid: backend.pid ?? 0 };
+				listener.ready(ready);
+				this.#settleTrial({ outcome: "listening", backend: ready });
 			}
 		});
 		backend.stderr.setEncoding("utf8");
@@ -163,11 +190,12 @@ export class BackendSupervisor {
 			failedToSpawn = true;
 			clearTimeout(readyTimer);
 			this.#backend = undefined;
-			listener.failed(
-				new BackendStartError(
-					`Could not start the backend ${command}: ${error.message}`,
-				),
+			const failure = new BackendStartError(
+				`Could not start the backend ${command}: ${error.message}`,
 			);
+			if (!this.#settleTrial({ outcome: "refused", error: failure })) {
+				listener.failed(failure);
+			}
 		});
 
 		this.#exited = new Promise((resolve) => {
@@ -199,6 +227,19 @@ export class BackendSupervisor {
 		) {
 			this.#port = 0;
 			this.#launch();
+			return;
+		}
+		if (readyAt === undefined && this.#trial !== undefined) {
+			const reason =
+				lastErrorLine(stderr) ||
+				`The backend stopped before it listened, with ${describeExit(exit)}`;
+			this.#settleTrial({
+				outcome: "refused",
+				error:
+					exit.code === ROOT_IN_USE_EXIT_CODE
+						? new RootInUseError(reason)
+						: new BackendStartError(reason),
+			});
 			return;
 		}
 		if (readyAt === undefined && exit.code === CONFIG_ERROR_EXIT_CODE) {

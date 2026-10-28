@@ -9,15 +9,22 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import {
+	CONFIG_VARIABLE,
+	type ConfigDocument,
+	DEFAULT_ROOT,
+	expandHome,
+	isMapping,
+	readConfigSource,
+} from "./config-document.ts";
 import type { PathCache } from "./path-cache.ts";
 import type { BackendLaunch } from "./supervisor.ts";
 
 export const BACKEND_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_BACKEND";
 export const ROOT_VARIABLE = "TZ_PS_COMPOSER_DESKTOP_ROOT";
-export const CONFIG_VARIABLE = "TZ_PS_COMPOSER_CONFIG";
+export { CONFIG_VARIABLE };
+
 const DEFAULT_BACKEND = "tz-ps-composer";
-const DEFAULT_ROOT = "tz-ps-composer";
-const DEFAULT_CONFIG_FILE = "config.json";
 const LOG_DIRECTORY = "logs";
 const PAYLOAD_DIRECTORY = "payload";
 const LOGIN_SHELL_TIMEOUT_MS = 15_000;
@@ -27,6 +34,7 @@ const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export interface DesktopSettings {
 	readonly backend: BackendLaunch;
+	/** Read from the document as it is now, as each launch is. */
 	readonly logDirectory: string;
 }
 
@@ -39,12 +47,10 @@ export interface Installation {
 	readonly loginPath?: PathCache;
 }
 
-type ConfigDocument = Record<string, unknown>;
-
 /** The backend reads one config document, and refuses `--root` or `--port` beside one,
  * so both go into it, the port at each launch. It is the one `serve` would read, `TZ_PS_COMPOSER_CONFIG` or else
- * `~/tz-ps-composer/config.json`, with the app's keys laid over it. One that cannot be
- * read is left for the backend to report. */
+ * `~/tz-ps-composer/config.json`, read again at each launch, with the app's keys laid
+ * over it. One that cannot be read is left for the backend to report. */
 export function readSettings(
 	env: NodeJS.ProcessEnv,
 	installation: Installation,
@@ -55,17 +61,24 @@ export function readSettings(
 			? findPython(installation.resourcesPath, installation.platform)
 			: undefined;
 	const root = env[ROOT_VARIABLE] || undefined;
-	const document = readConfigDocument(env, installation.home);
 	const serve = ["serve", "--no-open", "--stop-on-stdin-close"];
 	const backendEnv: NodeJS.ProcessEnv = { ...env };
 	if (installation.platform === "darwin") {
 		backendEnv.PATH = loginShellPath(env, installation.loginPath);
 	}
-	const storage: ConfigDocument = { ...asMapping(document?.storage) };
-	if (root !== undefined) {
-		storage.root_path = root;
-	}
+	const readDocument = () => {
+		const source = readConfigSource(env, installation.home);
+		return source.kind === "unreadable" ? undefined : source.document;
+	};
+	const storageOf = (document: ConfigDocument | undefined): ConfigDocument => {
+		const storage: ConfigDocument = { ...asMapping(document?.storage) };
+		if (root !== undefined) {
+			storage.root_path = root;
+		}
+		return storage;
+	};
 	const atPort = (port: number) => {
+		const document = readDocument();
 		if (document === undefined && env[CONFIG_VARIABLE] !== undefined) {
 			return { args: [], env: backendEnv };
 		}
@@ -80,6 +93,7 @@ export function readSettings(
 			...document,
 			http_server: { ...asMapping(document.http_server), port },
 		};
+		const storage = storageOf(document);
 		if (Object.keys(storage).length > 0) {
 			configured.storage = storage;
 		}
@@ -88,10 +102,6 @@ export function readSettings(
 			env: { ...backendEnv, [CONFIG_VARIABLE]: JSON.stringify(configured) },
 		};
 	};
-	const configuredRoot =
-		typeof storage.root_path === "string"
-			? expandHome(storage.root_path, installation.home)
-			: root;
 	return {
 		backend: (port) => {
 			const { args, env } = atPort(port);
@@ -109,10 +119,16 @@ export function readSettings(
 						env,
 					};
 		},
-		logDirectory: path.join(
-			configuredRoot ?? path.join(installation.home, DEFAULT_ROOT),
-			LOG_DIRECTORY,
-		),
+		get logDirectory() {
+			const configured = storageOf(readDocument()).root_path;
+			return path.join(
+				expandHome(
+					typeof configured === "string" ? configured : DEFAULT_ROOT,
+					installation.home,
+				),
+				LOG_DIRECTORY,
+			);
+		},
 	};
 }
 
@@ -204,52 +220,6 @@ function commandLineToolsInstalled(): boolean {
 	);
 }
 
-function readConfigDocument(
-	env: NodeJS.ProcessEnv,
-	home: string,
-): ConfigDocument | undefined {
-	const raw = env[CONFIG_VARIABLE];
-	try {
-		if (raw !== undefined) {
-			try {
-				return asDocument(JSON.parse(raw));
-			} catch {
-				return parseDocument(readFileSync(expandHome(raw, home), "utf8"));
-			}
-		}
-		const file = path.join(home, DEFAULT_ROOT, DEFAULT_CONFIG_FILE);
-		return existsSync(file) ? parseDocument(readFileSync(file, "utf8")) : {};
-	} catch {
-		return undefined;
-	}
-}
-
-function parseDocument(text: string): ConfigDocument | undefined {
-	return asDocument(text.trim() === "" ? {} : JSON.parse(text));
-}
-
-function asDocument(value: unknown): ConfigDocument | undefined {
-	if (!isMapping(value)) {
-		return undefined;
-	}
-	for (const section of ["storage", "http_server"]) {
-		if (value[section] !== undefined && !isMapping(value[section])) {
-			return undefined;
-		}
-	}
-	return value;
-}
-
 function asMapping(value: unknown): ConfigDocument {
 	return isMapping(value) ? value : {};
-}
-
-function isMapping(value: unknown): value is ConfigDocument {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function expandHome(value: string, home: string): string {
-	return value === "~" || value.startsWith("~/")
-		? path.join(home, value.slice(1))
-		: value;
 }
