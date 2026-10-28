@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from shutil import rmtree
+from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
@@ -345,6 +345,13 @@ class StoredSeries:
                 f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), "
                 "OVERWRITE_OR_IGNORE)"
             )
+
+    def write_copy(self, location: Path) -> StoredSeries:
+        """These files, byte for byte, at ``location``, which must not exist. Nothing is
+        written there when this holds no partition."""
+        if self.location.is_dir():
+            copytree(self.location, location)
+        return StoredSeries(location, self.limits)
 
     def read(self) -> dict[SeriesIdentity, FloatArray]:
         if not self.list_files():

@@ -353,6 +353,57 @@ class TestTheGitWarehouseWritesWhatJsonReads:
             parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
         }["p"] == values
 
+    def test_a_save_writes_its_long_series_once(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        written: list[Path] = []
+        write = StoredSeries.write
+
+        def counting_write(dataset: StoredSeries, *arguments: Any, **options: Any) -> None:
+            written.append(dataset.location)
+            write(dataset, *arguments, **options)
+
+        # Act
+        # Its own context: `undo` on the test's `monkeypatch` would also undo
+        # `clear_registry`.
+        with pytest.MonkeyPatch.context() as counting:
+            counting.setattr(StoredSeries, "write", counting_write)
+            git.networks.add(_build_long_series_network(), "v1")
+
+        # Assert
+        assert len(written) == 1, written
+
+    def test_the_json_record_holds_the_partitions_the_commit_holds_byte_for_byte(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        # Act
+        git.networks.add(_build_long_series_network(_ROWS_DUCKDB_WRITES_IN_PARALLEL), "v1")
+
+        # Assert
+        current = GitJsonNetworkWarehouse.build_network_current_ref(
+            encode_project_segment(KEY.project), encode_segment(KEY.name)
+        )
+        commit_sha = _git.find_ref_sha(tmp_path, current)
+        assert commit_sha is not None
+        committed = {
+            path: _git.read_blob(tmp_path, blob_sha)
+            for path, blob_sha in _git.list_blobs_under(tmp_path, commit_sha, "series")
+        }
+        [directory] = list_series_directories(
+            build_network_record_path(tmp_path, KEY.project, KEY.name)
+        )
+        mirrored = {
+            f"series/{file.relative_to(directory).as_posix()}": file.read_bytes()
+            for file in directory.rglob("*.parquet")
+        }
+        assert committed
+        assert mirrored == committed
+
     def test_the_json_record_carries_gits_creation_time(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
@@ -857,6 +908,22 @@ class TestAMirrorRecordThatWentMissing:
         assert {
             parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
         }["p"] == values
+
+
+_ROWS_DUCKDB_WRITES_IN_PARALLEL = 200_000
+"""Per series, over four series: enough rows that two writes of them give different
+bytes, which a save that wrote its partitions twice would show."""
+
+
+def _build_long_series_network(length: int = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1) -> NetworkModel:
+    values = tuple(index / 7 for index in range(length))
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+    for name in ("gas", "wind", "solar", "hydro"):
+        generator = ComponentModel(name=name, component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    return network
 
 
 def _seed_a_long_series(root: Path) -> tuple[float, ...]:

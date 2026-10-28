@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -126,12 +127,15 @@ class TestSplitting:
         assert version_to_write.document["parameters"][0]["values"] == [100.0]
 
     def test_the_document_it_was_given_is_not_changed(self) -> None:
-        original = _network(_parameter("p", _long()))
+        # Arrange
+        original = _network(_parameter("p", _long()), _parameter("p_max_pu", _short()))
+        before = deepcopy(original)
 
+        # Act
         build_version_to_write(original)
 
-        assert original["parameters"][0]["values"] == list(_long())
-        assert "form" not in original["parameters"][0]
+        # Assert
+        assert original == before
 
 
 class TestRestoring:
@@ -335,6 +339,28 @@ class TestTheRoundTripAnAdapterMakes:
         assert math.isnan(read[0])
         assert read[1:].tolist() == list(values[1:])
         assert [math.copysign(1.0, value) for value in read[3:5].tolist()] == [-1.0, 1.0]
+
+    def test_a_nan_survives_at_every_position_of_every_series(self, dataset: StoredSeries) -> None:
+        # Arrange
+        length = 5
+        series_values = {
+            SeriesIdentity("Generator", f"gen_{position}", "p_max_pu"): np.array(
+                [math.nan if index == position else float(index) for index in range(length)]
+            )
+            for position in range(length)
+        }
+
+        # Act
+        read = _write_then_read(dataset, series_values)
+
+        # Assert
+        nan_at = sorted(
+            (identity.component_name, index)
+            for identity, values in read.items()
+            for index in np.flatnonzero(np.isnan(values)).tolist()
+        )
+        assert nan_at == [(f"gen_{position}", position) for position in range(length)]
+        assert sum(values.size for values in read.values()) == length * length
 
 
 @pytest.mark.parametrize("indexes", [(0, 2), (0, 0), (1, 2), (0, 0, 2)])
