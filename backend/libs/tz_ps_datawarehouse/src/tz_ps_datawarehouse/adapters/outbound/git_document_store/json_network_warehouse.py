@@ -25,7 +25,7 @@ replayed after its save finds the network it saved.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -35,6 +35,7 @@ from uuid import uuid4
 
 from tz_ps_models import (
     CopiedFrom,
+    FloatArray,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -156,6 +157,12 @@ class _NewVersion:
         if isinstance(self.content, TimestepsChange):
             return self.content.keep_indices
         return None
+
+    @property
+    def series_values(self) -> dict[SeriesIdentity, FloatArray]:
+        if isinstance(self.content, NetworkModel):
+            return dict(self.content.iterate_series_values())
+        return {}
 
 
 class JsonNetworkWarehouse(NetworkWarehouse):
@@ -279,9 +286,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         removed_series: frozenset[SeriesIdentity] = frozenset(),
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
+        series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
     ) -> None:
-        """The same write, for a caller that holds the stored document and never builds
-        a NetworkModel."""
+        """The same write, for a caller that holds a document and not a NetworkModel."""
         record = build_split_record(
             document,
             created_at,
@@ -290,6 +297,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             carried_from,
             removed_series,
             kept_timesteps,
+            series_values,
         )
         self._write_record(path, _with_import_id(record, authoring_import_id))
 
@@ -326,7 +334,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _write_record(self, path: Path, record: SplitRecord) -> None:
         fresh = build_fresh_series_name()
         StoredSeries(build_series_directory(path, fresh), self._limits).write(
-            record.series_to_write,
+            record.series_values,
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
         )
@@ -442,6 +450,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 self._build_carried_series(payload, path, new),
                 new.removed_series,
                 new.kept_timesteps,
+                series_values=new.series_values,
             )
         return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
 
@@ -469,9 +478,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         """What the new version holds. Only a whole model builds a NetworkModel; the
         other forms read the parent document and never make one."""
         if isinstance(new.content, NetworkModel):
-            return dict(
-                build_network_as_written(new.key, new.content, new.status).model_dump(mode="json")
-            )
+            written = build_network_as_written(new.key, new.content, new.status)
+            return written.serialize_with_series_lengths()
         parent = self._build_document(payload, path)
         content = new.content
         if isinstance(content, SolveResult) and content.handover is not None:

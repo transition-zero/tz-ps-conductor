@@ -28,8 +28,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,6 +38,7 @@ from typing import Any, NamedTuple, TypeVar
 from pydantic import ValidationError
 from tz_ps_models import (
     CopiedFrom,
+    FloatArray,
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
@@ -193,6 +194,10 @@ class _Save:
     """The parquet a solve or a person's change wrote, which this version copies into its
     own layout."""
 
+    series_values: Mapping[SeriesIdentity, FloatArray] = field(default_factory=dict)
+    """The values of each series ``document`` writes as its length, for a version saved
+    from a ``NetworkModel``."""
+
     carried_from: StoredSeries | None = None
     """The parent version's parquet, unpacked from its commit. A document read back out
     of storage holds no values for a series it sent to parquet, so this version copies
@@ -256,6 +261,12 @@ class _WriteRequest:
         if isinstance(self.content, TimestepsChange):
             return self.content.keep_indices
         return None
+
+    @property
+    def series_values(self) -> dict[SeriesIdentity, FloatArray]:
+        if isinstance(self.content, NetworkModel):
+            return dict(self.content.iterate_series_values())
+        return {}
 
     @property
     def run_id(self) -> str | None:
@@ -685,7 +696,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return tree_sha, save.document
         version_to_write = build_version_without_removed_series(
             build_version_with_incoming_series(
-                build_version_to_write(save.document, self._max_inline_length), save.reader
+                build_version_to_write(save.document, self._max_inline_length, save.series_values),
+                save.reader,
             ),
             save.removed_series,
         )
@@ -790,11 +802,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         info = self._write_version(
             key,
             _Save(
-                network.model_dump(mode="json"),
+                network.serialize_with_series_lengths(),
                 title,
                 description,
                 parent_sha=None,
                 current=_TipGuard(current_ref, _git.UNBORN),
+                series_values=dict(network.iterate_series_values()),
                 copied_from=copied_from,
                 authoring_import_id=authoring_import_id,
             ),
@@ -925,6 +938,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 attempt_id=write_request.attempt_id,
                 restored_from=write_request.restored_from,
                 reader=self._build_incoming_series_reader(write_request, document),
+                series_values=write_request.series_values,
                 carried_from=self._build_carried_series(
                     write_request, document, parent_sha, Path(scratch)
                 ),
@@ -949,11 +963,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, Any]:
         content = write_request.content
         if isinstance(content, NetworkModel):
-            return dict(
-                build_network_as_written(
-                    write_request.key, content, write_request.status
-                ).model_dump(mode="json")
-            )
+            written = build_network_as_written(write_request.key, content, write_request.status)
+            return written.serialize_with_series_lengths()
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))

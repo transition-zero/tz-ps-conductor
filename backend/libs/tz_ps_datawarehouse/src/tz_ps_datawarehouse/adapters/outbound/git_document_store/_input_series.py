@@ -19,13 +19,13 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
     _build_previous_version_rows_query,
     _create_wanted_table,
-    _encode_sql_literal,
-    _open_connection,
     build_version_to_write,
-    create_series_table,
     is_a_series,
+    open_series_connection,
     read_series_length,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW
+from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 
@@ -46,17 +46,16 @@ def write_input_series(
         _select_inputs(document, selection), HANDOVER_INLINE_LIMIT
     )
     try:
-        with _open_connection(limits, target) as connection:
-            create_series_table(connection, version_to_write.series_to_write)
+        with open_series_connection(limits, version_to_write.series_values, target) as connection:
             kept = version_to_write.series_to_copy_from_previous_version
-            query = "SELECT * FROM series"
+            query = f"SELECT * FROM {SERIES_VIEW}"
             if kept and stored.list_files():
                 _create_wanted_table(connection, kept, _WANTED_FROM_THE_PREVIOUS_VERSION)
                 query += " UNION ALL BY NAME " + _build_previous_version_rows_query(
                     stored, _WANTED_FROM_THE_PREVIOUS_VERSION
                 )
             connection.execute(
-                f"COPY ({query}) TO {_encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
+                f"COPY ({query}) TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
             )
     except Exception:
         target.discard()

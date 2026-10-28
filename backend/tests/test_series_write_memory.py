@@ -1,9 +1,8 @@
 """A network holding a year of hourly values is saved without a Python object per number.
 
 Measured with ``tracemalloc``, as ``test_series_read_memory.py`` measures a read; it sees
-NumPy's buffers as well as Python's objects. The save starts by dumping the model, which
-costs a Python float for each number whatever the warehouse does, so what this asserts is
-what the save adds on top of that dump.
+NumPy's buffers as well as Python's objects. The bound is what the save's peak adds on top
+of the peak of a JSON dump of the model, which costs a Python float for each number.
 """
 
 from __future__ import annotations

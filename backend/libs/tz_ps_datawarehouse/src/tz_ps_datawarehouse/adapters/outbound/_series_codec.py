@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
-import numpy as np
-import numpy.typing as npt
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
-from tz_ps_models import SERIES_COLUMNS, SeriesIdentity, ValueKind, list_component_keys
+from tz_ps_models import (
+    SERIES_COLUMNS,
+    FloatArray,
+    SeriesIdentity,
+    ValueKind,
+    list_component_keys,
+)
+from tz_ps_models.float_array import build_float_array, serialize_json_numbers
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW, create_series_view
+from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -32,17 +41,16 @@ _COMPONENTS = "components"
 
 _PARAMETERS = "parameters"
 
-_COLUMN_TYPES = {
-    "component_type": "VARCHAR",
-    "component_name": "VARCHAR",
-    "attribute": "VARCHAR",
-    "timestep_index": "INTEGER",
-    "value": "DOUBLE",
-}
-
 _PARTITION_BY = ("component_type", "attribute")
 
+_PARTITION_FLUSH_ROWS = 122_880
+"""DuckDB's own parquet row group size. The default, 524,288 rows, holds four times as many
+rows of each partition in each thread before it writes them."""
+
 _IDENTITY_COLUMNS = ("component_type", "component_name", "attribute")
+
+_SPLIT_KEYS = (_VALUES, _FORM, _LENGTH)
+"""The keys that say where a series' values are, which the split writes again."""
 
 _WANTED_FROM_THE_UPDATE = "wanted_from_the_update"
 
@@ -51,24 +59,11 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 
 _KEPT_TIMESTEPS = "kept_timesteps"
 
-_NUMBERS = "numbers_to_write"
-
-_IDENTITIES = "identities_to_write"
-
-_SERIES_POSITION = "series_position"
-
 _READ_CHUNK_ROWS = 100_000
 """Rows per fetch. Whole-result fetchall built about four times the memory of the
 values it produced, and nothing needs the rows at once."""
 
 Row = tuple[str, str, str, int, float]
-
-
-@dataclass(frozen=True)
-class SeriesToWrite:
-    identity: SeriesIdentity
-    values: npt.NDArray[np.float64]
-    """Positional: the value at index ``i`` is the series' value at timestep ``i``."""
 
 
 _Parquet = TypeVar("_Parquet", "StoredObject", "StoredSeries")
@@ -102,56 +97,76 @@ class VersionToWrite:
     document: dict[str, Any]
     """Every series tagged with the form it took."""
 
-    series_to_write: list[SeriesToWrite]
-    """Every series that left the document, with its numbers."""
+    series_values: Mapping[SeriesIdentity, FloatArray]
+    """The values of every series that left the document."""
 
     series_to_copy_from_update: SeriesToCopy[StoredObject] | None = None
     """From the parquet the caller of ``NetworkWarehouse.update`` supplied."""
 
     series_to_copy_from_previous_version: list[SeriesIdentity] = field(default_factory=list)
-    """Series the document already held in parquet, so it has no row for them. A new
+    """Series the document already held in parquet, so it has no values for them. A new
     version must copy each one from the version the document came from, or it names
     numbers that nothing holds."""
 
 
 def build_version_to_write(
-    network: dict[str, Any], max_inline_length: int | None = None
+    network: dict[str, Any],
+    max_inline_length: int | None = None,
+    series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
 ) -> VersionToWrite:
     """Tag every series with its form, and take the ones too long to stay inline out.
-    ``network`` is left as it was: the answer copies each parameter it tags."""
+
+    A series written as its ``length``, as ``NetworkModel.serialize_with_series_lengths``
+    writes it, takes its values from ``series_values``.
+    """
     limit = DEFAULT_MAX_INLINE_SERIES_LENGTH if max_inline_length is None else max_inline_length
+    split = _SeriesSplit(limit, series_values or {})
     document = dict(network)
-    series_to_write: list[SeriesToWrite] = []
-    kept: list[SeriesIdentity] = []
-    parameters = network.get(_PARAMETERS)
-    if parameters is not None:
+    if _PARAMETERS in network:
         document[_PARAMETERS] = [
-            _split_one_parameter(parameter, series_to_write, kept, limit)
-            for parameter in parameters
+            split.build_stored_parameter(parameter) for parameter in network[_PARAMETERS]
         ]
-    return VersionToWrite(document, series_to_write, series_to_copy_from_previous_version=kept)
+    return VersionToWrite(document, split.leaving, series_to_copy_from_previous_version=split.kept)
 
 
-def _split_one_parameter(
-    parameter: dict[str, Any],
-    series_to_write: list[SeriesToWrite],
-    kept: list[SeriesIdentity],
-    max_inline_length: int,
-) -> dict[str, Any]:
-    if parameter.get(_FORM) == _PARQUET:
-        # A stored document holds none of this series' numbers, so counting what is here
-        # would find nothing and retag it inline. Its numbers live in the version this
-        # document came from, and the new version copies them across.
-        kept.append(_build_identity(parameter))
-        return dict(parameter)
-    values = parameter.get(_VALUES) or []
-    if not is_a_series(parameter) or len(values) <= max_inline_length:
-        return {**parameter, _FORM: _INLINE}
-    series_to_write.append(
-        SeriesToWrite(_build_identity(parameter), np.asarray(values, dtype=np.float64))
-    )
-    split = {name: value for name, value in parameter.items() if name != _VALUES}
-    return {**split, _FORM: _PARQUET, _LENGTH: len(values)}
+@dataclass(frozen=True)
+class _SeriesSplit:
+    max_inline_length: int
+    series_values: Mapping[SeriesIdentity, FloatArray]
+    leaving: dict[SeriesIdentity, FloatArray] = field(default_factory=dict)
+    kept: list[SeriesIdentity] = field(default_factory=list)
+
+    def build_stored_parameter(self, parameter: dict[str, Any]) -> dict[str, Any]:
+        if parameter.get(_FORM) == _PARQUET:
+            # A stored document holds none of this series' numbers, so counting what is
+            # here would find nothing and retag it inline. Its numbers live in the version
+            # this document came from, and the new version copies them across.
+            self.kept.append(_build_identity(parameter))
+            return dict(parameter)
+        if not is_a_series(parameter):
+            return {**parameter, _FORM: _INLINE}
+        identity = _build_identity(parameter)
+        values = self._find_values(identity, parameter)
+        if values.size <= self.max_inline_length:
+            return _build_inline_parameter(parameter, values)
+        self.leaving[identity] = values
+        return {**_build_parameter_without_values(parameter), _FORM: _PARQUET, _LENGTH: values.size}
+
+    def _find_values(self, identity: SeriesIdentity, parameter: dict[str, Any]) -> FloatArray:
+        if _VALUES in parameter:
+            return build_float_array(parameter[_VALUES] or ())
+        return self.series_values[identity]
+
+
+def _build_inline_parameter(parameter: dict[str, Any], values: FloatArray) -> dict[str, Any]:
+    """The values in the strings of ``NON_FINITE_BY_SPELLING``, whatever spelling they came
+    in: a bare ``NaN`` token and ``null`` are older spellings."""
+    serialized = serialize_json_numbers(values)
+    return {**_build_parameter_without_values(parameter), _VALUES: serialized, _FORM: _INLINE}
+
+
+def _build_parameter_without_values(parameter: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in parameter.items() if key not in _SPLIT_KEYS}
 
 
 def is_a_series(parameter: dict[str, Any]) -> bool:
@@ -326,11 +341,11 @@ class StoredSeries:
 
     def write(
         self,
-        series_to_write: Sequence[SeriesToWrite],
+        series_values: Mapping[SeriesIdentity, FloatArray],
         copy_from_update: SeriesToCopy[StoredObject] | None = None,
         copy_from_previous_version: SeriesToCopy[StoredSeries] | None = None,
     ) -> None:
-        """Replace whatever the location held with ``series_to_write`` and the two copies.
+        """Replace whatever the location held with ``series_values`` and the two copies.
 
         A version's partitions are written together, so a stale one left behind would be
         read as part of this version. Neither copy makes a Python object of a number:
@@ -338,16 +353,16 @@ class StoredSeries:
         """
         self.discard()
         copied = [*_list_series(copy_from_update), *_list_series(copy_from_previous_version)]
-        if not series_to_write and not copied:
+        if not series_values and not copied:
             return
         update_parquet = copy_from_update.parquet if copy_from_update else None
-        with _open_connection(self.limits, update_parquet) as connection:
-            create_series_table(connection, series_to_write)
+        with open_series_connection(self.limits, series_values, update_parquet) as connection:
             _create_wanted_tables(connection, copy_from_update, copy_from_previous_version)
             rows_to_write = _build_rows_to_write_query(copy_from_update, copy_from_previous_version)
+            connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
             connection.execute(
                 f"COPY ({rows_to_write}) "
-                f"TO {_encode_sql_literal(self.location.as_posix())} "
+                f"TO {encode_sql_literal(self.location.as_posix())} "
                 f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), "
                 "OVERWRITE_OR_IGNORE)"
             )
@@ -402,61 +417,22 @@ class StoredSeries:
             rmtree(self.location)
 
 
-def _encode_sql_literal(value: object) -> str:
-    """A single quote in a path would otherwise close the literal and leave the rest of
-    the path as SQL."""
-    return "'" + str(value).replace("'", "''") + "'"
-
-
-def _build_column_declarations() -> str:
-    return ", ".join(f"{name} {_COLUMN_TYPES[name]}" for name in SERIES_COLUMNS)
-
-
-def create_series_table(
-    connection: duckdb.DuckDBPyConnection, series_to_write: Sequence[SeriesToWrite]
-) -> None:
-    """The table ``series``, holding ``series_to_write`` as one row per number.
-
-    The numbers go in as arrays DuckDB scans in place, never as list parameters, which
-    cost several hundred bytes a number. One statement for every series: a statement
-    each costs about a third of a millisecond, which a handover of thousands of short
-    series would feel.
-    """
-    connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
-    if not series_to_write:
-        return
-    positions = np.arange(len(series_to_write), dtype=np.int32)
-    lengths = [len(series.values) for series in series_to_write]
-    names = list(zip(*(series.identity for series in series_to_write), strict=True))
-    connection.register(
-        _IDENTITIES,
-        {
-            _SERIES_POSITION: positions,
-            **{
-                column: np.array(held, dtype=object)
-                for column, held in zip(_IDENTITY_COLUMNS, names, strict=True)
-            },
-        },
-    )
-    connection.register(
-        _NUMBERS,
-        {
-            _SERIES_POSITION: np.repeat(positions, lengths),
-            "timestep_index": np.concatenate(
-                [np.arange(length, dtype=np.int32) for length in lengths]
-            ),
-            "value": np.concatenate([series.values for series in series_to_write]),
-        },
-    )
-    # DuckDB scans a NumPy NaN as NULL. A float array holds no NULL, so each NULL here
-    # was a NaN.
-    connection.execute(
-        f"INSERT INTO series SELECT {', '.join(SERIES_COLUMNS[:-1])}, "
-        "coalesce(value, 'NaN'::DOUBLE) "
-        f"FROM {_NUMBERS} JOIN {_IDENTITIES} USING ({_SERIES_POSITION})"
-    )
-    connection.unregister(_NUMBERS)
-    connection.unregister(_IDENTITIES)
+@contextmanager
+def open_series_connection(
+    limits: DuckdbLimits,
+    series_values: Mapping[SeriesIdentity, FloatArray],
+    parquet: StoredObject | None = None,
+) -> Iterator[duckdb.DuckDBPyConnection]:
+    """A connection whose ``SERIES_VIEW`` holds ``series_values``. Its scratch folder is
+    removed after the connection closes, because Windows cannot remove a file that is
+    open."""
+    limits.temp_directory.mkdir(parents=True, exist_ok=True)
+    with (
+        TemporaryDirectory(dir=limits.temp_directory) as scratch,
+        _open_connection(limits, parquet) as connection,
+    ):
+        create_series_view(connection, series_values, Path(scratch))
+        yield connection
 
 
 def _open_connection(
@@ -469,7 +445,7 @@ def _open_connection(
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
     connection = duckdb.connect()
     for setting, value in limits.settings:
-        connection.execute(f"SET {setting}={_encode_sql_literal(value)}")
+        connection.execute(f"SET {setting}={encode_sql_literal(value)}")
     if parquet is not None:
         connection.register_filesystem(StoredObjectFileSystem(series=parquet))
     return connection
@@ -513,7 +489,7 @@ def _build_rows_to_write_query(
     copy_from_previous_version: SeriesToCopy[StoredSeries] | None,
 ) -> str:
     """Names the tables ``_create_wanted_tables`` creates, so that must run first."""
-    parts = ["SELECT * FROM series"]
+    parts = [f"SELECT * FROM {SERIES_VIEW}"]
     if copy_from_update is not None and copy_from_update.series:
         parts.append(_build_update_rows_query(_WANTED_FROM_THE_UPDATE))
     if copy_from_previous_version is not None and copy_from_previous_version.series:
@@ -543,7 +519,7 @@ def _create_wanted_table(
 def _build_update_rows_query(table: str) -> str:
     return (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
-        f"FROM read_parquet({_encode_sql_literal(SERIES_URL)}) "
+        f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
         f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
     )
 
@@ -554,7 +530,7 @@ def _build_previous_version_rows_query(
     """``hive_partitioning`` because the component type and the attribute are in the
     directory names, not in the files. ``renumbers`` joins the table
     ``_create_kept_timesteps_table`` made, which drops every other timestep."""
-    partitions = _encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
+    partitions = encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
     held = (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
         f"FROM read_parquet({partitions}, hive_partitioning=true) "
@@ -603,7 +579,7 @@ class ParquetSeriesReader:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*), "
                 "count(DISTINCT timestep_index), min(timestep_index), max(timestep_index) "
-                f"FROM read_parquet({_encode_sql_literal(SERIES_URL)}) "
+                f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
                 "GROUP BY ALL"
             ).fetchall()
         return _build_lengths_or_raise([_parse_series_length(row) for row in found])
@@ -683,7 +659,7 @@ def build_version_with_incoming_series(
         parameters.append(_build_supplied_parameter(identity, length, inline.get(identity)))
     return VersionToWrite(
         document,
-        _build_series_without_dropped(version_to_write.series_to_write, set(lengths)),
+        _build_series_values_without_dropped(version_to_write.series_values, set(lengths)),
         SeriesToCopy(reader.parquet, claimed),
         [
             identity
@@ -696,13 +672,13 @@ def build_version_with_incoming_series(
 def build_version_without_removed_series(
     version_to_write: VersionToWrite, removed_series: AbstractSet[SeriesIdentity]
 ) -> VersionToWrite:
-    """Drop each removed series from the document, the rows and the series kept from the
-    previous version, and write nothing in its place."""
+    """Drop each removed series from the document, the values that left it and the series
+    kept from the previous version, and write nothing in its place."""
     if not removed_series:
         return version_to_write
     return VersionToWrite(
         _build_document_without_dropped(version_to_write.document, removed_series),
-        _build_series_without_dropped(version_to_write.series_to_write, removed_series),
+        _build_series_values_without_dropped(version_to_write.series_values, removed_series),
         version_to_write.series_to_copy_from_update,
         [
             identity
@@ -712,15 +688,17 @@ def build_version_without_removed_series(
     )
 
 
-def _build_series_without_dropped(
-    series_to_write: list[SeriesToWrite], dropped: AbstractSet[SeriesIdentity]
-) -> list[SeriesToWrite]:
-    """``build_version_to_write`` has already taken each over-limit inline series out of
-    the document and into ``series_to_write``, so leaving a dropped one here writes both
-    its old numbers and any new ones into one parquet, under a document declaring a
-    single length.
+def _build_series_values_without_dropped(
+    series_values: Mapping[SeriesIdentity, FloatArray], dropped: AbstractSet[SeriesIdentity]
+) -> dict[SeriesIdentity, FloatArray]:
+    """``build_version_to_write`` has already taken each over-limit series out of the
+    document and into ``series_values``, so leaving a dropped one here writes both its old
+    numbers and any new ones into one parquet, under a document declaring a single
+    length.
     """
-    return [series for series in series_to_write if series.identity not in dropped]
+    return {
+        identity: values for identity, values in series_values.items() if identity not in dropped
+    }
 
 
 def _build_lengths_of_held_components(
@@ -751,29 +729,40 @@ def _build_document_without_dropped(
     field carried is replaced rather than shadowed: leaving it there would let a later
     removal uncover a number the caller had already written over.
     """
-    copied = deepcopy(document)
+    copied = dict(document)
     copied[_PARAMETERS] = [
         parameter
-        for parameter in copied.get(_PARAMETERS, []) or []
+        for parameter in document.get(_PARAMETERS, []) or []
         if _build_identity(parameter) not in dropped
     ]
-    _clear_dropped_component_fields(copied, dropped)
+    if document.get(_COMPONENTS):
+        copied[_COMPONENTS] = _build_components_without_dropped_fields(
+            document[_COMPONENTS], dropped
+        )
     return copied
 
 
-def _clear_dropped_component_fields(
-    document: dict[str, Any], dropped: AbstractSet[SeriesIdentity]
-) -> None:
-    by_key = {(component_type, name) for component_type, name, _ in dropped}
+def _build_components_without_dropped_fields(
+    components: list[dict[str, Any]], dropped: AbstractSet[SeriesIdentity]
+) -> list[dict[str, Any]]:
     attributes_by_key: dict[tuple[str, str], set[str]] = {}
     for component_type, name, attribute in dropped:
         attributes_by_key.setdefault((component_type, name), set()).add(attribute)
-    for component in document.get(_COMPONENTS, []) or []:
-        key = (str(component.get("component_type")), str(component.get("name")))
-        if key not in by_key:
-            continue
-        for attribute in attributes_by_key[key]:
-            component.pop(attribute, None)
+    return [
+        _build_component_without(
+            component,
+            attributes_by_key.get(
+                (str(component.get("component_type")), str(component.get("name"))), set()
+            ),
+        )
+        for component in components
+    ]
+
+
+def _build_component_without(component: dict[str, Any], attributes: set[str]) -> dict[str, Any]:
+    if not attributes:
+        return component
+    return {key: value for key, value in component.items() if key not in attributes}
 
 
 def _build_supplied_parameter(
@@ -790,5 +779,5 @@ def _build_supplied_parameter(
         parameter[_LENGTH] = length
     else:
         parameter[_FORM] = _INLINE
-        parameter[_VALUES] = values
+        parameter[_VALUES] = serialize_json_numbers(build_float_array(values))
     return parameter

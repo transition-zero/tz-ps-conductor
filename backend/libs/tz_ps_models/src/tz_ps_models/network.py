@@ -5,7 +5,7 @@ import json
 import math
 import warnings
 from collections import Counter
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, overload
@@ -77,6 +77,9 @@ from tz_ps_models.version import VersionInfo
 
 _PARAMETERS_LEFT_OUT: Mapping[str, str] = {"parameters": "left out"}
 """A dump context, matched by identity, for a dump without the network-level list."""
+
+_SERIES_AS_LENGTHS: Mapping[str, str] = {"series": "as lengths"}
+"""A dump context, matched by identity, for a dump that writes no value of a series."""
 
 
 class NetworkKey(NamedTuple):
@@ -499,9 +502,23 @@ class NetworkModel(NamedModel):
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
             for key, component in self._components_by_key()
-            for body in component.serialize_parameters(info.mode)
+            for body in _serialize_component_parameters(component, info)
         ]
         return data
+
+    def serialize_with_series_lengths(self) -> dict[str, Any]:
+        """The JSON dump, with each series as its identity and a ``length`` in place of its
+        values, which ``iterate_series_values`` gives."""
+        dumped: dict[str, Any] = self.model_dump(mode="json", context=_SERIES_AS_LENGTHS)
+        return dumped
+
+    def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
+        """The array each series holds, with no copy."""
+        for key, component in self._components_by_key():
+            for parameter in component.parameters:
+                if parameter.value_kind is ValueKind.SERIES:
+                    identity = SeriesIdentity(key.component_type, key.name, parameter.attribute)
+                    yield identity, parameter.values
 
     def hash_content(self) -> str:
         """A SHA-256 of everything the dump holds, with each parameter's numbers read as
@@ -1286,6 +1303,21 @@ class NetworkDiff(BaseModel):
     removed_components: tuple[ComponentModel, ...]
     changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
     """Each entry is (stored, incoming) for the same ComponentKey."""
+
+
+def _serialize_component_parameters(
+    component: ComponentModel, info: SerializationInfo
+) -> list[dict[str, Any]]:
+    if info.context is _SERIES_AS_LENGTHS:
+        return [_serialize_series_as_length(parameter) for parameter in component.parameters]
+    return component.serialize_parameters(info.mode)
+
+
+def _serialize_series_as_length(parameter: Parameter) -> dict[str, Any]:
+    if parameter.value_kind is not ValueKind.SERIES:
+        serialized: dict[str, Any] = parameter.model_dump(mode="json")
+        return serialized
+    return {"attribute": parameter.attribute, "length": parameter.values.size}
 
 
 def _build_parameter_header(key: ComponentKey, parameter: Parameter) -> bytes:
