@@ -13,7 +13,7 @@ missing is reconciled the same way an edited one is
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import rmtree
@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import SolveResult
-from tz_ps_datawarehouse.adapters.outbound._series_codec import Row, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     json_network_warehouse,
@@ -52,12 +52,14 @@ from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    FloatArray,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
 )
 from tz_ps_ports import NetworkHandover
 
@@ -891,7 +893,7 @@ class TestAMirrorRecordThatWentMissing:
         generators over a year of hours."""
         values = _seed_a_long_series(tmp_path)
 
-        def _refuse(dataset: StoredSeries) -> Iterator[Row]:
+        def _refuse(dataset: StoredSeries) -> dict[SeriesIdentity, FloatArray]:
             raise AssertionError("a backfill must decode no partition")
 
         # Its own context, not the test's `monkeypatch`: `undo` on that one would also

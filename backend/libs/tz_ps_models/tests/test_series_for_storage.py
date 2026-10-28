@@ -4,6 +4,7 @@ import math
 from typing import Any, ClassVar, Literal
 
 import numpy as np
+import pytest
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -11,6 +12,7 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     SeriesIdentity,
+    SeriesLengthMismatchError,
     ValueKind,
 )
 from tz_ps_models.float_array import serialize_json_numbers
@@ -112,3 +114,57 @@ class TestTheSeriesValues:
         values = dict(network.iterate_series_values())
 
         assert values[_GAS] is held.p_max_pu
+
+
+def _spell_series_values(network: NetworkModel) -> dict[SeriesIdentity, list[float | str]]:
+    """As JSON spells them, so NaN matches NaN."""
+    return {
+        identity: serialize_json_numbers(values)
+        for identity, values in network.iterate_series_values()
+    }
+
+
+class TestTheModelOfADumpWithSeriesLengths:
+    def test_each_series_takes_its_values_from_the_mapping(self) -> None:
+        # Arrange
+        network = _build_network()
+        document = network.serialize_with_series_lengths()
+
+        # Act
+        parsed = NetworkModel.parse_with_series_values(
+            document, dict(network.iterate_series_values())
+        )
+
+        # Assert
+        assert _spell_series_values(parsed) == _spell_series_values(network)
+        assert parsed.serialize_with_series_lengths() == document
+
+    def test_a_series_holds_a_read_only_copy_of_the_array_it_was_given(self) -> None:
+        # Arrange
+        network = _build_network()
+        given = {_GAS: np.array([0.1, 0.2, 0.3]), _CITY: np.array([1.0, 2.0, 3.0])}
+
+        # Act
+        parsed = NetworkModel.parse_with_series_values(
+            network.serialize_with_series_lengths(), given
+        )
+
+        # Assert
+        held = dict(parsed.iterate_series_values())[_GAS]
+        assert not np.shares_memory(held, given[_GAS])
+        assert not held.flags.writeable
+
+    def test_a_series_whose_values_are_absent_is_refused(self) -> None:
+        network = _build_network()
+        values = dict(network.iterate_series_values())
+        del values[_CITY]
+
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 0 value"):
+            NetworkModel.parse_with_series_values(network.serialize_with_series_lengths(), values)
+
+    def test_a_series_whose_values_hold_another_count_is_refused(self) -> None:
+        network = _build_network()
+        values = {**dict(network.iterate_series_values()), _CITY: np.array([1.0, 2.0])}
+
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 2 value"):
+            NetworkModel.parse_with_series_values(network.serialize_with_series_lengths(), values)

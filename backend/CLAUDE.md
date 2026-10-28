@@ -563,10 +563,30 @@ DuckDB binds that solver alone.
 - **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
   whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
   the next write spells them as strings.
-- **`libs/tz_ps_datawarehouse/tests/test_write_memory.py` holds a write to a cost for each
-  value.** A child process writes about one million and about ten million values through
-  `NetworkWarehouse.add`, and the test limits the growth of its RSS for each added value.
-  RSS, because `tracemalloc` does not see what numpy and DuckDB hold.
+- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write and a read to a
+  cost for each value.** A child process writes about one million and about ten million
+  values through `NetworkWarehouse.add`, and the test limits the growth of its RSS for each
+  added value. RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read is
+  measured in a child of its own, after the write's child, because a read in the writing
+  process reuses the memory the write released and measures too low.
+
+#### The warehouse read
+
+- **A read never makes a Python object of a stored number.** `StoredSeries.read` and
+  `ParquetSeriesReader.read_values` give one read-only array for each series, through
+  `_series_arrays.read_series_arrays`. `_series_codec.parse_stored_network` gives the arrays
+  and the stored document to `NetworkModel.parse_with_series_values`, which copies each array
+  into the model.
+- **The values come back in parts of `PART_VALUE_COUNT` rows of one file.** Each part goes
+  straight to its place in one array, at the series' start plus its timestep index, so DuckDB
+  neither sorts the values nor holds them all. The filters on `filename` and
+  `file_row_number` let DuckDB skip every other file and row group. **Do not add an
+  `ORDER BY` to the read:** a sort of ten million values measured 50 to 100 bytes for each
+  value.
+- **A misindexed stored series is refused, not read.** A gap or a repeated timestep index
+  raises `MisindexedSeriesError`, because each value goes to the place its index names. A
+  NULL value or index counts as absent, so the series reads as shorter than the document
+  says, which is `IncompleteSeriesError`.
 
 ## Naming
 
