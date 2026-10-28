@@ -245,7 +245,8 @@ decision 24.
 
 **Decided:** A, by @jdunkerley in chat (2026-10-27). `hours()` sums the snapshot weightings
 once they are stored (#1025); until then it is the count of timesteps. The solve stores the
-constant, since the call leaves it out by default (`_optimize_call.py:35`).
+constant beside the objective, so `objective()` is the total however the run calls
+`optimize` (`_optimize_call.py:35`).
 
 ### 7. Name shorthand — **Decided**
 
