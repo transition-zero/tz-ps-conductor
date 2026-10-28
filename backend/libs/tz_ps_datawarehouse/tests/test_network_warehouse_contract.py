@@ -8,6 +8,7 @@ on, so neither drifts.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from collections.abc import Callable
@@ -834,6 +835,109 @@ class TestALongSeriesSurvives:
         held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == values
+
+
+_NON_FINITE_VALUES = (math.nan, math.inf, -math.inf, -0.0, 1.5)
+
+_SHORT_LENGTH = len(_NON_FINITE_VALUES)
+
+_LONG_LENGTH = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+
+
+def _with_non_finite_values(length: int) -> NetworkModel:
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(length))
+    generator = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(generator)
+    values = [*_NON_FINITE_VALUES, *(float(index) for index in range(length - _SHORT_LENGTH))]
+    generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    return network
+
+
+def _spell_held_values(network: NetworkModel) -> list[str]:
+    """As text, so NaN matches NaN and -0.0 differs from 0.0."""
+    held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
+    assert held is not None
+    (series,) = (parameter for parameter in held.parameters if parameter.attribute == "p")
+    return [repr(value) for value in series.values.tolist()]
+
+
+@pytest.mark.usefixtures("needs_series")
+@pytest.mark.parametrize("length", [_SHORT_LENGTH, _LONG_LENGTH], ids=["inline", "parquet"])
+class TestANonFiniteNumberInASeriesSurvivesASave:
+    def test_a_first_version(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act
+        networks.add(_with_non_finite_values(length), "create network")
+
+        # Assert
+        assert _spell_held_values(networks.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+    def test_a_later_version(self, stored: NetworkWarehouse, length: int) -> None:
+        # Act
+        stored.update(KEY, _with_non_finite_values(length), "add gas")
+
+        # Assert
+        assert _spell_held_values(stored.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+    def test_a_version_authored_from_the_stored_one(
+        self, stored: NetworkWarehouse, length: int
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _with_non_finite_values(length), "add gas")
+
+        # Act
+        stored.update(KEY, None, "mark failed", status=NetworkStatus.FAILED)
+
+        # Assert
+        assert _spell_held_values(stored.get_version(KEY).network) == _spell_held_values(
+            _with_non_finite_values(length)
+        )
+
+
+@pytest.mark.usefixtures("needs_series")
+class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
+    """The strings that ``NON_FINITE_BY_SPELLING`` names, on every path that writes a
+    series into the document."""
+
+    def test_a_series_a_person_saved(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act
+        networks.add(_with_non_finite_values(_SHORT_LENGTH), "create network")
+
+        # Assert
+        (parameter,) = networks.get_document(KEY).document["parameters"]
+        assert parameter["values"] == ["NaN", "Infinity", "-Infinity", -0.0, 1.5]
+
+    def test_a_series_a_solve_wrote(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        timesteps = tuple(f"t{index}" for index in range(_SHORT_LENGTH))
+        input_network = _network()
+        input_network.timesteps = timesteps
+        input_network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+        parent = stored.update(KEY, input_network, "the input the solve read")
+        solved = build_solved_handover({"p": _NON_FINITE_VALUES}, timesteps=timesteps)
+
+        # Act
+        _published(stored, solved.handover, parent.version_id)
+
+        # Assert
+        (parameter,) = stored.get_document(KEY).document["parameters"]
+        assert parameter["values"] == ["NaN", "Infinity", "-Infinity", -0.0, 1.5]
 
 
 class TestTheVersionCarriesTheStatus:

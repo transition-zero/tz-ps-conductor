@@ -1,21 +1,27 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _READ_CHUNK_ROWS,
     IncompleteSeriesError,
     Row,
     StoredSeries,
+    VersionToWrite,
     build_restored_document,
     build_version_to_write,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import ComponentModel, NetworkModel, Parameter
+from tz_ps_models import ComponentModel, FloatArray, NetworkModel, Parameter, SeriesIdentity
+
+_GAS_P = SeriesIdentity("Generator", "gas", "p")
 
 
 @pytest.fixture
@@ -23,8 +29,18 @@ def dataset(tmp_path: Path) -> StoredSeries:
     return StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
 
 
-def _write_then_read(dataset: StoredSeries, rows: list[Row]) -> list[Row]:
-    dataset.write(rows)
+def _build_rows(series_values: Mapping[SeriesIdentity, FloatArray]) -> list[Row]:
+    return [
+        (*identity, index, value)
+        for identity, values in series_values.items()
+        for index, value in enumerate(values.tolist())
+    ]
+
+
+def _write_then_read(
+    dataset: StoredSeries, series_values: Mapping[SeriesIdentity, FloatArray]
+) -> list[Row]:
+    dataset.write(series_values)
     return list(dataset.read())
 
 
@@ -75,19 +91,24 @@ class TestSplitting:
         assert version_to_write.document["parameters"][0]["values"] == [100.0]
 
     def test_the_document_it_was_given_is_not_changed(self) -> None:
-        original = _network(_parameter("p", _long()))
+        # Arrange
+        original = _network(_parameter("p", _long()), _parameter("p_max_pu", _short()))
+        before = deepcopy(original)
 
+        # Act
         build_version_to_write(original)
 
-        assert original["parameters"][0]["values"] == list(_long())
-        assert "form" not in original["parameters"][0]
+        # Assert
+        assert original == before
 
 
 class TestRestoring:
     def test_a_long_series_comes_back(self) -> None:
         version_to_write = build_version_to_write(_network(_parameter("p", _long())))
 
-        restored = build_restored_document(version_to_write.document, version_to_write.rows)
+        restored = build_restored_document(
+            version_to_write.document, _build_rows(version_to_write.series_values)
+        )
 
         assert restored["parameters"][0]["values"] == list(_long())
 
@@ -112,14 +133,18 @@ class TestRestoring:
         version_to_write = build_version_to_write(_network(_parameter("p", _long())))
 
         with pytest.raises(IncompleteSeriesError):
-            build_restored_document(version_to_write.document, version_to_write.rows[:-1])
+            build_restored_document(
+                version_to_write.document, _build_rows(version_to_write.series_values)[:-1]
+            )
 
     def test_two_components_keep_their_own_series(self) -> None:
         first = _parameter("p", _long(), component_name="gas")
         second = _parameter("p", tuple(reversed(_long())), component_name="wind")
         version_to_write = build_version_to_write(_network(first, second))
 
-        restored = build_restored_document(version_to_write.document, version_to_write.rows)
+        restored = build_restored_document(
+            version_to_write.document, _build_rows(version_to_write.series_values)
+        )
 
         by_name = {
             parameter["component_name"]: parameter["values"] for parameter in restored["parameters"]
@@ -134,7 +159,7 @@ class TestPartitions:
     ) -> None:
         version_to_write = build_version_to_write(_network(_parameter("p", _long())))
 
-        dataset.write(version_to_write.rows)
+        dataset.write(version_to_write.series_values)
 
         assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
             "component_type=Generator/attribute=p/data_0.parquet"
@@ -143,9 +168,11 @@ class TestPartitions:
     def test_a_second_write_replaces_what_the_first_left(self, dataset: StoredSeries) -> None:
         """A version's partitions are written together, so one left over from the write
         before would be read as part of this version."""
-        dataset.write(build_version_to_write(_network(_parameter("p", _long()))).rows)
+        dataset.write(build_version_to_write(_network(_parameter("p", _long()))).series_values)
 
-        dataset.write(build_version_to_write(_network(_parameter("p_max_pu", _long()))).rows)
+        dataset.write(
+            build_version_to_write(_network(_parameter("p_max_pu", _long()))).series_values
+        )
 
         assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
             "component_type=Generator/attribute=p_max_pu/data_0.parquet"
@@ -154,7 +181,7 @@ class TestPartitions:
     def test_no_partitions_when_nothing_is_long(self, dataset: StoredSeries) -> None:
         version_to_write = build_version_to_write(_network(_parameter("p_max_pu", _short())))
 
-        dataset.write(version_to_write.rows)
+        dataset.write(version_to_write.series_values)
 
         assert dataset.list_files() == []
 
@@ -183,7 +210,7 @@ class TestTheRoundTripAnAdapterMakes:
         version_to_write = build_version_to_write(_network(_parameter("p", _long())))
 
         restored = build_restored_document(
-            version_to_write.document, _write_then_read(dataset, version_to_write.rows)
+            version_to_write.document, _write_then_read(dataset, version_to_write.series_values)
         )
 
         assert restored["parameters"][0]["values"] == list(_long())
@@ -194,7 +221,7 @@ class TestTheRoundTripAnAdapterMakes:
         )
 
         restored = build_restored_document(
-            version_to_write.document, _write_then_read(dataset, version_to_write.rows)
+            version_to_write.document, _write_then_read(dataset, version_to_write.series_values)
         )
 
         by_attribute = {
@@ -203,11 +230,12 @@ class TestTheRoundTripAnAdapterMakes:
         assert by_attribute["p"] == list(_long())
         assert by_attribute["p_max_pu"] == [0.1, 0.2, 0.3]
 
-    def test_every_row_of_several_series_is_written_as_given(self, dataset: StoredSeries) -> None:
+    def test_every_value_of_several_series_is_written_as_given(self, dataset: StoredSeries) -> None:
         # Arrange
-        rows: list[Row] = [
-            (component_type, component_name, attribute, index, (index + 1) / 7 - offset)
-            for offset, (component_type, component_name, attribute) in enumerate(
+        series_values = {
+            SeriesIdentity(*identity): np.arange(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1.0) / 7
+            - offset
+            for offset, identity in enumerate(
                 [
                     ("Generator", "gas", "p_max_pu"),
                     ("Generator", "wind", "p_max_pu"),
@@ -215,32 +243,66 @@ class TestTheRoundTripAnAdapterMakes:
                     ("Load", "city", "p_set"),
                 ]
             )
-            for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
-        ]
+        }
 
         # Act
-        written = _write_then_read(dataset, rows)
+        written = _write_then_read(dataset, series_values)
 
         # Assert
-        assert sorted(written) == sorted(rows)
+        assert sorted(written) == sorted(_build_rows(series_values))
+
+    def test_series_that_cross_the_boundary_of_a_part_are_written_whole(
+        self, dataset: StoredSeries, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(
+            "tz_ps_datawarehouse.adapters.outbound._series_view.PART_VALUE_COUNT", 7
+        )
+        series_values = {
+            SeriesIdentity("Generator", f"gen_{length}", "p"): np.arange(length, dtype=np.float64)
+            + length / 100
+            for length in (5, 11, 3, 16, 7)
+        }
+
+        # Act
+        written = _write_then_read(dataset, series_values)
+
+        # Assert
+        assert sorted(written) == sorted(_build_rows(series_values))
 
     def test_nan_infinity_and_negative_zero_survive_a_write_and_read(
         self, dataset: StoredSeries
     ) -> None:
         # Arrange
         values = (math.nan, math.inf, -math.inf, -0.0, 0.0, 1.5)
-        rows: list[Row] = [
-            ("Generator", "gas", "p_max_pu", index, value) for index, value in enumerate(values)
-        ]
+        series_values = {SeriesIdentity("Generator", "gas", "p_max_pu"): np.array(values)}
 
         # Act
-        written = sorted(_write_then_read(dataset, rows), key=lambda row: row[3])
+        written = sorted(_write_then_read(dataset, series_values), key=lambda row: row[3])
 
         # Assert
         read = [row[4] for row in written]
         assert math.isnan(read[0])
         assert read[1:] == list(values[1:])
         assert [math.copysign(1.0, value) for value in read[3:5]] == [-1.0, 1.0]
+
+    def test_a_nan_survives_at_every_position_of_every_series(self, dataset: StoredSeries) -> None:
+        # Arrange
+        length = 5
+        series_values = {
+            SeriesIdentity("Generator", f"gen_{position}", "p_max_pu"): np.array(
+                [math.nan if index == position else float(index) for index in range(length)]
+            )
+            for position in range(length)
+        }
+
+        # Act
+        written = _write_then_read(dataset, series_values)
+
+        # Assert
+        nan_at = sorted((row[1], row[3]) for row in written if math.isnan(row[4]))
+        assert nan_at == [(f"gen_{position}", position) for position in range(length)]
+        assert len(written) == length * length
 
     def test_a_read_longer_than_one_chunk_comes_back_whole(self, dataset: StoredSeries) -> None:
         """The read fetches a chunk at a time rather than the whole result, so nothing
@@ -249,14 +311,14 @@ class TestTheRoundTripAnAdapterMakes:
         version_to_write = build_version_to_write(_network(_parameter("p", values)))
 
         restored = build_restored_document(
-            version_to_write.document, _write_then_read(dataset, version_to_write.rows)
+            version_to_write.document, _write_then_read(dataset, version_to_write.series_values)
         )
 
         assert restored["parameters"][0]["values"] == list(values)
 
 
 class TestAgainstWhatANetworkActuallySerialises:
-    def _network_with(self, values: tuple[float, ...]) -> dict[str, Any]:
+    def _network_with(self, values: tuple[float, ...]) -> NetworkModel:
         import tz_ps_pypsa  # noqa: F401  registers the framework the components need
 
         network = NetworkModel(name="baseline", framework_name="pypsa")
@@ -264,19 +326,59 @@ class TestAgainstWhatANetworkActuallySerialises:
         generator = ComponentModel(name="gas", component_type="Generator")
         network.add_or_replace(generator)
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
-        return network.model_dump(mode="json")
+        return network
+
+    def _split(self, values: tuple[float, ...]) -> VersionToWrite:
+        network = self._network_with(values)
+        return build_version_to_write(
+            network.serialize_with_series_lengths(),
+            series_values=dict(network.iterate_series_values()),
+        )
+
+    def test_a_real_long_series_leaves_as_the_array_the_model_holds(self) -> None:
+        network = self._network_with(_long())
+        held = dict(network.iterate_series_values())
+
+        version_to_write = build_version_to_write(
+            network.serialize_with_series_lengths(), series_values=held
+        )
+
+        assert version_to_write.series_values[_GAS_P] is held[_GAS_P]
 
     def test_a_real_short_series_stays_inline(self) -> None:
-        version_to_write = build_version_to_write(self._network_with(_short()))
+        version_to_write = self._split(_short())
 
-        assert version_to_write.document["parameters"][0]["form"] == "inline"
-        assert version_to_write.rows == []
+        assert version_to_write.document["parameters"][0] == {
+            "component_type": "Generator",
+            "component_name": "gas",
+            "attribute": "p",
+            "values": [0.1, 0.2, 0.3],
+            "form": "inline",
+        }
+        assert version_to_write.series_values == {}
+
+    def test_a_real_short_series_spells_a_non_finite_number_as_a_string(self) -> None:
+        version_to_write = self._split((math.nan, math.inf, -math.inf))
+
+        held = version_to_write.document["parameters"][0]["values"]
+        assert held == ["NaN", "Infinity", "-Infinity"]
+
+    def test_a_real_long_series_keeps_its_tags_in_order(self) -> None:
+        version_to_write = self._split(_long())
+
+        assert list(version_to_write.document["parameters"][0].items()) == [
+            ("component_type", "Generator"),
+            ("component_name", "gas"),
+            ("attribute", "p"),
+            ("form", "parquet"),
+            ("length", len(_long())),
+        ]
 
     def test_a_real_long_series_round_trips(self, dataset: StoredSeries) -> None:
-        version_to_write = build_version_to_write(self._network_with(_long()))
+        version_to_write = self._split(_long())
 
         restored = build_restored_document(
-            version_to_write.document, _write_then_read(dataset, version_to_write.rows)
+            version_to_write.document, _write_then_read(dataset, version_to_write.series_values)
         )
 
         assert restored["parameters"][0]["values"] == list(_long())
@@ -311,7 +413,7 @@ class TestACurveIsNotASeries:
         assert len(parameter["x_values"]) == 600
 
     def test_a_long_curve_writes_no_series_rows(self) -> None:
-        assert build_version_to_write(self._long_curve(600), 512).rows == []
+        assert build_version_to_write(self._long_curve(600), 512).series_values == {}
 
 
 class TestADocumentThatWasAlreadySplit:
@@ -337,7 +439,7 @@ class TestADocumentThatWasAlreadySplit:
         version_to_write = build_version_to_write(self._already_split(), 0)
 
         assert version_to_write.document["parameters"][0]["form"] == "parquet"
-        assert version_to_write.rows == []
+        assert version_to_write.series_values == {}
 
     def test_a_parameter_holding_its_values_still_splits(self) -> None:
         document = {
@@ -354,5 +456,7 @@ class TestADocumentThatWasAlreadySplit:
         version_to_write = build_version_to_write(document, 512)
 
         assert version_to_write.document["parameters"][0]["form"] == "parquet"
-        assert len(version_to_write.rows) == 600
+        assert (
+            version_to_write.series_values[SeriesIdentity("Generator", "gas", "p_set")].size == 600
+        )
         assert version_to_write.series_to_copy_from_previous_version == []

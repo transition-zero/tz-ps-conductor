@@ -75,7 +75,6 @@ tz_ps_constraints._parser:_lex
 tz_ps_constraints._parser:_negate
 tz_ps_constraints._parser:_position
 tz_ps_constraints._parser:_replay
-tz_ps_datawarehouse.adapters.outbound._series_codec:_split_one_parameter
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_DocumentCache._keep
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_whole_second
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename:_carry_the_marker
