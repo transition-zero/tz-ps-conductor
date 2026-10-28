@@ -213,6 +213,18 @@ class ImportNotFoundError(KeyError):
         self.import_id = import_id
 
 
+class WorkflowRunNotFoundError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no workflow run with id {run_id!r}")
+        self.run_id = run_id
+
+
+class WorkflowRunAlreadyExistsError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"a workflow run with id {run_id!r} exists")
+        self.run_id = run_id
+
+
 class IdempotencyConflictError(RuntimeError):
     """Deliberately not a KeyError: the key is known and present — the operation is
     refused by a state precondition, not a missing or duplicate key.

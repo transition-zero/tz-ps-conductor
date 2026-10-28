@@ -34,6 +34,8 @@ from tz_ps_datawarehouse.errors import (
     VersionConflictError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
+    WorkflowRunAlreadyExistsError,
+    WorkflowRunNotFoundError,
 )
 from tz_ps_datawarehouse.factories import (
     build_async_run_store,
@@ -43,6 +45,7 @@ from tz_ps_datawarehouse.factories import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
+from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
@@ -68,6 +71,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     Warehouse,
 )
+from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunStore
 
 # No adapter is exported here: build one with build_warehouse/build_run_store, or
 # reach it at its full path (`tz_ps_datawarehouse.adapters.outbound.sqlite.run_store`)
@@ -84,12 +88,15 @@ __all__ = [
     "LogCap",
     # contracts
     "AsyncDurableRunStore",
+    "AsyncExecutorHeartbeatStore",
     "AsyncNetworkWarehouse",
     "AsyncProjectWarehouse",
     "AsyncRunStore",
     "AsyncWarehouse",
+    "AsyncWorkflowRunStore",
     "DurableRunStore",
     "ImportStore",
+    "ExecutorHeartbeatStore",
     "NetworkWarehouse",
     "ProjectWarehouse",
     "RunFilter",
@@ -102,6 +109,7 @@ __all__ = [
     "ConstraintsChange",
     "SolveResult",
     "Warehouse",
+    "WorkflowRunStore",
     # errors
     "CorruptRecordError",
     "CurrentVersionCannotBeDeletedError",
@@ -126,6 +134,8 @@ __all__ = [
     "VersionNotFoundError",
     "VersionConflictError",
     "VersionHasDerivedVersionsError",
+    "WorkflowRunAlreadyExistsError",
+    "WorkflowRunNotFoundError",
     # factories
     "build_async_run_store",
     "build_async_warehouse",

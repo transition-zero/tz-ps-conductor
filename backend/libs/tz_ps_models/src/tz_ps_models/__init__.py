@@ -136,6 +136,15 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.workflow_run import (
+    RequiredStep,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRecord,
+    WorkflowRunRequest,
+    WorkflowRunState,
+    WorkflowRunStatus,
+)
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
@@ -219,6 +228,13 @@ __all__ = [
     "ValueType",
     "VersionId",
     "VersionInfo",
+    "WorkflowRunStatus",
+    "WorkflowRunRecord",
+    "WorkflowRunRequest",
+    "WorkflowRunState",
+    "StepStatus",
+    "StepRecord",
+    "RequiredStep",
     "CopiedFrom",
     "FailureReason",
     "JobStatus",

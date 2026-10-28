@@ -4,7 +4,6 @@
 
 tz_ps_app.__main__:_detach_stdin
 tz_ps_app.__main__:main
-tz_ps_app.__main__:run_seed
 tz_ps_app.__main__:serve
 tz_ps_app.seed:seed
 tz_ps_calliope.attribute_names:AttributeName.spell
@@ -76,11 +75,7 @@ tz_ps_constraints._parser:_lex
 tz_ps_constraints._parser:_negate
 tz_ps_constraints._parser:_position
 tz_ps_constraints._parser:_replay
-tz_ps_datawarehouse.adapters.outbound.event_loop_thread:EventLoopThread._run
-tz_ps_datawarehouse.adapters.outbound.event_loop_thread:EventLoopThread.run_until_complete
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_DocumentCache._keep
-tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_run_git
-tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_run_ref_transaction
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git:_whole_second
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename:_carry_the_marker
 tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename:_describe
@@ -131,7 +126,6 @@ tz_ps_datawarehouse.adapters.outbound.postgresql._engine:_upgrade_to_head
 tz_ps_datawarehouse.adapters.outbound.postgresql._lineage:_bind_lineage
 tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.env:_apply_migrations
 tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.env:_apply_migrations_at_the_given_url
-tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.env:run_migrations_online
 tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.versions.0002_the_lineage:_added_in
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_network_records
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_project_id
@@ -156,7 +150,6 @@ tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_enable_wal
 tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_retry_on_io_error
 tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_upgrade_to_head
 tz_ps_datawarehouse.adapters.outbound.sqlite._migrations.env:_apply_migrations
-tz_ps_datawarehouse.adapters.outbound.sqlite._migrations.env:run_migrations_online
 tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_advance
 tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_report_refused_outcome
 tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:SqliteRunStore._claim
@@ -200,7 +193,6 @@ tz_ps_http.app:_no_such_run
 tz_ps_http.app:_relocate
 tz_ps_http.app:_reserved_project
 tz_ps_http.app:_results_cannot_be_read
-tz_ps_http.app:_run_has_no_results
 tz_ps_http.app:_series_in_the_way
 tz_ps_http.app:_set_openapi_description.openapi
 tz_ps_http.app:_storage_is_not_writable
@@ -289,7 +281,6 @@ tz_ps_reader_calliope._read_model:listify
 tz_ps_reader_calliope._representable:_refuse
 tz_ps_reader_calliope._representable:_warn_on_other_version
 tz_ps_reader_pypsa._projection:_warn_of_meta
-tz_ps_runner.local_process_solver:LocalProcessSolver._run_process
 tz_ps_runner.local_process_solver:_PipeChannel.send
 tz_ps_runner.local_process_solver:_answer_one_solve
 tz_ps_runner.local_process_solver:_describe_bytes
@@ -310,7 +301,6 @@ tz_ps_solver_calliope._custom_constraints:compile_constraints
 tz_ps_solver_calliope.placement:_place_metadata
 tz_ps_solver_calliope.placement:_place_result
 tz_ps_solver_calliope.placement:place_outputs
-tz_ps_solver_calliope.solve:_run_calliope
 tz_ps_solver_calliope.termination:map_termination_condition
 tz_ps_solver_pypsa._custom_constraints:_compile
 tz_ps_solver_pypsa._custom_constraints:_split_term
@@ -321,14 +311,10 @@ tz_ps_solver_pypsa._solve_log:_Routing._attach
 tz_ps_solver_pypsa._solve_log:_Routing._detach
 tz_ps_solver_pypsa._solve_log:_Routing.attached
 tz_ps_solver_pypsa._solve_log:_SolveOutput.flush
-tz_ps_solver_pypsa._solve_log:_Tail._run
 tz_ps_solver_pypsa._solve_log:_now
 tz_ps_solver_pypsa._solve_log:collect_solve_output
 tz_ps_solver_pypsa.solve:_optimize
 tz_ps_testing.in_memory_object_store:InMemoryObjectStore.exists
-tz_ps_testing.postgresql:_run_as_administrator
-tz_ps_testing.postgresql:_run_as_administrator.run
-tz_ps_testing.postgresql:run_embedded_server
 tz_ps_testing.solve_process_parent:main
 tz_ps_testing.solve_process_stand_ins:_answer_the_output
 tz_ps_testing.solve_process_stand_ins:beat_into
