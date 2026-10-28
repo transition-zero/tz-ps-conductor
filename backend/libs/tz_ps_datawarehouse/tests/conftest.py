@@ -9,8 +9,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
@@ -62,22 +61,6 @@ def restartable_postgresql_server() -> Iterator[PostgresServer]:
 @pytest.fixture()
 def restartable_postgresql_url(restartable_postgresql_server: PostgresServer) -> Iterator[str]:
     yield from create_test_database(build_server_url(restartable_postgresql_server))
-
-
-@pytest.fixture()
-def answered_numbers() -> Iterator[list[str]]:
-    """Every statement whose answer held the column of series numbers, ``values``."""
-    statements: list[str] = []
-
-    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
-        if "values" in [column[0] for column in cursor.description or ()]:
-            statements.append(statement)
-
-    event.listen(Engine, "after_cursor_execute", record)
-    try:
-        yield statements
-    finally:
-        event.remove(Engine, "after_cursor_execute", record)
 
 
 @pytest.fixture()

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -71,6 +71,25 @@ def postgresql_url(postgresql_server: URL) -> Iterator[str]:
     from tz_ps_testing.postgresql import create_test_database
 
     yield from create_test_database(postgresql_server)
+
+
+@pytest.fixture()
+def answered_numbers() -> Iterator[list[str]]:
+    """Every statement whose answer held the column of series numbers, ``values``."""
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    statements: list[str] = []
+
+    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
+        if "values" in [column[0] for column in cursor.description or ()]:
+            statements.append(statement)
+
+    event.listen(Engine, "after_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(Engine, "after_cursor_execute", record)
 
 
 @pytest.fixture
