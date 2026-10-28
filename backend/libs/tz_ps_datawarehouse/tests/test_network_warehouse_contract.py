@@ -831,7 +831,7 @@ class TestALongSeriesSurvives:
         length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
         network = _network()
         network.timesteps = tuple(f"t{index}" for index in range(length))
-        written: dict[tuple[str, str], tuple[float, ...]] = {}
+        written: dict[SeriesIdentity, tuple[float, ...]] = {}
         for offset, name in enumerate(("gas", "wind", "coal")):
             generator = ComponentModel(name=name, component_type="Generator")
             network.add_or_replace(generator)
@@ -843,7 +843,7 @@ class TestALongSeriesSurvives:
                 generator.set_parameter(
                     Parameter(attribute=attribute, values=values), check_capability=False
                 )
-                written[(name, attribute)] = values
+                written[SeriesIdentity("Generator", name, attribute)] = values
         projects.create(ProjectModel(name=KEY.project))
         networks.add(network, "create network")
 
@@ -852,7 +852,9 @@ class TestALongSeriesSurvives:
 
         # Assert
         held = {
-            (component.name, parameter.attribute): parameter.values
+            SeriesIdentity(
+                component.component_type, component.name, parameter.attribute
+            ): parameter.values
             for component in read.components
             for parameter in component.parameters
         }
