@@ -341,9 +341,11 @@ section keeps only what none of them states.
   DBOS checkpoint, and a one-field dataclass would write `{"value": "a/b"}`.
 - **No stored text holds the NUL character.** `StorableText` / `validate_storable_text`
   is the one check. Apply it to every new stored text, in a model, an HTTP schema or a
-  warehouse argument; do not write a second check. A solver log line is the one exception:
-  `LogLine` replaces each NUL with U+FFFD, because a solver may write any character and a
-  refused line would cost its whole batch.
+  warehouse argument; do not write a second check. Two texts replace each NUL with U+FFFD
+  through `normalise_storable_text` instead, because a refusal would lose more than the
+  text: a solver log line (`LogLine`), whose refusal would cost its whole batch, and an
+  import's failure detail (`ImportOutcome.detail`), which can quote the file and whose
+  refusal would cost the import its outcome.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,

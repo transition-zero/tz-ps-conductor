@@ -82,6 +82,23 @@ def test_an_outcome_reads_back_as_recorded(
     assert imported.finished_at is not None
 
 
+def test_a_failure_detail_holding_the_nul_character_keeps_its_other_characters(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    outcome = ImportOutcome.build_failure(
+        ImportFailureReason.INVALID_NETWORK_VALUES, "bus 'b\x000' is not valid"
+    )
+
+    # Act
+    import_store.record_outcome(import_id, outcome)
+
+    # Assert
+    recorded = import_store.get(import_id).outcome
+    assert recorded is not None and recorded.detail == "bus 'b\ufffd0' is not valid"
+
+
 @pytest.mark.parametrize(
     ("second", "expected"),
     [(_SUCCEEDED, RecordResult.DUPLICATE), (_UNREADABLE, RecordResult.CONFLICT)],

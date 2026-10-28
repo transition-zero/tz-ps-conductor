@@ -8,9 +8,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from tz_ps_models.types import NUL_CHARACTER
-
-REPLACEMENT_CHARACTER = "\ufffd"
+from tz_ps_models.types import normalise_storable_text
 
 
 class LogSource(StrEnum):
@@ -43,7 +41,7 @@ class LogLine(BaseModel):
     @classmethod
     def _normalise_text(cls, text: str) -> str:
         """A solver may write any character, and PostgreSQL cannot store the NUL character."""
-        return text.replace(NUL_CHARACTER, REPLACEMENT_CHARACTER)
+        return normalise_storable_text(text)
 
 
 class RunLogLine(BaseModel):
