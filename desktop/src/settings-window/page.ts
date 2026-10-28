@@ -1,0 +1,312 @@
+import type { OwnedKey, OwnedSettings } from "../config-document.ts";
+import type {
+	SaveResult,
+	SettingsBridge,
+	SettingsCheck,
+	SettingsView,
+} from "./bridge.ts";
+
+const GB = 1e9;
+const SVG = "http://www.w3.org/2000/svg";
+
+const bridge = (window as unknown as { settings: SettingsBridge }).settings;
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+	return document.getElementById(id) as T;
+}
+
+const solves = element<HTMLInputElement>("solves");
+const share = element<HTMLInputElement>("share");
+const save = element<HTMLButtonElement>("save");
+const warning = element("warning");
+const refusal = element("refusal");
+const each = element("each");
+const shareRow = element("share-row");
+const fixedRow = element("fixed-row");
+const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
+	solves,
+	share,
+	element<HTMLButtonElement>("solves-down"),
+	element<HTMLButtonElement>("solves-up"),
+	element<HTMLButtonElement>("use-share"),
+];
+
+let view: SettingsView;
+let shownSolves = "";
+let shownShare = "";
+let useShare = false;
+let checked: SettingsCheck | undefined;
+let checks = 0;
+let saving = false;
+
+function formatGigabytes(bytes: number): string {
+	return `${(bytes / GB).toFixed(1)} GB`;
+}
+
+function editable(): boolean {
+	return view.access.kind === "file";
+}
+
+/** Only what the user changed, compared as typed, so a fraction such as 0.333 that does
+ * not survive the round trip through a percentage is not counted as a change. */
+function changes(): Partial<OwnedSettings> {
+	const changed: Partial<Record<OwnedKey, unknown>> = {};
+	if (solves.value !== shownSolves) {
+		changed["durable.worker_concurrency"] = solves.valueAsNumber;
+	}
+	if (share.value !== shownShare) {
+		changed["compute.solve_memory_fraction"] = share.valueAsNumber / 100;
+	}
+	if (useShare) {
+		changed["compute.solve_memory_limit_bytes"] = undefined;
+	}
+	return changed as Partial<OwnedSettings>;
+}
+
+/** Copies the frontend's `FieldControl`: a coloured border, and an icon whose tooltip
+ * holds the message, which is also the control's accessible description. */
+function showMessage(
+	controlId: string,
+	message: string | undefined,
+	kind: "error" | "warning",
+): void {
+	const control = element(controlId);
+	const target = control.querySelector("input") ?? control.firstElementChild;
+	control.querySelector(".message")?.remove();
+	control.dataset.state = message === undefined ? "" : kind;
+	if (!(target instanceof HTMLElement)) {
+		return;
+	}
+	const messageId = `${controlId}-message`;
+	if (message === undefined) {
+		target.removeAttribute("aria-invalid");
+		target.removeAttribute("aria-describedby");
+		return;
+	}
+	if (kind === "error") {
+		target.setAttribute("aria-invalid", "true");
+	} else {
+		target.removeAttribute("aria-invalid");
+	}
+	target.setAttribute("aria-describedby", messageId);
+	const holder = document.createElement("span");
+	holder.className = "message";
+	const spoken = document.createElement("span");
+	spoken.id = messageId;
+	spoken.className = "sr-only";
+	spoken.setAttribute("role", kind === "error" ? "alert" : "status");
+	spoken.textContent = message;
+	const tooltip = document.createElement("span");
+	tooltip.className = "tooltip";
+	tooltip.setAttribute("aria-hidden", "true");
+	tooltip.textContent = message;
+	holder.append(icon(), spoken, tooltip);
+	control.append(holder);
+}
+
+function icon(): SVGSVGElement {
+	const svg = document.createElementNS(SVG, "svg");
+	svg.setAttribute("viewBox", "0 0 16 16");
+	svg.setAttribute("aria-hidden", "true");
+	svg.classList.add("icon");
+	const circle = document.createElementNS(SVG, "circle");
+	circle.setAttribute("cx", "8");
+	circle.setAttribute("cy", "8");
+	circle.setAttribute("r", "7");
+	const mark = document.createElementNS(SVG, "path");
+	mark.setAttribute("d", "M8 4v5M8 11.2v.1");
+	svg.append(circle, mark);
+	return svg;
+}
+
+function render(): void {
+	const readOnly = !editable();
+	const hasLimit =
+		!useShare &&
+		view.settings["compute.solve_memory_limit_bytes"] !== undefined;
+	shareRow.hidden = hasLimit;
+	fixedRow.hidden = !hasLimit;
+	for (const control of controls) {
+		control.disabled = readOnly || saving;
+	}
+	const errors = checked?.errors ?? {};
+	showMessage(
+		"solves-control",
+		errors["durable.worker_concurrency"] ??
+			(checked?.overcommitted
+				? "Together, the solves may use more than 80% of memory"
+				: undefined),
+		errors["durable.worker_concurrency"] === undefined ? "warning" : "error",
+	);
+	showMessage(
+		"share-control",
+		errors["compute.solve_memory_fraction"],
+		"error",
+	);
+	showMessage(
+		"fixed-control",
+		errors["compute.solve_memory_limit_bytes"],
+		"error",
+	);
+	const valid = Object.keys(errors).length === 0;
+	each.hidden = checked === undefined || !valid;
+	if (checked !== undefined) {
+		each.textContent = `Each solve may use up to ${formatGigabytes(checked.solveBytes)}.`;
+	}
+	save.disabled =
+		readOnly ||
+		saving ||
+		!valid ||
+		!warning.hidden ||
+		Object.keys(changes()).length === 0;
+	element<HTMLButtonElement>("cancel").disabled = saving;
+}
+
+async function recheck(): Promise<void> {
+	const asked = ++checks;
+	const result = await bridge.check(changes());
+	if (asked === checks) {
+		checked = result;
+		render();
+	}
+}
+
+function showRefusal(message: string | undefined): void {
+	refusal.hidden = message === undefined;
+	refusal.textContent = message ?? "";
+}
+
+function showReadOnly(): void {
+	const note = element("read-only");
+	const text = element("read-only-text");
+	const openFile = element<HTMLButtonElement>("open-file");
+	const { access } = view;
+	note.hidden = access.kind === "file";
+	openFile.hidden = access.kind !== "unreadable";
+	text.textContent =
+		access.kind === "unreadable"
+			? `${access.path} cannot be read, so these settings cannot be changed here: ${access.error}`
+			: access.kind === "inline"
+				? access.error === undefined
+					? "TZ_PS_COMPOSER_CONFIG holds these settings, so they cannot be changed here."
+					: `TZ_PS_COMPOSER_CONFIG cannot be read: ${access.error}`
+				: "";
+}
+
+async function load(): Promise<void> {
+	view = await bridge.view();
+	const { settings, machine } = view;
+	shownSolves = String(settings["durable.worker_concurrency"]);
+	shownShare = String(
+		Math.round(settings["compute.solve_memory_fraction"] * 1000) / 10,
+	);
+	useShare = false;
+	solves.value = shownSolves;
+	solves.max = String(machine.cpus);
+	share.value = shownShare;
+	element("share-of").textContent =
+		`% of ${formatGigabytes(machine.memoryBytes)}`;
+	const limit = settings["compute.solve_memory_limit_bytes"];
+	element("fixed").textContent =
+		limit === undefined
+			? ""
+			: `${formatGigabytes(limit)} per solve, set in the config file`;
+	showReadOnly();
+	await recheck();
+}
+
+async function submit(restartNow: boolean): Promise<void> {
+	saving = true;
+	warning.hidden = true;
+	showRefusal(undefined);
+	render();
+	let result: SaveResult;
+	try {
+		result = await bridge.save(changes(), restartNow);
+	} catch (error) {
+		saving = false;
+		showRefusal((error as Error).message);
+		render();
+		return;
+	}
+	saving = false;
+	switch (result.outcome) {
+		case "applied":
+		case "stopped":
+			window.close();
+			return;
+		case "runs in progress":
+			element("warning-text").textContent =
+				`${result.count} ${result.count === 1 ? "solve is" : "solves are"} running. If you restart now, they start again from their last checkpoint.`;
+			warning.hidden = false;
+			element("restart-now").focus();
+			break;
+		case "invalid":
+			checked = { ...(checked as SettingsCheck), errors: result.errors };
+			break;
+		case "read-only":
+			await load();
+			break;
+		case "rolled back":
+			showRefusal(
+				`Composer went back to the previous settings. ${result.message}`,
+			);
+			break;
+	}
+	render();
+}
+
+function step(by: number): void {
+	const next =
+		(Number.isNaN(solves.valueAsNumber) ? 0 : solves.valueAsNumber) + by;
+	solves.value = String(Math.min(Math.max(next, 1), view.machine.cpus));
+	void recheck();
+}
+
+function selectTab(tab: HTMLElement): void {
+	for (const other of document.querySelectorAll<HTMLElement>('[role="tab"]')) {
+		const selected = other === tab;
+		other.setAttribute("aria-selected", String(selected));
+		other.tabIndex = selected ? 0 : -1;
+		element(other.getAttribute("aria-controls") ?? "").hidden = !selected;
+	}
+	tab.focus();
+}
+
+function moveTab(event: KeyboardEvent): void {
+	const tabs = [...document.querySelectorAll<HTMLElement>('[role="tab"]')];
+	const at = tabs.indexOf(event.target as HTMLElement);
+	const by =
+		event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+	const next = tabs[(at + by + tabs.length) % tabs.length];
+	if (by !== 0 && next !== undefined) {
+		event.preventDefault();
+		selectTab(next);
+	}
+}
+
+for (const tab of document.querySelectorAll<HTMLElement>('[role="tab"]')) {
+	tab.addEventListener("click", () => selectTab(tab));
+	tab.addEventListener("keydown", moveTab);
+}
+solves.addEventListener("input", () => void recheck());
+share.addEventListener("input", () => void recheck());
+element("solves-down").addEventListener("click", () => step(-1));
+element("solves-up").addEventListener("click", () => step(1));
+element("use-share").addEventListener("click", () => {
+	useShare = true;
+	render();
+	share.focus();
+	void recheck();
+});
+element("open-file").addEventListener("click", () => void bridge.openFile());
+element("cancel").addEventListener("click", () => window.close());
+save.addEventListener("click", () => void submit(false));
+element("restart-now").addEventListener("click", () => void submit(true));
+element("warning-cancel").addEventListener("click", () => {
+	warning.hidden = true;
+	render();
+	save.focus();
+});
+
+void load();

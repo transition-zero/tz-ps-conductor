@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { availableParallelism, homedir, totalmem } from "node:os";
 import path from "node:path";
 import {
 	app,
@@ -18,12 +18,15 @@ import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { readSettings } from "./settings.ts";
+import { SettingsController } from "./settings-window/controller.ts";
+import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import {
 	BackendSupervisor,
 	type ReadyBackend,
 	RootInUseError,
 } from "./supervisor.ts";
 import {
+	countRunsInProgress,
 	GITHUB_VARIABLE,
 	isRunInProgress,
 	readGhToken,
@@ -114,6 +117,24 @@ function run(): void {
 			failed: (error) => void failed(error),
 		},
 	});
+
+	const settingsWindow = new SettingsWindow(
+		new SettingsController({
+			env: process.env,
+			home: homedir(),
+			machine: { cpus: availableParallelism(), memoryBytes: totalmem() },
+			backend: supervisor,
+			countRuns: async () =>
+				backendOrigin === undefined
+					? 0
+					: await countRunsInProgress(backendOrigin),
+			onApplying: () => {
+				backendOrigin = undefined;
+				void window?.loadURL(statusPage("Applying settings…"));
+			},
+		}),
+		app.isPackaged ? undefined : DEV_ICON,
+	);
 
 	function showBackend({ url, pid }: ReadyBackend): void {
 		console.log(`Backend ${pid} listening at ${url}`);
@@ -343,12 +364,43 @@ function run(): void {
 				click: () => void shell.openPath(settings.logDirectory),
 			},
 		);
+		const settingsItem: MenuItemConstructorOptions = {
+			id: "settings",
+			label: "Settings…",
+			accelerator: "CmdOrCtrl+,",
+			click: () => settingsWindow.open(),
+		};
+		// The roles appMenu and fileMenu take no extra item, so both are written out.
+		const appAndFileMenus: MenuItemConstructorOptions[] =
+			process.platform === "darwin"
+				? [
+						{
+							label: app.name,
+							submenu: [
+								{ role: "about" },
+								{ type: "separator" },
+								settingsItem,
+								{ type: "separator" },
+								{ role: "services" },
+								{ type: "separator" },
+								{ role: "hide" },
+								{ role: "hideOthers" },
+								{ role: "unhide" },
+								{ type: "separator" },
+								{ role: "quit" },
+							],
+						},
+						{ role: "fileMenu" },
+					]
+				: [
+						{
+							label: "File",
+							submenu: [settingsItem, { type: "separator" }, { role: "quit" }],
+						},
+					];
 		Menu.setApplicationMenu(
 			Menu.buildFromTemplate([
-				...(process.platform === "darwin"
-					? [{ role: "appMenu" as const }]
-					: []),
-				{ role: "fileMenu" },
+				...appAndFileMenus,
 				{ role: "editMenu" },
 				{ role: "viewMenu" },
 				{ role: "windowMenu" },
@@ -427,7 +479,7 @@ function run(): void {
 
 	function keepToBackend(contents: WebContents): void {
 		contents.on("will-navigate", (event, url) => {
-			if (!isBackend(url)) {
+			if (!isBackend(url) && !isSettingsPage(url)) {
 				event.preventDefault();
 				openExternally(url);
 			}

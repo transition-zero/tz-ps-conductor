@@ -20,6 +20,7 @@ export default defineConfig({
 				"settings.spec.ts",
 				"config-document.spec.ts",
 				"settings-apply.spec.ts",
+				"settings-controller.spec.ts",
 				"payload.spec.ts",
 				"updates.spec.ts",
 				"preferences.spec.ts",

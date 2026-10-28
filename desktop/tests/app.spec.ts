@@ -1,13 +1,14 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
 	_electron,
@@ -17,6 +18,7 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
+import { calculateSolveMemory } from "../src/config-document.ts";
 import {
 	BACKEND_VARIABLE,
 	CONFIG_VARIABLE,
@@ -113,13 +115,12 @@ function environment(
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
 		GH_TOKEN: TOKEN,
-		...extra,
 	};
 	if (backend !== undefined) {
 		env[BACKEND_VARIABLE] = backend;
 	}
 	delete env[CONFIG_VARIABLE];
-	return env;
+	return { ...env, ...extra };
 }
 
 async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
@@ -772,5 +773,360 @@ test("with no gh, does not fail and links the releases page", async () => {
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
 	expect(github.requests.some((request) => request.authorized)).toBe(false);
 	await expectProjectsPage(page);
+	await app.close();
+});
+
+const fakeBackend = path.join(
+	import.meta.dirname,
+	"fixtures",
+	"fake-backend.mjs",
+);
+const GB = 1e9;
+
+function settingsFile(): string {
+	return path.join(scratch, "config.json");
+}
+
+function readSettingsFile(): unknown {
+	return JSON.parse(readFileSync(settingsFile(), "utf8"));
+}
+
+/** The app on the fake backend, with its config document at `settingsFile()`. */
+async function launchOnFakeBackend(
+	document: unknown,
+	extra: NodeJS.ProcessEnv = {},
+): Promise<Launched> {
+	test.skip(
+		process.platform === "win32",
+		"The stand-in backend is a script, which Windows will not run as a backend",
+	);
+	const command = path.join(scratch, "fake-backend");
+	writeFileSync(
+		command,
+		`#!/bin/sh\nexec '${process.execPath}' '${fakeBackend}' "$@"\n`,
+		{ mode: 0o755 },
+	);
+	const state = path.join(scratch, "fake-backend-state");
+	mkdirSync(state, { recursive: true });
+	writeFileSync(settingsFile(), JSON.stringify(document));
+	const launched = await launch({
+		[BACKEND_VARIABLE]: command,
+		[CONFIG_VARIABLE]: settingsFile(),
+		FAKE_BACKEND_STATE: state,
+		...extra,
+	});
+	await expect.poll(() => launched.backendPids().length).toBe(1);
+	await expect(launched.page.getByText("fake backend")).toBeVisible();
+	return launched;
+}
+
+async function openSettings(app: ElectronApplication): Promise<Page> {
+	const known = new Set(app.windows());
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("settings")?.click(),
+	);
+	await expect
+		.poll(() => app.windows().filter((shown) => !known.has(shown)).length)
+		.toBe(1);
+	const settings = app.windows().find((shown) => !known.has(shown)) as Page;
+	await expect(settings.getByLabel("Solves at once")).toBeVisible();
+	return settings;
+}
+
+/** Every page the main window showed, a status page as its text. */
+function recordShown(page: Page): string[] {
+	const shown: string[] = [];
+	page.on("framenavigated", (frame) => {
+		if (frame === page.mainFrame()) {
+			const url = frame.url();
+			shown.push(
+				url.startsWith("data:")
+					? decodeURIComponent(url).replace(/<[^>]*>/g, " ")
+					: url,
+			);
+		}
+	});
+	return shown;
+}
+
+test("Settings… opens one settings window, and opening it again focuses that window", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app);
+	const id = await app.evaluate(({ BrowserWindow }) => {
+		const shown = BrowserWindow.getAllWindows().find(
+			(candidate) => candidate.getTitle() === "Settings",
+		);
+		shown?.minimize();
+		return shown?.id;
+	});
+	const minimized = await expect
+		.poll(
+			() =>
+				app.evaluate(
+					({ BrowserWindow }, shown) =>
+						BrowserWindow.fromId(shown ?? 0)?.isMinimized(),
+					id,
+				),
+			{ timeout: 5_000 },
+		)
+		.toBe(true)
+		.then(
+			() => true,
+			() => false,
+		);
+	if (!minimized) {
+		expect(
+			process.platform,
+			"minimize failed on a desktop with a window manager",
+		).toBe("linux");
+	}
+
+	// Act
+	await app.evaluate(({ Menu }) =>
+		Menu.getApplicationMenu()?.getMenuItemById("settings")?.click(),
+	);
+
+	// Assert
+	const item = await app.evaluate(({ Menu }) => {
+		const found = Menu.getApplicationMenu()?.getMenuItemById("settings");
+		return { label: found?.label, accelerator: found?.accelerator };
+	});
+	expect(item).toEqual({ label: "Settings…", accelerator: "CmdOrCtrl+," });
+	await expect
+		.poll(() =>
+			app.evaluate(
+				({ BrowserWindow }, shown) => ({
+					windows: BrowserWindow.getAllWindows().length,
+					minimized: BrowserWindow.fromId(shown ?? 0)?.isMinimized(),
+				}),
+				id,
+			),
+		)
+		.toEqual({ windows: 2, minimized: false });
+	await settings.waitForTimeout(500);
+	expect(
+		await app.evaluate(
+			({ BrowserWindow }) => BrowserWindow.getAllWindows().length,
+		),
+	).toBe(2);
+	await expect(settings.getByRole("tab")).toHaveText([
+		"Storage",
+		"Solving",
+		"Diagnostics",
+		"Advanced",
+	]);
+	await app.close();
+});
+
+test("the Solving tab shows the memory for solves as a share of the machine's, and what each solve may use", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_fraction: 0.5 },
+	});
+	const memory = totalmem();
+	const settings = await openSettings(app);
+
+	// Act
+	await settings.getByLabel("Solves at once").fill("1");
+
+	// Assert
+	await expect(settings.getByRole("tab", { name: "Solving" })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+	await expect(settings.getByLabel("Memory for solves")).toHaveValue("50");
+	await expect(
+		settings.getByText(`% of ${(memory / GB).toFixed(1)} GB`),
+	).toBeVisible();
+	const each = calculateSolveMemory(memory, 0.5, 1).solveBytes;
+	await expect(
+		settings.getByText(
+			`Each solve may use up to ${(each / GB).toFixed(1)} GB.`,
+		),
+	).toBeVisible();
+	await app.close();
+});
+
+test("a hand-set limit shows as fixed, and Use a share of memory brings the share back", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_limit_bytes: 6 * GB },
+	});
+	const settings = await openSettings(app);
+	await expect(
+		settings.getByText("6.0 GB per solve, set in the config file"),
+	).toBeVisible();
+	await expect(settings.getByLabel("Memory for solves")).toBeHidden();
+	await expect(
+		settings.getByRole("button", { name: "Save and restart" }),
+	).toBeDisabled();
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for solves")).toHaveValue("80");
+	await expect(
+		settings.getByRole("button", { name: "Save and restart" }),
+	).toBeEnabled();
+	await app.close();
+});
+
+test("Save is disabled until something changes, and a share out of range is refused on its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app);
+	const save = settings.getByRole("button", { name: "Save and restart" });
+	const share = settings.getByLabel("Memory for solves");
+	await expect(save).toBeDisabled();
+
+	// Act
+	await share.fill("5");
+
+	// Assert
+	await expect(share).toHaveAttribute("aria-invalid", "true");
+	await expect(share).toHaveAccessibleDescription("Use 10% to 95%");
+	await expect(save).toBeDisabled();
+	await share.fill("50");
+	await expect(share).not.toHaveAttribute("aria-invalid");
+	await expect(save).toBeEnabled();
+	await share.fill("80");
+	await expect(save).toBeDisabled();
+	await app.close();
+});
+
+test("with solves queued or running, Save warns with the count and restarts only on Restart now", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{},
+		{ FAKE_BACKEND_RUNS: "queued,running,succeeded" },
+	);
+	const origin = new URL(page.url()).origin;
+	const shown = recordShown(page);
+	const settings = await openSettings(app);
+	await settings.getByLabel("Solves at once").fill("1");
+	const save = settings.getByRole("button", { name: "Save and restart" });
+	await save.click();
+	const warning = settings.getByRole("alertdialog");
+	await expect(warning).toContainText("2 solves are running.");
+	await warning.getByRole("button", { name: "Cancel" }).click();
+	await expect(warning).toBeHidden();
+	expect(readSettingsFile()).toEqual({});
+	expect(backendPids()).toHaveLength(1);
+
+	// Act
+	await save.click();
+	await warning.getByRole("button", { name: "Restart now" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(shown.some((text) => text.includes("Applying settings…"))).toBe(true);
+	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	await expect.poll(() => app.windows().length).toBe(1);
+	await app.close();
+});
+
+test("a save the backend refuses is rolled back, and the window says why", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ FAKE_BACKEND_REFUSE: "durable" },
+	);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app);
+	await settings.getByLabel("Solves at once").fill("1");
+
+	// Act
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+
+	// Assert
+	await expect(settings.getByRole("alert")).toContainText(
+		"invalid 'compute' config: 1 validation error for ComputeConfig",
+	);
+	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	expect(new URL(page.url()).origin).toBe(origin);
+	await app.close();
+});
+
+test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend(
+		{},
+		{
+			[CONFIG_VARIABLE]: JSON.stringify({ durable: { worker_concurrency: 1 } }),
+		},
+	);
+
+	// Act
+	const settings = await openSettings(app);
+
+	// Assert
+	await expect(settings.getByRole("note")).toContainText(CONFIG_VARIABLE);
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await expect(settings.getByLabel("Memory for solves")).toBeDisabled();
+	await expect(
+		settings.getByRole("button", { name: "Save and restart" }),
+	).toBeDisabled();
+	await app.close();
+});
+
+test("a settings file that cannot be read shows read-only, with its error, and opens in an editor", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	writeFileSync(settingsFile(), "{ not json");
+	await app.evaluate(({ shell }) => {
+		const seen = globalThis as { opened?: string[] };
+		seen.opened = [];
+		shell.openPath = async (opened: string) => {
+			seen.opened?.push(opened);
+			return "";
+		};
+	});
+	const settings = await openSettings(app);
+
+	// Act
+	await settings.getByRole("button", { name: "Open in editor" }).click();
+
+	// Assert
+	await expect(settings.getByRole("note")).toContainText(settingsFile());
+	await expect(settings.getByRole("note")).toContainText("JSON");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await expect
+		.poll(() =>
+			app.evaluate(() => (globalThis as { opened?: string[] }).opened),
+		)
+		.toEqual([settingsFile()]);
+	await app.close();
+});
+
+test("Save and restart runs the real backend with the new settings, on the same origin", async () => {
+	// Arrange
+	writeFileSync(settingsFile(), "{}");
+	const { app, page, backendPids } = await launch({
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app);
+
+	// Act
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByLabel("Memory for solves").fill("50");
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expectProjectsPage(page);
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(readSettingsFile()).toEqual({
+		compute: { solve_memory_fraction: 0.5 },
+		durable: { worker_concurrency: 1 },
+	});
 	await app.close();
 });

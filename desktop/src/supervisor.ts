@@ -10,6 +10,9 @@ const STDERR_TAIL_CHARACTERS = 8_192;
 const ERROR_PREFIX = /^\S+: error: /;
 // asyncio's wording for a failed bind, which uvicorn logs before it exits.
 const PORT_TAKEN = /error while attempting to bind on address/;
+const STARTUP_FAILED = /Application startup failed/;
+// A traceback's closing line: the exception's qualified name, then its message.
+const EXCEPTION_LINE = /^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception): /;
 
 export interface BackendCommand {
 	readonly command: string;
@@ -294,9 +297,18 @@ function readListeningUrl(line: string): string | undefined {
 	return undefined;
 }
 
+/** After uvicorn's "Application startup failed", which says nothing, the message of the
+ * last exception in the traceback before it. */
 function lastErrorLine(stderr: string): string {
 	const lines = stderr.split(/\r?\n/).filter((line) => line.trim() !== "");
-	return (lines.at(-1) ?? "").replace(ERROR_PREFIX, "");
+	const last = lines.at(-1) ?? "";
+	if (STARTUP_FAILED.test(last)) {
+		const raised = lines.findLast((line) => EXCEPTION_LINE.test(line));
+		if (raised !== undefined) {
+			return raised.replace(EXCEPTION_LINE, "");
+		}
+	}
+	return last.replace(ERROR_PREFIX, "");
 }
 
 function describeExit(exit: BackendExit): string {

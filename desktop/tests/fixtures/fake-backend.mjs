@@ -68,10 +68,34 @@ if (mode === "config-error") {
 	process.exit(2);
 }
 
-// What uvicorn prints, and its exit code, when the app's lifespan refuses to start.
-if (mode === "startup-failure") {
+// The tail of what the backend prints, and its exit code, when the app's lifespan
+// refuses to start. FAKE_BACKEND_REFUSE names a top-level key of the config document
+// that the lifespan refuses.
+const refused = process.env.FAKE_BACKEND_REFUSE;
+if (
+	mode === "startup-failure" ||
+	(refused !== undefined &&
+		config !== undefined &&
+		JSON.parse(config)[refused] !== undefined)
+) {
 	process.stderr.write(
-		"ERROR:    Traceback (most recent call last):\nERROR:    Application startup failed. Exiting.\n",
+		[
+			"2026-10-28 15:21:06,096 ERROR uvicorn.error Traceback (most recent call last):",
+			'  File "dependencies.py", line 177, in get_config',
+			"pydantic_core._pydantic_core.ValidationError: 1 validation error for ComputeConfig",
+			"",
+			"The above exception was the direct cause of the following exception:",
+			"",
+			"Traceback (most recent call last):",
+			'  File "dependencies.py", line 179, in get_config',
+			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
+			"solve_memory_fraction",
+			"  Input should be less than or equal to 0.95 [type=less_than_equal, input_value=2, input_type=int]",
+			"    For further information visit https://errors.pydantic.dev/2.14/v/less_than_equal",
+			"",
+			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
+			"",
+		].join("\n"),
 	);
 	process.exit(3);
 }
