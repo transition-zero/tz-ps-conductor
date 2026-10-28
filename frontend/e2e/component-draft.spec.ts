@@ -359,6 +359,54 @@ test("a bool field flips with a click or Space, and resets to its default", asyn
 	await expect(draftBar(page)).toContainText("1 unsaved change");
 });
 
+test("a drag selects a rectangle of cells, which Ctrl+C copies", async ({
+	page,
+	context,
+	request,
+}, testInfo) => {
+	// Arrange
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	const { project, network } = await iberia(request, {
+		project: uniqueName(testInfo, "Iberia"),
+		network: "Iberia 2030",
+	});
+	await page.goto(componentsUrl(project, network, "generators"));
+	await expect(cell(page, "es-wind", "p_nom")).toHaveText("30,000");
+
+	// Act
+	await cell(page, "es-wind", "name").hover();
+	await page.mouse.down();
+	await cell(page, "es-solar", "p_nom").hover();
+	await page.mouse.up();
+	await page.keyboard.press("ControlOrMeta+c");
+
+	// Assert
+	for (const [row, column] of [
+		["es-wind", "name"],
+		["es-wind", "p_nom"],
+		["es-solar", "name"],
+		["es-solar", "p_nom"],
+	] as const) {
+		await expect(cell(page, row, column)).toHaveClass(/\bdata-grid-range\b/);
+	}
+	await expect(cell(page, "es-gas", "name")).not.toHaveClass(
+		/\bdata-grid-range\b/,
+	);
+	const copied = await page.evaluate(() => navigator.clipboard.readText());
+	expect(
+		copied
+			.split("\n")
+			.map((line) => {
+				const cells = line.split("\t");
+				return [cells[0], cells.at(-1)];
+			})
+			.sort(),
+	).toEqual([
+		["es-solar", "25000"],
+		["es-wind", "30000"],
+	]);
+});
+
 test.describe("series", () => {
 	test("Upload CSV in the series sheet replaces a series as a new version", async ({
 		page,

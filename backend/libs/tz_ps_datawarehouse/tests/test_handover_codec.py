@@ -228,8 +228,8 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
 def test_a_long_series_the_handover_replaces_leaves_no_rows_behind(
     store: InMemoryObjectStore,
 ) -> None:
-    # split_long_series has already taken this series out of the document and into rows.
-    # Leaving them there writes the old numbers and the handover's into one parquet,
+    # build_version_to_write has already taken this series out of the document. Leaving
+    # it in series_values writes the old numbers and the handover's into one parquet,
     # under a document declaring a single length.
     from tz_ps_datawarehouse.adapters.outbound._series_codec import (
         VersionToWrite,

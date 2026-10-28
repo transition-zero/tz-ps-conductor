@@ -291,7 +291,7 @@ test("the action is absent for a type with no capital cost", async () => {
 	await screen.findByTestId(gridTestId.rowNode("B1"));
 
 	// Assert
-	expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: /Columns/ })).toBeInTheDocument();
 	expect(
 		screen.queryByRole("button", { name: "Cost calculator" }),
 	).not.toBeInTheDocument();
