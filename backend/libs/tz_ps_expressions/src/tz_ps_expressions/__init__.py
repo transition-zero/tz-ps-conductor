@@ -14,10 +14,12 @@ from tz_ps_expressions._tree import (
     normalise_constraint,
 )
 from tz_ps_expressions.errors import ConstraintError, ConstraintSyntaxError
+from tz_ps_expressions.kinds import AttributeKind
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "AttributeKind",
     "Constant",
     "ConstraintError",
     "ConstraintSyntaxError",

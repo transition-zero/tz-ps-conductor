@@ -6,6 +6,7 @@ from typing import Any, ClassVar, Literal
 
 import pytest
 from pydantic import ValidationError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
@@ -41,6 +42,7 @@ def _build_parameter_type(
         display_name=name,
         series_support=series_support,
         is_output_field=output_field,
+        kind=AttributeKind.RESULT if output_field else AttributeKind.INPUT,
     )
 
 

@@ -13,6 +13,7 @@ from typing import Any, NamedTuple
 import pytest
 from tz_ps_datawarehouse import RunFilter, RunRequest, RunStore, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
+from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -88,6 +89,7 @@ class _FauxFramework(Framework):
                         series_support=SeriesSupport.OPTIONAL,
                         display_name="p",
                         is_output_field=True,
+                        kind=AttributeKind.RESULT,
                     ),
                 ),
             ),

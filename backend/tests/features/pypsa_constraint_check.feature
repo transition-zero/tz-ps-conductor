@@ -130,7 +130,7 @@ Feature: PyPSA checks the names and filters of a network's custom constraints
           {
             "name": "typo",
             "problems": [
-              {"severity": "error", "message": "`Link.p` is not a quantity a constraint can use. Link offers `Link.p_nom`, `Link.p0` and `Link.p1`.", "position": 9}
+              {"severity": "error", "message": "`Link.p` is not a quantity a constraint can use. Link's variables are `Link.p_nom`, `Link.p0` and `Link.p1`.", "position": 9}
             ],
             "quantities": []
           },
