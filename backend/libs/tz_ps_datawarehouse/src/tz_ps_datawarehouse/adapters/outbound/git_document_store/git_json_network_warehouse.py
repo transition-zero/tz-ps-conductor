@@ -37,6 +37,7 @@ from typing import Any, NamedTuple, TypeVar
 
 from pydantic import ValidationError
 from tz_ps_models import (
+    ComponentSlice,
     CopiedFrom,
     FloatArray,
     NetworkAlias,
@@ -86,7 +87,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
-    list_held_series,
     write_input_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
@@ -95,6 +95,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror impor
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
     NetworkRenameIntent,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_document import (
+    build_network_document,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
@@ -1074,26 +1077,32 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        read = self._read_document(key, version_id)
+        read = self._read_document(key, version_id, None)
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(read.record, read.series)
 
     def get_document(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSlice | None = None,
     ) -> NetworkDocument:
-        read = self._read_document(key, version_id)
+        read = self._read_document(key, version_id, components)
         logger.debug("read the document of network %r (project %r)", key.name, key.project)
         return read
 
-    def _read_document(self, key: NetworkKey, version_id: VersionId | None) -> NetworkDocument:
+    def _read_document(
+        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSlice | None
+    ) -> NetworkDocument:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
-        record = self._read_record_at_commit(name, commit_sha)
         document = self._read_document_at_commit(name, commit_sha)
-        return NetworkDocument(
+        record = self._build_record_at_commit(name, commit_sha, document)
+        return build_network_document(
             record if record.key == key else record.model_copy(update={"key": key}),
             document,
-            tuple(list_held_series(document)),
+            components,
         )
 
     def _write_the_handover(
@@ -1236,7 +1245,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_record_at_commit(self, name_segment: str, commit_sha: str) -> NetworkRecord:
-        document = self._read_document_at_commit(name_segment, commit_sha)
+        return self._build_record_at_commit(
+            name_segment, commit_sha, self._read_document_at_commit(name_segment, commit_sha)
+        )
+
+    def _build_record_at_commit(
+        self, name_segment: str, commit_sha: str, document: dict[str, Any]
+    ) -> NetworkRecord:
         created_at = self._reads.read_root_commit_date(commit_sha)
         version = _build_version_info_from_commit(
             commit_sha, self._reads.read_commit_metadata(commit_sha)

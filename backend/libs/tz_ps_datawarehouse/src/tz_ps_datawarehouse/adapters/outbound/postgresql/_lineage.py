@@ -3,6 +3,7 @@ versions of a segment added, less the rows they removed."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence, Set
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
@@ -11,7 +12,9 @@ from sqlalchemy import (
     Integer,
     Row,
     Select,
+    Subquery,
     Table,
+    Text,
     and_,
     any_,
     case,
@@ -23,6 +26,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_models import ComponentKey
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
@@ -164,11 +168,44 @@ def build_values_in_version_without_series_query(lineage: Lineage) -> Select[Any
     """Every value row in the version, a series with its ``length`` in place of its numbers and a
     curve's numbers as ``curve_values``."""
     in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    return _build_values_without_series_query(in_version)
+
+
+def build_component_values_without_series_query(
+    lineage: Lineage, components: Sequence[ComponentKey]
+) -> Select[Any]:
+    """As ``build_values_in_version_without_series_query``, for the rows whose type and name
+    are each held by one of ``components``, so a caller drops a row that pairs one
+    component's type with another's name."""
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    types = {component.component_type for component in components}
+    names = {component.name for component in components}
+    return _build_values_without_series_query(in_version).where(
+        in_version.c.component_type == any_(_build_text_array(types)),
+        in_version.c.component_name == any_(_build_text_array(names)),
+    )
+
+
+def _build_values_without_series_query(in_version: Subquery) -> Select[Any]:
     is_series = in_version.c.value_kind == SERIES
     return select(
         *(column for column in in_version.c if column.name != "values"),
         case((is_series, None), else_=in_version.c["values"]).label("curve_values"),
     )
+
+
+def build_components_of_types_query(lineage: Lineage, component_types: Set[str]) -> Select[Any]:
+    """The type and name of each component in the version whose type, as stored, is one of
+    ``component_types``."""
+    in_version = build_rows_in_version_query(COMPONENTS, lineage).subquery("components_in_version")
+    return select(in_version.c.component_type, in_version.c.name).where(
+        in_version.c.component_type == any_(_build_text_array(component_types))
+    )
+
+
+def _build_text_array(texts: Set[str]) -> ColumnElement[list[str]]:
+    """One array parameter: asyncpg takes at most 32,767, and a whole type can hold more."""
+    return literal(sorted(texts), ARRAY(Text))
 
 
 def build_component_count_query(lineage: Lineage) -> Select[Any]:

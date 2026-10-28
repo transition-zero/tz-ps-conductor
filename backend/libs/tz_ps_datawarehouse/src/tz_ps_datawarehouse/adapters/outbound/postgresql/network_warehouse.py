@@ -14,6 +14,8 @@ from sqlalchemy import Row, Select, delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
+    ComponentKey,
+    ComponentSlice,
     CopiedFrom,
     HeldSeries,
     NetworkAlias,
@@ -72,6 +74,8 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     VALUES,
     VersionAt,
     build_child_lineage,
+    build_component_values_without_series_query,
+    build_components_of_types_query,
     build_rows_in_version_query,
     build_values_in_version_without_series_query,
     find_version,
@@ -142,6 +146,7 @@ class _VersionRows(NamedTuple):
     components: list[Row[Any]]
     values: list[Row[Any]]
     record: Row[Any]
+    component_total: int | None = None
 
     def build_record(self, key: NetworkKey) -> NetworkRecord:
         return build_network_record(key, self.record)
@@ -369,10 +374,51 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             record = await _get_record_row(connection, key, network, version_id)
             return _VersionRows(found, list(components), list(values), record)
 
+    async def _read_page_without_series(
+        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSlice
+    ) -> _VersionRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            stored_types = {
+                component_type
+                for component_type in build_network_record(key, record).component_counts
+                if components.is_type_selected(component_type)
+            }
+            held = await connection.execute(
+                build_components_of_types_query(found.lineage, stored_types)
+            )
+            by_key = {ComponentKey(row.name, row.component_type): row for row in held}
+            page = components.build_page(by_key)
+            values = await connection.execute(
+                build_component_values_without_series_query(found.lineage, page.keys)
+            )
+        on_page = set(page.keys)
+        return _VersionRows(
+            found,
+            [by_key[component] for component in page.keys],
+            [
+                row
+                for row in values
+                if ComponentKey(row.component_name, row.component_type) in on_page
+            ],
+            record,
+            page.total,
+        )
+
     async def get_document(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSlice | None = None,
     ) -> NetworkDocument:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await (
+            self._read_version_without_series(key, version_id)
+            if components is None
+            else self._read_page_without_series(key, version_id, components)
+        )
         try:
             document = build_document_without_series(
                 key, rows.found.row, rows.components, rows.values
@@ -381,7 +427,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             raise_logged(
                 logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
             )
-        return NetworkDocument(rows.build_record(key), document, rows.list_held_series())
+        return NetworkDocument(
+            rows.build_record(key), document, rows.list_held_series(), rows.component_total
+        )
 
     async def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None

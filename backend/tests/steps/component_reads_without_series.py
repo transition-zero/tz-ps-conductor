@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from dataclasses import dataclass, field
 
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentKey, ComponentModel, NetworkRecord, Referrer, VersionId
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    ComponentSlice,
+    NetworkRecord,
+    Referrer,
+    VersionId,
+)
 
 from tests.steps.api_client import (
     JSON_MEDIA_TYPE,
@@ -99,10 +107,12 @@ def _(
 @dataclass(frozen=True)
 class _FullLoad:
     """Answers each call a component read makes of a no-series network from a whole ``Network``,
-    so a read answered this way is the read as it stood before the no-series read."""
+    so a read answered this way is the read as it stood before the no-series read. A slice
+    is filtered and cut here, as the route did before the warehouse paged."""
 
     record: NetworkRecord
     network: Network
+    slice: ComponentSlice | None
 
     @property
     def name(self) -> str:
@@ -110,7 +120,23 @@ class _FullLoad:
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
-        return self.network.components
+        if self.slice is None:
+            return self.network.components
+        end = None if self.slice.limit is None else self.slice.offset + self.slice.limit
+        return tuple(self._list_matches()[self.slice.offset : end])
+
+    @property
+    def component_total(self) -> int | None:
+        return None if self.slice is None else len(self._list_matches())
+
+    def _list_matches(self) -> list[ComponentModel]:
+        assert self.slice is not None
+        prefix = _fold(self.slice.name_prefix)
+        return [
+            component
+            for component in self.network.list_components(self.slice.component_type)
+            if _fold(component.name).startswith(prefix)
+        ]
 
     def list_components(self, component_type: str) -> list[ComponentModel]:
         return self.network.list_components(component_type)
@@ -122,14 +148,23 @@ class _FullLoad:
         return self.network.list_dependents(component_type, name)
 
 
+def _fold(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
 @when("the component reads are answered from a full load from here on")
 def _(monkeypatch: pytest.MonkeyPatch) -> None:
     def from_a_full_load(
-        project: Project, name: str, *, version_id: VersionId | None = None
+        project: Project,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSlice | None = None,
     ) -> _FullLoad:
         return _FullLoad(
             project.get_network_record(name, version_id=version_id),
             project.get_network(name, version_id=version_id),
+            components,
         )
 
     monkeypatch.setattr(Project, "get_network_no_series", from_a_full_load)

@@ -9,6 +9,11 @@ from tz_ps_models.component import (
     PortFamily,
     StandardType,
 )
+from tz_ps_models.component_slice import (
+    ComponentKeyPage,
+    ComponentSlice,
+    normalise_name_for_search,
+)
 from tz_ps_models.config import Config
 from tz_ps_models.constraints import (
     ConstraintCheck,
@@ -31,6 +36,7 @@ from tz_ps_models.errors import (
     MalformedParameterError,
     ModelsError,
     NulCharacterError,
+    PartialNetworkError,
     SeriesLengthMismatchError,
     SolveParamFailure,
     UndeclaredComponentWarning,
@@ -59,6 +65,7 @@ from tz_ps_models.network import (
     NetworkModel,
     NetworkRecord,
     NetworkVersion,
+    build_component_page_document,
     build_document_with_constraints,
     document_without_results,
     list_component_keys,
@@ -168,6 +175,7 @@ __all__ = [
     "NetworkVersion",
     "normalise_timesteps",
     "build_document_with_constraints",
+    "build_component_page_document",
     "document_without_results",
     "list_component_keys",
     "list_output_parameters",
@@ -183,6 +191,9 @@ __all__ = [
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
+    "ComponentKeyPage",
+    "ComponentSlice",
+    "normalise_name_for_search",
     "Config",
     "ConstraintCheck",
     "ConstraintProblem",
@@ -209,6 +220,7 @@ __all__ = [
     "MalformedParameterError",
     "ModelsError",
     "NulCharacterError",
+    "PartialNetworkError",
     "SeriesLengthMismatchError",
     "UnknownAttributeError",
     "UnknownComponentTypeError",

@@ -11,7 +11,8 @@ import json
 import math
 import os
 import time
-from collections.abc import Callable
+import unicodedata
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -35,17 +36,24 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    ComponentSlice,
+    ComponentType,
     CopiedFrom,
     CustomConstraint,
+    Framework,
     HeldSeries,
+    NetworkDocument,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
+    ParameterType,
     ProjectModel,
     RunAttempt,
     SeriesIdentity,
+    SeriesSupport,
     ValueKind,
+    ValueType,
     VersionId,
     VersionInfo,
     parse_network_no_series,
@@ -1236,6 +1244,256 @@ class TestGetDocument:
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.get_document(KEY)
+
+
+def _fold(name: str) -> str:
+    return unicodedata.normalize("NFKC", name).casefold()
+
+
+def _list_keys(document: Mapping[str, Any]) -> list[ComponentKey]:
+    return [
+        ComponentKey(component["name"], component["component_type"])
+        for component in document.get("components", [])
+    ]
+
+
+def _cut_in_python(whole: NetworkDocument, components: ComponentSlice) -> list[ComponentKey]:
+    """The whole read's components that the slice names, worked out without the slice's code."""
+    wanted_type = components.component_type.strip().lower()
+    matched = sorted(
+        key
+        for key in _list_keys(whole.document)
+        if key.component_type.strip().lower() == wanted_type
+        and _fold(key.name).startswith(_fold(components.name_prefix))
+    )
+    end = None if components.limit is None else components.offset + components.limit
+    return matched[components.offset : end]
+
+
+class _FrameworkWithAnOutputConstant(Framework):
+    """``pypsa``'s name, with a generator whose ``p_nom_opt`` a solve writes."""
+
+    @property
+    def name(self) -> str:
+        return "pypsa"
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        optimum = ParameterType(
+            name="p_nom_opt",
+            framework_name=self.name,
+            value_type=ValueType.FLOAT,
+            series_support=SeriesSupport.NONE,
+            display_name="p_nom_opt",
+            is_output_field=True,
+        )
+        return (
+            ComponentType(name="Bus", framework_name=self.name, url_token="buses"),
+            ComponentType(
+                name="Generator",
+                framework_name=self.name,
+                url_token="generators",
+                parameter_types=(optimum,),
+            ),
+        )
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(**data)
+
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
+        raise NotImplementedError
+
+
+class TestGetDocumentWithASlice:
+    """A page of the component grid reads only the components it shows, and must answer
+    the bodies, the order and the total the whole read answers, filtered and cut."""
+
+    def _with_a_type_to_page(self) -> NetworkModel:
+        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
+        assert gas is not None
+        gas.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(100.0,)),
+            check_capability=False,
+        )
+        gas.set_parameter(
+            Parameter(
+                attribute="efficiency",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(0.0, 0.6),
+            ),
+            check_capability=False,
+        )
+        for component_type, name in (
+            ("Generator", "\uff47\uff41\uff53_2"),
+            ("generator", "Gas_3"),
+            ("Generator", "GAS_4"),
+            ("Generator", "wind"),
+            ("Bus", "gas_bus"),
+            ("generator", "pv"),
+        ):
+            network.add_or_replace(ComponentModel(name=name, component_type=component_type))
+        for component_type in ("Generator", "generator"):
+            solar = ComponentModel(name="solar", component_type=component_type)
+            network.add_or_replace(solar)
+            solar.set_parameter(
+                Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(5.0,)),
+                check_capability=False,
+            )
+        return network
+
+    def _assert_is_the_whole_read_cut(
+        self, sliced: NetworkDocument, whole: NetworkDocument, components: ComponentSlice
+    ) -> None:
+        keys = _cut_in_python(whole, components)
+        held = set(keys)
+        bodies = {
+            key: body
+            for key, body in zip(
+                _list_keys(whole.document), whole.document["components"], strict=True
+            )
+        }
+        assert sliced.record == whole.record
+        assert sliced.component_total == len(
+            _cut_in_python(whole, ComponentSlice(components.component_type, components.name_prefix))
+        )
+        assert _list_keys(sliced.document) == keys
+        assert list(sliced.document["components"]) == [bodies[key] for key in keys]
+        assert _sorted_parameters(sliced.document, held) == _sorted_parameters(whole.document, held)
+        assert len(sliced.document.get("parameters", [])) == len(
+            _sorted_parameters(whole.document, held)
+        )
+        assert sliced.series == tuple(
+            series
+            for series in whole.series
+            if ComponentKey(series.identity.component_name, series.identity.component_type) in held
+        )
+        assert _without_components(sliced.document) == _without_components(whole.document)
+
+    @pytest.mark.parametrize(
+        "components",
+        [
+            ComponentSlice("Generator"),
+            ComponentSlice("generator", limit=2, offset=1),
+            ComponentSlice(" GENERATOR ", limit=200),
+            ComponentSlice("Generator", name_prefix="\uff27\uff21\uff33"),
+            ComponentSlice("Generator", name_prefix="gas", limit=1),
+            ComponentSlice("Generator", name_prefix="gas", limit=2, offset=1),
+            ComponentSlice("Generator", offset=50),
+            ComponentSlice("Generator", limit=2, offset=3),
+            ComponentSlice("Bus"),
+            ComponentSlice("Line"),
+        ],
+        ids=[
+            "whole-type",
+            "type-in-another-casing",
+            "type-with-spaces",
+            "full-width-prefix",
+            "prefix-first-page",
+            "prefix-second-page",
+            "offset-past-the-end",
+            "a-name-under-two-spellings-of-the-type",
+            "other-type",
+            "type-not-held",
+        ],
+    )
+    def test_it_answers_the_whole_read_filtered_and_cut(
+        self, stored: NetworkWarehouse, components: ComponentSlice
+    ) -> None:
+        # Arrange
+        stored.update(KEY, self._with_a_type_to_page(), "add a type to page")
+        whole = stored.get_document(KEY)
+
+        # Act
+        sliced = stored.get_document(KEY, components=components)
+
+        # Assert
+        self._assert_is_the_whole_read_cut(sliced, whole, components)
+
+    def test_the_page_holds_the_constant_curve_and_series_of_its_component(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.update(KEY, self._with_a_type_to_page(), "add a type to page")
+
+        # Act
+        gas_page = stored.get_document(
+            KEY, components=ComponentSlice("Generator", name_prefix="gas", limit=1, offset=2)
+        )
+
+        # Assert
+        assert _list_keys(gas_page.document) == [ComponentKey("gas", "Generator")]
+        assert sorted(parameter["attribute"] for parameter in gas_page.document["parameters"]) == [
+            "efficiency",
+            "p_max_pu",
+            "p_nom",
+        ]
+        assert gas_page.series == (
+            HeldSeries(
+                SeriesIdentity("Generator", "gas", "p_max_pu"),
+                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+            ),
+        )
+
+    def test_a_solved_version_answers_its_output_constant_on_the_page(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        Framework.register(_FrameworkWithAnOutputConstant())
+        added = _with_components(("Generator", "gas"), ("Generator", "wind"), ("Bus", "gas_bus"))
+        parent = stored.update(KEY, added, "add").version_id
+        optimum = {
+            "component_type": "Generator",
+            "component_name": "gas",
+            "attribute": "p_nom_opt",
+            "value_kind": "constant",
+            "values": [150.0],
+        }
+        solved = build_solved_handover(statics=[optimum], prefix=f"handover/{ATTEMPT}/output")
+        version_id = _published(stored, solved.handover, parent).version_id
+        whole = stored.get_document(KEY, version_id=version_id)
+        components = ComponentSlice("Generator", name_prefix="gas")
+
+        # Act
+        sliced = stored.get_document(KEY, version_id=version_id, components=components)
+
+        # Assert
+        self._assert_is_the_whole_read_cut(sliced, whole, components)
+        assert [parameter["attribute"] for parameter in sliced.document["parameters"]] == [
+            "p_nom_opt"
+        ]
+
+    def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
+        with pytest.raises(VersionNotFoundError):
+            stored.get_document(
+                KEY, version_id=VersionId("nope"), components=ComponentSlice("Generator")
+            )
+
+    def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            networks.get_document(KEY, components=ComponentSlice("Generator"))
+
+
+def _sorted_parameters(
+    document: Mapping[str, Any], held: set[ComponentKey]
+) -> list[Mapping[str, Any]]:
+    return sorted(
+        (
+            parameter
+            for parameter in document.get("parameters", [])
+            if ComponentKey(parameter["component_name"], parameter["component_type"]) in held
+        ),
+        key=lambda parameter: json.dumps(parameter, sort_keys=True),
+    )
+
+
+def _without_components(document: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        field: value
+        for field, value in document.items()
+        if field not in ("components", "parameters")
+    }
 
 
 class TestNetworkNoSeries:
