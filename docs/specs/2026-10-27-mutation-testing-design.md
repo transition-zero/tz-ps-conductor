@@ -93,7 +93,10 @@ code for each mutant. Goal 2 needs every test's result. The trampoline reads
 CI runners have 2 CPUs. A trial ran 0.09 mutants a second on 4 CPUs on the solver package.
 The backend has about 43,100 mutants without the generated models. A first full pass
 therefore takes several weekly runs. mutmut keeps its results in `mutants/` and tests only
-the functions that changed, so the job keeps that folder in the Actions cache.
+the functions that changed, so the job keeps that folder in an artifact. The job does not
+use the Actions cache. The cache deletes an entry that no run reads for 7 days, and the
+runs are 7 days apart. One late or dropped run would then send every package back to the
+start.
 
 The kill matrix is slower than mutmut, because each mutant runs every test that runs its
 lines, without `-x`, in a new process. A proof on 4 CPUs with 3 workers ran
@@ -240,8 +243,10 @@ removes a test whose `result_without_mutant` is not `passed`, or one marked
 1. `plan` reads the settings.
 2. `coverage` runs the suite once and uploads the result.
 3. `mutate` runs once for each package, in parallel. It restores the package's
-   `mutants/` folder from the cache, runs `mutate`, and saves the folder even after a
-   failure.
+   `mutants/` folder from the newest `mutation-mutants-<package>` artifact of this branch,
+   else of the default branch. It runs `mutate`, and uploads the folder even after a
+   failure. The folder goes in a tar, because mutmut makes a file's mutants again only when
+   its source is newer, and a tar keeps the modified times.
 4. `report` runs whenever `coverage` passed. It merges what the packages finished and
    writes `summary.md` to the run page.
 
@@ -278,7 +283,7 @@ first weeks can use up to 6,650 runner minutes a week. Later runs test only what
 - A stub whose signature spans several lines keeps its defaults' mutants. They survive,
   and the register of equivalent mutants is where an agent records them.
 - mutmut reuses a generated file while its source is unchanged, even after the skip
-  patterns change. Delete the package's `mutants/` folder, or its cache entry, after such
+  patterns change. Delete the package's `mutants/` folder, or its artifacts, after such
   a change.
 
 ## Left to a later part

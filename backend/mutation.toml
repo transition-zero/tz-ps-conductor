@@ -6,7 +6,7 @@
 command = ["uv", "run", "--no-sync"]
 install = "uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras"
 workers = 2
-# Together under the job's 350 minutes, with room for the install and the cache.
+# Together under the job's 350 minutes, with room for the install and the artifacts.
 mutmut_minutes = 240
 matrix_minutes = 90
 
