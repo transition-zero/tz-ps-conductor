@@ -54,7 +54,14 @@ if (config !== undefined) {
 	}
 }
 
-if (mode === "root-in-use") {
+// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Composer holds.
+const held = process.env.FAKE_BACKEND_ROOT_IN_USE;
+if (
+	mode === "root-in-use" ||
+	(held !== undefined &&
+		config !== undefined &&
+		JSON.parse(config).storage?.root_path === held)
+) {
 	process.stderr.write(
 		"tz-ps-composer: error: Composer is already running on the storage root /tmp/root; stop that process, or use another root\n",
 	);
@@ -122,14 +129,24 @@ if (mode === "exit-before-listening") {
 	process.exit(1);
 }
 
-// FAKE_BACKEND_RUNS lists the statuses `GET /api/runs` answers, comma-separated.
-const runs = (process.env.FAKE_BACKEND_RUNS ?? "")
-	.split(",")
-	.filter(Boolean)
-	.map((status, index) => ({ id: `run-${index}`, status }));
+// FAKE_BACKEND_RUNS lists the statuses `GET /api/runs` answers, comma-separated. A
+// `runs` file in FAKE_BACKEND_STATE, in the same form, replaces it while it exists.
+function listRuns() {
+	let listed = process.env.FAKE_BACKEND_RUNS ?? "";
+	if (state !== undefined) {
+		try {
+			listed = readFileSync(path.join(state, "runs"), "utf8");
+		} catch {}
+	}
+	return listed
+		.split(",")
+		.filter(Boolean)
+		.map((status, index) => ({ id: `run-${index}`, status }));
+}
 
 const server = createServer((request, response) => {
 	if (request.url?.startsWith("/api/runs")) {
+		const runs = listRuns();
 		response.setHeader("content-type", "application/json");
 		response.end(
 			JSON.stringify({

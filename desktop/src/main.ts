@@ -118,21 +118,34 @@ function run(): void {
 		},
 	});
 
+	const settingsController = new SettingsController({
+		env: process.env,
+		home: homedir(),
+		platform: process.platform,
+		machine: { cpus: availableParallelism(), memoryBytes: totalmem() },
+		backend: supervisor,
+		countRuns: async () =>
+			backendOrigin === undefined
+				? undefined
+				: await countRunsInProgress(backendOrigin),
+		onApplying: () => {
+			backendOrigin = undefined;
+			void window?.loadURL(statusPage("Applying settings…"));
+		},
+		onPending: (pending, result) => {
+			const shown = settingsWindow.showPending(pending, result);
+			if (!shown && result?.outcome === "rolled back") {
+				void dialog.showMessageBox({
+					type: "warning",
+					message: "Composer went back to the previous settings",
+					detail: result.message,
+				});
+			}
+		},
+	});
 	const settingsWindow = new SettingsWindow(
-		new SettingsController({
-			env: process.env,
-			home: homedir(),
-			machine: { cpus: availableParallelism(), memoryBytes: totalmem() },
-			backend: supervisor,
-			countRuns: async () =>
-				backendOrigin === undefined
-					? 0
-					: await countRunsInProgress(backendOrigin),
-			onApplying: () => {
-				backendOrigin = undefined;
-				void window?.loadURL(statusPage("Applying settings…"));
-			},
-		}),
+		settingsController,
+		() => settings.logDirectory,
 		app.isPackaged ? undefined : DEV_ICON,
 	);
 
@@ -446,6 +459,7 @@ function run(): void {
 
 	async function quit(): Promise<void> {
 		let install = false;
+		settingsController.dropPending();
 		try {
 			install = await updates.shouldInstallOnQuit();
 		} finally {

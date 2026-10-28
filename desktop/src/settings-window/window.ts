@@ -2,11 +2,14 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	BrowserWindow,
+	dialog,
 	type IpcMainInvokeEvent,
 	ipcMain,
+	type OpenDialogOptions,
 	shell,
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
+import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
 
 const PAGE = path.join(import.meta.dirname, "index.html");
@@ -28,7 +31,11 @@ export class SettingsWindow {
 	readonly #icon: string | undefined;
 	#window: BrowserWindow | undefined;
 
-	constructor(controller: SettingsController, icon?: string) {
+	constructor(
+		controller: SettingsController,
+		logDirectory: () => string,
+		icon?: string,
+	) {
 		this.#icon = icon;
 		const fromPage =
 			<T>(handler: (...args: unknown[]) => T) =>
@@ -55,6 +62,12 @@ export class SettingsWindow {
 			),
 		);
 		ipcMain.handle(
+			"settings:save-when-finished",
+			fromPage((changes) =>
+				controller.saveWhenFinished(changes as Partial<OwnedSettings>),
+			),
+		);
+		ipcMain.handle(
 			"settings:open-file",
 			fromPage(async () => {
 				const { access } = controller.view();
@@ -63,6 +76,45 @@ export class SettingsWindow {
 				}
 			}),
 		);
+		ipcMain.handle(
+			"settings:choose-folder",
+			fromPage(async (current) => {
+				const options: OpenDialogOptions = {
+					properties: ["openDirectory", "createDirectory"],
+					...(typeof current === "string" ? { defaultPath: current } : {}),
+				};
+				const shown = this.#window;
+				const { canceled, filePaths } =
+					shown === undefined
+						? await dialog.showOpenDialog(options)
+						: await dialog.showOpenDialog(shown, options);
+				return canceled ? undefined : filePaths[0];
+			}),
+		);
+		ipcMain.handle(
+			"settings:open-logs",
+			fromPage(async () => {
+				await shell.openPath(logDirectory());
+			}),
+		);
+		ipcMain.handle(
+			"settings:show-folder",
+			fromPage((folder) => {
+				if (typeof folder === "string") {
+					shell.showItemInFolder(folder);
+				}
+			}),
+		);
+	}
+
+	/** False when the window is not open. */
+	showPending(pending: Pending | undefined, result?: SaveResult): boolean {
+		const shown = this.#window;
+		if (shown === undefined) {
+			return false;
+		}
+		shown.webContents.send("settings:pending", pending, result);
+		return true;
 	}
 
 	/** Opens the window, or brings forward the one already open. */

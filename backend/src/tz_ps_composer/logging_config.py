@@ -91,7 +91,9 @@ class FileLoggingConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    path: str
+    # None: the composition root puts the file under the storage root, and
+    # configure_logging, given none, writes no file.
+    path: str | None = None
     level: str = "INFO"
 
     @field_validator("level")
@@ -141,15 +143,16 @@ def configure_logging(config: LoggingConfig) -> None:
         console_handler.addFilter(context)
         handlers: list[logging.Handler] = [console_handler]
 
-        if effective.file is not None:
-            file_path = Path(effective.file.path).expanduser()
+        file = effective.file
+        if file is not None and file.path is not None:
+            file_path = Path(file.path).expanduser()
             file_path.parent.mkdir(parents=True, exist_ok=True)
             # One handler shared by every logger: one per logger would open and
             # rotate the same file once per logger, every night.
             file_handler = logging.handlers.TimedRotatingFileHandler(
                 file_path, when="midnight", backupCount=_LOG_FILE_DAYS_KEPT, encoding="utf-8"
             )
-            file_handler.setLevel(effective.file.level)
+            file_handler.setLevel(file.level)
             file_handler.setFormatter(formatter)
             file_handler.addFilter(context)
             handlers.append(file_handler)
@@ -192,9 +195,14 @@ def configure_log_export(handler: logging.Handler | None) -> None:
         )
 
 
+def _find_file(config: LoggingConfig) -> FileLoggingConfig | None:
+    return None if config.file is None or config.file.path is None else config.file
+
+
 def _calculate_export_level(config: LoggingConfig) -> str:
     # With the file off, the console's level, which the loggers' levels already let through.
-    return config.console_level if config.file is None else config.file.level
+    file = _find_file(config)
+    return config.console_level if file is None else file.level
 
 
 def _set_handlers(logger: logging.Logger, handlers: list[logging.Handler], level: int) -> None:
@@ -287,7 +295,8 @@ def _remove_forwarding_handlers(logger: logging.Logger) -> None:
 def _calculate_lowest_level(config: LoggingConfig) -> int:
     # Never above WARNING: an import's warning capture needs the record made even when
     # every handler drops it.
-    names = [config.console_level] + ([config.file.level] if config.file is not None else [])
+    file = _find_file(config)
+    names = [config.console_level] + ([file.level] if file is not None else [])
     return min(*(logging.getLevelNamesMapping()[name] for name in names), logging.WARNING)
 
 
