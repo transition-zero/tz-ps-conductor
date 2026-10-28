@@ -122,8 +122,9 @@ main {
 	color: var(--muted-foreground);
 }
 
-.muted {
-	color: var(--muted-foreground);
+.hint[hidden],
+.muted[hidden] {
+	display: none;
 }
 
 .control {
@@ -223,6 +224,42 @@ input::-webkit-inner-spin-button {
 
 .control[data-state="warning"] .message {
 	color: var(--warning-accent);
+}
+
+.row.indented {
+	margin-left: 160px;
+	flex-wrap: wrap;
+}
+
+.control.wide {
+	flex: 1;
+	min-width: 0;
+}
+
+.control.wide input {
+	width: 100%;
+	text-overflow: ellipsis;
+}
+
+input[type="checkbox"] {
+	width: 16px;
+	height: 16px;
+	margin: 7px 0;
+	padding: 0;
+	accent-color: var(--accent);
+}
+
+.control[data-state] input[type="checkbox"] {
+	padding: 0;
+}
+
+.control:has(input[type="checkbox"]) .message {
+	position: static;
+	margin-left: 8px;
+}
+
+.muted {
+	color: var(--muted-foreground);
 }
 
 .tooltip {

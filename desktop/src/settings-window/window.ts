@@ -2,8 +2,10 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	BrowserWindow,
+	dialog,
 	type IpcMainInvokeEvent,
 	ipcMain,
+	type OpenDialogOptions,
 	shell,
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
@@ -60,6 +62,29 @@ export class SettingsWindow {
 				const { access } = controller.view();
 				if (access.kind !== "inline") {
 					await shell.openPath(access.path);
+				}
+			}),
+		);
+		ipcMain.handle(
+			"settings:choose-folder",
+			fromPage(async (current) => {
+				const options: OpenDialogOptions = {
+					properties: ["openDirectory", "createDirectory"],
+					...(typeof current === "string" ? { defaultPath: current } : {}),
+				};
+				const shown = this.#window;
+				const { canceled, filePaths } =
+					shown === undefined
+						? await dialog.showOpenDialog(options)
+						: await dialog.showOpenDialog(shown, options);
+				return canceled ? undefined : filePaths[0];
+			}),
+		);
+		ipcMain.handle(
+			"settings:show-folder",
+			fromPage((folder) => {
+				if (typeof folder === "string") {
+					shell.showItemInFolder(folder);
 				}
 			}),
 		);

@@ -54,7 +54,14 @@ if (config !== undefined) {
 	}
 }
 
-if (mode === "root-in-use") {
+// FAKE_BACKEND_ROOT_IN_USE is a storage folder another Composer holds.
+const held = process.env.FAKE_BACKEND_ROOT_IN_USE;
+if (
+	mode === "root-in-use" ||
+	(held !== undefined &&
+		config !== undefined &&
+		JSON.parse(config).storage?.root_path === held)
+) {
 	process.stderr.write(
 		"tz-ps-composer: error: Composer is already running on the storage root /tmp/root; stop that process, or use another root\n",
 	);

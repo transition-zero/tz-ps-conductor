@@ -11,11 +11,24 @@ export type SettingsAccess =
 			readonly error: string;
 	  };
 
+export type FileManager = "Finder" | "Explorer" | "Files";
+
+/** Folders are absolute, `~` expanded. */
+export interface StorageView {
+	/** The folder the backend uses. */
+	readonly folder: string;
+	readonly defaultFolder: string;
+	/** The variable that sets the folder, which then cannot be changed here. */
+	readonly fixedBy?: string;
+}
+
 export interface SettingsView {
 	readonly access: SettingsAccess;
 	/** As the document holds them, unchecked; `check` checks them. */
 	readonly settings: OwnedSettings;
 	readonly machine: Machine;
+	readonly storage: StorageView;
+	readonly fileManager: FileManager;
 }
 
 export interface SettingsCheck {
@@ -44,4 +57,7 @@ export interface SettingsBridge {
 	): Promise<SaveResult>;
 	/** Opens the unreadable document in the system's editor. */
 	openFile(): Promise<void>;
+	/** The system's folder picker; `undefined` when cancelled. */
+	chooseFolder(current: string): Promise<string | undefined>;
+	showFolder(folder: string): Promise<void>;
 }

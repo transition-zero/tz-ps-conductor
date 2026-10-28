@@ -1,4 +1,5 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -10,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { CONFIG_VARIABLE, DEFAULT_SETTINGS } from "../src/config-document.ts";
+import { ROOT_VARIABLE } from "../src/settings.ts";
 import { SettingsController } from "../src/settings-window/controller.ts";
 import {
 	BackendStartError,
@@ -62,6 +64,7 @@ function control({
 	const controller = new SettingsController({
 		env,
 		home,
+		platform: "darwin",
 		machine: MACHINE,
 		backend: {
 			start: () => calls.push("start"),
@@ -92,6 +95,11 @@ test("shows the document's settings over the defaults, and the machine, from a f
 		access: { kind: "file", path: configFile() },
 		settings: { ...DEFAULT_SETTINGS, "durable.worker_concurrency": 3 },
 		machine: MACHINE,
+		storage: {
+			folder: path.join(home, "tz-ps-composer"),
+			defaultFolder: path.join(home, "tz-ps-composer"),
+		},
+		fileManager: "Finder",
 	});
 });
 
@@ -298,5 +306,149 @@ test("gives the backend's reason when it refuses the new settings", async () => 
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message: "invalid 'compute' config",
+	});
+});
+
+test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP_ROOT fixes", () => {
+	// Arrange
+	writeConfig({ storage: { root_path: "~/elsewhere" } });
+	const fixed = path.join(scratch, "fixed");
+
+	// Act
+	const named = control().controller.view().storage;
+	const pinned = control({ env: { [ROOT_VARIABLE]: fixed } }).controller.view()
+		.storage;
+
+	// Assert
+	expect(named).toEqual({
+		folder: path.join(home, "elsewhere"),
+		defaultFolder: path.join(home, "tz-ps-composer"),
+	});
+	expect(pinned).toEqual({
+		folder: fixed,
+		defaultFolder: path.join(home, "tz-ps-composer"),
+		fixedBy: ROOT_VARIABLE,
+	});
+});
+
+test("refuses a folder that nests with the current one, on its control, and writes nothing", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	writeConfig({ storage: { root_path: old } });
+	const { controller, calls } = control();
+
+	// Act
+	const inside = controller.check({
+		"storage.root_path": path.join(old, "inner"),
+	});
+	const around = await controller.save({ "storage.root_path": scratch }, true);
+
+	// Assert
+	expect(inside.errors).toEqual({
+		"storage.root_path": "This folder is inside the current one",
+	});
+	expect(around).toEqual({
+		outcome: "invalid",
+		errors: { "storage.root_path": "The current folder is inside this one" },
+	});
+	expect(readConfig()).toEqual({ storage: { root_path: old } });
+	expect(calls).toEqual([]);
+});
+
+test("refuses a folder that cannot be written to", async () => {
+	test.skip(
+		process.platform === "win32",
+		"Windows ignores the POSIX mode bits that make the folder read-only",
+	);
+	// Arrange
+	const locked = path.join(scratch, "locked");
+	mkdirSync(locked);
+	chmodSync(locked, 0o500);
+	const { controller, calls } = control();
+
+	// Act
+	const result = await controller.save({ "storage.root_path": locked }, true);
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "invalid",
+		errors: { "storage.root_path": "This folder cannot be written to" },
+	});
+	expect(calls).toEqual([]);
+});
+
+test("refuses a change of folder while TZ_PS_COMPOSER_DESKTOP_ROOT sets it", async () => {
+	// Arrange
+	const { controller, calls } = control({
+		env: { [ROOT_VARIABLE]: path.join(scratch, "fixed") },
+	});
+
+	// Act
+	const result = await controller.save(
+		{ "storage.root_path": path.join(scratch, "new") },
+		true,
+	);
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "invalid",
+		errors: { "storage.root_path": `Set by ${ROOT_VARIABLE}` },
+	});
+	expect(calls).toEqual([]);
+});
+
+test("switches the folder, moving nothing and leaving version history the user did not touch", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const project = path.join(old, "projects", "kept.json");
+	mkdirSync(path.dirname(project), { recursive: true });
+	writeFileSync(project, "{}");
+	writeConfig({ storage: { root_path: old, warehouse_kind: "GIT" } });
+	const fresh = path.join(scratch, "new");
+	const { controller, calls } = control();
+
+	// Act
+	const result = await controller.save({ "storage.root_path": fresh }, false);
+
+	// Assert
+	expect(result).toEqual({ outcome: "applied" });
+	expect(readConfig()).toEqual({
+		storage: { root_path: fresh, warehouse_kind: "GIT" },
+	});
+	expect(readFileSync(project, "utf8")).toBe("{}");
+	expect(existsSync(fresh)).toBe(false);
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+});
+
+test("a folder chosen back to the default removes it from the document", async () => {
+	// Arrange
+	writeConfig({ storage: { root_path: path.join(scratch, "old") } });
+	const { controller } = control();
+
+	// Act
+	await controller.save(
+		{ "storage.root_path": path.join(home, "tz-ps-composer") },
+		false,
+	);
+
+	// Assert
+	expect(readConfig()).toEqual({});
+});
+
+test("turning version history off removes the git path", async () => {
+	// Arrange
+	writeConfig({ storage: { git_path: "/opt/git/bin/git", other: 1 } });
+	const { controller } = control();
+
+	// Act
+	const result = await controller.save(
+		{ "storage.warehouse_kind": "NON_VERSIONED" },
+		false,
+	);
+
+	// Assert
+	expect(result).toEqual({ outcome: "applied" });
+	expect(readConfig()).toEqual({
+		storage: { warehouse_kind: "NON_VERSIONED", other: 1 },
 	});
 });

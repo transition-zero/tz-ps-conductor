@@ -15,6 +15,10 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 	return document.getElementById(id) as T;
 }
 
+const folder = element<HTMLInputElement>("folder");
+const changeFolder = element<HTMLButtonElement>("change-folder");
+const history = element<HTMLInputElement>("history");
+const gitPath = element<HTMLInputElement>("git-path");
 const solves = element<HTMLInputElement>("solves");
 const share = element<HTMLInputElement>("share");
 const save = element<HTMLButtonElement>("save");
@@ -32,6 +36,9 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 ];
 
 let view: SettingsView;
+let chosenFolder: string | undefined;
+let shownHistory = false;
+let shownGitPath = "";
 let shownSolves = "";
 let shownShare = "";
 let useShare = false;
@@ -47,10 +54,31 @@ function editable(): boolean {
 	return view.access.kind === "file";
 }
 
+function shownFolder(): string {
+	return chosenFolder ?? view.storage.folder;
+}
+
+/** Another kind, such as POSTGRESQL, can be set only in the config file. */
+function historyKnown(): boolean {
+	const kind = view.settings["storage.warehouse_kind"];
+	return kind === "GIT" || kind === "NON_VERSIONED";
+}
+
 /** Only what the user changed, compared as typed, so a fraction such as 0.333 that does
  * not survive the round trip through a percentage is not counted as a change. */
 function changes(): Partial<OwnedSettings> {
 	const changed: Partial<Record<OwnedKey, unknown>> = {};
+	if (shownFolder() !== view.storage.folder) {
+		changed["storage.root_path"] = shownFolder();
+	}
+	if (history.checked !== shownHistory) {
+		changed["storage.warehouse_kind"] = history.checked
+			? "GIT"
+			: "NON_VERSIONED";
+	}
+	if (history.checked && gitPath.value !== shownGitPath) {
+		changed["storage.git_path"] = gitPath.value.trim() || undefined;
+	}
 	if (solves.value !== shownSolves) {
 		changed["durable.worker_concurrency"] = solves.valueAsNumber;
 	}
@@ -129,6 +157,7 @@ function render(): void {
 	for (const control of controls) {
 		control.disabled = readOnly || saving;
 	}
+	renderStorage(readOnly);
 	const errors = checked?.errors ?? {};
 	showMessage(
 		"solves-control",
@@ -149,7 +178,11 @@ function render(): void {
 		"error",
 	);
 	const valid = Object.keys(errors).length === 0;
-	each.hidden = checked === undefined || !valid;
+	each.hidden =
+		checked === undefined ||
+		errors["durable.worker_concurrency"] !== undefined ||
+		errors["compute.solve_memory_fraction"] !== undefined ||
+		errors["compute.solve_memory_limit_bytes"] !== undefined;
 	if (checked !== undefined) {
 		each.textContent = `Each solve may use up to ${formatGigabytes(checked.solveBytes)}.`;
 	}
@@ -160,6 +193,37 @@ function render(): void {
 		!warning.hidden ||
 		Object.keys(changes()).length === 0;
 	element<HTMLButtonElement>("cancel").disabled = saving;
+}
+
+function renderStorage(readOnly: boolean): void {
+	const { storage, access } = view;
+	const shown = shownFolder();
+	folder.value = shown;
+	folder.title = shown;
+	folder.disabled = readOnly || saving || storage.fixedBy !== undefined;
+	changeFolder.disabled = folder.disabled;
+	element("old-folder-row").hidden = shown === storage.folder;
+	element("settings-file").hidden =
+		shown === storage.defaultFolder || access.kind === "inline";
+	history.disabled = readOnly || saving || !historyKnown();
+	gitPath.disabled = readOnly || saving;
+	element("git-row").hidden = !history.checked;
+	const errors = checked?.errors ?? {};
+	showMessage("folder-control", errors["storage.root_path"], "error");
+	const historyError = history.checked ? undefined : errors["storage.git_path"];
+	showMessage(
+		"history-control",
+		historyError ??
+			(historyKnown()
+				? undefined
+				: `${view.settings["storage.warehouse_kind"]}, set in the config file`),
+		historyError === undefined ? "warning" : "error",
+	);
+	showMessage(
+		"git-control",
+		history.checked ? errors["storage.git_path"] : undefined,
+		"error",
+	);
 }
 
 async function recheck(): Promise<void> {
@@ -196,6 +260,21 @@ function showReadOnly(): void {
 async function load(): Promise<void> {
 	view = await bridge.view();
 	const { settings, machine } = view;
+	const { storage, fileManager, access } = view;
+	chosenFolder = undefined;
+	const fixedBy = element("fixed-by");
+	fixedBy.hidden = storage.fixedBy === undefined;
+	fixedBy.textContent = `Set by ${storage.fixedBy}`;
+	element("settings-file").textContent =
+		access.kind === "inline" ? "" : `Settings are kept in ${access.path}`;
+	element("show-folder").textContent = `Show in ${fileManager}`;
+	const showOld = element("show-old-folder");
+	showOld.textContent = `Show in ${fileManager}`;
+	showOld.setAttribute("aria-label", `Show the old folder in ${fileManager}`);
+	shownHistory = settings["storage.warehouse_kind"] === "GIT";
+	history.checked = shownHistory;
+	shownGitPath = settings["storage.git_path"] ?? "";
+	gitPath.value = shownGitPath;
 	shownSolves = String(settings["durable.worker_concurrency"]);
 	shownShare = String(
 		Math.round(settings["compute.solve_memory_fraction"] * 1000) / 10,
@@ -289,6 +368,23 @@ for (const tab of document.querySelectorAll<HTMLElement>('[role="tab"]')) {
 	tab.addEventListener("click", () => selectTab(tab));
 	tab.addEventListener("keydown", moveTab);
 }
+changeFolder.addEventListener("click", async () => {
+	const chosen = await bridge.chooseFolder(shownFolder());
+	if (chosen !== undefined) {
+		chosenFolder = chosen;
+		void recheck();
+	}
+});
+element("show-folder").addEventListener(
+	"click",
+	() => void bridge.showFolder(shownFolder()),
+);
+element("show-old-folder").addEventListener(
+	"click",
+	() => void bridge.showFolder(view.storage.folder),
+);
+history.addEventListener("change", () => void recheck());
+gitPath.addEventListener("input", () => void recheck());
 solves.addEventListener("input", () => void recheck());
 share.addEventListener("input", () => void recheck());
 element("solves-down").addEventListener("click", () => step(-1));

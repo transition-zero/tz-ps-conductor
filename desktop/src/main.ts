@@ -122,6 +122,7 @@ function run(): void {
 		new SettingsController({
 			env: process.env,
 			home: homedir(),
+			platform: process.platform,
 			machine: { cpus: availableParallelism(), memoryBytes: totalmem() },
 			backend: supervisor,
 			countRuns: async () =>

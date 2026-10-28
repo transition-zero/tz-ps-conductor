@@ -10,6 +10,9 @@ const settings: SettingsBridge = {
 	save: (changes, restartNow) =>
 		ipcRenderer.invoke("settings:save", changes, restartNow),
 	openFile: () => ipcRenderer.invoke("settings:open-file"),
+	chooseFolder: (current) =>
+		ipcRenderer.invoke("settings:choose-folder", current),
+	showFolder: (folder) => ipcRenderer.invoke("settings:show-folder", folder),
 };
 
 contextBridge.exposeInMainWorld("settings", settings);
