@@ -53,7 +53,7 @@
  */
 
 /**
- * How an expression reads a field. An `input` is a number the modeller sets, which may multiply a variable in a constraint. A `variable` is a decision variable of the solve in a constraint, and its solved value after it, even where a component fixes it. A `result` is only reported by the solve, so a constraint refuses it.
+ * How an expression reads a field. An `input` is a value known before the solve, a number or text such as `carrier` or `bus`, and a number may multiply a variable in a constraint. A `variable` is a decision variable, or a value the solve sets as a linear function of one, and in a constraint stands for it; after the solve it is the solved value, even where a component fixes it. A `result` is only reported by the solve, so a constraint refuses it.
  */
 export type AttributeKind = typeof AttributeKind[keyof typeof AttributeKind];
 

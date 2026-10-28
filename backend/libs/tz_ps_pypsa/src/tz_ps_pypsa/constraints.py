@@ -331,12 +331,12 @@ def _build_unknown_quantity_finding(quantity: Quantity) -> _Finding:
     offered = [
         f"`{definition.name}`"
         for definition in build_vocabulary().values()
-        if definition.component_type == type_name and definition.kind is not QuantityKind.INPUT
+        if definition.component_type == type_name
     ]
     named = (
-        f"{type_name}'s variables are {_join(offered, 'and')}."
+        f"{type_name}'s quantities are {_join(offered, 'and')}."
         if offered
-        else f"{type_name} has no variable."
+        else f"{type_name} has no quantity."
     )
     message = f"`{quantity.name}` is not a quantity a constraint can use. {named}"
     return (message, quantity.attribute_position, ProblemSeverity.ERROR)
