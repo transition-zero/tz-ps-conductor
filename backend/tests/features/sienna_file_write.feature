@@ -11,7 +11,7 @@ Feature: Writing a Sienna network file
   The network is validated first, and a write that is refused or fails leaves no file.
 
   # The document is c_sys5 with a renewable, a Deterministic forecast and a carried
-  # ThermalMultiStart with its own series, so each kind of series is written.
+  # StandardLoad with its own series, so each kind of series is written.
   @julia
   Scenario: An imported document round-trips
     Given a Sienna network imported from a document
@@ -98,8 +98,6 @@ Feature: Writing a Sienna network file
     Then the written document's name is "built-here"
     And the written document's frequency is null
 
-  # In schema 0.2.0 a Line names its Arc, which names the buses, so the line references
-  # an arc that is missing.
   Scenario: A network with an irregular time axis refuses to write
     Given a Sienna network built in Composer whose time axis has snapshots at 00:00, 01:00 and 03:00
     When the modeller writes it
@@ -132,6 +130,8 @@ Feature: Writing a Sienna network file
     Then the write is refused
     And the target directory is still empty
 
+  # In schema 0.2.0 a Line names its Arc, which names the buses, so the line references
+  # an arc that is missing.
   Scenario: A network with a validation problem refuses to write
     Given a Sienna network whose validate() reports a line referencing a missing bus
     When the modeller writes it
