@@ -414,12 +414,6 @@ section keeps only what none of them states.
   - `libs/tz_ps_datawarehouse/tests/test_async_forms.py` fails when a form or a wrapper
     changes a signature, and the contract suites run each backend directly and through
     both wrappers (`json-through-async`, `git-through-async`, `sqlite-through-async`).
-- **A search across networks and versions is its own port, `NetworkSearch`, on
-  `Warehouse.search`.** It takes a query object from `tz_ps_models.search` (`VersionQuery`)
-  and keeps the tables private to the backend. Only PostgreSQL serves it. Every
-  other backend keeps the field's default, which raises `SearchNotSupportedError` from each
-  method, so a caller holds one type whatever the backend. `AsyncNetworkSearch` is its
-  async form, with the same default on `AsyncWarehouse`.
 
 ### Storage: versions and the current version
 

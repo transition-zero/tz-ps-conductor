@@ -113,7 +113,6 @@ from tz_ps_models.run_result import (
     build_constraint_binding_key,
     build_constraint_dual_key,
 )
-from tz_ps_models.search import Comparison, ValueCondition, VersionMatch, VersionQuery
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -263,9 +262,5 @@ __all__ = [
     "list_referrers",
     "list_negative_capacities",
     "list_unresolved_references",
-    "Comparison",
-    "ValueCondition",
-    "VersionMatch",
-    "VersionQuery",
     "NegativeCapacity",
 ]

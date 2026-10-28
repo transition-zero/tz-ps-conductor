@@ -10,9 +10,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     migrate_to_head,
     stop_engine,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql.network_search import (
-    PostgresqlNetworkSearch,
-)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
@@ -20,7 +17,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
-    SyncNetworkSearch,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
 )
@@ -39,7 +35,6 @@ def build_postgresql_warehouse(
             PostgresqlNetworkWarehouse(engine, limits, keyframe_interval), loop_thread
         ),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
-        search=SyncNetworkSearch(PostgresqlNetworkSearch(engine), loop_thread),
     )
 
 
@@ -52,5 +47,4 @@ def build_async_postgresql_warehouse(
         networks=PostgresqlNetworkWarehouse(engine, limits, keyframe_interval),
         projects=PostgresqlProjectWarehouse(engine),
         stop=partial(stop_engine, engine),
-        search=PostgresqlNetworkSearch(engine),
     )

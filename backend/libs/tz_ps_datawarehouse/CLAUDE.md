@@ -116,14 +116,6 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `racing` fixture. A writer there names the version it read as `expected_version_id`:
   PostgreSQL reads the current version under the network lock, so a save with no guard
   never conflicts, where git can.
-- **A search finds the matching value rows first and the versions that hold them second**
-  (`postgresql._search`). Each condition reads an index whose first column is `attribute`,
-  so it reads the rows that match and not the rows of every version. A row is held by each
-  version of its own network whose `ancestors` hold the row's `added_in` and none of its
-  removals. That join reads the network's version rows through the primary key, not
-  through the GIN index on `ancestors`: the GIN index cannot narrow to one network, so
-  every network would add to each lookup. A condition on an attribute must add
-  `NOT is_unmapped`.
 
 ## The SQL adapters
 

@@ -31,8 +31,6 @@ from tz_ps_models import (
     SeriesIndex,
     VersionId,
     VersionInfo,
-    VersionMatch,
-    VersionQuery,
     parse_network_without_series,
 )
 
@@ -91,12 +89,6 @@ class Project:
     @classmethod
     def list_projects(cls) -> list[Project]:
         return cls.build_default_factory().list_projects()
-
-    @classmethod
-    def list_matching_versions(cls, query: VersionQuery) -> list[VersionMatch]:
-        """Across every project. Raises SearchNotSupportedError unless the warehouse is a
-        POSTGRESQL one."""
-        return cls.build_default_factory().list_matching_versions(query)
 
     @property
     def record(self) -> ProjectRecord:
@@ -876,6 +868,3 @@ class ProjectFactory:
 
     def list_project_records(self) -> list[ProjectRecord]:
         return self.warehouse.projects.list()
-
-    def list_matching_versions(self, query: VersionQuery) -> list[VersionMatch]:
-        return self.warehouse.search.list_matching_versions(query)
