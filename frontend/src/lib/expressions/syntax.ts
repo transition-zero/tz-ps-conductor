@@ -147,7 +147,8 @@ function* refusalsIn(node: ParseTree): Generator<SyntaxRefusal> {
 				position: number.symbol.start,
 			};
 		}
-	} else if (!(node instanceof TerminalNode)) {
+	}
+	if (!(node instanceof TerminalNode)) {
 		for (let index = 0; index < node.getChildCount(); index += 1) {
 			const child = node.getChild(index);
 			if (child !== null) {

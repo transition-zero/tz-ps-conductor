@@ -445,6 +445,9 @@ def test_products_bind_before_sums() -> None:
         ("sum(A[k != v].x) >= 1", 0),
         ("sum(A.b.x) >= 1", 0),
         ("mean(A.x) >= 1", 0),
+        ("Generator.p_nom + 1 >= 0", 0),
+        ("mean(A.x) + 1 >= 0", 0),
+        ("sum(A.x, over=time) + 1 >= 0", 0),
     ],
 )
 def test_the_linear_form_is_a_sum_of_numbers_times_sums(text: str, position: int | None) -> None:

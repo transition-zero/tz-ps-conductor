@@ -161,7 +161,8 @@ def _find_new_form_position(node: Expression) -> int | None:
         case Negation(operand=operand):
             return _find_new_form_position(operand)
         case Operation(operator=Operator.ADD | Operator.SUBTRACT, left=left, right=right):
-            return _find_new_form_position(left) or _find_new_form_position(right)
+            position = _find_new_form_position(left)
+            return position if position is not None else _find_new_form_position(right)
         case Operation(operator=Operator.MULTIPLY, left=left, right=Call() as right) if _is_number(
             left
         ):
