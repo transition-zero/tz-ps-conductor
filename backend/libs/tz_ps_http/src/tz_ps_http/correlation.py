@@ -4,21 +4,27 @@ import uuid
 
 from fastapi import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
+from tz_ps_ports import set_log_context
 
 CORRELATION_ID = "correlation_id"
 
 
 class CorrelationIdMiddleware:
-    """Stamps one id on each request, so a problem document's ``instance``, the log line
-    for the same failure, and any version the request saves all quote the same value."""
+    """Stamps one id on each request, so a problem document's ``instance``, each log
+    record the request makes, and any version the request saves all quote the same
+    value."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            scope.setdefault("state", {})[CORRELATION_ID] = str(uuid.uuid4())
-        await self._app(scope, receive, send)
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        correlation_id = str(uuid.uuid4())
+        scope.setdefault("state", {})[CORRELATION_ID] = correlation_id
+        with set_log_context(request=correlation_id):
+            await self._app(scope, receive, send)
 
 
 def get_correlation_id(request: Request) -> str:

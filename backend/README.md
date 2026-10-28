@@ -119,6 +119,56 @@ from tz_ps_datawarehouse import StorageConfig
 root = get_config(StorageConfig).resolved_root_path()
 ```
 
+### Logging
+
+The service writes one log, to the console and to a file, in one format. Three settings
+under `logging` control it:
+
+```json
+{"logging": {"console_level": "WARNING", "file": {"path": "~/tz-ps-composer/logs/service.log", "level": "INFO"}}}
+```
+
+- `console_level` is the lowest level the console shows. It is `WARNING` by default.
+- `file.path` and `file.level` name the log file and its lowest level. `level` is `INFO`
+  by default.
+- A level is `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. The service
+  refuses to start with any other level or any other key under `logging`.
+
+When the document has no `file` key, the log goes to `logs/tz-ps-composer.log` under the
+storage root, at `INFO`. Set `"file": null` to write no file. The file rotates at
+midnight, and the service keeps 14 days of it.
+
+A line holds the time, the level, the logger, the ids of the work it belongs to, and the
+message:
+
+```text
+2026-10-24 09:15:02,431 INFO tz_ps_runner.worker [run=3f2a… job=91c4…] job '91c4…' attempt 1 started on 'pypsa'
+```
+
+The ids are `request=` for a line made while the service answers a request, and `run=`
+and `job=` for a line made for a run. Only the ids that apply are shown, so
+`grep run=<id>` over the file follows one run from its submission to its outcome.
+
+| Level | What you see | Examples |
+| --- | --- | --- |
+| `DEBUG` | Each operation. Never on by default. | each git command, each lock, each read |
+| `INFO` | One line for each change of state. | a save; a run submitted, an attempt started, a solve finished with its objective and seconds, a version written, a job finished; a solve that fails with a `SolveError`; a request answered with a 4xx status |
+| `WARNING` | Something handled that you should still see. | a fallback taken, a retry after a transient failure |
+| `ERROR` | A fault that lost work or needs a person. | a storage failure, a failed publish of results, a request answered with a 5xx status, with its traceback |
+| `CRITICAL` | Not used. A failure at start-up stops the process. | |
+
+The PostgreSQL warehouse writes only a network's first version so far. It logs that as
+"created network", and no "version written" line for a later save or a solve.
+
+The same handlers write the service's own packages and these libraries: `uvicorn`, `dbos`,
+`alembic`, `httpx` and `sqlalchemy`. `sqlalchemy` logs at `WARNING` and above only, because
+its `INFO` is every SQL statement. The libraries an installed framework or solver package
+declares under the `tz_ps_composer.library_loggers` entry point, such as `pypsa`, also reach
+the console and the file at `WARNING` and above only, including those from a solve process.
+The solver's own detail is in the run log, not here: see [The solver log](#the-solver-log).
+
+To export these records to a collector, see [Sending telemetry](#sending-telemetry).
+
 ### Sending telemetry
 
 Telemetry is off unless a `telemetry` section turns it on. When on, the HTTP service
@@ -134,6 +184,13 @@ or `/v1/logs`, so `http://collector:4318/tenant/otlp` sends traces to
 has no endpoint, or if the endpoint is not an HTTP URL or carries a query string, a
 fragment, or a user name or password. Collector credentials go in
 `OTEL_EXPORTER_OTLP_HEADERS`.
+
+The logs are the service's own log records: each one the log file gets, at the file's
+level (the console's when `logging.file` is `null`), including those a solve process
+sends. A record made during a request, a run or a job carries `request.id`, `run.id` or
+`job.id`, and one logged with an exception carries `exception.type`,
+`exception.message` and `exception.stacktrace`; a solve process's record holds its
+traceback in the body instead.
 
 Every signal names the service `tz-ps-composer`, with the installed package version. The
 OpenTelemetry SDK's own tuning variables, such as `OTEL_EXPORTER_OTLP_TIMEOUT`, still
@@ -300,13 +357,14 @@ Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 | `log_head_lines` | `1000` | How many of an attempt's first solver log lines are kept. See [The solver log](#the-solver-log). |
 | `log_tail_lines` | `9000` | How many of an attempt's last solver log lines are kept. |
 | `log_poll_seconds` | `1.0` | How often a running solve's log file is read into the run store. |
+| `cancel_poll_seconds` | `1.0` | How often a running solve checks if its run is cancelled. See [Cancelling a run](#cancelling-a-run). |
 
 The three retry fields are read when a job is submitted and travel with it. Changing
 them affects jobs submitted afterwards; a job already in flight keeps the policy it
 started with, including across a restart.
 
-`worker_concurrency` and the three log fields are fixed when the process launches and
-cannot be changed without restarting it.
+`worker_concurrency`, `cancel_poll_seconds` and the three log fields are fixed when the
+process launches and cannot be changed without restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
@@ -369,6 +427,18 @@ the run page's Log tab shows them as they arrive.
   before any solve runs, the service deletes every directory in `solve-processes`.
 - **The console.** HiGHS still writes to the server's console too, so the terminal or
   `docker logs` shows every solve's output, interleaved when solves run at once.
+
+### Cancelling a run
+
+`POST /api/runs/{id}/cancel`, or `run.cancel()` on the `SolveRun` that `Network.solve`
+returns, cancels a queued or running run. The run reads as `cancelled` at once and
+starts no further attempt. A solve that runs now stops within about
+`cancel_poll_seconds`, when its solve process is killed, even when a notebook that shares
+the storage started it. A cancelled run has no results and writes no network version.
+
+A run that succeeded or failed is not cancelled: the API answers 409 `run-finished`, and
+its result stands. A run that began to write its results is not cancelled either: the API
+answers 409 `run-writing-results`, and the run reads as `running` until the write ends.
 
 ### Retrying a transient failure
 

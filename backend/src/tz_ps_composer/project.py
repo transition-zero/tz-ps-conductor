@@ -99,6 +99,10 @@ class Project:
         return self.name == ""
 
     @property
+    def keeps_history(self) -> bool:
+        return self._warehouse.networks.keeps_history
+
+    @property
     def name(self) -> str:
         return self._record.project.name
 
@@ -133,6 +137,18 @@ class Project:
         solved those networks keep their records, and their results are no longer
         readable. Raises ReservedProjectError for the reserved unassigned project."""
         self._warehouse.projects.delete(self.name, cascade=cascade)
+
+    def rename_network(
+        self, name: str, new_name: str, *, expected_version_id: VersionId | None = None
+    ) -> NetworkRecord:
+        """Within this project; every version and its results go with it, and runs follow
+        it. Raises NetworkAlreadyExistsError when ``new_name`` is taken, and
+        NetworkRenameNotSupportedError on a warehouse that cannot rename a network."""
+        return self._warehouse.networks.rename(
+            NetworkKey(project=self.name, name=name),
+            new_name,
+            expected_version_id=expected_version_id,
+        )
 
     def delete_network(self, name: str) -> None:
         """Deletes every version. Runs that solved it keep their records, and their

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import math
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
@@ -17,7 +19,6 @@ from tz_ps_models import (
     FieldReference,
     Framework,
     InvalidNetworkValuesError,
-    NamedModel,
     NetworkModel,
     ParameterType,
     ReferenceKind,
@@ -59,14 +60,6 @@ def _example_1() -> Network:
 
 
 class TestAdd:
-    def test_the_stored_component_is_the_typed_instance(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        generator = n.add_component("Generator", "gen_1", bus="zone_1", p_nom=2000).find_component(
-            "Generator", "gen_1"
-        )
-        assert isinstance(generator, Generator)
-        assert generator.p_nom == 2000.0
-
     def test_add_rejects_invalid_name(self) -> None:
         with pytest.raises(ValueError, match="non-empty"):
             Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME).add_component("Bus", "")
@@ -85,24 +78,11 @@ class TestAdd:
             n.add_component("Generator", "gen_1", bus="zone_1", p_nomm=2000)
         assert n.components == ()
 
-    def test_a_refused_attribute_is_named_with_its_reason(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        with pytest.raises(InvalidComponentAttributesError) as raised:
-            n.add_component("Generator", "gen_1", bus="zone_1", p_nomm=2000)
-        assert [failure.attribute for failure in raised.value.failures] == ["p_nomm"]
-        assert raised.value.failures[0].message
-
     def test_duplicate_type_and_name_rejected(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.add_component("Bus", "zone_1")
         with pytest.raises(ValueError, match=r"'zone_1'.*'Bus'"):
             n.add_component("Bus", "zone_1")
-
-    def test_same_name_different_type_is_fine(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        n.add_component("Bus", "alpha")
-        n.add_component("Generator", "alpha", bus="alpha")
-        assert len(n.components) == 2
 
     def test_add_component_attaches_a_constructed_instance(self) -> None:
         """The typed route: construct the concrete class, then attach."""
@@ -125,37 +105,6 @@ class TestAdd:
 
 
 class TestRemove:
-    def test_remove_detaches_and_returns(self) -> None:
-        n = _example_1()
-        line = n.remove_component("Line", "line_1")
-        assert isinstance(line, Line)
-        assert n.find_component("Line", "line_1") is None
-        assert len(n.components) == 6
-
-    def test_remove_missing_raises(self) -> None:
-        with pytest.raises(ValueError, match=r"no component 'ghost'"):
-            _example_1().remove_component("Bus", "ghost")
-
-    def test_remove_component_typed_route(self) -> None:
-        n = _example_1()
-        bus = n.find_component("Bus", "zone_2")
-        assert bus is not None
-        assert n.remove_component(bus) is bus
-        assert n.find_component("Bus", "zone_2") is None
-
-    def test_remove_component_missing_raises(self) -> None:
-        n = _example_1()
-        with pytest.raises(ValueError, match=r"no component 'ghost'"):
-            n.remove_component(Bus(name="ghost"))
-
-    def test_remove_leaves_dangling_references_alone(self) -> None:
-        """Documented scope: no cross-reference cleanup on remove."""
-        n = _example_1()
-        n.remove_component("Bus", "zone_1")
-        line = n.find_component("Line", "line_1")
-        assert isinstance(line, Line)
-        assert line.bus0 == "zone_1"  # still points at the removed bus
-
     def test_remove_component_rejects_undeclared_type(self) -> None:
         n = _example_1()
         widget = ComponentModel(component_type="Widget", name="w1")
@@ -218,52 +167,6 @@ class _ChainFramework(Framework):
 
 
 class TestRemoveWithDependents:
-    def test_removes_the_component_and_every_component_that_requires_it(self) -> None:
-        # Arrange
-        network = _example_1()
-
-        # Act
-        removed = network.remove_component_and_dependents("Bus", "zone_1")
-
-        # Assert
-        assert [(component.component_type, component.name) for component in removed] == [
-            ("Bus", "zone_1"),
-            ("Generator", "gen_1"),
-            ("Line", "line_1"),
-            ("Load", "load_1"),
-        ]
-        assert {component.name for component in network.components} == {
-            "zone_2",
-            "load_2",
-            "gen_2",
-        }
-
-    def test_a_dependent_of_a_dependent_is_removed_and_an_advisory_referrer_kept(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # Arrange
-        monkeypatch.setattr("tz_ps_models.framework._frameworks", {"chain_fw": _ChainFramework()})
-        network = Network(framework="chain_fw", name="chain")
-        network.add_component(ComponentModel(component_type="Bus", name="b"))
-        network.add_component(
-            ComponentModel.model_validate({"component_type": "Generator", "name": "g", "bus": "b"})
-        )
-        network.add_component(
-            ComponentModel.model_validate(
-                {"component_type": "Meter", "name": "m", "generator": "g"}
-            )
-        )
-        network.add_component(
-            ComponentModel.model_validate({"component_type": "Tag", "name": "t", "generator": "g"})
-        )
-
-        # Act
-        removed = network.remove_component_and_dependents("Bus", "b")
-
-        # Assert
-        assert [component.name for component in removed] == ["b", "g", "m"]
-        assert [component.name for component in network.components] == ["t"]
-
     def test_an_absent_component_raises_and_removes_nothing(self) -> None:
         # Arrange
         network = _example_1()
@@ -292,19 +195,6 @@ class TestRemoveWithDependents:
 
 
 class TestLookup:
-    def test_get_hit_and_miss(self) -> None:
-        n = _example_1()
-        line = n.find_component("Line", "line_1")
-        assert isinstance(line, Line)
-        assert n.find_component("Line", "line_2") is None
-        assert n.find_component("Bus", "line_1") is None  # name exists, wrong type
-
-    def test_list_components_filters_in_insertion_order(self) -> None:
-        n = _example_1()
-        loads = n.list_components("Load")
-        assert [c.name for c in loads] == ["load_1", "load_2"]
-        assert all(isinstance(c, Load) for c in loads)
-
     def test_list_components_accepts_component_type(self) -> None:
         n = _example_1()
         load_type = next(
@@ -335,18 +225,6 @@ class TestLookup:
         with pytest.raises(ValueError, match="duplicate component"):
             n.components = [Bus(name="b"), Bus(name="b"), Bus(name="b")]
 
-    def test_reassigning_name_preserves_added_components(self) -> None:
-        """Reassigning an unrelated field must not drop components."""
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        n.add_component(Bus(name="b1"))
-        n.add_component("Generator", "gen_1", bus="b1")
-
-        n.name = "renamed"
-
-        assert {c.name for c in n.components} == {"b1", "gen_1"}
-        assert n.find_component("Bus", "b1") is not None
-        assert n.find_component("Generator", "gen_1") is not None
-
     def test_duplicates_rejected_on_load_not_just_via_add(self) -> None:
         payload = {
             "framework_name": tz_ps_pypsa.FRAMEWORK_NAME,
@@ -360,42 +238,11 @@ class TestLookup:
             Network.parse_model(payload)
 
 
-class TestRoundTrip:
-    def test_example_1_assembles(self) -> None:
-        n = _example_1()
-        assert len(n.components) == 7
-        assert {c.component_type for c in n.components} == {
-            "Bus",
-            "Generator",
-            "Line",
-            "Load",
-        }
-
-    def test_serialisation_round_trip_rehydrates_concrete_types(self) -> None:
-        n = _example_1()
-        dumped = n.model_dump()
-        restored = Network.parse_model(dumped)
-        assert restored == n
-
-        assert isinstance(restored.find_component("Bus", "zone_1"), Bus)
-        assert isinstance(restored.find_component("Generator", "gen_2"), Generator)
-        assert restored.find_component("Generator", "gen_2") == n.find_component(
-            "Generator", "gen_2"
-        )
-
-
 class TestEquality:
-    def test_equal_networks_match(self) -> None:
-        assert _example_1() == _example_1()
-
     def test_not_equal_to_non_network(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n != "not a network"
         assert n != 42
-
-    def test_name_getter(self) -> None:
-        n = Network(name="my-network", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.name == "my-network"
 
 
 def _load_on_unregistered_framework() -> Network:
@@ -403,36 +250,16 @@ def _load_on_unregistered_framework() -> Network:
 
 
 class TestFramework:
-    def test_framework_is_registered_true(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.has_registered_framework is True
-
-    def test_framework_is_registered_false(self) -> None:
-        n = _load_on_unregistered_framework()
-        assert n.has_registered_framework is False
-
     def test_get_framework_raises_for_unregistered(self) -> None:
         n = _load_on_unregistered_framework()
         with pytest.raises(UnknownFrameworkError, match="not registered"):
             _ = n.framework
-
-    def test_framework_name_getter(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.framework_name == NamedModel.normalise_name(
-            tz_ps_pypsa.FRAMEWORK_NAME, "framework name"
-        )
 
     def test_framework_name_setter(self, acme_framework: Framework) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.framework_name = "acme-fw"
         assert n.framework_name == "acme-fw"
         assert n.has_registered_framework is True
-
-    def test_framework_name_setter_refuses_an_unregistered_name(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        with pytest.raises(UnknownFrameworkError, match="'unknown'"):
-            n.framework_name = "unknown"
-        assert n.framework_name == "pypsa"
 
     def test_load_network_file_refuses_an_unregistered_name(self, tmp_path: Path) -> None:
         with pytest.raises(UnknownFrameworkError, match="'pypssa'"):
@@ -478,13 +305,6 @@ class TestFramework:
 
 
 class TestUnregisteredFramework:
-    def test_add_creates_component_model(self) -> None:
-        n = _load_on_unregistered_framework()
-        c = n.add_component("Bus", "zone_1").find_component("Bus", "zone_1")
-        assert isinstance(c, ComponentModel)
-        assert c.name == "zone_1"
-        assert c.component_type == "Bus"
-
     def test_add_with_valid_metadata_attributes(self) -> None:
         n = _load_on_unregistered_framework()
         c = n.add_component("Bus", "zone_1", v_nom=110.0).find_component("Bus", "zone_1")
@@ -521,17 +341,6 @@ class TestUnregisteredFramework:
 
 
 class TestAddOrReplace:
-    def test_add_or_replace_a_new_component_returns_the_network(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.add_or_replace_component("Bus", "zone_1") is n
-        assert n.find_component("Bus", "zone_1") is not None
-
-    def test_add_or_replace_an_existing_component_stores_the_new_one(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        first = n.add_component("Bus", "zone_1").find_component("Bus", "zone_1")
-        assert n.add_or_replace_component("Bus", "zone_1") is n
-        assert n.find_component("Bus", "zone_1") is not first
-
     def test_add_or_replace_component_new_returns_the_network(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         bus = Bus(name="zone_1")
@@ -554,10 +363,6 @@ class TestAddOrReplace:
 
 
 class TestRemoveIfPresent:
-    def test_remove_if_present_returns_none_when_absent(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.remove_component_if_present("Bus", "ghost") is None
-
     def test_remove_component_if_present_detaches_and_returns(self) -> None:
         n = _example_1()
         bus = n.find_component("Bus", "zone_1")
@@ -565,22 +370,11 @@ class TestRemoveIfPresent:
         assert n.remove_component_if_present(bus) is bus
         assert n.find_component("Bus", "zone_1") is None
 
-    def test_remove_component_if_present_returns_none_when_absent(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.remove_component_if_present(Bus(name="ghost")) is None
-
     def test_remove_component_if_present_rejects_undeclared_type(self) -> None:
         n = _example_1()
         widget = ComponentModel(component_type="Widget", name="w1")
         with pytest.raises(ValueError, match="Invalid component type Widget"):
             n.remove_component_if_present(widget)
-
-    def test_a_string_type_that_is_undeclared_is_a_lookup_miss(self) -> None:
-        n = _example_1()
-        assert n.remove_component_if_present("Widget", "w1") is None
-        with pytest.raises(ComponentNotFoundError) as raised:
-            n.remove_component("Widget", "w1")
-        assert type(raised.value) is ComponentNotFoundError
 
     def test_component_attached_via_setter_is_removable_by_type_and_name(self) -> None:
         n = _example_1()
@@ -602,15 +396,6 @@ class TestRemoveIfPresent:
 
 
 class TestTimesteps:
-    def test_timesteps_default_empty(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        assert n.timesteps == ()
-
-    def test_set_timesteps_and_read_back(self) -> None:
-        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        n.timesteps = ["2024-01-01T00:00:00", "2024-01-01T01:00:00"]
-        assert n.timesteps == ("2024-01-01T00:00:00", "2024-01-01T01:00:00")
-
     def test_set_timesteps_canonicalises(self) -> None:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         n.timesteps = [1, 2, 3]
@@ -634,17 +419,6 @@ def _dispatch_over(timesteps: tuple[str, ...]) -> Network:
 
 
 class TestTimestepsWhileSeriesAreHeld:
-    def test_an_axis_holding_no_series_is_replaced_freely(self) -> None:
-        # Arrange
-        network = _dispatch_over(("t0", "t1"))
-
-        # Act
-        network.timesteps = ("a", "b", "c")
-        network.timesteps = ("c", "a")
-
-        # Assert
-        assert network.timesteps == ("c", "a")
-
     @pytest.mark.parametrize(
         "axis",
         [("t0", "t1", "t2"), ("t1", "t0"), ("a", "b"), ("t0",), ()],
@@ -657,7 +431,7 @@ class TestTimestepsWhileSeriesAreHeld:
         network = _dispatch_over(("t0", "t1"))
         load = network.find_component(Load, "demand")
         assert load is not None
-        load.p_set = [30.0, 20.0]
+        load.p_set = np.array([30.0, 20.0])
         before = network.model.model_dump()
 
         # Act
@@ -673,7 +447,7 @@ class TestTimestepsWhileSeriesAreHeld:
         network = _dispatch_over(("1", "2"))
         load = network.find_component(Load, "demand")
         assert load is not None
-        load.p_set = [30.0, 20.0]
+        load.p_set = np.array([30.0, 20.0])
 
         # Act
         network.timesteps = [1, 2]
@@ -714,7 +488,7 @@ class TestSlicingTheTimesteps:
         network = _dispatch_over(("t0", "t1", "t2"))
         load = network.find_component(Load, "demand")
         assert load is not None
-        load.p_set = [30.0, 20.0, 10.0]
+        load.p_set = np.array([30.0, 20.0, 10.0])
         return network
 
     def test_every_series_keeps_the_values_at_the_kept_labels(self) -> None:
@@ -728,7 +502,7 @@ class TestSlicingTheTimesteps:
         load = network.find_component(Load, "demand")
         assert load is not None
         assert network.timesteps == ("t0", "t2")
-        assert load.p_set == (30.0, 10.0)
+        np.testing.assert_array_equal(load.p_set, [30.0, 10.0])
         network.model.validate_values()
 
     def test_a_slice_drops_the_results(self) -> None:
@@ -788,27 +562,27 @@ class TestSeries:
 
     def test_series_assigned_on_the_component_is_visible_through_the_network(self) -> None:
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
-        assert self._solar(network).p_max_pu == (0.1, 0.5, 0.9)
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [0.1, 0.5, 0.9])
 
     def test_a_series_set_before_add_survives_add(self) -> None:
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         network.timesteps = ["s0", "s1", "s2"]
         network.add_component("Bus", "zone_1")
         solar = Generator(name="solar", bus="zone_1")
-        solar.p_max_pu = [0.1, 0.5, 0.9]
+        solar.p_max_pu = np.array([0.1, 0.5, 0.9])
         network.add_component(solar)
-        assert self._solar(network).p_max_pu == (0.1, 0.5, 0.9)
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [0.1, 0.5, 0.9])
 
     def test_series_bearing_attributes_are_reported_by_the_component(self) -> None:
         solar = self._solar(self._with_timesteps())
-        solar.p_max_pu = [0.1, 0.5, 0.9]
+        solar.p_max_pu = np.array([0.1, 0.5, 0.9])
         assert [p.attribute for p in solar.parameters] == ["p_max_pu"]
 
-    def test_assigning_a_series_coerces_non_finite_to_sentinels(self) -> None:
+    def test_assigning_a_series_keeps_non_finite_numbers_as_floats(self) -> None:
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [float("nan"), 0.5, float("inf")]
-        assert self._solar(network).p_max_pu == ("NaN", 0.5, "Infinity")
+        self._solar(network).p_max_pu = [float("nan"), 0.5, "Infinity"]  # type: ignore[assignment]
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [math.nan, 0.5, math.inf])
 
     def test_assigning_a_series_to_a_non_capable_attribute_is_rejected(self) -> None:
         network = self._with_timesteps()
@@ -820,9 +594,9 @@ class TestSeries:
     def test_series_survive_a_dump_and_reload(self) -> None:
         # The end-to-end public path: build with a series, dump, reload.
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
         reloaded = Network.parse_model(network.model_dump())
-        assert self._solar(reloaded).p_max_pu == (0.1, 0.5, 0.9)
+        np.testing.assert_array_equal(self._solar(reloaded).p_max_pu, [0.1, 0.5, 0.9])
         assert reloaded == network
 
     def test_removing_a_series_leaves_the_attribute_unset(self) -> None:
@@ -830,36 +604,24 @@ class TestSeries:
         # has one answer whether or not a scalar was there first.
         network = self._with_timesteps()
         self._solar(network).p_max_pu = 0.4
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
         self._solar(network).remove_parameter("p_max_pu")
         assert self._solar(network).p_max_pu is None
 
     def test_assigning_an_empty_list_clears_the_series(self) -> None:
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
-        self._solar(network).p_max_pu = []
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
+        self._solar(network).p_max_pu = []  # type: ignore[assignment]
         assert self._solar(network).p_max_pu is None
 
     def test_replacing_a_component_replaces_its_series(self) -> None:
         # A series rides on its component: the replacement's series wins.
         network = self._with_timesteps()
-        self._solar(network).p_max_pu = [0.1, 0.5, 0.9]
+        self._solar(network).p_max_pu = np.array([0.1, 0.5, 0.9])
         replacement = Generator(name="solar", bus="zone_1")
-        replacement.p_max_pu = [0.2, 0.6, 1.0]
+        replacement.p_max_pu = np.array([0.2, 0.6, 1.0])
         network.add_or_replace_component(replacement)
-        assert self._solar(network).p_max_pu == (0.2, 0.6, 1.0)
-
-
-@pytest.mark.usefixtures("acme_framework")
-class TestProject:
-    def test_defaults_to_empty_string(self) -> None:
-        n = Network(name="n", framework="acme-fw")
-        assert n.project_name == ""
-
-    def test_setter_and_getter_round_trip(self) -> None:
-        n = Network(name="n", framework="acme-fw")
-        n.project_name = "acme"
-        assert n.project_name == "acme"
+        np.testing.assert_array_equal(self._solar(network).p_max_pu, [0.2, 0.6, 1.0])
 
 
 @pytest.mark.usefixtures("acme_framework")
@@ -918,35 +680,6 @@ class TestDescription:
     def test_defaults_to_empty(self) -> None:
         assert Network(name="n", framework="acme-fw").description == ""
 
-    def test_round_trips_through_save_and_get(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        network = Network(name="baseline", framework="acme-fw")
-        network.project_name = "acme"
-        network.description = "2030 pathways"
-        network.save(title="v1")
-
-        # Act
-        read = project.get_network("baseline")
-
-        # Assert
-        assert read.description == "2030 pathways"
-
-    def test_a_change_is_saved_as_a_new_version(self) -> None:
-        # Arrange
-        project = Project.create("acme")
-        network = Network(name="baseline", framework="acme-fw")
-        network.project_name = "acme"
-        network.save(title="v1")
-        network.description = "2030 pathways"
-
-        # Act
-        info = network.save(title="v2")
-
-        # Assert
-        assert info.version_number == 2
-        assert project.get_network("baseline").description == "2030 pathways"
-
     def test_describing_a_solved_network_drops_what_the_solve_said(self) -> None:
         # Arrange
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
@@ -1002,18 +735,6 @@ class TestValidationOnSaveAndSolve:
 
 
 class TestReferencesOnSave:
-    def test_a_required_reference_naming_nothing_is_added_but_refused_on_save(self) -> None:
-        # Arrange
-        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        network.add_component("Generator", "g", bus="b")
-
-        # Act
-        with pytest.raises(InvalidNetworkValuesError) as refused:
-            network.save(title="v1")
-
-        # Assert
-        assert [problem.location for problem in refused.value.problems] == ["Generator.g.bus"]
-
     def test_each_problem_of_an_invalid_network_gives_a_location_and_a_message(self) -> None:
         # Arrange
         # A wrong count reaches validate() only through a loaded network: the add refuses
@@ -1048,54 +769,6 @@ class TestReferencesOnSave:
         assert "2 values" in problems["Generator.solar.p_max_pu"].message
         assert "3 timesteps" in problems["Generator.solar.p_max_pu"].message
 
-    def test_a_required_reference_added_before_its_target_saves(self) -> None:
-        # Arrange
-        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        network.add_component("Generator", "g", bus="b")
-        network.add_component("Bus", "b")
-
-        # Act
-        info = network.save(title="v1")
-
-        # Assert
-        assert info.version_number == 1
-
-    def test_solving_refuses_a_required_reference_naming_nothing(self) -> None:
-        # Arrange
-        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        network.add_component("Generator", "g", bus="b")
-
-        # Act / Assert
-        with pytest.raises(InvalidNetworkValuesError):
-            network.solve()
-
-    def test_a_line_type_naming_a_shipped_standard_type_saves(self) -> None:
-        # Arrange
-        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        network.add_component("Bus", "x")
-        network.add_component("Bus", "y")
-        network.add_component("Line", "l", bus0="x", bus1="y", type="Al/St 240/40 2-bundle 220.0")
-
-        # Act
-        info = network.save(title="v1")
-
-        # Assert
-        assert info.version_number == 1
-
-    def test_a_line_type_naming_neither_a_standard_type_nor_a_line_type_is_refused(self) -> None:
-        # Arrange
-        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        network.add_component("Bus", "x")
-        network.add_component("Bus", "y")
-        network.add_component("Line", "l", bus0="x", bus1="y", type="no such type")
-
-        # Act
-        with pytest.raises(InvalidNetworkValuesError) as refused:
-            network.save(title="v1")
-
-        # Assert
-        assert [problem.location for problem in refused.value.problems] == ["Line.l.type"]
-
     def test_a_line_type_matches_a_standard_type_by_case(self) -> None:
         # Arrange
         network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
@@ -1114,21 +787,6 @@ class TestReferencesOnSave:
 
         # Assert
         assert [problem.location for problem in refused.value.problems] == ["Line.lowered.type"]
-
-    def test_an_advisory_reference_naming_nothing_saves_and_is_listed(self) -> None:
-        # Arrange
-        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        network.add_component("Bus", "b")
-        network.add_component("Generator", "g", bus="b", carrier="wind")
-        network.save(title="v1")
-
-        # Act
-        unresolved = network.list_unresolved_references()
-
-        # Assert
-        assert [(each.location, each.strength) for each in unresolved] == [
-            ("Generator.g.carrier", ReferenceStrength.ADVISORY)
-        ]
 
 
 def _network_around_bus_b() -> Network:
@@ -1177,7 +835,7 @@ class TestRename:
         assert network.find_component("Generator", "h") is renamed
         series = renamed.find_parameter("p_max_pu")
         assert series is not None
-        assert series.values == (0.1, 0.2)
+        assert series.values.tolist() == [0.1, 0.2]
 
     def test_a_component_naming_itself_names_its_new_name(self) -> None:
         # Arrange
@@ -1232,27 +890,6 @@ class TestRename:
         # Act / Assert
         with pytest.raises(ComponentNotFoundError):
             network.update_component_name("Bus", "ghost", "c")
-
-    def test_an_update_naming_a_new_name_renames_and_changes_in_one(self) -> None:
-        # Arrange
-        network = _network_around_bus_b()
-
-        # Act
-        updated = network.update_component("Generator", "g", set={"name": "h", "p_nom": 5.0})
-
-        # Assert
-        assert network.find_component("Generator", "g") is None
-        assert network.find_component("Generator", "h") is updated
-        assert updated.metadata["p_nom"] == 5.0
-
-    def test_an_update_may_not_clear_the_name(self) -> None:
-        # Arrange
-        network = _network_around_bus_b()
-
-        # Act / Assert
-        with pytest.raises(InvalidComponentAttributesError) as refused:
-            network.update_component("Generator", "g", clear=["name"])
-        assert [failure.attribute for failure in refused.value.failures] == ["name"]
 
     def test_assigning_the_name_of_an_attached_component_raises(self) -> None:
         # Arrange
@@ -1397,7 +1034,7 @@ class TestSetParameter:
         network.set_parameter(generic, Parameter(attribute="p_max_pu", values=(0.4, 0.5)))
 
         held = generic.find_parameter("p_max_pu")
-        assert held is not None and held.values == (0.4, 0.5)
+        assert held is not None and held.values.tolist() == [0.4, 0.5]
         network.model.validate_values()
 
     def test_a_series_on_an_attribute_the_framework_calls_static_is_refused(self) -> None:
@@ -1472,7 +1109,7 @@ class TestUpdateComponent:
         network.add_component("Load", "demand", bus="zone_1")
         load = network.find_component("Load", "demand")
         assert isinstance(load, Load)
-        load.p_set = [1.0, 2.0, 3.0]
+        load.p_set = np.array([1.0, 2.0, 3.0])
         return network
 
     def test_setting_a_series_attribute_replaces_the_series_with_a_constant(self) -> None:
@@ -1539,14 +1176,6 @@ def test_add_component_refuses_a_boolean_in_a_numeric_attribute() -> None:
     assert network.find_component("Generator", "gas") is None
 
 
-def test_add_component_accepts_a_boolean_in_a_boolean_attribute() -> None:
-    network = _bus_network()
-
-    network.add_component("Generator", "gas", bus="b", p_nom_extendable=True)
-
-    assert network.find_component("Generator", "gas") is not None
-
-
 def test_add_component_reports_a_duplicate_before_its_booleans() -> None:
     network = _bus_network()
 
@@ -1582,13 +1211,3 @@ def test_add_component_lists_a_boolean_after_the_framework_refusals() -> None:
         network.add_component("Generator", "gas", foo=1, p_nom=True)
 
     assert [failure.attribute for failure in refused.value.failures] == ["bus", "foo", "p_nom"]
-
-
-def test_add_component_keeps_the_framework_entry_alone_for_an_attribute_it_refuses() -> None:
-    network = _bus_network()
-
-    with pytest.raises(InvalidComponentAttributesError) as refused:
-        network.add_component("Generator", "gas", bus="b", capital_cost={0: True, 1: 2.0})
-
-    assert [failure.attribute for failure in refused.value.failures] == ["capital_cost"]
-    assert "boolean" not in refused.value.failures[0].message

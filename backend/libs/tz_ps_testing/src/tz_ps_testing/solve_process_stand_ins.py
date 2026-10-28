@@ -16,6 +16,7 @@ import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import override
 
 from tz_ps_models import FailureReason, LogLine, LogSource
 from tz_ps_ports import (
@@ -26,11 +27,13 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
 )
-from tz_ps_runner import PreparedSolve
+from tz_ps_runner import PreparedSolve, PreparedSolveFactory, SolveProcessLog
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 ROOMY_MEMORY_LIMIT_BYTES = 16 * 1024**3
 """A solve process limit that no stand-in comes near."""
+HEARTBEATS = "heartbeats"
+ATTEMPTS = "attempts"
 _WAIT_SECONDS = 10.0
 _BEAT_SECONDS = 0.02
 
@@ -95,8 +98,9 @@ def build_a_memory_error(
 
 
 def raise_while_building(
-    request: SolveRequestRecord, directory: Path, log: SolverLog
+    request: SolveRequestRecord, directory: Path, log: SolveProcessLog
 ) -> PreparedSolve:
+    _configure_forwarding(log)
     raise RuntimeError("no solver here")
 
 
@@ -109,13 +113,38 @@ def kill_this_process(
 
 
 def log_a_warning(
-    text: str, request: SolveRequestRecord, directory: Path, log: SolverLog
+    text: str, request: SolveRequestRecord, directory: Path, log: SolveProcessLog
 ) -> PreparedSolve:
+    _configure_forwarding(log)
+
     def _solve(given: SolveRequest) -> NetworkHandover:
         logger.warning(text)
         return given.output_handover
 
     return build_prepared_solve_with(_solve, request, log)
+
+
+def build_a_solve_that_logs(
+    build_prepared_solve: PreparedSolveFactory,
+    lowered_to_info: Sequence[str],
+    records: Sequence[tuple[str, int, str]],
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolveProcessLog,
+) -> PreparedSolve:
+    """Prepares the solve with ``build_prepared_solve``, then solves with a stand-in that
+    logs each ``(logger name, level, text)``. Each logger in ``lowered_to_info`` is set to
+    INFO first, as the PyPSA solver's run log capture sets ``pypsa``'s."""
+    prepared = build_prepared_solve(request, directory, log)
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        for name in lowered_to_info:
+            logging.getLogger(name).setLevel(logging.INFO)
+        for name, level, text in records:
+            logging.getLogger(name).log(level, text)
+        return given.output_handover
+
+    return PreparedSolve(StandInSolver(_solve), prepared.request)
 
 
 def leave_a_thread_running(
@@ -184,6 +213,21 @@ def beat_into(
     return build_prepared_solve_with(_solve, request, log)
 
 
+class _Forwarder(logging.Handler):
+    def __init__(self, log: SolveProcessLog) -> None:
+        super().__init__()
+        self._log = log
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        self._log.write_log_record(record)
+
+
+def _configure_forwarding(log: SolveProcessLog) -> None:
+    """What the composer's ``configure_forwarded_logging`` does in a real solve process."""
+    logging.getLogger().addHandler(_Forwarder(log))
+
+
 def _answer_the_output(request: SolveRequest) -> NetworkHandover:
     return request.output_handover
 
@@ -197,3 +241,35 @@ def _raise(error: BaseException) -> StandInSolve:
 
 def _build_line(text: str) -> LogLine:
     return LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text=text)
+
+
+def build_endless_solve_under_the_storage_root(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    """Beats into ``<root>/heartbeats/<solve id>``; the storage root is two levels above the
+    solve directory."""
+    return beat_into(
+        _build_path_under_the_storage_root(HEARTBEATS, request, directory), request, directory, log
+    )
+
+
+def build_failing_solve_under_the_storage_root(
+    request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    """Adds a line to ``<root>/attempts/<solve id>``, then raises a transient error."""
+    path = _build_path_under_the_storage_root(ATTEMPTS, request, directory)
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        with path.open("a") as attempts:
+            attempts.write("attempt\n")
+        raise TransientSolveError("the stand-in fails every attempt")
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
+def _build_path_under_the_storage_root(
+    folder: str, request: SolveRequestRecord, directory: Path
+) -> Path:
+    path = directory.parent.parent / folder / request.solve_id
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path

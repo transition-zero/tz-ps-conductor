@@ -6,11 +6,10 @@
 
 """Load component model (input fields only)."""
 
-from collections.abc import Sequence
 from typing import ClassVar, Literal
 
 from pydantic import ConfigDict, Field
-from tz_ps_models import ComponentModel, ExtendedFloat
+from tz_ps_models import ComponentModel, FloatArray
 
 
 class Load(ComponentModel):
@@ -37,7 +36,7 @@ class Load(ComponentModel):
         default=None,
         description="Placeholder for load type. Not implemented.",
     )
-    p_set: float | Sequence[ExtendedFloat] | None = Field(
+    p_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Active power consumption (positive if the load is consuming power). A "
@@ -45,7 +44,7 @@ class Load(ComponentModel):
         ),
         json_schema_extra={"registry_default": 0},
     )
-    q_set: float | Sequence[ExtendedFloat] | None = Field(
+    q_set: float | FloatArray | None = Field(
         default=None,
         description=(
             "Reactive power consumption (positive if the load is inductive). A static "

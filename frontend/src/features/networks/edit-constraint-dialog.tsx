@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import { nameInUse, nameRefusal } from "#/features/forms/names";
 import { mapProblem, problemSlug, readProblem } from "#/features/forms/problem";
 import { shownError, useRefusal } from "#/features/forms/refusal";
@@ -312,17 +312,16 @@ function ConstraintForm({
 					return (
 						<Field data-invalid={message !== undefined}>
 							<FieldLabel htmlFor="constraint-name">Name</FieldLabel>
-							<Input
+							<MessageInput
 								id="constraint-name"
+								error={message}
 								value={field.state.value}
 								onBlur={field.handleBlur}
 								onChange={(event) => {
 									clear("name");
 									field.handleChange(event.target.value);
 								}}
-								aria-invalid={message !== undefined}
 							/>
-							<FieldMessage error={message} value={field.state.value} />
 						</Field>
 					);
 				}}
@@ -359,20 +358,23 @@ function ConstraintForm({
 							<FieldLabel htmlFor="constraint-expression">
 								Expression
 							</FieldLabel>
-							<ConstraintEditor
-								id="constraint-expression"
-								network={network}
-								vocabulary={quantities}
-								value={field.state.value}
-								onBlur={field.handleBlur}
-								onChange={(next) => {
-									clear("expression");
-									field.handleChange(next);
-								}}
-								invalid={message !== undefined || checkError !== undefined}
-								problemAt={underlineAt}
-							/>
-							<FieldMessage error={message ?? checkError?.message} />
+							<FieldControl
+								error={message ?? checkError?.message}
+								place="top-end"
+							>
+								<ConstraintEditor
+									id="constraint-expression"
+									network={network}
+									vocabulary={quantities}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(next) => {
+										clear("expression");
+										field.handleChange(next);
+									}}
+									problemAt={underlineAt}
+								/>
+							</FieldControl>
 							{warnings.length > 0 && (
 								<ul aria-label="Warnings" className="grid gap-1 text-sm">
 									{warnings.map((warning) => (
@@ -382,7 +384,7 @@ function ConstraintForm({
 										>
 											<WarningIcon
 												aria-hidden
-												className="mt-0.5 size-4 shrink-0"
+												className="mt-0.5 size-4 shrink-0 text-warning-accent"
 											/>
 											{warning.message}
 										</li>

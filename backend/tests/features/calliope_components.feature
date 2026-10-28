@@ -1,6 +1,7 @@
 # Bound to tests/steps/calliope_components.py and run by tests/test_features.py. The
 # framework listing's Then step is framework_description's.
 
+@calliope
 Feature: Building a Calliope network over HTTP
 
   Calliope joins as a second framework with four component types, Global, Node, Tech

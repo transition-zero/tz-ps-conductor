@@ -52,7 +52,6 @@ from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    ExtendedFloat,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -123,11 +122,13 @@ def _solved_handover(build_solved_handover: Callable[..., Any]) -> NetworkHandov
     return handover
 
 
-def _solved_values(network: NetworkModel) -> tuple[ExtendedFloat, ...] | None:
+def _solved_values(network: NetworkModel) -> tuple[float, ...] | None:
     """What the solve wrote for the one component it wrote for, if anything."""
     held = network.find_component(_SOLVED)
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get("p")
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get("p")
 
 
 class TestTheImportLeavesItsSource:
@@ -346,9 +347,9 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
 
     def test_the_json_record_carries_gits_creation_time(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -660,6 +661,22 @@ class TestAMirrorRecordThatWentMissing:
             JsonProjectWarehouse(tmp_path, json_networks).get("acme").project.description == "kept"
         )
 
+    def test_a_root_that_was_never_mirrored_logs_no_error(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "v1")
+        _strip_the_mirror(tmp_path, KEY)
+        rmtree(tmp_path / "projects")
+
+        # Act
+        with caplog.at_level(logging.DEBUG):
+            _git_pair(tmp_path)
+
+        # Assert
+        assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
+
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
@@ -812,9 +829,9 @@ class TestAMirrorRecordThatWentMissing:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
 
     def test_the_backfill_decodes_no_partition(self, tmp_path: Path) -> None:
         """`StoredSeries.read` is the only route a stored number takes into Python, so
@@ -835,9 +852,9 @@ class TestAMirrorRecordThatWentMissing:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
 
 
 def _seed_a_long_series(root: Path) -> tuple[float, ...]:

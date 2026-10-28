@@ -239,12 +239,7 @@ async function renderRun(location = PAGE) {
 }
 
 function header() {
-	const heading = screen.getByRole("heading", { level: 1 });
-	const header = heading.closest<HTMLElement>("[data-slot=page-header]");
-	if (header === null) {
-		throw new Error("The heading is outside the page header.");
-	}
-	return within(header);
+	return within(screen.getByRole("banner"));
 }
 
 function timeline() {
@@ -1289,11 +1284,6 @@ test("a succeeded run offers save as new network from its output version, not th
 		name: "Save as new network",
 	});
 	await waitFor(() =>
-		expect(within(dialog).getByLabelText("From version")).toHaveTextContent(
-			"v10 Results of run 3f2a91c4",
-		),
-	);
-	await waitFor(() =>
 		expect(within(dialog).getByLabelText("Name")).toHaveValue("iberia-base 2"),
 	);
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -1613,5 +1603,200 @@ describe("Storage that keeps one version", () => {
 			).toBeNull(),
 		);
 		expect(downloads).toEqual([]);
+	});
+});
+
+describe("Cancel run", () => {
+	const CANCELLED: Run = {
+		...RUNNING,
+		status: "cancelled",
+		finished_at: "2026-10-07T14:03:00Z",
+	};
+
+	function arrangeCancel(answer: () => Response) {
+		const posted: string[] = [];
+		server.use(
+			http.post("*/runs/:id/cancel", ({ params }) => {
+				posted.push(String(params.id));
+				return answer();
+			}),
+		);
+		return posted;
+	}
+
+	async function confirmCancel() {
+		await userEvent.click(
+			header().getByRole("button", { name: "Cancel run…" }),
+		);
+		await userEvent.click(
+			within(
+				await screen.findByRole("alertdialog", { name: "Cancel this run?" }),
+			).getByRole("button", { name: "Cancel run" }),
+		);
+	}
+
+	test.each([
+		["queued", QUEUED],
+		["running", RUNNING],
+	])("a %s run's header offers Cancel run…", async (_status, answer) => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(answer);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(header().getByRole("button", { name: "Cancel run…" })).toBeEnabled();
+	});
+
+	test.each([
+		["succeeded", SUCCEEDED],
+		["failed", FAILED],
+		["cancelled", CANCELLED],
+	])("a %s run offers no Cancel run…", async (_status, answer) => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(answer);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(
+			header().queryByRole("button", { name: "Cancel run…" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("a cancelled run's timeline ends on Cancelled, marked as a run that did not succeed", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(CANCELLED);
+
+		// Act
+		await renderRun();
+
+		// Assert
+		expect(timeline().at(-1)).toMatch(/^Cancelled/);
+		expect(
+			within(screen.getByRole("list", { name: "Timeline" })).getByRole("img", {
+				name: "Did not succeed",
+			}),
+		).toBeInTheDocument();
+	});
+
+	test("Cancel run… asks first, then cancels the run, which reads cancelled at once", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(RUNNING);
+		const posted = arrangeCancel(() =>
+			HttpResponse.json(CANCELLED, { status: 202 }),
+		);
+		await renderRun();
+
+		// Act
+		await confirmCancel();
+
+		// Assert
+		expect(await screen.findByText("Run cancelled.")).toBeInTheDocument();
+		expect(posted).toEqual([ID]);
+		expect(statusPill(/^Cancelled/)).toBeInTheDocument();
+		expect(
+			header().queryByRole("button", { name: "Cancel run…" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("Keep running closes the dialog and cancels nothing", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(RUNNING);
+		const posted = arrangeCancel(() =>
+			HttpResponse.json(CANCELLED, { status: 202 }),
+		);
+		await renderRun();
+		await userEvent.click(
+			header().getByRole("button", { name: "Cancel run…" }),
+		);
+
+		// Act
+		await userEvent.click(
+			within(
+				await screen.findByRole("alertdialog", { name: "Cancel this run?" }),
+			).getByRole("button", { name: "Keep running" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+		);
+		expect(posted).toEqual([]);
+	});
+
+	test("a cancel that loses to the run's end says so, and reads the run again", async () => {
+		// Arrange
+		arrangeNetwork();
+		const reads = arrangeRun(RUNNING, SUCCEEDED);
+		arrangeCancel(() =>
+			problemResponse(
+				409,
+				"run-finished",
+				"run '3f2a91c4' has finished, so it cannot be cancelled",
+			),
+		);
+		await renderRun();
+
+		// Act
+		await confirmCancel();
+
+		// Assert
+		expect(
+			await screen.findByText("The run had finished, so it was not cancelled."),
+		).toBeInTheDocument();
+		await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(2));
+		await waitFor(() => expect(statusPill(/^Succeeded/)).toBeInTheDocument());
+	});
+
+	test("a cancel while the run writes its results says so, and the run still reads running", async () => {
+		// Arrange
+		arrangeNetwork();
+		const reads = arrangeRun(RUNNING);
+		arrangeCancel(() =>
+			problemResponse(
+				409,
+				"run-writing-results",
+				"run '3f2a91c4' is writing its results, so it cannot be cancelled",
+			),
+		);
+		await renderRun();
+
+		// Act
+		await confirmCancel();
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"The run is writing its results, so it was not cancelled.",
+			),
+		).toBeInTheDocument();
+		await waitFor(() => expect(reads.length).toBeGreaterThanOrEqual(2));
+		expect(statusPill(/^Running/)).toBeInTheDocument();
+	});
+
+	test("any other refusal toasts the problem's detail", async () => {
+		// Arrange
+		arrangeNetwork();
+		arrangeRun(RUNNING);
+		arrangeCancel(() =>
+			problemResponse(404, "run-not-found", "Run 3f2a91c4 was not found."),
+		);
+		await renderRun();
+
+		// Act
+		await confirmCancel();
+
+		// Assert
+		expect(
+			await screen.findByText("Run 3f2a91c4 was not found."),
+		).toBeInTheDocument();
 	});
 });

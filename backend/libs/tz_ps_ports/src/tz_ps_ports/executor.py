@@ -23,6 +23,16 @@ class Executor(Protocol):
         """
         ...
 
+    def cancel_solve(self, job_id: str) -> None:
+        """Stop scheduling work for this job: take it off its queue, end a wait between
+        two attempts, and start no further attempt or publish.
+
+        The caller records the job's cancelled outcome first. A job the executor never
+        accepted, or one already ended, is not an error. A solve already running need
+        not stop here: the solver sees the cancel through ``SolveRequest.cancellation``.
+        """
+        ...
+
 
 class ImportExecutor(Protocol):
     """Kept apart from ``Executor`` because an import is not a solve: a solve-only

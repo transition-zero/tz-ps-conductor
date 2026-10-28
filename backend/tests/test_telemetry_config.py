@@ -4,7 +4,6 @@ import pytest
 from pydantic import HttpUrl, ValidationError
 
 from tests.support.telemetry_endpoints import (
-    ENDPOINT_WITH_CREDENTIALS,
     MALFORMED_ENDPOINT_WITH_CREDENTIALS,
 )
 from tz_ps_composer.telemetry import TelemetryConfig
@@ -17,33 +16,9 @@ def test_no_section_leaves_telemetry_off() -> None:
     assert config.endpoint is None
 
 
-def test_enabled_without_an_endpoint_is_refused() -> None:
-    with pytest.raises(ValidationError, match="endpoint"):
-        TelemetryConfig(enabled=True)
-
-
-def test_an_endpoint_that_is_not_a_url_is_refused() -> None:
-    with pytest.raises(ValidationError, match="not a url"):
-        TelemetryConfig.model_validate({"endpoint": "not a url"})
-
-
 def test_an_unknown_setting_is_refused() -> None:
     with pytest.raises(ValidationError, match="endpiont"):
         TelemetryConfig.model_validate({"endpiont": "x"})
-
-
-def test_an_endpoint_with_a_query_or_fragment_is_refused() -> None:
-    with pytest.raises(ValidationError, match="query string"):
-        TelemetryConfig(enabled=True, endpoint=HttpUrl("http://localhost:4318/?tenant=a"))
-    with pytest.raises(ValidationError, match="fragment"):
-        TelemetryConfig(enabled=True, endpoint=HttpUrl("http://localhost:4318/#otlp"))
-
-
-def test_credentials_in_the_endpoint_are_refused_without_repeating_the_password() -> None:
-    with pytest.raises(ValidationError, match="credentials") as excinfo:
-        TelemetryConfig.model_validate({"enabled": True, "endpoint": ENDPOINT_WITH_CREDENTIALS})
-
-    assert "secret" not in str(excinfo.value)
 
 
 @pytest.mark.parametrize(

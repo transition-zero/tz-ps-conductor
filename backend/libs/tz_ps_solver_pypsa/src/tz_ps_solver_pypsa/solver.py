@@ -13,7 +13,7 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
-from tz_ps_pypsa.solve_options import METHOD, PYPSA_SOLVE_OPTIONS, SOLVER
+from tz_ps_pypsa.solve_options import METHOD, PYPSA_SOLVE_OPTIONS, SOLVER, describe_method
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
@@ -70,7 +70,9 @@ class PyPSASolver(Solver, SolveOptionsBuilder):
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         return declared.build_with_allowed_values(
             SOLVER, self._licensed_solvers
-        ).build_with_allowed_values(METHOD, self._highs_methods)
+        ).build_with_allowed_values(
+            METHOD, self._highs_methods, describe_method(self._highs_methods)
+        )
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()

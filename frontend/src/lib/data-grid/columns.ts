@@ -27,7 +27,10 @@ type EditionNeutralKeys =
 	| "wrapText"
 	| "autoHeight"
 	| "wrapHeaderText"
-	| "autoHeaderHeight";
+	| "autoHeaderHeight"
+	| "resizable"
+	| "suppressMovable"
+	| "suppressNavigable";
 
 export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<
 	TRow,
@@ -46,7 +49,16 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Answers whether it took the key; if not, the grid handles Space as usual.
 	onSpace?: (row: TRow) => boolean;
+	// False leaves the column out of every CSV export, shown or not.
+	exported?: boolean;
+	// The column's CSV header; its headerName otherwise.
+	exportHeader?: string;
+	// The column's CSV cell, in place of its valueFormatter's or valueGetter's.
+	exportValue?: (row: TRow) => string | number | boolean | null;
 };
+
+export const columnId = <TRow>(column: DataGridColumn<TRow>) =>
+	column.colId ?? String(column.field);
 
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
 	text: { community: "agTextColumnFilter", enterprise: "agTextColumnFilter" },
@@ -68,6 +80,9 @@ export function toColDef<TRow>(
 		editable,
 		editor,
 		onSpace,
+		exported: _exported,
+		exportHeader: _exportHeader,
+		exportValue: _exportValue,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,

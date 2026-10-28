@@ -76,9 +76,11 @@ class SolveOptions(BaseModel):
             raise KeyError(name)
         return found
 
-    def build_with_allowed_values(self, name: str, offered: Iterable[str]) -> SolveOptions:
+    def build_with_allowed_values(
+        self, name: str, offered: Iterable[str], description: str | None = None
+    ) -> SolveOptions:
         """Narrows a choice to ``offered``, keeping the declared order; an open choice
-        takes ``offered`` as it is."""
+        takes ``offered`` as it is. A ``description`` replaces the declared one."""
         option = self.get_option(name)
         offered = tuple(offered)
         allowed = (
@@ -86,7 +88,9 @@ class SolveOptions(BaseModel):
             if option.allowed_values is None
             else tuple(value for value in option.allowed_values if value in offered)
         )
-        narrowed = option.model_copy(update={"allowed_values": allowed})
+        narrowed = option.model_copy(
+            update={"allowed_values": allowed, "description": description or option.description}
+        )
         return self.model_copy(
             update={
                 "options": tuple(

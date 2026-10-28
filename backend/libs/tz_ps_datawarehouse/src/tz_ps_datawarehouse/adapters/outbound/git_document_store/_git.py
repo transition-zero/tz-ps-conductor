@@ -6,7 +6,7 @@ directly - never a working tree or content-mutating porcelain commands
 like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
- -`git init` (ensure_repo, to create the repository)
+ -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to set `core.longpaths`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
@@ -865,6 +865,24 @@ def read_blob(root: Path, sha: str) -> bytes:
     return _run_git(["cat-file", "-p", sha], cwd=root)
 
 
+def _read_document_blob(root: Path, commit_sha: str, entry_name: str) -> bytes:
+    """A version written before its network was renamed holds its document under the name
+    it had then, so a missing entry reads the commit's one top-level document instead."""
+    try:
+        return read_blob_at_path(root, commit_sha, entry_name)
+    except GitCommandError:
+        if not entry_name.endswith(".json"):
+            raise
+    documents = [
+        entry.name
+        for entry in list_tree_entries(root, commit_sha)
+        if entry.kind == "blob" and entry.name.endswith(".json")
+    ]
+    if len(documents) != 1:
+        raise_logged(logger, CorruptRecordError(f"{root}@{commit_sha}:{entry_name}"))
+    return read_blob_at_path(root, commit_sha, documents[0])
+
+
 _CACHED_COMMITS = 1024
 """Per kind of read, per warehouse. A commit's metadata is a few hundred bytes, and
 listing a network's versions reads every one."""
@@ -932,7 +950,7 @@ class CachedReads:
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
         self._blobs_at_path = _DocumentCache(
-            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
         )
@@ -1166,7 +1184,7 @@ def _parse_batch(output: bytes) -> dict[str, str]:
         if len(header) < 3:
             continue
         sha, size = header[0], int(header[2])
-        # Tolerant, like the single-blob read in mirror_unchanged_since_publish: the
+        # Tolerant, like the single-blob read in is_mirror_unchanged_since_publish: the
         # ref decides which blob this is, so its bytes are only as trustworthy as the
         # ref. `_parse_mirror_publish` already answers None for a payload nothing here
         # wrote, and raising in front of it would fail construction instead.
@@ -1248,7 +1266,7 @@ def _migrate_network_file(
     The key comes from the document alone, read the same cheap way a listing does -
     with no series joined and no model built. A key git already holds a ref for costs
     one more cheap check - the mirror's current mtime against the one recorded the
-    last time this warehouse published to it (`mirror_unchanged_since_publish`) -
+    last time this warehouse published to it (`is_mirror_unchanged_since_publish`) -
     rather than a full load: only a record that has genuinely changed since pays for
     the document (and its parquet).
 

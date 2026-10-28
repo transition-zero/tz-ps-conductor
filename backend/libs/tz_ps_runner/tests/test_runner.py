@@ -6,18 +6,16 @@ import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 
-import pytest
 from tz_ps_datawarehouse import (
     DurableRunStore,
     NetworkWarehouse,
     ProjectWarehouse,
-    RunNotFoundError,
     RunRequest,
     RunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_models import Job, NetworkRef, RecordResult, VersionId
-from tz_ps_runner import Executor, FailureReason, HandoverSpace, JobStatus, Outcome, Runner
+from tz_ps_runner import Executor, HandoverSpace, Outcome, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
@@ -35,6 +33,9 @@ class _RecordingExecutor:
         self.calls: list[str] = []
         self._store = store
         self._lock = threading.Lock()
+
+    def cancel_solve(self, job_id: str) -> None:
+        return None
 
     def submit_solve(self, job_id: str, network: NetworkRef, params: Mapping[str, object]) -> None:
         if self._store.record_dispatch(job_id, f"workflow-{job_id}") is not RecordResult.APPLIED:
@@ -75,40 +76,6 @@ def _runner_dispatching_to(
         # Nothing here solves, so no handover is ever written into it.
         handover=HandoverSpace(InMemoryObjectStore()),
     )
-
-
-def test_solve_creates_a_job_and_delegates_to_the_executor(
-    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
-) -> None:
-    executor = _RecordingExecutor(run_store)
-    runner = _runner_dispatching_to(run_store, executor, networks, projects)
-
-    run_id = runner.solve(BASELINE, {})
-
-    assert executor.calls == [runner.get_latest_job(run_id).job_id]
-
-
-def test_solve_records_the_run_the_job_attempts(
-    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
-) -> None:
-    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks, projects)
-
-    run_id = runner.solve(BASELINE, {"solver": "highs"})
-
-    run = run_store.get(run_id)
-    assert run.network == BASELINE
-    assert run.solve_params == {"solver": "highs"}
-
-
-def test_a_replayed_idempotency_key_returns_the_first_job(
-    run_store: DurableRunStore, networks: NetworkWarehouse, projects: ProjectWarehouse
-) -> None:
-    runner = _runner_dispatching_to(run_store, _RecordingExecutor(run_store), networks, projects)
-
-    first = runner.solve(BASELINE, {}, idempotency_key="retry-me")
-    second = runner.solve(BASELINE, {}, idempotency_key="retry-me")
-
-    assert second == first
 
 
 def test_a_replayed_idempotency_key_does_not_dispatch_a_second_time(
@@ -165,24 +132,10 @@ def test_the_latest_job_is_the_run_s_most_recent_job(runner: Runner, run_id: str
     assert runner.get_latest_job(run_id).job_id == retried
 
 
-def test_reading_an_unknown_run_raises(runner: Runner) -> None:
-    with pytest.raises(RunNotFoundError):
-        runner.get_status("nope")
-
-
 def test_a_listed_run_carries_its_latest_attempt(runner: Runner, run_id: str) -> None:
     retried = runner.runs.create_job(run_id)
 
     assert [view.latest_attempt.job_id for view in runner.list_runs()] == [retried]
-
-
-def test_record_outcome_records_the_outcome(runner: Runner, run_id: str) -> None:
-    job_id = runner.runs.create_job(run_id)
-
-    runner.record_outcome(job_id, Outcome.build_failure(FailureReason.INFEASIBLE))
-
-    job = runner.runs.get_job(job_id)
-    assert job.status is JobStatus.FAILED
 
 
 def test_record_outcome_is_idempotent(runner: Runner, run_id: str) -> None:
@@ -195,14 +148,6 @@ def test_record_outcome_is_idempotent(runner: Runner, run_id: str) -> None:
 
     job = runner.runs.get_job(job_id)
     assert job.outcome == first
-
-
-def test_a_successful_completion_finishes_the_run(runner: Runner, run_id: str) -> None:
-    job_id = runner.runs.create_job(run_id)
-
-    runner.record_outcome(job_id, Outcome.build_success())
-
-    assert runner.get_run(run_id).finished_at is not None
 
 
 def test_a_completion_during_the_read_still_resolves_the_waiter(

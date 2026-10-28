@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Sequence
 from functools import cache
 from typing import Any
@@ -109,5 +110,7 @@ def _list_standard_types(component_type: str) -> tuple[StandardType, ...]:
 
 
 Framework.register(PyPSAFramework())
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = ["FRAMEWORK_NAME"]

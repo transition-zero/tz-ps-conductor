@@ -2,13 +2,16 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { forgetUnstoredDrafts } from "#/features/components/draft/store";
+import { forgetFolderImports } from "#/features/networks/folder-imports";
+import { closeImportNetworks } from "#/features/networks/import-networks-opener";
 import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
 import { clearIndexedDb, installIndexedDb } from "./indexed-db";
 import { server } from "./server";
 
-// jsdom lacks these. The sidebar and next-themes read matchMedia, the resizable
+// jsdom lacks these. The sidebar and the theme provider read matchMedia, the resizable
 // panels and Base UI popups observe sizes, cmdk scrolls its active item into view,
 // and Base UI's ScrollArea polls running animations.
 window.matchMedia ??= (query: string) =>
@@ -67,6 +70,10 @@ afterEach(() => {
 	localStorage.clear();
 	clearIndexedDb();
 	forgetLoadedSeriesDrafts();
+	forgetUnstoredDrafts();
+	// Before the close, which would otherwise send a running import to a toast.
+	forgetFolderImports();
+	closeImportNetworks();
 	document.documentElement.className = "";
 });
 

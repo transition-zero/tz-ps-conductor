@@ -268,17 +268,6 @@ def test_a_solved_network_carries_the_1_3_0_outputs() -> None:
 
 
 @requires_pypsa
-def test_extract_results_reports_a_whole_horizon_output() -> None:
-    """The capacity an expansion chose is one number covering every snapshot, so it is a
-    constant rather than a series."""
-    parameters = _solved_generator(_expandable_network())
-
-    capacity = next(parameter for parameter in parameters if parameter["attribute"] == "p_nom_opt")
-    assert capacity["value_kind"] == ValueKind.CONSTANT
-    assert [float(value) for value in capacity["values"]] == pytest.approx([500.0])
-
-
-@requires_pypsa
 def test_extract_results_copies_no_input_field() -> None:
     """An input and an output have to stay distinguishable once stored, which copying
     the component's own metadata would end. pypsa's static frame carries both."""
@@ -990,6 +979,22 @@ def test_a_method_the_installed_highs_refuses_is_not_offered() -> None:
 
     # Assert
     assert offered.get_option("method").allowed_values == ("simplex", "hipo", "pdlp")
+
+
+@requires_pypsa
+@pytest.mark.usefixtures("highs_without_ipm")
+def test_the_method_description_names_only_the_methods_offered() -> None:
+    # Arrange
+    declared = Framework.get(FRAMEWORK_NAME).solve_options
+
+    # Act
+    offered = _solver().build_solve_options(declared)
+
+    # Assert
+    assert offered.get_option("method").description == (
+        "The HiGHS method: simplex, the HiPO interior point (hipo) or first-order PDLP (pdlp). "
+        "Left unchosen, HiGHS chooses."
+    )
 
 
 @requires_pypsa

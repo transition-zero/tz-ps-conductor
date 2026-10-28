@@ -61,6 +61,8 @@ JOBS = Table(
     # The workflow currently carrying this job. Distinct from job_id because a
     # re-dispatch forks a new workflow, and DBOS chooses the forked id.
     Column("workflow_id", String, nullable=True),
+    # A cancel is refused once this is set.
+    Column("version_write_started_at", String, nullable=True),
 )
 
 RUN_LOG_LINES = Table(

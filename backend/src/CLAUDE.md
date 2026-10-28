@@ -1,0 +1,11 @@
+# tz_ps_composer
+
+Rules that only a change inside this package can break. `backend/CLAUDE.md` holds the
+rest.
+
+- **Do not swap a component handle's dry-run copy in.** Every `ComponentHandle` member
+  checks with `is` that the network still holds its component, so a swapped-in copy
+  makes the handle refuse.
+- **`Project` owns each by-name method; `Network` offers the self-named call over it**
+  (`Network.save` over `Project.save_network`, `get_results`, `has_results`,
+  `list_versions`, `load_current_network`). A new `Network` call follows the same shape.

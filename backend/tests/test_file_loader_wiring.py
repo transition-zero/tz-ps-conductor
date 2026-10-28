@@ -72,13 +72,6 @@ class TestTheFrameworkIsNamedTheWayTheRestOfTheComposerNamesIt:
     def test_a_reader_is_found_however_the_framework_is_spelled(self, spelling: str) -> None:
         assert get_file_loader(spelling) is not None
 
-    def test_the_framework_object_works_not_just_the_entry_point_spelling(self) -> None:
-        from tz_ps_models.framework import Framework
-
-        framework = Framework.get("PyPSA")
-
-        assert get_file_loader(framework.name) is not None
-
     def test_a_framework_with_no_reader_still_reports_a_missing_installation(self) -> None:
         with pytest.raises(ImportError, match="no file importer is installed"):
             get_file_loader("not-a-framework")

@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { readProblem } from "#/features/forms/problem";
+import { saveFile } from "#/lib/save-file";
 import type { Run } from "#/sdk/generated/model/run";
 import type { RunLogAttempt } from "#/sdk/generated/model/runLogAttempt";
 import type { RunLogLine } from "#/sdk/generated/model/runLogLine";
@@ -18,7 +19,6 @@ import { PageSection } from "#/ui/components/page-header";
 import { CopyButton } from "./copy-button";
 import { isInFlight } from "./run-format";
 import { LOG_POLL_MS } from "./run-status";
-import { saveFile } from "./save-file";
 
 // The panel renders at most this many lines, and the first read asks for as many.
 export const LOG_LINES = 2_000;

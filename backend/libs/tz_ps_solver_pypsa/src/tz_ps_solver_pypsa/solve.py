@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
 
     from tz_ps_solver_pypsa._custom_constraints import CompiledConstraint
 
+logger = logging.getLogger(__name__)
+
 _OPTIMAL_STATUS = "ok"
 
 
@@ -57,6 +60,12 @@ def solve_handover(
         _get_objective(read.network),
         seconds,
         build_constraint_metadata(read.network, compiled),
+    )
+    logger.info(
+        "run %r solved: objective %s in %.3f seconds",
+        request.solve_id,
+        outcome.objective,
+        outcome.seconds,
     )
     write_output_handover(
         request.output_handover,

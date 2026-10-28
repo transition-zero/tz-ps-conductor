@@ -435,11 +435,13 @@ def get_network(
     "/projects/{project}/networks/{name}",
     operation_id="update_network",
     response_model=schemas.Network,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
-        "Change the network's description, saving a new version. The description it "
-        "already holds writes nothing."
+        "Rename the network within its project, change its description, or both in one "
+        "write. A description change saves a new version, and the description it already "
+        "holds writes nothing. A rename moves every version and its results, earlier runs "
+        "are then listed under the new name, and the old name answers 404."
     ),
 )
 def update_network(
@@ -452,20 +454,41 @@ def update_network(
     if_match: IfMatch = None,
 ) -> schemas.Network:
     holder = projects.get(project)
-    if holder.get_network_record(name).description != body.description:
-        network = holder.get_network(name)
-        # Another write may have set this description since the record was read.
-        if network.description != body.description:
-            network.description = body.description
-            with _validate_if_match(if_match):
-                network.save(
-                    title="change description",
-                    description=_build_request_note(request),
-                    expected_version_id=if_match,
-                )
-    record = holder.get_network_record(name)
+    current, expected = name, if_match
+    # The rename goes first: a refused one (taken name, PostgreSQL) leaves the
+    # description unsaved too.
+    if body.name is not None and body.name != name:
+        with _validate_if_match(if_match):
+            renamed = holder.rename_network(name, body.name, expected_version_id=if_match)
+        current = renamed.key.name
+        if if_match is not None:
+            expected = renamed.version.version_id
+        response.headers["Content-Location"] = _build_path(
+            "projects", serialize_project_name(project), "networks", current
+        )
+    if body.description is not None:
+        _update_network_description(holder, current, body.description, request, expected)
+    record = holder.get_network_record(current)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
+
+
+def _update_network_description(
+    holder: Project, name: str, description: str, request: Request, if_match: VersionId | None
+) -> None:
+    if holder.get_network_record(name).description == description:
+        return
+    network = holder.get_network(name)
+    # Another write may have set this description since the record was read.
+    if network.description == description:
+        return
+    network.description = description
+    with _validate_if_match(if_match):
+        network.save(
+            title="change description",
+            description=_build_request_note(request),
+            expected_version_id=if_match,
+        )
 
 
 @router.put(
@@ -2275,6 +2298,7 @@ def _build_component_type_description(
                 base=family.base,
                 input=family.input,
                 pattern=family.pattern,
+                members=family.members,
                 references=_build_field_reference(family.references),
             )
             for family in component_type.port_families
@@ -2290,7 +2314,7 @@ def _list_incoming_references(
         schemas.IncomingReference(
             component_type=incoming.component_type,
             field=incoming.field,
-            port_family=incoming.port_family,
+            pattern=incoming.pattern,
         )
         for incoming in list_incoming_references(target, declared)
     ]
@@ -2716,6 +2740,27 @@ def get_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
     return _build_run_resource(view.run, view.latest_attempt)
 
 
+@router.post(
+    "/runs/{id}/cancel",
+    operation_id="cancel_run",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=schemas.Run,
+    responses=schemas.build_problem_responses(404, 409),
+    tags=["runs"],
+    description=(
+        "Cancel a queued or running run. The run reads as `cancelled` at once; a solve "
+        "that runs now stops within a second or so, which is why the answer is 202. "
+        "Cancelling a cancelled run changes nothing. A run that succeeded or failed is "
+        "refused with 409 `run-finished`, and a run that began to write its results with "
+        "409 `run-writing-results`."
+    ),
+)
+def cancel_run(run_id: RunIdSegment, runner: RunnerDep) -> schemas.Run:
+    runner.cancel(run_id)
+    view = runner.get_run_view(run_id)
+    return _build_run_resource(view.run, view.latest_attempt)
+
+
 @router.get(
     "/runs/{id}/log",
     operation_id="get_run_log",
@@ -2731,7 +2776,7 @@ def get_run_log(
 ) -> schemas.RunLogPage:
     # Read before the log: an attempt writes its last line before it ends, so a run that
     # had ended by now has nothing left to write. Read after, a line could slip between.
-    has_ended = runner.get_latest_job(run_id).status in _ENDED_STATUSES
+    has_ended = runner.get_latest_job(run_id).status.is_terminal
     log = runner.runs.read_log(run_id, after=after, limit=limit)
     return schemas.RunLogPage(
         lines=log.lines,
@@ -2739,9 +2784,6 @@ def get_run_log(
         complete=has_ended and (after is None or len(log.lines) < limit),
         attempt=_build_log_attempt(log.attempt),
     )
-
-
-_ENDED_STATUSES = frozenset({JobStatus.SUCCEEDED, JobStatus.FAILED})
 
 
 def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | None:
@@ -2775,6 +2817,7 @@ _RUN_STATUS_BY_JOB_STATUS = {
     JobStatus.RUNNING: schemas.RunStatus.RUNNING,
     JobStatus.SUCCEEDED: schemas.RunStatus.SUCCEEDED,
     JobStatus.FAILED: schemas.RunStatus.FAILED,
+    JobStatus.CANCELLED: schemas.RunStatus.CANCELLED,
 }
 
 
@@ -2803,14 +2846,14 @@ def _build_run_network(network: NetworkRef | None) -> NetworkRef | None:
 
 def _build_error_message(job: Job) -> str | None:
     outcome = job.outcome
-    if outcome is None or outcome.is_success:
+    if outcome is None or not outcome.is_failure:
         return None
     return outcome.detail or _build_failure_reason(outcome)
 
 
 def _find_failure_reason(job: Job) -> FailureReason | None:
     outcome = job.outcome
-    if outcome is None or outcome.is_success:
+    if outcome is None or not outcome.is_failure:
         return None
     return outcome.failure_reason
 

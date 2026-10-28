@@ -1,3 +1,5 @@
+import logging
+
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentKey,
@@ -39,6 +41,7 @@ from tz_ps_models.errors import (
     ValueCountError,
     ValueShapeError,
 )
+from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.job import (
     FailureReason,
@@ -84,6 +87,7 @@ from tz_ps_models.parameter import (
 )
 from tz_ps_models.project import (
     UNASSIGNED_PROJECT_TOKEN,
+    NetworkAlias,
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
@@ -133,8 +137,11 @@ from tz_ps_models.types import (
 )
 from tz_ps_models.version import CopiedFrom, VersionId, VersionInfo
 
+logging.getLogger(__name__).addHandler(logging.NullHandler())
+
 __all__ = [
     "ExtendedFloat",
+    "FloatArray",
     "NamedModel",
     "validate_addressable_name",
     "StorableText",
@@ -154,6 +161,7 @@ __all__ = [
     "list_component_keys",
     "list_output_parameters",
     "parse_network_without_series",
+    "NetworkAlias",
     "ProjectAlias",
     "ProjectModel",
     "ProjectRecord",

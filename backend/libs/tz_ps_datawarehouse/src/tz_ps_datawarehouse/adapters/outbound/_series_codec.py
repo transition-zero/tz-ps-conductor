@@ -149,6 +149,10 @@ def is_a_series(parameter: dict[str, Any]) -> bool:
     return parameter.get("value_kind", "") not in (ValueKind.CONSTANT, ValueKind.CURVE)
 
 
+def build_held_apart_parameter(identity: dict[str, Any], length: int) -> dict[str, Any]:
+    return {**identity, _FORM: _PARQUET, _LENGTH: length}
+
+
 def read_series_length(parameter: dict[str, Any]) -> int:
     if parameter.get(_FORM) == _PARQUET:
         return int(parameter[_LENGTH])

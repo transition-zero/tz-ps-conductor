@@ -9,6 +9,7 @@ import threading
 import webbrowser
 from collections.abc import Sequence
 from pathlib import Path
+from typing import override
 
 import uvicorn
 from tz_ps_http.config import HttpServerConfig
@@ -123,6 +124,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
             build_app(allowed_origins=http_server.allowed_origins),
             host=http_server.host,
             port=http_server.port,
+            log_config=None,
         ),
         open_browser=not args.no_open,
     )
@@ -141,6 +143,7 @@ class _ReportingServer(uvicorn.Server):
         super().__init__(config)
         self._open_browser = open_browser
 
+    @override
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
         # The socket's own address, not the configured host: under port 0 a host that

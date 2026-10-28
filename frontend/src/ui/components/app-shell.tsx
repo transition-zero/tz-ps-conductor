@@ -2,9 +2,10 @@
 // resizable rail, header row and content panel Composer's shell composes.
 // `shadcn add` never touches it.
 import { SidebarSimpleIcon } from "@phosphor-icons/react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Button } from "./button";
+import { PageHeaderSlotsProvider } from "./page-header";
 import {
 	ResizableHandle,
 	ResizablePanel,
@@ -73,6 +74,12 @@ export function AppShell({
 	const layout = useDefaultLayout({ id: "shell", storage: shellStorage });
 	const railPanel = usePanelRef();
 	const [railOpen, setRailOpen] = useState(true);
+	const [pageActions, setPageActions] = useState<HTMLElement | null>(null);
+	const [pageDetails, setPageDetails] = useState<HTMLElement | null>(null);
+	const slots = useMemo(
+		() => ({ actions: pageActions, details: pageDetails }),
+		[pageActions, pageDetails],
+	);
 
 	const setRail = (open: boolean) => {
 		setRailOpen(open);
@@ -124,26 +131,37 @@ export function AppShell({
 					id="body"
 					className="flex h-full min-h-0 flex-col gap-2 overflow-hidden"
 				>
-					<header className="flex h-9 shrink-0 items-center justify-between gap-2 px-1">
-						<div className="flex min-w-0 items-center gap-1">
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={railOpen ? "Hide sidebar" : "Show sidebar"}
-								aria-expanded={railOpen}
-								className="aria-expanded:not-hover:bg-transparent"
-								onClick={() => setRail(!railOpen)}
-							>
-								<SidebarSimpleIcon />
-							</Button>
-							{breadcrumbs}
-						</div>
-						<div className="flex items-center gap-3">{actions}</div>
-					</header>
-					{banner}
-					<main className="@container/main relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-content">
-						{children}
-					</main>
+					<PageHeaderSlotsProvider value={slots}>
+						<header className="flex shrink-0 flex-col gap-0.5 px-1">
+							<div className="flex min-h-10 items-center justify-between gap-2">
+								<div className="flex min-w-0 items-center gap-1">
+									<Button
+										variant="ghost"
+										size="icon"
+										aria-label={railOpen ? "Hide sidebar" : "Show sidebar"}
+										aria-expanded={railOpen}
+										className="aria-expanded:not-hover:bg-transparent"
+										onClick={() => setRail(!railOpen)}
+									>
+										<SidebarSimpleIcon />
+									</Button>
+									{breadcrumbs}
+								</div>
+								<div className="flex shrink-0 items-center gap-3">
+									<div ref={setPageActions} className="contents" />
+									{actions}
+								</div>
+							</div>
+							<div
+								ref={setPageDetails}
+								className="flex flex-wrap items-center gap-x-2 gap-y-1 ps-10 pb-1 empty:hidden [&>:empty]:hidden [&>:not(:empty)~:not(:empty)]:before:text-muted-foreground [&>:not(:empty)~:not(:empty)]:before:content-['·'] [&>*]:inline-flex [&>*]:items-center [&>*]:gap-2 [&>:has(input)]:w-full"
+							/>
+						</header>
+						{banner}
+						<main className="@container/main relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-content">
+							{children}
+						</main>
+					</PageHeaderSlotsProvider>
 				</ResizablePanel>
 			</ResizablePanelGroup>
 		</SidebarProvider>
