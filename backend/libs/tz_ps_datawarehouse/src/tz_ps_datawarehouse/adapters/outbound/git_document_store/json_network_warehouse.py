@@ -311,7 +311,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _write_record(self, path: Path, record: SplitRecord) -> None:
         fresh = build_fresh_series_name()
         StoredSeries(build_series_directory(path, fresh), self._limits).write(
-            record.rows,
+            record.series_to_write,
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
         )

@@ -462,7 +462,7 @@ def write_network_tree(
         document.write_bytes(_serialize_document(version_to_write.document))
         dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
         dataset.write(
-            version_to_write.rows,
+            version_to_write.series_to_write,
             version_to_write.series_to_copy_from_update,
             SeriesToCopy.build_if_any(
                 carried_from,

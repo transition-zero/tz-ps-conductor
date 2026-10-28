@@ -9,9 +9,11 @@ requires-python = ">=3.13,<3.15"
 # duckdb: the series codec reads and writes every parquet through it, and _write_record
 # calls it on each write, so an extra would leave the bare distribution unable to store a
 # network. It reads and writes parquet on its own, so there is no pyarrow here.
+# numpy: a save hands each series' numbers to DuckDB as an array it scans in place.
 dependencies = [
     "duckdb>=1.1",
     "filelock>=3.13",
+    "numpy>=2",
     "pydantic>=2.7",
     "tz-ps-models",
     "tz-ps-ports",

@@ -6,7 +6,6 @@ from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import (
-    SERIES_COLUMNS,
     HeldSeries,
     SeriesIdentity,
     SeriesSelection,
@@ -18,12 +17,12 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLIN
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _WANTED_FROM_THE_PREVIOUS_VERSION,
     StoredSeries,
-    _build_column_declarations,
     _build_previous_version_rows_query,
     _create_wanted_table,
     _encode_sql_literal,
     _open_connection,
     build_version_to_write,
+    create_series_table,
     is_a_series,
     read_series_length,
 )
@@ -48,12 +47,7 @@ def write_input_series(
     )
     try:
         with _open_connection(limits, target) as connection:
-            connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
-            if version_to_write.rows:
-                connection.executemany(
-                    f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})",
-                    version_to_write.rows,
-                )
+            create_series_table(connection, version_to_write.series_to_write)
             kept = version_to_write.series_to_copy_from_previous_version
             query = "SELECT * FROM series"
             if kept and stored.list_files():

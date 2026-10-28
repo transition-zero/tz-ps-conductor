@@ -3432,6 +3432,7 @@ source = { editable = "libs/tz_ps_datawarehouse" }
 dependencies = [
     { name = "duckdb" },
     { name = "filelock" },
+    { name = "numpy" },
     { name = "pydantic" },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-models" },
@@ -3463,6 +3464,7 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'postgresql'", specifier = ">=0.30" },
     { name = "duckdb", specifier = ">=1.1" },
     { name = "filelock", specifier = ">=3.13" },
+    { name = "numpy", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "sqlalchemy", marker = "extra == 'sqlite'", specifier = ">=2" },
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'postgresql'", specifier = ">=2" },

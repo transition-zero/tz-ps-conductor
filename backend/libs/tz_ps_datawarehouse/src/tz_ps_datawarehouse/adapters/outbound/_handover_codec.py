@@ -16,12 +16,12 @@ from tz_ps_models import SERIES_COLUMNS
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    Row,
+    SeriesToWrite,
     StoredSeries,
-    _build_column_declarations,
     _encode_sql_literal,
     _open_connection,
     build_version_to_write,
+    create_series_table,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -47,7 +47,7 @@ def write_both_objects(
     """
     version_to_write = build_version_to_write(document, HANDOVER_INLINE_LIMIT)
     _write_topology(handover, version_to_write.document)
-    _write_series(handover, version_to_write.rows, stored, limits)
+    _write_series(handover, version_to_write.series_to_write, stored, limits)
 
 
 def read_topology(handover: NetworkHandover) -> dict[str, Any]:
@@ -62,14 +62,13 @@ def _write_topology(handover: NetworkHandover, document: dict[str, Any]) -> None
 
 
 def _write_series(
-    handover: NetworkHandover, rows: list[Row], stored: StoredSeries, limits: DuckdbLimits
+    handover: NetworkHandover,
+    series_to_write: list[SeriesToWrite],
+    stored: StoredSeries,
+    limits: DuckdbLimits,
 ) -> None:
     with _open_connection(limits, handover.series) as connection:
-        connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
-        if rows:
-            connection.executemany(
-                f"INSERT INTO series VALUES ({', '.join('?' * len(SERIES_COLUMNS))})", rows
-            )
+        create_series_table(connection, series_to_write)
         connection.execute(
             f"COPY ({_build_series_query(stored)}) "
             f"TO {_encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
