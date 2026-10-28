@@ -29,7 +29,10 @@ def _iterate_outside_limits(component: ComponentModel) -> Iterator[Inconsistency
     low = find_number(component, "active_power_limits_min")
     high = find_number(component, "active_power_limits_max")
     scale = _find_megawatts_per_unit(component)
-    if power is None or low is None or high is None or scale is None or low <= power <= high:
+    if power is None or low is None or high is None or scale is None:
+        return
+    if low > high or low <= power <= high:
+        # Unordered limits are reported as such, and no power lies within them.
         return
     yield _build_inconsistency(
         component,

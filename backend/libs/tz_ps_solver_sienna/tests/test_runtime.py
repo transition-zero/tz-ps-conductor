@@ -7,6 +7,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from tz_ps_ports import ProvisioningError
+from tz_ps_solver_sienna.provisioning import SubprocessRunner
 
 
 def _write_manifest(path: Path) -> Path:
@@ -320,3 +322,12 @@ def test_a_runtime_on_the_path_keeps_the_callers_depot(tmp_path: Path) -> None:
     assert runtime.build_environment({"JULIA_DEPOT_PATH": "/depot"}) == {
         "JULIA_DEPOT_PATH": "/depot"
     }
+
+
+def test_a_command_that_cannot_start_is_a_provisioning_error(tmp_path: Path) -> None:
+    # Arrange
+    missing = tmp_path / "no-such-juliaup"
+
+    # Act / Assert
+    with pytest.raises(ProvisioningError, match="no-such-juliaup"):
+        SubprocessRunner().run([str(missing), "--version"], {})

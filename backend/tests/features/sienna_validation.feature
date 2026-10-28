@@ -27,10 +27,24 @@ Feature: Sienna validation
       | 3.0   | the Sienna network validates without a problem                                              |
       | 4.5   | validate() reports the active power as outside its limits, "450 MW" against "50 to 400 MW" |
 
+  # A reference is stored by name, and a missing id has none, so it takes the placeholder
+  # id-<the id>, which validate() reports as a component the network does not hold.
+  Scenario Outline: A reference to an id the document does not model imports and is reported
+    Given a Sienna document whose ThermalStandard "gas-1" has bus <bus>, which <why>
+    When the document is imported and the modeller validates
+    Then the import succeeds with "gas-1" holding bus "<placeholder>"
+    And validate() reports that "gas-1" names ACBus "<placeholder>", which the network does not hold
+
+    Examples:
+      | bus | why                      | placeholder |
+      | 999 | no item of it holds      | id-999      |
+      | 2   | is the id of a LoadZone  | id-2        |
+
   Scenario: Limits whose minimum exceeds their maximum are reported
     Given a Sienna network with a generator whose active power limits are 50 to 400 MW in natural units
     When the modeller sets the limits to 400 to 50 MW and validates
     Then validate() reports the generator's active power limits as unordered
+    And validate() reports no limits comparison for that generator
 
   # base_power is required, so an edit cannot clear it; an add or a document can leave it out.
   Scenario: A per-unit value without a base power is reported, and nothing else

@@ -46,6 +46,7 @@ from tz_ps_models.constraints import (
 from tz_ps_models.errors import (
     ConstraintsNotSupportedError,
     Inconsistency,
+    InvalidAttachmentNameError,
     InvalidConstraintsError,
     InvalidNetworkValuesError,
     MalformedParameterError,
@@ -115,6 +116,19 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     if duplicates:
         raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
     return tuple(timesteps)
+
+
+def _validate_no_attachment_under_another(names: Set[str]) -> None:
+    """Storage writes each name as a path, so a name that is the directory of another
+    cannot be stored beside it."""
+    for name in names:
+        segments = name.split("/")
+        for end in range(1, len(segments)):
+            directory = "/".join(segments[:end])
+            if directory in names:
+                raise InvalidAttachmentNameError(
+                    f"attachment name {name!r} is under {directory!r}, which is also an attachment"
+                )
 
 
 def _build_problem(key: ComponentKey, parameter: Parameter, message: str) -> Inconsistency:
@@ -273,9 +287,9 @@ class NetworkModel(NamedModel):
 
     @attachments.setter
     def attachments(self, attachments: Mapping[str, bytes]) -> None:
-        self._attachments = {
-            validate_attachment_name(name): data for name, data in attachments.items()
-        }
+        validated = {validate_attachment_name(name): data for name, data in attachments.items()}
+        _validate_no_attachment_under_another(validated.keys())
+        self._attachments = validated
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, NetworkModel):

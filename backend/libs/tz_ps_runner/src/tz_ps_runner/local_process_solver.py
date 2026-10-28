@@ -142,7 +142,12 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, ProvisioningGuide, Stoppab
             # ends when the child does.
             with sender:
                 process = self._start_process(directory, request, sender)
-            group = SolveProcessGroup(process)
+            try:
+                group = SolveProcessGroup(process)
+            except BaseException:
+                process.kill()
+                process.join()
+                raise
             try:
                 with self._hold_running(group):
                     response = _receive_the_response(receiver, request.log, request.cancelled)

@@ -75,7 +75,7 @@ scenario("a runtime that runs out of memory exits 4") do
     @test occursin("system.json", run.stderr)
 end
 
-scenario("an optimal solve exits 0 and writes its results") do
+scenario("every modelled type with an output writes its rows") do
     directory = build_every_type_run_directory(; use_slacks = false)
     @test SiennaRuntime.main([directory]) == 0
     outputs = read_outputs(directory)
@@ -105,7 +105,7 @@ scenario("an optimal solve exits 0 and writes its results") do
     )
 end
 
-scenario("an optimal solve exits 0 and writes its results") do
+scenario("load the generators cannot meet is carried by the balance slacks") do
     directory = build_c_sys5_run_directory(; edit = document -> scale_loads!(document, 1.6), use_slacks = true)
     @test SiennaRuntime.main([directory]) == 0
     outputs = read_outputs(directory)

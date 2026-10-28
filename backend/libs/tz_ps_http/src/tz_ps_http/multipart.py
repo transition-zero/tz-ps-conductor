@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from python_multipart import MultipartParser
 from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import parse_options_header
+from tz_ps_models import NulCharacterError, validate_storable_text
 
 if TYPE_CHECKING:
     from python_multipart.multipart import MultipartCallbacks
@@ -107,6 +108,10 @@ class SeriesForm:
             return
         if following.name != SERIES_FILE_PART or following.file_name is None:
             _raise_unexpected_part(following.name)
+        try:
+            validate_storable_text(following.file_name)
+        except NulCharacterError as refused:
+            _raise_invalid_body(("body", SERIES_FILE_PART), str(refused))
         yield FilePart(following.file_name, self.stream.iterate_part_bytes())
         after = self.stream.find_next_part()
         if after is not None:
