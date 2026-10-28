@@ -13,6 +13,7 @@ const settings: SettingsBridge = {
 	chooseFolder: (current) =>
 		ipcRenderer.invoke("settings:choose-folder", current),
 	showFolder: (folder) => ipcRenderer.invoke("settings:show-folder", folder),
+	openLogs: () => ipcRenderer.invoke("settings:open-logs"),
 };
 
 contextBridge.exposeInMainWorld("settings", settings);

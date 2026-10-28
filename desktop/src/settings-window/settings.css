@@ -133,7 +133,8 @@ main {
 	align-items: center;
 }
 
-input {
+input,
+select {
 	height: 30px;
 	padding: 0 8px;
 	border: 1px solid var(--input);
@@ -144,12 +145,14 @@ input {
 }
 
 input:focus-visible,
+select:focus-visible,
 button:focus-visible {
 	outline: 2px solid color-mix(in oklch, var(--ring) 50%, transparent);
 	outline-offset: 1px;
 }
 
 input:disabled,
+select:disabled,
 button:disabled {
 	opacity: 0.5;
 }
@@ -177,9 +180,15 @@ input::-webkit-inner-spin-button {
 	appearance: none;
 }
 
-.percent {
+.percent,
+.short {
 	width: 72px;
 	appearance: textfield;
+}
+
+select {
+	padding-right: 4px;
+	background: var(--background);
 }
 
 .fixed {
@@ -189,12 +198,14 @@ input::-webkit-inner-spin-button {
 }
 
 .control[data-state="error"] input,
+.control[data-state="error"] select,
 .control[data-state="error"] .fixed {
 	border-color: var(--destructive);
 	padding-right: 28px;
 }
 
-.control[data-state="warning"] input {
+.control[data-state="warning"] input,
+.control[data-state="warning"] select {
 	border-color: var(--warning-accent);
 	padding-right: 28px;
 }
@@ -256,6 +267,11 @@ input[type="checkbox"] {
 .control:has(input[type="checkbox"]) .message {
 	position: static;
 	margin-left: 8px;
+}
+
+.control:has(input[type="checkbox"]) .tooltip {
+	right: auto;
+	left: 0;
 }
 
 .muted {

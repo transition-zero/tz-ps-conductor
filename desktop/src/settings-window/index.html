@@ -80,8 +80,60 @@
 				</div>
 				<p id="each" class="hint" aria-live="polite"></p>
 			</section>
-			<section role="tabpanel" id="panel-diagnostics" aria-labelledby="tab-diagnostics" hidden></section>
-			<section role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" hidden></section>
+			<section role="tabpanel" id="panel-diagnostics" aria-labelledby="tab-diagnostics" hidden>
+				<div class="row">
+					<label for="log-level">Log detail</label>
+					<div class="control" id="log-level-control">
+						<select id="log-level">
+							<option value="ERROR">Errors</option>
+							<option value="WARNING">Warnings</option>
+							<option value="INFO">Info</option>
+							<option value="DEBUG">Debug</option>
+						</select>
+					</div>
+				</div>
+				<div class="row">
+					<label for="log-file">Write a log file</label>
+					<div class="control" id="log-file-control">
+						<input id="log-file" type="checkbox" />
+					</div>
+					<button type="button" id="open-logs">Open Logs</button>
+				</div>
+				<div class="row">
+					<label for="usage">Usage data</label>
+					<div class="control" id="usage-control">
+						<input id="usage" type="checkbox" />
+					</div>
+				</div>
+			</section>
+			<section role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" hidden>
+				<div class="row">
+					<label for="attempts">Attempts</label>
+					<div class="control" id="attempts-control">
+						<input id="attempts" class="short" type="number" min="1" step="1" inputmode="numeric" />
+					</div>
+				</div>
+				<div class="row">
+					<label for="backoff">Backoff</label>
+					<div class="control" id="backoff-control">
+						<input id="backoff" class="short" type="number" min="0" step="any" inputmode="decimal" />
+					</div>
+					<span class="muted">seconds</span>
+				</div>
+				<div class="row">
+					<label for="backoff-rate">Backoff rate</label>
+					<div class="control" id="backoff-rate-control">
+						<input id="backoff-rate" class="short" type="number" min="1" step="any" inputmode="decimal" />
+					</div>
+					<span class="muted">×</span>
+				</div>
+				<div class="row">
+					<label for="endpoint">Telemetry endpoint</label>
+					<div class="control wide" id="endpoint-control">
+						<input id="endpoint" type="url" spellcheck="false" />
+					</div>
+				</div>
+			</section>
 		</main>
 		<div id="warning" role="alertdialog" aria-labelledby="warning-text" class="banner warning" hidden>
 			<p id="warning-text"></p>

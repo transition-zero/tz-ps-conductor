@@ -120,7 +120,17 @@ export function readSettings(
 					};
 		},
 		get logDirectory() {
-			const configured = storageOf(readDocument()).root_path;
+			const document = readDocument();
+			const named = asMapping(asMapping(document?.logging).file).path;
+			const file =
+				typeof named === "string"
+					? expandHome(named, installation.home)
+					: undefined;
+			// The backend reads a relative path against its own working folder.
+			if (file !== undefined && path.isAbsolute(file)) {
+				return path.dirname(file);
+			}
+			const configured = storageOf(document).root_path;
 			return path.join(
 				expandHome(
 					typeof configured === "string" ? configured : DEFAULT_ROOT,

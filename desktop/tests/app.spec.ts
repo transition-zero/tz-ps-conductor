@@ -825,7 +825,7 @@ async function launchOnFakeBackend(
 /** Opens the window, once it shows the document, on `tab`. */
 async function openSettings(
 	app: ElectronApplication,
-	tab: "Storage" | "Solving" = "Storage",
+	tab: "Storage" | "Solving" | "Diagnostics" | "Advanced" = "Storage",
 ): Promise<Page> {
 	const known = new Set(app.windows());
 	await app.evaluate(({ Menu }) =>
@@ -1358,5 +1358,197 @@ test("a folder other than the default says where the settings are kept, and Show
 
 	// Assert
 	await expect.poll(() => openedPaths(app)).toEqual([fresh, old]);
+	await app.close();
+});
+
+/** Saves, and waits for the settings window to close on success. */
+async function saveSettings(app: ElectronApplication, settings: Page) {
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await expect.poll(() => app.windows().length).toBe(1);
+}
+
+test("Write a log file Off writes a null file and takes Log detail away, and On removes the null", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Diagnostics");
+	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
+	await expect(logFile).toBeChecked();
+	await expect(settings.getByLabel("Log detail")).toHaveValue("INFO");
+
+	// Act
+	await logFile.uncheck();
+	await expect(settings.getByLabel("Log detail")).toBeDisabled();
+	await saveSettings(app, settings);
+	const off = readSettingsFile();
+	const reopened = await openSettings(app, "Diagnostics");
+	await expect(
+		reopened.getByRole("checkbox", { name: "Write a log file" }),
+	).not.toBeChecked();
+	await reopened.getByRole("checkbox", { name: "Write a log file" }).check();
+	await saveSettings(app, reopened);
+
+	// Assert
+	expect(off).toEqual({ logging: { file: null } });
+	expect(readSettingsFile()).toEqual({});
+	await app.close();
+});
+
+test("Log detail sets the level beside a hand-set log file, and Off then On again changes nothing", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		logging: { file: { path: "/var/log/composer.log" } },
+	});
+	const settings = await openSettings(app, "Diagnostics");
+	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
+	const save = settings.getByRole("button", { name: "Save and restart" });
+
+	// Act
+	await logFile.uncheck();
+	await logFile.check();
+	await expect(save).toBeDisabled();
+	await settings.getByLabel("Log detail").selectOption("Debug");
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+	});
+	await app.close();
+});
+
+test("usage data stays off until an endpoint is set under Advanced, and says so on its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Diagnostics");
+	const usage = settings.getByRole("checkbox", { name: "Usage data" });
+	await expect(usage).toBeDisabled();
+	await expect(usage).toHaveAccessibleDescription(
+		"Set an endpoint under Advanced first",
+	);
+
+	// Act
+	await settings.getByRole("tab", { name: "Advanced" }).click();
+	await settings
+		.getByLabel("Telemetry endpoint")
+		.fill("https://otel.example.org");
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await usage.check();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({
+		telemetry: { enabled: true, endpoint: "https://otel.example.org" },
+	});
+	await app.close();
+});
+
+test("an endpoint with credentials, a query string or a fragment is refused on its control", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Advanced");
+	const endpoint = settings.getByLabel("Telemetry endpoint");
+	const save = settings.getByRole("button", { name: "Save and restart" });
+	const refused = [
+		[
+			"https://user:pass@otel.example.org", // trufflehog:ignore
+			"Put credentials in OTEL_EXPORTER_OTLP_HEADERS, not the URL",
+		],
+		[
+			"https://otel.example.org/?token=x",
+			"Leave out the query string and fragment",
+		],
+		[
+			"https://otel.example.org/#part",
+			"Leave out the query string and fragment",
+		],
+	];
+
+	for (const [typed, message] of refused) {
+		// Act
+		await endpoint.fill(typed as string);
+
+		// Assert
+		await expect(endpoint).toHaveAttribute("aria-invalid", "true");
+		await expect(endpoint).toHaveAccessibleDescription(message as string);
+		await expect(save).toBeDisabled();
+	}
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await expect(
+		settings.getByRole("checkbox", { name: "Usage data" }),
+	).toBeDisabled();
+	await app.close();
+});
+
+test("attempts and backoff are checked on their controls, and saved when they differ from the default", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Advanced");
+	const attempts = settings.getByLabel("Attempts");
+	const backoff = settings.getByLabel("Backoff", { exact: true });
+	const rate = settings.getByLabel("Backoff rate");
+	await expect(attempts).toHaveValue("3");
+	await expect(backoff).toHaveValue("2");
+	await expect(rate).toHaveValue("2");
+
+	// Act
+	await attempts.fill("0");
+	await rate.fill("0.5");
+
+	// Assert
+	await expect(attempts).toHaveAccessibleDescription(
+		"Use a whole number, at least 1",
+	);
+	await expect(rate).toHaveAccessibleDescription("Use 1 or more");
+	await expect(
+		settings.getByRole("button", { name: "Save and restart" }),
+	).toBeDisabled();
+	await attempts.fill("5");
+	await backoff.fill("10");
+	await rate.fill("1.5");
+	await saveSettings(app, settings);
+	expect(readSettingsFile()).toEqual({
+		durable: { max_attempts: 5, backoff_seconds: 10, backoff_rate: 1.5 },
+	});
+	await app.close();
+});
+
+test("Log detail reaches the real backend's log file, which follows a folder change, and Open Logs opens its folder", async () => {
+	// Arrange
+	const old = path.join(scratch, "old");
+	const fresh = path.join(scratch, "new");
+	mkdirSync(fresh);
+	writeFileSync(
+		settingsFile(),
+		JSON.stringify({ storage: { root_path: old } }),
+	);
+	const { app, page, backendPids } = await launch({
+		[ROOT_VARIABLE]: undefined,
+		[CONFIG_VARIABLE]: settingsFile(),
+	});
+	await expectProjectsPage(page);
+	const settings = await openSettings(app);
+	await chooseFolder(app, fresh);
+	await settings.getByRole("button", { name: "Change…" }).click();
+	await settings.getByRole("tab", { name: "Diagnostics" }).click();
+	await settings.getByLabel("Log detail").selectOption("Debug");
+
+	// Act
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expectProjectsPage(page);
+	expect(readSettingsFile()).toEqual({
+		storage: { root_path: fresh },
+		logging: { file: { level: "DEBUG" } },
+	});
+	const log = path.join(fresh, "logs", "tz-ps-composer.log");
+	await expect
+		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
+		.toMatch(/ DEBUG /);
+	await recordOpenedPaths(app);
+	const reopened = await openSettings(app, "Diagnostics");
+	await reopened.getByRole("button", { name: "Open Logs" }).click();
+	await expect.poll(() => openedPaths(app)).toEqual([path.join(fresh, "logs")]);
 	await app.close();
 });

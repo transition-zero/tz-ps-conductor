@@ -452,3 +452,44 @@ test("turning version history off removes the git path", async () => {
 		storage: { warehouse_kind: "NON_VERSIONED", other: 1 },
 	});
 });
+
+test("shows a bad hand-set log level, endpoint or retry setting on its control, whatever the save changes", () => {
+	// Arrange
+	writeConfig({
+		logging: { file: { level: "LOUD" } },
+		telemetry: { endpoint: "https://otel.example.org/?token=x" },
+		durable: { max_attempts: 0, backoff_seconds: -1, backoff_rate: 0.5 },
+	});
+	const { controller } = control();
+
+	// Act
+	const { errors } = controller.check({ "durable.worker_concurrency": 3 });
+
+	// Assert
+	expect(Object.keys(errors).sort()).toEqual([
+		"durable.backoff_rate",
+		"durable.backoff_seconds",
+		"durable.max_attempts",
+		"logging.file.level",
+		"telemetry.endpoint",
+	]);
+});
+
+test("log detail writes the file's level beside a hand-set path, and alone when there is none", async () => {
+	// Arrange
+	writeConfig({ logging: { file: { path: "/var/log/composer.log" } } });
+	const { controller } = control();
+
+	// Act
+	await controller.save({ "logging.file.level": "DEBUG" }, false);
+	const beside = readConfig();
+	writeConfig({});
+	await controller.save({ "logging.file.level": "ERROR" }, false);
+	const alone = readConfig();
+
+	// Assert
+	expect(beside).toEqual({
+		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+	});
+	expect(alone).toEqual({ logging: { file: { level: "ERROR" } } });
+});

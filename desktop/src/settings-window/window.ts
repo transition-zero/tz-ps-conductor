@@ -30,7 +30,11 @@ export class SettingsWindow {
 	readonly #icon: string | undefined;
 	#window: BrowserWindow | undefined;
 
-	constructor(controller: SettingsController, icon?: string) {
+	constructor(
+		controller: SettingsController,
+		logDirectory: () => string,
+		icon?: string,
+	) {
 		this.#icon = icon;
 		const fromPage =
 			<T>(handler: (...args: unknown[]) => T) =>
@@ -78,6 +82,12 @@ export class SettingsWindow {
 						? await dialog.showOpenDialog(options)
 						: await dialog.showOpenDialog(shown, options);
 				return canceled ? undefined : filePaths[0];
+			}),
+		);
+		ipcMain.handle(
+			"settings:open-logs",
+			fromPage(async () => {
+				await shell.openPath(logDirectory());
 			}),
 		);
 		ipcMain.handle(

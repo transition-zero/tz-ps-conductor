@@ -134,6 +134,7 @@ function run(): void {
 				void window?.loadURL(statusPage("Applying settings…"));
 			},
 		}),
+		() => settings.logDirectory,
 		app.isPackaged ? undefined : DEV_ICON,
 	);
 

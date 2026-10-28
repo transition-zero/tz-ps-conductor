@@ -173,6 +173,20 @@ test("works out the log folder from the document as it is now", () => {
 	]);
 });
 
+test("the log folder is the folder of a log file the document names", () => {
+	// Arrange
+	writeDefaultConfig({
+		storage: { root_path: "~/elsewhere" },
+		logging: { file: { path: "~/logs/composer.log", level: "DEBUG" } },
+	});
+
+	// Act
+	const { logDirectory } = readSettings({}, { resourcesPath, home, platform });
+
+	// Assert
+	expect(logDirectory).toBe(path.join(home, "logs"));
+});
+
 test.describe("on macOS", () => {
 	test.skip(windows, "The fake login shell is a POSIX shell script");
 

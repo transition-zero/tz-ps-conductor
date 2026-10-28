@@ -37,6 +37,12 @@ class TestLevelValidation:
     def test_file_level_defaults_to_info(self) -> None:
         assert FileLoggingConfig(path="warehouse.log").level == "INFO"
 
+    def test_a_file_may_name_only_its_level(self) -> None:
+        config = LoggingConfig.model_validate({"file": {"level": "debug"}})
+
+        assert config.file == FileLoggingConfig(level="DEBUG")
+        assert config.file.path is None
+
     def test_rejects_an_unknown_file_level(self) -> None:
         with pytest.raises(ValidationError):
             FileLoggingConfig(path="warehouse.log", level="LOUD")
@@ -69,6 +75,13 @@ class TestConfigureLogging:
         assert len(file_handlers) == 1
         assert file_handlers[0].level == logging.INFO
         assert log_path.parent.is_dir()
+
+    def test_a_file_with_no_path_attaches_no_file_handler(self) -> None:
+        configure_logging(LoggingConfig(file=FileLoggingConfig(level="DEBUG")))
+
+        handlers = logging.getLogger(_LOGGER_NAME).handlers
+        assert [type(handler) for handler in handlers] == [logging.StreamHandler]
+        assert logging.getLogger(_LOGGER_NAME).level == logging.WARNING
 
     def test_creates_missing_parent_directories(self, tmp_path: Path) -> None:
         log_path = tmp_path / "a" / "b" / "c" / "warehouse.log"

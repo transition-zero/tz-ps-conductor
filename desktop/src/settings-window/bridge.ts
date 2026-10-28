@@ -60,4 +60,6 @@ export interface SettingsBridge {
 	/** The system's folder picker; `undefined` when cancelled. */
 	chooseFolder(current: string): Promise<string | undefined>;
 	showFolder(folder: string): Promise<void>;
+	/** The folder of the log file, as the document now says. */
+	openLogs(): Promise<void>;
 }

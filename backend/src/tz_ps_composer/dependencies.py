@@ -304,13 +304,15 @@ def clear_dependencies() -> None:
 
 
 def build_logging_config() -> LoggingConfig:
-    """A document that names no ``file`` logs under the storage root; ``"file": null`` is
-    how a deployment turns file logging off, so absent and null must stay distinct."""
+    """A document that names no ``file``, or a ``file`` with no ``path``, logs under the
+    storage root; ``"file": null`` is how a deployment turns file logging off, so absent
+    and null must stay distinct."""
     config = get_config(LoggingConfig)
-    if "file" in config.model_fields_set:
+    named = config.file if "file" in config.model_fields_set else FileLoggingConfig()
+    if named is None or named.path is not None:
         return config
     path = get_config(StorageConfig).resolved_root_path / LOG_DIRECTORY / LOG_FILENAME
-    return config.model_copy(update={"file": FileLoggingConfig(path=str(path))})
+    return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
 def build_runner() -> Runner:

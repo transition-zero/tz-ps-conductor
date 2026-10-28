@@ -34,6 +34,13 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 	"durable.worker_concurrency",
 	"compute.solve_memory_fraction",
 	"compute.solve_memory_limit_bytes",
+	"logging.file",
+	"logging.file.level",
+	"telemetry.enabled",
+	"telemetry.endpoint",
+	"durable.max_attempts",
+	"durable.backoff_seconds",
+	"durable.backoff_rate",
 ];
 
 export interface SettingsControllerOptions {

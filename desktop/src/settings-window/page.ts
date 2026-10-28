@@ -21,6 +21,13 @@ const history = element<HTMLInputElement>("history");
 const gitPath = element<HTMLInputElement>("git-path");
 const solves = element<HTMLInputElement>("solves");
 const share = element<HTMLInputElement>("share");
+const logLevel = element<HTMLSelectElement>("log-level");
+const logFile = element<HTMLInputElement>("log-file");
+const usage = element<HTMLInputElement>("usage");
+const attempts = element<HTMLInputElement>("attempts");
+const backoff = element<HTMLInputElement>("backoff");
+const backoffRate = element<HTMLInputElement>("backoff-rate");
+const endpoint = element<HTMLInputElement>("endpoint");
 const save = element<HTMLButtonElement>("save");
 const warning = element("warning");
 const refusal = element("refusal");
@@ -33,7 +40,13 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	element<HTMLButtonElement>("solves-down"),
 	element<HTMLButtonElement>("solves-up"),
 	element<HTMLButtonElement>("use-share"),
+	logFile,
+	attempts,
+	backoff,
+	backoffRate,
+	endpoint,
 ];
+const NO_ENDPOINT = "Set an endpoint under Advanced first";
 
 let view: SettingsView;
 let chosenFolder: string | undefined;
@@ -42,6 +55,13 @@ let shownGitPath = "";
 let shownSolves = "";
 let shownShare = "";
 let useShare = false;
+let shownLevel = "";
+let shownLogFile = true;
+let shownUsage = false;
+let shownAttempts = "";
+let shownBackoff = "";
+let shownBackoffRate = "";
+let shownEndpoint = "";
 let checked: SettingsCheck | undefined;
 let checks = 0;
 let saving = false;
@@ -87,6 +107,27 @@ function changes(): Partial<OwnedSettings> {
 	}
 	if (useShare) {
 		changed["compute.solve_memory_limit_bytes"] = undefined;
+	}
+	if (logFile.checked !== shownLogFile) {
+		changed["logging.file"] = logFile.checked ? undefined : null;
+	}
+	if (logFile.checked && logLevel.value !== shownLevel) {
+		changed["logging.file.level"] = logLevel.value;
+	}
+	if (usage.checked !== shownUsage) {
+		changed["telemetry.enabled"] = usage.checked;
+	}
+	if (endpoint.value !== shownEndpoint) {
+		changed["telemetry.endpoint"] = endpoint.value.trim() || undefined;
+	}
+	if (attempts.value !== shownAttempts) {
+		changed["durable.max_attempts"] = attempts.valueAsNumber;
+	}
+	if (backoff.value !== shownBackoff) {
+		changed["durable.backoff_seconds"] = backoff.valueAsNumber;
+	}
+	if (backoffRate.value !== shownBackoffRate) {
+		changed["durable.backoff_rate"] = backoffRate.valueAsNumber;
 	}
 	return changed as Partial<OwnedSettings>;
 }
@@ -158,6 +199,7 @@ function render(): void {
 		control.disabled = readOnly || saving;
 	}
 	renderStorage(readOnly);
+	renderDiagnostics(readOnly);
 	const errors = checked?.errors ?? {};
 	showMessage(
 		"solves-control",
@@ -226,6 +268,48 @@ function renderStorage(readOnly: boolean): void {
 	);
 }
 
+function renderDiagnostics(readOnly: boolean): void {
+	const errors = checked?.errors ?? {};
+	logLevel.disabled = readOnly || saving || !logFile.checked;
+	showMessage("log-level-control", errors["logging.file.level"], "error");
+	const typed = endpoint.value.trim();
+	const hasEndpoint =
+		typed !== "" && errors["telemetry.endpoint"] === undefined;
+	usage.disabled = readOnly || saving || (!usage.checked && !hasEndpoint);
+	const usageError = errors["telemetry.enabled"];
+	showMessage(
+		"usage-control",
+		usageError ?? (!usage.checked && !hasEndpoint ? NO_ENDPOINT : undefined),
+		usageError === undefined ? "warning" : "error",
+	);
+	showMessage("attempts-control", errors["durable.max_attempts"], "error");
+	showMessage("backoff-control", errors["durable.backoff_seconds"], "error");
+	showMessage("backoff-rate-control", errors["durable.backoff_rate"], "error");
+	showMessage(
+		"endpoint-control",
+		errors["telemetry.endpoint"] ??
+			(usage.checked && typed === ""
+				? "Usage data needs an endpoint"
+				: undefined),
+		"error",
+	);
+}
+
+/** A level the four choices leave out, such as CRITICAL, is shown as it stands. */
+function showLevel(level: string): void {
+	for (const option of [...logLevel.options]) {
+		if (option.dataset.extra !== undefined) {
+			option.remove();
+		}
+	}
+	if (![...logLevel.options].some((option) => option.value === level)) {
+		const extra = new Option(level, level);
+		extra.dataset.extra = "";
+		logLevel.add(extra);
+	}
+	logLevel.value = level;
+}
+
 async function recheck(): Promise<void> {
 	const asked = ++checks;
 	const result = await bridge.check(changes());
@@ -290,6 +374,21 @@ async function load(): Promise<void> {
 		limit === undefined
 			? ""
 			: `${formatGigabytes(limit)} per solve, set in the config file`;
+	const level = settings["logging.file.level"];
+	shownLevel = typeof level === "string" ? level.toUpperCase() : String(level);
+	showLevel(shownLevel);
+	shownLogFile = settings["logging.file"] !== null;
+	logFile.checked = shownLogFile;
+	shownUsage = settings["telemetry.enabled"] === true;
+	usage.checked = shownUsage;
+	shownEndpoint = settings["telemetry.endpoint"] ?? "";
+	endpoint.value = shownEndpoint;
+	shownAttempts = String(settings["durable.max_attempts"]);
+	attempts.value = shownAttempts;
+	shownBackoff = String(settings["durable.backoff_seconds"]);
+	backoff.value = shownBackoff;
+	shownBackoffRate = String(settings["durable.backoff_rate"]);
+	backoffRate.value = shownBackoffRate;
 	showReadOnly();
 	await recheck();
 }
@@ -396,6 +495,14 @@ element("use-share").addEventListener("click", () => {
 	void recheck();
 });
 element("open-file").addEventListener("click", () => void bridge.openFile());
+element("open-logs").addEventListener("click", () => void bridge.openLogs());
+logLevel.addEventListener("change", () => void recheck());
+for (const box of [logFile, usage]) {
+	box.addEventListener("change", () => void recheck());
+}
+for (const field of [attempts, backoff, backoffRate, endpoint]) {
+	field.addEventListener("input", () => void recheck());
+}
 element("cancel").addEventListener("click", () => window.close());
 save.addEventListener("click", () => void submit(false));
 element("restart-now").addEventListener("click", () => void submit(true));
