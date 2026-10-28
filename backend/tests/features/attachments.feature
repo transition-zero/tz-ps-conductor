@@ -88,6 +88,11 @@ Feature: Attachments in the warehouse
       | sienna//x.bin       | the attachment is refused, naming "sienna//x.bin"               |
       | sienna/.git/x.bin   | the attachment is refused, naming "sienna/.git/x.bin"           |
 
+  Scenario: An attachment name that is the directory of another attachment is refused
+    Given a network on a stub framework
+    When the modeller adds attachments named "sienna" and "sienna/x.bin" and saves
+    Then the attachment is refused, naming "sienna/x.bin"
+
   Scenario: A save that keeps its attachments unchanged is not refused after the cap is lowered
     Given a network on a stub framework with an attachment of 1001 bytes, saved under a carried data cap of 2000 bytes
     And Composer started again with a carried data cap of 1000 bytes

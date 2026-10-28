@@ -422,6 +422,15 @@ def _(attachments_context: AttachmentsContext, name: str) -> None:
         attachments_context.error = error
 
 
+@when(parsers.parse('the modeller adds attachments named "{first}" and "{second}" and saves'))
+def _(attachments_context: AttachmentsContext, first: str, second: str) -> None:
+    try:
+        _network(attachments_context).model.attachments = {first: _PAYLOAD, second: _PAYLOAD}
+        attachments_context.saved = _network(attachments_context).save(title="add attachments")
+    except ModelsError as error:
+        attachments_context.error = error
+
+
 # -- Then --------------------------------------------------------------------
 
 
