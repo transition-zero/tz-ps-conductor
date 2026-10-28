@@ -1040,6 +1040,59 @@ test("with solves queued or running, Save warns with the count and restarts only
 	await app.close();
 });
 
+/** The config document each fake backend started on, in order. */
+function documentsStarted(): unknown[] {
+	return readFileSync(
+		path.join(scratch, "fake-backend-state", "events"),
+		"utf8",
+	)
+		.split("\n")
+		.map((line) => /^\d+ document (.*)$/.exec(line)?.[1])
+		.filter((document) => document !== undefined)
+		.map((document) => JSON.parse(document));
+}
+
+test("Apply when they finish writes the settings, shows them waiting, and restarts once the solves finish", async () => {
+	// Arrange
+	const { app, page, backendPids } = await launchOnFakeBackend(
+		{},
+		{ FAKE_BACKEND_RUNS: "queued,running" },
+	);
+	const origin = new URL(page.url()).origin;
+	const settings = await openSettings(app, "Solving");
+	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Save and restart" }).click();
+	const warning = settings.getByRole("alertdialog");
+	await expect(warning.getByRole("button")).toHaveText([
+		"Cancel",
+		"Apply when they finish",
+		"Restart now",
+	]);
+
+	// Act
+	await warning.getByRole("button", { name: "Apply when they finish" }).click();
+
+	// Assert
+	await expect(settings.getByRole("status")).toHaveText(
+		"Settings are waiting to apply. 2 solves are running.",
+		{ timeout: 5_000 },
+	);
+	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	await expect(
+		settings.getByRole("button", { name: "Save and restart" }),
+	).toBeDisabled();
+	expect(backendPids()).toHaveLength(1);
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(settings.getByRole("status")).toBeHidden();
+	await expect(page.getByText("fake backend")).toBeVisible();
+	expect(new URL(page.url()).origin).toBe(origin);
+	expect(documentsStarted().at(-1)).toMatchObject({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
 test("a save the backend refuses is rolled back, and the window says why", async () => {
 	// Arrange
 	const { app, page, backendPids } = await launchOnFakeBackend(
