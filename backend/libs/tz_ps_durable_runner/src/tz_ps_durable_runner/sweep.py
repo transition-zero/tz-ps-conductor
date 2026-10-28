@@ -53,7 +53,7 @@ def mark_stranded_jobs_failed(store: DurableRunStore, completion: JobCompletion)
     for job_id in stranded:
         completion.record_outcome(job_id, _build_stranded_outcome(job_id))
     if stranded:
-        logger.warning("failed %d stranded jobs: %s", len(stranded), stranded)
+        logger.warning("failed %d stranded jobs, the first is %r", len(stranded), stranded[0])
     return stranded
 
 
@@ -100,7 +100,9 @@ def submit_stranded_imports(store: ImportStore, steps: ImportSteps) -> list[str]
             # One import must not stop the server from starting.
             logger.exception("the sweep could not settle import %r", pending.import_id)
     if submitted:
-        logger.warning("submitted %d stranded imports again: %s", len(submitted), submitted)
+        logger.warning(
+            "submitted %d stranded imports again, the first is %r", len(submitted), submitted[0]
+        )
     return submitted
 
 

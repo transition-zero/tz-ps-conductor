@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from pathlib import Path
@@ -365,6 +366,24 @@ class TestAMirrorEditedOutsideGit:
         assert projects.get(PROJECT).project.description == "edited outside git"
 
 
+def _with_a_bus() -> NetworkModel:
+    network = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
+    network.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
+    return network
+
+
+def _with_a_long_series_on_the_bus() -> NetworkModel:
+    """Long enough for parquet, so the comparison with git's tip reads both back from it."""
+    length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+    network = _with_a_bus()
+    network.timesteps = tuple(f"t{index}" for index in range(length))
+    values = [math.nan, math.inf, -math.inf, *(float(index) for index in range(length - 3))]
+    bus = network.find_component(ComponentKey(name="b1", component_type="Bus"))
+    assert bus is not None
+    bus.set_parameter(Parameter(attribute="v_mag_pu_set", values=values), check_capability=False)
+    return network
+
+
 class TestAFailedPublishMarker:
     """record_mirror_publish is a second, independently-failable ref transaction
     after the ref move and mirror write. If it alone fails, the caller sees an
@@ -373,8 +392,14 @@ class TestAFailedPublishMarker:
     made outside git and reconcile a duplicate version.
     """
 
+    @pytest.mark.parametrize(
+        "build_edited", [_with_a_bus, _with_a_long_series_on_the_bus], ids=["no series", "series"]
+    )
     def test_a_failed_marker_publish_does_not_create_a_phantom_version_later(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        build_edited: Callable[[], NetworkModel],
     ) -> None:
         _seeded_via_git(tmp_path)
         warehouse = GitJsonNetworkWarehouse(tmp_path)
@@ -384,8 +409,7 @@ class TestAFailedPublishMarker:
             raise RuntimeError("disk full")
 
         monkeypatch.setattr(_git, "record_mirror_publish", fails)
-        edited = NetworkModel(project_name=PROJECT, name=NETWORK, framework_name="pypsa")
-        edited.add_or_replace(ComponentModel(name="b1", component_type="Bus"))
+        edited = build_edited()
         with pytest.raises(RuntimeError):
             warehouse.update(edited.network_key, edited, "v2")
         monkeypatch.undo()
@@ -739,9 +763,9 @@ class TestANetworkHoldingALongSeries:
         held = imported.find_component(ComponentKey(name="gas", component_type="Generator"))
 
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
 
     def test_the_document_git_holds_carries_no_inline_series(self, tmp_path: Path) -> None:
         """The import splits the document the way a save does, or it would inline every

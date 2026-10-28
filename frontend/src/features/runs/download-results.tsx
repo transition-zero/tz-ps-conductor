@@ -8,6 +8,7 @@ import {
 	versionBodyQueryOptions,
 } from "#/features/versions/version-body";
 import { formatCount } from "#/lib/format-number";
+import { saveFile } from "#/lib/save-file";
 import type { Capability } from "#/sdk/generated/model/capability";
 import type { Run } from "#/sdk/generated/model/run";
 import { getRunResults } from "#/sdk/generated/runs/runs";
@@ -21,7 +22,6 @@ import {
 	AlertDialogTitle,
 } from "#/ui/components/alert-dialog";
 import { Button } from "#/ui/components/button";
-import { saveFile } from "./save-file";
 import {
 	currentNetworkQueryOptions,
 	isReplacedProblem,

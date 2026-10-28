@@ -6,14 +6,18 @@ import multiprocessing.connection
 import os
 import shutil
 import threading
+import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from tz_ps_models import FailureReason, LogLine, SolveOptions
 from tz_ps_ports import (
     NetworkHandover,
+    SolveCancellation,
+    SolveCancelledError,
     SolvedResponse,
     SolveError,
     SolveErrorResponse,
@@ -25,6 +29,8 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
+    build_log_context,
+    set_log_context,
 )
 
 from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
@@ -56,7 +62,15 @@ class PreparedSolve:
     request: SolveRequest
 
 
-PreparedSolveFactory = Callable[[SolveRequestRecord, Path, SolverLog], PreparedSolve]
+class SolveProcessLog(SolverLog, Protocol):
+    def write_log_record(self, record: logging.LogRecord) -> None:
+        """Hand ``record`` to the process that started this one, which handles it on the
+        logger it names without checking that logger's level, so the level a record is
+        made at here is the only level filter it passes. Raises when the pipe is closed."""
+        ...
+
+
+PreparedSolveFactory = Callable[[SolveRequestRecord, Path, SolveProcessLog], PreparedSolve]
 """Builds the solver and the request in the solve process, and loads every library the
 solve needs, because a library loaded under the memory limit can fail to reserve its
 memory. The solve process imports it by name, so it must be a module-level function or a
@@ -73,6 +87,9 @@ class SolveProcessSettings:
 
     memory_limit_bytes: int
     """Applies to the solve process once the solve is prepared."""
+
+    poll_seconds: float
+    """How often a running solve asks ``SolveRequest.cancellation``."""
 
 
 class LocalProcessSolver(Solver, SolveOptionsBuilder):
@@ -108,7 +125,11 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
             with sender:
                 process = self._start_process(directory, request, sender)
             try:
-                response = _receive_the_response(receiver, request.log)
+                response = self._read_the_response(receiver, request)
+            except SolveCancelledError:
+                # A cancelled child is still solving, so it gets no grace to exit.
+                process.kill()
+                raise
             finally:
                 _stop(process)
         return process.exitcode, response
@@ -122,6 +143,28 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         )
         process.start()
         return process
+
+    def _read_the_response(
+        self, receiver: multiprocessing.connection.Connection, request: SolveRequest
+    ) -> SolveResponse | None:
+        """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
+        and its end of the pipe, open after it has answered."""
+        checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
+        while True:
+            try:
+                # On Windows, poll raises rather than answers once the child's end has closed.
+                is_ready = receiver.poll(checks.calculate_seconds_to_next())
+                message = receiver.recv() if is_ready else None
+            except (EOFError, OSError):
+                return None
+            if isinstance(message, _LogLines):
+                request.log.write(message.lines)
+            elif isinstance(message, _LogRecordFields):
+                message.write()
+            elif message is not None:
+                response: SolveResponse = message
+                return response
+            checks.validate_not_cancelled()
 
 
 @dataclass(frozen=True)
@@ -138,23 +181,24 @@ class _LogRecordFields:
         logging.getLogger(record.name).handle(record)
 
 
-def _receive_the_response(
-    receiver: multiprocessing.connection.Connection, log: SolverLog
-) -> SolveResponse | None:
-    """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
-    and its end of the pipe, open after it has answered."""
-    while True:
-        try:
-            message = receiver.recv()
-        except (EOFError, OSError):
-            return None
-        if isinstance(message, _LogLines):
-            log.write(message.lines)
-        elif isinstance(message, _LogRecordFields):
-            message.write()
-        else:
-            response: SolveResponse = message
-            return response
+class _CancelChecks:
+    """Asks at least every ``poll_seconds``, so a child that logs without a pause is still
+    stopped."""
+
+    def __init__(self, cancellation: SolveCancellation, poll_seconds: float) -> None:
+        self._cancellation = cancellation
+        self._poll_seconds = poll_seconds
+        self._next = time.monotonic() + poll_seconds
+
+    def calculate_seconds_to_next(self) -> float:
+        return max(0.0, self._next - time.monotonic())
+
+    def validate_not_cancelled(self) -> None:
+        if time.monotonic() < self._next:
+            return
+        if self._cancellation.is_cancelled():
+            raise SolveCancelledError
+        self._next = time.monotonic() + self._poll_seconds
 
 
 def _stop(process: multiprocessing.process.BaseProcess) -> None:
@@ -202,12 +246,15 @@ def _serve_one_solve(
 ) -> None:
     _exit_when_the_parent_ends()
     channel = _PipeChannel(sender)
-    logging.getLogger().addHandler(_RecordSender(channel))
-    channel.send(_answer_one_solve(settings, request, directory, channel))
+    with set_log_context(**request.log_context):
+        channel.send(_answer_one_solve(settings, request, directory, channel))
 
 
 def _answer_one_solve(
-    settings: SolveProcessSettings, request: SolveRequestRecord, directory: Path, log: SolverLog
+    settings: SolveProcessSettings,
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolveProcessLog,
 ) -> SolveResponse:
     """Do not narrow the guard: an escape sends no response, and the starting process
     then reports a fault with no cause."""
@@ -275,7 +322,7 @@ def _exit_once_ended(sentinel: int) -> None:
     os._exit(PARENT_GONE_EXIT_CODE)
 
 
-class _PipeChannel(SolverLog):
+class _PipeChannel(SolveProcessLog):
     def __init__(self, sender: multiprocessing.connection.Connection) -> None:
         self._sender = sender
         # A solver may write its log from a thread of its own while the solve runs.
@@ -289,24 +336,12 @@ class _PipeChannel(SolverLog):
                 "could not pass %d log lines to the process that started this one", len(lines)
             )
 
+    def write_log_record(self, record: logging.LogRecord) -> None:
+        self.send(_LogRecordFields(_build_record_fields(record)))
+
     def send(self, message: _LogLines | _LogRecordFields | SolveResponse) -> None:
         with self._lock:
             self._sender.send(message)
-
-
-class _RecordSender(logging.Handler):
-    """Sends each record to the process that started this one, whose handlers write it to
-    the console and the log file."""
-
-    def __init__(self, channel: _PipeChannel) -> None:
-        super().__init__()
-        self._channel = channel
-
-    def emit(self, record: logging.LogRecord) -> None:
-        try:
-            self._channel.send(_LogRecordFields(_build_record_fields(record)))
-        except Exception:
-            self.handleError(record)
 
 
 _SENT_RECORD_FIELDS = (
@@ -332,7 +367,12 @@ _MESSAGE_AND_TRACEBACK = logging.Formatter()
 
 def _build_record_fields(record: logging.LogRecord) -> dict[str, object]:
     """Plain values only: an ``extra`` or the arguments may not pickle, so the message
-    goes as text with its traceback in it."""
+    goes as text with its traceback in it.
+
+    ``context`` and ``log_context`` always go, empty when this process holds no ids, so
+    the process that started this one never puts its own ids on this process's record."""
     fields = {name: getattr(record, name) for name in _SENT_RECORD_FIELDS}
     fields["msg"] = _MESSAGE_AND_TRACEBACK.format(record)
+    fields["context"] = getattr(record, "context", "")
+    fields["log_context"] = build_log_context()
     return fields

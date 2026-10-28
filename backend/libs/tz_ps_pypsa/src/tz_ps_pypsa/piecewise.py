@@ -13,9 +13,10 @@ generator priced at 0.0 with nothing to say the curve existed.
 from __future__ import annotations
 
 import logging
-import math
 from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 from tz_ps_models import ComponentKey, ComponentModel, NetworkFileWarning, NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
 
@@ -33,7 +34,7 @@ def import_curves(base_model: NetworkModel, components: Any, component_type: str
 
 def _list_curves(
     frame: Any, attribute: str, component_type: str
-) -> list[tuple[str, tuple[float, ...], tuple[float, ...]]]:
+) -> list[tuple[str, npt.NDArray[Any], npt.NDArray[Any]]]:
     """One entry per component the frame holds a curve for.
 
     The x axis is whichever of the two column attributes is not the y attribute,
@@ -44,46 +45,42 @@ def _list_curves(
         return []
     found = []
     for name in dict.fromkeys(columns.get_level_values("name")):
-        pairs = _list_breakpoint_pairs(frame, name, attribute)
-        if len(pairs) < 2:
+        x_values, values = _read_breakpoints(frame, name, attribute)
+        if len(values) < 2:
             # One point describes no line, so there is nothing to hold.
             logger.warning(
                 "%r carries a curve for %r with %d usable breakpoints, which is "
                 "too few to describe a line; it is not imported",
                 str(name),
                 attribute,
-                len(pairs),
+                len(values),
                 extra=NetworkFileWarning.build_log_extra(component_type, str(name), attribute),
             )
             continue
-        found.append((str(name), tuple(x for x, _ in pairs), tuple(y for _, y in pairs)))
+        found.append((str(name), x_values, values))
     return found
 
 
-def _list_breakpoint_pairs(frame: Any, name: str, attribute: str) -> list[tuple[float, float]]:
+def _read_breakpoints(
+    frame: Any, name: str, attribute: str
+) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
     """Curves of different lengths share one breakpoint axis, so a shorter one
     is padded with NaN. Those rows are padding rather than data."""
     held = frame[name]
     x_axis = next((column for column in held.columns if column != attribute), None)
     if x_axis is None or attribute not in held.columns:
-        return []
-    return [
-        (float(x), float(y))
-        for x, y in zip(held[x_axis], held[attribute], strict=True)
-        if not (_is_missing(x) or _is_missing(y))
-    ]
-
-
-def _is_missing(value: Any) -> bool:
-    return value is None or (isinstance(value, float) and math.isnan(value))
+        return np.empty(0), np.empty(0)
+    breakpoints = held[held[x_axis].notna() & held[attribute].notna()]
+    # Unconverted, so Parameter refuses a complex or text value; a float64 cast keeps a real part.
+    return breakpoints[x_axis].to_numpy(), breakpoints[attribute].to_numpy()
 
 
 def _set_curve(
     base_model: NetworkModel,
     key: ComponentKey,
     attribute: str,
-    x_values: tuple[float, ...],
-    values: tuple[float, ...],
+    x_values: npt.NDArray[Any],
+    values: npt.NDArray[Any],
 ) -> None:
     component = base_model.find_component(key)
     if component is None:

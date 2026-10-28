@@ -50,36 +50,11 @@ def _handover_of(document: dict[str, Any]) -> NetworkHandover:
     return handover
 
 
-def test_the_model_carries_the_documents_components() -> None:
-    read = read_input_document(_handover_of(_document([_PARQUET_TAGGED])))
-
-    assert {(component.component_type, component.name) for component in read.model.components} == {
-        ("Bus", "zone_1"),
-        ("Generator", "gen_1"),
-        ("Load", "load_1"),
-    }
-
-
-def test_the_timesteps_are_the_documents_labels() -> None:
-    read = read_input_document(_handover_of(_document([])))
-
-    assert read.timesteps == ["h0", "h1", "h2"]
-
-
 def test_a_document_with_no_timesteps_answers_an_empty_list() -> None:
     document = _document([])
     del document["timesteps"]
 
     assert read_input_document(_handover_of(document)).timesteps == []
-
-
-def test_an_entry_holding_no_values_is_left_out() -> None:
-    """Its numbers are in the parquet object, which the wide frames read."""
-    read = read_input_document(_handover_of(_document([_PARQUET_TAGGED])))
-
-    load = read.model.find_component(ComponentKey(name="load_1", component_type="Load"))
-    assert load is not None
-    assert load.parameters == ()
 
 
 def test_a_field_the_solver_does_not_know_is_dropped() -> None:

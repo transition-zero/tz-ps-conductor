@@ -11,7 +11,7 @@ build-backend = "hatchling.build"
 [project]
 name = "tz-ps-composer"
 description = "The TZ Power System Composer: the app, its API, and the PyPSA framework and solver."
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 dependencies = [
     "alembic>=1.19.1",
     "dbos>=3,<4",
@@ -26,6 +26,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.44,<1.45",
     "opentelemetry-sdk>=1.44,<1.45",
     "pandas>=3.0.5",
+    "pydantic>=2.10",
     "pydantic>=2.7",
     "pypsa==1.4.0",
     "python-multipart>=0.0.20",
@@ -50,6 +51,10 @@ pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
 [project.entry-points."tz_ps_composer.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
+
+[project.entry-points."tz_ps_composer.library_loggers"]
+pypsa = "pypsa"
+linopy = "linopy"
 
 [tool.hatch.build]
 artifacts = [

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     HANDOVER_INLINE_LIMIT,
@@ -17,7 +17,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import ObjectKey
+from tz_ps_models import FloatArray, ObjectKey, SeriesIdentity
+from tz_ps_models.float_array import build_float_array
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -86,23 +87,13 @@ class TestTheSplitTheHandoverMakes:
         assert "values" not in version_to_write.document["parameters"][0]
         assert version_to_write.document["parameters"][0]["form"] == "parquet"
 
-    def test_a_short_series_becomes_rows(self) -> None:
-        version_to_write = build_version_to_write(
-            _document([_parameter("p_max_pu", [1.0, 2.0])]), 0
-        )
-
-        assert version_to_write.rows == [
-            ("Generator", "gas", "p_max_pu", 0, 1.0),
-            ("Generator", "gas", "p_max_pu", 1, 2.0),
-        ]
-
     def test_a_constant_stays_in_the_document(self) -> None:
         constant = _parameter("p_nom", [42.0], value_kind="constant")
 
         version_to_write = build_version_to_write(_document([constant]), HANDOVER_INLINE_LIMIT)
 
         assert version_to_write.document["parameters"][0]["values"] == [42.0]
-        assert version_to_write.rows == []
+        assert version_to_write.series_values == {}
 
     def test_a_curve_stays_in_the_document(self) -> None:
         curve = _parameter("capital_cost", [0.0, 0.6], value_kind="curve", x_values=[0.0, 1.0])
@@ -110,7 +101,7 @@ class TestTheSplitTheHandoverMakes:
         version_to_write = build_version_to_write(_document([curve]), HANDOVER_INLINE_LIMIT)
 
         assert version_to_write.document["parameters"][0]["values"] == [0.0, 0.6]
-        assert version_to_write.rows == []
+        assert version_to_write.series_values == {}
 
 
 class TestWritingAHandover:
@@ -126,23 +117,11 @@ class TestWritingAHandover:
         assert "values" not in written["parameters"][0]
         assert written["name"] == "n"
 
-    def test_the_series_object_holds_every_number(
-        self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
-    ) -> None:
-        write_both_objects(
-            handover, _document([_parameter("p_max_pu", [1.0, 2.0])]), dataset, limits
-        )
-
-        assert _rows_in(handover, limits) == [
-            ("Generator", "gas", "p_max_pu", 0, 1.0),
-            ("Generator", "gas", "p_max_pu", 1, 2.0),
-        ]
-
     def test_a_series_the_version_keeps_as_parquet_reaches_the_handover(
         self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
     ) -> None:
         # The stored version holds this one in its own partitions, not in its document.
-        dataset.write([("Generator", "gas", "p_set", index, float(index)) for index in range(3)])
+        dataset.write({SeriesIdentity("Generator", "gas", "p_set"): np.arange(3.0)})
         document = _document([_parameter("p_set", [], form="parquet", length=3)])
         document["parameters"][0].pop("values")
 
@@ -157,7 +136,7 @@ class TestWritingAHandover:
     def test_both_forms_arrive_together(
         self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
     ) -> None:
-        dataset.write([("Generator", "gas", "p_set", 0, 9.0)])
+        dataset.write({SeriesIdentity("Generator", "gas", "p_set"): np.array([9.0])})
         stored = _parameter("p_set", [], form="parquet", length=1)
         stored.pop("values")
 
@@ -169,19 +148,6 @@ class TestWritingAHandover:
             ("Generator", "gas", "p_max_pu", 0, 1.0),
             ("Generator", "gas", "p_set", 0, 9.0),
         ]
-
-    def test_a_network_with_no_series_still_writes_both_objects(
-        self,
-        handover: NetworkHandover,
-        dataset: StoredSeries,
-        limits: DuckdbLimits,
-        store: InMemoryObjectStore,
-    ) -> None:
-        write_both_objects(handover, _document([]), dataset, limits)
-
-        assert store.exists(TOPOLOGY)
-        assert store.exists(SERIES)
-        assert _rows_in(handover, limits) == []
 
     def test_the_document_it_was_given_is_not_changed(
         self, handover: NetworkHandover, dataset: StoredSeries, limits: DuckdbLimits
@@ -209,16 +175,6 @@ class TestDiscardingAHandover:
         handover.discard()
 
 
-class TestReadingATopology:
-    def test_it_reads_back_what_was_written(
-        self, handover: NetworkHandover, store: InMemoryObjectStore
-    ) -> None:
-        with handover.open_topology_for_write() as stream:
-            stream.write(json.dumps({"status": "succeeded"}).encode("utf-8"))
-
-        assert read_topology(handover) == {"status": "succeeded"}
-
-
 class _Lengths:
     """A ParquetSeriesReader stand-in, holding only what
     build_version_with_incoming_series asks for."""
@@ -232,8 +188,8 @@ class _Lengths:
     def read_lengths(self) -> dict[Any, int]:
         return dict(self._lengths)
 
-    def read_values(self, identities: Any) -> dict[Any, list[float]]:
-        return {identity: [1.0, 2.0] for identity in identities}
+    def read_values(self, identities: Any) -> dict[Any, FloatArray]:
+        return {identity: build_float_array([1.0, 2.0]) for identity in identities}
 
 
 def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
@@ -261,7 +217,7 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
     )
 
     version_to_write = build_version_with_incoming_series(
-        VersionToWrite(document, [], None, []), reader
+        VersionToWrite(document, {}, None, []), reader
     )
 
     named = {
@@ -273,8 +229,8 @@ def test_a_handover_series_for_a_component_the_parent_dropped_is_not_published(
 def test_a_long_series_the_handover_replaces_leaves_no_rows_behind(
     store: InMemoryObjectStore,
 ) -> None:
-    # split_long_series has already taken this series out of the document and into rows.
-    # Leaving them there writes the old numbers and the handover's into one parquet,
+    # build_version_to_write has already taken this series out of the document. Leaving
+    # it in series_values writes the old numbers and the handover's into one parquet,
     # under a document declaring a single length.
     from tz_ps_datawarehouse.adapters.outbound._series_codec import (
         VersionToWrite,
@@ -286,16 +242,16 @@ def test_a_long_series_the_handover_replaces_leaves_no_rows_behind(
         "components": [{"component_type": "Generator", "name": "gas"}],
         "parameters": [],
     }
-    stale = [("Generator", "gas", "p", index, 9.0) for index in range(2)]
-    other = [("Generator", "gas", "q", 0, 9.0)]
+    stale = {SeriesIdentity("Generator", "gas", "p"): np.array([9.0, 9.0])}
+    other = {SeriesIdentity("Generator", "gas", "q"): np.array([9.0])}
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
     reader = _Lengths(handover, {("Generator", "gas", "p"): 2})
 
     version_to_write = build_version_with_incoming_series(
-        VersionToWrite(document, [*stale, *other], None, []), reader
+        VersionToWrite(document, {**stale, **other}, None, []), reader
     )
 
-    assert version_to_write.rows == other
+    assert version_to_write.series_values == other
 
 
 @pytest.mark.parametrize("indexes", [(0, 2), (0, 0), (-1, 1), (-2, -1)])
@@ -307,10 +263,8 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
     # timesteps. (-1, 1) holds two distinct indexes whose highest is 1, so only the lowest
     # tells it apart from a sound series.
     import duckdb
-    from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-        MisindexedSeriesError,
-        ParquetSeriesReader,
-    )
+    from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
@@ -325,3 +279,44 @@ def test_a_handover_series_with_bad_timestep_indexes_is_refused(
 
     with pytest.raises(MisindexedSeriesError, match="gas"):
         ParquetSeriesReader(handover.series, DuckdbLimits.build_default(tmp_path)).read_lengths()
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [[(0, "1.0"), (1, "2.0"), (2, "NULL")], [(0, "NULL"), (1, "NULL")]],
+    ids=["one-value-short", "no-value-held"],
+)
+def test_a_handover_series_with_a_null_value_is_not_published(
+    store: InMemoryObjectStore, rows: list[tuple[int, str]], tmp_path: Path
+) -> None:
+    # read_lengths counts the NULL row and read_values skips it, so the version would hold
+    # a short inline series, or tag as parquet a series nothing copies.
+    import duckdb
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+        IncompleteSeriesError,
+        ParquetSeriesReader,
+        VersionToWrite,
+        build_version_with_incoming_series,
+    )
+    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+
+    handover = NetworkHandover(store, topology=TOPOLOGY, series=SERIES)
+    values = ", ".join(
+        f"('Generator', 'gas', 'p', {index}, {value}::DOUBLE)" for index, value in rows
+    )
+    connection = duckdb.connect()
+    connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
+    connection.execute(
+        "CREATE TABLE s AS SELECT * FROM (VALUES "
+        f"{values}) AS t(component_type, component_name, attribute, timestep_index, value)"
+    )
+    connection.execute(f"COPY s TO {SERIES_URL!r} (FORMAT parquet)")
+    document: dict[str, Any] = {
+        "name": "n",
+        "components": [{"component_type": "Generator", "name": "gas"}],
+        "parameters": [],
+    }
+    reader = ParquetSeriesReader(handover.series, DuckdbLimits.build_default(tmp_path))
+
+    with pytest.raises(IncompleteSeriesError, match="gas"):
+        build_version_with_incoming_series(VersionToWrite(document, {}, None, []), reader)

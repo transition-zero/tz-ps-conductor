@@ -217,9 +217,18 @@ class NetworkCreate(BaseModel):
 
 
 class NetworkUpdate(BaseModel):
+    """A field left out keeps its stored value, and so does an explicit null."""
+
     model_config = ConfigDict(extra="forbid")
 
-    description: StorableText
+    name: AddressableName | None = None
+    description: StorableText | None = None
+
+    @model_validator(mode="after")
+    def _validate_a_change_is_named(self) -> NetworkUpdate:
+        if self.name is None and self.description is None:
+            raise ValueError("the body names neither a name nor a description")
+        return self
 
 
 class NetworkTimesteps(BaseModel):
@@ -627,13 +636,14 @@ class PortFamily(BaseModel):
     base: str
     input: bool
     pattern: str
+    members: str
     references: FieldReference | None
 
 
 class IncomingReference(BaseModel):
     component_type: str
     field: str
-    port_family: bool
+    pattern: str | None
 
 
 class ComponentTypeDescription(BaseModel):

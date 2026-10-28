@@ -1,6 +1,6 @@
 import { CheckCircleIcon } from "@phosphor-icons/react";
 import { withFieldGroup } from "#/features/forms/app-form";
-import { FieldMessage } from "#/features/forms/field-message";
+import { FieldControl } from "#/features/forms/field-message";
 import { shownError } from "#/features/forms/refusal";
 import { ColumnPicker } from "#/features/series/column-picker";
 import {
@@ -231,18 +231,18 @@ export const TimeAxisFields = withFieldGroup({
 													<FieldLabel htmlFor={`${idPrefix}-start`}>
 														Start
 													</FieldLabel>
-													<Input
-														id={`${idPrefix}-start`}
-														type="datetime-local"
-														value={field.state.value}
-														onBlur={field.handleBlur}
-														onChange={(event) => {
-															onEdit();
-															field.handleChange(event.target.value);
-														}}
-														aria-invalid={message !== undefined}
-													/>
-													<FieldMessage error={message} />
+													<FieldControl error={message}>
+														<Input
+															id={`${idPrefix}-start`}
+															type="datetime-local"
+															value={field.state.value}
+															onBlur={field.handleBlur}
+															onChange={(event) => {
+																onEdit();
+																field.handleChange(event.target.value);
+															}}
+														/>
+													</FieldControl>
 												</Field>
 											);
 										}}
@@ -262,18 +262,18 @@ export const TimeAxisFields = withFieldGroup({
 													<FieldLabel htmlFor={`${idPrefix}-end`}>
 														End (inclusive)
 													</FieldLabel>
-													<Input
-														id={`${idPrefix}-end`}
-														type="datetime-local"
-														value={field.state.value}
-														onBlur={field.handleBlur}
-														onChange={(event) => {
-															onEdit();
-															field.handleChange(event.target.value);
-														}}
-														aria-invalid={message !== undefined}
-													/>
-													<FieldMessage error={message} />
+													<FieldControl error={message}>
+														<Input
+															id={`${idPrefix}-end`}
+															type="datetime-local"
+															value={field.state.value}
+															onBlur={field.handleBlur}
+															onChange={(event) => {
+																onEdit();
+																field.handleChange(event.target.value);
+															}}
+														/>
+													</FieldControl>
 												</Field>
 											);
 										}}
@@ -334,7 +334,7 @@ export const TimeAxisFields = withFieldGroup({
 															field.state.meta,
 														);
 														return (
-															<div className="flex flex-col gap-2">
+															<FieldControl error={message}>
 																<Input
 																	id={`${idPrefix}-every`}
 																	inputMode="numeric"
@@ -347,10 +347,8 @@ export const TimeAxisFields = withFieldGroup({
 																			event.target.value.trim(),
 																		);
 																	}}
-																	aria-invalid={message !== undefined}
 																/>
-																<FieldMessage error={message} />
-															</div>
+															</FieldControl>
 														);
 													}}
 												</group.Field>
@@ -395,7 +393,6 @@ export const TimeAxisFields = withFieldGroup({
 								<group.Subscribe selector={(state) => state.values}>
 									{(current) => <AxisSummary span={current} />}
 								</group.Subscribe>
-								<FieldMessage description="The labels carry no time zone." />
 							</>
 						) : mode === "csv" ? (
 							<group.Field
@@ -431,43 +428,45 @@ export const TimeAxisFields = withFieldGroup({
 											return (
 												<>
 													<Field data-invalid={message !== undefined}>
-														<FieldLabel htmlFor={`${idPrefix}-labels`}>
-															Timestep labels
-														</FieldLabel>
-														<Input
-															id={`${idPrefix}-labels`}
-															type="file"
-															accept=".csv,text/csv"
-															onBlur={fileField.handleBlur}
-															onChange={(event) => {
-																onEdit();
-																const file = event.target.files?.[0];
-																fileField.handleChange(file);
-																group.setFieldValue("table", undefined);
-																group.setFieldValue("column", 0);
-																labelsField.handleChange(undefined);
-																void file?.text().then((text) => {
-																	if (group.getFieldValue("file") !== file) {
-																		return;
-																	}
-																	const table = parseCsv(text);
-																	group.setFieldValue(
-																		"table",
-																		"problem" in table ? undefined : table,
-																	);
-																	labelsField.handleChange(
-																		"problem" in table
-																			? table
-																			: readLabels(table, 0),
-																	);
-																});
-															}}
-															aria-invalid={message !== undefined}
-														/>
-														<FieldMessage
-															error={message}
-															description={`A CSV of one label per row, in axis order; from several columns, pick one. Up to ${formatCount(MAX_TIMESTEPS)} rows.`}
-														/>
+														<div className="flex items-baseline justify-between gap-2">
+															<FieldLabel htmlFor={`${idPrefix}-labels`}>
+																Timestep labels
+															</FieldLabel>
+															<span className="text-muted-foreground text-xs">
+																Up to {formatCount(MAX_TIMESTEPS)} rows
+															</span>
+														</div>
+														<FieldControl error={message}>
+															<Input
+																id={`${idPrefix}-labels`}
+																type="file"
+																accept=".csv,text/csv"
+																onBlur={fileField.handleBlur}
+																onChange={(event) => {
+																	onEdit();
+																	const file = event.target.files?.[0];
+																	fileField.handleChange(file);
+																	group.setFieldValue("table", undefined);
+																	group.setFieldValue("column", 0);
+																	labelsField.handleChange(undefined);
+																	void file?.text().then((text) => {
+																		if (group.getFieldValue("file") !== file) {
+																			return;
+																		}
+																		const table = parseCsv(text);
+																		group.setFieldValue(
+																			"table",
+																			"problem" in table ? undefined : table,
+																		);
+																		labelsField.handleChange(
+																			"problem" in table
+																				? table
+																				: readLabels(table, 0),
+																		);
+																	});
+																}}
+															/>
+														</FieldControl>
 													</Field>
 													<group.Subscribe
 														selector={(state) =>
@@ -505,9 +504,7 @@ export const TimeAxisFields = withFieldGroup({
 									</group.Field>
 								)}
 							</group.Field>
-						) : (
-							<FieldMessage description="The network starts with no time axis." />
-						)
+						) : null
 					}
 				</group.Subscribe>
 			</FieldSet>

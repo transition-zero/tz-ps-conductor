@@ -44,6 +44,9 @@ class _ThreadedExecutor:
     def __init__(self) -> None:
         self.worker: LocalSolveWorker | None = None
 
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
     def submit_solve(
         self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
     ) -> None:
@@ -61,6 +64,9 @@ def _drive(worker: LocalSolveWorker, task: SolveTask) -> None:
 
 class _RemoteQueueExecutor:
     """Accepts the job and computes nothing, as if the work went to a remote queue."""
+
+    def cancel_solve(self, job_id: str) -> None:
+        return None
 
     def submit_solve(
         self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]

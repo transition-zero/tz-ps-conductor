@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from typing import Any
 
@@ -201,3 +202,53 @@ def test_the_retry_policy_is_stored_with_the_workflow(
     stored = DBOS.retrieve_workflow(workflow_id).get_status().input
     assert stored is not None
     assert _RETRIES in stored["args"]
+
+
+def test_a_cancel_of_a_job_never_dispatched_cancels_nothing(
+    monkeypatch: pytest.MonkeyPatch, jobs_url: str
+) -> None:
+    store = SqliteRunStore(jobs_url)
+    job_id = store.create_job("run-1")
+    cancelled: list[str] = []
+    monkeypatch.setattr(DBOS, "cancel_workflow", lambda workflow_id: cancelled.append(workflow_id))
+
+    DbosExecutor(store, _RETRIES, _RETRIES).cancel_solve(job_id)
+
+    assert cancelled == []
+
+
+def test_a_cancel_from_a_thread_with_a_running_event_loop_cancels_the_workflow(
+    monkeypatch: pytest.MonkeyPatch, jobs_url: str
+) -> None:
+    # Arrange
+    store = SqliteRunStore(jobs_url)
+    job_id = store.create_job("run-1")
+    store.record_dispatch(job_id, "workflow-1")
+    cancelled: list[str] = []
+    monkeypatch.setattr(DBOS, "cancel_workflow", _refuse_a_running_loop(cancelled))
+
+    async def cancel_in_a_notebook_cell() -> None:
+        DbosExecutor(store, _RETRIES, _RETRIES).cancel_solve(job_id)
+
+    # Act
+    asyncio.run(cancel_in_a_notebook_cell())
+
+    # Assert
+    assert cancelled == ["workflow-1"]
+
+
+def _refuse_a_running_loop(cancelled: list[str]) -> Callable[[str], None]:
+    def cancel_workflow(workflow_id: str) -> None:
+        if _is_a_loop_running():
+            raise RuntimeError("cancel_workflows() was called while an event loop is running")
+        cancelled.append(workflow_id)
+
+    return cancel_workflow
+
+
+def _is_a_loop_running() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True

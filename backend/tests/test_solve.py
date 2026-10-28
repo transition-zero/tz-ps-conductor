@@ -54,6 +54,9 @@ class _Solver:
 
 
 class _RaisingExecutor:
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
     def submit_solve(
         self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
     ) -> None:
@@ -192,6 +195,24 @@ def test_an_edit_since_the_last_save_is_stored_before_it_is_solved(
         network.model.network_key, version_id=second.version_id
     )
     assert [component.name for component in solved.network.components] == ["b1"]
+    assert first.version_id != second.version_id
+
+
+def test_an_edit_to_one_series_value_is_stored_before_it_is_solved(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    runner = _durable_runner(build_durable_runner)
+    network = (
+        _network()
+        .set_timesteps(["t0", "t1"])
+        .add_component("Bus", "b0")
+        .add_component("Generator", "wind", bus="b0", p_max_pu=[0.5, 0.5])
+    )
+    first = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
+    network.get_component_handle("Generator", "wind").set(p_max_pu=[0.5, 0.25])
+    second = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
     assert first.version_id != second.version_id
 
 

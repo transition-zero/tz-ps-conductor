@@ -6,7 +6,7 @@ directly - never a working tree or content-mutating porcelain commands
 like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
- -`git init` (ensure_repo, to create the repository)
+ -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to set `core.longpaths`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
@@ -51,11 +51,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
     VersionToWrite,
-    build_restored_document,
     build_version_to_write,
     holds_a_partition,
     parse_partition_pair,
     parse_partition_pairs,
+    parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
@@ -443,11 +443,12 @@ def write_network_tree(
     root: Path,
     name_segment: str,
     version_to_write: VersionToWrite,
-    limits: DuckdbLimits,
+    dataset: StoredSeries,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree.
+    """A version's document and every partition it names, as one tree. The partitions
+    are written to ``dataset`` and left there for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -457,26 +458,25 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
+    dataset.write(
+        version_to_write.series_values,
+        version_to_write.series_to_copy_from_update,
+        SeriesToCopy.build_if_any(
+            carried_from,
+            version_to_write.series_to_copy_from_previous_version,
+            kept_timesteps,
+        ),
+    )
+    partitions = dataset.list_files()
     with tempfile.TemporaryDirectory() as scratch:
         document = Path(scratch) / f"{name_segment}.json"
         document.write_bytes(_serialize_document(version_to_write.document))
-        dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
-        dataset.write(
-            version_to_write.rows,
-            version_to_write.series_to_copy_from_update,
-            SeriesToCopy.build_if_any(
-                carried_from,
-                version_to_write.series_to_copy_from_previous_version,
-                kept_timesteps,
-            ),
-        )
-        partitions = dataset.list_files()
         names = [
             f"{name_segment}.json",
             *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
         ]
         blobs = write_objects_from_files(root, [document, *partitions])
-        return write_tree(root, dict(zip(names, blobs, strict=True)))
+    return write_tree(root, dict(zip(names, blobs, strict=True)))
 
 
 def write_network_tree_over_partitions(
@@ -825,10 +825,10 @@ def load_network_from_commit(
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return NetworkModel.model_validate(build_restored_document(document, ()))
+        return parse_stored_network(document, {})
     with tempfile.TemporaryDirectory() as scratch:
         dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
-        return NetworkModel.model_validate(build_restored_document(document, dataset.read()))
+        return parse_stored_network(document, dataset.read())
 
 
 def extract_series(
@@ -863,6 +863,24 @@ def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:
 
 def read_blob(root: Path, sha: str) -> bytes:
     return _run_git(["cat-file", "-p", sha], cwd=root)
+
+
+def _read_document_blob(root: Path, commit_sha: str, entry_name: str) -> bytes:
+    """A version written before its network was renamed holds its document under the name
+    it had then, so a missing entry reads the commit's one top-level document instead."""
+    try:
+        return read_blob_at_path(root, commit_sha, entry_name)
+    except GitCommandError:
+        if not entry_name.endswith(".json"):
+            raise
+    documents = [
+        entry.name
+        for entry in list_tree_entries(root, commit_sha)
+        if entry.kind == "blob" and entry.name.endswith(".json")
+    ]
+    if len(documents) != 1:
+        raise_logged(logger, CorruptRecordError(f"{root}@{commit_sha}:{entry_name}"))
+    return read_blob_at_path(root, commit_sha, documents[0])
 
 
 _CACHED_COMMITS = 1024
@@ -932,7 +950,7 @@ class CachedReads:
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
         self._blobs_at_path = _DocumentCache(
-            lambda commit_sha, entry_name: read_blob_at_path(root, commit_sha, entry_name),
+            lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
         )
@@ -1166,7 +1184,7 @@ def _parse_batch(output: bytes) -> dict[str, str]:
         if len(header) < 3:
             continue
         sha, size = header[0], int(header[2])
-        # Tolerant, like the single-blob read in mirror_unchanged_since_publish: the
+        # Tolerant, like the single-blob read in is_mirror_unchanged_since_publish: the
         # ref decides which blob this is, so its bytes are only as trustworthy as the
         # ref. `_parse_mirror_publish` already answers None for a payload nothing here
         # wrote, and raising in front of it would fail construction instead.
@@ -1248,7 +1266,7 @@ def _migrate_network_file(
     The key comes from the document alone, read the same cheap way a listing does -
     with no series joined and no model built. A key git already holds a ref for costs
     one more cheap check - the mirror's current mtime against the one recorded the
-    last time this warehouse published to it (`mirror_unchanged_since_publish`) -
+    last time this warehouse published to it (`is_mirror_unchanged_since_publish`) -
     rather than a full load: only a record that has genuinely changed since pays for
     the document (and its parquet).
 
@@ -1393,8 +1411,8 @@ def _is_network_at_git_tip(
     at_tip = load_network_from_commit(
         CachedReads(root), name_segment, commit_sha, DuckdbLimits.build_default(root)
     )
-    # Serialised rather than compared with ==, which ignores the status and metadata.
-    return at_tip.model_dump_json() == network.model_dump_json()
+    # Hashed rather than compared with ==, which ignores the status and metadata.
+    return at_tip.hash_content() == network.hash_content()
 
 
 def _commit_network(
@@ -1414,10 +1432,17 @@ def _commit_network(
     no pinned `author_date` - it is dated now, when the reconciliation happened, not
     whenever the file on disk was last touched.
     """
-    version_to_write = build_version_to_write(network.model_dump(mode="json"))
-    tree_sha = write_network_tree(
-        root, name_segment, version_to_write, DuckdbLimits.build_default(root)
+    version_to_write = build_version_to_write(
+        network.serialize_with_series_lengths(),
+        series_values=dict(network.iterate_series_values()),
     )
+    with tempfile.TemporaryDirectory() as scratch:
+        tree_sha = write_network_tree(
+            root,
+            name_segment,
+            version_to_write,
+            StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+        )
     return _commit_tree(
         root,
         tree_sha,

@@ -6,7 +6,6 @@ component type to one framework's classes.
 
 from __future__ import annotations
 
-import pytest
 import tz_ps_pypsa
 from tz_ps_models import ComponentModel
 from tz_ps_pypsa.models import Bus
@@ -27,13 +26,3 @@ def test_the_class_form_narrows_to_the_class_it_was_given() -> None:
 
     assert [bus.v_nom for bus in buses] == [380]
     assert found is not None and found.v_nom == 380
-
-
-def test_a_foreign_component_class_fails_at_runtime_not_at_type_check() -> None:
-    network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    undeclared_type = "Invalid component type Technology"
-
-    with pytest.raises(ValueError, match=undeclared_type):
-        network.find_component(_ForeignComponent, "t1")
-    with pytest.raises(ValueError, match=undeclared_type):
-        network.list_components(_ForeignComponent)

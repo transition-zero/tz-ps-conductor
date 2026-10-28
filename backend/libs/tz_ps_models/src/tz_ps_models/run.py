@@ -10,8 +10,8 @@ from typing import Annotated, Literal, NamedTuple, cast
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from tz_ps_models.component import _EXTENDED_FLOAT_SENTINELS
 from tz_ps_models.errors import UnpinnedNetworkError
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.job import Job
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
@@ -29,6 +29,9 @@ class NetworkRef(BaseModel):
 
 
 class HandoverKeys(BaseModel):
+    """The recorded form of a handover. A durable step's return value is written into a
+    database and read back in a later process, so this holds keys and never a live store."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     topology: ObjectKey
@@ -115,7 +118,7 @@ def _as_objective(value: MetadataValue | None) -> ExtendedFloat | None:
         return None
     normalised = normalise_extended_float(value)
     if isinstance(normalised, str):
-        return cast(ExtendedFloat, normalised) if normalised in _EXTENDED_FLOAT_SENTINELS else None
+        return cast(ExtendedFloat, normalised) if normalised in NON_FINITE_BY_SPELLING else None
     return float(normalised)
 
 

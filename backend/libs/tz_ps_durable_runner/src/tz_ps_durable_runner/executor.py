@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import concurrent.futures
 from collections.abc import Mapping
 
 from dbos import DBOS, SetWorkflowID
@@ -45,6 +46,14 @@ class DbosExecutor(Executor):
                 self._retries,
                 self._storage_retries,
             )
+
+    def cancel_solve(self, job_id: str) -> None:
+        workflow_id = self._dispatches.get_job(job_id).workflow_id
+        if workflow_id is None:
+            return
+        # cancel_workflow refuses to run on a thread with a running event loop.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(DBOS.cancel_workflow, workflow_id).result()
 
 
 class DbosImportExecutor(ImportExecutor):

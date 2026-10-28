@@ -446,8 +446,8 @@ RunTarget = Annotated[NewVersionTarget | HandoverTarget, Field(discriminator="ki
 
 `Run`, `RunRequest`, `SolveTask` and `Executor.submit_solve` take the input and the target in
 place of `network`. The worker reads a `HandoverInput` in place and writes a `HandoverTarget`
-with no version. `solve_durably` takes the new request, so `APPLICATION_VERSION` goes from 9
-to 10. `Runner.get_result` raises a new typed error for a run with a `HandoverTarget`.
+with no version. `solve_durably` takes the new request, so `APPLICATION_VERSION` goes from 10
+to 11. `Runner.get_result` raises a new typed error for a run with a `HandoverTarget`.
 
 ### 11. Where the run's code is stored: **Decided**
 
@@ -529,10 +529,10 @@ diagnostics and a single solve. The board's feature files are not used. By
 **Decided** with @thomaschristopherking on 2026-10-21. This refines decision 10. Each
 sub-issue's body holds the options that were considered.
 
-- The run store's database change `0010` deletes each old run with no network, with its
+- The run store's database change `0011` deletes each old run with no network, with its
   jobs and log lines. `Run.input` is required. Such a run had no readable result.
 - `RunStore.submit` keeps the check for a pinned version, and raises `UnpinnedNetworkError`.
-- #958 adds all four kinds of input and target, and every column, in the one change `0010`.
+- #958 adds all four kinds of input and target, and every column, in the one change `0011`.
   Each field is its own column, not JSON, as the `runs` table already requires.
 - A solver writes its raw output to a scratch handover, as today. The worker then merges
   the input and that output into the `HandoverTarget`, so a target holds the whole solved
@@ -698,7 +698,7 @@ and the gas dispatch in each hour, matched by time label, within 1e-6 MW.
   `Executor.submit_solve` and `SolveTask` with the new request; the `StepRecorder` and
   `WorkflowRuns` ports.
 - `backend/libs/tz_ps_datawarehouse`: `RunRequest` with an input and a target; the run
-  store's change `0010`, which deletes old runs with no network; the public merge of a
+  store's change `0011`, which deletes old runs with no network; the public merge of a
   solve's output into a handover; the public handover codec for a `NetworkModel`; a way for
   `NetworkWarehouse.update` to write a whole `NetworkModel` under the rule of a run's save,
   with the workflow run id and step key on the version (git: a new trailer); the
@@ -707,7 +707,7 @@ and the gas dispatch in each hour, matched by time label, within 1e-6 MW.
   `handover/`; the worker reads a `HandoverInput` in place, merges into a `HandoverTarget`
   and publishes no version for it; `ResultNotStoredError`.
 - `backend/libs/tz_ps_durable_runner`: `solve_durably` with the new request,
-  `APPLICATION_VERSION` 10, `DbosStepRecorder`, `run_workflow_durably`, a random executor
+  `APPLICATION_VERSION` 11, `DbosStepRecorder`, `run_workflow_durably`, a random executor
   id for each process, the heartbeat and the take-over of a dead executor's workflows.
 - `backend/src/tz_ps_composer`: `Network.solve` builds a `RunRequest`; `Project.save_network_as`;
   the `Network` wrapper of the handover codec; the composition root builds the workflow run

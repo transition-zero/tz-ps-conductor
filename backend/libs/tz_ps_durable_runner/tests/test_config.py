@@ -10,7 +10,7 @@ def test_defaults_are_three_attempts() -> None:
     config = DurableConfig()
 
     assert config.max_attempts == 3
-    assert config.worker_concurrency == 4
+    assert config.worker_concurrency == 2
     assert config.backoff_seconds == 2.0
     assert config.backoff_rate == 2.0
 
@@ -28,6 +28,16 @@ def test_a_misspelt_field_is_refused() -> None:
 def test_a_count_below_one_is_refused(field: str) -> None:
     with pytest.raises(ValidationError):
         DurableConfig.model_validate({field: 0})
+
+
+def test_a_cancel_poll_defaults_to_one_second() -> None:
+    assert DurableConfig().cancel_poll_seconds == 1.0
+
+
+@pytest.mark.parametrize("seconds", [0.0, -1.0])
+def test_a_cancel_poll_of_zero_or_less_is_refused(seconds: float) -> None:
+    with pytest.raises(ValidationError, match="greater than 0"):
+        DurableConfig.model_validate({"cancel_poll_seconds": seconds})
 
 
 def test_the_retry_policy_carries_the_configured_values() -> None:

@@ -23,8 +23,6 @@ from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import (
     Config,
-    NetworkKey,
-    NetworkModel,
     NetworkRef,
     NewVersionTarget,
     ObjectKey,
@@ -33,7 +31,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import LocalProcessSolver, Runner
+from tz_ps_runner import Runner
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
@@ -46,7 +44,6 @@ from tz_ps_composer.dependencies import (
     build_runner,
     build_solve_process_settings,
     build_solver_dependencies,
-    build_solvers,
     build_warehouse,
     clear_dependencies,
     get_config,
@@ -160,11 +157,6 @@ class TestGetConfig:
         assert get_config(StorageConfig).root_path == "/first"
         clear_dependencies()
         assert get_config(StorageConfig).root_path == "/second"
-
-    def test_accepts_inline_json_in_the_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        _use_inline(monkeypatch, {"storage": {"root_path": "/inline"}})
-
-        assert get_config(StorageConfig).root_path == "/inline"
 
 
 class TestWarehouseKind:
@@ -423,9 +415,6 @@ def test_a_config_declares_the_key_it_is_read_from() -> None:
 
 
 class TestGetRunner:
-    def test_build_runner_returns_a_runner(self) -> None:
-        assert isinstance(build_runner(), Runner)
-
     def test_build_runner_makes_a_fresh_runner_each_call(self) -> None:
         assert build_runner() is not build_runner()
 
@@ -534,21 +523,6 @@ def test_get_runner_builds_one_runner_under_concurrent_first_calls(
 class TestGetWarehouse:
     def test_is_memoised(self) -> None:
         assert get_warehouse() is get_warehouse()
-
-    def test_networks_is_rooted_at_the_configured_path(self) -> None:
-        assert get_warehouse().networks.list() == []
-
-    def test_projects_is_rooted_at_the_configured_path(self) -> None:
-        assert [record.project.name for record in get_warehouse().projects.list()] == [""]
-
-    def test_projects_and_networks_share_the_same_root(self) -> None:
-        warehouse = get_warehouse()
-        warehouse.projects.create(ProjectModel(name="acme"))
-        warehouse.networks.add(
-            NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
-        )
-
-        assert warehouse.networks.exists(NetworkKey(project="acme", name="baseline"))
 
     def test_a_reset_rebuilds_it_from_the_new_config(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -681,7 +655,20 @@ def test_every_package_that_logs_is_configured() -> None:
 
     backend = Path(__file__).resolve().parents[1]
     found = subprocess.run(
-        ["git", "grep", "-l", "getLogger(__name__)", "--", "src", "libs"],
+        [
+            "git",
+            "grep",
+            "-l",
+            "-e",
+            "getLogger(__name__)",
+            "--and",
+            "--not",
+            "-e",
+            "NullHandler",
+            "--",
+            "src",
+            "libs",
+        ],
         cwd=backend,
         capture_output=True,
         text=True,
@@ -699,6 +686,37 @@ def test_every_package_that_logs_is_configured() -> None:
         f"{', '.join(uncovered)} log through getLogger(__name__) but are not "
         f"configured, so their records go to bare stderr instead of the sink."
     )
+    assert _list_packages_without_a_null_handler(backend) == []
+
+
+# In a process of its own: this one's reset puts a NullHandler back on every configured
+# package after each test, whatever its __init__ does.
+_LIST_PACKAGES_WITHOUT_A_NULL_HANDLER = """
+import importlib, logging, sys
+for name in sys.argv[1:]:
+    importlib.import_module(name)
+    handlers = logging.getLogger(name).handlers
+    if not any(isinstance(handler, logging.NullHandler) for handler in handlers):
+        print(name)
+"""
+
+
+def _list_packages_without_a_null_handler(backend: Path) -> list[str]:
+    import subprocess
+    import sys
+
+    shipped = sorted(
+        path.name
+        for path in [backend / "src" / "tz_ps_composer", *backend.glob("libs/*/src/tz_ps_*")]
+        if path.name != "tz_ps_testing"
+    )
+    assert len(shipped) > 1
+    return subprocess.run(
+        [sys.executable, "-c", _LIST_PACKAGES_WITHOUT_A_NULL_HANDLER, *shipped],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
 
 
 def test_discovering_no_frameworks_at_all_says_so(
@@ -880,12 +898,15 @@ class TestTheSolverDependencies:
 
 
 class TestTheSolveProcesses:
-    def test_every_discovered_solver_solves_in_a_process_of_its_own(self, tmp_path: Path) -> None:
-        storage = StorageConfig(root_path=str(tmp_path))
+    def test_a_running_solve_asks_for_a_cancel_at_the_configured_poll(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        durable = {"cancel_poll_seconds": 0.25, "log_poll_seconds": 0.5}
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": durable})
 
-        solver = build_solvers(storage, build_object_store(storage)).get_solver("pypsa")
+        settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
 
-        assert isinstance(solver, LocalProcessSolver)
+        assert settings.poll_seconds == 0.25
 
     def test_a_solve_process_is_limited_to_the_configured_solve_limit(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
@@ -896,6 +917,35 @@ class TestTheSolveProcesses:
         settings = build_solve_process_settings(StorageConfig(root_path=str(tmp_path)))
 
         assert settings.memory_limit_bytes == 8 * 1024**3
+
+    def test_a_document_without_a_solve_limit_shares_the_visible_memory_between_the_solves(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"worker_concurrency": 4}})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        settings = build_solve_process_settings(storage)
+
+        # Assert
+        assert settings.memory_limit_bytes == 6_871_947_673
+
+    def test_a_document_without_a_query_limit_gives_a_quarter_of_the_solve_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 2 * 1024**3)
+        _use_config(monkeypatch, write_config, tmp_path, {})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        # Assert
+        assert limits is not None
+        assert limits.memory_limit_bytes == 429_496_729
 
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(

@@ -1,5 +1,7 @@
 """TZ Power System Composer backend."""
 
+import logging
+
 from tz_ps_datawarehouse import (
     CurrentVersionCannotBeDeletedError,
     LastVersionError,
@@ -63,6 +65,8 @@ from tz_ps_composer.series_patch import SeriesItem, SeriesStagingSpace
 __version__ = get_release().version
 
 # clear_dependencies is absent on purpose: it drops the process-wide runner.
+logging.getLogger(__name__).addHandler(logging.NullHandler())
+
 __all__ = [
     "Network",
     "ComponentHandle",

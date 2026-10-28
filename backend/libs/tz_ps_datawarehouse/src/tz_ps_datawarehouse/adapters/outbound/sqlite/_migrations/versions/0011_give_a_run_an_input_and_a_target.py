@@ -1,7 +1,7 @@
 """give a run an input and a target
 
-Revision ID: 0010
-Revises: 0009
+Revision ID: 0011
+Revises: 0010
 
 A run before this revision solved a stored version into a new version, so it gets those
 two kinds. A run that named no network had no readable result: it is deleted, with its
@@ -13,8 +13,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0010"
-down_revision = "0009"
+revision = "0011"
+down_revision = "0010"
 branch_labels = None
 depends_on = None
 

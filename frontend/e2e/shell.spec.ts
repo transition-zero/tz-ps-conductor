@@ -23,8 +23,11 @@ test.describe("an empty warehouse", () => {
 		).toBeVisible();
 		const rail = page.getByRole("navigation", { name: "Projects" });
 		await expect(
-			rail.getByRole("link", { name: "<No Project>" }),
+			rail.getByRole("button", { name: "New project" }),
 		).toBeVisible();
+		await expect(rail.getByRole("link", { name: "<No Project>" })).toHaveCount(
+			0,
+		);
 		await expect(
 			page.getByRole("button", { name: /^Switch to (dark|light) theme$/ }),
 		).toBeVisible();
@@ -69,7 +72,7 @@ test("the shell renders before the listing resolves", async ({ page }) => {
 	await expect(
 		page
 			.getByRole("navigation", { name: "Projects" })
-			.getByRole("link", { name: "<No Project>" }),
+			.getByRole("button", { name: "New project" }),
 	).toBeVisible();
 });
 
@@ -176,7 +179,7 @@ test("the section switcher moves between Projects and Frameworks", async ({
 });
 
 test.describe("the explorer tree", () => {
-	test("lists <No Project> first, then a project's networks, then a network's saved types with the empty ones folded", async ({
+	test("lists a project's networks, then a network's saved types with the empty ones folded", async ({
 		page,
 		request,
 	}, testInfo) => {
@@ -187,7 +190,7 @@ test.describe("the explorer tree", () => {
 		});
 		await page.goto("/projects");
 		const rail = page.getByRole("navigation", { name: "Projects" });
-		await expect(rail.getByRole("link").first()).toHaveText("<No Project>");
+		await expect(rail.getByRole("link", { name: project })).toBeVisible();
 
 		// Act
 		await rail.getByRole("button", { name: `Expand ${project}` }).click();

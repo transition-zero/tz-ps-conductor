@@ -13,7 +13,7 @@ missing is reconciled the same way an edited one is
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import rmtree
@@ -21,7 +21,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import SolveResult
-from tz_ps_datawarehouse.adapters.outbound._series_codec import Row, StoredSeries
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     json_network_warehouse,
@@ -52,13 +52,14 @@ from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    ExtendedFloat,
+    FloatArray,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
 )
 from tz_ps_ports import NetworkHandover
 
@@ -123,11 +124,13 @@ def _solved_handover(build_solved_handover: Callable[..., Any]) -> NetworkHandov
     return handover
 
 
-def _solved_values(network: NetworkModel) -> tuple[ExtendedFloat, ...] | None:
+def _solved_values(network: NetworkModel) -> tuple[float, ...] | None:
     """What the solve wrote for the one component it wrote for, if anything."""
     held = network.find_component(_SOLVED)
     assert held is not None
-    return {parameter.attribute: parameter.values for parameter in held.parameters}.get("p")
+    return {
+        parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+    }.get("p")
 
 
 class TestTheImportLeavesItsSource:
@@ -346,9 +349,60 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
+
+    def test_a_save_writes_its_long_series_once(self, tmp_path: Path) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        written: list[Path] = []
+        write = StoredSeries.write
+
+        def counting_write(dataset: StoredSeries, *arguments: Any, **options: Any) -> None:
+            written.append(dataset.location)
+            write(dataset, *arguments, **options)
+
+        # Act
+        # Its own context: `undo` on the test's `monkeypatch` would also undo
+        # `clear_registry`.
+        with pytest.MonkeyPatch.context() as counting:
+            counting.setattr(StoredSeries, "write", counting_write)
+            git.networks.add(_build_long_series_network(), "v1")
+
+        # Assert
+        assert len(written) == 1, written
+
+    def test_the_json_record_holds_the_partitions_the_commit_holds_byte_for_byte(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+
+        # Act
+        git.networks.add(_build_long_series_network(_ROWS_DUCKDB_WRITES_IN_PARALLEL), "v1")
+
+        # Assert
+        current = GitJsonNetworkWarehouse.build_network_current_ref(
+            encode_project_segment(KEY.project), encode_segment(KEY.name)
+        )
+        commit_sha = _git.find_ref_sha(tmp_path, current)
+        assert commit_sha is not None
+        committed = {
+            path: _git.read_blob(tmp_path, blob_sha)
+            for path, blob_sha in _git.list_blobs_under(tmp_path, commit_sha, "series")
+        }
+        [directory] = list_series_directories(
+            build_network_record_path(tmp_path, KEY.project, KEY.name)
+        )
+        mirrored = {
+            f"series/{file.relative_to(directory).as_posix()}": file.read_bytes()
+            for file in directory.rglob("*.parquet")
+        }
+        assert committed
+        assert mirrored == committed
 
     def test_the_json_record_carries_gits_creation_time(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
@@ -660,6 +714,22 @@ class TestAMirrorRecordThatWentMissing:
             JsonProjectWarehouse(tmp_path, json_networks).get("acme").project.description == "kept"
         )
 
+    def test_a_root_that_was_never_mirrored_logs_no_error(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        git.networks.add(_network(), "v1")
+        _strip_the_mirror(tmp_path, KEY)
+        rmtree(tmp_path / "projects")
+
+        # Act
+        with caplog.at_level(logging.DEBUG):
+            _git_pair(tmp_path)
+
+        # Assert
+        assert [record for record in caplog.records if record.levelno >= logging.ERROR] == []
+
     def test_a_network_git_holds_with_no_marker_is_mirrored_instead(self, tmp_path: Path) -> None:
         git = _git_pair(tmp_path)
         git.projects.create(ProjectModel(name="acme"))
@@ -812,9 +882,9 @@ class TestAMirrorRecordThatWentMissing:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
 
     def test_the_backfill_decodes_no_partition(self, tmp_path: Path) -> None:
         """`StoredSeries.read` is the only route a stored number takes into Python, so
@@ -823,7 +893,7 @@ class TestAMirrorRecordThatWentMissing:
         generators over a year of hours."""
         values = _seed_a_long_series(tmp_path)
 
-        def _refuse(dataset: StoredSeries) -> Iterator[Row]:
+        def _refuse(dataset: StoredSeries) -> dict[SeriesIdentity, FloatArray]:
             raise AssertionError("a backfill must decode no partition")
 
         # Its own context, not the test's `monkeypatch`: `undo` on that one would also
@@ -835,9 +905,25 @@ class TestAMirrorRecordThatWentMissing:
         stored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         held = stored.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
-        assert {parameter.attribute: parameter.values for parameter in held.parameters}[
-            "p"
-        ] == values
+        assert {
+            parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters
+        }["p"] == values
+
+
+_ROWS_DUCKDB_WRITES_IN_PARALLEL = 200_000
+"""Per series, over four series: enough rows that two writes of them give different
+bytes, which a save that wrote its partitions twice would show."""
+
+
+def _build_long_series_network(length: int = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1) -> NetworkModel:
+    values = tuple(index / 7 for index in range(length))
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(len(values)))
+    for name in ("gas", "wind", "solar", "hydro"):
+        generator = ComponentModel(name=name, component_type="Generator")
+        network.add_or_replace(generator)
+        generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
+    return network
 
 
 def _seed_a_long_series(root: Path) -> tuple[float, ...]:

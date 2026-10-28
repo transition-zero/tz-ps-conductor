@@ -25,6 +25,16 @@ class Executor(Protocol):
         """
         ...
 
+    def cancel_solve(self, job_id: str) -> None:
+        """Stop scheduling work for this job: take it off its queue, end a wait between
+        two attempts, and start no further attempt or publish.
+
+        The caller records the job's cancelled outcome first. A job the executor never
+        accepted, or one already ended, is not an error. A solve already running need
+        not stop here: the solver sees the cancel through ``SolveRequest.cancellation``.
+        """
+        ...
+
 
 class ImportExecutor(Protocol):
     """Kept apart from ``Executor`` because an import is not a solve: a solve-only
@@ -33,4 +43,16 @@ class ImportExecutor(Protocol):
     def submit_import(self, import_id: str) -> None:
         """Schedule the import off the caller's thread and return. The implementer reads
         the request from the import's record, never from a queue payload."""
+        ...
+
+
+class WorkflowRunExecutor(Protocol):
+    @property
+    def executor_id(self) -> str:
+        """The executor of this process, which runs each run that it submits."""
+        ...
+
+    def submit_workflow_run(self, run_id: str) -> None:
+        """Schedule the run off the caller's thread and return. The implementer reads the run
+        and its code from storage, never from a queue payload."""
         ...

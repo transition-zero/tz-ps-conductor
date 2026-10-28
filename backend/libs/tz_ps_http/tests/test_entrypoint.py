@@ -9,14 +9,10 @@ from unittest.mock import MagicMock
 import pytest
 import tz_ps_http.__main__ as entrypoint
 from fastapi.testclient import TestClient
-from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
+from tz_ps_http.routes import get_warehouse_dependency
 
-from tz_ps_composer import get_runner, get_warehouse
+from tz_ps_composer import get_warehouse
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-
-
-def test_runner_dependency_returns_the_shared_runner() -> None:
-    assert get_runner_dependency() is get_runner()
 
 
 def test_the_runner_is_built_at_startup_and_released_at_shutdown(
@@ -166,7 +162,7 @@ def test_warehouse_dependency_returns_the_shared_warehouse() -> None:
     assert get_warehouse_dependency() is get_warehouse()
 
 
-def test_main_starts_uvicorn_on_the_configured_address(
+def test_main_starts_uvicorn_on_the_configured_address_with_our_logging(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     run = MagicMock()
@@ -181,7 +177,7 @@ def test_main_starts_uvicorn_on_the_configured_address(
     entrypoint.main()
 
     run.assert_called_once()
-    assert run.call_args.kwargs == {"host": "0.0.0.0", "port": 9999}
+    assert run.call_args.kwargs == {"host": "0.0.0.0", "port": 9999, "log_config": None}
 
 
 def test_main_ignores_bare_host_and_port_env_vars(

@@ -151,6 +151,7 @@ export function portFamily(
 		base,
 		input: true,
 		pattern: `^${literal}(?:[2-9]|[1-9]\\d+)(?![\\s\\S])`,
+		members: `${name}2, ${name}3, …`,
 		references: null,
 		...overrides,
 	};

@@ -29,7 +29,7 @@ def _job_at_0001(database_url: str, **columns: str | None) -> None:
     values = {
         "job_id": "job-1",
         "status": "succeeded",
-        # Pinned, so revision 0010 keeps the run.
+        # Pinned, so revision 0011 keeps the run.
         "network_json": json.dumps(_PINNED),
         "idempotency_key": None,
         "created_at": "2020-01-01T00:00:00+00:00",
@@ -81,7 +81,7 @@ def test_a_network_at_no_version_is_dropped_rather_than_failing_the_upgrade(
     version that was cannot be worked out now."""
     _job_at_0001(database_url, network_json='{"project":"acme","name":"baseline"}')
 
-    # Not to head: revision 0010 deletes a run with no network.
+    # Not to head: revision 0011 deletes a run with no network.
     command.upgrade(_configuration(database_url), "0002")
 
     assert _runs(database_url)[0]["network_project"] is None

@@ -16,7 +16,7 @@ export function incomingFields(
 					{
 						type: holder,
 						field: reference.field,
-						portFamily: reference.port_family,
+						pattern: reference.pattern,
 					},
 				];
 	});

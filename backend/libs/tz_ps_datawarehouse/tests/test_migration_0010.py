@@ -1,25 +1,14 @@
-"""Revision 0010 gives a run an input and a target. Every run before it solved a stored
-version into a new version, or named no network and had no readable result."""
-
 from __future__ import annotations
 
+import json
+
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
-from tz_ps_datawarehouse import RunRequest
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_models import NetworkRef, NewVersionTarget, StoredVersionInput, VersionId
-
-_REVISION_BEFORE_INPUTS = "0009"
-
-_RECORDED_AT = "2020-01-01T00:00:00+00:00"
-
-_BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
-
-_PINNED = "run-pinned"
-
-_UNSAVED = "run-unsaved"
+from tz_ps_models import FailureReason, JobStatus, Outcome
 
 
 def _configuration(database_url: str) -> Config:
@@ -28,101 +17,71 @@ def _configuration(database_url: str) -> Config:
     return configuration
 
 
-def _insert_run_at_0009(
-    database_url: str,
-    run_id: str,
-    network: NetworkRef | None,
-    idempotency_key: str | None = None,
-) -> None:
-    """A run with one attempt, one log line and one log restart."""
-    command.upgrade(_configuration(database_url), _REVISION_BEFORE_INPUTS)
-    job_id = f"job-{run_id}"
+def _job_at_0009(database_url: str, status: str, outcome_json: str) -> None:
+    command.upgrade(_configuration(database_url), "0009")
     with create_engine(database_url).begin() as connection:
         connection.execute(
             text(
-                "INSERT INTO runs (run_id, network_project, network_name, network_version_id, "
-                "solve_params_json, created_at, idempotency_key) VALUES (:run_id, :project, "
-                ":name, :version_id, '{}', :created_at, :idempotency_key)"
+                "INSERT INTO jobs (job_id, run_id, status, created_at, outcome_json) "
+                "VALUES ('job-1', 'run-1', :status, '2020-01-01T00:00:00+00:00', :outcome_json)"
             ),
-            {
-                "run_id": run_id,
-                "project": None if network is None else network.project,
-                "name": None if network is None else network.name,
-                "version_id": None if network is None else network.version_id,
-                "created_at": _RECORDED_AT,
-                "idempotency_key": idempotency_key,
-            },
-        )
-        connection.execute(
-            text(
-                "INSERT INTO jobs (job_id, run_id, status, created_at) "
-                "VALUES (:job_id, :run_id, 'submitted', :created_at)"
-            ),
-            {"job_id": job_id, "run_id": run_id, "created_at": _RECORDED_AT},
-        )
-        connection.execute(
-            text(
-                "INSERT INTO run_log_lines (run_id, job_id, attempt, at, source, text) "
-                "VALUES (:run_id, :job_id, 1, :at, 'solver', 'solving')"
-            ),
-            {"run_id": run_id, "job_id": job_id, "at": _RECORDED_AT},
-        )
-        connection.execute(
-            text("INSERT INTO run_log_restarts (job_id, attempt, restart) VALUES (:job_id, 1, 1)"),
-            {"job_id": job_id},
+            {"status": status, "outcome_json": outcome_json},
         )
 
 
-def _count_rows_naming(database_url: str, table: str, column: str, value: str) -> int:
+def _read_stored_outcome(database_url: str) -> dict[str, object]:
     with create_engine(database_url).connect() as connection:
-        count = connection.execute(
-            text(f"SELECT count(*) FROM {table} WHERE {column} = :value"), {"value": value}
-        ).scalar_one()
-    return int(count)
+        stored = connection.execute(text("SELECT outcome_json FROM jobs")).scalar_one()
+    return dict(json.loads(stored))
 
 
-def test_a_run_from_before_reads_back_as_a_stored_version_into_a_new_version(
-    database_url: str,
+@pytest.mark.parametrize(
+    ("status", "stored", "outcome"),
+    [
+        ("succeeded", {"is_success": True}, Outcome.build_success()),
+        (
+            "failed",
+            {"is_success": False, "failure_reason": "infeasible", "detail": "no dispatch"},
+            Outcome.build_failure(FailureReason.INFEASIBLE, detail="no dispatch"),
+        ),
+    ],
+)
+def test_an_outcome_stored_as_a_success_flag_reads_as_its_status(
+    database_url: str, status: str, stored: dict[str, object], outcome: Outcome
 ) -> None:
-    _insert_run_at_0009(database_url, _PINNED, _BASELINE)
+    _job_at_0009(database_url, status, json.dumps(stored))
 
-    run = SqliteRunStore(database_url).get(_PINNED)
-
-    assert (run.input, run.target) == (StoredVersionInput(network=_BASELINE), NewVersionTarget())
+    assert SqliteRunStore(database_url).get_job("job-1").outcome == outcome
 
 
-def test_a_replayed_key_of_a_run_from_before_answers_with_that_run(database_url: str) -> None:
-    """A replay compares the stored request with the one asked, so a run from before must
-    read back as the request ``Network.solve`` builds now."""
-    _insert_run_at_0009(database_url, _PINNED, _BASELINE, idempotency_key="retry-me")
-    request = RunRequest(input=StoredVersionInput(network=_BASELINE), target=NewVersionTarget())
+def test_an_outcome_that_is_not_json_is_left_as_it_was(database_url: str) -> None:
+    _job_at_0009(database_url, "failed", "not json")
 
-    submission = SqliteRunStore(database_url).submit(request, idempotency_key="retry-me")
+    job = SqliteRunStore(database_url).get_job("job-1")
 
-    assert (submission.run_id, submission.is_new) == (_PINNED, False)
-
-
-def test_a_run_with_no_network_is_deleted_with_its_jobs_and_its_log_lines(
-    database_url: str,
-) -> None:
-    _insert_run_at_0009(database_url, _UNSAVED, None)
-
-    store = SqliteRunStore(database_url)
-
-    assert not store.exists(_UNSAVED)
-    assert not store.has_job(f"job-{_UNSAVED}")
-    assert _count_rows_naming(database_url, "run_log_lines", "run_id", _UNSAVED) == 0
-    assert _count_rows_naming(database_url, "run_log_restarts", "job_id", f"job-{_UNSAVED}") == 0
+    assert job.status is JobStatus.FAILED
+    assert job.outcome is not None
+    assert job.outcome.failure_reason is FailureReason.UNKNOWN
 
 
-def test_a_run_with_a_network_keeps_its_jobs_and_its_log_lines(database_url: str) -> None:
-    _insert_run_at_0009(database_url, _PINNED, _BASELINE)
-    _insert_run_at_0009(database_url, _UNSAVED, None)
+def test_the_downgrade_stores_the_success_flag_again(database_url: str) -> None:
+    _job_at_0009(database_url, "succeeded", json.dumps({"is_success": True}))
+    SqliteRunStore(database_url)
 
-    store = SqliteRunStore(database_url)
+    command.downgrade(_configuration(database_url), "0009")
 
-    log = store.read_log(_PINNED, limit=10)
-    assert [job.job_id for job in store.list_jobs(_PINNED)] == [f"job-{_PINNED}"]
-    assert [line.text for line in log.lines] == ["solving"]
-    assert log.attempt is not None
-    assert log.attempt.restart == 1
+    assert _read_stored_outcome(database_url) == {"is_success": True}
+
+
+def test_the_downgrade_stores_a_cancelled_job_as_failed(database_url: str) -> None:
+    # Arrange
+    _job_at_0009(database_url, "running", json.dumps(None))
+    SqliteRunStore(database_url).mark_cancelled("job-1")
+
+    # Act
+    command.downgrade(_configuration(database_url), "0009")
+
+    # Assert
+    with create_engine(database_url).connect() as connection:
+        status = connection.execute(text("SELECT status FROM jobs")).scalar_one()
+    assert status == "failed"

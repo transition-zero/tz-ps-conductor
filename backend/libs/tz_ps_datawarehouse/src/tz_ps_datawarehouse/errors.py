@@ -21,6 +21,14 @@ class NetworkAlreadyExistsError(KeyError):
         self.key = key
 
 
+class NetworkRenameNotSupportedError(RuntimeError):
+    def __init__(self, key: NetworkKey) -> None:
+        super().__init__(
+            f"this warehouse cannot rename network {key.name!r} in project {key.project!r}"
+        )
+        self.key = key
+
+
 class VersionNotFoundError(KeyError):
     def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
         super().__init__(
@@ -203,6 +211,18 @@ class ImportNotFoundError(KeyError):
     def __init__(self, import_id: str) -> None:
         super().__init__(f"no import with id {import_id!r}")
         self.import_id = import_id
+
+
+class WorkflowRunNotFoundError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"no workflow run with id {run_id!r}")
+        self.run_id = run_id
+
+
+class WorkflowRunAlreadyExistsError(KeyError):
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"a workflow run with id {run_id!r} exists")
+        self.run_id = run_id
 
 
 class IdempotencyConflictError(RuntimeError):

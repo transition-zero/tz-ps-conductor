@@ -122,6 +122,9 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
+    def cancel_solve(self, job_id: str) -> None:
+        return None
+
     def submit_solve(
         self, job_id: str, input: RunInput, target: RunTarget, params: Mapping[str, object]
     ) -> None:
