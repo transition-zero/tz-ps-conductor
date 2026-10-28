@@ -3,8 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, VersionId
+from tz_ps_datawarehouse import (
+    ConstraintsChange,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    build_warehouse,
+)
+from tz_ps_models import NetworkKey, NetworkModel, NetworkStatus, ProjectModel, VersionId
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -63,6 +69,33 @@ def test_a_git_save_onto_an_older_parent_keeps_the_current_counter(tmp_path: Pat
     # Act
     warehouse.networks.update(
         KEY, _network(sienna=40), "onto the first", parent_version_id=VersionId(first.version_id)
+    )
+
+    # Assert
+    assert warehouse.networks.get_version(KEY).network.id_counters == {"sienna": 41}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [ConstraintsChange(()), None],
+    ids=["constraints", "status-only"],
+)
+def test_a_git_edit_onto_an_older_parent_keeps_the_current_counter(
+    tmp_path: Path, content: ConstraintsChange | None
+) -> None:
+    # Arrange
+    warehouse = _build(tmp_path, WarehouseKind.GIT)
+    warehouse.projects.create(ProjectModel(name=KEY.project))
+    first = warehouse.networks.add(_network(sienna=40), "first")
+    warehouse.networks.update(KEY, _network(sienna=41), "second")
+
+    # Act
+    warehouse.networks.update(
+        KEY,
+        content,
+        "onto the first",
+        status=NetworkStatus.NOT_RUN,
+        parent_version_id=VersionId(first.version_id),
     )
 
     # Assert

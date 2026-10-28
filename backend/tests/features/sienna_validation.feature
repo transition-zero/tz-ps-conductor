@@ -31,6 +31,7 @@ Feature: Sienna validation
     Given a Sienna network with a generator whose active power limits are 50 to 400 MW in natural units
     When the modeller sets the limits to 400 to 50 MW and validates
     Then validate() reports the generator's active power limits as unordered
+    And validate() reports no limits comparison for that generator
 
   # base_power is required, so an edit cannot clear it; an add or a document can leave it out.
   Scenario: A per-unit value without a base power is reported, and nothing else

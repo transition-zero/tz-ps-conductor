@@ -950,15 +950,20 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _build_content_document(
         self, write_request: _WriteRequest, name_segment: str, lineage: _Lineage
     ) -> dict[str, Any]:
+        document = self._build_document_from_parent(write_request, name_segment, lineage)
+        if lineage.current_sha in (lineage.parent_sha, _git.UNBORN):
+            return document
+        current = self._read_document_at_commit(name_segment, lineage.current_sha)
+        return build_document_with_held_counters(document, current)
+
+    def _build_document_from_parent(
+        self, write_request: _WriteRequest, name_segment: str, lineage: _Lineage
+    ) -> dict[str, Any]:
         content = write_request.content
         parent = self._read_document_at_commit(name_segment, lineage.parent_sha)
         if isinstance(content, NetworkModel):
             written = build_network_as_written(write_request.key, content, write_request.status)
-            document = build_document_with_held_counters(written.model_dump(mode="json"), parent)
-            if lineage.current_sha in (lineage.parent_sha, _git.UNBORN):
-                return document
-            current = self._read_document_at_commit(name_segment, lineage.current_sha)
-            return build_document_with_held_counters(document, current)
+            return build_document_with_held_counters(written.model_dump(mode="json"), parent)
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
         # A series change is an edit, so it clears the last solve as every other edit does.
