@@ -9,6 +9,7 @@ import {
 	shell,
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
+import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
 
 const PAGE = path.join(import.meta.dirname, "index.html");
@@ -61,6 +62,12 @@ export class SettingsWindow {
 			),
 		);
 		ipcMain.handle(
+			"settings:save-when-finished",
+			fromPage((changes) =>
+				controller.saveWhenFinished(changes as Partial<OwnedSettings>),
+			),
+		);
+		ipcMain.handle(
 			"settings:open-file",
 			fromPage(async () => {
 				const { access } = controller.view();
@@ -98,6 +105,16 @@ export class SettingsWindow {
 				}
 			}),
 		);
+	}
+
+	/** False when the window is not open. */
+	showPending(pending: Pending | undefined, result?: SaveResult): boolean {
+		const shown = this.#window;
+		if (shown === undefined) {
+			return false;
+		}
+		shown.webContents.send("settings:pending", pending, result);
+		return true;
 	}
 
 	/** Opens the window, or brings forward the one already open. */

@@ -22,6 +22,11 @@ export interface StorageView {
 	readonly fixedBy?: string;
 }
 
+/** Settings already in the file, whose restart waits for the solves to finish. */
+export type Pending =
+	| { readonly waitingFor: "runs"; readonly count: number }
+	| { readonly waitingFor: "backend" };
+
 export interface SettingsView {
 	readonly access: SettingsAccess;
 	/** As the document holds them, unchecked; `check` checks them. */
@@ -29,6 +34,7 @@ export interface SettingsView {
 	readonly machine: Machine;
 	readonly storage: StorageView;
 	readonly fileManager: FileManager;
+	readonly pending?: Pending;
 }
 
 export interface SettingsCheck {
@@ -44,7 +50,14 @@ export type SaveResult =
 	| { readonly outcome: "invalid"; readonly errors: SettingsErrors }
 	| { readonly outcome: "read-only" }
 	| { readonly outcome: "rolled back"; readonly message: string }
-	| { readonly outcome: "stopped" };
+	| { readonly outcome: "stopped" }
+	| { readonly outcome: "waiting"; readonly pending: Pending };
+
+/** `result` is set once the pending restart has happened, and `pending` is then unset. */
+export type PendingListener = (
+	pending: Pending | undefined,
+	result?: SaveResult,
+) => void;
 
 /** `window.settings` on the settings page. A change set holds only the keys the user
  * changed; a key present as `undefined` removes it from the document. */
@@ -55,6 +68,9 @@ export interface SettingsBridge {
 		changes: Partial<OwnedSettings>,
 		restartNow: boolean,
 	): Promise<SaveResult>;
+	/** Writes the file now, and restarts once no solve is queued or running. */
+	saveWhenFinished(changes: Partial<OwnedSettings>): Promise<SaveResult>;
+	onPending(listener: PendingListener): void;
 	/** Opens the unreadable document in the system's editor. */
 	openFile(): Promise<void>;
 	/** The system's folder picker; `undefined` when cancelled. */

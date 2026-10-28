@@ -1,5 +1,6 @@
 import type { OwnedKey, OwnedSettings } from "../config-document.ts";
 import type {
+	Pending,
 	SaveResult,
 	SettingsBridge,
 	SettingsCheck,
@@ -324,6 +325,21 @@ function showRefusal(message: string | undefined): void {
 	refusal.textContent = message ?? "";
 }
 
+function showPending(pending: Pending | undefined): void {
+	const banner = element("pending");
+	banner.hidden = pending === undefined;
+	banner.textContent =
+		pending === undefined
+			? ""
+			: pending.waitingFor === "backend"
+				? "Settings are waiting to apply. Waiting for the backend."
+				: `Settings are waiting to apply. ${running(pending.count)}.`;
+}
+
+function running(count: number): string {
+	return `${count} ${count === 1 ? "solve is" : "solves are"} running`;
+}
+
 function showReadOnly(): void {
 	const note = element("read-only");
 	const text = element("read-only-text");
@@ -390,17 +406,21 @@ async function load(): Promise<void> {
 	shownBackoffRate = String(settings["durable.backoff_rate"]);
 	backoffRate.value = shownBackoffRate;
 	showReadOnly();
+	showPending(view.pending);
 	await recheck();
 }
 
-async function submit(restartNow: boolean): Promise<void> {
+async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 	saving = true;
 	warning.hidden = true;
 	showRefusal(undefined);
 	render();
 	let result: SaveResult;
 	try {
-		result = await bridge.save(changes(), restartNow);
+		result =
+			when === "when finished"
+				? await bridge.saveWhenFinished(changes())
+				: await bridge.save(changes(), when === "now");
 	} catch (error) {
 		saving = false;
 		showRefusal((error as Error).message);
@@ -415,9 +435,12 @@ async function submit(restartNow: boolean): Promise<void> {
 			return;
 		case "runs in progress":
 			element("warning-text").textContent =
-				`${result.count} ${result.count === 1 ? "solve is" : "solves are"} running. If you restart now, they start again from their last checkpoint.`;
+				`${running(result.count)}. If you restart now, they start again from their last checkpoint.`;
 			warning.hidden = false;
 			element("restart-now").focus();
+			break;
+		case "waiting":
+			await load();
 			break;
 		case "invalid":
 			checked = { ...(checked as SettingsCheck), errors: result.errors };
@@ -504,8 +527,21 @@ for (const field of [attempts, backoff, backoffRate, endpoint]) {
 	field.addEventListener("input", () => void recheck());
 }
 element("cancel").addEventListener("click", () => window.close());
-save.addEventListener("click", () => void submit(false));
-element("restart-now").addEventListener("click", () => void submit(true));
+save.addEventListener("click", () => void submit("ask"));
+element("restart-now").addEventListener("click", () => void submit("now"));
+element("apply-later").addEventListener(
+	"click",
+	() => void submit("when finished"),
+);
+bridge.onPending((pending, result) => {
+	showPending(pending);
+	if (result?.outcome === "rolled back") {
+		showRefusal(
+			`Composer went back to the previous settings. ${result.message}`,
+		);
+		void load();
+	}
+});
 element("warning-cancel").addEventListener("click", () => {
 	warning.hidden = true;
 	render();

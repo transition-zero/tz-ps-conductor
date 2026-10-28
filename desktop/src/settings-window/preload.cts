@@ -9,6 +9,13 @@ const settings: SettingsBridge = {
 	check: (changes) => ipcRenderer.invoke("settings:check", changes),
 	save: (changes, restartNow) =>
 		ipcRenderer.invoke("settings:save", changes, restartNow),
+	saveWhenFinished: (changes) =>
+		ipcRenderer.invoke("settings:save-when-finished", changes),
+	onPending: (listener) => {
+		ipcRenderer.on("settings:pending", (_event, pending, result) =>
+			listener(pending, result),
+		);
+	},
 	openFile: () => ipcRenderer.invoke("settings:open-file"),
 	chooseFolder: (current) =>
 		ipcRenderer.invoke("settings:choose-folder", current),
