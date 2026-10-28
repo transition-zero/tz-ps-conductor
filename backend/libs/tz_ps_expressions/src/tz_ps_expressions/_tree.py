@@ -22,13 +22,20 @@ class Filter:
 
 @dataclass(frozen=True)
 class Quantity:
-    """``name`` is opaque here: the framework decides what it and each filter key mean.
-    ``position`` is where ``sum`` starts and ``name_position`` where the name does."""
+    """``sum(component_type[filters].attribute)``. The names are opaque here: the framework
+    decides what each, and each filter key, means. ``position`` is where ``sum`` starts;
+    each other position is where its name starts."""
 
-    name: str
+    component_type: str
     filters: tuple[Filter, ...]
+    attribute: str
     position: int
-    name_position: int
+    component_type_position: int
+    attribute_position: int
+
+    @property
+    def name(self) -> str:
+        return f"{self.component_type}.{self.attribute}"
 
 
 @dataclass(frozen=True)

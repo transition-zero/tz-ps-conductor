@@ -134,7 +134,7 @@ def test_without_a_constraint_ccgt_alone_meets_the_peak(build_solve_request: Any
 
 def test_a_capacity_cap_holds_binds_and_reports_its_dual(build_solve_request: Any) -> None:
     # Arrange
-    model = _build_network(("ccgt_cap", 'sum(flow_cap[techs="ccgt"]) <= 50'))
+    model = _build_network(("ccgt_cap", 'sum(TechNode[techs="ccgt"].flow_cap) <= 50'))
 
     # Act
     written = _solve(model, build_solve_request)
@@ -150,7 +150,10 @@ def test_a_capacity_cap_holds_binds_and_reports_its_dual(build_solve_request: An
 def test_a_ratio_between_two_techs_holds(build_solve_request: Any) -> None:
     # Arrange
     model = _build_network(
-        ("ratio", 'sum(flow_cap[techs="peaker"]) >= 0.25 * sum(flow_cap[techs="ccgt"])')
+        (
+            "ratio",
+            'sum(TechNode[techs="peaker"].flow_cap) >= 0.25 * sum(TechNode[techs="ccgt"].flow_cap)',
+        )
     )
 
     # Act
@@ -170,8 +173,8 @@ def test_a_slack_constraint_is_not_binding_and_has_a_dual_of_zero(
 ) -> None:
     # Arrange
     model = _build_network(
-        ("loose", 'sum(flow_cap[techs="ccgt"]) <= 500'),
-        ("tight", 'sum(flow_cap[techs="ccgt", nodes="region1", carriers="power"]) <= 50'),
+        ("loose", 'sum(TechNode[techs="ccgt"].flow_cap) <= 500'),
+        ("tight", 'sum(TechNode[techs="ccgt", nodes="region1", carriers="power"].flow_cap) <= 50'),
     )
 
     # Act
@@ -186,7 +189,7 @@ def test_a_slack_constraint_is_not_binding_and_has_a_dual_of_zero(
 
 def test_a_flow_sum_adds_every_timestep(build_solve_request: Any) -> None:
     # Arrange
-    model = _build_network(("peaker_energy", 'sum(flow_out[techs="peaker"]) >= 120'))
+    model = _build_network(("peaker_energy", 'sum(TechNode[techs="peaker"].flow_out) >= 120'))
 
     # Act
     written = _solve(model, build_solve_request)
@@ -199,7 +202,10 @@ def test_a_flow_sum_adds_every_timestep(build_solve_request: Any) -> None:
 def test_a_quantity_that_matches_nothing_counts_as_zero(build_solve_request: Any) -> None:
     # Arrange
     model = _build_network(
-        ("cap", 'sum(flow_cap[techs="ccgt"]) + sum(flow_cap[techs="ghost"]) <= 50')
+        (
+            "cap",
+            'sum(TechNode[techs="ccgt"].flow_cap) + sum(TechNode[techs="ghost"].flow_cap) <= 50',
+        )
     )
 
     # Act
@@ -213,7 +219,7 @@ def test_a_constraint_with_no_variable_fails_the_run_as_invalid_naming_it(
     build_solve_request: Any,
 ) -> None:
     # Arrange
-    model = _build_network(("nothing", 'sum(flow_cap[techs="ghost"]) <= 5'))
+    model = _build_network(("nothing", 'sum(TechNode[techs="ghost"].flow_cap) <= 5'))
 
     # Act
     with pytest.raises(SolveError) as raised:
@@ -226,7 +232,7 @@ def test_a_constraint_with_no_variable_fails_the_run_as_invalid_naming_it(
 
 def test_a_milp_reports_binding_and_no_dual(build_solve_request: Any) -> None:
     # Arrange
-    model = _build_network(("ccgt_cap", 'sum(flow_cap[techs="ccgt"]) <= 50'), milp=True)
+    model = _build_network(("ccgt_cap", 'sum(TechNode[techs="ccgt"].flow_cap) <= 50'), milp=True)
 
     # Act
     written = _solve(model, build_solve_request)
@@ -241,7 +247,7 @@ def test_a_constraint_written_with_its_quantity_on_the_right_holds(
     build_solve_request: Any,
 ) -> None:
     # Arrange
-    model = _build_network(("ccgt_cap", '50 >= sum(flow_cap[techs="ccgt"])'))
+    model = _build_network(("ccgt_cap", '50 >= sum(TechNode[techs="ccgt"].flow_cap)'))
 
     # Act
     written = _solve(model, build_solve_request)
@@ -259,9 +265,9 @@ def test_a_filter_holds_labels_calliope_could_not_parse_in_its_maths(
     model = _build_network(
         (
             "storage_cap",
-            'sum(flow_cap[techs="storage", carriers="power-ac", nodes="café"]) <= 50',
+            'sum(TechNode[techs="storage", carriers="power-ac", nodes="café"].flow_cap) <= 50',
         ),
-        ("storage_energy", 'sum(flow_out[techs="storage"]) >= 0'),
+        ("storage_energy", 'sum(TechNode[techs="storage"].flow_out) >= 0'),
         techs=("storage", "peaker"),
         carrier=carrier,
         node=node,

@@ -35,11 +35,11 @@ _VIC_LOAD = (50.0, 80.0, 60.0)
 _SA_LOAD = (30.0, 40.0, 20.0)
 
 _BATTERY_RATIO = (
-    'sum(Link.p_nom[carrier="battery charger", bus="VIC"]) == '
-    '0.95 * sum(Link.p_nom[carrier="battery discharger", bus="VIC battery"])'
+    'sum(Link[carrier="battery charger", bus="VIC"].p_nom) == '
+    '0.95 * sum(Link[carrier="battery discharger", bus="VIC battery"].p_nom)'
 )
 
-_WIND_SHARE = 'sum(Generator.p[carrier="wind"]) >= 0.3 * sum(Load.p_set)'
+_WIND_SHARE = 'sum(Generator[carrier="wind"].p) >= 0.3 * sum(Load.p_set)'
 
 
 def _three_node_components() -> list[dict[str, Any]]:
@@ -311,7 +311,7 @@ def test_every_constraint_is_reported_by_its_own_name() -> None:
 def test_a_fixed_capacity_counts_as_a_constant() -> None:
     """sa_gas is fixed at 200, so the gas capacity built at VIC is pushed to 50."""
     # Arrange
-    gas = ("gas", 'sum(Generator.p_nom[carrier="gas"]) >= 250')
+    gas = ("gas", 'sum(Generator[carrier="gas"].p_nom) >= 250')
 
     # Act
     written = _solve(_three_node_network(gas))
@@ -327,7 +327,7 @@ def test_a_links_far_end_counts_its_flow_after_the_efficiency() -> None:
     """The discharger delivers 0.9 of what it draws, so delivering at most 18 draws at most
     20, which the cheap wind at t0 makes it draw."""
     # Arrange
-    delivered = ("delivered", 'sum(Link.p1[name="vic_discharger"]) >= -18')
+    delivered = ("delivered", 'sum(Link[name="vic_discharger"].p1) >= -18')
 
     # Act
     written = _solve(_three_node_network(delivered))
@@ -348,7 +348,7 @@ def test_an_inactive_component_is_left_out() -> None:
         "active": False,
     }
     model = _three_node_network(
-        ("wind_floor", 'sum(Generator.p_nom[carrier="wind"]) >= 10'), extra=(idle_wind,)
+        ("wind_floor", 'sum(Generator[carrier="wind"].p_nom) >= 10'), extra=(idle_wind,)
     )
 
     # Act
@@ -363,7 +363,7 @@ def test_an_inactive_component_is_left_out() -> None:
 @requires_pypsa
 def test_a_constraint_of_constants_alone_fails_the_run_as_invalid_naming_it() -> None:
     # Arrange
-    fixed = ("fixed_only", 'sum(Load.p_set) + sum(Generator.p_nom[name="sa_gas"]) >= 10')
+    fixed = ("fixed_only", 'sum(Load.p_set) + sum(Generator[name="sa_gas"].p_nom) >= 10')
 
     # Act
     with pytest.raises(SolveError) as raised:
@@ -379,7 +379,7 @@ def test_a_quantity_that_matches_nothing_counts_as_zero() -> None:
     # Arrange
     with_nothing = (
         "with_nothing",
-        'sum(Generator.p_nom[carrier="wind"]) + sum(Generator.p_nom[carrier="nuclear"]) >= 10',
+        'sum(Generator[carrier="wind"].p_nom) + sum(Generator[carrier="nuclear"].p_nom) >= 10',
     )
 
     # Act
@@ -479,7 +479,7 @@ def test_terms_on_the_same_variables_combine() -> None:
     # Arrange
     doubled_less_one = (
         "solar_cap",
-        '2 * sum(Generator.p_nom[name="sa_solar"]) - sum(Generator.p_nom[name="sa_solar"]) <= 5',
+        '2 * sum(Generator[name="sa_solar"].p_nom) - sum(Generator[name="sa_solar"].p_nom) <= 5',
     )
 
     # Act
@@ -494,7 +494,7 @@ def test_terms_on_the_same_variables_combine() -> None:
 @requires_pypsa
 def test_a_binding_upper_cap_reports_a_negative_dual() -> None:
     # Arrange
-    cap = ("solar_cap", 'sum(Generator.p_nom[name="sa_solar"]) <= 5')
+    cap = ("solar_cap", 'sum(Generator[name="sa_solar"].p_nom) <= 5')
 
     # Act
     metadata = _metadata(_solve(_three_node_network(cap)))

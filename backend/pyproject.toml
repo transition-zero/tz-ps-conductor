@@ -425,7 +425,7 @@ forbidden_modules = [
 
 # The constraint grammar is shared by every framework, which supplies its own names. The
 # layers contract keeps it off every workspace package; this keeps it off the frameworks'
-# own runtimes. Its third-party imports are the parser runtimes alone.
+# own runtimes. Its one third-party import is antlr4, the parser's runtime.
 [[tool.importlinter.contracts]]
 name = "the constraint grammar does not know about frameworks"
 type = "forbidden"

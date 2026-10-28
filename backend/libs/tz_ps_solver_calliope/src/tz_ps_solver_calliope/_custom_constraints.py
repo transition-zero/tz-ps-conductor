@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import calliope.model
 
 _WEIGHTS: Final = "timestep_weights"
+_PLACEMENT_DIMENSIONS: Final = ("techs", "nodes")
 
 _BINDING_TOLERANCE: Final = 1e-6
 """Relative to the right-hand side, and above HiGHS's default primal feasibility
@@ -99,10 +100,14 @@ def _compile(network: NetworkModel, index: int, constraint: CustomConstraint) ->
 
 def _compile_term(network: NetworkModel, term: ResolvedTerm, lookup: str) -> _CompiledTerm | None:
     definition = term.definition
-    matches = select_matches(term.quantity, list_variable_entries(network, definition))
+    entries = list_variable_entries(network, definition)
+    matches = select_matches(term.quantity, entries)
     if not matches:
         return None
     filtered = dict.fromkeys(wanted.key for wanted in term.quantity.filters)
+    if any(entry.component_type != term.quantity.component_type for entry in entries):
+        # A tech and a node name one placement, and so the component type that holds it.
+        filtered.update(dict.fromkeys(_PLACEMENT_DIMENSIONS))
     dimensions = tuple(dimension for dimension in definition.dimensions if dimension in filtered)
     labels = {
         tuple(entry.find_label(dimension) or "" for dimension in dimensions) for entry in matches
