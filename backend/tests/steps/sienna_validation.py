@@ -7,6 +7,7 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentKey
 from tz_ps_models.errors import Inconsistency
+from tz_ps_models.references import UnresolvedReference
 
 from tests.steps.sienna_networks import (
     NETWORK,
@@ -399,3 +400,53 @@ def _(sienna_context: SiennaContext, rating: float) -> None:
 def _(sienna_context: SiennaContext) -> None:
     problems = _problems_at(sienna_context, "Line.north-south.rating")
     assert [problem.message for problem in problems] == ["is not positive"], problems
+
+
+@given(
+    parsers.parse('a Sienna document whose ThermalStandard "{name}" has bus {bus:d}, which {why}')
+)
+def _(sienna_context: SiennaContext, name: str, bus: int) -> None:
+    zone = {
+        "id": 2,
+        "name": "zone",
+        "peak_active_power": 1.0,
+        "peak_reactive_power": 0.0,
+        "base_power": 100.0,
+        "power_units": "NATURAL_UNITS",
+    }
+    sienna_context.document = build_document(
+        {
+            "ACBus": [{"id": 1, "name": "north", "number": 1, "available": True}],
+            "LoadZone": [zone],
+            "ThermalStandard": [build_thermal_record(7, name, bus=bus)],
+        }
+    )
+
+
+@when("the document is imported and the modeller validates")
+def _(sienna_context: SiennaContext) -> None:
+    sienna_context.network = import_document(sienna_context.document, saved=False)
+    _validate(sienna_context)
+
+
+@then(parsers.parse('the import succeeds with "{name}" holding bus "{placeholder}"'))
+def _(sienna_context: SiennaContext, name: str, placeholder: str) -> None:
+    held = sienna_context.held.find_component("ThermalStandard", name)
+    assert held is not None
+    assert held.metadata.get("bus") == placeholder
+
+
+@then(
+    parsers.parse(
+        'validate() reports that "{name}" names ACBus "{placeholder}", which the network '
+        "does not hold"
+    )
+)
+def _(sienna_context: SiennaContext, name: str, placeholder: str) -> None:
+    error = sienna_context.error
+    assert isinstance(error, InvalidNetworkValuesError), repr(error)
+    assert [
+        (problem.name, problem.attribute, problem.value, problem.target_types)
+        for problem in error.problems
+        if isinstance(problem, UnresolvedReference)
+    ] == [(name, "bus", placeholder, ("ACBus",))], error.problems
