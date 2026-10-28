@@ -107,6 +107,8 @@ def _build_series_attributes(
     return attached
 
 
+_DANGLING_REFERENCE: Final = "id-{}"
+
 # Types schema 0.2.0 gives no name, named from the Sienna id, which no other item holds.
 _NAMES_BY_ID: Final = {"Arc": "arc-{}", "TransformerCircuit": "transformer-circuit-{}"}
 
@@ -142,10 +144,9 @@ def _build(
             continue
         target_type, target = names.get(value, ("", ""))
         if target_type not in reference.component_types:
-            raise ValueError(
-                f"{component_type} {record.get('name')!r} {attribute} names id {value!r}, which "
-                f"is not a {' or '.join(reference.component_types)} of the document"
-            )
+            # A dangling reference imports as it stands, as a PyPSA one does, and validate()
+            # reports it. It has no name to hold, so it holds the id under this placeholder.
+            target = _DANGLING_REFERENCE.format(value)
         attributes[attribute] = target
     attributes |= series.get(record[SIENNA_ID], {})
     name = _build_name(component_type, record)

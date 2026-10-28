@@ -10,7 +10,8 @@ from datetime import datetime, timedelta
 
 _FIXED_DURATION = re.compile(
     r"P(?!$)(?:(?P<days>\d+)D)?"
-    r"(?:T(?=\d)(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+(?:\.\d+)?)S)?)?"
+    r"(?:T(?=\d)(?:(?P<hours>\d+)H)?(?:(?P<minutes>\d+)M)?(?:(?P<seconds>\d+(?:\.\d+)?)S)?)?",
+    re.ASCII,
 )
 
 
@@ -19,12 +20,16 @@ def parse_fixed_duration(text: str) -> timedelta | None:
     matched = _FIXED_DURATION.fullmatch(text)
     if matched is None:
         return None
-    duration = timedelta(
-        days=int(matched["days"] or 0),
-        hours=int(matched["hours"] or 0),
-        minutes=int(matched["minutes"] or 0),
-        seconds=float(matched["seconds"] or 0),
-    )
+    try:
+        duration = timedelta(
+            days=int(matched["days"] or 0),
+            hours=int(matched["hours"] or 0),
+            minutes=int(matched["minutes"] or 0),
+            seconds=float(matched["seconds"] or 0),
+        )
+    except (OverflowError, ValueError):
+        # Past timedelta's range, or past int's 4300-digit limit.
+        return None
     return duration if duration > timedelta(0) else None
 
 

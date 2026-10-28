@@ -584,3 +584,27 @@ class TestOneSolveInTheProcess:
             reason=FailureReason.SOLVER_ERROR, detail="RuntimeError: no such framework"
         )
         assert steps.events == []
+
+
+def test_a_process_group_that_cannot_be_built_leaves_no_solve_process_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange: on Windows the group's job object can fail to be created.
+    started: list[multiprocessing.process.BaseProcess] = []
+
+    def _refuse(process: multiprocessing.process.BaseProcess) -> None:
+        started.append(process)
+        raise OSError("no job object")
+
+    monkeypatch.setattr(local_process_solver, "SolveProcessGroup", _refuse)
+    build_prepared_solve = functools.partial(
+        stand_ins.write_a_line_then_wait_for, tmp_path / "never"
+    )
+
+    # Act
+    with pytest.raises(OSError, match="no job object"):
+        _solver(tmp_path, build_prepared_solve).solve(_request())
+
+    # Assert
+    (process,) = started
+    assert not process.is_alive()

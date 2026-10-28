@@ -143,6 +143,7 @@ Feature: Importing a Sienna system document and its HDF5 series file
       | names the series file c_sys5.h5 | a file part and a series_file part uploaded as other.h5         | the import is refused and names "other.h5" and "c_sys5.h5"                      |
       | names the series file c_sys5.h5 | a series_file part and no file part                             | the response is 422 and says a file part named "file" is required               |
       | names the series file c_sys5.h5 | a file part and a series_file part larger than max_import_bytes | the request is refused with 413 and nothing is staged                           |
+      | names the series file c_sys5.h5 | a file part and a series_file part uploaded under a name holding NUL | the response is 422, names the NUL character, and nothing is staged or recorded |
 
   Scenario Outline: Only a Sienna HTTP import refuses a part it does not expect
     Given a project, the Sienna test system c_sys5 as a system document and its HDF5 series file, and a PyPSA network as a NetCDF file
