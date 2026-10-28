@@ -770,9 +770,7 @@ class Network:
         with self._validate_numeric_arguments(first, name, attributes):
             component = self._build_component_from_arguments(first, name, attributes)
             self._validate_component_type(component.component_type)
-        if self._model.find_component(component.component_key) is None:
-            component = self._build_added(component)
-        self._model.add_or_replace(component)
+        self._model.add_or_replace(self._build_added(component))
         return self
 
     def _build_component_from_arguments(

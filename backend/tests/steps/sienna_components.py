@@ -256,6 +256,23 @@ def _(sienna_context: SiennaContext, sienna_id: int) -> None:
     )
 
 
+@when("the modeller replaces the generator with add_or_replace_component and saves")
+def _(sienna_context: SiennaContext) -> None:
+    network = sienna_context.held
+    network.add_or_replace_component(
+        "ThermalStandard",
+        "gas-1",
+        bus="north",
+        available=True,
+        active_power=120.0,
+        reactive_power=0.0,
+        rating=400.0,
+        base_power=100.0,
+        power_units="NATURAL_UNITS",
+    )
+    network.save(title="replace gas-1")
+
+
 @when("the modeller clears the generator's Sienna id")
 def _(sienna_context: SiennaContext) -> None:
     capture(

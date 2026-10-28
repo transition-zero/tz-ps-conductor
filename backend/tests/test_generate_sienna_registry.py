@@ -165,6 +165,22 @@ def test_a_reference_decision_naming_no_attribute_is_refused(
         generator.build_registry(generator.SCHEMAS_ASSET)
 
 
+def test_an_index_name_that_two_groups_bind_to_different_schemas_is_refused() -> None:
+    # Arrange
+    generator = _generator()
+    files: dict[str, Any] = {
+        f"openapi-{group}.json": {"components": {"schemas": {}}} for group in generator._GROUPS
+    }
+    files["openapi-core.json"]["components"]["schemas"]["Bus"] = {"$ref": "core.json#/Bus"}
+    files["openapi-operations.json"]["components"]["schemas"]["Bus"] = {
+        "$ref": "operations.json#/Bus"
+    }
+
+    # Act / Assert
+    with pytest.raises(generator.RegistryError, match="Bus"):
+        generator._Schemas(files)
+
+
 def _write_edited_copy(tmp_path: Path, *, rehash: bool) -> Path:
     generator = _generator()
     document = _committed()

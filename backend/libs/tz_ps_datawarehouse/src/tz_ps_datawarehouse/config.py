@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import ClassVar, Literal, Self
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from tz_ps_models import Config
 
 from tz_ps_datawarehouse.duckdb_limits import (
@@ -70,7 +70,7 @@ class StorageConfig(Config):
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
 
-    attachment_cap_bytes: int = DEFAULT_ATTACHMENT_CAP_BYTES
+    attachment_cap_bytes: int = Field(default=DEFAULT_ATTACHMENT_CAP_BYTES, ge=0)
     """The most bytes one network version's attachments may hold in total. Checked only
     when a save adds or changes an attachment, so lowering it never makes a stored
     network unsavable."""

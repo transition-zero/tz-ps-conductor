@@ -79,6 +79,11 @@ Feature: Sienna components
     Then the edit of "gas-9" is refused and names the id as read-only
     And "gas-9" keeps the Sienna id it was given when it was added
 
+  Scenario: A component replaced in Composer keeps its Sienna id
+    Given a saved Sienna network with a generator whose Sienna id is 7
+    When the modeller replaces the generator with add_or_replace_component and saves
+    Then the generator's Sienna id is still 7
+
   Scenario: A merge patch that sets a Sienna id is refused at that attribute
     Given a saved Sienna network with a ThermalStandard "gas-1" whose Sienna id is 7, served over HTTP
     When a client sends a merge patch for "gas-1" that sets its Sienna id to 8

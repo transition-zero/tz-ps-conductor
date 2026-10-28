@@ -28,11 +28,13 @@ Feature: The resolution of a network's time axis
     And the network's time axis and resolution are unchanged
 
     Examples:
-      | value |
-      | PT0S  |
-      | -PT1H |
-      | P1M   |
-      | P1Y   |
+      | value         |
+      | PT0S          |
+      | -PT1H         |
+      | P1M           |
+      | P1Y           |
+      | P99999999999D |
+      | P١D           |
 
   Scenario: Snapshots that are not ascending are refused when the time axis is set
     Given a network on a stub framework
@@ -70,11 +72,13 @@ Feature: The resolution of a network's time axis
     And the network's time axis and resolution are unchanged
 
     Examples:
-      | value |
-      | PT0S  |
-      | -PT1H |
-      | P1M   |
-      | P1Y   |
+      | value         |
+      | PT0S          |
+      | -PT1H         |
+      | P1M           |
+      | P1Y           |
+      | P99999999999D |
+      | P١D           |
 
   Scenario: A version with no resolution stores no resolution field
     Given a saved PyPSA network with three hourly snapshots and no resolution

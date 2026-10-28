@@ -25,6 +25,7 @@ class SiennaContext:
     given_id: object = None
     removed: ComponentModel | None = None
     carried: tuple[Any, ...] = ()
+    document: dict[str, Any] = field(default_factory=dict)
 
     @property
     def held(self) -> Network:

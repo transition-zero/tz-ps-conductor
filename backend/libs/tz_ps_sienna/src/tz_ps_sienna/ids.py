@@ -67,11 +67,15 @@ def find_id(component: ComponentModel) -> int | None:
 
 
 def build_with_new_id(model: NetworkModel, component: ComponentModel) -> ComponentModel:
-    """One above the larger of the counter and every id the network's components hold. The
-    counter already covers carried data, because an import sets it to the document's
-    highest id."""
+    """The id of the component it replaces, if that holds one; otherwise one above the
+    larger of the counter and every id the network's components hold. The counter already
+    covers carried data, because an import sets it to the document's highest id."""
     if find_id(component) is not None:
         return component
+    replaced = model.find_component(component.component_key)
+    if replaced is not None and (kept := find_id(replaced)) is not None:
+        keeping: ComponentModel = component.model_copy(update={SIENNA_ID: kept})
+        return keeping
     held = (found for found in map(find_id, model.components) if found is not None)
     given = max(model.id_counters.get(COUNTER, 0), *held, 0) + 1
     model.id_counters[COUNTER] = given
