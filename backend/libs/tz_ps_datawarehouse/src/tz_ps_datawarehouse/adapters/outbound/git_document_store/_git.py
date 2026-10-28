@@ -49,6 +49,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._run_values import RUN_VALUES_FILE
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
@@ -484,9 +485,11 @@ def write_network_tree(
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
     sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
+    run_values: Path | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree. The partitions
-    are written to ``dataset`` and left there for the caller.
+    """A version's document and every partition it names, as one tree, with its run
+    values file when it has one. The partitions are written to ``dataset`` and left there
+    for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -511,7 +514,11 @@ def write_network_tree(
         f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
     }
     names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
-    entries.update(zip(names, write_objects_from_files(root, partitions), strict=True))
+    files = list(partitions)
+    if run_values is not None:
+        names.append(RUN_VALUES_FILE)
+        files.append(run_values)
+    entries.update(zip(names, write_objects_from_files(root, files), strict=True))
     return write_tree(root, entries)
 
 
@@ -891,6 +898,20 @@ def extract_series(
             continue
         extract_blob(root, commit_sha, path, dataset.build_path(relative))
     return dataset
+
+
+def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The commit's run values file, extracted into ``scratch``, or None when the version
+    holds none."""
+    held = any(
+        entry.kind == "blob" and entry.name == RUN_VALUES_FILE
+        for entry in list_tree_entries(root, commit_sha)
+    )
+    if not held:
+        return None
+    destination = scratch / RUN_VALUES_FILE
+    extract_blob(root, commit_sha, RUN_VALUES_FILE, destination)
+    return destination
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:

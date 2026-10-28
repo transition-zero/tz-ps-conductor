@@ -30,6 +30,7 @@ from tz_ps_models import (
     Run,
     RunLog,
     RunMeasurements,
+    RunValueName,
     RunView,
     SeriesIndex,
     SeriesSelection,
@@ -106,6 +107,10 @@ class SyncNetworkWarehouse:
     @property
     def keeps_history(self) -> bool:
         return self._networks.keeps_history
+
+    @property
+    def keeps_run_values(self) -> bool:
+        return self._networks.keeps_run_values
 
     def add(
         self,
@@ -252,6 +257,13 @@ class SyncNetworkWarehouse:
     def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
         return self._loop_thread.run_until_complete(
             self._networks.get_record(key, version_id=version_id)
+        )
+
+    def list_run_value_names(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> list[RunValueName]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_run_value_names(key, version_id=version_id)
         )
 
     def list_versions(

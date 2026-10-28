@@ -45,6 +45,9 @@ existed has none."""
 
 AUTHORING_IMPORT_KEY = "authoring_import_id"
 
+RUN_VALUES_KEY = "run_values"
+"""The record key naming its run values file. A record with none holds no run values."""
+
 
 @dataclass(frozen=True)
 class SplitRecord:
@@ -60,10 +63,14 @@ class SplitRecord:
     """Without it a version built on a stored document names numbers that nothing
     holds."""
 
-    def serialize(self, series_name: str, version_id: str) -> str:
+    def serialize(
+        self, series_name: str, version_id: str, run_values_name: str | None = None
+    ) -> str:
         """The document as it is written, naming the directory that holds its
-        partitions and the version it is."""
+        partitions, its run values file when it has one, and the version it is."""
         record = {**self.payload, SERIES_KEY: series_name, VERSION_KEY: version_id}
+        if run_values_name is not None:
+            record[RUN_VALUES_KEY] = run_values_name
         return json.dumps(record, indent=2) + "\n"
 
 
@@ -208,3 +215,8 @@ def _count_components_by_type(document: Mapping[str, Any]) -> dict[str, int]:
             if component.get("component_type")
         )
     )
+
+
+def find_run_values_name(payload: dict[str, Any]) -> str | None:
+    name = payload.get(RUN_VALUES_KEY)
+    return name if isinstance(name, str) else None

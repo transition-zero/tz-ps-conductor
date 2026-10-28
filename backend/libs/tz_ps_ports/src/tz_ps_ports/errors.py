@@ -117,7 +117,7 @@ class ObjectNotFoundError(Exception):
 
 
 class DuplicateHandoverKeyError(Exception):
-    """One key was given for both halves of a handover, so they address one object.
+    """One key was given for two objects of a handover, so they address one object.
 
     The key reaches ``Exception.__init__`` so that ``args`` matches the constructor, for
     the reason ``TransientSolveError`` gives above.

@@ -19,6 +19,8 @@ _TOPOLOGY = "topology.json"
 
 _SERIES = "series.parquet"
 
+_RUN_VALUES = "run_values.parquet"
+
 
 @dataclass(frozen=True)
 class HandoverSpace:
@@ -36,7 +38,10 @@ class HandoverSpace:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
 
     def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
-        return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/output")
+        prefix = f"{_build_job_prefix(job_id)}/{attempt}/output"
+        return self._build_handover_under(
+            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+        )
 
     def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
         return NetworkHandover.build_from_record(record, self.object_store)
@@ -53,11 +58,14 @@ class HandoverSpace:
         segments = (key.split(_SEPARATOR) for key in keys)
         return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
 
-    def _build_handover_under(self, prefix: str) -> NetworkHandover:
+    def _build_handover_under(
+        self, prefix: str, run_values: ObjectKey | None = None
+    ) -> NetworkHandover:
         return NetworkHandover(
             self.object_store,
             topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
             series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
+            run_values=run_values,
         )
 
 

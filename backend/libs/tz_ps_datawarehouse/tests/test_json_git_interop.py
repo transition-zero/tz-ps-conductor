@@ -59,6 +59,8 @@ from tz_ps_models import (
     Parameter,
     ProjectModel,
     RunAttempt,
+    RunValueKind,
+    RunValueName,
     SeriesIdentity,
 )
 from tz_ps_ports import NetworkHandover
@@ -262,6 +264,27 @@ class TestTheGitWarehouseWritesWhatJsonReads:
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY)
         assert mirrored.network.status is NetworkStatus.SUCCEEDED
         assert _solved_values(mirrored.network) == (1.5, 2.5, 3.5)
+
+    def test_a_successful_run_publishes_its_run_values_where_json_reads_them(
+        self, tmp_path: Path, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        git = _git_pair(tmp_path)
+        git.projects.create(ProjectModel(name="acme"))
+        created = git.networks.add(_solvable(), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "capex", "Generator", "gas", None, 10.0)]
+        )
+
+        git.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1"), solved.handover),
+            "run output",
+            parent_version_id=created.version_id,
+        )
+
+        assert JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY) == [
+            RunValueName(RunValueKind.MEASURE, "capex")
+        ]
 
     def test_a_successful_run_a_person_overtook_leaves_the_json_record(
         self, tmp_path: Path, build_solved_handover: Callable[..., Any]

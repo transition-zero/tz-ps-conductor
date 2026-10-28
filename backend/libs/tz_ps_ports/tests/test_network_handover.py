@@ -1,4 +1,4 @@
-"""A handover addresses two objects and gives out neither key."""
+"""A handover addresses two objects, or three for a solve's output, and gives out no key."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from tz_ps_ports import (
 TOPOLOGY = ObjectKey("handover/run-91f3/output/topology.json")
 
 SERIES = ObjectKey("handover/run-91f3/output/series.parquet")
+
+RUN_VALUES = ObjectKey("handover/run-91f3/output/run_values.parquet")
 
 
 class _Store:
@@ -66,6 +68,45 @@ def test_each_half_reaches_its_own_object() -> None:
         assert stream.read() == b"PAR1"
 
 
+def _output_handover(store: ObjectStore) -> NetworkHandover:
+    return NetworkHandover(store, topology=TOPOLOGY, series=SERIES, run_values=RUN_VALUES)
+
+
+def test_an_output_handover_reaches_its_run_values_object() -> None:
+    store = _Store()
+    handover = _output_handover(store)
+
+    assert handover.run_values is not None
+    with handover.run_values.open_for_write() as stream:
+        stream.write(b"PAR1")
+
+    rebuilt = NetworkHandover.build_from_record(handover.as_record(), store)
+    assert rebuilt.run_values is not None
+    with rebuilt.run_values.open_for_read() as stream:
+        assert stream.read() == b"PAR1"
+
+
+def test_a_handover_without_a_run_values_object_answers_none() -> None:
+    assert _handover(_Store()).run_values is None
+
+
+def test_discard_removes_the_run_values_object_too() -> None:
+    store = _Store()
+    handover = _output_handover(store)
+    assert handover.run_values is not None
+    with handover.run_values.open_for_write() as stream:
+        stream.write(b"PAR1")
+
+    handover.discard()
+
+    assert not store.exists(RUN_VALUES)
+
+
+def test_a_handover_refuses_the_run_values_key_for_another_object() -> None:
+    with pytest.raises(DuplicateHandoverKeyError, match=str(SERIES)):
+        NetworkHandover(_Store(), topology=TOPOLOGY, series=SERIES, run_values=SERIES)
+
+
 def test_a_record_reaches_the_same_two_objects() -> None:
     store = _Store()
     with _handover(store).open_series_for_write() as stream:
@@ -103,6 +144,7 @@ def test_a_handover_gives_out_no_key() -> None:
         "as_record",
         "build_from_record",
         "discard",
+        "run_values",
         "series",
         "topology",
     }
