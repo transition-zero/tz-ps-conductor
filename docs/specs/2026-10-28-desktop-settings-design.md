@@ -95,7 +95,7 @@ backend's settings only by editing that JSON by hand. Two of those settings now 
 
 The window writes into the same config document `serve` reads:
 `TZ_PS_COMPOSER_CONFIG`, or else `~/tz-ps-composer/config.json`
-(`desktop/src/settings.ts`, `readConfigDocument`).
+(`desktop/src/config-document.ts`, `readConfigSource`).
 
 - It keeps every key it does not own unchanged.
 - One file means a hand edit and the window never disagree, and `make serve` uses the same
