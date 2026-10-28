@@ -135,3 +135,15 @@ def _(lifecycle_context: LifecycleContext, variables: int, constants: int) -> No
     assert checked["problems"] == [], checked
     counts = [(each["variables"], each["constants"]) for each in checked["quantities"]]
     assert counts == [(variables, constants)], checked
+
+
+@then("the check finds no problem")
+def _(lifecycle_context: LifecycleContext) -> None:
+    checked = _body(lifecycle_context)["constraints"][0]
+    assert checked["problems"] == [], checked
+
+
+@then(parsers.parse('the check refuses "{message}" at position {position:d}'))
+def _(lifecycle_context: LifecycleContext, message: str, position: int) -> None:
+    problems = _body(lifecycle_context)["constraints"][0]["problems"]
+    assert problems == [{"severity": "error", "message": message, "position": position}], problems

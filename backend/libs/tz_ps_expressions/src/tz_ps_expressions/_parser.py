@@ -146,6 +146,7 @@ def _build_constraint(tree: Any) -> ParsedConstraint:
         left=_build_expression(left),
         sense=Sense(tree.sense().getText()),
         right=_build_expression(right),
+        sense_position=tree.sense().start.start,
     )
 
 

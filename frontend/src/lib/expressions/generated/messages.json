@@ -35,7 +35,31 @@
     "strict_greater": "Use `>=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed.",
     "strict_less": "Use `<=`. An optimiser can't hold a strict inequality, so the value at the boundary is allowed.",
     "single_equals": "Use `==` to make the two sides equal.",
-    "product": "Two quantities can't be multiplied: a constraint must be linear, so a quantity can only be multiplied by a number.",
     "number_too_large": "This number is too large."
+  },
+  "checks": {
+    "product": "Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.",
+    "divisor": "A constraint can divide only by an input or a number, and `{name}` is a variable.",
+    "inputs_only": "`{function}` works over inputs only, and `{name}` is a variable.",
+    "result": "`{name}` is a result, which a constraint can't use.",
+    "result_of": "`{name}` is a result, which a constraint can't use. Write `{variable}`.",
+    "measure": "`{function}` is a result, which a constraint can't use.",
+    "unknown_function": "There is no function `{function}`.",
+    "over": "`over` takes `components` or `time`.",
+    "over_function": "`{function}` takes no `over=`.",
+    "arguments": "`{function}` takes one value.",
+    "selection": "Name an attribute after `{type}`.",
+    "step": "`{name}` names no component, so nothing can follow it.",
+    "unknown_attribute": "`{name}` is not an attribute.",
+    "intersection": "The two sides share no component. Each side's components are aligned by name, so a constraint over both has no row."
+  },
+  "functions": {
+    "collapsing": ["sum", "mean", "min", "max", "count"],
+    "inputs_only": ["min", "max", "count", "abs"],
+    "elementwise": ["abs"],
+    "results": [
+      "optimal_capacity", "installed_capacity", "supply", "withdrawal", "capex", "opex", "revenue",
+      "capacity_factor", "curtailment", "market_value", "objective"
+    ]
   }
 }

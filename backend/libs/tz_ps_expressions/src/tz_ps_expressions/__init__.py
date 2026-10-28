@@ -2,6 +2,14 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_expressions._checks import (
+    COMPONENTS,
+    TIME,
+    AttributeFacts,
+    ConstraintLookup,
+    Shape,
+    build_constraint_shape,
+)
 from tz_ps_expressions._parser import parse_constraint
 from tz_ps_expressions._tree import (
     Call,
@@ -21,17 +29,26 @@ from tz_ps_expressions._tree import (
     Term,
     as_linear_constraint,
     find_new_form_position,
+    iterate_references,
 )
-from tz_ps_expressions.errors import ConstraintError, ConstraintSyntaxError
+from tz_ps_expressions.errors import (
+    ConstraintCheckError,
+    ConstraintError,
+    ConstraintSyntaxError,
+)
 from tz_ps_expressions.kinds import AttributeKind
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "AttributeFacts",
     "AttributeKind",
+    "COMPONENTS",
     "Call",
     "Constant",
+    "ConstraintCheckError",
     "ConstraintError",
+    "ConstraintLookup",
     "ConstraintSyntaxError",
     "Expression",
     "Filter",
@@ -45,8 +62,12 @@ __all__ = [
     "Quantity",
     "Selection",
     "Sense",
+    "Shape",
+    "TIME",
     "Term",
     "as_linear_constraint",
+    "build_constraint_shape",
     "find_new_form_position",
+    "iterate_references",
     "parse_constraint",
 ]

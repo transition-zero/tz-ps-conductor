@@ -64,7 +64,8 @@ class Quantity:
 
     @property
     def name(self) -> str:
-        return f"{self.component_type}.{self.attribute}"
+        steps = (self.component_type, self.step, self.attribute)
+        return ".".join(step for step in steps if step is not None)
 
 
 @dataclass(frozen=True)
@@ -129,6 +130,7 @@ class ParsedConstraint:
     left: Expression
     sense: Sense
     right: Expression
+    sense_position: int
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,26 @@ class LinearConstraint:
     terms: tuple[Term, ...]
     sense: Sense
     constant: float
+
+
+def iterate_references(parsed: ParsedConstraint) -> Iterator[Quantity | Selection]:
+    """Every quantity and selection, in the order written."""
+    for side in (parsed.left, parsed.right):
+        yield from _iterate_references(side)
+
+
+def _iterate_references(node: Expression) -> Iterator[Quantity | Selection]:
+    match node:
+        case Quantity() | Selection():
+            yield node
+        case Negation(operand=operand):
+            yield from _iterate_references(operand)
+        case Operation(left=left, right=right):
+            yield from _iterate_references(left)
+            yield from _iterate_references(right)
+        case Call(arguments=arguments):
+            for argument in arguments:
+                yield from _iterate_references(argument)
 
 
 _LINEAR_OPERATORS = frozenset({FilterOperator.EQUAL, FilterOperator.IN})
