@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from functools import partial
 
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tz_ps_datawarehouse.adapters.outbound.postgresql._attempt_locks import AttemptLocks
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     LoopBoundEngine,
     build_engine,
+    build_unpooled_engine,
     migrate_to_head,
     stop_engine,
 )
@@ -33,11 +37,12 @@ def build_postgresql_warehouse(
     started: LoopBoundEngine, limits: DuckdbLimits, keyframe_interval: int
 ) -> Warehouse:
     """Every call runs on the engine's loop thread; whoever started the engine stops it."""
-    engine, loop_thread, _ = started
+    engine, loop_thread = started.engine, started.loop_thread
+    networks = PostgresqlNetworkWarehouse(
+        engine, AttemptLocks(started.unpooled_engine), limits, keyframe_interval
+    )
     return Warehouse(
-        networks=SyncNetworkWarehouse(
-            PostgresqlNetworkWarehouse(engine, limits, keyframe_interval), loop_thread
-        ),
+        networks=SyncNetworkWarehouse(networks, loop_thread),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
         search=SyncNetworkSearch(PostgresqlNetworkSearch(engine), loop_thread),
     )
@@ -48,9 +53,17 @@ def build_async_postgresql_warehouse(
 ) -> AsyncWarehouse:
     migrate_to_head(url, postgresql_limits)
     engine = build_engine(url, postgresql_limits)
+    lock_engine = build_unpooled_engine(url, postgresql_limits)
     return AsyncWarehouse(
-        networks=PostgresqlNetworkWarehouse(engine, limits, keyframe_interval),
+        networks=PostgresqlNetworkWarehouse(
+            engine, AttemptLocks(lock_engine), limits, keyframe_interval
+        ),
         projects=PostgresqlProjectWarehouse(engine),
-        stop=partial(stop_engine, engine),
+        stop=partial(_stop_engines, engine, lock_engine),
         search=PostgresqlNetworkSearch(engine),
     )
+
+
+async def _stop_engines(*engines: AsyncEngine) -> None:
+    for engine in engines:
+        await stop_engine(engine)
