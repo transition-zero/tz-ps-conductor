@@ -26,6 +26,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import build_held_apart
 SCALAR = "scalar"
 SERIES = ValueKind.SERIES.value
 UNMAPPED = "unmapped"
+_FORM = "form"
+_PARQUET = "parquet"
 _IDENTITY = frozenset({"component_type", "name"})
 
 
@@ -108,6 +110,8 @@ def _iterate_parameter_values(
     parameters: Iterable[Mapping[str, Any]],
 ) -> Iterable[tuple[ValueKey, StoredValue]]:
     for parameter in parameters:
+        if parameter.get(_FORM) == _PARQUET:
+            continue
         kind = parameter.get("value_kind", SERIES)
         if kind == SERIES:
             continue
@@ -191,8 +195,10 @@ def build_document_without_series(
     component_rows: Iterable[Row[Any]],
     value_rows: Iterable[Row[Any]],
 ) -> dict[str, Any]:
-    """``value_rows`` are those of ``build_values_in_version_without_series_query``. Raises
-    KeyError when a value names a component the version does not hold."""
+    """The document as stored, which a handover's topology also holds: ``value_rows`` are
+    those of ``build_values_in_version_without_series_query``, so each series is named as
+    held in parquet. Raises KeyError when a value names a component the version does not
+    hold."""
     rows = _Rows(key, version, component_rows, value_rows)
     return _build_document(rows, _build_parameter_without_series)
 
@@ -259,7 +265,9 @@ def _build_parameter(row: Row[Any]) -> dict[str, Any]:
 
 
 def _build_parameter_without_series(row: Row[Any]) -> dict[str, Any]:
-    if row.value_kind == SERIES:
+    """A series of no numbers stays in the document, as ``build_version_to_write`` keeps
+    it."""
+    if row.value_kind == SERIES and row.length:
         return build_held_apart_parameter(_build_parameter_identity(row), row.length)
     return _build_parameter_holding(row, row.curve_values)
 

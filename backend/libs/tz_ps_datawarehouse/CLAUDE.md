@@ -66,6 +66,25 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
 - **Only a whole `NetworkModel` save reads a series' numbers out of `values`.** Any other
   read takes `build_values_in_version_without_series_query` or `read_version_keys`, and
   the `answered_numbers` fixture fails a test whose statement answers `values`.
+- **A handover crosses through DuckDB, never through Python** (design section 8).
+  `postgresql._crossings` opens one DuckDB session that holds the parquet object and the
+  database, attached through DuckDB's `postgres` extension. That session writes through a
+  connection of its own, so a solve's or a person's parquet goes to `staging_value` first,
+  and the save's transaction moves the rows beside the version row. The save's `finally`
+  deletes what a failed save left. A solve stages under its network and attempt, so a
+  replay clears what a killed process left, and calls that publish one attempt hold an
+  advisory lock on that key for the whole call, so they never replace or delete each other's
+  rows. A person's change stages under a fresh key, and
+  a killed process leaves its rows until a sweep exists. `write_handover` and
+  `write_input_series` copy rows out by row id through `postgres_query`.
+- **DuckDB downloads the `postgres` extension the first time a machine runs `INSTALL`,**
+  into `~/.duckdb/extensions`, and a later `INSTALL` reads nothing from the network. The CI
+  runners download it; the release image installs it at build time for the serving user.
+  The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
+  a query option only asyncpg reads would fail the attach.
+- **One version per attempt within a network.** Revision 0006 makes
+  `(network_id, authoring_attempt_id)` unique, because a replay is looked up within one
+  network.
 
 ## The SQL adapters
 

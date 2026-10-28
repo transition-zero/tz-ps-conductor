@@ -19,6 +19,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
@@ -80,7 +81,7 @@ VERSION = Table(
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("last_accessed_at", DateTime(timezone=True), nullable=False),
     Column("authoring_run_id", Text, nullable=True),
-    Column("authoring_attempt_id", Text, nullable=True, unique=True),
+    Column("authoring_attempt_id", Text, nullable=True),
     Column("restored_from", Text, nullable=True),
     Column("copied_from_project", Text, nullable=True),
     Column("copied_from_network", Text, nullable=True),
@@ -107,6 +108,7 @@ VERSION = Table(
         initially="DEFERRED",
         use_alter=True,
     ),
+    UniqueConstraint("network_id", "authoring_attempt_id"),
     Index(None, "ancestors", postgresql_using="gin"),
 )
 
@@ -256,3 +258,16 @@ def _build_keyframe_rows(name: str, listed: str) -> Table:
 KEYFRAME_COMPONENT = _build_keyframe_rows("keyframe_component", "component")
 
 KEYFRAME_VALUE = _build_keyframe_rows("keyframe_value", "value")
+
+# Rows a DuckDB session wrote through its own connection, for the application's
+# transaction to move into ``value``; a killed process can leave its rows here.
+STAGING_VALUE = Table(
+    "staging_value",
+    METADATA,
+    Column("staging_key", Text, primary_key=True),
+    Column("component_type", Text, primary_key=True),
+    Column("component_name", Text, primary_key=True),
+    Column("attribute", Text, primary_key=True),
+    Column("values", ARRAY(Double), nullable=False),
+    Column("staged_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)

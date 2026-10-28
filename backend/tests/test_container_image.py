@@ -75,6 +75,23 @@ def test_the_image_serves_as_an_unprivileged_user_that_owns_the_data_volume() ->
     assert 'VOLUME ["/data"]' in instructions
 
 
+def test_the_image_installs_the_duckdb_postgres_extension_for_the_user_that_serves() -> None:
+    """DuckDB installs an extension under the home folder of the user that runs it, and a
+    container may have no network to download it from at runtime."""
+    # Act
+    instructions = _read_runtime_instructions()
+
+    # Assert
+    serving = max(index for index, line in enumerate(instructions) if line.startswith("USER "))
+    installing = [
+        index
+        for index, line in enumerate(instructions)
+        if line.startswith("RUN ") and "INSTALL postgres" in line
+    ]
+    assert installing != []
+    assert min(installing) > serving
+
+
 def test_git_trusts_the_data_volume_alone_whoever_owns_it() -> None:
     # Act
     trusted = [line for line in _read_runtime_instructions() if "safe.directory" in line]

@@ -54,5 +54,7 @@ ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]
 USER 10001:10001
+# A PostgreSQL warehouse's handovers load this extension, which DuckDB keeps under the home folder of the user that runs it.
+RUN python -c "import duckdb; duckdb.connect().execute('INSTALL postgres')"
 EXPOSE 8080
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

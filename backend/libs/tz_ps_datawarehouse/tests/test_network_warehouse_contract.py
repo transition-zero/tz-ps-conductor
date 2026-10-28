@@ -933,7 +933,7 @@ class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
     series into the document."""
 
     def test_a_series_a_person_saved(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, writes_series_inline: bool
     ) -> None:
         # Arrange
         projects.create(ProjectModel(name=KEY.project))
@@ -943,10 +943,13 @@ class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
 
         # Assert
         (parameter,) = networks.get_document(KEY).document["parameters"]
-        assert parameter["values"] == ["NaN", "Infinity", "-Infinity", -0.0, 1.5]
+        _assert_stored_series(parameter, writes_series_inline)
 
     def test_a_series_a_solve_wrote(
-        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+        self,
+        stored: NetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        writes_series_inline: bool,
     ) -> None:
         # Arrange
         timesteps = tuple(f"t{index}" for index in range(_SHORT_LENGTH))
@@ -961,7 +964,16 @@ class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
 
         # Assert
         (parameter,) = stored.get_document(KEY).document["parameters"]
+        _assert_stored_series(parameter, writes_series_inline)
+
+
+def _assert_stored_series(parameter: dict[str, Any], writes_series_inline: bool) -> None:
+    """A backend that holds every series apart stores its length and none of its numbers."""
+    if writes_series_inline:
         assert parameter["values"] == ["NaN", "Infinity", "-Infinity", -0.0, 1.5]
+    else:
+        assert (parameter["form"], parameter["length"]) == ("parquet", _SHORT_LENGTH)
+        assert "values" not in parameter
 
 
 class TestTheVersionCarriesTheStatus:

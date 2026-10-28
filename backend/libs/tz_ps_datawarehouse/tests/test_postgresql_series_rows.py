@@ -16,6 +16,7 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.expression import ClauseElement, Executable
 from tz_ps_datawarehouse import (
+    SolveResult,
     StorageConfig,
     TimestepsChange,
     Warehouse,
@@ -34,13 +35,19 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkStatus,
+    ObjectKey,
     Parameter,
     ParameterType,
     ProjectModel,
+    RunAttempt,
     SeriesIdentity,
     SeriesSupport,
     ValueType,
+    VersionId,
 )
+from tz_ps_ports import NetworkHandover
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "series_rows_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -139,6 +146,26 @@ def _series_of(warehouse: Warehouse, key: ComponentKey, attribute: str) -> Any:
     return {each.attribute: tuple(each.values.tolist()) for each in held.parameters}.get(attribute)
 
 
+def _solve(
+    warehouse: Warehouse, attempt: str, solved: tuple[ComponentKey, ...] = (GAS, WIND)
+) -> VersionId:
+    """Each component in ``solved`` gets an output series ``p``."""
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey(f"handover/{attempt}/0/output/topology.json"),
+        series=ObjectKey(f"handover/{attempt}/0/output/series.parquet"),
+    )
+    outputs = {SeriesIdentity(key.component_type, key.name, "p"): (1.0, 2.0, 3.0) for key in solved}
+    write_solved_handover(handover, series=outputs)
+    parent = warehouse.networks.get_record(KEY).version.version_id
+    return warehouse.networks.update(
+        KEY,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id=attempt), handover),
+        "results",
+        parent_version_id=parent,
+    ).version_id
+
+
 def _count_rows(read_postgresql: Callable[..., list[Any]], url: str) -> dict[str, int]:
     return {
         table: read_postgresql(url, f"SELECT count(*) FROM {table}")[0][0]
@@ -156,6 +183,59 @@ def _count_written(
 
 
 class TestAVersionWritesOnlyWhatChanged:
+    def test_a_solve_writes_one_removal_row_for_each_output_of_its_parent(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        _solve(warehouse, "job-1")
+
+        # Act
+        written = _count_written(
+            read_postgresql, postgresql_url, lambda: _solve(warehouse, "job-2", solved=(GAS,))
+        )
+
+        # Assert
+        assert written == {
+            "version": 1,
+            "component": 0,
+            "component_removal": 0,
+            "value": 1,
+            "value_removal": 2,
+        }
+        removed = read_postgresql(
+            postgresql_url,
+            "SELECT x.component_name, x.attribute FROM value_removal r JOIN value x USING (row_id) "
+            "WHERE r.removed_in = 3 ORDER BY x.component_name",
+        )
+        assert [tuple(row) for row in removed] == [("gas", "p"), ("wind", "p")]
+
+    def test_an_unedited_copy_of_a_solved_version_writes_one_version_row(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        solved = _solve(warehouse, "job-1")
+        copy = warehouse.networks.get_version(KEY, version_id=solved).network
+
+        # Act
+        written = _count_written(
+            read_postgresql, postgresql_url, lambda: warehouse.networks.update(KEY, copy, "copy")
+        )
+
+        # Assert
+        assert written == {
+            "version": 1,
+            "component": 0,
+            "component_removal": 0,
+            "value": 0,
+            "value_removal": 0,
+        }
+        read = warehouse.networks.get_version(KEY).network.find_component(GAS)
+        assert read is not None
+        values = {parameter.attribute: parameter.values for parameter in read.parameters}["p"]
+        assert tuple(values.tolist()) == (1.0, 2.0, 3.0)
+
     def test_an_unedited_copy_of_a_version_holding_output_series_writes_one_version_row(
         self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
     ) -> None:

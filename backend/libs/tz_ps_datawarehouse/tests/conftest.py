@@ -137,6 +137,10 @@ class _Warehouses(NamedTuple):
     """True for a backend that writes a version into each network's history when its
     project is renamed."""
 
+    writes_json_records: bool = True
+    """True for a backend that writes each network's current version under its root as
+    the JSON record and parquet partitions that ``NON_VERSIONED`` reads."""
+
     stores_series: bool = True
     """False for a backend that does not yet store a series or take a handover, which
     skips every test that needs one."""
@@ -147,6 +151,10 @@ class _Warehouses(NamedTuple):
 
     renames_networks: bool = True
     """False for a backend that refuses a network rename, which the rename tests assert."""
+
+    writes_series_inline: bool = True
+    """False for a backend whose stored document holds every series apart, as its length,
+    however short."""
 
 
 def _json_warehouses(root: Path) -> _Warehouses:
@@ -182,9 +190,10 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse.projects,
         keeps_every_version=True,
         records_a_rename_version=False,
-        stores_series=False,
+        writes_json_records=False,
         deletes_versions=False,
         renames_networks=False,
+        writes_series_inline=False,
     )
 
 
@@ -246,8 +255,18 @@ def records_a_rename_version(_both_warehouses: _Warehouses) -> bool:
 
 
 @pytest.fixture()
+def writes_json_records(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.writes_json_records
+
+
+@pytest.fixture()
 def renames_networks(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.renames_networks
+
+
+@pytest.fixture()
+def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.writes_series_inline
 
 
 @pytest.fixture()
