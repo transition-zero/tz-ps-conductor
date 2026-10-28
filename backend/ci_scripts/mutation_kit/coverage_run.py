@@ -16,14 +16,15 @@ _DATA_FILE_VARIABLE = "COVERAGE_FILE"
 
 def run_coverage(settings: Settings, output: Path) -> int:
     """Answers pytest's exit code. A test that fails here also fails with every mutant, so
-    the kill matrix leaves it out."""
+    the kill matrix leaves it out. ``pytest_args`` apply, so this run records the tests the
+    mutation runs choose, and no other."""
     output.mkdir(parents=True, exist_ok=True)
     runs, data = (output / RUNS_FILE).resolve(), (output / COVERAGE_FILE).resolve()
     runs.unlink(missing_ok=True)
     variables = {RECORD_PATH_VARIABLE: str(runs), _DATA_FILE_VARIABLE: str(data)}
     return subprocess.run(
-        [str(settings.python), "-m", "pytest", *settings.test_paths, *settings.coverage_args]
-        + ["--cov-context=test", "--cov-report=", "-p", PLUGIN],
+        [str(settings.python), "-m", "pytest", *settings.test_paths, *settings.pytest_args]
+        + [*settings.coverage_args, "--cov-context=test", "--cov-report=", "-p", PLUGIN],
         cwd=settings.test_root,
         env=build_environment(settings.import_paths, variables),
     ).returncode

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from importlib import metadata
 from pathlib import Path
 
 from .coverage_map import CoverageMap
@@ -37,7 +38,11 @@ def export_package(run: MatrixRun, evidence: Evidence, output: Path) -> None:
     ]
     write_jsonl(output / MUTANTS_FILE, records)
     write_jsonl(output / KILLS_FILE, rows)
-    progress = {"planned": len(planned), "with_rows": len(rows_by_mutant)}
+    progress = {
+        "planned": len(planned),
+        "with_rows": len(rows_by_mutant),
+        "mutmut": metadata.version("mutmut"),
+    }
     (output / PROGRESS_FILE).write_text(json.dumps(progress), encoding="utf-8")
 
 

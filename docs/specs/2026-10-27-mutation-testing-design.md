@@ -151,7 +151,7 @@ the file. The kit refuses an unknown key.
 | | `mutmut_minutes`, `matrix_minutes` | The time limit of each phase |
 | `[tests]` | `root`, `paths` | Where pytest starts, and what the coverage run collects |
 | | `import_paths` | Folders added after the mutated copy, for a project that is not installed |
-| | `pytest_args` | Arguments for every mutation run, such as `-m "not inspects_code"` |
+| | `pytest_args` | Arguments for every run, the coverage run too, such as `-m "not inspects_code"` |
 | | `coverage_args` | Arguments for the coverage run, such as `-n logical --cov` |
 | `[mutation]` | `skip_patterns` | Regular expressions for source lines that mutmut must not mutate |
 | | `equivalents` | The register of mutants judged impossible to kill |
@@ -166,10 +166,18 @@ the file. The kit refuses an unknown key.
   only the standard library.
 - `check` generates each package's mutants and runs its suite in mutmut's copy with no
   mutant active. It lists every failing test, grouped by message.
-- `coverage` runs the suite once with `--cov-context=test` and the kit's pytest plugin. It
-  writes coverage.py's data file and each test's result and duration.
+- `coverage` runs the suite once with `pytest_args`, `--cov-context=test` and the kit's
+  pytest plugin. It writes coverage.py's data file and each test's result and duration. A
+  test that `pytest_args` leaves out is in neither.
 - `mutate` runs mutmut on one package until `mutmut_minutes`. Then it fills the package's
-  kill matrix until `matrix_minutes`, and writes the package's records.
+  kill matrix until `matrix_minutes`, and writes the package's records. It fails when
+  mutmut fails before its time limit.
+
+  Before mutmut runs, `mutate` deletes mutmut's copy of the package's tests, because mutmut
+  copies over it and deletes nothing. It also clears the result of each mutant whose
+  function a test reached that the coverage run no longer finds. mutmut tests a mutant
+  again only when its function changes, so without this a mutant that only a removed test
+  killed would stay `killed`.
 - `report` merges every package's records into the output files.
 
 ### The kill matrix
@@ -208,7 +216,7 @@ The `mutation-results` artifact holds:
 | `kills.jsonl` | each pair in the kill matrix | `mutant`, `test`, `result` (`passed`, `failed`, `error`, `timeout`, `skipped`) |
 | `tests.jsonl` | each test | `test`, `file`, `level`, `feature`, `markers`, `duration_s`, `result_without_mutant` |
 | `coverage.sqlite` | the run | coverage.py's data file, an SQLite database, with test contexts |
-| `run.json` | the run | `commit`, `mutmut`, `python`, `levels` (lowest first), and per package its status counts, its matrix progress and `is_complete` |
+| `run.json` | the run | `commit`, `mutmut` (the version the `mutate` jobs ran), `python`, `levels` (lowest first), and per package its status counts, its matrix progress and `is_complete` |
 | `summary.md` | the run | A table for the run page |
 
 `status` is one of `killed`, `survived`, `timeout`, `suspicious`, `no_tests`, `skipped`,
@@ -233,8 +241,8 @@ line.
 - `is_complete` is true for every package whose code T runs.
 
 The agent removes one test at a time and checks again after each removal. It never
-removes a test whose `result_without_mutant` is not `passed`, or one marked
-`inspects_code`.
+removes a test whose `result_without_mutant` is not `passed`, or a test that is not in
+`tests.jsonl`, such as one marked `inspects_code`.
 
 ### The workflow
 
@@ -282,6 +290,8 @@ first weeks can use up to 6,650 runner minutes a week. Later runs test only what
 
 - A stub whose signature spans several lines keeps its defaults' mutants. They survive,
   and the register of equivalent mutants is where an agent records them.
+- A source file renamed or deleted since the last run leaves its mutants in the restored
+  `mutants/` folder; the kit skips them.
 - mutmut reuses a generated file while its source is unchanged, even after the skip
   patterns change. Delete the package's `mutants/` folder, or its artifacts, after such
   a change.

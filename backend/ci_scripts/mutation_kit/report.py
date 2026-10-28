@@ -114,7 +114,7 @@ def _build_run(
 ) -> dict[str, Any]:
     return {
         "commit": _read_commit(settings.root),
-        "mutmut": _read_version("mutmut"),
+        "mutmut": _read_mutmut_version(settings, packages),
         "python": platform.python_version(),
         "levels": [level.name for level in settings.levels],
         "packages": {
@@ -145,6 +145,15 @@ def _read_commit(root: Path) -> str:
         ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True
     )
     return completed.stdout.strip()
+
+
+def _read_mutmut_version(settings: Settings, packages: Path) -> str | None:
+    """From the packages' own records: the report job runs without the project installed."""
+    for package in settings.packages:
+        progress = packages / package.name / PROGRESS_FILE
+        if progress.exists():
+            return str(json.loads(progress.read_text(encoding="utf-8"))["mutmut"])
+    return _read_version("mutmut")
 
 
 def _read_version(distribution: str) -> str | None:

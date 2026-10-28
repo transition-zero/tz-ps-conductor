@@ -15,6 +15,12 @@ from .records import RunRecord, read_run_records
 from .settings import Package, Settings
 
 _FAILED = {"failed", "error"}
+# pytest's exit codes when the session ran: every test passed, or some failed.
+_SESSION_RAN = {0, 1}
+
+
+class CheckError(Exception):
+    pass
 
 
 def list_failures_under_mutmut(package: Package, settings: Settings) -> list[RunRecord]:
@@ -23,7 +29,7 @@ def list_failures_under_mutmut(package: Package, settings: Settings) -> list[Run
     generate_mutants(package, settings)
     with TemporaryDirectory() as folder:
         records = Path(folder) / "runs.jsonl"
-        subprocess.run(
+        completed = subprocess.run(
             _build_command(package, settings),
             cwd=package.mutants,
             stdout=subprocess.DEVNULL,
@@ -32,6 +38,11 @@ def list_failures_under_mutmut(package: Package, settings: Settings) -> list[Run
                 {MUTANT_VARIABLE: "", RECORD_PATH_VARIABLE: str(records)},
             ),
         )
+        if completed.returncode not in _SESSION_RAN:
+            raise CheckError(
+                f"pytest ended with exit code {completed.returncode} in {package.mutants}, "
+                "so it ran no test whose failure could be listed"
+            )
         return [record for record in read_run_records(records) if record.result in _FAILED]
 
 

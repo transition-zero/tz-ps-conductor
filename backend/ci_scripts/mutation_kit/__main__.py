@@ -89,21 +89,21 @@ def _mutate(settings: Settings, options: argparse.Namespace) -> int:
     from .coverage_map import CoverageMap
     from .files import COVERAGE_FILE, RUNS_FILE
     from .matrix import MatrixRun
-    from .mutmut_runner import run_mutmut
+    from .mutmut_runner import reset_results_of_removed_tests, run_mutmut
     from .package_export import Evidence, export_package
     from .records import read_run_records
 
     package, limits = settings.get_package(options.package), settings.limits
-    stopped = run_mutmut(package, settings, time.monotonic() + limits.mutmut_minutes * 60)
-    print(
-        f"mutmut ended with exit code {stopped.exit_code}"
-        + (" at its time limit" if stopped.is_stopped else "")
-    )
     coverage = Path(options.coverage)
     evidence = Evidence(
         coverage=CoverageMap(coverage / COVERAGE_FILE),
         runs={run.test: run for run in read_run_records(coverage / RUNS_FILE)},
     )
+    reset_results_of_removed_tests(package, settings, evidence.runs.keys())
+    finished = run_mutmut(package, settings, time.monotonic() + limits.mutmut_minutes * 60)
+    if finished.exit_code != 0 and not finished.is_stopped:
+        print(f"mutmut failed with exit code {finished.exit_code}", file=sys.stderr)
+        return finished.exit_code
     deadline = time.monotonic() + limits.matrix_minutes * 60
     export_package(MatrixRun(package, settings, deadline), evidence, Path(options.output))
     return 0

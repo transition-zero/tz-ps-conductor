@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import importlib.metadata
 import json
 import os
 import subprocess
@@ -38,7 +39,9 @@ def double(value):
 """
 
 _UNIT_TESTS = """
-from calc.maths import add, clamp, describe
+import pytest
+
+from calc.maths import add, clamp
 
 
 def test_add():
@@ -47,6 +50,15 @@ def test_add():
 
 def test_clamp_keeps_a_value_inside():
     assert clamp(5, 0, 10) is not None
+
+
+@pytest.mark.inspects_code
+def test_add_keeps_its_name():
+    assert add.__name__ == "add"
+"""
+
+_DESCRIBE_TESTS = """
+from calc.maths import describe
 
 
 def test_describe_names_a_positive_value():
@@ -95,10 +107,12 @@ def _write_project(
     (root / "src" / "calc" / "maths.py").write_text(_SOURCE.lstrip())
     (root / "tests").mkdir()
     (root / "tests" / "test_unit.py").write_text(_UNIT_TESTS + extra_tests)
+    (root / "tests" / "test_describe.py").write_text(_DESCRIBE_TESTS)
     (root / "tests" / "test_scenario.py").write_text(_SCENARIO_TESTS)
     (root / "tests" / "features").mkdir()
     (root / "tests" / "features" / "sums.feature").write_text(_FEATURE)
-    (root / "pyproject.toml").write_text(f"[tool.pytest.ini_options]\n{pytest_config}\n")
+    pytest_section = f'[tool.pytest.ini_options]\nmarkers = ["inspects_code: x"]\n{pytest_config}\n'
+    (root / "pyproject.toml").write_text(pytest_section)
     path = os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]])
     settings = root / "mutation.toml"
     settings.write_text(
@@ -114,7 +128,7 @@ matrix_minutes = {matrix_minutes}
 root = "."
 paths = ["tests"]
 import_paths = ["src"]
-pytest_args = ["-p", "no:cacheprovider"]
+pytest_args = ["-p", "no:cacheprovider", "-m", "not inspects_code"]
 coverage_args = ["--cov=calc"]
 
 [mutation]
@@ -388,3 +402,99 @@ def test_the_phases_of_a_test_reduce_to_one_result(
     [record] = _load_kit("records").read_run_records(path)
 
     assert record.result == result
+
+
+def _list_statuses(results: Path, function: str) -> set[str]:
+    rows = _read_rows(results / "report" / "mutants.jsonl")
+    return {row["status"] for row in rows if f".{function}__" in row["mutant"]}
+
+
+def test_a_test_the_mutation_runs_leave_out_is_left_out_of_the_coverage_run(
+    report: Path,
+) -> None:
+    tests = {row["test"] for row in _read_rows(report / "tests.jsonl")}
+
+    assert "tests/test_unit.py::test_add_keeps_its_name" not in tests
+    assert "tests/test_unit.py::test_add" in tests
+
+
+def test_each_package_records_the_mutmut_version_it_ran(report: Path) -> None:
+    progress = json.loads((report.parent / "packages" / "calc" / "package.json").read_text())
+
+    assert progress["mutmut"] == importlib.metadata.version("mutmut")
+
+
+def test_a_module_renamed_between_two_runs_is_reported_under_its_new_name(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_week(settings, tmp_path / "first")
+    (tmp_path / "src" / "calc" / "maths.py").rename(tmp_path / "src" / "calc" / "arith.py")
+    for test_file in (tmp_path / "tests").glob("test_*.py"):
+        test_file.write_text(test_file.read_text().replace("calc.maths", "calc.arith"))
+
+    # Act
+    _run_week(settings, tmp_path / "second")
+
+    # Assert
+    rows = _read_rows(tmp_path / "second" / "report" / "mutants.jsonl")
+    assert {row["file"] for row in rows} == {"src/calc/arith.py"}
+
+
+def test_a_removed_test_leaves_no_kill_behind(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_week(settings, tmp_path / "first")
+    assert "killed" in _list_statuses(tmp_path / "first", "x_describe")
+    (tmp_path / "tests" / "test_describe.py").write_text("from calc.maths import describe\n")
+
+    # Act
+    _run_week(settings, tmp_path / "second")
+
+    # Assert
+    assert _list_statuses(tmp_path / "second", "x_describe") == {"no_tests"}
+
+
+def test_a_deleted_test_file_leaves_no_kill_behind(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _run_week(settings, tmp_path / "first")
+    (tmp_path / "tests" / "test_describe.py").unlink()
+
+    # Act
+    _run_week(settings, tmp_path / "second")
+
+    # Assert
+    assert _list_statuses(tmp_path / "second", "x_describe") == {"no_tests"}
+
+
+def test_mutate_fails_when_mutmut_cannot_run_the_suite(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path, extra_tests="\n\ndef test_broken():\n    assert False\n")
+    results = tmp_path / "results"
+    assert _run_kit(settings, "coverage", "--output", str(results / "coverage")).returncode == 0
+
+    # Act
+    completed = _run_kit(
+        settings,
+        *("mutate", "--package", "calc", "--coverage", str(results / "coverage")),
+        *("--output", str(results / "packages" / "calc")),
+    )
+
+    # Assert
+    assert completed.returncode != 0
+
+
+def test_check_refuses_a_session_that_runs_no_test(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    (tmp_path / "empty").mkdir()
+    settings.write_text(settings.read_text().replace('tests = ["tests/"]', 'tests = ["empty/"]'))
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode != 0
+    assert "no test fails under mutmut" not in completed.stdout

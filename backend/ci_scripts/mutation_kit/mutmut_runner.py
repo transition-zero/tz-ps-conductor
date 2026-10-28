@@ -2,19 +2,22 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tomllib
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from configparser import ConfigParser
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
 from .processes import Finished, run_until
 from .settings import Package, Settings, SettingsError
 
 _SECTION = "mutmut"
+_STATS_FILE = "mutmut-stats.json"
+_TESTS_BY_FUNCTION = "tests_by_mangled_function_name"
 
 # mutmut's own statuses, from mutmut.stats.status_by_exit_code, in the kit's words.
 _STATUS = {
@@ -79,6 +82,7 @@ def configure_mutmut(package: Package, settings: Settings) -> Iterator[None]:
 def run_mutmut(package: Package, settings: Settings, deadline: float) -> Finished:
     mutmut = settings.python.parent / "mutmut"
     command = [str(mutmut), "run", "--max-children", str(settings.limits.workers)]
+    _discard_copied_tests(package)
     with configure_mutmut(package, settings):
         return run_until(command, cwd=package.path, env=os.environ, deadline=deadline)
 
@@ -101,9 +105,60 @@ def list_mutant_results(package: Package) -> list[MutantResult]:
     from mutmut.stats import status_by_exit_code
 
     results: list[MutantResult] = []
-    for meta in sorted(package.mutated_source.rglob("*.py.meta")):
+    for meta in _iterate_current_metas(package):
         results.extend(_read_meta(package, meta, status_by_exit_code))
     return results
+
+
+def reset_results_of_removed_tests(
+    package: Package, settings: Settings, current_tests: Collection[str]
+) -> None:
+    """mutmut tests a mutant again only when its function changes, so a mutant that a
+    removed test killed would stay killed; this clears the result of every mutant whose
+    function a test that no longer exists reached."""
+    stats = package.mutants / _STATS_FILE
+    if not stats.exists():
+        return
+    tests_by_function = json.loads(stats.read_text(encoding="utf-8"))[_TESTS_BY_FUNCTION]
+    prefix = package.path.resolve().relative_to(settings.test_root.resolve())
+    reached = {
+        function
+        for function, tests in tests_by_function.items()
+        if any(_qualify_test(prefix, test) not in current_tests for test in tests)
+    }
+    for meta in _iterate_current_metas(package):
+        _clear_results(meta, reached)
+
+
+def _qualify_test(prefix: PurePath, test: str) -> str:
+    """mutmut names a test from the package's folder; the coverage run, from the tests' root."""
+    file, separator, rest = test.partition("::")
+    return (PurePosixPath(prefix) / file).as_posix() + separator + rest
+
+
+def _clear_results(meta: Path, functions: Collection[str]) -> None:
+    document = json.loads(meta.read_text(encoding="utf-8"))
+    results = document["exit_code_by_key"]
+    for mutant in results:
+        if mutant.rpartition("__mutmut_")[0] in functions:
+            results[mutant] = None
+    meta.write_text(json.dumps(document), encoding="utf-8")
+
+
+def _iterate_current_metas(package: Package) -> Iterator[Path]:
+    """A meta file whose source was renamed or deleted since mutmut wrote it stays in a
+    restored mutants/ folder; its mutants no longer exist."""
+    for meta in sorted(package.mutated_source.rglob("*.py.meta")):
+        source = meta.with_suffix("").relative_to(package.mutated_source)
+        if (package.path / package.source / source).exists():
+            yield meta
+
+
+def _discard_copied_tests(package: Package) -> None:
+    """mutmut copies the tests over its old copy and deletes nothing, so it would go on
+    running a test file that no longer exists."""
+    for tests in package.tests:
+        shutil.rmtree(package.mutants / tests, ignore_errors=True)
 
 
 def _read_meta(package: Package, meta: Path, status_by_exit_code: Any) -> Iterator[MutantResult]:
