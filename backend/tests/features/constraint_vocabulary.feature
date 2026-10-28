@@ -37,16 +37,20 @@ Feature: Publishing what a custom constraint may name
       | Load.p_set             | input    | name, carrier, bus             |
     And the vocabulary's filter keys are "name, carrier, bus, bus0, bus1"
 
-  Scenario: Calliope publishes its variables a constraint may name, with their kind and filter keys
+  Scenario: Calliope publishes its variables on TechNode and Tech, with their kind and filter keys
     Given a running API against an empty warehouse
     When the constraint vocabulary of framework "calliope" is read
     Then the API answers 200
     And the vocabulary lists these quantities in this order
-      | name        | kind       | filter_keys            |
-      | flow_cap    | investment | nodes, techs, carriers |
-      | storage_cap | investment | nodes, techs           |
-      | flow_out    | dispatch   | nodes, techs, carriers |
-      | flow_in     | dispatch   | nodes, techs, carriers |
+      | name                 | kind       | filter_keys            |
+      | TechNode.flow_cap    | investment | nodes, techs, carriers |
+      | TechNode.storage_cap | investment | nodes, techs           |
+      | TechNode.flow_out    | dispatch   | nodes, techs, carriers |
+      | TechNode.flow_in     | dispatch   | nodes, techs, carriers |
+      | Tech.flow_cap        | investment | nodes, techs, carriers |
+      | Tech.storage_cap     | investment | nodes, techs           |
+      | Tech.flow_out        | dispatch   | nodes, techs, carriers |
+      | Tech.flow_in         | dispatch   | nodes, techs, carriers |
     And the vocabulary's filter keys are "nodes, techs, carriers"
 
   Scenario: A framework that takes no custom constraints publishes an empty vocabulary

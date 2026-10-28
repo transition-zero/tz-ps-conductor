@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api routes check e2e e2e-visual e2e-update-snapshots a11y-audit
+.PHONY: install dev build preview lint lint-fix typecheck boundaries test test-watch coverage api grammar routes check e2e e2e-visual e2e-update-snapshots a11y-audit
 
 # `api` runs here too, so a contract that moved under you is picked up on install.
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
@@ -44,6 +44,11 @@ coverage:
 # contracts/openapi. Rerun after any change to the contract.
 api:
 	pnpm generate-api
+
+# Regenerate the expression parser in src/lib/expressions/generated from
+# contracts/grammar. Rerun after any change to the grammar or its messages.
+grammar:
+	pnpm generate-grammar
 
 # `vite dev` and `vite build` regenerate the route tree themselves; this is for
 # when neither has run.

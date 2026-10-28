@@ -84,6 +84,21 @@ jobs:
             exit 1
           fi
 
+      # The same check for the expression parser, which antlr-ng generates from
+      # contracts/grammar with no Java.
+      - name: Regenerate the expression parser
+        run: make grammar
+
+      - name: Check the committed parser matches the grammar
+        run: |
+          git diff --exit-code -- src/lib/expressions/generated
+          untracked=$(git ls-files --others --exclude-standard -- src/lib/expressions/generated)
+          if [ -n "$untracked" ]; then
+            echo "Generated but not committed:" >&2
+            echo "$untracked" >&2
+            exit 1
+          fi
+
       - name: Typecheck
         run: make typecheck
 

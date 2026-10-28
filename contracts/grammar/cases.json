@@ -408,6 +408,13 @@
       }
     },
     {
+      "text": "sum(A.x >",
+      "refusal": {
+        "position": 8,
+        "message": "Expected `)`, but found `>`."
+      }
+    },
+    {
       "text": "sum(A.x) >= 1 @ sum(",
       "refusal": {
         "position": 14,

@@ -19,12 +19,12 @@ const CONSTRAINTS = "*/projects/:project/networks/:name/constraints";
 const CHARGE: Constraint = {
 	name: "Battery balance",
 	expression:
-		'sum(Link.p_nom[carrier="battery charger"]) == sum(Link.p_nom[carrier="battery discharger"])',
+		'sum(Link[carrier="battery charger"].p_nom) == sum(Link[carrier="battery discharger"].p_nom)',
 	description: "Charger and discharger sized together",
 };
 const CAP: Constraint = {
 	name: "Gas cap",
-	expression: 'sum(Generator.p[carrier="gas"]) <= 4000',
+	expression: 'sum(Generator[carrier="gas"].p) <= 4000',
 };
 
 interface Sent {
@@ -277,7 +277,7 @@ test("Editing a constraint keeps its own name without calling it in use", async 
 	// Act
 	await fillDialog(dialog, {
 		name: "gas cap",
-		expression: 'sum(Generator.p[carrier="gas"]) <= 3000',
+		expression: 'sum(Generator[carrier="gas"].p) <= 3000',
 	});
 	await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
@@ -379,7 +379,7 @@ test("A stale save offers to reload, and the next save names the version reloade
 	const dialog = await screen.findByRole("dialog", { name: "Add constraint" });
 	await fillDialog(dialog, {
 		name: "Wind floor",
-		expression: 'sum(Generator.p[carrier="wind"]) >= 10',
+		expression: 'sum(Generator[carrier="wind"].p) >= 10',
 	});
 
 	// Act
