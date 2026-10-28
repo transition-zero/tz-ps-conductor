@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
+from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, PortFamily
 from tz_ps_models.errors import Inconsistency, MalformedParameterError
 from tz_ps_models.framework import Framework
@@ -514,6 +515,7 @@ def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
         series_support=SeriesSupport.OPTIONAL,
         display_name=name,
         is_output_field=is_output,
+        kind=AttributeKind.RESULT if is_output else AttributeKind.INPUT,
     )
 
 
@@ -998,6 +1000,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="varies",
                             is_output_field=False,
+                            kind=AttributeKind.INPUT,
                             series_support=SeriesSupport.REQUIRED,
                         ),
                         ParameterType(
@@ -1007,6 +1010,7 @@ def test_a_kind_the_framework_contradicts_is_refused() -> None:
                             display_name="fixed",
                             series_support=SeriesSupport.NONE,
                             is_output_field=False,
+                            kind=AttributeKind.INPUT,
                         ),
                     ),
                 ),
@@ -1074,6 +1078,7 @@ def test_a_stated_value_is_found_whatever_case_it_is_asked_for() -> None:
                             value_type=ValueType.FLOAT,
                             display_name="AvailabilityFactor",
                             is_output_field=False,
+                            kind=AttributeKind.INPUT,
                         ),
                     ),
                 ),
@@ -1268,6 +1273,7 @@ class _CostFamilyFramework(MockFramework):
             value_type=ValueType.FLOAT,
             display_name="cost",
             is_output_field=False,
+            kind=AttributeKind.INPUT,
             series_support=SeriesSupport.NONE,
         )
         family = PortFamily(
@@ -1315,6 +1321,7 @@ class _RuleFramework(MockFramework):
             value_type=ValueType.STRING,
             display_name="bus",
             is_output_field=False,
+            kind=AttributeKind.INPUT,
             references=FieldReference(
                 kind=ReferenceKind.COMPONENT,
                 component_types=("Bus",),

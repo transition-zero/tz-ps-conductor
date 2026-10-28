@@ -253,6 +253,36 @@ Feature: Describing the installed frameworks over HTTP
       | generators         | p_nom             | null                                                                                                                                                        |
       | generators         | type              | null                                                                                                                                                        |
 
+  # A capacity with an `_extendable` switch is always a variable in a constraint, even
+  # when a component fixes it.
+  Scenario Outline: A field says whether an expression reads it as an input, a variable or a result
+    Given a running API against an empty warehouse
+    When component type "<url_token>" of framework "<framework>" is read
+    Then the API answers 200
+    And field "<field>" has kind "<kind>"
+
+    Examples:
+      | framework | url_token  | field                      | kind     |
+      | pypsa     | generators | p_nom                      | variable |
+      | pypsa     | generators | p                          | variable |
+      | pypsa     | generators | p_max_pu                   | input    |
+      | pypsa     | generators | carrier                    | input    |
+      | pypsa     | generators | p_nom_opt                  | result   |
+      | pypsa     | generators | mu_upper                   | result   |
+      | pypsa     | buses      | marginal_price             | result   |
+      | pypsa     | lines      | s_nom                      | variable |
+      | pypsa     | lines      | p0                         | result   |
+      | pypsa     | links      | p1                         | variable |
+      | pypsa     | stores     | e                          | variable |
+      | pypsa     | loads      | p_set                      | input    |
+      | pypsa     | loads      | p                          | result   |
+      | calliope  | tech_nodes | flow_cap                   | variable |
+      | calliope  | tech_nodes | flow_cap_max               | input    |
+      | calliope  | tech_nodes | node                       | input    |
+      | calliope  | tech_nodes | cost_investment_annualised | result   |
+      | calliope  | techs      | capacity_factor            | result   |
+      | calliope  | globals    | objective                  | input    |
+
   # Every member of the bus family, bus2 and on, names a bus as bus1 does.
   Scenario Outline: A port family that names another component says which type it names
     Given a running API against an empty warehouse

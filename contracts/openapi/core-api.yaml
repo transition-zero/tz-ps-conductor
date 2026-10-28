@@ -1530,13 +1530,8 @@ components:
           type: string
           description: What an expression names inside `sum(...)`, e.g. `Link.p_nom`.
         kind:
-          type: string
-          description: >-
-            The framework's word for how the quantity enters a solve. PyPSA's are
-            `capacity` (a variable for an extendable component, a constant for a fixed
-            one), `dispatch` (a variable at every timestep) and `input` (a constant).
-            Calliope's are `investment` (one variable per index) and `dispatch` (one
-            variable per index and timestep).
+          $ref: '#/components/schemas/AttributeKind'
+          description: An `input` or a `variable`; a constraint names no `result`.
         filter_keys:
           type: array
           items: {type: string}
@@ -1872,6 +1867,15 @@ components:
             Whether the value may instead name a standard type the framework
             ships, e.g. a line type.
 
+    AttributeKind:
+      type: string
+      enum: [input, variable, result]
+      description: >-
+        How an expression reads a field. An `input` is a number the modeller sets, which
+        may multiply a variable in a constraint. A `variable` is a decision variable of the
+        solve in a constraint, and its solved value after it, even where a component fixes
+        it. A `result` is only reported by the solve, so a constraint refuses it.
+
     FieldDescription:
       type: object
       required:
@@ -1884,6 +1888,7 @@ components:
         - required
         - series_support
         - is_output
+        - kind
         - curve
         - references
         - default_rank
@@ -1911,6 +1916,7 @@ components:
         is_output:
           type: boolean
           description: Whether a solve writes the field, rather than a client.
+        kind: {$ref: '#/components/schemas/AttributeKind'}
         curve:
           oneOf:
             - $ref: '#/components/schemas/CurveSupport'

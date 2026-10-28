@@ -129,12 +129,12 @@ test("after a type's dot its attributes are offered, each with its kind", async 
 	await userEvent.type(box, "sum(Link.");
 
 	// Assert
-	expect(optionTexts()).toEqual(["p_nom", "p0", "p1"]);
+	expect(optionTexts()).toEqual(["p_nom", "p0", "p1", "efficiency"]);
 	expect(
 		within(screen.getByRole("listbox", { name: "Completions" }))
 			.getAllByRole("option")
 			.map((option) => option.textContent),
-	).toEqual(["p_nomcapacity", "p0dispatch", "p1dispatch"]);
+	).toEqual(["p_nomvariable", "p0variable", "p1variable", "efficiencyinput"]);
 	await userEvent.keyboard("{Enter}");
 	expect(box).toHaveValue("sum(Link.p_nom");
 });
@@ -148,7 +148,7 @@ test("after a type's filters, a dot offers the type's attributes", async () => {
 	await enter(box, 'sum(Generator[carrier="gas"].');
 
 	// Assert
-	expect(optionTexts()).toEqual(["p_nom", "p"]);
+	expect(optionTexts()).toEqual(["p_nom", "p", "p_max_pu"]);
 });
 
 test("after [ the type's filter keys are offered", async () => {

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.parameter import (
     FieldReference,
@@ -20,6 +21,7 @@ def _field(name: str, references: FieldReference | None = None) -> ParameterType
         value_type=ValueType.STRING,
         display_name=name,
         is_output_field=False,
+        kind=AttributeKind.INPUT,
         references=references,
     )
 

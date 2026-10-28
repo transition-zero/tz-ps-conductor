@@ -8,6 +8,7 @@ from functools import cache
 from typing import Final
 
 from tz_ps_expressions import (
+    AttributeKind,
     Constant,
     ConstraintSyntaxError,
     Quantity,
@@ -123,7 +124,7 @@ def build_constraint_vocabulary() -> ConstraintVocabulary:
     quantities = tuple(
         ConstraintQuantity(
             name=f"{holder}.{definition.name}",
-            kind=definition.kind.value,
+            kind=AttributeKind.VARIABLE,
             filter_keys=definition.dimensions,
         )
         for holder in HOLDER_TYPES

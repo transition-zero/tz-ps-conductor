@@ -7,6 +7,7 @@ from functools import cache
 from typing import Protocol
 
 from tz_ps_expressions import (
+    AttributeKind,
     Constant,
     ConstraintSyntaxError,
     Filter,
@@ -26,17 +27,9 @@ from tz_ps_models import (
     ProblemSeverity,
     QuantityMatchCount,
 )
+from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
 
 from tz_ps_pypsa.models import component_types
-
-CAPACITY_ATTRIBUTES = ("p_nom", "s_nom", "e_nom")
-DISPATCH_QUANTITIES = (
-    ("Generator", "p"),
-    ("Link", "p0"),
-    ("Link", "p1"),
-    ("StorageUnit", "p_dispatch"),
-)
-INPUT_QUANTITIES = (("Load", "p_set"),)
 
 NAME_KEY = "name"
 ACTIVE_ATTRIBUTE = "active"
@@ -64,6 +57,10 @@ class QuantityDefinition:
     @property
     def name(self) -> str:
         return f"{self.component_type}.{self.attribute}"
+
+    @property
+    def attribute_kind(self) -> AttributeKind:
+        return AttributeKind.INPUT if self.kind is QuantityKind.INPUT else AttributeKind.VARIABLE
 
     @property
     def extendable_attribute(self) -> str | None:
@@ -103,24 +100,39 @@ class ComponentValues(Protocol):
 
 @cache
 def build_vocabulary() -> Mapping[str, QuantityDefinition]:
-    """Every ``Type.attr`` a PyPSA constraint may name, in the order the types are declared,
-    capacities first. A capacity is any of ``CAPACITY_ATTRIBUTES`` the registry declares
-    with its ``_extendable`` switch."""
-    by_name = {declared.name: declared for declared in component_types}
+    """Every ``Type.attr`` a PyPSA constraint may name, from each attribute's kind: each
+    type's variables, then its numeric inputs that may vary over time, in the order the
+    types and their attributes are declared."""
     vocabulary: dict[str, QuantityDefinition] = {}
     for declared in component_types:
-        for attribute in CAPACITY_ATTRIBUTES:
-            if _declares(declared, attribute) and _declares(declared, f"{attribute}_extendable"):
-                _add(vocabulary, declared, attribute, QuantityKind.CAPACITY)
-    for kind, listed in (
-        (QuantityKind.DISPATCH, DISPATCH_QUANTITIES),
-        (QuantityKind.INPUT, INPUT_QUANTITIES),
-    ):
-        for type_name, attribute in listed:
-            listed_type = by_name.get(type_name)
-            if listed_type is not None and _declares(listed_type, attribute):
-                _add(vocabulary, listed_type, attribute, kind)
+        filter_attributes = _build_filter_attributes(declared)
+        named = [
+            *(found for found in declared.parameter_types if found.kind is AttributeKind.VARIABLE),
+            *(found for found in declared.parameter_types if _is_varying_input(found)),
+        ]
+        for parameter_type in named:
+            definition = QuantityDefinition(
+                declared.name,
+                parameter_type.name,
+                _find_quantity_kind(parameter_type),
+                filter_attributes,
+            )
+            vocabulary[definition.name] = definition
     return vocabulary
+
+
+def _is_varying_input(parameter_type: ParameterType) -> bool:
+    return (
+        parameter_type.kind is AttributeKind.INPUT
+        and parameter_type.value_type in (ValueType.FLOAT, ValueType.INT)
+        and parameter_type.series_support is not SeriesSupport.NONE
+    )
+
+
+def _find_quantity_kind(parameter_type: ParameterType) -> QuantityKind:
+    if parameter_type.kind is AttributeKind.INPUT:
+        return QuantityKind.INPUT
+    return QuantityKind.DISPATCH if parameter_type.is_output_field else QuantityKind.CAPACITY
 
 
 @cache
@@ -128,7 +140,7 @@ def build_constraint_vocabulary() -> ConstraintVocabulary:
     quantities = tuple(
         ConstraintQuantity(
             name=definition.name,
-            kind=definition.kind.value,
+            kind=definition.attribute_kind,
             filter_keys=tuple(definition.filter_attributes),
         )
         for definition in build_vocabulary().values()
@@ -139,18 +151,6 @@ def build_constraint_vocabulary() -> ConstraintVocabulary:
 
 def _declares(declared: ComponentType, attribute: str) -> bool:
     return declared.find_parameter_type(attribute) is not None
-
-
-def _add(
-    vocabulary: dict[str, QuantityDefinition],
-    declared: ComponentType,
-    attribute: str,
-    kind: QuantityKind,
-) -> None:
-    definition = QuantityDefinition(
-        declared.name, attribute, kind, _build_filter_attributes(declared)
-    )
-    vocabulary[definition.name] = definition
 
 
 def _build_filter_attributes(declared: ComponentType) -> dict[str, str]:
@@ -331,12 +331,14 @@ def _build_unknown_quantity_finding(quantity: Quantity) -> _Finding:
     offered = [
         f"`{definition.name}`"
         for definition in build_vocabulary().values()
-        if definition.component_type == type_name
+        if definition.component_type == type_name and definition.kind is not QuantityKind.INPUT
     ]
-    listed = _join(offered, "and") if offered else "none"
-    message = (
-        f"`{quantity.name}` is not a quantity a constraint can use. {type_name} offers {listed}."
+    named = (
+        f"{type_name}'s variables are {_join(offered, 'and')}."
+        if offered
+        else f"{type_name} has no variable."
     )
+    message = f"`{quantity.name}` is not a quantity a constraint can use. {named}"
     return (message, quantity.attribute_position, ProblemSeverity.ERROR)
 
 
