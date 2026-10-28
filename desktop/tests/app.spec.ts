@@ -1287,7 +1287,9 @@ function openedPaths(app: ElectronApplication) {
 }
 
 function listFiles(folder: string): string[] {
-	return readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
+	return readdirSync(folder, { recursive: true, encoding: "utf8" })
+		.filter((name) => !name.endsWith(".lock"))
+		.sort();
 }
 
 test("Change… switches the storage folder: the backend serves from the new one, the old one is untouched, and Open Logs opens the new one's logs", async () => {
