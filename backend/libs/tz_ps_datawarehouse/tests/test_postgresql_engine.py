@@ -236,6 +236,40 @@ def test_stopping_the_persistence_stops_the_run_store_too(postgresql_url: str) -
             persistence.run_store.exists("run-1")
 
 
+@pytest.mark.parametrize(
+    "failing_step",
+    [
+        "tz_ps_datawarehouse.factories.build_import_store",
+        "tz_ps_datawarehouse.adapters.outbound.postgresql.run_store.build_postgresql_run_store",
+    ],
+)
+def test_a_persistence_that_fails_to_build_leaves_no_loop_thread(
+    postgresql_url: str, failing_step: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(failing_step, _fail_to_build)
+    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    before = _count_loop_threads()
+
+    # Act
+    with pytest.raises(OSError, match=_BUILD_FAILURE):
+        build_persistence(storage)
+
+    # Assert
+    assert _count_loop_threads() == before
+
+
+_BUILD_FAILURE = "the storage root cannot be opened"
+
+
+def _fail_to_build(*arguments: Any) -> None:
+    raise OSError(_BUILD_FAILURE)
+
+
+def _count_loop_threads() -> int:
+    return sum(1 for thread in threading.enumerate() if thread.name == "tz-ps-warehouse-loop")
+
+
 @contextmanager
 def _start_a_server_that_never_answers() -> Iterator[str]:
     """The operating system completes each connect, and nothing ever reads or replies."""

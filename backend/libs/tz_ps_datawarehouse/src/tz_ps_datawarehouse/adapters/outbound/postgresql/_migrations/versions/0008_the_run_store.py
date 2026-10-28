@@ -18,8 +18,15 @@ depends_on = None
 def upgrade() -> None:
     _create_runs()
     _create_jobs()
+    # A version saved before this revision names a run that SQLite holds, so only new rows
+    # are checked.
     op.create_foreign_key(
-        op.f("fk_version_authoring_run_id"), "version", "runs", ["authoring_run_id"], ["run_id"]
+        op.f("fk_version_authoring_run_id"),
+        "version",
+        "runs",
+        ["authoring_run_id"],
+        ["run_id"],
+        postgresql_not_valid=True,
     )
 
 
