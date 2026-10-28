@@ -1,4 +1,5 @@
 import {
+	CellApiModule,
 	CellStyleModule,
 	ClientSideRowModelApiModule,
 	ClientSideRowModelModule,
@@ -9,6 +10,7 @@ import {
 	type Module,
 	NumberFilterModule,
 	QuickFilterModule,
+	RenderApiModule,
 	RowApiModule,
 	RowAutoHeightModule,
 	RowSelectionModule,
@@ -39,6 +41,8 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			NumberFilterModule,
 			DateFilterModule,
 			CellStyleModule,
+			CellApiModule,
+			RenderApiModule,
 			ColumnApiModule,
 			RowAutoHeightModule,
 			CsvExportModule,

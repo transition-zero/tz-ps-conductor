@@ -903,6 +903,35 @@ class TestTheSolveProcesses:
 
         assert settings.memory_limit_bytes == 8 * 1024**3
 
+    def test_a_document_without_a_solve_limit_shares_the_visible_memory_between_the_solves(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
+        _use_config(monkeypatch, write_config, tmp_path, {"durable": {"worker_concurrency": 4}})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        settings = build_solve_process_settings(storage)
+
+        # Assert
+        assert settings.memory_limit_bytes == 6_871_947_673
+
+    def test_a_document_without_a_query_limit_gives_a_quarter_of_the_solve_limit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 2 * 1024**3)
+        _use_config(monkeypatch, write_config, tmp_path, {})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        limits = build_solver_dependencies(storage, build_object_store(storage)).limits
+
+        # Assert
+        assert limits is not None
+        assert limits.memory_limit_bytes == 429_496_729
+
 
 def test_clear_dependencies_resets_its_state_when_telemetry_fails_to_stop(
     monkeypatch: pytest.MonkeyPatch,

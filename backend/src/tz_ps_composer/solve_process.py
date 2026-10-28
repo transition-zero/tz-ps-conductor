@@ -13,9 +13,9 @@ from tz_ps_models import NamedModel
 from tz_ps_ports import SolverDependencies, SolveRequest, SolveRequestRecord, SolverLog
 from tz_ps_runner import PreparedSolve, SolveProcessLog, SolverRegistry
 
-from tz_ps_composer.compute_config import ComputeConfig
 from tz_ps_composer.dependencies import (
     build_logging_config,
+    build_memory_limits,
     build_object_store,
     discover_frameworks,
     get_config,
@@ -64,6 +64,6 @@ def _build_solver_dependencies(storage: StorageConfig, directory: Path) -> Solve
     scratch space when it is created clears no other solve's."""
     return SolverDependencies(
         build_object_store(storage),
-        get_config(ComputeConfig).build_limits_in(directory),
+        build_memory_limits().build_limits_in(directory),
         get_config(DurableConfig).log_poll_seconds,
     )

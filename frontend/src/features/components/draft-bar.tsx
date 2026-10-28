@@ -19,6 +19,7 @@ import type { BatchRefusal } from "./draft/batch-problem";
 import { typeCounts } from "./draft/draft";
 import { type DraftDialog, DraftDialogs } from "./draft-dialogs";
 import { typeMaps, typeNameOf } from "./type-label";
+import { UndoButton, type UndoHistory } from "./undo-history";
 import { useDraft } from "./use-draft";
 
 export function DraftBar({
@@ -26,11 +27,13 @@ export function DraftBar({
 	network,
 	onRefused,
 	onGoTo,
+	history,
 }: {
 	project: string;
 	network: string;
 	onRefused: (refusals: BatchRefusal[]) => void;
 	onGoTo: (refusal: BatchRefusal) => void;
+	history?: UndoHistory;
 }) {
 	const draft = useDraft(project, network);
 	const [open, setOpen] = useState<DraftDialog>();
@@ -127,6 +130,7 @@ export function DraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
+				{history !== undefined && <UndoButton history={history} />}
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>

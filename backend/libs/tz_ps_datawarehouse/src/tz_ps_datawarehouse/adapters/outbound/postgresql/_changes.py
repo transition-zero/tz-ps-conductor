@@ -24,6 +24,7 @@ from tz_ps_models.constraints import normalise_constraints
 from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
+from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
     UnstorableSeriesError,
     build_misindexed_refusal,
@@ -31,7 +32,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
     validate_series_lengths,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    MisindexedSeriesError,
     build_document_with_kept_timesteps,
 )
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
@@ -157,9 +157,10 @@ async def build_model_change(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, network: NetworkModel
 ) -> tuple[Change, VersionFields]:
     written = build_network_as_written(request.key, network, request.status)
-    document = written.model_dump(mode="json")
+    document = written.serialize_with_series_lengths()
+    incoming = build_incoming_components_and_values(document, dict(written.iterate_series_values()))
     in_parent = await read_version_components_and_values(connection, parent.lineage)
-    change = build_change(in_parent, build_incoming_components_and_values(document))
+    change = build_change(in_parent, incoming)
     return change, build_fields(document, request.title, request.description)
 
 
@@ -242,9 +243,10 @@ async def build_solved_change(
     in_parent = await read_version_keys(connection, parent.lineage)
     solved = build_solved_document(_build_parent_skeleton(parent, in_parent), staged.topology)
     written = _list_held_series(staged, in_parent)
+    # A solver writes every series to the parquet, so the topology holds none.
     statics = {
         key: value
-        for key, value in build_incoming_components_and_values(solved).values.items()
+        for key, value in build_incoming_components_and_values(solved, {}).values.items()
         if key not in written
     }
     replaced = in_parent.list_row_ids([*written, *statics])

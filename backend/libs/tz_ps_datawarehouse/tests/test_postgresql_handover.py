@@ -26,7 +26,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
-from tz_ps_datawarehouse.adapters.outbound._series_codec import MisindexedSeriesError
+from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _changes as _postgresql_changes
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _crossings as _postgresql_crossings
 from tz_ps_datawarehouse.adapters.outbound.postgresql import (
