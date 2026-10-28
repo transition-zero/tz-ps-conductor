@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 
 def build_postgresql_warehouse(
-    url: str, limits: DuckdbLimits, postgresql_limits: PostgresqlLimits
+    url: str, limits: DuckdbLimits, keyframe_interval: int, postgresql_limits: PostgresqlLimits
 ) -> Warehouse:
     """Every call runs on one event loop thread of its own, which ``stop`` ends."""
     migrate_to_head(url, postgresql_limits)
@@ -45,7 +45,9 @@ def build_postgresql_warehouse(
     )
     running.callback(_dispose_on_the_loop_thread, engine, loop_thread)
     running.callback(_dispose_on_the_loop_thread, lock_engine, loop_thread)
-    networks = PostgresqlNetworkWarehouse(engine, AttemptLocks(lock_engine), limits)
+    networks = PostgresqlNetworkWarehouse(
+        engine, AttemptLocks(lock_engine), limits, keyframe_interval
+    )
     return Warehouse(
         networks=SyncNetworkWarehouse(networks, loop_thread),
         projects=SyncProjectWarehouse(PostgresqlProjectWarehouse(engine), loop_thread),
@@ -54,13 +56,15 @@ def build_postgresql_warehouse(
 
 
 def build_async_postgresql_warehouse(
-    url: str, limits: DuckdbLimits, postgresql_limits: PostgresqlLimits
+    url: str, limits: DuckdbLimits, keyframe_interval: int, postgresql_limits: PostgresqlLimits
 ) -> AsyncWarehouse:
     migrate_to_head(url, postgresql_limits)
     engine = build_engine(url, postgresql_limits)
     lock_engine = build_unpooled_engine(url, postgresql_limits)
     return AsyncWarehouse(
-        networks=PostgresqlNetworkWarehouse(engine, AttemptLocks(lock_engine), limits),
+        networks=PostgresqlNetworkWarehouse(
+            engine, AttemptLocks(lock_engine), limits, keyframe_interval
+        ),
         projects=PostgresqlProjectWarehouse(engine),
         stop=partial(_stop_engines, engine, lock_engine),
     )

@@ -202,6 +202,11 @@ def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
 
 
 _INSERT_NETWORK = text(
+    "INSERT INTO network (project_id, name, created_at, current_version_number,"
+    " last_version_number)"
+    " SELECT project_id, :name, now(), 1, 1 FROM project WHERE name = '' RETURNING network_id"
+)
+_INSERT_NETWORK_BEFORE_REVISION_0007 = text(
     "INSERT INTO network (project_id, name, created_at, current_version_number)"
     " SELECT project_id, :name, now(), 1 FROM project WHERE name = '' RETURNING network_id"
 )
@@ -245,6 +250,14 @@ async def _add_network(engine: AsyncEngine, name: str) -> _Keyframe:
     async with engine.begin() as connection:
         network_id, keyframe_id = await _create_network_with_keyframe(connection, name)
     return _Keyframe(network_id, keyframe_id)
+
+
+async def _add_network_before_revision_0007(engine: AsyncEngine, name: str) -> int:
+    async with engine.begin() as connection:
+        inserted = await connection.execute(_INSERT_NETWORK_BEFORE_REVISION_0007, {"name": name})
+        network_id = int(inserted.scalar_one())
+        await _create_version_with_keyframe(connection, network_id, [1])
+    return network_id
 
 
 async def _read_keyframe_pointer(engine: AsyncEngine, network_id: int) -> int:
@@ -529,11 +542,13 @@ async def _read_value_lengths(engine: AsyncEngine) -> list[tuple[Any, ...]]:
 def test_revision_0005_gives_each_series_written_before_it_its_length(postgresql_url: str) -> None:
     # Arrange
     _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0004"))
-    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+    north = _run_on_the_database(
+        postgresql_url, lambda engine: _add_network_before_revision_0007(engine, "north")
+    )
     for columns in (_ACCEPTED_VALUES["a number"], _SERIES_AT_REVISION_0004):
         _run_on_the_database(
             postgresql_url,
-            lambda engine, row=columns: _insert_value(engine, north.network_id, row),
+            lambda engine, row=columns: _insert_value(engine, north, row),
         )
 
     # Act

@@ -82,9 +82,33 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   runners download it; the release image installs it at build time for the serving user.
   The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
   a query option only asyncpg reads would fail the attach.
+- **A version takes a keyframe when its save brings `changes_since_keyframe` to
+  `StorageConfig.keyframe_interval` (N, 50 by default) or more,** whether or not it
+  becomes current, so a run's version that lost its race gets one too. The count is the
+  rows added and removed since the nearest keyframe on its ancestor list, so a read of
+  any version applies at most N changes past its keyframe. The keyframe is the version's
+  lineage read (`postgresql._keyframes.write_keyframe`), written in the save's
+  transaction. `keyframe_interval` is refused for every other kind, as `warehouse_url` is.
+- **`delete_version` locks the network row,** so no save adds a child while it checks. It
+  refuses, in this order, an unknown version, the last version, the current version and a
+  version that either parent column names. Deleting the version row removes, through the
+  foreign keys, the rows it added and the removals it made; the code then deletes the
+  keyframe that is exact for it. **A version number is never given twice:** a save takes
+  `network.last_version_number` plus one (revision 0007), so a run that stored a deleted
+  version's id never reads another version through it.
+- **A copy out to parquet checks that its version is still there after the copy**
+  (`_validate_still_held`). `write_handover` and `write_input_series` read the row ids in
+  one transaction and copy them through DuckDB after it ends, so a delete in between would
+  leave a short parquet. A version deleted meanwhile raises `VersionNotFoundError`, and
+  the objects are discarded.
 - **One version per attempt within a network.** Revision 0006 makes
   `(network_id, authoring_attempt_id)` unique, because a replay is looked up within one
   network.
+- **`test_concurrent_writes.py` holds a PostgreSQL write once it has run**
+  (`_the_first_sql_write_held`), and its races run on git and PostgreSQL through the
+  `racing` fixture. A writer there names the version it read as `expected_version_id`:
+  PostgreSQL reads the current version under the network lock, so a save with no guard
+  never conflicts, where git can.
 
 ## The SQL adapters
 

@@ -2,17 +2,6 @@
 # The run marks each one a strict expected failure, so a test that starts to pass fails
 # the run until its line goes. The format is in tests/support/expected_failures.py.
 
-## the PostgreSQL warehouse deletes no single version yet (#606)
-test_a_run_whose_version_was_deleted_answers_that_its_results_expired
-test_a_version_another_version_derives_from_is_refused
-test_a_version_delete_refused_for_case_is_status_slug_on_a_backend_warehouse[a delete of a version others derive from-versioned-409-version-has-derived-versions]
-test_a_version_delete_refused_for_case_is_status_slug_on_a_backend_warehouse[a delete of the current version-versioned-409-current-version]
-test_a_version_delete_refused_for_case_is_status_slug_on_a_backend_warehouse[a delete of the only version-versioned-409-last-version]
-test_a_version_nothing_derives_from_is_deleted
-test_the_current_version_is_refused
-test_the_currentversion_refusal_names_no_python_call
-test_the_only_version_is_refused_as_the_last_one_on_a_backend_warehouse[versioned]
-
 ## the PostgreSQL warehouse refuses a network rename (#1134)
 test_a_name_another_network_of_the_project_holds_is_refused_on_a_backend_warehouse[versioned]
 test_a_network_that_takes_the_old_name_lists_none_of_the_earlier_runs_on_a_backend_warehouse[versioned]
