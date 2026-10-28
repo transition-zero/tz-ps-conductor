@@ -70,8 +70,8 @@ class WorkflowRunStore(Protocol):
     ) -> RecordResult:
         """Ends a live run that ``held_by`` still runs. A process that another took the run from
         gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed before
-        any step could. Raises NulCharacterError, writing nothing, when ``note`` holds the NUL
-        character."""
+        any step could. Raises ValueError when ``status`` is not an end, and NulCharacterError
+        when ``note`` holds the NUL character, writing nothing either way."""
         ...
 
 
