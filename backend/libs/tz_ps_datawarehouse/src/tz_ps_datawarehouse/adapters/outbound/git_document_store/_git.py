@@ -825,7 +825,7 @@ def load_network_from_commit(
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return NetworkModel.model_validate(build_restored_document(document, ()))
+        return NetworkModel.model_validate(build_restored_document(document, {}))
     with tempfile.TemporaryDirectory() as scratch:
         dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
         return NetworkModel.model_validate(build_restored_document(document, dataset.read()))

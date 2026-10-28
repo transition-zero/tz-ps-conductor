@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +19,6 @@ from tz_ps_models import (
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    Row,
     SeriesReader,
     SeriesToCopy,
     StoredSeries,
@@ -166,13 +165,13 @@ class StoredNetwork:
         record whose series are all inline opens no connection.
         """
         document = raw["network"]
-        rows: Iterable[Row] = ()
+        values: dict[SeriesIdentity, FloatArray] = {}
         if holds_a_partition(document):
             name = str(raw.get(SERIES_KEY, SERIES_DIRECTORY))
-            rows = StoredSeries(build_series_directory(record, name), limits).read()
+            values = StoredSeries(build_series_directory(record, name), limits).read()
         return StoredNetwork(
             created_at=datetime.fromisoformat(raw["created_at"]),
-            network=NetworkModel.model_validate(build_restored_document(document, rows)),
+            network=NetworkModel.model_validate(build_restored_document(document, values)),
         )
 
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from copy import deepcopy
@@ -12,6 +12,7 @@ from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
+import numpy as np
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
@@ -59,11 +60,13 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 
 _KEPT_TIMESTEPS = "kept_timesteps"
 
+_SERIES_POSITION = "series_position"
+
+_HELD_SERIES = "held_series"
+
 _READ_CHUNK_ROWS = 100_000
 """Rows per fetch. Whole-result fetchall built about four times the memory of the
 values it produced, and nothing needs the rows at once."""
-
-Row = tuple[str, str, str, int, float]
 
 
 _Parquet = TypeVar("_Parquet", "StoredObject", "StoredSeries")
@@ -294,35 +297,41 @@ class IncompleteSeriesError(ValueError):
         self.identity = identity
 
 
-def build_restored_document(document: dict[str, Any], rows: Iterable[Row]) -> dict[str, Any]:
+def build_restored_document(
+    document: dict[str, Any], values_by_identity: Mapping[SeriesIdentity, FloatArray]
+) -> dict[str, Any]:
     """Put the numbers back. A parameter with no form tag is inline: every series
     stored before the tag existed has none, and that is all a missing one can mean."""
     restored = deepcopy(document)
-    by_identity = _build_values_by_identity(rows)
     for parameter in restored.get(_PARAMETERS, []):
         if parameter.pop(_FORM, _INLINE) != _PARQUET:
             continue
-        parameter[_VALUES] = _build_restored_values(parameter, by_identity)
+        parameter[_VALUES] = _build_restored_values(parameter, values_by_identity)
     return restored
 
 
 def _build_restored_values(
-    parameter: dict[str, Any], by_identity: dict[SeriesIdentity, list[float]]
-) -> list[float]:
+    parameter: dict[str, Any], values_by_identity: Mapping[SeriesIdentity, FloatArray]
+) -> FloatArray:
     identity = _build_identity(parameter)
-    values = by_identity.get(identity, [])
+    values = values_by_identity.get(identity, np.empty(0))
     expected = parameter.pop(_LENGTH, len(values))
     if len(values) != expected:
         raise IncompleteSeriesError(identity, expected, len(values))
     return values
 
 
-def _build_values_by_identity(rows: Iterable[Row]) -> dict[SeriesIdentity, list[float]]:
-    held: dict[SeriesIdentity, list[tuple[int, float]]] = {}
-    for component_type, component_name, attribute, index, value in rows:
-        identity = SeriesIdentity(component_type, component_name, attribute)
-        held.setdefault(identity, []).append((index, value))
-    return {identity: [value for _, value in sorted(indexed)] for identity, indexed in held.items()}
+def _build_values_by_identity(
+    lengths: Sequence[tuple[Any, Any, Any, int]], values: FloatArray
+) -> dict[SeriesIdentity, FloatArray]:
+    """``values`` holds every series end to end, in the order of ``lengths``."""
+    ends = np.cumsum([length for *_, length in lengths])
+    return {
+        SeriesIdentity(str(component_type), str(component_name), str(attribute)): held
+        for (component_type, component_name, attribute, _), held in zip(
+            lengths, np.split(values, ends[:-1]), strict=True
+        )
+    }
 
 
 @dataclass(frozen=True)
@@ -374,23 +383,33 @@ class StoredSeries:
             copytree(self.location, location)
         return StoredSeries(location, self.limits)
 
-    def read(self) -> Iterator[Row]:
+    def read(self) -> dict[SeriesIdentity, FloatArray]:
+        """Each series' numbers in timestep order, as views of one array. Nothing here
+        checks a count against the document; ``build_restored_document`` does."""
         if not self.location.is_dir():
-            return
+            return {}
+        partitions = encode_sql_literal(f"{self.location.as_posix()}/**/*.parquet")
+        source = f"read_parquet({partitions}, hive_partitioning=true)"
+        identity = ", ".join(_IDENTITY_COLUMNS)
         with _open_connection(self.limits) as connection:
-            found = connection.execute(
-                f"SELECT {', '.join(SERIES_COLUMNS)} FROM read_parquet(?, hive_partitioning=true)",
-                [f"{self.location.as_posix()}/**/*.parquet"],
+            # Each series is numbered once, so the sort of every row runs on two integers
+            # rather than three texts: about 0.5 GB less for 17 million numbers.
+            connection.execute(
+                f"CREATE TABLE {_HELD_SERIES} AS SELECT {identity}, count(*) AS length, "
+                f"row_number() OVER (ORDER BY {identity}) AS {_SERIES_POSITION} "
+                f"FROM {source} GROUP BY {identity}"
             )
-            while chunk := found.fetchmany(_READ_CHUNK_ROWS):
-                for component_type, name, attribute, index, value in chunk:
-                    yield (
-                        str(component_type),
-                        str(name),
-                        str(attribute),
-                        int(index),
-                        float(value),
-                    )
+            lengths = connection.execute(
+                f"SELECT {identity}, length FROM {_HELD_SERIES} ORDER BY {_SERIES_POSITION}"
+            ).fetchall()
+            # A NULL reads as NaN, as a JSON null does in a FloatArray. Without coalesce
+            # fetchnumpy answers a masked array, whose data under the mask is not NaN.
+            values = connection.execute(
+                f"SELECT coalesce(value, 'NaN'::DOUBLE) AS value "
+                f"FROM {source} JOIN {_HELD_SERIES} USING ({identity}) "
+                f"ORDER BY {_SERIES_POSITION}, timestep_index"
+            ).fetchnumpy()["value"]
+        return _build_values_by_identity(lengths, np.asarray(values, dtype=np.float64))
 
     def list_files(self) -> list[Path]:
         """Every parquet file, in a fixed order, for an adapter that stores them one by
