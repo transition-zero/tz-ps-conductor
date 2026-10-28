@@ -48,6 +48,7 @@ from tz_ps_models import (
     ValueKind,
     VersionId,
     VersionInfo,
+    parse_network_outline,
 )
 from tz_ps_ports import NetworkHandover
 
@@ -1200,6 +1201,59 @@ class TestGetDocument:
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
             networks.get_document(KEY)
+
+
+class TestNetworkOutline:
+    """A listing of components is built from the document, so the document must hold
+    every component as the full read restores it, short of its series."""
+
+    def _with_every_kind_of_value(self) -> NetworkModel:
+        network = _with_an_input_series(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1)
+        gas = network.find_component(ComponentKey(component_type="Generator", name="gas"))
+        assert gas is not None
+        gas.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(100.0,)),
+            check_capability=False,
+        )
+        gas.set_parameter(
+            Parameter(
+                attribute="efficiency",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(0.0, 0.6),
+            ),
+            check_capability=False,
+        )
+        # Splatted: ComponentModel carries its attributes as extras.
+        bus: dict[str, Any] = {"name": "zone_1", "component_type": "Bus", "v_nom": 110.0}
+        network.add_or_replace(ComponentModel(**bus))
+        return network
+
+    def test_it_holds_each_component_as_the_full_read_does_without_its_series(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        stored.update(KEY, self._with_every_kind_of_value(), "add every kind of value")
+
+        # Act
+        outline = parse_network_outline(stored.get_document(KEY))
+
+        # Assert
+        full = stored.get_version(KEY).network
+        assert [component.serialize_write_body() for component in outline.components] == [
+            component.serialize_write_body() for component in full.components
+        ]
+        assert [
+            (parameter.attribute, parameter.value_kind)
+            for component in outline.components
+            for parameter in component.parameters
+        ] == [("efficiency", ValueKind.CURVE), ("p_nom", ValueKind.CONSTANT)]
+        assert outline.series == (
+            HeldSeries(
+                SeriesIdentity("Generator", "gas", "p_max_pu"),
+                DEFAULT_MAX_INLINE_SERIES_LENGTH + 1,
+            ),
+        )
 
 
 class TestAdd:
