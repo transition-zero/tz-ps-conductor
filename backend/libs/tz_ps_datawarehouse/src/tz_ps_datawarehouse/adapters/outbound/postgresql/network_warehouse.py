@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, delete, insert, select, text
+from sqlalchemy import Row, Select, delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
@@ -38,6 +38,7 @@ from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import build_version_to_write
+from tz_ps_datawarehouse.adapters.outbound.postgresql._attempt_locks import AttemptLocks
 from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     Staged,
     UpdateRequest,
@@ -147,16 +148,15 @@ class _VersionRows(NamedTuple):
         )
 
 
-_LOCK_THE_ATTEMPT = text("SELECT pg_advisory_lock(hashtextextended(:key, 0))")
-_UNLOCK_THE_ATTEMPT = text("SELECT pg_advisory_unlock(hashtextextended(:key, 0))")
-
-
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     """A handover crosses through a DuckDB session of its own, in a worker thread, so the
     event loop serves other calls meanwhile."""
 
-    def __init__(self, engine: AsyncEngine, limits: DuckdbLimits) -> None:
+    def __init__(
+        self, engine: AsyncEngine, attempt_locks: AttemptLocks, limits: DuckdbLimits
+    ) -> None:
         self._engine = engine
+        self._attempt_locks = attempt_locks
         self._attachment = PostgresqlAttachment.build(engine.url, limits)
 
     @property
@@ -236,15 +236,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         if not isinstance(content, SolveResult):
             yield
             return
-        attempt = {"key": build_attempt_staging_key(request.key, content.authored_by.attempt_id)}
-        async with self._engine.connect() as opened:
-            # A session lock needs no transaction, and an open one would sit idle for the call.
-            connection = await opened.execution_options(isolation_level="AUTOCOMMIT")
-            await connection.execute(_LOCK_THE_ATTEMPT, attempt)
-            try:
-                yield
-            finally:
-                await connection.execute(_UNLOCK_THE_ATTEMPT, attempt)
+        key = build_attempt_staging_key(request.key, content.authored_by.attempt_id)
+        async with self._attempt_locks.build_lock(key):
+            yield
 
     async def _write_version_through_staging(
         self, request: UpdateRequest, parent_version_id: VersionId
