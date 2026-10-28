@@ -23,19 +23,13 @@ import {
 } from "#/ui/components/sheet";
 import {
 	createComponent,
-	type Draft,
 	type DraftRow,
 	editField,
 	type IncomingField,
 	renameComponent,
 	sameValue,
 } from "../draft/draft";
-import {
-	draftRevision,
-	readDraft,
-	updateDraft,
-	writeDraft,
-} from "../draft/store";
+import { updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { type FieldHelper, helpersFor } from "../field-helper";
 import {
@@ -268,7 +262,7 @@ function AddComponentForm({
 	onUnsaved: (unsaved: boolean) => void;
 }) {
 	const editing = source?.mode === "edit" ? source.row : undefined;
-	const { clearRefusal } = useComponentsEditor();
+	const { clearRefusal, undoable } = useComponentsEditor();
 	const inUse = namesInUse(
 		editing === undefined
 			? rows
@@ -568,35 +562,19 @@ function AddComponentForm({
 			),
 			name: String(record.name),
 		}));
-		const before = readDraft(scope.project, scope.network);
-		updateDraft(scope.project, scope.network, baseVersion, (draft) =>
-			bodies.reduce((next, body) => createComponent(next, type, body), draft),
-		);
+		const add = () =>
+			updateDraft(scope.project, scope.network, baseVersion, (draft) =>
+				bodies.reduce((next, body) => createComponent(next, type, body), draft),
+			);
 		if (bodies.length > 1) {
-			toastUndo(bodies.length, before);
+			undoable(add);
+			toast.success(
+				`Added ${formatCount(bodies.length)} ${typeLabel(type)} to your draft.`,
+			);
+		} else {
+			add();
 		}
 		onDone();
-	};
-
-	const toastUndo = (count: number, before: Draft | undefined) => {
-		const after = draftRevision(scope.project, scope.network);
-		toast.success(
-			`Added ${formatCount(count)} ${typeLabel(type)} to your draft.`,
-			{
-				action: {
-					label: "Undo",
-					onClick: () => {
-						if (draftRevision(scope.project, scope.network) !== after) {
-							toast.error(
-								"Your draft changed after the add, so it was not undone.",
-							);
-							return;
-						}
-						writeDraft(scope.project, scope.network, before);
-					},
-				},
-			},
-		);
 	};
 
 	const advisories: Messages = Object.assign(
