@@ -308,13 +308,32 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         held.discard_partitions_except(parse_partition_pairs(document))
         discard_series_except(path, keep=held.location.name)
 
+    def _write_document_over_partitions(
+        self,
+        path: Path,
+        document: dict[str, Any],
+        created_at: datetime,
+        partitions: StoredSeries,
+        authoring_import_id: str | None = None,
+    ) -> None:
+        """``document`` is already split, and ``partitions`` holds every partition it
+        names. The record takes a copy of those files, so it holds the same bytes."""
+        fresh = build_fresh_series_name()
+        partitions.write_copy(build_series_directory(path, fresh))
+        record = _with_import_id(build_unsplit_record(document, created_at), authoring_import_id)
+        self._publish_series(path, record, fresh)
+
     def _write_record(self, path: Path, record: SplitRecord) -> None:
         fresh = build_fresh_series_name()
         StoredSeries(build_series_directory(path, fresh), self._limits).write(
-            record.rows,
+            record.series_to_write,
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
         )
+        self._publish_series(path, record, fresh)
+
+    @staticmethod
+    def _publish_series(path: Path, record: SplitRecord, fresh: str) -> None:
         # The document names its partitions, so writing it is the only step that can
         # publish them: until it lands, the previous document still names the previous
         # set and nothing has removed those.

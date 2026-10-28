@@ -443,11 +443,12 @@ def write_network_tree(
     root: Path,
     name_segment: str,
     version_to_write: VersionToWrite,
-    limits: DuckdbLimits,
+    dataset: StoredSeries,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree.
+    """A version's document and every partition it names, as one tree. The partitions
+    are written to ``dataset`` and left there for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -457,26 +458,25 @@ def write_network_tree(
     change as a small diff when the text moves as little as the content did. That is
     why `NetworkModel` orders its components and `indent=2` stays.
     """
+    dataset.write(
+        version_to_write.series_to_write,
+        version_to_write.series_to_copy_from_update,
+        SeriesToCopy.build_if_any(
+            carried_from,
+            version_to_write.series_to_copy_from_previous_version,
+            kept_timesteps,
+        ),
+    )
+    partitions = dataset.list_files()
     with tempfile.TemporaryDirectory() as scratch:
         document = Path(scratch) / f"{name_segment}.json"
         document.write_bytes(_serialize_document(version_to_write.document))
-        dataset = StoredSeries(Path(scratch) / SERIES_DIRECTORY, limits)
-        dataset.write(
-            version_to_write.rows,
-            version_to_write.series_to_copy_from_update,
-            SeriesToCopy.build_if_any(
-                carried_from,
-                version_to_write.series_to_copy_from_previous_version,
-                kept_timesteps,
-            ),
-        )
-        partitions = dataset.list_files()
         names = [
             f"{name_segment}.json",
             *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
         ]
         blobs = write_objects_from_files(root, [document, *partitions])
-        return write_tree(root, dict(zip(names, blobs, strict=True)))
+    return write_tree(root, dict(zip(names, blobs, strict=True)))
 
 
 def write_network_tree_over_partitions(
@@ -1433,9 +1433,13 @@ def _commit_network(
     whenever the file on disk was last touched.
     """
     version_to_write = build_version_to_write(network.model_dump(mode="json"))
-    tree_sha = write_network_tree(
-        root, name_segment, version_to_write, DuckdbLimits.build_default(root)
-    )
+    with tempfile.TemporaryDirectory() as scratch:
+        tree_sha = write_network_tree(
+            root,
+            name_segment,
+            version_to_write,
+            StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+        )
     return _commit_tree(
         root,
         tree_sha,

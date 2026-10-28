@@ -21,6 +21,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     Row,
     SeriesReader,
     SeriesToCopy,
+    SeriesToWrite,
     StoredSeries,
     build_restored_document,
     build_version_to_write,
@@ -48,11 +49,11 @@ AUTHORING_IMPORT_KEY = "authoring_import_id"
 
 @dataclass(frozen=True)
 class SplitRecord:
-    """A record as it is stored: the document, and the rows its long series left for.
-    An adapter persists the two however it can, as files or as blobs in a commit."""
+    """A record as it is stored: the document, and the long series that left it. An
+    adapter persists the two however it can, as files or as blobs in a commit."""
 
     payload: dict[str, Any]
-    rows: list[Row]
+    series_to_write: list[SeriesToWrite]
 
     series_to_copy_from_update: SeriesToCopy[StoredObject] | None = None
 
@@ -92,7 +93,7 @@ def build_split_record(
     )
     return SplitRecord(
         _build_payload(version_to_write.document, created_at),
-        version_to_write.rows,
+        version_to_write.series_to_write,
         version_to_write.series_to_copy_from_update,
         SeriesToCopy.build_if_any(
             carried_from, version_to_write.series_to_copy_from_previous_version, kept_timesteps
@@ -101,8 +102,8 @@ def build_split_record(
 
 
 def build_unsplit_record(document: dict[str, Any], created_at: datetime) -> SplitRecord:
-    """A record holding ``document`` as it stands, for a version that keeps the partitions
-    its parent wrote: ``document`` is already split, and names them."""
+    """A record holding ``document`` as it stands: ``document`` is already split, and the
+    caller supplies the partitions it names."""
     return SplitRecord(_build_payload(document, created_at), [])
 
 

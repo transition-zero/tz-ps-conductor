@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from shutil import rmtree
+from shutil import copytree, rmtree
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
+import numpy as np
+import numpy.typing as npt
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import SERIES_COLUMNS, SeriesIdentity, ValueKind, list_component_keys
 from tz_ps_ports import StoredObject
@@ -50,11 +51,24 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 
 _KEPT_TIMESTEPS = "kept_timesteps"
 
+_NUMBERS = "numbers_to_write"
+
+_IDENTITIES = "identities_to_write"
+
+_SERIES_POSITION = "series_position"
+
 _READ_CHUNK_ROWS = 100_000
 """Rows per fetch. Whole-result fetchall built about four times the memory of the
 values it produced, and nothing needs the rows at once."""
 
 Row = tuple[str, str, str, int, float]
+
+
+@dataclass(frozen=True)
+class SeriesToWrite:
+    identity: SeriesIdentity
+    values: npt.NDArray[np.float64]
+    """Positional: the value at index ``i`` is the series' value at timestep ``i``."""
 
 
 _Parquet = TypeVar("_Parquet", "StoredObject", "StoredSeries")
@@ -88,8 +102,8 @@ class VersionToWrite:
     document: dict[str, Any]
     """Every series tagged with the form it took."""
 
-    rows: list[Row]
-    """One row per single number, for every series that left the document."""
+    series_to_write: list[SeriesToWrite]
+    """Every series that left the document, with its numbers."""
 
     series_to_copy_from_update: SeriesToCopy[StoredObject] | None = None
     """From the parquet the caller of ``NetworkWarehouse.update`` supplied."""
@@ -103,36 +117,41 @@ class VersionToWrite:
 def build_version_to_write(
     network: dict[str, Any], max_inline_length: int | None = None
 ) -> VersionToWrite:
-    """Tag every series with its form, and take the ones too long to stay inline out."""
+    """Tag every series with its form, and take the ones too long to stay inline out.
+    ``network`` is left as it was: the answer copies each parameter it tags."""
     limit = DEFAULT_MAX_INLINE_SERIES_LENGTH if max_inline_length is None else max_inline_length
-    document = deepcopy(network)
-    rows: list[Row] = []
+    document = dict(network)
+    series_to_write: list[SeriesToWrite] = []
     kept: list[SeriesIdentity] = []
-    for parameter in document.get(_PARAMETERS, []):
-        _split_one_parameter(parameter, rows, kept, limit)
-    return VersionToWrite(document, rows, series_to_copy_from_previous_version=kept)
+    parameters = network.get(_PARAMETERS)
+    if parameters is not None:
+        document[_PARAMETERS] = [
+            _split_one_parameter(parameter, series_to_write, kept, limit)
+            for parameter in parameters
+        ]
+    return VersionToWrite(document, series_to_write, series_to_copy_from_previous_version=kept)
 
 
 def _split_one_parameter(
     parameter: dict[str, Any],
-    rows: list[Row],
+    series_to_write: list[SeriesToWrite],
     kept: list[SeriesIdentity],
     max_inline_length: int,
-) -> None:
+) -> dict[str, Any]:
     if parameter.get(_FORM) == _PARQUET:
         # A stored document holds none of this series' numbers, so counting what is here
         # would find nothing and retag it inline. Its numbers live in the version this
         # document came from, and the new version copies them across.
         kept.append(_build_identity(parameter))
-        return
+        return dict(parameter)
     values = parameter.get(_VALUES) or []
     if not is_a_series(parameter) or len(values) <= max_inline_length:
-        parameter[_FORM] = _INLINE
-        return
-    parameter[_FORM] = _PARQUET
-    parameter[_LENGTH] = len(values)
-    rows.extend(_build_rows(parameter, values))
-    del parameter[_VALUES]
+        return {**parameter, _FORM: _INLINE}
+    series_to_write.append(
+        SeriesToWrite(_build_identity(parameter), np.asarray(values, dtype=np.float64))
+    )
+    split = {name: value for name, value in parameter.items() if name != _VALUES}
+    return {**split, _FORM: _PARQUET, _LENGTH: len(values)}
 
 
 def is_a_series(parameter: dict[str, Any]) -> bool:
@@ -157,11 +176,6 @@ def read_series_length(parameter: dict[str, Any]) -> int:
     if parameter.get(_FORM) == _PARQUET:
         return int(parameter[_LENGTH])
     return len(parameter.get(_VALUES) or [])
-
-
-def _build_rows(parameter: dict[str, Any], values: Sequence[Any]) -> Iterable[Row]:
-    identity = _build_identity(parameter)
-    return ((*identity, index, float(value)) for index, value in enumerate(values))
 
 
 def _build_identity(parameter: dict[str, Any]) -> SeriesIdentity:
@@ -312,11 +326,11 @@ class StoredSeries:
 
     def write(
         self,
-        rows: Sequence[Row],
+        series_to_write: Sequence[SeriesToWrite],
         copy_from_update: SeriesToCopy[StoredObject] | None = None,
         copy_from_previous_version: SeriesToCopy[StoredSeries] | None = None,
     ) -> None:
-        """Replace whatever the location held with ``rows`` and the two copies.
+        """Replace whatever the location held with ``series_to_write`` and the two copies.
 
         A version's partitions are written together, so a stale one left behind would be
         read as part of this version. Neither copy makes a Python object of a number:
@@ -324,11 +338,11 @@ class StoredSeries:
         """
         self.discard()
         copied = [*_list_series(copy_from_update), *_list_series(copy_from_previous_version)]
-        if not rows and not copied:
+        if not series_to_write and not copied:
             return
         update_parquet = copy_from_update.parquet if copy_from_update else None
         with _open_connection(self.limits, update_parquet) as connection:
-            self._create_rows_table(connection, rows)
+            create_series_table(connection, series_to_write)
             _create_wanted_tables(connection, copy_from_update, copy_from_previous_version)
             rows_to_write = _build_rows_to_write_query(copy_from_update, copy_from_previous_version)
             connection.execute(
@@ -338,28 +352,12 @@ class StoredSeries:
                 "OVERWRITE_OR_IGNORE)"
             )
 
-    def _create_rows_table(
-        self, connection: duckdb.DuckDBPyConnection, rows: Sequence[Row]
-    ) -> None:
-        connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
-        if rows:
-            # Not executemany: it runs a statement per row, which is minutes for an hourly
-            # year of a few dozen series.
-            # A NaN inside a DOUBLE[] parameter reaches unnest as NULL, so NaNs travel as
-            # a flag beside a placeholder and are put back in the select.
-            unnested = ", ".join(
-                f"unnest(?::{_COLUMN_TYPES[name]}[]) AS {name}" for name in SERIES_COLUMNS[:-1]
-            )
-            columns = [list(column) for column in zip(*rows, strict=True)]
-            is_nan = [math.isnan(value) for value in columns[-1]]
-            columns[-1] = [0.0 if value != value else value for value in columns[-1]]
-            connection.execute(
-                f"INSERT INTO series SELECT {', '.join(SERIES_COLUMNS[:-1])}, "
-                f"CASE WHEN is_nan THEN 'NaN'::DOUBLE ELSE value END "
-                f"FROM (SELECT {unnested}, unnest(?::DOUBLE[]) AS value, "
-                "unnest(?::BOOLEAN[]) AS is_nan)",
-                [*columns, is_nan],
-            )
+    def write_copy(self, location: Path) -> StoredSeries:
+        """These files, byte for byte, at ``location``, which must not exist. Nothing is
+        written there when this holds no partition."""
+        if self.location.is_dir():
+            copytree(self.location, location)
+        return StoredSeries(location, self.limits)
 
     def read(self) -> Iterator[Row]:
         if not self.location.is_dir():
@@ -412,6 +410,53 @@ def _encode_sql_literal(value: object) -> str:
 
 def _build_column_declarations() -> str:
     return ", ".join(f"{name} {_COLUMN_TYPES[name]}" for name in SERIES_COLUMNS)
+
+
+def create_series_table(
+    connection: duckdb.DuckDBPyConnection, series_to_write: Sequence[SeriesToWrite]
+) -> None:
+    """The table ``series``, holding ``series_to_write`` as one row per number.
+
+    The numbers go in as arrays DuckDB scans in place, never as list parameters, which
+    cost several hundred bytes a number. One statement for every series: a statement
+    each costs about a third of a millisecond, which a handover of thousands of short
+    series would feel.
+    """
+    connection.execute(f"CREATE TABLE series ({_build_column_declarations()})")
+    if not series_to_write:
+        return
+    positions = np.arange(len(series_to_write), dtype=np.int32)
+    lengths = [len(series.values) for series in series_to_write]
+    names = list(zip(*(series.identity for series in series_to_write), strict=True))
+    connection.register(
+        _IDENTITIES,
+        {
+            _SERIES_POSITION: positions,
+            **{
+                column: np.array(held, dtype=object)
+                for column, held in zip(_IDENTITY_COLUMNS, names, strict=True)
+            },
+        },
+    )
+    connection.register(
+        _NUMBERS,
+        {
+            _SERIES_POSITION: np.repeat(positions, lengths),
+            "timestep_index": np.concatenate(
+                [np.arange(length, dtype=np.int32) for length in lengths]
+            ),
+            "value": np.concatenate([series.values for series in series_to_write]),
+        },
+    )
+    # DuckDB scans a NumPy NaN as NULL. A float array holds no NULL, so each NULL here
+    # was a NaN.
+    connection.execute(
+        f"INSERT INTO series SELECT {', '.join(SERIES_COLUMNS[:-1])}, "
+        "coalesce(value, 'NaN'::DOUBLE) "
+        f"FROM {_NUMBERS} JOIN {_IDENTITIES} USING ({_SERIES_POSITION})"
+    )
+    connection.unregister(_NUMBERS)
+    connection.unregister(_IDENTITIES)
 
 
 def _open_connection(
@@ -638,7 +683,7 @@ def build_version_with_incoming_series(
         parameters.append(_build_supplied_parameter(identity, length, inline.get(identity)))
     return VersionToWrite(
         document,
-        _build_rows_without_dropped(version_to_write.rows, set(lengths)),
+        _build_series_without_dropped(version_to_write.series_to_write, set(lengths)),
         SeriesToCopy(reader.parquet, claimed),
         [
             identity
@@ -657,7 +702,7 @@ def build_version_without_removed_series(
         return version_to_write
     return VersionToWrite(
         _build_document_without_dropped(version_to_write.document, removed_series),
-        _build_rows_without_dropped(version_to_write.rows, removed_series),
+        _build_series_without_dropped(version_to_write.series_to_write, removed_series),
         version_to_write.series_to_copy_from_update,
         [
             identity
@@ -667,18 +712,15 @@ def build_version_without_removed_series(
     )
 
 
-def _build_rows_without_dropped(rows: list[Row], dropped: AbstractSet[SeriesIdentity]) -> list[Row]:
+def _build_series_without_dropped(
+    series_to_write: list[SeriesToWrite], dropped: AbstractSet[SeriesIdentity]
+) -> list[SeriesToWrite]:
     """``build_version_to_write`` has already taken each over-limit inline series out of
-    the document and into ``rows``, so leaving a dropped one here writes both its old
-    numbers and any new ones into one parquet, under a document declaring a single
-    length.
+    the document and into ``series_to_write``, so leaving a dropped one here writes both
+    its old numbers and any new ones into one parquet, under a document declaring a
+    single length.
     """
-    return [row for row in rows if _build_identity_from_row(row) not in dropped]
-
-
-def _build_identity_from_row(row: Row) -> SeriesIdentity:
-    component_type, component_name, attribute, _, _ = row
-    return SeriesIdentity(component_type, component_name, attribute)
+    return [series for series in series_to_write if series.identity not in dropped]
 
 
 def _build_lengths_of_held_components(
