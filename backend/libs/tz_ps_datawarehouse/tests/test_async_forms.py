@@ -13,9 +13,12 @@ from typing import Any, cast
 import pytest
 from tz_ps_datawarehouse import (
     AsyncDurableRunStore,
+    AsyncExecutorHeartbeatStore,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    AsyncWorkflowRunStore,
     DurableRunStore,
+    ExecutorHeartbeatStore,
     NetworkWarehouse,
     PostgresqlLimits,
     ProjectWarehouse,
@@ -23,6 +26,7 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     StorageTimeoutError,
     WarehouseKind,
+    WorkflowRunStore,
     build_async_run_store,
     build_async_warehouse,
 )
@@ -540,6 +544,8 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
+    (WorkflowRunStore, AsyncWorkflowRunStore),
+    (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
 ]
 
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [

@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import math
+from typing import Any, ClassVar, Literal
+
+import numpy as np
+import pytest
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    FloatArray,
+    NetworkModel,
+    Parameter,
+    SeriesIdentity,
+    SeriesLengthMismatchError,
+    ValueKind,
+)
+from tz_ps_models.float_array import serialize_json_numbers
+
+_GAS = SeriesIdentity("Generator", "gas", "p_max_pu")
+_CITY = SeriesIdentity("Load", "city", "p_set")
+
+
+class _Generator(ComponentModel):
+    component_type: Literal["Generator"] = "Generator"
+    series_fields: ClassVar[frozenset[str]] = frozenset({"p_max_pu"})
+    p_max_pu: float | FloatArray | None = None
+    p_nom: float | None = None
+
+
+def _build_network() -> NetworkModel:
+    network = NetworkModel(name="grid", framework_name="unregistered", timesteps=("a", "b", "c"))
+    generator = _Generator(name="gas", p_max_pu=np.array([0.5, math.nan, math.inf]), p_nom=100.0)
+    generator.set_parameter(
+        Parameter(attribute="efficiency", value_kind=ValueKind.CONSTANT, values=[-math.inf]),
+        check_capability=False,
+    )
+    generator.set_parameter(
+        Parameter(
+            attribute="capital_cost",
+            value_kind=ValueKind.CURVE,
+            x_values=[0.0, 1.0],
+            values=[10.0, 12.0],
+        ),
+        check_capability=False,
+    )
+    city = ComponentModel(component_type="Load", name="city")
+    city.set_parameter(Parameter(attribute="p_set", values=[1.0, 2.0, 3.0]), check_capability=False)
+    network.set_components([generator, city])
+    return network
+
+
+def _find_parameter(document: dict[str, Any], identity: SeriesIdentity) -> dict[str, Any]:
+    found: dict[str, Any]
+    (found,) = (
+        parameter
+        for parameter in document["parameters"]
+        if (parameter["component_type"], parameter["component_name"], parameter["attribute"])
+        == identity
+    )
+    return found
+
+
+class TestTheDumpWithSeriesLengths:
+    def test_a_series_is_its_identity_and_its_length(self) -> None:
+        document = _build_network().serialize_with_series_lengths()
+
+        assert _find_parameter(document, _GAS) == {
+            "component_type": "Generator",
+            "component_name": "gas",
+            "attribute": "p_max_pu",
+            "length": 3,
+        }
+
+    def test_a_constant_and_a_curve_keep_their_values(self) -> None:
+        document = _build_network().serialize_with_series_lengths()
+
+        constant = _find_parameter(document, SeriesIdentity("Generator", "gas", "efficiency"))
+        curve = _find_parameter(document, SeriesIdentity("Generator", "gas", "capital_cost"))
+        assert constant["values"] == ["-Infinity"]
+        assert curve["x_values"] == [0.0, 1.0]
+        assert curve["values"] == [10.0, 12.0]
+
+    def test_with_each_series_put_back_it_is_the_json_dump(self) -> None:
+        # Arrange
+        network = _build_network()
+        values = dict(network.iterate_series_values())
+
+        # Act
+        document = network.serialize_with_series_lengths()
+
+        # Assert
+        for parameter in document["parameters"]:
+            if "length" in parameter:
+                identity = SeriesIdentity(
+                    parameter["component_type"], parameter["component_name"], parameter["attribute"]
+                )
+                assert parameter.pop("length") == values[identity].size
+                parameter["values"] = serialize_json_numbers(values[identity])
+        assert document == network.model_dump(mode="json")
+
+
+class TestTheSeriesValues:
+    def test_each_series_is_given_once_and_no_constant_or_curve(self) -> None:
+        identities = [identity for identity, _ in _build_network().iterate_series_values()]
+
+        assert sorted(identities) == sorted([_GAS, _CITY])
+
+    def test_a_series_is_the_array_the_model_holds(self) -> None:
+        network = _build_network()
+        held = network.find_component(ComponentKey(name="gas", component_type="Generator"))
+        assert isinstance(held, _Generator)
+
+        values = dict(network.iterate_series_values())
+
+        assert values[_GAS] is held.p_max_pu
+
+
+def _spell_series_values(network: NetworkModel) -> dict[SeriesIdentity, list[float | str]]:
+    """As JSON spells them, so NaN matches NaN."""
+    return {
+        identity: serialize_json_numbers(values)
+        for identity, values in network.iterate_series_values()
+    }
+
+
+class TestTheModelOfADumpWithSeriesLengths:
+    def test_each_series_takes_its_values_from_the_mapping(self) -> None:
+        # Arrange
+        network = _build_network()
+        document = network.serialize_with_series_lengths()
+
+        # Act
+        parsed = NetworkModel.parse_with_series_values(
+            document, dict(network.iterate_series_values())
+        )
+
+        # Assert
+        assert _spell_series_values(parsed) == _spell_series_values(network)
+        assert parsed.serialize_with_series_lengths() == document
+
+    def test_a_series_holds_a_read_only_copy_of_the_array_it_was_given(self) -> None:
+        # Arrange
+        network = _build_network()
+        given = {_GAS: np.array([0.1, 0.2, 0.3]), _CITY: np.array([1.0, 2.0, 3.0])}
+
+        # Act
+        parsed = NetworkModel.parse_with_series_values(
+            network.serialize_with_series_lengths(), given
+        )
+
+        # Assert
+        held = dict(parsed.iterate_series_values())[_GAS]
+        assert not np.shares_memory(held, given[_GAS])
+        assert not held.flags.writeable
+
+    def test_a_series_whose_values_are_absent_is_refused(self) -> None:
+        network = _build_network()
+        values = dict(network.iterate_series_values())
+        del values[_CITY]
+
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 0 value"):
+            NetworkModel.parse_with_series_values(network.serialize_with_series_lengths(), values)
+
+    def test_a_series_whose_values_hold_another_count_is_refused(self) -> None:
+        network = _build_network()
+        values = {**dict(network.iterate_series_values()), _CITY: np.array([1.0, 2.0])}
+
+        with pytest.raises(SeriesLengthMismatchError, match="'p_set' of Load 'city' holds 2 value"):
+            NetworkModel.parse_with_series_values(network.serialize_with_series_lengths(), values)

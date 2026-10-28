@@ -23,6 +23,7 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     NetworkKey,
+    NetworkNoSeries,
     NetworkRecord,
     NetworkStatus,
     NetworkVersion,
@@ -31,6 +32,7 @@ from tz_ps_models import (
     SeriesIndex,
     VersionId,
     VersionInfo,
+    parse_network_no_series,
     parse_network_without_series,
 )
 
@@ -257,6 +259,17 @@ class Project:
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
+
+    def get_network_no_series(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> NetworkNoSeries:
+        """One of this project's networks, read from its stored document without a series'
+        number, for a caller that answers its components and none of their series. Raises
+        what ``get_network`` raises."""
+        key = NetworkKey(project=self.name, name=name)
+        return parse_network_no_series(
+            self._warehouse.networks.get_document(key, version_id=version_id)
+        )
 
     def copy_network(
         self,

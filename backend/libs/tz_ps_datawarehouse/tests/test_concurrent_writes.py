@@ -37,6 +37,7 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -510,16 +511,20 @@ class TestTheMirrorUnderConcurrentWriters:
         held = _seeded(warehouses)
         entered = threading.Event()
         release = threading.Event()
-        real_put = NetworkMirror.save_network
+        real_put = NetworkMirror.save_network_over_partitions
 
         def blocking_put(
-            mirror: NetworkMirror, key: NetworkKey, document: dict[str, Any], **written: Any
+            mirror: NetworkMirror,
+            key: NetworkKey,
+            document: dict[str, Any],
+            partitions: StoredSeries,
+            **written: Any,
         ) -> int:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            return real_put(mirror, key, document, **written)
+            return real_put(mirror, key, document, partitions, **written)
 
-        monkeypatch.setattr(NetworkMirror, "save_network", blocking_put)
+        monkeypatch.setattr(NetworkMirror, "save_network_over_partitions", blocking_put)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(_add_a_bus, warehouses, held, "zone_a")
@@ -767,11 +772,13 @@ def _let_the_parent_be_deleted_mid_commit(
     reads do not re-enter this."""
     commit_network = networks._commit_network
 
-    def commit_then_delete_the_parent(name_segment: str, save: object) -> str:
+    def commit_then_delete_the_parent(
+        name_segment: str, save: object, partitions: StoredSeries
+    ) -> Any:
         networks._commit_network = commit_network  # type: ignore[method-assign]
-        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        committed = commit_network(name_segment, save, partitions)  # type: ignore[arg-type]
         networks.delete_version(key, version_id)
-        return commit_sha
+        return committed
 
     networks._commit_network = commit_then_delete_the_parent  # type: ignore[method-assign]
 
@@ -803,10 +810,10 @@ class TestAddRacesAProjectDelete:
         assert isinstance(networks, GitJsonNetworkWarehouse)
         real_commit = networks._commit_network
 
-        def blocking_commit(name_segment: str, save: Any) -> str:
+        def blocking_commit(name_segment: str, save: Any, partitions: StoredSeries) -> Any:
             entered.set()
             release.wait(timeout=_HELD_WRITE_SECONDS)
-            return str(real_commit(name_segment, save))
+            return real_commit(name_segment, save, partitions)
 
         monkeypatch.setattr(networks, "_commit_network", blocking_commit)
 
@@ -913,11 +920,11 @@ def _let_another_writer_land_mid_commit(
     """Commit the caller's version, then write someone else's, once."""
     commit_network = networks._commit_network
 
-    def commit_then_hand_over(name_segment: str, save: object) -> str:
+    def commit_then_hand_over(name_segment: str, save: object, partitions: StoredSeries) -> Any:
         networks._commit_network = commit_network  # type: ignore[method-assign]
-        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        committed = commit_network(name_segment, save, partitions)  # type: ignore[arg-type]
         _add_a_bus(warehouses, held, "zone_other")
-        return commit_sha
+        return committed
 
     networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]
 
@@ -979,11 +986,11 @@ def _let_another_creator_land_mid_commit(warehouses: Warehouses) -> None:
     assert isinstance(networks, GitJsonNetworkWarehouse)
     commit_network = networks._commit_network
 
-    def commit_then_hand_over(name_segment: str, save: object) -> str:
+    def commit_then_hand_over(name_segment: str, save: object, partitions: StoredSeries) -> Any:
         networks._commit_network = commit_network  # type: ignore[method-assign]
-        commit_sha = commit_network(name_segment, save)  # type: ignore[arg-type]
+        committed = commit_network(name_segment, save, partitions)  # type: ignore[arg-type]
         warehouses.networks.add(_network(), "the other create")
-        return commit_sha
+        return committed
 
     networks._commit_network = commit_then_hand_over  # type: ignore[method-assign]
 

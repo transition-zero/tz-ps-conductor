@@ -10,7 +10,15 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 from sqlalchemy import Row
-from tz_ps_models import ComponentKey, ExtendedFloat, Framework, NetworkKey, ValueKind
+from tz_ps_models import (
+    ComponentKey,
+    ExtendedFloat,
+    FloatArray,
+    Framework,
+    NetworkKey,
+    SeriesIdentity,
+    ValueKind,
+)
 from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import build_held_apart_parameter
@@ -51,11 +59,14 @@ class IncomingComponentsAndValues:
 
 
 def build_incoming_components_and_values(
-    document: Mapping[str, Any],
+    document: Mapping[str, Any], series_values: Mapping[SeriesIdentity, FloatArray]
 ) -> IncomingComponentsAndValues:
+    """``document`` is ``NetworkModel.serialize_with_series_lengths``, and ``series_values``
+    is ``NetworkModel.iterate_series_values``."""
     components = [_build_component_key(body) for body in document.get("components") or ()]
     values = dict(_iterate_body_values(document.get("components") or ()))
     values.update(_iterate_parameter_values(document.get("parameters") or ()))
+    values.update(_iterate_series_values(series_values))
     return IncomingComponentsAndValues(frozenset(components), values)
 
 
@@ -102,6 +113,8 @@ def _iterate_parameter_values(
         if parameter.get(_FORM) == _PARQUET:
             continue
         kind = parameter.get("value_kind", SERIES)
+        if kind == SERIES:
+            continue
         key = ValueKey(
             parameter["component_type"], parameter["component_name"], parameter["attribute"], False
         )
@@ -113,9 +126,15 @@ def _build_parameter_value(kind: str, parameter: Mapping[str, Any]) -> StoredVal
     if kind == ValueKind.CONSTANT.value:
         (number,) = numbers
         return StoredValue(kind, number_value=number)
-    if kind == SERIES:
-        return StoredValue(kind, values=numbers)
     return StoredValue(kind, curve_x=tuple(parameter["x_values"]), values=numbers)
+
+
+def _iterate_series_values(
+    series_values: Mapping[SeriesIdentity, FloatArray],
+) -> Iterable[tuple[ValueKey, StoredValue]]:
+    for identity, array in series_values.items():
+        key = ValueKey(identity.component_type, identity.component_name, identity.attribute, False)
+        yield key, StoredValue(SERIES, values=_normalise_numbers(array.tolist()))
 
 
 def _normalise_numbers(numbers: Iterable[Any]) -> tuple[ExtendedFloat, ...]:

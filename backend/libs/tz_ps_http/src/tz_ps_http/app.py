@@ -156,7 +156,7 @@ def _no_such_run(exc: Exception) -> str:
     return f"no run with id {cast(_CarriesRunId, exc).run_id!r}"
 
 
-def _run_has_no_results(exc: Exception) -> str:
+def _build_run_has_no_results_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
 
 
@@ -430,7 +430,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
-    RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    RunNotFinishedError: Problem(
+        409, "run-unfinished", "Run has no results", _build_run_has_no_results_detail
+    ),
     RunCancelledError: Problem(
         409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
     ),

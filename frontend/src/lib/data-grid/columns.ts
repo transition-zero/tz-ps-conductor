@@ -57,6 +57,9 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	exportValue?: (row: TRow) => string | number | boolean | null;
 };
 
+export const columnId = <TRow>(column: DataGridColumn<TRow>) =>
+	column.colId ?? String(column.field);
+
 const FILTERS: Record<DataGridFilter, Record<GridEditionName, string>> = {
 	text: { community: "agTextColumnFilter", enterprise: "agTextColumnFilter" },
 	number: {

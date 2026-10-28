@@ -45,6 +45,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     NetworkImport,
+    NetworkNoSeries,
     NetworkRecord,
     NetworkRef,
     NetworkStatus,
@@ -1460,11 +1461,11 @@ def get_component(
     response: Response,
     projects: ProjectsDep,
 ) -> schemas.VersionedComponent:
-    network = _get_network(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    no_series = _get_network_no_series(project, name, projects)
+    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    component = _get_component(network, declared, component_name)
-    version_id = _get_version_id(network)
+    component = _get_component(no_series, declared, component_name)
+    version_id = no_series.record.version.version_id
     _set_etag(response, version_id)
     return schemas.VersionedComponent(
         version_id=version_id, component=_build_component_body(component, spellings)
@@ -1644,10 +1645,10 @@ def get_component_referrers(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.ComponentReferrers:
-    network = _get_network(project, name, projects, version)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    no_series = _get_network_no_series(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
     held = _get_component(
-        network, spellings.get_component_type_by_url_token(component_type), component_name
+        no_series, spellings.get_component_type_by_url_token(component_type), component_name
     )
     referrers = [
         (
@@ -1658,16 +1659,16 @@ def get_component_referrers(
                 attribute=referrer.attribute,
             ),
         )
-        for referrer in network.list_referrers(held.component_type, held.name)
+        for referrer in no_series.list_referrers(held.component_type, held.name)
     ]
-    version_id = _get_version_id(network)
+    version_id = no_series.record.version.version_id
     _set_etag(response, version_id)
     return schemas.ComponentReferrers(
         version_id=version_id,
         required=[referrer for required, referrer in referrers if required],
         cascade=[
             _build_removed_component(dependent.component_type, dependent.name, spellings)
-            for dependent in network.list_dependents(held.component_type, held.name)
+            for dependent in no_series.list_dependents(held.component_type, held.name)
         ],
         advisory=[referrer for required, referrer in referrers if not required],
     )
@@ -1920,17 +1921,17 @@ def list_components(
     offset: PageOffset = 0,
     name_prefix: str = "",
 ) -> schemas.ComponentPage:
-    network = _get_network(project, name, projects, version)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    no_series = _get_network_no_series(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
     prefix = _fold_name(name_prefix)
     components = [
         component
-        for component in network.list_components(
+        for component in no_series.list_components(
             _get_path_component_type(spellings, component_type).name
         )
         if _fold_name(component.name).startswith(prefix)
     ]
-    version_id = _get_version_id(network)
+    version_id = no_series.record.version.version_id
     _set_etag(response, version_id)
     return schemas.ComponentPage(
         version_id=version_id,
@@ -1959,17 +1960,17 @@ def list_all_components(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkComponents:
-    network = _get_network(project, name, projects, version)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
+    no_series = _get_network_no_series(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
     grouped: schemas.ComponentsByType = {}
-    for component in network.model.components:
+    for component in no_series.components:
         declared = spellings.find_declared_type(component.component_type)
         if declared is None:
             continue
         grouped.setdefault(declared.url_token, []).append(
             _build_component_body(component, spellings)
         )
-    version_id = _get_version_id(network)
+    version_id = no_series.record.version.version_id
     _set_etag(response, version_id)
     return schemas.NetworkComponents(version_id=version_id, components=grouped)
 
@@ -2465,7 +2466,7 @@ def _split_merge_patch(
 
 
 def _get_component(
-    network: Network, declared: ComponentType, component_name: str
+    network: Network | NetworkNoSeries, declared: ComponentType, component_name: str
 ) -> ComponentModel:
     """Matched among the type's components rather than by key, so a component stored
     under another casing of the type is found, as the listing finds it."""
@@ -2871,6 +2872,12 @@ def _get_network(
     project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
 ) -> Network:
     return projects.get(project).get_network(name, version_id=version_id)
+
+
+def _get_network_no_series(
+    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
+) -> NetworkNoSeries:
+    return projects.get(project).get_network_no_series(name, version_id=version_id)
 
 
 @contextmanager

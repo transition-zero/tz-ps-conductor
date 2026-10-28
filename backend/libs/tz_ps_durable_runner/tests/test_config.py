@@ -10,7 +10,7 @@ def test_defaults_are_three_attempts() -> None:
     config = DurableConfig()
 
     assert config.max_attempts == 3
-    assert config.worker_concurrency == 4
+    assert config.worker_concurrency == 2
     assert config.backoff_seconds == 2.0
     assert config.backoff_rate == 2.0
 
