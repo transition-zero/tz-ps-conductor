@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
 import pytest
 from tz_ps_datawarehouse import (
     CurrentVersionCannotBeDeletedError,
@@ -821,6 +822,42 @@ class TestALongSeriesSurvives:
         held = read.find_component(ComponentKey(name="gas", component_type="Generator"))
         assert held is not None
         assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == values
+
+    def test_several_series_read_back_in_timestep_order_with_their_nans(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(length))
+        written: dict[tuple[str, str], tuple[float, ...]] = {}
+        for offset, name in enumerate(("gas", "wind", "coal")):
+            generator = ComponentModel(name=name, component_type="Generator")
+            network.add_or_replace(generator)
+            for attribute in ("p_max_pu", "marginal_cost"):
+                values = tuple(
+                    math.nan if index % 7 == offset else float((index * 31 + offset) % length)
+                    for index in range(length)
+                )
+                generator.set_parameter(
+                    Parameter(attribute=attribute, values=values), check_capability=False
+                )
+                written[(name, attribute)] = values
+        projects.create(ProjectModel(name=KEY.project))
+        networks.add(network, "create network")
+
+        # Act
+        read = networks.get_version(KEY).network
+
+        # Assert
+        held = {
+            (component.name, parameter.attribute): parameter.values
+            for component in read.components
+            for parameter in component.parameters
+        }
+        assert held.keys() == written.keys()
+        for identity, values in written.items():
+            np.testing.assert_array_equal(held[identity], values, err_msg=str(identity))
 
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
