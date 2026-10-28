@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
+    FloatArray,
     NetworkKey,
     NulCharacterError,
     SeriesIdentity,
@@ -23,10 +24,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import StoredObject
 
-from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    MisindexedSeriesError,
-    ParquetSeriesReader,
-)
+from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
+from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.errors import RefusedSeries, SeriesChangeRefusedError
 
 _FRAMEWORK_NAME = "framework_name"
@@ -86,9 +85,7 @@ class ValidatedSeriesReader:
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         return self.lengths
 
-    def read_values(
-        self, identities: Sequence[SeriesIdentity]
-    ) -> dict[SeriesIdentity, list[float]]:
+    def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
         return self.reader.read_values(identities)
 
 

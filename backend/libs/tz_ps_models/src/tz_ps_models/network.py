@@ -5,7 +5,7 @@ import json
 import math
 import warnings
 from collections import Counter
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, NamedTuple, overload
@@ -52,6 +52,7 @@ from tz_ps_models.errors import (
     InvalidConstraintsError,
     InvalidNetworkValuesError,
     MalformedParameterError,
+    SeriesLengthMismatchError,
     UndeclaredComponentWarning,
 )
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
@@ -77,6 +78,9 @@ from tz_ps_models.version import VersionInfo
 
 _PARAMETERS_LEFT_OUT: Mapping[str, str] = {"parameters": "left out"}
 """A dump context, matched by identity, for a dump without the network-level list."""
+
+_SERIES_AS_LENGTHS: Mapping[str, str] = {"series": "as lengths"}
+"""A dump context, matched by identity, for a dump that writes no value of a series."""
 
 
 class NetworkKey(NamedTuple):
@@ -499,9 +503,43 @@ class NetworkModel(NamedModel):
         data["parameters"] = [
             {"component_type": key.component_type, "component_name": key.name, **body}
             for key, component in self._components_by_key()
-            for body in component.serialize_parameters(info.mode)
+            for body in _serialize_component_parameters(component, info)
         ]
         return data
+
+    def serialize_with_series_lengths(self) -> dict[str, Any]:
+        """The JSON dump, with each series as its identity and a ``length`` in place of its
+        values, which ``iterate_series_values`` gives."""
+        dumped: dict[str, Any] = self.model_dump(mode="json", context=_SERIES_AS_LENGTHS)
+        return dumped
+
+    @classmethod
+    def parse_with_series_values(
+        cls, document: Mapping[str, Any], series_values: Mapping[SeriesIdentity, FloatArray]
+    ) -> NetworkModel:
+        """The model of a document that ``serialize_with_series_lengths`` wrote, whose series
+        take their values from ``series_values``. Raises SeriesLengthMismatchError for a series
+        whose values are absent or hold another count."""
+        parameters = document.get("parameters")
+        if not isinstance(parameters, (list, tuple)):
+            return cls.model_validate(document)
+        return cls.model_validate(
+            {
+                **document,
+                "parameters": [
+                    _build_parameter_with_values(parameter, series_values)
+                    for parameter in parameters
+                ],
+            }
+        )
+
+    def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
+        """The array each series holds, with no copy."""
+        for key, component in self._components_by_key():
+            for parameter in component.parameters:
+                if parameter.value_kind is ValueKind.SERIES:
+                    identity = SeriesIdentity(key.component_type, key.name, parameter.attribute)
+                    yield identity, parameter.values
 
     def hash_content(self) -> str:
         """A SHA-256 of everything the dump holds, with each parameter's numbers read as
@@ -1024,7 +1062,9 @@ def _serialize_constraint_list(constraints: Sequence[CustomConstraint]) -> list[
     return [constraint.model_dump() for constraint in constraints]
 
 
-_STORAGE_TAGS = ("form", "length")
+_LENGTH = "length"
+
+_STORAGE_TAGS = ("form", _LENGTH)
 """What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
 ``Parameter`` refuses as an extra field."""
 
@@ -1286,6 +1326,44 @@ class NetworkDiff(BaseModel):
     removed_components: tuple[ComponentModel, ...]
     changed_components: tuple[tuple[ComponentModel, ComponentModel], ...]
     """Each entry is (stored, incoming) for the same ComponentKey."""
+
+
+def _serialize_component_parameters(
+    component: ComponentModel, info: SerializationInfo
+) -> list[dict[str, Any]]:
+    if info.context is _SERIES_AS_LENGTHS:
+        return [_serialize_series_as_length(parameter) for parameter in component.parameters]
+    return component.serialize_parameters(info.mode)
+
+
+def _serialize_series_as_length(parameter: Parameter) -> dict[str, Any]:
+    if parameter.value_kind is not ValueKind.SERIES:
+        serialized: dict[str, Any] = parameter.model_dump(mode="json")
+        return serialized
+    return {"attribute": parameter.attribute, _LENGTH: parameter.values.size}
+
+
+def _build_parameter_with_values(
+    parameter: object, series_values: Mapping[SeriesIdentity, FloatArray]
+) -> object:
+    """An entry that is not a mapping passes as it is, for the model to refuse."""
+    if not isinstance(parameter, Mapping) or _LENGTH not in parameter:
+        return parameter
+    identity = SeriesIdentity(
+        str(parameter.get("component_type", "")),
+        str(parameter.get("component_name", "")),
+        str(parameter.get("attribute", "")),
+    )
+    values = series_values.get(identity)
+    found = 0 if values is None else values.size
+    if values is None or found != parameter[_LENGTH]:
+        raise SeriesLengthMismatchError(
+            f"series {identity.attribute!r} of {identity.component_type} "
+            f"{identity.component_name!r} holds {found} value(s), and the document says "
+            f"{parameter[_LENGTH]}"
+        )
+    body = {key: value for key, value in parameter.items() if key != _LENGTH}
+    return {**body, "values": values}
 
 
 def _build_parameter_header(key: ComponentKey, parameter: Parameter) -> bytes:

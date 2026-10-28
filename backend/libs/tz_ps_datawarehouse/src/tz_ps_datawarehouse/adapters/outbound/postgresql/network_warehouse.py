@@ -173,7 +173,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         authoring_import_id: str | None = None,
     ) -> VersionInfo:
         validate_version_text(title, description)
-        document = network.model_dump(mode="json")
+        document = network.serialize_with_series_lengths()
         fields = replace(
             build_fields(document, title, description),
             copied_from=copied_from,
@@ -185,7 +185,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 raise_logged(logger, ProjectNotFoundError(network.project_name))
             network_id = await _create_network(connection, project_id, network, fields.created_at)
             row = await _create_first_version(connection, network_id, fields)
-            content = build_incoming_components_and_values(document)
+            content = build_incoming_components_and_values(
+                document, dict(network.iterate_series_values())
+            )
             change = Change(added_components=content.components, added_values=content.values)
             await write_change(connection, network_id, FIRST_VERSION, fields.framework_name, change)
             await write_first_keyframe(connection, network_id, FIRST_VERSION, row.keyframe_id)

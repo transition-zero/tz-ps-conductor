@@ -9,8 +9,7 @@ from typing import Any, NamedTuple
 
 import pytest
 from embedded_postgres.postgres_server import PostgresServer
-from sqlalchemy import event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
@@ -62,22 +61,6 @@ def restartable_postgresql_server() -> Iterator[PostgresServer]:
 @pytest.fixture()
 def restartable_postgresql_url(restartable_postgresql_server: PostgresServer) -> Iterator[str]:
     yield from create_test_database(build_server_url(restartable_postgresql_server))
-
-
-@pytest.fixture()
-def answered_numbers() -> Iterator[list[str]]:
-    """Every statement whose answer held the column of series numbers, ``values``."""
-    statements: list[str] = []
-
-    def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
-        if "values" in [column[0] for column in cursor.description or ()]:
-            statements.append(statement)
-
-    event.listen(Engine, "after_cursor_execute", record)
-    try:
-        yield statements
-    finally:
-        event.remove(Engine, "after_cursor_execute", record)
 
 
 @pytest.fixture()
@@ -169,6 +152,10 @@ class _Warehouses(NamedTuple):
     renames_networks: bool = True
     """False for a backend that refuses a network rename, which the rename tests assert."""
 
+    writes_series_inline: bool = True
+    """False for a backend whose stored document holds every series apart, as its length,
+    however short."""
+
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
@@ -206,6 +193,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         writes_json_records=False,
         deletes_versions=False,
         renames_networks=False,
+        writes_series_inline=False,
     )
 
 
@@ -274,6 +262,11 @@ def writes_json_records(_both_warehouses: _Warehouses) -> bool:
 @pytest.fixture()
 def renames_networks(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.renames_networks
+
+
+@pytest.fixture()
+def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.writes_series_inline
 
 
 @pytest.fixture()

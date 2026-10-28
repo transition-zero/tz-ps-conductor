@@ -544,6 +544,50 @@ DuckDB binds that solver alone.
 - **Write no new code that splits a series between document and parquet:**
   `_series_codec.build_version_to_write` does it.
 
+#### The warehouse write
+
+- **A write never dumps a model's series to JSON.** A write path takes
+  `NetworkModel.serialize_with_series_lengths()`, which writes each series as its identity and
+  a `length`, and `NetworkModel.iterate_series_values()`, which gives each series' own array.
+  `build_version_to_write` takes both. Do not call `model_dump(mode="json")` on a write path:
+  it makes a Python float for each value.
+- **The values reach DuckDB in parts of `PART_VALUE_COUNT` (one million).**
+  `_series_view.create_series_view` writes each part to a parquet file in a scratch folder
+  and reads the files back as one view, so DuckDB never holds every value. Open it through
+  `_series_codec.open_series_connection`, which removes the scratch folder after the
+  connection closes, because Windows cannot remove a file that is open. A part carries a NaN
+  flag, because DuckDB reads a NaN in a numpy array as NULL.
+- **A partitioned `COPY` sets `partitioned_write_flush_threshold` to 122,880 rows**, DuckDB's
+  own row group size. At the default a write of ten million values held about 18 bytes more
+  for each value.
+- **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
+  whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
+  the next write spells them as strings.
+- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write and a read to a
+  cost for each value.** A child process writes about one million and about ten million
+  values through `NetworkWarehouse.add`, and the test limits the growth of its RSS for each
+  added value. RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read is
+  measured in a child of its own, after the write's child, because a read in the writing
+  process reuses the memory the write released and measures too low.
+
+#### The warehouse read
+
+- **A read never makes a Python object of a stored number.** `StoredSeries.read` and
+  `ParquetSeriesReader.read_values` give one read-only array for each series, through
+  `_series_arrays.read_series_arrays`. `_series_codec.parse_stored_network` gives the arrays
+  and the stored document to `NetworkModel.parse_with_series_values`, which copies each array
+  into the model.
+- **The values come back in parts of `PART_VALUE_COUNT` rows of one file.** Each part goes
+  straight to its place in one array, at the series' start plus its timestep index, so DuckDB
+  neither sorts the values nor holds them all. The filters on `filename` and
+  `file_row_number` let DuckDB skip every other file and row group. **Do not add an
+  `ORDER BY` to the read:** a sort of ten million values measured 50 to 100 bytes for each
+  value.
+- **A misindexed stored series is refused, not read.** A gap or a repeated timestep index
+  raises `MisindexedSeriesError`, because each value goes to the place its index names. A
+  NULL value or index counts as absent, so the series reads as shorter than the document
+  says, which is `IncompleteSeriesError`.
+
 ## Naming
 
 One vocabulary for the whole backend. A reader must answer two questions from a name
@@ -602,6 +646,7 @@ test skips it (owner, 2026-10-23).
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
 | `cancel_` | Ask running work to stop | raises when absent | ending a process-wide resource, which is `stop_` |
+| `run_` | Carry out work in this process to its end, and answer its result | raises when the work it names is absent | scheduling work off the caller's thread, which is `submit_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
@@ -614,11 +659,13 @@ there is nothing that can be absent. The column answers one question only: what 
 does when the thing it names is not there. It does not say whether the call can fail for
 some other reason, and any call that touches the disk can still raise.
 
-Three notes on the table.
+Four notes on the table.
 
 - **`record` is also a noun here.** `NetworkRecord` and `_paths.record_lock` hold the noun.
   The verb row applies to a method that writes an outcome, such as
   `RunStore.record_outcome`.
+- **`run` is also a noun here.** `Run` and `RunStore` hold the noun. The verb row applies
+  to a call that carries out work, such as `StepRecorder.run_step`.
 - **A read that substitutes a default is neither `get_` nor `find_`.** It never fails and
   it never answers `None`, so neither row describes it. Name it for the answer it always
   gives. `get_framework_or_fallback` is one of these, and **The exceptions to every rule

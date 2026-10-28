@@ -22,9 +22,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
-    _encode_sql_literal,
     _open_connection,
 )
+from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ _STAGE_SERIES = f"""
 INSERT INTO {ATTACHED}.staging_value (staging_key, component_type, component_name, attribute,
                                      "values")
 SELECT ?, component_type, component_name, attribute, list(value ORDER BY timestep_index)
-FROM read_parquet({_encode_sql_literal(SERIES_URL)})
+FROM read_parquet({encode_sql_literal(SERIES_URL)})
 GROUP BY component_type, component_name, attribute
 """
 
@@ -105,7 +105,7 @@ def copy_series(
     with _open_attached(attachment, target) as connection:
         connection.execute(
             f"COPY ({_build_series_rows_query(row_ids)}) "
-            f"TO {_encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
+            f"TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
         )
 
 
@@ -119,7 +119,7 @@ def _build_series_rows_query(row_ids: Sequence[int]) -> str:
         "SELECT component_type, component_name, attribute, "
         'CAST(unnest(range(len("values"))) AS INTEGER) AS timestep_index, '
         'unnest("values") AS value '
-        f"FROM postgres_query({_encode_sql_literal(ATTACHED)}, {_encode_sql_literal(held)})"
+        f"FROM postgres_query({encode_sql_literal(ATTACHED)}, {encode_sql_literal(held)})"
     )
 
 
@@ -132,18 +132,18 @@ def _open_attached(
     with _open_connection(attachment.limits, parquet) as connection:
         connection.execute("INSTALL postgres")
         connection.execute("LOAD postgres")
-        _attach(connection, attachment)
+        _add_database(connection, attachment)
         yield connection
 
 
-def _attach(connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment) -> None:
+def _add_database(connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment) -> None:
     """DuckDB's error names the URL with its password, so ``from None`` also keeps the
     original error out of the traceback."""
     import duckdb
 
     try:
         connection.execute(
-            f"ATTACH {_encode_sql_literal(attachment.url)} AS {ATTACHED} (TYPE postgres)"
+            f"ATTACH {encode_sql_literal(attachment.url)} AS {ATTACHED} (TYPE postgres)"
         )
     except duckdb.Error as error:
         raise type(error)(str(error).replace(attachment.url, attachment.masked_url)) from None

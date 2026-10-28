@@ -9,7 +9,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { type DataGridEditorProps, editorPortalClass } from "#/lib/data-grid";
+import {
+	cellsOf,
+	type DataGridEditorProps,
+	editorPortalClass,
+	type PastedCell,
+} from "#/lib/data-grid";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { Alert } from "#/ui/components/alert";
 import { Input } from "#/ui/components/input";
@@ -41,6 +46,7 @@ export interface EditContext extends NetworkScope {
 	helpers: readonly FieldHelper[];
 	edit: (row: DraftRow, field: string, value: unknown) => void;
 	rename: (row: DraftRow, name: string) => void;
+	writeCells: (cells: readonly PastedCell[]) => void;
 }
 
 type EditorProps = DataGridEditorProps<DraftRow>;
@@ -78,6 +84,7 @@ export function TextEditor({
 	onCommit,
 	close,
 	addon,
+	onCommitAll,
 }: {
 	label: string;
 	initial: string;
@@ -89,6 +96,8 @@ export function TextEditor({
 	close: () => void;
 	// Ends the edit with `value`, whatever has been typed.
 	addon?: (commit: (value: unknown) => void) => ReactNode;
+	// Takes a Ctrl/Cmd+Enter in place of `onCommit`, once the text checks.
+	onCommitAll?: (text: string, value: unknown) => void;
 }) {
 	const [text, setText] = useState(initial);
 	const [error, setError] = useState<string>();
@@ -123,13 +132,19 @@ export function TextEditor({
 		close();
 	};
 
-	const submit = (): boolean => {
+	const submit = (all: boolean): boolean => {
 		const checked = check(text);
 		if ("error" in checked) {
 			setError(checked.error);
 			return false;
 		}
-		commit(checked.value);
+		if (all && onCommitAll !== undefined) {
+			pending.current.settled = true;
+			onCommitAll(text, checked.value);
+			close();
+		} else {
+			commit(checked.value);
+		}
 		return true;
 	};
 
@@ -159,7 +174,7 @@ export function TextEditor({
 				return;
 			}
 			event.preventDefault();
-			if (!submit()) {
+			if (!submit(event.ctrlKey || event.metaKey)) {
 				event.stopPropagation();
 			}
 		},
@@ -211,7 +226,7 @@ export function valueEditor(
 	context: EditContext,
 	helpers: readonly FieldHelper[],
 ) {
-	return function ValueEditor({ row, close, cell }: EditorProps) {
+	return function ValueEditor({ row, close, cell, range }: EditorProps) {
 		const initial = asText(row.body[field.name]);
 		return (
 			<TextEditor
@@ -222,6 +237,11 @@ export function valueEditor(
 				cell={cell}
 				check={(text) => parseValue(field, text)}
 				onCommit={(value) => context.edit(row, field.name, value)}
+				onCommitAll={(text, value) =>
+					range === undefined
+						? context.edit(row, field.name, value)
+						: context.writeCells(cellsOf(range, () => text))
+				}
 				close={close}
 				{...(helpers.length > 0 && {
 					addon: (commit) =>
