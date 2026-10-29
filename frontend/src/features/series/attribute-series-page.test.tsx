@@ -409,6 +409,40 @@ test("the route does not wait for the component rows before it renders the page"
 	expect(await cell(1, "ES1-solar")).toBeInTheDocument();
 });
 
+test("the component rows are requested while the type's description and the series index are still being read", async () => {
+	// Arrange
+	arrangeSet();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let rowsRequested = false;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async () => {
+			await held;
+			return GENERATOR;
+		}),
+		getGetNetworkSeriesIndexMockHandler(async () => {
+			await held;
+			return { version_id: "v-7", series: {} };
+		}),
+		getListComponentsMockHandler(() => {
+			rowsRequested = true;
+			return componentPage(GENERATORS);
+		}),
+	);
+
+	// Act
+	const rendering = renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu`,
+	});
+
+	// Assert
+	await waitFor(() => expect(rowsRequested).toBe(true));
+	release();
+	await rendering;
+});
+
 test("the attribute picker counts each attribute's series, and choosing one keeps the filters and returns to the first page", async () => {
 	// Arrange
 	arrangeSet();

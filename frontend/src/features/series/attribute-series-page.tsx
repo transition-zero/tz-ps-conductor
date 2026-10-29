@@ -140,15 +140,15 @@ export async function loadSeriesSetPage(
 		if (!types.items.some((item) => item.url_token === type)) {
 			throw notFound();
 		}
+		void queryClient.prefetchQuery(
+			componentRowsQueryOptions(project, network, type, version),
+		);
 		const [description] = await Promise.all([
 			queryClient.ensureQueryData(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 			),
 			queryClient.ensureQueryData(indexQueryOptions(project, network, version)),
 		]);
-		void queryClient.prefetchQuery(
-			componentRowsQueryOptions(project, network, type, version),
-		);
 		if (attribute === undefined) {
 			return;
 		}
