@@ -43,7 +43,7 @@ from tz_ps_ports import (
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.solve_options import HIGHS_SOLVER_OPTIONS
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments
+from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, build_solver_banner
 from tz_ps_solver_pypsa.solve import _as_failure_reason
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_pypsa_network, build_solved_network
@@ -883,6 +883,34 @@ def test_a_solve_with_no_params_calls_optimize_with_the_defaults(
     assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
 
 
+@pytest.mark.parametrize(("params", "set_names"), [({}, False), ({"set_names": True}, True)])
+def test_names_go_to_highs_only_when_the_run_asks_for_them(
+    params: dict[str, object], set_names: bool
+) -> None:
+    # Act
+    arguments = build_optimize_arguments(params)
+
+    # Assert
+    assert arguments["io_api"] == "direct"
+    assert arguments["set_names"] is set_names
+
+
+def test_another_solver_gets_no_highs_version_line() -> None:
+    # Act
+    line = build_solver_banner(build_optimize_arguments({"solver": "gurobi"}))
+
+    # Assert
+    assert line is None
+
+
+def test_another_solver_is_never_given_set_names() -> None:
+    # Act
+    arguments = build_optimize_arguments({"solver": "gurobi", "set_names": True})
+
+    # Assert
+    assert "set_names" not in arguments
+
+
 @requires_pypsa
 def test_a_param_the_framework_does_not_offer_never_reaches_pypsa(
     tmp_path: Path, optimize_calls: list[dict[str, object]]
@@ -1053,6 +1081,21 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
     assert log.lines[0].text == (
         "Solving with optimize(io_api='direct', set_names=False, include_objective_constant=False)"
     )
+
+
+@requires_pypsa
+def test_a_highs_solve_names_the_highs_version_in_the_run_log(tmp_path: Path) -> None:
+    # Arrange
+    import highspy
+
+    version = highspy.Highs().version()  # type: ignore[no-untyped-call]
+
+    # Act
+    log = _solve_with({}, tmp_path)
+
+    # Assert
+    assert log.lines[1].source is LogSource.COMPOSER
+    assert log.lines[1].text == f"Solving with HiGHS {version}"
 
 
 @requires_pypsa
