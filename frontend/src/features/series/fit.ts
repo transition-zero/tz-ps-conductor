@@ -645,6 +645,24 @@ export function fitTable(
 	};
 }
 
+/** One series, whose own labels are its times, fitted to `axis` as a file of one column. */
+export function fitSeries(
+	labels: readonly string[],
+	values: readonly ExtendedFloat[],
+	axis: TimeAxis,
+	choices: FitChoices,
+): FitRead {
+	const table: CsvTable = {
+		delimiter: ",",
+		columns: 2,
+		rows: labels.map((label, index) => ({
+			row: index + 1,
+			cells: [label, String(values[index])],
+		})),
+	};
+	return fitTable(table, { time: 0, values: [1] }, axis, choices);
+}
+
 const MONTHS = [
 	"Jan",
 	"Feb",

@@ -243,7 +243,7 @@ them is a review finding. Paths are under `src/`.
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
-| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf` | `features/series/fit` |
+| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; one series by its own labels, `fitSeries` | `features/series/fit` |
 | A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
@@ -252,7 +252,7 @@ them is a review finding. Paths are under `src/`.
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
 | One attribute across a type as a CSV | `writeWideCsv` | `features/series/csv` |
 | Download CSV of the matched set (capped at `DOWNLOAD_CAP` values, read eight components at a time), Download all of an output page, and Import a sheet | `DownloadMatchedButton`, `DOWNLOAD_CAP`, `DownloadAllButton`, `ImportSheetButton`, `saveCsv` | `features/series/wide-series-actions` |
-| Whether another network's axis is the same, and its series to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
+| Whether another network's axis is the same, and its series to copy, the same attribute first | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, which edits one series in a grid of its timesteps | `SeriesSheet` | `features/series/series-sheet` |
 | Every series of one attribute, eight components at a time: its search in the URL, its filters and its page | `AttributeSeriesPage`, `SERIES_SET`, `readSeriesSetSearch`, `filterFields`, `matchRows`, `pageOf` | `features/series/attribute-series-page`, `series-set` |
 | A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo into the series draft; saved values with the draft's numbers over them | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing`, `withEditedValues` | `features/series/series-cells`, `use-series-cell-editing` |
