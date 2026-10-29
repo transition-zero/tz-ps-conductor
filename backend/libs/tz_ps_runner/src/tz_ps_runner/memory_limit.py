@@ -1,41 +1,68 @@
-"""A hard limit on how much more memory this process may take, after which an allocation
-fails and Python raises ``MemoryError``.
+"""The memory limit of a solve process.
 
-The limit counts from what the process holds when it applies, because each platform counts
+Off Windows, the limit is a footprint ceiling, which the process that started the solve
+watches: what the solve uses, not what it reserves. A hard limit at
+``_HARD_LIMIT_FACTOR`` times the limit stops an allocation too large or too fast for the
+watch, after which an allocation fails and Python raises ``MemoryError``. On Windows the
+hard limit is the limit, and nothing watches.
+
+Both count from what the process holds when they apply, because each platform counts
 something a process already holds a lot of: Linux its data mappings, macOS its whole
 virtual map and Windows its committed memory."""
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
-_PROCESS_STATUS = Path("/proc/self/status")
 _BYTES_PER_KIB = 1024
+
+_HARD_LIMIT_FACTOR = 1 if sys.platform == "win32" else 2
+"""Above the 1.1 to 1.4 times the footprint that a PyPSA solve reserves on macOS. Windows
+counts committed memory, close enough to what a solve uses to stay the limit itself."""
 
 _NEAR_THE_LIMIT_BYTES = 64 * 1024**2
 """More than most allocations that fail at the limit ask for: a thread stack is 8 MiB, and
 DuckDB asks for far smaller blocks."""
 
+# The fields of /proc/<pid>/status that phys_footprint counts on macOS: the file pages a
+# process maps are left out, because the kernel can drop them.
+_FOOTPRINT_STATUS_FIELDS = ("RssAnon:", "RssShmem:", "VmSwap:")
+
 _ceiling_bytes: int | None = None
 
 
-def limit_memory(limit_bytes: int) -> None:
+def limit_memory(limit_bytes: int) -> int | None:
+    """Answers the footprint ceiling for the starting process to watch, or None on
+    Windows."""
     global _ceiling_bytes
-    ceiling = _read_counted_size() + limit_bytes
+    ceiling = _read_counted_size() + _HARD_LIMIT_FACTOR * limit_bytes
     if sys.platform == "win32":
         _limit_with_a_job_object(ceiling)
-    else:
-        _limit_with_rlimit(ceiling)
+        _ceiling_bytes = ceiling
+        return None
+    footprint_ceiling = read_footprint(os.getpid()) + limit_bytes
+    _limit_with_rlimit(ceiling)
     _ceiling_bytes = ceiling
+    return footprint_ceiling
 
 
 def is_near_the_memory_limit() -> bool:
-    """A library that fails to get memory may raise its own error, not ``MemoryError``, so
-    a failure while this answers True is most likely one to get memory."""
+    """Near the hard limit. A library that fails to get memory may raise its own error,
+    not ``MemoryError``, so a failure while this answers True is most likely one to get
+    memory."""
     if _ceiling_bytes is None:
         return False
     return _read_counted_size() + _NEAR_THE_LIMIT_BYTES >= _ceiling_bytes
+
+
+def read_footprint(pid: int) -> int:
+    """macOS's ``phys_footprint``, and on Linux the resident anonymous and shared memory
+    and the swap. Not on Windows."""
+    if sys.platform == "darwin":
+        return _read_phys_footprint(pid)
+    return _read_status_sizes(pid, _FOOTPRINT_STATUS_FIELDS)
 
 
 def _read_counted_size() -> int:
@@ -58,19 +85,23 @@ def _limit_with_rlimit(limit_bytes: int) -> None:
 
 
 def _read_data_size() -> int:
-    """``VmData`` is what Linux counts against ``RLIMIT_DATA``, in KiB."""
-    for line in _PROCESS_STATUS.read_text().splitlines():
-        if line.startswith("VmData:"):
-            return int(line.split()[1]) * _BYTES_PER_KIB
-    raise OSError(f"{_PROCESS_STATUS} holds no VmData line")
+    """``VmData`` is what Linux counts against ``RLIMIT_DATA``."""
+    return _read_status_sizes(os.getpid(), ("VmData:",))
+
+
+def _read_status_sizes(pid: int, fields: tuple[str, ...]) -> int:
+    """A field a kernel does not report counts as none; each is in KiB."""
+    lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+    return _BYTES_PER_KIB * sum(int(line.split()[1]) for line in lines if line.startswith(fields))
 
 
 if sys.platform == "darwin":
     import ctypes
 
-    # mach/task_info.h
+    # mach/task_info.h, and sys/resource.h
     _MACH_TASK_BASIC_INFO = 20
     _KERN_SUCCESS = 0
+    _RUSAGE_INFO_V0 = 0
 
     class _TimeValue(ctypes.Structure):
         _fields_ = [("seconds", ctypes.c_int32), ("microseconds", ctypes.c_int32)]
@@ -98,6 +129,28 @@ if sys.platform == "darwin":
         if status != _KERN_SUCCESS:
             raise OSError(f"task_info failed with kern_return_t {status}")
         return int(info.virtual_size)
+
+    class _RusageInfoV0(ctypes.Structure):
+        _fields_ = [
+            ("uuid", ctypes.c_uint8 * 16),
+            ("user_time", ctypes.c_uint64),
+            ("system_time", ctypes.c_uint64),
+            ("pkg_idle_wkups", ctypes.c_uint64),
+            ("interrupt_wkups", ctypes.c_uint64),
+            ("pageins", ctypes.c_uint64),
+            ("wired_size", ctypes.c_uint64),
+            ("resident_size", ctypes.c_uint64),
+            ("phys_footprint", ctypes.c_uint64),
+            ("proc_start_abstime", ctypes.c_uint64),
+            ("proc_exit_abstime", ctypes.c_uint64),
+        ]
+
+    def _read_phys_footprint(pid: int) -> int:
+        system = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+        info = _RusageInfoV0()
+        if system.proc_pid_rusage(pid, _RUSAGE_INFO_V0, ctypes.byref(info)) != 0:
+            raise OSError(ctypes.get_errno(), f"proc_pid_rusage failed for process {pid}")
+        return int(info.phys_footprint)
 
 
 if sys.platform == "win32":

@@ -405,10 +405,11 @@ disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 | 16 GiB machine | 6.4 GiB | 1 GiB |
 | 32 GiB machine | 12.8 GiB | 1 GiB |
 
-A solve fails with reason `out_of_memory`, and is not retried, when an allocation fails in
-Python (a `MemoryError`) or in a query (DuckDB's out-of-memory error). It fails the same
-way when any other error occurs while the solve is within 64 MiB of its limit, because a
-library that cannot get memory often reports its own error. A solve limit must be above
+A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
+goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
+(DuckDB's out-of-memory error). It fails the same way when any other error occurs while
+the solve is within 64 MiB of its hard limit, because a library that cannot get memory
+often reports its own error. A solve limit must be above
 `compute.memory_limit_bytes`, or the service does not start:
 
 ```json
@@ -419,9 +420,14 @@ A limit that you set wins over the fraction. Choose it so that it fits the machi
 container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory
 the API uses, must be less than the container's limit.
 
-The limit counts what the solve adds after it starts, on every platform. Linux counts
-the data address space, macOS the whole address space and Windows the committed memory,
-so what one solve can reach in resident memory depends on the platform.
+The limit counts what the solve adds after it starts, on every platform. On Linux and
+macOS it counts the memory the solve uses, not the memory it reserves: the service reads
+the solve process's footprint every 0.1 seconds and stops the solve when it goes over.
+macOS counts `phys_footprint`, which Activity Monitor shows as Memory, and Linux the
+resident anonymous and shared memory and the swap, without the files the process maps. A
+hard limit at twice the limit stops an allocation too large or too fast for that check:
+Linux counts the data address space against it, and macOS the whole address space. On
+Windows the hard limit is the limit itself, and counts the committed memory.
 
 A solve process that ends with no response cannot report `out_of_memory`, so it fails
 with reason `solver_error`. This occurs when a native library stops the

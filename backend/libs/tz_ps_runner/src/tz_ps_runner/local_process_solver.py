@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import multiprocessing
 import multiprocessing.connection
 import os
@@ -33,7 +34,7 @@ from tz_ps_ports import (
     set_log_context,
 )
 
-from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory
+from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory, read_footprint
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,10 @@ _EXIT_GRACE_SECONDS = 5.0
 
 # Not fork: the API process runs DBOS's threads, and a forked child keeps any lock they held.
 _CONTEXT = multiprocessing.get_context("spawn")
+
+# At the few GiB a second a solve can write, it passes its limit by well under a GiB
+# before it is killed.
+_FOOTPRINT_POLL_SECONDS = 0.1
 
 _BYTES_PER_MIB = 1024**2
 _BYTES_PER_GIB = 1024**3
@@ -125,7 +130,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
             with sender:
                 process = self._start_process(directory, request, sender)
             try:
-                response = self._read_the_response(receiver, request)
+                response = self._read_the_response(receiver, request, process)
             except SolveCancelledError:
                 # A cancelled child is still solving, so it gets no grace to exit.
                 process.kill()
@@ -145,15 +150,21 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
         return process
 
     def _read_the_response(
-        self, receiver: multiprocessing.connection.Connection, request: SolveRequest
+        self,
+        receiver: multiprocessing.connection.Connection,
+        request: SolveRequest,
+        process: multiprocessing.process.BaseProcess,
     ) -> SolveResponse | None:
         """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
         and its end of the pipe, open after it has answered."""
         checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
+        watch = _FootprintWatch(process)
         while True:
             try:
                 # On Windows, poll raises rather than answers once the child's end has closed.
-                is_ready = receiver.poll(checks.calculate_seconds_to_next())
+                is_ready = receiver.poll(
+                    min(checks.calculate_seconds_to_next(), watch.calculate_seconds_to_next())
+                )
                 message = receiver.recv() if is_ready else None
             except (EOFError, OSError):
                 return None
@@ -161,10 +172,21 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
                 request.log.write(message.lines)
             elif isinstance(message, _LogRecordFields):
                 message.write()
+            elif isinstance(message, _FootprintCeiling):
+                watch.set_ceiling(message.ceiling_bytes)
             elif message is not None:
                 response: SolveResponse = message
                 return response
+            if watch.is_over_the_ceiling():
+                return self._stop_over_the_ceiling(process, request)
             checks.validate_not_cancelled()
+
+    def _stop_over_the_ceiling(
+        self, process: multiprocessing.process.BaseProcess, request: SolveRequest
+    ) -> SolveErrorResponse:
+        process.kill()
+        logger.warning("solve %r ran out of memory", request.solve_id)
+        return _build_out_of_memory(self._settings.memory_limit_bytes)
 
 
 @dataclass(frozen=True)
@@ -179,6 +201,42 @@ class _LogRecordFields:
     def write(self) -> None:
         record = logging.makeLogRecord(self.fields)
         logging.getLogger(record.name).handle(record)
+
+
+@dataclass(frozen=True)
+class _FootprintCeiling:
+    ceiling_bytes: int
+
+
+class _FootprintWatch:
+    """Watches from this process, not from a thread in the solve process: a native call
+    that holds the GIL there would stall the watch while it allocates."""
+
+    def __init__(self, process: multiprocessing.process.BaseProcess) -> None:
+        self._process = process
+        self._ceiling_bytes: int | None = None
+        self._next = math.inf
+
+    def set_ceiling(self, ceiling_bytes: int) -> None:
+        self._ceiling_bytes = ceiling_bytes
+        self._next = time.monotonic()
+
+    def calculate_seconds_to_next(self) -> float:
+        return max(0.0, self._next - time.monotonic())
+
+    def is_over_the_ceiling(self) -> bool:
+        if self._ceiling_bytes is None or time.monotonic() < self._next:
+            return False
+        self._next = time.monotonic() + _FOOTPRINT_POLL_SECONDS
+        pid = self._process.pid
+        if pid is None:
+            return False
+        try:
+            footprint = read_footprint(pid)
+        except OSError:
+            # The process has ended, and the pipe says how.
+            return False
+        return footprint > self._ceiling_bytes
 
 
 class _CancelChecks:
@@ -250,17 +308,21 @@ def _serve_one_solve(
         channel.send(_answer_one_solve(settings, request, directory, channel))
 
 
+class _SolveProcessChannel(SolveProcessLog, Protocol):
+    def write_footprint_ceiling(self, ceiling_bytes: int) -> None: ...
+
+
 def _answer_one_solve(
     settings: SolveProcessSettings,
     request: SolveRequestRecord,
     directory: Path,
-    log: SolveProcessLog,
+    log: _SolveProcessChannel,
 ) -> SolveResponse:
     """Do not narrow the guard: an escape sends no response, and the starting process
     then reports a fault with no cause."""
     try:
         prepared = settings.build_prepared_solve(request, directory, log)
-        return _solve_under_the_limit(prepared, settings.memory_limit_bytes)
+        return _solve_under_the_limit(prepared, settings.memory_limit_bytes, log)
     except TransientSolveError as failure:
         return TransientSolveErrorResponse(detail=failure.detail)
     except SolveError as failure:
@@ -272,8 +334,12 @@ def _answer_one_solve(
         )
 
 
-def _solve_under_the_limit(prepared: PreparedSolve, limit_bytes: int) -> SolveResponse:
-    limit_memory(limit_bytes)
+def _solve_under_the_limit(
+    prepared: PreparedSolve, limit_bytes: int, channel: _SolveProcessChannel
+) -> SolveResponse:
+    footprint_ceiling = limit_memory(limit_bytes)
+    if footprint_ceiling is not None:
+        channel.write_footprint_ceiling(footprint_ceiling)
     try:
         prepared.solver.solve(prepared.request)
     except Exception as failure:
@@ -322,7 +388,7 @@ def _exit_once_ended(sentinel: int) -> None:
     os._exit(PARENT_GONE_EXIT_CODE)
 
 
-class _PipeChannel(SolveProcessLog):
+class _PipeChannel(_SolveProcessChannel):
     def __init__(self, sender: multiprocessing.connection.Connection) -> None:
         self._sender = sender
         # A solver may write its log from a thread of its own while the solve runs.
@@ -339,7 +405,12 @@ class _PipeChannel(SolveProcessLog):
     def write_log_record(self, record: logging.LogRecord) -> None:
         self.send(_LogRecordFields(_build_record_fields(record)))
 
-    def send(self, message: _LogLines | _LogRecordFields | SolveResponse) -> None:
+    def write_footprint_ceiling(self, ceiling_bytes: int) -> None:
+        self.send(_FootprintCeiling(ceiling_bytes))
+
+    def send(
+        self, message: _LogLines | _LogRecordFields | _FootprintCeiling | SolveResponse
+    ) -> None:
         with self._lock:
             self._sender.send(message)
 
