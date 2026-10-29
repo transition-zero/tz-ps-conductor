@@ -9,14 +9,14 @@ export interface ChartSeries {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}/;
-const ZONE = /(Z|[+-]\d{2}:?\d{2})$/i;
+const ZONE = /(Z|[+-]\d{2}(:?\d{2})?)$/i;
 
 // A label with no zone is read as UTC, so the axis does not move with the browser's zone.
 function seconds(label: string): number {
 	if (!DATE.test(label)) {
 		return Number.NaN;
 	}
-	const iso = label.replace(" ", "T");
+	const iso = label.replace(" ", "T").replace(/(T.*[+-]\d{2})$/, "$1:00");
 	return (
 		Date.parse(ZONE.test(iso) || !iso.includes("T") ? iso : `${iso}Z`) / 1000
 	);
@@ -43,8 +43,9 @@ export interface ChartLines {
 export function chartLines(
 	labels: readonly string[],
 	lines: readonly (readonly ExtendedFloat[])[],
+	positions = false,
 ): ChartLines {
-	const { xs, dated } = chartAxis(labels, labels.length);
+	const { xs, dated } = chartAxis(labels, labels.length, positions);
 	return {
 		xs,
 		ys: lines.map((values) => chartValues(values, labels.length)),
@@ -67,7 +68,14 @@ function chartValues(
 function chartAxis(
 	labels: readonly string[],
 	length: number,
+	positions = false,
 ): { xs: Float64Array; dated: boolean } {
+	if (positions) {
+		return {
+			xs: Float64Array.from({ length }, (_, index) => index),
+			dated: false,
+		};
+	}
 	const times = Float64Array.from({ length }, (_, index) =>
 		seconds(labels[index] ?? ""),
 	);
@@ -78,8 +86,10 @@ function chartAxis(
 				Number.isFinite(time) &&
 				(index === 0 || time > (times[index - 1] ?? 0)),
 		);
-	const positions = Float64Array.from({ length }, (_, index) => index);
-	return { xs: dated ? times : positions, dated };
+	return {
+		xs: dated ? times : Float64Array.from({ length }, (_, index) => index),
+		dated,
+	};
 }
 
 // The first index whose x is at least `x`, or whose x is above it when `above`.

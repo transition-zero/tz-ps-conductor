@@ -36,6 +36,8 @@ type LineChartProps = {
 	label: string;
 	height?: number;
 	points?: ChartPoints;
+	// Draws the x axis as positions even where the labels read as dates.
+	positions?: boolean;
 	// Opens zoomed to this many leading steps.
 	initialSteps?: number;
 } & (
@@ -66,6 +68,7 @@ export function LineChart({
 	label,
 	height = 160,
 	points,
+	positions,
 	initialSteps,
 }: LineChartProps) {
 	const shownLines = useMemo(
@@ -77,8 +80,9 @@ export function LineChart({
 			chartLines(
 				lines === undefined ? labels.slice(0, values.length) : labels,
 				shownLines.map((line) => line.values),
+				positions,
 			),
-		[labels, lines, values, shownLines],
+		[labels, lines, values, shownLines, positions],
 	);
 	const host = useRef<HTMLDivElement>(null);
 	const reset = useRef<() => void>(() => {});

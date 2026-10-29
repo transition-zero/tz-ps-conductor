@@ -227,6 +227,45 @@ test("the preview draws the file's points over the fitted series", async () => {
 	expect(legend.getByText("Loaded, hourly")).toBeInTheDocument();
 });
 
+test.each([
+	[
+		"an uneven dated axis",
+		["2030-01-01T00:00", "2030-01-02T00:00", "2030-01-09T00:00"],
+		[
+			"utc_time,pv",
+			"2030-01-01T00:00,1",
+			"2030-01-02T00:00,2",
+			"2030-01-09T00:00,3",
+		],
+	],
+	[
+		"labels with an offset",
+		["2030-01-01T00:00+01", "2030-01-01T01:00+01", "2030-01-01T02:00+01"],
+		[
+			"utc_time,pv",
+			"2030-01-01T00:00+01,1",
+			"2030-01-01T01:00+01,2",
+			"2030-01-01T02:00+01,3",
+		],
+	],
+])(
+	"the preview draws the file's points on %s",
+	async (_name, timesteps, rows) => {
+		// Arrange
+		arrangeSeries({ timesteps });
+		const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+
+		// Act
+		await choose(dialog, rows.join("\n"));
+
+		// Assert
+		const chart = dialog.getByRole("img", {
+			name: "The file's points and the fitted series",
+		});
+		expect(Number(chart.getAttribute("data-markers"))).toBeGreaterThan(0);
+	},
+);
+
 test("the drop zone states the 50 MB cap, and a larger file is refused before it is read", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
