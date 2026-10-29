@@ -1,0 +1,50 @@
+technology,parameter,value,unit
+CO2 storage tank,FOM,1.0,%/year
+CO2 storage tank,investment,3268.743,EUR/t_CO2
+CO2 storage tank,lifetime,25.0,years
+General liquid hydrocarbon storage (crude),FOM,6.25,%/year
+General liquid hydrocarbon storage (crude),investment,174.7634,EUR/m^3
+General liquid hydrocarbon storage (crude),lifetime,30.0,years
+OCGT,FOM,1.7795,%/year
+OCGT,VOM,6.0111,EUR/MWh
+OCGT,efficiency,0.41,per unit
+OCGT,investment,581.3949,EUR/kW
+OCGT,lifetime,25.0,years
+battery inverter,FOM,0.3375,%/year
+battery inverter,efficiency,0.96,per unit
+battery inverter,investment,213.9279,EUR/kW
+battery inverter,lifetime,10.0,years
+battery storage,investment,189.861,EUR/kWh
+battery storage,lifetime,25.0,years
+direct air capture,FOM,4.95,%/year
+direct air capture,compression-electricity-input,0.15,MWh/tCO2
+direct air capture,compression-heat-output,0.2,MWh/tCO2
+direct air capture,electricity-input,0.4,MWh_el/t_CO2
+direct air capture,heat-input,1.6,MWh_th/t_CO2
+direct air capture,heat-output,1.0,MWh/tCO2
+direct air capture,investment,7544007.6068,EUR/(tCO2/h)
+direct air capture,lifetime,20.0,years
+electrolysis,FOM,4.0,%/year
+electrolysis,efficiency,0.6217,per unit
+electrolysis,efficiency-heat,0.2228,per unit
+electrolysis,investment,1886.0019,EUR/kW_e
+electrolysis,lifetime,25.0,years
+hydrogen storage tank type 1 including compressor,FOM,1.1133,%/year
+hydrogen storage tank type 1 including compressor,investment,60.0469,EUR/kWh
+hydrogen storage tank type 1 including compressor,lifetime,30.0,years
+methanolisation,FOM,2.8,%/year
+methanolisation,capture rate,0.9,per unit
+methanolisation,carbondioxide-input,0.248,t_CO2/MWh_MeOH
+methanolisation,electricity-input,0.271,MWh_e/MWh_MeOH
+methanolisation,heat-output,0.1,MWh_th/MWh_MeOH
+methanolisation,hydrogen-input,1.138,MWh_H2/MWh_MeOH
+methanolisation,investment,1364.7451,EUR/kW_MeOH
+methanolisation,lifetime,30.0,years
+onwind,FOM,1.2167,%/year
+onwind,VOM,1.8033,EUR/MWh
+onwind,investment,1383.3059,EUR/kW
+onwind,lifetime,30.0,years
+solar,FOM,1.9495,%/year
+solar,VOM,0.0134,EUR/MWhel
+solar,investment,683.1462,EUR/kW_e
+solar,lifetime,40.0,years
