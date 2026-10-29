@@ -136,8 +136,52 @@ describe("selecting", () => {
 		await user.keyboard("{Escape}");
 
 		// Assert
-		await waitFor(() => expect(changes.at(-1)).toBeUndefined());
+		await waitFor(() =>
+			expect(changes.at(-1)).toEqual({
+				rowIds: ["p3"],
+				colIds: ["name"],
+			}),
+		);
 		expect(changes.some((range) => range?.rowIds.length === 2)).toBe(true);
+	});
+
+	test("onCellRangeChange gives the focused cell once the arrow keys leave no range", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const changes: (CellRange | undefined)[] = [];
+		renderRangeGrid({ onCellRangeChange: (range) => changes.push(range) });
+		await screen.findByTestId(gridTestId.cell("p2", "technology"));
+
+		// Act
+		await user.click(cell("p2", "technology"));
+		await user.keyboard("{ArrowDown}");
+
+		// Assert
+		await waitFor(() =>
+			expect(changes.at(-1)).toEqual({
+				rowIds: ["p3"],
+				colIds: ["technology"],
+			}),
+		);
+	});
+
+	test("onCellRangeChange gives a cell focused without a click, as a go-to does", async () => {
+		// Arrange
+		const changes: (CellRange | undefined)[] = [];
+
+		// Act
+		renderRangeGrid({
+			focusCell: { rowId: "p2", colId: "technology" },
+			onCellRangeChange: (range) => changes.push(range),
+		});
+
+		// Assert
+		await waitFor(() =>
+			expect(changes.at(-1)).toEqual({
+				rowIds: ["p2"],
+				colIds: ["technology"],
+			}),
+		);
 	});
 
 	test("Shift+Arrow grows the range from the cell clicked, past the columns that take no range", async () => {
