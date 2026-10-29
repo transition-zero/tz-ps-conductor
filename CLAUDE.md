@@ -21,6 +21,8 @@ tz-ps-composer/
   deploy/        # the image's config file for each DATABASE, and entrypoint.sh
   Dockerfile     # the full-stack image: frontend, release wheel, slim runtime
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
+  scripts/       # repo-wide developer scripts a root make target calls; each has a test
+                 # in backend/tests that puts a fake command on PATH
   .github/       # workflows/. See .github/CLAUDE.md: the rules every workflow follows.
   .gitignore     # single shared ignore file for the whole repo
 ```

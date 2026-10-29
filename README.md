@@ -308,6 +308,13 @@ you pass a config that names `storage.warehouse_url`, and the password in `PGPAS
 (`-e PGPASSWORD=…`). [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse)
 lists what the database needs. Any other value of `DATABASE` stops the build.
 
+To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
+in a container named `composer-db`, builds the image and serves it on
+http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
+(default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
+`composer`). Ctrl-C stops the app; the database keeps running.
+`make docker-postgresql-stop` removes the database container and keeps its folder.
+
 ### Import a network file
 
 To load a PyPSA NetCDF (`.nc`) file, open a project, select **New network**, then

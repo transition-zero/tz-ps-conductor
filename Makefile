@@ -1,4 +1,4 @@
-.PHONY: install dev lint test check bundle e2e
+.PHONY: install dev lint test check bundle e2e docker-postgresql docker-postgresql-stop
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -50,3 +50,11 @@ bundle:
 # Not part of `check`: it needs a browser and starts a backend per worker.
 e2e: bundle
 	$(MAKE) -C frontend e2e
+
+# The PostgreSQL image on :8080, against a PostgreSQL container that keeps its files in
+# POSTGRES_DATA (default .context/postgres). The stop target keeps that folder.
+docker-postgresql:
+	scripts/docker-postgresql.sh start
+
+docker-postgresql-stop:
+	scripts/docker-postgresql.sh stop
