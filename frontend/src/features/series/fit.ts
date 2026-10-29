@@ -256,6 +256,7 @@ function datedLayout(
 	time: number,
 	axis: Extract<TimeAxis, { kind: "dated" }>,
 	choices: FitChoices,
+	source?: string,
 ): Layout | { problem: string } {
 	const read: { point: Point; time: number }[] = [];
 	const zones = new Set<string>();
@@ -264,7 +265,10 @@ function datedLayout(
 		const instant = readInstant(text);
 		if (instant === undefined) {
 			return {
-				problem: `Row ${point.row}'s time ${text} is not an ISO 8601 date and time. ${EXAMPLE}`,
+				problem:
+					source === undefined
+						? `Row ${point.row}'s time ${text} is not an ISO 8601 date and time. ${EXAMPLE}`
+						: `${source}'s timestep ${point.row} is not an ISO 8601 date and time.`,
 			};
 		}
 		if (instant.zone !== undefined) {
@@ -589,6 +593,7 @@ export function fitTable(
 	{ time, values }: FitColumns,
 	axis: TimeAxis,
 	choices: FitChoices,
+	source?: string,
 ): FitRead {
 	const headers = tableHeaders(table);
 	const body: Point[] = [];
@@ -609,7 +614,7 @@ export function fitTable(
 	}
 	const layout =
 		axis.kind === "dated"
-			? datedLayout(body, time, axis, choices)
+			? datedLayout(body, time, axis, choices, source)
 			: labelLayout(body, time, axis);
 	if ("problem" in layout) {
 		return layout;
@@ -645,12 +650,16 @@ export function fitTable(
 	};
 }
 
-/** One series, whose own labels are its times, fitted to `axis` as a file of one column. */
+/**
+ * One series, whose own labels are its times, fitted to `axis` as a file of one column.
+ * `source` names the network it came from, which a refusal then blames in place of a file.
+ */
 export function fitSeries(
 	labels: readonly string[],
 	values: readonly ExtendedFloat[],
 	axis: TimeAxis,
 	choices: FitChoices,
+	source: string,
 ): FitRead {
 	const table: CsvTable = {
 		delimiter: ",",
@@ -660,7 +669,7 @@ export function fitSeries(
 			cells: [label, String(values[index])],
 		})),
 	};
-	return fitTable(table, { time: 0, values: [1] }, axis, choices);
+	return fitTable(table, { time: 0, values: [1] }, axis, choices, source);
 }
 
 const MONTHS = [

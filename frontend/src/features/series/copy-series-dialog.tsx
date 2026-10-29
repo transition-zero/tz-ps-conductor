@@ -262,8 +262,9 @@ function CopySeries({
 						series.data.values,
 						readAxis(labels),
 						{ years, between },
+						chosen.network,
 					),
-		[series.data, differs, labels, years, between],
+		[series.data, differs, labels, years, between, chosen.network],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
 	const fittedColumn = fitted?.columns[0];
