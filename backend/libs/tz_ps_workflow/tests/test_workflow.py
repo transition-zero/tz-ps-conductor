@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.workflow_steps import count_components, load
+from tz_ps_testing.workflow_steps import calculate_component_count, load
 from tz_ps_workflow import DuplicateStepError, Output, Var, Workflow
 
 
@@ -20,8 +20,10 @@ def test_a_copy_changes_apart_from_the_workflow_it_copies() -> None:
         Workflow("cheap-gas").add_variable("base", NetworkRef).add_step("load", load, Var("base"))
     )
 
-    copied = original.copy().add_step("count", count_components, Output("load"), "Generator")
-    original.add_step("count", count_components, Output("load"), "Generator")
+    copied = original.copy().add_step(
+        "count", calculate_component_count, Output("load"), "Generator"
+    )
+    original.add_step("count", calculate_component_count, Output("load"), "Generator")
 
     with pytest.raises(DuplicateStepError):
-        copied.add_step("count", count_components, Output("load"), "Generator")
+        copied.add_step("count", calculate_component_count, Output("load"), "Generator")

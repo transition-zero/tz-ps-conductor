@@ -11,13 +11,13 @@ from typing import cast
 import pytest
 from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
-    count_components,
+    build_unchanged_network,
+    calculate_component_count,
     load,
     remove_components,
+    set_component_values,
     set_description,
     set_marginal_cost,
-    undecorated,
-    update_component,
 )
 from tz_ps_workflow import (
     DuplicateStepError,
@@ -159,11 +159,13 @@ def test_add_step_refuses_a_value_that_its_annotation_would_convert() -> None:
 
 def test_add_step_refuses_a_reference_of_the_wrong_type() -> None:
     with pytest.raises(TypeMismatchError, match="'count'.*'net'.*NetworkRef"):
-        _start_workflow().add_step("count", count_components, Var("base"), "Generator")
+        _start_workflow().add_step("count", calculate_component_count, Var("base"), "Generator")
 
 
 def test_add_step_refuses_an_output_before_it_that_does_not_fit_its_first_parameter() -> None:
-    workflow = _start_workflow().add_step("count", count_components, component_type="Generator")
+    workflow = _start_workflow().add_step(
+        "count", calculate_component_count, component_type="Generator"
+    )
 
     with pytest.raises(TypeMismatchError, match="'cost'.*'net'.*int"):
         workflow.add_step("cost", set_marginal_cost, generator="gas", cost_per_mwh=35.0)
@@ -174,7 +176,11 @@ def test_add_step_accepts_a_reference_whose_type_a_wider_parameter_holds() -> No
         _start_workflow()
         .add_step("cost", set_marginal_cost, generator="gas", cost_per_mwh=Var("plants"))
         .add_step(
-            "fuel", update_component, component_type="Generator", name="gas", carrier=Var("cost")
+            "fuel",
+            set_component_values,
+            component_type="Generator",
+            name="gas",
+            carrier=Var("cost"),
         )
         .add_step("describe", set_description, description=Var("base"))
     )
@@ -189,13 +195,13 @@ def test_add_step_checks_each_value_of_a_variable_number_of_arguments() -> None:
         workflow.add_step("again", remove_components, Output("load"), "Generator", "c", 4)
     with pytest.raises(TypeMismatchError, match="'attributes'"):
         workflow.add_step(
-            "update", update_component, component_type="Generator", name="a", p_nom=Var("base")
+            "update", set_component_values, component_type="Generator", name="a", p_nom=Var("base")
         )
 
 
 def test_add_step_refuses_a_function_with_no_step_decorator() -> None:
-    with pytest.raises(NotAStepError, match="'undecorated'"):
-        _start_workflow().add_step("plain", undecorated)
+    with pytest.raises(NotAStepError, match="'build_unchanged_network'"):
+        _start_workflow().add_step("plain", build_unchanged_network)
 
 
 @pytest.mark.parametrize(
@@ -231,7 +237,7 @@ def test_add_step_refuses_a_value_for_an_annotation_pydantic_cannot_check(
 def test_add_step_refuses_a_value_only_a_lax_check_would_take() -> None:
     with pytest.raises(TypeMismatchError, match="'attributes'.*True"):
         _start_workflow().add_step(
-            "update", update_component, component_type="Generator", name="gas", p_nom=True
+            "update", set_component_values, component_type="Generator", name="gas", p_nom=True
         )
 
 
@@ -291,7 +297,9 @@ def test_add_step_refuses_a_step_defined_inside_another_function() -> None:
 
 def test_add_step_refuses_an_output_of_a_step_the_workflow_does_not_hold() -> None:
     with pytest.raises(StepNotFoundError, match="'nowhere'"):
-        _start_workflow().add_step("count", count_components, Output("nowhere"), "Generator")
+        _start_workflow().add_step(
+            "count", calculate_component_count, Output("nowhere"), "Generator"
+        )
 
 
 def test_add_step_refuses_a_variable_the_workflow_does_not_hold() -> None:
@@ -309,7 +317,7 @@ def test_add_step_refuses_a_step_id_the_workflow_already_holds() -> None:
 )
 def test_add_step_refuses_a_malformed_step_id(step_id: str) -> None:
     with pytest.raises(MalformedNameError, match=repr(step_id)):
-        _start_workflow().add_step(step_id, count_components, component_type="Generator")
+        _start_workflow().add_step(step_id, calculate_component_count, component_type="Generator")
 
 
 class _Colour(Enum):
@@ -345,7 +353,7 @@ def test_add_step_refuses_an_enum_defined_in_main(notebook_cell: dict[str, objec
 def test_add_step_refuses_the_keyword_id() -> None:
     with pytest.raises(ReservedNameError, match="'id'"):
         _start_workflow().add_step(
-            "update", update_component, component_type="Generator", name="gas", id="other"
+            "update", set_component_values, component_type="Generator", name="gas", id="other"
         )
 
 
@@ -354,7 +362,7 @@ def test_add_step_refuses_a_keyword_that_is_not_a_python_name() -> None:
 
     with pytest.raises(MalformedNameError, match="'p nom'"):
         _start_workflow().add_step(
-            "update", update_component, component_type="Generator", name="gas", **attributes
+            "update", set_component_values, component_type="Generator", name="gas", **attributes
         )
 
 

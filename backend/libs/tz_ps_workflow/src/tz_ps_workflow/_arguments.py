@@ -73,12 +73,12 @@ def _is_first_parameter_unbound(function: Callable[..., object], arguments: Step
 def _validate_arguments(graph: WorkflowGraph, call: StepCall) -> None:
     signature = inspect.signature(call.function)
     annotations = get_annotations(call.function)
-    for name, value in _iterate_bound_values(signature, _bind(signature, call)):
+    for name, value in _iterate_bound_values(signature, _build_bound_arguments(signature, call)):
         place = f"step {call.step_id!r}, argument {name!r},"
         _validate_argument(graph, value, annotations[name], place)
 
 
-def _bind(signature: inspect.Signature, call: StepCall) -> inspect.BoundArguments:
+def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> inspect.BoundArguments:
     keywords = dict(call.keywords)
     for name in keywords:
         validate_keyword_name(call.step_id, name)

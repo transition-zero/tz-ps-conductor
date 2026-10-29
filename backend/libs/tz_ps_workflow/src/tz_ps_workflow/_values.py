@@ -68,12 +68,12 @@ def _is_named_member(member: Enum) -> bool:
     return getattr(type(member), name, None) is member
 
 
-def _are_plain_items(items: Iterable[object]) -> bool:
+def _is_plain_collection(items: Iterable[object]) -> bool:
     return all(_is_plain_value(item) for item in items)
 
 
-def _are_plain_entries(entries: dict[object, object]) -> bool:
-    return _are_plain_items(entries) and _are_plain_items(entries.values())
+def _is_plain_mapping(entries: dict[object, object]) -> bool:
+    return _is_plain_collection(entries) and _is_plain_collection(entries.values())
 
 
 def _is_always_plain(value: object) -> bool:
@@ -87,7 +87,7 @@ _IS_PLAIN_BY_TYPE: Final[dict[type, Callable[[Any], bool]]] = {
     int: _is_always_plain,
     str: _is_always_plain,
     float: math.isfinite,
-    tuple: _are_plain_items,
-    list: _are_plain_items,
-    dict: _are_plain_entries,
+    tuple: _is_plain_collection,
+    list: _is_plain_collection,
+    dict: _is_plain_mapping,
 }
