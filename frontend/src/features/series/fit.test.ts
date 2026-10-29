@@ -209,6 +209,14 @@ const ROWS: Row[] = [
 		notes: ["Same resolution, so nothing is filled."],
 		offers: { years: false, between: false },
 	},
+	{
+		name: "a semicolon file with no header row keeps its first row's decimal-comma value",
+		file: "d1h1;0,5\nd1h2;0,75",
+		axis: ["d1h1", "d1h2"],
+		choices: LINE,
+		values: [0.5, 0.75],
+		notes: [],
+	},
 ];
 
 describe("fitting a file to the network's timesteps", () => {

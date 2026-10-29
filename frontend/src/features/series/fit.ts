@@ -189,12 +189,12 @@ function cell(cells: readonly string[], column: number): string {
 	return unguardFormula((cells[column] ?? "").trim());
 }
 
-function isHeader(cells: readonly string[]): boolean {
+function isHeader(cells: readonly string[], delimiter: string): boolean {
 	return (
 		cells.some((text) => text.trim() !== "") &&
 		cells.every(
 			(text) =>
-				readValue(text) === undefined &&
+				readValue(text, delimiter) === undefined &&
 				readInstant(unguardFormula(text.trim())) === undefined,
 		)
 	);
@@ -203,7 +203,7 @@ function isHeader(cells: readonly string[]): boolean {
 /** The first row's names, when it holds no value and no time. */
 export function tableHeaders(table: CsvTable): string[] | undefined {
 	const first = table.rows[0];
-	return first !== undefined && isHeader(first.cells)
+	return first !== undefined && isHeader(first.cells, table.delimiter)
 		? Array.from({ length: table.columns }, (_, index) =>
 				cell(first.cells, index),
 			)
