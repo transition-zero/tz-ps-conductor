@@ -12,14 +12,14 @@ import pytest
 from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
     Fuel,
-    count_components,
+    calculate_component_count,
     load,
     remove_components,
     save,
     set_carrier,
+    set_component_values,
     set_description,
     set_marginal_cost,
-    update_component,
 )
 from tz_ps_workflow import Output, Var, Workflow
 
@@ -47,12 +47,12 @@ _RETIRE_COAL = """\
 from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
     Fuel,
-    count_components,
+    calculate_component_count,
     load,
     remove_components,
     save,
     set_carrier,
-    update_component,
+    set_component_values,
 )
 
 
@@ -79,7 +79,7 @@ def retire_coal_and_raise_the_cost_of_gas(
         carrier=Fuel.GAS,
         id="recarry",
     )
-    raise_gas_output = update_component(
+    raise_gas_output = set_component_values(
         recarry_output,
         component_type="Generator",
         name="gas-plant-1",
@@ -87,7 +87,7 @@ def retire_coal_and_raise_the_cost_of_gas(
         carrier=fuel,
         id="raise-gas",
     )
-    count_components(load_output, "Generator", id="count")
+    calculate_component_count(load_output, "Generator", id="count")
     save(raise_gas_output, title=title, id="save")
 """
 
@@ -155,13 +155,13 @@ def _build_retire_coal() -> Workflow:
         .add_step("recarry", set_carrier, generators=_GAS_PLANTS, carrier=Fuel.GAS)
         .add_step(
             "raise-gas",
-            update_component,
+            set_component_values,
             component_type="Generator",
             name="gas-plant-1",
             marginal_cost=Var("gas_cost_per_mwh"),
             carrier=Var("fuel"),
         )
-        .add_step("count", count_components, Output("load"), "Generator")
+        .add_step("count", calculate_component_count, Output("load"), "Generator")
         .add_step("save", save, Output("raise-gas"), title=Var("title"))
     )
 
@@ -263,7 +263,7 @@ def test_the_same_graph_generates_an_equal_module_again(tmp_path: Path) -> None:
 _CHILD_BUILD = """\
 import sys
 from tz_ps_models import NetworkRef
-from tz_ps_testing.workflow_steps import Fuel, count_components, load, set_carrier
+from tz_ps_testing.workflow_steps import Fuel, calculate_component_count, load, set_carrier
 from tz_ps_workflow import Output, Var, Workflow
 
 (
@@ -272,7 +272,7 @@ from tz_ps_workflow import Output, Var, Workflow
     .add_variable("fuel", Fuel, default=Fuel.COAL)
     .add_step("load", load, Var("base"))
     .add_step("recarry", set_carrier, generators=("a", "b"), carrier=Var("fuel"))
-    .add_step("count", count_components, Output("load"), "Generator")
+    .add_step("count", calculate_component_count, Output("load"), "Generator")
     .write(sys.argv[1])
 )
 """
@@ -343,7 +343,7 @@ def test_only_an_output_that_a_later_step_reads_gets_a_name(tmp_path: Path) -> N
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
         .add_step("cost", set_marginal_cost, generator="gas", cost_per_mwh=35.0)
-        .add_step("count", count_components, Output("load"), "Generator")
+        .add_step("count", calculate_component_count, Output("load"), "Generator")
         .write(tmp_path / "unread.py")
     )
 

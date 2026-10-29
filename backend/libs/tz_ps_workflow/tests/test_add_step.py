@@ -16,8 +16,8 @@ from tz_ps_testing.workflow_steps import (
     calculate_component_count,
     load,
     remove_components,
-    set_component_values,
     save,
+    set_component_values,
     set_description,
     set_marginal_cost,
 )
