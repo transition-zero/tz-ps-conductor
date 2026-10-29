@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { renderWithQuery, screen, within } from "#/test/render";
+import { expect, test, vi } from "vitest";
+import { renderWithQuery, screen, userEvent, within } from "#/test/render";
 import { ColumnPicker } from "./column-picker";
 import type { CsvTable } from "./csv";
 
@@ -32,4 +32,76 @@ test("The preview shows the first eight rows that are not blank and reads no fur
 	expect(body.getByText("r11")).toBeInTheDocument();
 	expect(body.queryByText("r12")).not.toBeInTheDocument();
 	expect(furthest).toBeLessThan(20);
+});
+
+function wideTable(columns: number): CsvTable {
+	return {
+		delimiter: ",",
+		columns,
+		rows: [
+			{
+				row: 1,
+				cells: Array.from({ length: columns }, (_, index) => `h${index + 1}`),
+			},
+			{
+				row: 2,
+				cells: Array.from({ length: columns }, (_, index) => `${index + 1}`),
+			},
+		],
+	};
+}
+
+test("A wide file shows its first 20 columns and says how many there are", () => {
+	// Arrange
+	const table = wideTable(200);
+
+	// Act
+	renderWithQuery(
+		<ColumnPicker table={table} roles={new Map()} onPick={() => {}} />,
+	);
+
+	// Assert
+	const picker = within(screen.getByRole("table", { name: "File columns" }));
+	expect(picker.getAllByRole("button", { name: /^Column \d+/ })).toHaveLength(
+		20,
+	);
+	expect(screen.getByText("20 of 200 columns")).toBeInTheDocument();
+});
+
+test("Picking a column the table does not show from the list picks it", async () => {
+	// Arrange
+	const table = wideTable(200);
+	const onPick = vi.fn();
+	renderWithQuery(
+		<ColumnPicker table={table} roles={new Map()} onPick={onPick} />,
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("combobox", { name: "Pick a column" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Column 150: h150" }),
+	);
+
+	// Assert
+	expect(onPick).toHaveBeenCalledExactlyOnceWith(149);
+});
+
+test("A narrow file shows every column and no list", () => {
+	// Arrange
+	const table = wideTable(10);
+
+	// Act
+	renderWithQuery(
+		<ColumnPicker table={table} roles={new Map()} onPick={() => {}} />,
+	);
+
+	// Assert
+	const picker = within(screen.getByRole("table", { name: "File columns" }));
+	expect(picker.getAllByRole("button", { name: /^Column \d+/ })).toHaveLength(
+		10,
+	);
+	expect(screen.queryByText(/ of 10 columns/)).not.toBeInTheDocument();
+	expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 });
