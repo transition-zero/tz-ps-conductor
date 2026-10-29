@@ -7,11 +7,13 @@ import { readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import { progressToast } from "#/lib/progress-toast";
 import { saveFile } from "#/lib/save-file";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
 import { Button } from "#/ui/components/button";
 import { seriesHeader, writeWideCsv } from "./csv";
+import { ImportSheetDialog } from "./import-sheet-dialog";
 import { withEditedValues } from "./series-cells";
 import type { SeriesCells } from "./series-draft";
 import {
@@ -19,7 +21,6 @@ import {
 	readAttributeSeries,
 } from "./series-read";
 import { PAGE_SIZE } from "./series-set";
-import { WideUploadDialog } from "./wide-upload-dialog";
 
 export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
@@ -182,18 +183,22 @@ export function DownloadAllButton({
 	);
 }
 
-export function UploadAllButton({
+export function ImportSheetButton({
 	network,
 	type,
 	componentType,
 	field,
 	components,
+	held,
+	version,
 }: {
 	network: Network;
 	type: string;
 	componentType: string;
 	field: FieldDescription;
-	components: readonly string[] | undefined;
+	components: readonly ComponentBody[];
+	held: Readonly<Record<string, number>>;
+	version: string;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -201,19 +206,20 @@ export function UploadAllButton({
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={
-					(network.timesteps ?? []).length === 0 || components === undefined
-				}
+				disabled={(network.timesteps ?? []).length === 0}
 				onClick={() => setOpen(true)}
 			>
 				<UploadSimpleIcon data-icon="inline-start" />
-				Upload for all {typeLabel(type)}…
+				Import a sheet
 			</Button>
-			<WideUploadDialog
+			<ImportSheetDialog
 				network={network}
 				type={type}
 				componentType={componentType}
 				field={field}
+				components={components}
+				held={held}
+				version={version}
 				open={open}
 				onOpenChange={setOpen}
 			/>

@@ -29,7 +29,7 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
-import { LABELS, serveTypeSeries } from "#/test/series";
+import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
 
 const downloads = captureDownloads();
@@ -142,9 +142,10 @@ test("Download CSV writes every matched generator's series, not only the page's,
 	]);
 });
 
-test("a downloaded file uploaded for all generators is all unchanged", async () => {
+test("a downloaded file imported through Import a sheet matches every column and writes the same values back, reading no series to plan", async () => {
 	// Arrange
-	arrangeSet();
+	const reads = arrangeSet();
+	const patches = capturePatches();
 	await renderSet();
 	await userEvent.click(
 		await screen.findByRole("button", {
@@ -153,30 +154,30 @@ test("a downloaded file uploaded for all generators is all unchanged", async () 
 	);
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	const text = (await downloads[0]?.text) ?? "";
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	reads.length = 0;
 
 	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "Upload for all generators…" }),
-	);
+	await userEvent.click(screen.getByRole("button", { name: "Import a sheet" }));
 	const dialog = within(
-		await screen.findByRole("dialog", {
-			name: "Upload p_max_pu for every generator",
-		}),
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
 	);
 	await userEvent.upload(
-		dialog.getByLabelText("CSV file"),
+		dialog.getByLabelText("File", { selector: "input" }),
 		new File([text], "generators-p_max_pu.csv", { type: "text/csv" }),
 	);
-	await userEvent.click(
-		dialog.getByRole("button", { name: "Save as a new version" }),
-	);
+	const columns = within(await dialog.findByRole("list", { name: "Columns" }));
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"Nothing to save: the file holds the p_max_pu of every generator already.",
-		),
-	).toBeInTheDocument();
+	expect(columns.getAllByText("Replaces its series")).toHaveLength(19);
+	expect(columns.queryByText("New series")).not.toBeInTheDocument();
+	expect(dialog.getByText("19 replaced")).toBeInTheDocument();
+	expect(reads).toEqual([]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 19 series" }),
+	);
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]?.body).toEqual({ generators: { p_max_pu: HELD } });
 });
 
 test("a matched set past ten million values is refused with its count before any series is read", async () => {
