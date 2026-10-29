@@ -1,4 +1,5 @@
 import {
+	ChartLineIcon,
 	CursorTextIcon,
 	PlusIcon,
 	TrashIcon,
@@ -36,7 +37,7 @@ import {
 	getListFrameworkComponentTypesSuspenseQueryOptions,
 } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
-import { Button } from "#/ui/components/button";
+import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
@@ -67,6 +68,7 @@ import { draftEdits } from "./grid/draft-edits";
 import {
 	defaultColumns,
 	gridFields,
+	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
 } from "./grid/grid-fields";
@@ -294,6 +296,10 @@ export function ComponentTypeGridPage({
 		];
 	};
 
+	const seriesPageField =
+		fields.find((field) => Object.keys(series[field.name] ?? {}).length > 0) ??
+		fields.find(isSeriesCapable);
+
 	const costField = fields.find((field) =>
 		costCalculatorHelper.offers(field, type),
 	);
@@ -384,6 +390,21 @@ export function ComponentTypeGridPage({
 					</PageHeaderSubtitle>
 				</PageHeaderHeading>
 				<PageHeaderActions>
+					{seriesPageField !== undefined && (
+						<Link
+							to="/projects/$project/networks/$name/components/$type/series/$attribute"
+							params={{
+								project,
+								name: network,
+								type,
+								attribute: seriesPageField.name,
+							}}
+							className={buttonVariants({ size: "sm" })}
+						>
+							<ChartLineIcon data-icon="inline-start" />
+							Edit series
+						</Link>
+					)}
 					<NetworkButtons network={networkRead} />
 				</PageHeaderActions>
 			</PageHeader>

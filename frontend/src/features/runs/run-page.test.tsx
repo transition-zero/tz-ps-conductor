@@ -562,7 +562,7 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(
 		await within(
 			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p")),
-		).findByText("series · 3"),
+		).findByText("Series · 3"),
 	).toBeInTheDocument();
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
@@ -730,7 +730,7 @@ test("the solved grid shows each output family member a row or a series holds, a
 	expect(
 		await within(
 			screen.getByTestId(gridTestId.cell("ccgt", "flow_out[carriers=power]")),
-		).findByText("series · 3"),
+		).findByText("Series · 3"),
 	).toBeInTheDocument();
 	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
 });

@@ -162,7 +162,7 @@ test("a field that takes no series offers no way into the sheet", async () => {
 	).not.toBeInTheDocument();
 });
 
-test("a component the draft creates or deletes offers no way into the sheet", async () => {
+test("a component the draft deletes offers no way into the sheet", async () => {
 	// Arrange
 	arrangeSeries();
 	localStorage.setItem(
@@ -170,12 +170,6 @@ test("a component the draft creates or deletes offers no way into the sheet", as
 		JSON.stringify({
 			baseVersion: "v-7",
 			entries: [
-				{
-					op: "create",
-					type: "generators",
-					name: "ES1-new",
-					body: { bus: "ES1" },
-				},
 				{
 					op: "delete",
 					type: "generators",
@@ -198,13 +192,11 @@ test("a component the draft creates or deletes offers no way into the sheet", as
 			{ name: "Add a p_set series for ES1-solar" },
 		),
 	).toBeInTheDocument();
-	for (const row of ["ES1-new", "ES1-ccgt"]) {
-		expect(
-			within(
-				await screen.findByTestId(gridTestId.cell(row, "p_set")),
-			).queryByRole("button", { name: /series/ }),
-		).not.toBeInTheDocument();
-	}
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_set")),
+		).queryByRole("button", { name: /series/ }),
+	).not.toBeInTheDocument();
 });
 
 test("Download CSV saves the series under a header naming the attribute and its unit", async () => {

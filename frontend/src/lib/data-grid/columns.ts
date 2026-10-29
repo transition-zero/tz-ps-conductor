@@ -1,7 +1,7 @@
 import type { CellClassParams, ColDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import { cn } from "cn";
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { GridEditionName } from "./edition";
 import { type DataGridEditorProps, PopupEditor } from "./editor";
 import { SubtitledHeader } from "./header";
@@ -45,6 +45,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
 	headerSubtitle?: string;
+	// Shown at the far end of the header, and does not sort the column when clicked.
+	headerEnd?: ReactNode;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Answers whether it took the key; if not, the grid handles Space as usual.
@@ -77,6 +79,7 @@ export function toColDef<TRow>(
 		numeric,
 		cellClass,
 		headerSubtitle,
+		headerEnd,
 		editable,
 		editor,
 		onSpace,
@@ -138,12 +141,15 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerSubtitle === undefined
+		...(headerSubtitle === undefined && headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
 						innerHeaderComponent: SubtitledHeader,
-						innerHeaderComponentParams: { subtitle: headerSubtitle },
+						innerHeaderComponentParams: {
+							subtitle: headerSubtitle,
+							end: headerEnd,
+						},
 					},
 				}),
 		...(numeric
