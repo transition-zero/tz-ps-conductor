@@ -1,3 +1,5 @@
+import { formatCount } from "#/lib/format-number";
+
 export const IMPORT_CAP = 20_000_000;
 
 export const NOT_IMPORTED = "";
@@ -31,7 +33,7 @@ export function listed(names: readonly string[], shown = 3): string {
 	const named = names.slice(0, shown);
 	const more = names.length - named.length;
 	if (more > 0) {
-		return `${named.join(", ")} and ${more.toLocaleString("en-GB")} more`;
+		return `${named.join(", ")} and ${formatCount(more)} more`;
 	}
 	return named.length <= 1
 		? (named[0] ?? "")
