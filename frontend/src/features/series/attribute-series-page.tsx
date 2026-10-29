@@ -94,7 +94,10 @@ import {
 import { SeriesSetFilters } from "./series-set-filters";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
-import { DownloadMatchedButton, UploadAllButton } from "./wide-series-actions";
+import {
+	DownloadMatchedButton,
+	ImportSheetButton,
+} from "./wide-series-actions";
 
 export const SERIES_SET =
 	"/projects/$project/networks/$name/components/$type/series";
@@ -211,7 +214,6 @@ export function AttributeSeriesPage({
 		[saved, search, filters, held],
 	);
 	const page = pageOf(matched, search.page);
-	const everyName = useMemo(() => saved.items.map((row) => row.name), [saved]);
 	const matchedNames = useMemo(() => matched.map((row) => row.name), [matched]);
 	const noun = typeLabel(type);
 
@@ -309,7 +311,8 @@ export function AttributeSeriesPage({
 			readOnly={isReadOnly(field, networkRead.version_id, current.version_id)}
 			rows={page.rows}
 			held={held}
-			everyName={everyName}
+			everyRow={saved.items}
+			indexVersion={index.version_id}
 			matchedNames={matchedNames}
 			componentType={description.component_type}
 			header={header}
@@ -459,7 +462,8 @@ function SeriesSetBoard({
 	readOnly,
 	rows: components,
 	held,
-	everyName,
+	everyRow,
+	indexVersion,
 	matchedNames,
 	componentType,
 	header,
@@ -468,7 +472,8 @@ function SeriesSetBoard({
 }: {
 	project: string;
 	name: string;
-	everyName: readonly string[];
+	everyRow: readonly ComponentBody[];
+	indexVersion: string;
 	matchedNames: readonly string[];
 	componentType: string;
 	header: ReactNode;
@@ -722,12 +727,14 @@ function SeriesSetBoard({
 											version={version}
 										/>
 										{!readOnly && (
-											<UploadAllButton
+											<ImportSheetButton
 												network={network}
 												type={type}
 												componentType={componentType}
 												field={field}
-												components={everyName}
+												components={everyRow}
+												held={held}
+												version={indexVersion}
 											/>
 										)}
 									</>

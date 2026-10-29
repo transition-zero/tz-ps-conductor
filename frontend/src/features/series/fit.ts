@@ -724,8 +724,12 @@ function filledSameWay(
 		: `${formatCount(count)} ${what}s ${verb[1]}, so they are filled the same way.`;
 }
 
-/** The fit's notes for one column, in plain sentences, in the order the dialog shows them. */
-export function fitSummary(fit: Fit, column: FittedColumn): string[] {
+/**
+ * The fit's notes in plain sentences, in the order the dialog shows them. With a
+ * `column` they include what its own gaps and ends needed; without one, only what holds
+ * for the whole file.
+ */
+export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
 	const notes: string[] = [];
 	if (file.kind === "dated") {
@@ -778,12 +782,12 @@ export function fitSummary(fit: Fit, column: FittedColumn): string[] {
 				`${plural(file.outside, "time")} of the file ${file.outside === 1 ? "falls" : "fall"} outside the network's timesteps, so ${file.outside === 1 ? "it is" : "they are"} left out.`,
 			);
 		}
-		if (column.heldStart > 0) {
+		if (column !== undefined && column.heldStart > 0) {
 			notes.push(
 				`The file starts at ${minute(file.start)}, so the first ${plural(column.heldStart, "timestep")} hold its first value.`,
 			);
 		}
-		if (column.heldEnd > 0) {
+		if (column !== undefined && column.heldEnd > 0) {
 			notes.push(
 				`The file ends at ${minute(file.end)}, so the last ${plural(column.heldEnd, "timestep")} hold its last value.`,
 			);
@@ -801,7 +805,7 @@ export function fitSummary(fit: Fit, column: FittedColumn): string[] {
 				`${listed(file.repeated)} ${file.repeated.length === 1 ? "appears" : "appear"} twice, so the first value is kept.`,
 			);
 		}
-		const gaps = column.filled - column.empty;
+		const gaps = column === undefined ? 0 : column.filled - column.empty;
 		if (gaps > 0) {
 			notes.push(
 				filledSameWay(gaps, "timestep", [
@@ -811,7 +815,7 @@ export function fitSummary(fit: Fit, column: FittedColumn): string[] {
 			);
 		}
 	}
-	if (column.empty > 0) {
+	if (column !== undefined && column.empty > 0) {
 		notes.push(
 			filledSameWay(column.empty, "value", [
 				"in the file is empty",
@@ -819,7 +823,11 @@ export function fitSummary(fit: Fit, column: FittedColumn): string[] {
 			]),
 		);
 	}
-	if (column.filled === 0 && !(file.kind === "dated" && file.finer)) {
+	const filled =
+		column === undefined
+			? fit.columns.some((read) => "filled" in read && read.filled > 0)
+			: column.filled > 0;
+	if (!filled && !(file.kind === "dated" && file.finer)) {
 		notes.push("Same resolution, so nothing is filled.");
 	}
 	return notes;

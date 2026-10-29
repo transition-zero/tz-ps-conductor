@@ -38,6 +38,8 @@ type LineChartProps = {
 	points?: ChartPoints;
 	// Opens zoomed to this many leading steps.
 	initialSteps?: number;
+	// A bare line: no axes, hover or zoom.
+	compact?: boolean;
 } & (
 	| { values: readonly ExtendedFloat[]; lines?: undefined }
 	// Several lines over `labels`, with a legend naming them and the span shown.
@@ -67,6 +69,7 @@ export function LineChart({
 	height = 160,
 	points,
 	initialSteps,
+	compact = false,
 }: LineChartProps) {
 	const shownLines = useMemo(
 		() => lines ?? [{ name: label, values }],
@@ -111,6 +114,7 @@ export function LineChart({
 			height,
 			points,
 			initialSteps,
+			compact,
 			{
 				onHover: (index, left) =>
 					setHover(
@@ -136,6 +140,7 @@ export function LineChart({
 		height,
 		points,
 		initialSteps,
+		compact,
 		theme,
 	]);
 	const spanLabel = (index: number) => {
@@ -239,6 +244,7 @@ function drawChart(
 	height: number,
 	points: ChartPoints | undefined,
 	initialSteps: number | undefined,
+	compact: boolean,
 	on: {
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
@@ -315,7 +321,10 @@ function drawChart(
 					},
 				}),
 			},
-			axes: [axis, { ...axis, size: 56 }],
+			...(compact && { padding: [2, 2, 2, 2] }),
+			axes: compact
+				? [{ show: false }, { show: false }]
+				: [axis, { ...axis, size: 56 }],
 			series: [
 				{},
 				...colours.map((colour) => ({
@@ -325,19 +334,22 @@ function drawChart(
 					spanGaps: false,
 				})),
 			],
-			cursor: {
-				drag: { x: true, y: false, setScale: false },
-				points: {
-					size: 7,
-					fill: (_u: uPlot, index: number) => token(colours[index - 1] ?? ""),
-				},
-				bind: {
-					dblclick: () => () => {
-						reset();
-						return null;
+			cursor: compact
+				? { show: false }
+				: {
+						drag: { x: true, y: false, setScale: false },
+						points: {
+							size: 7,
+							fill: (_u: uPlot, index: number) =>
+								token(colours[index - 1] ?? ""),
+						},
+						bind: {
+							dblclick: () => () => {
+								reset();
+								return null;
+							},
+						},
 					},
-				},
-			},
 			hooks: {
 				draw: [
 					(u) => {

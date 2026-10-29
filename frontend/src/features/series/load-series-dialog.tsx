@@ -17,8 +17,6 @@ import {
 } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { FileDropZone } from "#/ui/components/file-drop-zone";
-import { Label } from "#/ui/components/label";
-import { RadioGroup, RadioGroupItem } from "#/ui/components/radio-group";
 import {
 	Select,
 	SelectContent,
@@ -29,7 +27,6 @@ import {
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import { type CsvRead, type CsvTable, parseCsv, readValue } from "./csv";
 import {
-	axisSpan,
 	type Between,
 	type Fit,
 	type FittedColumn,
@@ -42,10 +39,11 @@ import {
 	timeColumnOf,
 	type YearMatch,
 } from "./fit";
+import { FitSection } from "./fit-section";
 import type { SeriesAddress } from "./series-read";
 import { SaveProblems, SeriesWriteDialog, useSeriesSave } from "./series-save";
 
-const MAX_BYTES = 50_000_000;
+export const MAX_BYTES = 50_000_000;
 
 const PREVIEW_DAYS = 3;
 
@@ -97,7 +95,7 @@ interface LoadValues {
 
 const NO_TIME_NOTE = "No time column, so values were read in timestep order.";
 
-function fileProblem(file: File | undefined): string | undefined {
+export function fileProblem(file: File | undefined): string | undefined {
 	if (file === undefined) {
 		return undefined;
 	}
@@ -464,9 +462,12 @@ function LoadSeries({
 			)}
 			{fitted !== undefined && good !== undefined && (
 				<FitSection
+					idPrefix="load-series"
 					fit={fitted}
-					column={good}
-					positional={positional !== undefined}
+					notes={[
+						...(positional !== undefined ? [NO_TIME_NOTE] : []),
+						...fitSummary(fitted, good),
+					]}
 					onYearsChange={(next) => form.setFieldValue("years", next)}
 					onBetweenChange={(next) => form.setFieldValue("between", next)}
 				/>
@@ -525,110 +526,5 @@ function LoadSeries({
 				)}
 			</form.Subscribe>
 		</form>
-	);
-}
-
-function Choice<T extends string>({
-	id,
-	legend,
-	value,
-	options,
-	onChange,
-}: {
-	id: string;
-	legend: string;
-	value: T;
-	options: [T, string][];
-	onChange: (value: T) => void;
-}) {
-	return (
-		<div className="grid gap-1.5">
-			<p id={id} className="font-medium text-sm">
-				{legend}
-			</p>
-			<RadioGroup
-				aria-labelledby={id}
-				value={value}
-				onValueChange={(next) => onChange(next as T)}
-				className="gap-1.5"
-			>
-				{options.map(([option, label]) => (
-					<Label
-						key={option}
-						htmlFor={`${id}-${option}`}
-						className="font-normal"
-					>
-						<RadioGroupItem id={`${id}-${option}`} value={option} />
-						{label}
-					</Label>
-				))}
-			</RadioGroup>
-		</div>
-	);
-}
-
-function FitSection({
-	fit,
-	column,
-	positional,
-	onYearsChange,
-	onBetweenChange,
-}: {
-	fit: Fit;
-	column: FittedColumn;
-	positional: boolean;
-	onYearsChange: (years: YearMatch) => void;
-	onBetweenChange: (between: Between) => void;
-}) {
-	const notes = [
-		...(positional ? [NO_TIME_NOTE] : []),
-		...fitSummary(fit, column),
-	];
-	return (
-		<section
-			aria-labelledby="load-series-fit"
-			className="grid gap-3 rounded-lg border p-3.5"
-		>
-			<h3 id="load-series-fit" className="font-medium text-sm">
-				Fit to the network's timesteps
-			</h3>
-			<dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-				<dt className="text-muted-foreground">File</dt>
-				<dd>{fileSpan(fit)}</dd>
-				<dt className="text-muted-foreground">Network</dt>
-				<dd>{axisSpan(fit.axis)}</dd>
-			</dl>
-			{fit.offers.years && (
-				<Choice
-					id="load-series-years"
-					legend="Years differ"
-					value={fit.choices.years}
-					options={[
-						["calendar", "Match by month, day and hour"],
-						["position", "Match by position from the start"],
-					]}
-					onChange={onYearsChange}
-				/>
-			)}
-			{fit.offers.between && (
-				<Choice
-					id="load-series-between"
-					legend="Between the file's values"
-					value={fit.choices.between}
-					options={[
-						["line", "Straight line"],
-						["hold", "Hold the last value"],
-					]}
-					onChange={onBetweenChange}
-				/>
-			)}
-			{notes.length > 0 && (
-				<ul className="grid gap-1 text-muted-foreground text-sm">
-					{notes.map((note) => (
-						<li key={note}>{note}</li>
-					))}
-				</ul>
-			)}
-		</section>
 	);
 }
