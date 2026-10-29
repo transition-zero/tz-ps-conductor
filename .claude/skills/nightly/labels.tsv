@@ -24,4 +24,3 @@ merge-risk:low	1d76db	Set by the PR steward: CodeRabbit rates the merge risk Low
 merge-risk:moderate	fbca04	Set by the PR steward: CodeRabbit rates the merge risk Moderate
 merge-risk:high	d93f0b	Set by the PR steward: CodeRabbit rates the merge risk High
 merge-risk:critical	b60205	Set by the PR steward: CodeRabbit rates the merge risk Critical
-preview	0052cc	Status set by preview.yml: a private Cloud Run preview of this PR is up or deploying
