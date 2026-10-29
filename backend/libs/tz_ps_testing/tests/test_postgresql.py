@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from tz_ps_testing.postgresql import build_server_url, create_test_database, run
 LONG_SEGMENT = "d" * 40
 
 
+@pytest.mark.skipif(os.name != "posix", reason="the limit is a Unix socket path's")
 def test_the_server_starts_when_the_temp_directory_and_home_are_long(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
