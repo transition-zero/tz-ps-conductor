@@ -253,13 +253,14 @@ them is a review finding. Paths are under `src/`.
 | Loading one series from a CSV, fitted to the network's timesteps, as one version | `LoadSeriesDialog` | `features/series/load-series-dialog` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
 | One attribute across a type as a CSV | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
-| The wide template, Download all and Upload for all | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
+| Download CSV of the matched set (capped at `DOWNLOAD_CAP` values, read eight components at a time), Download all of an output page, and Upload for all | `DownloadMatchedButton`, `DOWNLOAD_CAP`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and its series to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, which edits one series in a grid of its timesteps | `SeriesSheet` | `features/series/series-sheet` |
-| A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo into the series draft | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing` | `features/series/series-cells`, `use-series-cell-editing` |
+| Every series of one attribute, eight components at a time: its search in the URL, its filters and its page | `AttributeSeriesPage`, `SERIES_SET`, `readSeriesSetSearch`, `filterFields`, `matchRows`, `pageOf` | `features/series/attribute-series-page`, `series-set` |
+| A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo into the series draft; saved values with the draft's numbers over them | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing`, `withEditedValues` | `features/series/series-cells`, `use-series-cell-editing` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's series draft | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/series/series-draft-store` |
-| A series grid's cells that are not numbers | `CellProblems` | `features/series/series-grid-tools` |
+| A series grid's cells that are not numbers; its Set selected cells, Fill down, Undo and selected count above it | `CellProblems`, `RangeTools` | `features/series/series-grid-tools` |
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |

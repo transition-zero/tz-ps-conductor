@@ -138,3 +138,20 @@ export function valueColumns(
 		? undefined
 		: { rowIds: range.rowIds, colIds };
 }
+
+// The saved values with every cell that reads as a number replaced. A cell that does
+// not stays as saved, so the chart and the statistics never count a half-typed value.
+export function withEditedValues(
+	saved: readonly ExtendedFloat[],
+	cells: SeriesCells,
+): ExtendedFloat[] {
+	const values = [...saved];
+	for (const [key, text] of Object.entries(cells)) {
+		const index = Number(key);
+		const value = readValue(text);
+		if (value !== undefined && index >= 0 && index < values.length) {
+			values[index] = value;
+		}
+	}
+	return values;
+}
