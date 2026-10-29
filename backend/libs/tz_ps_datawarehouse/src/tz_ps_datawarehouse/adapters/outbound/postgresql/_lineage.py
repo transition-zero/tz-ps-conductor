@@ -26,6 +26,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.selectable import TableValuedAlias
 from tz_ps_models import ComponentKey
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
@@ -174,15 +175,29 @@ def build_values_in_version_without_series_query(lineage: Lineage) -> Select[Any
 def build_component_values_without_series_query(
     lineage: Lineage, components: Sequence[ComponentKey]
 ) -> Select[Any]:
-    """As ``build_values_in_version_without_series_query``, for the rows whose type and name
-    are each held by one of ``components``, so a caller drops a row that pairs one
-    component's type with another's name."""
+    """As ``build_values_in_version_without_series_query``, for the rows of ``components``
+    alone."""
     in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
-    types = {component.component_type for component in components}
-    names = {component.name for component in components}
-    return _build_values_without_series_query(in_version).where(
-        in_version.c.component_type == any_(_build_text_array(types)),
-        in_version.c.component_name == any_(_build_text_array(names)),
+    requested = _build_component_table(components)
+    return _build_values_without_series_query(in_version).join(
+        requested,
+        and_(
+            requested.c.component_type == in_version.c.component_type,
+            requested.c.component_name == in_version.c.component_name,
+        ),
+    )
+
+
+def _build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:
+    """Two aligned array parameters, not a pair of parameters per component: asyncpg takes
+    at most 32,767, and a whole type can hold more."""
+    return (
+        func.unnest(
+            literal([component.component_type for component in components], ARRAY(Text)),
+            literal([component.name for component in components], ARRAY(Text)),
+        )
+        .table_valued("component_type", "component_name")
+        .render_derived(name="requested_components")
     )
 
 

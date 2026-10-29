@@ -412,15 +412,10 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             values = await connection.execute(
                 build_component_values_without_series_query(found.lineage, page.keys)
             )
-        on_page = set(page.keys)
         return _VersionRows(
             found,
             [by_key[component] for component in page.keys],
-            [
-                row
-                for row in values
-                if ComponentKey(row.component_name, row.component_type) in on_page
-            ],
+            list(values),
             record,
             page.total,
         )
