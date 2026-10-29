@@ -1,4 +1,8 @@
-import { CursorTextIcon, PlusIcon } from "@phosphor-icons/react";
+import {
+	CursorTextIcon,
+	PlusIcon,
+	SpinnerGapIcon,
+} from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
@@ -90,6 +94,7 @@ import {
 import { SeriesSetFilters } from "./series-set-filters";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
+import { DownloadMatchedButton, UploadAllButton } from "./wide-series-actions";
 
 export const SERIES_SET =
 	"/projects/$project/networks/$name/components/$type/series";
@@ -206,6 +211,8 @@ export function AttributeSeriesPage({
 		[saved, search, filters, held],
 	);
 	const page = pageOf(matched, search.page);
+	const everyName = useMemo(() => saved.items.map((row) => row.name), [saved]);
+	const matchedNames = useMemo(() => matched.map((row) => row.name), [matched]);
 	const noun = typeLabel(type);
 
 	const go = (next: SeriesSetSearch, replace = false) =>
@@ -293,6 +300,8 @@ export function AttributeSeriesPage({
 	return (
 		<SeriesSetBoard
 			key={`${type}/${field.name}`}
+			project={project}
+			name={network}
 			network={networkRead}
 			type={type}
 			field={field}
@@ -300,6 +309,9 @@ export function AttributeSeriesPage({
 			readOnly={isReadOnly(field, networkRead.version_id, current.version_id)}
 			rows={page.rows}
 			held={held}
+			everyName={everyName}
+			matchedNames={matchedNames}
+			componentType={description.component_type}
 			header={header}
 			filters={
 				<SeriesSetFilters
@@ -438,6 +450,8 @@ function Pager({
 const NO_EDITS: Record<string, SeriesCells> = {};
 
 function SeriesSetBoard({
+	project,
+	name,
 	network,
 	type,
 	field,
@@ -445,10 +459,18 @@ function SeriesSetBoard({
 	readOnly,
 	rows: components,
 	held,
+	everyName,
+	matchedNames,
+	componentType,
 	header,
 	filters,
 	pager,
 }: {
+	project: string;
+	name: string;
+	everyName: readonly string[];
+	matchedNames: readonly string[];
+	componentType: string;
 	header: ReactNode;
 	filters: ReactNode;
 	pager: ReactNode;
@@ -460,7 +482,6 @@ function SeriesSetBoard({
 	rows: readonly ComponentBody[];
 	held: Readonly<Record<string, number>>;
 }) {
-	const { project, name } = network;
 	const attribute = field.name;
 	const holders = useMemo(
 		() =>
@@ -534,7 +555,7 @@ function SeriesSetBoard({
 				headerName: "Timestep",
 				valueGetter: ({ data }) => data?.label,
 				pinned: "left",
-				width: 170,
+				width: 190,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",
 			},
 			...components.map((body): DataGridColumn<TimestepRow> => {
@@ -572,7 +593,7 @@ function SeriesSetBoard({
 					cellRenderer: ValueCell,
 					numeric: true,
 					sortable: false,
-					width: 170,
+					width: holds ? 170 : 250,
 					editable: !readOnly,
 					...(readOnly ? {} : { editor: SeriesCellEditor }),
 					cellClass: (row) =>
@@ -620,12 +641,7 @@ function SeriesSetBoard({
 	return (
 		<>
 			{draft !== undefined && !readOnly && (
-				<SeriesDraftBar
-					network={network}
-					draft={draft}
-					typeNames={typeNames}
-					history={history}
-				/>
+				<SeriesDraftBar network={network} draft={draft} typeNames={typeNames} />
 			)}
 			<PageBody>
 				{header}
@@ -638,12 +654,16 @@ function SeriesSetBoard({
 						</AlertDescription>
 					</Alert>
 				) : waiting || (!readOnly && loaded === undefined) ? (
-					<div role="status" className="flex flex-col gap-3">
-						<p className="text-muted-foreground text-sm">
+					<div role="status" className="flex flex-1 flex-col gap-3">
+						<p className="flex items-center gap-2 font-medium text-sm">
+							<SpinnerGapIcon
+								aria-hidden="true"
+								className="size-4 animate-spin"
+							/>
 							Loading {plural(holders.length, "series", "series")}…
 						</p>
-						<Skeleton className="h-40 w-full" />
-						<Skeleton className="h-72 w-full" />
+						<Skeleton className="h-48 w-full border bg-foreground/8" />
+						<Skeleton className="min-h-72 w-full flex-1 border bg-foreground/8" />
 					</div>
 				) : (
 					<SeriesEditContext value={editScope}>
@@ -674,7 +694,7 @@ function SeriesSetBoard({
 								}
 							/>
 						)}
-						<div className="flex min-h-72 flex-col">
+						<div className="flex min-h-72 flex-1 flex-col">
 							<DataGrid
 								key={`${project}/${name}/${type}/${attribute}`}
 								columns={columns}
@@ -690,6 +710,28 @@ function SeriesSetBoard({
 									onCellRangeFillDown: fillDown,
 									onUndo: history.undo,
 								})}
+								actions={
+									<>
+										<DownloadMatchedButton
+											network={network}
+											type={type}
+											field={field}
+											matched={matchedNames}
+											held={held}
+											edits={edits}
+											version={version}
+										/>
+										{!readOnly && (
+											<UploadAllButton
+												network={network}
+												type={type}
+												componentType={componentType}
+												field={field}
+												components={everyName}
+											/>
+										)}
+									</>
+								}
 								filterPlaceholder="Filter timesteps…"
 								summary={
 									editedCount === 0

@@ -52,41 +52,6 @@ const save = (dialog: ReturnType<typeof within>) =>
 
 const csv = (...lines: string[]) => lines.join("\n");
 
-test("Download all saves every generator's values, a column left empty where a generator holds no series, and uploaded unchanged it saves nothing", async () => {
-	// Arrange
-	arrangeSeries();
-	serveTypeSeries({ "ES1-solar": [0.1, "NaN", 0.3] });
-	const patches = capturePatches();
-	await renderPage();
-
-	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Download all generators" }),
-	);
-	await waitFor(() => expect(downloads).toHaveLength(1));
-	const text = (await downloads[0]?.text) ?? "";
-	const dialog = await openWideUpload({ rendered: true });
-	await choose(dialog, text, "generators-p_max_pu.csv");
-	await userEvent.click(save(dialog));
-
-	// Assert
-	expect(downloads[0]?.fileName).toBe("generators-p_max_pu.csv");
-	expect(text).toBe(
-		[
-			HEADER,
-			"2030-01-01T00:00,0.1,",
-			"2030-01-01T01:00,NaN,",
-			"2030-01-01T02:00,0.3,",
-		].join("\r\n"),
-	);
-	expect(
-		await screen.findByText(
-			"Nothing to save: the file holds the p_max_pu of every generator already.",
-		),
-	).toBeInTheDocument();
-	expect(patches).toEqual([]);
-});
-
 test("changed columns are saved as one PATCH with If-Match, a title counting them and the file named; an unchanged column is left out", async () => {
 	// Arrange
 	arrangeSeries({ version: "v-9" });
@@ -128,7 +93,7 @@ test("changed columns are saved as one PATCH with If-Match, a title counting the
 	]);
 });
 
-test("the grid page's toolbar offers the wide template, Download all and Upload for all", async () => {
+test("the grid page's toolbar offers Download CSV and Upload for all", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -141,12 +106,9 @@ test("the grid page's toolbar offers the wide template, Download all and Upload 
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Download template" }),
+		await screen.findByRole("button", { name: /^Download CSV of the/ }),
 	);
-	await userEvent.click(
-		screen.getByRole("button", { name: "Download all generators" }),
-	);
-	await waitFor(() => expect(downloads).toHaveLength(2));
+	await waitFor(() => expect(downloads).toHaveLength(1));
 	await userEvent.click(
 		screen.getByRole("button", { name: "Upload for all generators…" }),
 	);
@@ -168,17 +130,8 @@ test("the grid page's toolbar offers the wide template, Download all and Upload 
 
 	// Assert
 	expect(downloads.map(({ fileName }) => fileName)).toEqual([
-		"generators-p_max_pu-template.csv",
 		"generators-p_max_pu.csv",
 	]);
-	expect(await downloads[0]?.text).toBe(
-		[
-			HEADER,
-			"2030-01-01T00:00,,",
-			"2030-01-01T01:00,,",
-			"2030-01-01T02:00,,",
-		].join("\r\n"),
-	);
 	await waitFor(() => expect(patches).toHaveLength(1));
 	expect(patches[0]?.body).toEqual({
 		generators: { p_max_pu: { "ES1-ccgt": [0.5, 0.6, 0.7] } },

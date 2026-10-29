@@ -24,6 +24,15 @@ function countBatches(page: Page) {
 	return batches;
 }
 
+// ag-grid renders only the columns in view; es-wind is the last of the six es- columns.
+async function towardsWind(page: Page) {
+	await cell(page, "3", "es-gas").click({ position: { x: 8, y: 8 } });
+	await expect(async () => {
+		await page.keyboard.press("ArrowRight");
+		await expect(cell(page, "3", "es-wind")).toBeVisible({ timeout: 200 });
+	}).toPass();
+}
+
 function countSeriesPatches(page: Page) {
 	const patches: string[] = [];
 	page.on("request", (sent) => {
@@ -471,18 +480,21 @@ test.describe("series", () => {
 		await page.goto(
 			`${componentsUrl(project, network, "generators")}/series/p_max_pu`,
 		);
+		await expect(page).toHaveURL(/\/generators\/series\?attribute=p_max_pu/);
+		await page.goto(
+			`${componentsUrl(project, network, "generators")}/series?attribute=p_max_pu&name=es-`,
+		);
 		const main = page.getByRole("main");
 		await expect(
-			main.getByRole("heading", {
-				name: "p_max_pu by timestep, 12 generators",
-			}),
+			main.getByRole("heading", { name: "p_max_pu", level: 1 }),
 		).toBeVisible();
 		await expect(
-			main.getByRole("columnheader", { name: "es-gas per unit · no series" }),
+			main.getByRole("columnheader", { name: /es-gas.*no series/ }),
 		).toBeVisible();
 
 		// Act
 		await editCell(page, "3", "es-gas", "0.5");
+		await towardsWind(page);
 		await editCell(page, "4", "es-wind", "0.1");
 
 		// Assert
@@ -504,10 +516,11 @@ test.describe("series", () => {
 		await expect(page.getByText(`Saved 2 series to ${network}.`)).toBeVisible();
 		await expect(bar).toBeHidden();
 		await expect(
-			main.getByRole("columnheader", { name: "es-gas per unit", exact: true }),
-		).toBeVisible();
+			main.getByRole("columnheader", { name: /es-gas/ }),
+		).not.toContainText("no series");
 		await expect(cell(page, "3", "es-gas")).toHaveText("0.5");
 		await expect(cell(page, "2", "es-gas")).toHaveText("1");
+		await towardsWind(page);
 		await expect(cell(page, "4", "es-wind")).toHaveText("0.1");
 	});
 
@@ -529,7 +542,7 @@ test.describe("series", () => {
 			`timestep,es-gas [per unit],pt-gas [per unit]\n${rows.join("\n")}\n`,
 		);
 		await page.goto(
-			`${componentsUrl(project, network, "generators")}/series/p_max_pu`,
+			`${componentsUrl(project, network, "generators")}/series?attribute=p_max_pu&name=gas`,
 		);
 		const main = page.getByRole("main");
 		await main
@@ -549,22 +562,14 @@ test.describe("series", () => {
 		// Assert
 		await expect(dialog).toBeHidden();
 		await expect(
-			main.getByRole("columnheader", { name: "es-gas per unit", exact: true }),
-		).toBeVisible();
+			main.getByRole("columnheader", { name: /es-gas/ }),
+		).not.toContainText("no series");
 		await expect(cell(page, "0", "es-gas")).toHaveText("0.4");
-		await expect(cell(page, "23", "es-gas")).toHaveText("0.6");
-		await expect(
-			main.getByRole("columnheader", { name: "es-coal per unit · no series" }),
-		).toBeVisible();
-		await cell(page, "0", "es-gas").click();
-		await expect(async () => {
-			await page.keyboard.press("ArrowRight");
-			await expect(cell(page, "0", "pt-gas")).toBeVisible({ timeout: 200 });
-		}).toPass();
-		await expect(
-			main.getByRole("columnheader", { name: "pt-gas per unit", exact: true }),
-		).toBeVisible();
 		await expect(cell(page, "0", "pt-gas")).toHaveText("0.9");
+		await main
+			.getByRole("textbox", { name: "Filter timesteps…" })
+			.fill("T23:00");
+		await expect(cell(page, "23", "es-gas")).toHaveText("0.6");
 		expect(patches).toHaveLength(1);
 	});
 
