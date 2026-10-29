@@ -173,7 +173,7 @@ module = ["fsspec.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
-# psutil ships no py.typed marker; only the child of the write memory test imports it.
+# psutil ships no py.typed marker; only tz_ps_testing.rss_growth imports it.
 [[tool.mypy.overrides]]
 module = ["psutil.*"]
 ignore_missing_imports = true

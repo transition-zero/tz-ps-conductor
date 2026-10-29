@@ -6,7 +6,15 @@ import {
 } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
 import { cn } from "cn";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { TextEditor } from "#/features/components/grid/editors";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
@@ -217,6 +225,46 @@ function ValueCell({ data, colDef }: DataGridCellProps<TimestepRow>) {
 
 const rowId = (row: TimestepRow) => String(row.index);
 
+const SeriesEditContext = createContext<
+	| { write: (cells: readonly PastedCell[]) => void; names: readonly string[] }
+	| undefined
+>(undefined);
+
+function SeriesCellEditor({
+	row,
+	colId,
+	close,
+	cell,
+	range,
+}: DataGridEditorProps<TimestepRow>) {
+	const scope = useContext(SeriesEditContext);
+	if (scope === undefined) {
+		throw new Error("A series cell editor renders inside SeriesEditContext.");
+	}
+	const { write, names } = scope;
+	const edit = (text: string) =>
+		write([{ rowId: String(row.index), colId, text }]);
+	return (
+		<TextEditor
+			label={`${colId} at ${row.label}`}
+			initial={row.cells[colId]?.text ?? ""}
+			numeric
+			cell={cell}
+			check={(text) => ({ value: text })}
+			onCommit={(text) => edit(String(text))}
+			onCommitAll={(text) => {
+				const values = valueColumns(range, names);
+				if (values === undefined) {
+					edit(text);
+				} else {
+					write(cellsOf(values, () => text));
+				}
+			}}
+			close={close}
+		/>
+	);
+}
+
 function valueColumns(
 	range: CellRange | undefined,
 	components: readonly string[],
@@ -345,37 +393,9 @@ export function SeriesGridPage({
 		},
 		[apply],
 	);
-	const columns = useMemo<DataGridColumn<TimestepRow>[]>(() => {
-		const edit = (component: string, row: TimestepRow, text: string) =>
-			write([{ rowId: String(row.index), colId: component, text }]);
-		const editor = (component: string) =>
-			function SeriesCellEditor({
-				row,
-				close,
-				cell,
-				range,
-			}: DataGridEditorProps<TimestepRow>) {
-				return (
-					<TextEditor
-						label={`${component} at ${row.label}`}
-						initial={row.cells[component]?.text ?? ""}
-						numeric
-						cell={cell}
-						check={(text) => ({ value: text })}
-						onCommit={(text) => edit(component, row, String(text))}
-						onCommitAll={(text) => {
-							const values = valueColumns(range, names);
-							if (values === undefined) {
-								edit(component, row, text);
-							} else {
-								write(cellsOf(values, () => text));
-							}
-						}}
-						close={close}
-					/>
-				);
-			};
-		return [
+	const editScope = useMemo(() => ({ write, names }), [write, names]);
+	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
+		() => [
 			{
 				colId: "timestep",
 				headerName: "Timestep",
@@ -400,13 +420,14 @@ export function SeriesGridPage({
 					sortable: false,
 					width: 180,
 					editable: !readOnly,
-					...(readOnly ? {} : { editor: editor(component) }),
+					...(readOnly ? {} : { editor: SeriesCellEditor }),
 					cellClass: (row) =>
 						cn(row && CELL_CLASSES[row.cells[component]?.state ?? "empty"]),
 				}),
 			),
-		];
-	}, [sources, names, field, write, readOnly]);
+		],
+		[sources, field, readOnly],
+	);
 
 	const labelList = held?.timesteps ?? [];
 	const [goTo, setGoTo] = useState<GridCell>();
@@ -539,7 +560,7 @@ export function SeriesGridPage({
 				) : held === undefined || (!readOnly && loaded === undefined) ? (
 					<Skeleton className="h-64 w-full" />
 				) : (
-					<>
+					<SeriesEditContext value={editScope}>
 						{!readOnly && (
 							<CellProblems
 								cells={problems}
@@ -606,7 +627,7 @@ export function SeriesGridPage({
 								</p>
 							}
 						/>
-					</>
+					</SeriesEditContext>
 				)}
 			</PageBody>
 			<SetCellsDialog

@@ -29,11 +29,9 @@ postgresql = ["sqlalchemy[asyncio]>=2", "alembic>=1.19.1", "asyncpg>=0.30"]
 
 [dependency-groups]
 # Its own tests exercise the driver-backed stores, so they need both drivers back.
-# psutil reads the RSS of the child process that the write memory test starts.
 dev = [
     "tz-ps-datawarehouse[sqlite,postgresql]",
     "tz-ps-testing",
-    "psutil>=7",
 ]
 
 [build-system]

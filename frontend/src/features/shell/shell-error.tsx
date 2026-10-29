@@ -15,7 +15,7 @@ import {
 	EmptyTitle,
 } from "#/ui/components/empty";
 
-function describe(error: unknown) {
+function describeError(error: unknown) {
 	const problem = readProblem(error);
 	if (problem) {
 		return problem.detail;
@@ -42,7 +42,7 @@ export function ShellError({ error }: ErrorComponentProps) {
 		<Empty className="absolute inset-0">
 			<EmptyHeader>
 				<EmptyTitle>Something went wrong</EmptyTitle>
-				<EmptyDescription>{describe(error)}</EmptyDescription>
+				<EmptyDescription>{describeError(error)}</EmptyDescription>
 			</EmptyHeader>
 			{import.meta.env.DEV && (
 				<pre className="max-w-full overflow-auto text-start text-muted-foreground text-xs">

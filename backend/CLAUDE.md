@@ -498,6 +498,14 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands. A component that cannot be built without the value fails the import as
   `invalid-network-values`.
+- **`tests/test_import_memory.py` holds an import to a cost for each value.** A child
+  process writes synthetic PyPSA files of about one million and about ten million values.
+  Each file goes through `Project.import_network` in a child of its own, on the default
+  warehouse, and the test limits the growth of its RSS for each added value. It catches a
+  copy that holds every value at once, such as a JSON dump on a write path. It does not
+  catch a copy of one series at a time, such as a `tolist()` of one column in the reader,
+  because the import releases that copy before the next. The memory tests share
+  `tz_ps_testing.rss_growth`.
 
 ### Results
 
@@ -554,9 +562,11 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **Add no memory bound for the results read path:** a results read makes a Python object
-  per number by design. The input series read has its own bound
-  (`tests/test_series_read_memory.py`).
+- **Add no memory bound for the results response:** a results route answers JSON, so it
+  makes a Python object per number by design. Below it, a version's load holds its series
+  as arrays, with no Python object per number.
+  `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
+  `tests/test_series_read_memory.py` bounds the input series read.
 
 #### The warehouse side of a handover
 

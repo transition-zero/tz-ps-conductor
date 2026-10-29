@@ -369,7 +369,7 @@ def test_dispatch_and_input_sums_are_weighted_by_the_snapshot_weightings() -> No
     model = _three_node_network(("wind_share", _WIND_SHARE))
     network = build_pypsa_network(model)
     weights = [1.0, 3.0, 1.0]
-    network.snapshot_weightings.loc[:, "generators"] = weights
+    network.snapshot_weightings["generators"] = weights
     compiled = compile_constraints(network, model.constraints)
 
     # Act
