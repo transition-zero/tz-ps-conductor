@@ -94,12 +94,7 @@ import {
 import { SeriesSetFilters } from "./series-set-filters";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
-import {
-	DownloadAllButton,
-	UploadAllButton,
-	WideTemplateButton,
-	wideTemplate,
-} from "./wide-series-actions";
+import { DownloadMatchedButton, UploadAllButton } from "./wide-series-actions";
 
 export const SERIES_SET =
 	"/projects/$project/networks/$name/components/$type/series";
@@ -217,6 +212,7 @@ export function AttributeSeriesPage({
 	);
 	const page = pageOf(matched, search.page);
 	const everyName = useMemo(() => saved.items.map((row) => row.name), [saved]);
+	const matchedNames = useMemo(() => matched.map((row) => row.name), [matched]);
 	const noun = typeLabel(type);
 
 	const go = (next: SeriesSetSearch, replace = false) =>
@@ -314,6 +310,7 @@ export function AttributeSeriesPage({
 			rows={page.rows}
 			held={held}
 			everyName={everyName}
+			matchedNames={matchedNames}
 			componentType={description.component_type}
 			header={header}
 			filters={
@@ -463,6 +460,7 @@ function SeriesSetBoard({
 	rows: components,
 	held,
 	everyName,
+	matchedNames,
 	componentType,
 	header,
 	filters,
@@ -471,6 +469,7 @@ function SeriesSetBoard({
 	project: string;
 	name: string;
 	everyName: readonly string[];
+	matchedNames: readonly string[];
 	componentType: string;
 	header: ReactNode;
 	filters: ReactNode;
@@ -713,17 +712,12 @@ function SeriesSetBoard({
 								})}
 								actions={
 									<>
-										{!readOnly && (
-											<WideTemplateButton
-												template={wideTemplate(type, field, everyName)}
-												labels={network.timesteps ?? []}
-											/>
-										)}
-										<DownloadAllButton
+										<DownloadMatchedButton
 											network={network}
 											type={type}
 											field={field}
-											components={everyName}
+											matched={matchedNames}
+											held={held}
 											version={version}
 										/>
 										{!readOnly && (
