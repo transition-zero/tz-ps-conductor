@@ -90,6 +90,24 @@ export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 	);
 }
 
+// attribute -> component -> timesteps, for each series of `type` the draft holds.
+export function draftedSeries(
+	draft: SeriesDraft | undefined,
+	type: string,
+	timesteps: number,
+): Record<string, Record<string, number>> {
+	const drafted: Record<string, Record<string, number>> = {};
+	for (const series of changedSeries(draft)) {
+		if (series.type === type) {
+			drafted[series.attribute] = {
+				...drafted[series.attribute],
+				[series.component]: timesteps,
+			};
+		}
+	}
+	return drafted;
+}
+
 export function badCells(
 	columns: Readonly<Record<string, SeriesCells>> | undefined,
 ): BadCell[] {

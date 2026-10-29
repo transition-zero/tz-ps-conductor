@@ -100,3 +100,105 @@ test("a series edited on the series grid page shows on the type grid page and sa
 		generators: { p_max_pu: { "ES1-solar": [0.1, 0.5, 0.3] } },
 	});
 });
+
+const UNSAVED = "bg-warning-accent/25";
+
+const ccgtCell = () =>
+	screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu"));
+
+test("a series only the draft holds shows its chip and counts in the header before saving", async () => {
+	// Arrange
+	arrangeSeries();
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-ccgt": { 1: "0.5" } } } },
+	});
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const cell = await ccgtCell();
+	await waitFor(() =>
+		expect(
+			within(cell).getByRole("button", {
+				name: "Open the p_max_pu series of ES1-ccgt",
+			}),
+		).toHaveTextContent("Series · 3"),
+	);
+	expect(
+		within(cell).queryByRole("button", {
+			name: "Add a p_max_pu series for ES1-ccgt",
+		}),
+	).not.toBeInTheDocument();
+	expect(
+		within(
+			await screen.findByTestId(gridTestId.headerCell("p_max_pu")),
+		).getByText("2 series"),
+	).toBeInTheDocument();
+	expect(cell).toHaveClass(UNSAVED);
+});
+
+test("an edited series' chip is marked unsaved, and the mark clears once the draft is saved", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	capturePatches();
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+	await renderComponentGrid();
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_max_pu"),
+	);
+	await waitFor(() => expect(cell).toHaveClass(UNSAVED));
+
+	// Act
+	await saveFromBar();
+
+	// Assert
+	await waitFor(() => expect(cell).not.toHaveClass(UNSAVED));
+});
+
+test("the mark clears when the draft is discarded", async () => {
+	// Arrange
+	arrangeSeries();
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
+	});
+	await renderComponentGrid();
+	const cell = await screen.findByTestId(
+		gridTestId.cell("ES1-solar", "p_max_pu"),
+	);
+	await waitFor(() => expect(cell).toHaveClass(UNSAVED));
+
+	// Act
+	await userEvent.click(
+		within(await draftBar()).getByRole("button", { name: "Discard" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell).not.toHaveClass(UNSAVED));
+});
+
+test("drawing the chips reads no series values", async () => {
+	// Arrange
+	arrangeSeries();
+	const reads = serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-ccgt": { 1: "0.5" } } } },
+	});
+
+	// Act
+	await renderComponentGrid();
+	await waitFor(async () => expect(await ccgtCell()).toHaveClass(UNSAVED));
+
+	// Assert
+	expect(reads).toEqual([]);
+});

@@ -55,6 +55,8 @@ export interface ViewContext {
 	// component_type -> url token
 	tokens: ReadonlyMap<string, string>;
 	series: TypeSeries;
+	// The series the draft holds, which `series` already includes.
+	unsaved?: TypeSeries;
 	openSeries?: (field: FieldDescription, row: DraftRow) => void;
 }
 
@@ -730,7 +732,9 @@ export function componentColumns(
 				hide: !visible.has(field.name),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
-					row?.changed.includes(field.name)
+					row?.changed.includes(field.name) ||
+					(row !== undefined &&
+						context.unsaved?.[field.name]?.[row.key] !== undefined)
 						? CHANGED
 						: field.is_output
 							? OUTPUT
