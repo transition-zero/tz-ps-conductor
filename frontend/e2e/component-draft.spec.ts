@@ -591,6 +591,7 @@ test.describe("series", () => {
 		const dialog = page.getByRole("dialog", {
 			name: "Copy from another series",
 		});
+		await dialog.getByRole("checkbox", { name: "Any attribute" }).check();
 		await expect(
 			dialog.getByRole("combobox", { name: "Component", exact: true }),
 		).toHaveText(/es-wind/);

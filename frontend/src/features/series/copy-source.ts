@@ -28,10 +28,14 @@ export type CopySources = Map<string, Map<string, string[]>>;
 export function copySources(
 	series: NetworkSeriesIndexSeries,
 	exclude: Omit<SeriesAddress, "project" | "network"> | undefined,
+	onlyAttribute?: string,
 ): CopySources {
 	const sources: CopySources = new Map();
 	for (const [type, attributes] of Object.entries(series)) {
 		for (const [attribute, components] of Object.entries(attributes)) {
+			if (onlyAttribute !== undefined && attribute !== onlyAttribute) {
+				continue;
+			}
 			for (const component of Object.keys(components)) {
 				if (
 					exclude?.type === type &&

@@ -127,6 +127,26 @@ test("dragging across the plot zooms to that range and Reset zoom restores the w
 	expect(screen.queryByRole("button", { name: "Reset zoom" })).toBeNull();
 });
 
+test("the tooltip hides while a zoom is dragged, so it cannot cover the drag box", async () => {
+	// Arrange
+	const labels = hourly(100);
+	const over = await chart(
+		labels,
+		labels.map((_, index) => index),
+	);
+	fireEvent.mouseMove(over, { clientX: 100, clientY: 50 });
+	await settle();
+	expect(screen.getByRole("tooltip")).toBeInTheDocument();
+
+	// Act
+	fireEvent.mouseDown(over, { clientX: 100, clientY: 50 });
+	fireEvent.mouseMove(over, { clientX: 130, clientY: 50, movementX: 30 });
+	await settle();
+
+	// Assert
+	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
 test("the line takes its colour from the theme's chart token and follows a change of theme", async () => {
 	// Arrange
 	const style = document.createElement("style");
