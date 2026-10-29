@@ -223,7 +223,7 @@ export function LineChart({
 					)}
 				</div>
 			)}
-			{zoomed && (
+			{zoomed && !compact && (
 				<Button
 					variant="outline"
 					size="xs"
