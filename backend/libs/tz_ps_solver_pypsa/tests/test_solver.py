@@ -1032,7 +1032,7 @@ def test_a_solve_estimated_over_its_memory_limit_still_runs_and_logs_a_warning(
     # Assert
     assert log.count(LogSource.SOLVER, "Model status") == 1
     assert log.count(LogSource.COMPOSER, "This solve may need about") == 1
-    assert log.count(LogSource.COMPOSER, "more than its 0.0 GiB limit.") == 1
+    assert log.count(LogSource.COMPOSER, "more than its 1.0 MiB limit.") == 1
 
 
 @requires_pypsa

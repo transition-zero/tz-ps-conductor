@@ -8,6 +8,7 @@ from tz_ps_models import LogLine, LogSource
 if TYPE_CHECKING:
     import pypsa
 
+_BYTES_PER_MIB = 1024**2
 _BYTES_PER_GIB = 1024**3
 
 # Fitted to the peak footprint of two solves of one 24-bus network at 744 and 2,190
@@ -40,11 +41,18 @@ def build_memory_warning(network: pypsa.Network, limit_bytes: int | None) -> Log
     estimate = calculate_estimated_solve_bytes(network)
     if estimate <= limit_bytes:
         return None
+    needs, limit = _build_size_descriptions(estimate, limit_bytes)
     return LogLine(
         at=datetime.now(UTC),
         source=LogSource.COMPOSER,
-        text=(
-            f"This solve may need about {estimate / _BYTES_PER_GIB:.1f} GiB, "
-            f"more than its {limit_bytes / _BYTES_PER_GIB:.1f} GiB limit."
-        ),
+        text=f"This solve may need about {needs}, more than its {limit} limit.",
     )
+
+
+def _build_size_descriptions(estimate: int, limit: int) -> tuple[str, str]:
+    """Both sizes in one unit, MiB when GiB would print them alike."""
+    if limit >= _BYTES_PER_GIB:
+        needs, cap = f"{estimate / _BYTES_PER_GIB:.1f} GiB", f"{limit / _BYTES_PER_GIB:.1f} GiB"
+        if needs != cap:
+            return needs, cap
+    return f"{estimate / _BYTES_PER_MIB:.1f} MiB", f"{limit / _BYTES_PER_MIB:.1f} MiB"
