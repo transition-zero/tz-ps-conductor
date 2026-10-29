@@ -14,11 +14,13 @@ import pytest
 from tz_ps_datawarehouse import (
     AsyncDurableRunStore,
     AsyncExecutorHeartbeatStore,
+    AsyncImportStore,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWorkflowRunStore,
     DurableRunStore,
     ExecutorHeartbeatStore,
+    ImportStore,
     NetworkWarehouse,
     PostgresqlLimits,
     ProjectWarehouse,
@@ -33,6 +35,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
+from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import PostgresqlImportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
@@ -42,11 +45,13 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
+    SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
+    ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
@@ -546,6 +551,7 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (DurableRunStore, AsyncDurableRunStore),
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
+    (ImportStore, AsyncImportStore),
 ]
 
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
@@ -558,6 +564,9 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),
     (PostgresqlRunStore, AsyncDurableRunStore),
+    (SyncImportStore, ImportStore),
+    (ThreadedImportStore, AsyncImportStore),
+    (PostgresqlImportStore, AsyncImportStore),
 ]
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -7,12 +8,17 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_durable_runner import (
     APPLICATION_VERSION,
     DbosExecutor,
     DurableConfig,
     SystemDatabaseMismatchError,
+    build_workflows_url,
     start_durable_runtime,
     stop_durable_runtime,
 )
@@ -60,6 +66,50 @@ def test_a_second_launch_rebinds_the_worker(
         assert stale.calls == []
     finally:
         stop_durable_runtime()
+
+
+def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
+    runtime_for: Any,
+    network: NetworkRef,
+    recording_work: WorkFactory,
+    jobs_url: str,
+    postgresql_url: str,
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    storage = StorageConfig(
+        root_path=str(tmp_path),
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=postgresql_url,
+    )
+    work = recording_work()
+    start_durable_runtime(runtime_for(work, url=build_workflows_url(storage)))
+    try:
+        # Act
+        DbosExecutor(
+            DiscardedDispatches(jobs_url),
+            DurableConfig().retry_policy,
+            DurableConfig().storage_retry_policy,
+        ).submit_solve("job-postgresql", network, {})
+        assert work.called.wait(timeout=_TIMEOUT_SECONDS)
+    finally:
+        stop_durable_runtime()
+
+    # Assert
+    assert _list_workflow_names(postgresql_url) == ["solve_durably"]
+
+
+def _list_workflow_names(url: str) -> list[str]:
+    async def read() -> list[str]:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                rows = await connection.execute(text("SELECT name FROM dbos.workflow_status"))
+                return list(rows.scalars())
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(read())
 
 
 def test_relaunching_against_a_different_database_is_refused(

@@ -222,7 +222,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One `Persistence` holds the warehouse, the run store and the import store.**
   `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
-  it. For a `POSTGRESQL` warehouse the warehouse and the run store share one engine, so
+  it. For a `POSTGRESQL` warehouse all three share one engine, so
   `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
@@ -349,9 +349,11 @@ section keeps only what none of them states.
   DBOS checkpoint, and a one-field dataclass would write `{"value": "a/b"}`.
 - **No stored text holds the NUL character.** `StorableText` / `validate_storable_text`
   is the one check. Apply it to every new stored text, in a model, an HTTP schema or a
-  warehouse argument; do not write a second check. A solver log line is the one exception:
-  `LogLine` replaces each NUL with U+FFFD, because a solver may write any character and a
-  refused line would cost its whole batch.
+  warehouse argument; do not write a second check. Two texts replace each NUL with U+FFFD
+  through `normalise_storable_text` instead, because a refusal would lose more than the
+  text: a solver log line (`LogLine`), whose refusal would cost its whole batch, and an
+  import's failure detail (`ImportOutcome.detail`), which can quote the file and whose
+  refusal would cost the import its outcome.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,
@@ -467,6 +469,11 @@ The run and job contracts are the `RunStore` docstrings
   `if __name__ == "__main__":`,** because each solve runs in a child started with
   `spawn`, which imports the parent's `__main__`. `tz-ps-composer serve` and `uvicorn`
   do.
+- **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
+  in its own `dbos` schema, so a deployment has one database and no `state` directory.
+  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
+  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  that schema itself at launch, so the database role needs `CREATE` on the database.
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.

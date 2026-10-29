@@ -3,9 +3,11 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from tz_ps_models.types import StorableText, normalise_storable_text
 from tz_ps_models.version import VersionId
 
 
@@ -88,7 +90,8 @@ class ImportOutcome(BaseModel):
 
     version_id: VersionId | None = None
     failure_reason: ImportFailureReason | None = None
-    detail: str | None = None
+    # Not StorableText: a refused detail, which can quote the file, would lose the outcome.
+    detail: Annotated[str, AfterValidator(normalise_storable_text)] | None = None
     load_failure_reason: str | None = None
     warnings: tuple[NetworkFileWarning, ...] = ()
 
@@ -125,13 +128,13 @@ class ImportRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    project: str
-    name: str
-    framework: str
-    file_name: str
-    staged_file: str
-    title: str | None = None
-    description: str | None = None
+    project: StorableText
+    name: StorableText
+    framework: StorableText
+    file_name: StorableText
+    staged_file: StorableText
+    title: StorableText | None = None
+    description: StorableText | None = None
 
 
 class NetworkImport(BaseModel):

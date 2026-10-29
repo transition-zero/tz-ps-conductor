@@ -150,8 +150,7 @@ tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_enable_wal
 tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_retry_on_io_error
 tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_upgrade_to_head
 tz_ps_datawarehouse.adapters.outbound.sqlite._migrations.env:_apply_migrations
-tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_advance
-tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_report_refused_outcome
+tz_ps_datawarehouse.adapters.outbound._import_records:report_refused_outcome
 tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:SqliteRunStore.exists
 tz_ps_datawarehouse.adapters.outbound._run_records:report_refused_dispatch
 tz_ps_datawarehouse.adapters.outbound._run_records:report_refused_outcome

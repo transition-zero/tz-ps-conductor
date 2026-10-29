@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models import (
     ComponentModel,
+    ImportRequest,
     NamedModel,
     NetworkModel,
     NetworkRef,
@@ -130,6 +131,7 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(lambda: _build_workflow_run(run_id=f"r{NUL}"), id="a workflow run id"),
         pytest.param(lambda: _build_workflow_run(note=f"a{NUL}"), id="a workflow run note"),
         pytest.param(lambda: _build_workflow_run(executor_id=f"e{NUL}"), id="an executor id"),
+        pytest.param(lambda: _build_import_request(), id="an imported file's name"),
     ],
 )
 def test_no_stored_text_may_hold_the_nul_character(store: Callable[[], object]) -> None:
@@ -147,3 +149,13 @@ def test_text_without_the_nul_character_is_answered_as_given() -> None:
 
     # Assert
     assert answered == "2030 pathways\t\n"
+
+
+def _build_import_request() -> ImportRequest:
+    return ImportRequest(
+        project="acme",
+        name="seville",
+        framework="pypsa",
+        file_name=f"example{NUL}.nc",
+        staged_file="a.nc",
+    )

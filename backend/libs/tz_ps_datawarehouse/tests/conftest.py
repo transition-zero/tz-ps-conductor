@@ -15,12 +15,14 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
     DurableRunStore,
+    ImportStore,
     LogCap,
     NetworkWarehouse,
     PostgresqlLimits,
     ProjectWarehouse,
     StorageConfig,
     WarehouseKind,
+    build_import_store,
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
@@ -37,15 +39,18 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import PostgresqlImportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
+    SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
+    ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
 )
@@ -151,6 +156,39 @@ def _build_postgresql_run_store(request: pytest.FixtureRequest, log_cap: LogCap)
 def run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
     """A new backend joins the contract suite by joining `params`."""
     store: DurableRunStore = request.param(database_url, request)
+    return store
+
+
+def _sqlite_import_store(request: pytest.FixtureRequest) -> ImportStore:
+    root = request.getfixturevalue("tmp_path")
+    return build_import_store(StorageConfig(root_path=str(root)))
+
+
+def _sqlite_import_store_through_the_async_form(request: pytest.FixtureRequest) -> ImportStore:
+    threaded = ThreadedImportStore(_sqlite_import_store(request))
+    return SyncImportStore(threaded, request.getfixturevalue("event_loop_thread"))
+
+
+def _postgresql_import_store(request: pytest.FixtureRequest) -> ImportStore:
+    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+    url = request.getfixturevalue("postgresql_url")
+    limits = PostgresqlLimits()
+    migrate_to_head(url, limits)
+    engine = build_engine(url, limits)
+    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
+    return SyncImportStore(PostgresqlImportStore(engine), loop_thread)
+
+
+@pytest.fixture(
+    params=[
+        _sqlite_import_store,
+        _sqlite_import_store_through_the_async_form,
+        _postgresql_import_store,
+    ],
+    ids=["sqlite", "sqlite-through-async", "postgresql"],
+)
+def import_store(request: pytest.FixtureRequest) -> ImportStore:
+    store: ImportStore = request.param(request)
     return store
 
 

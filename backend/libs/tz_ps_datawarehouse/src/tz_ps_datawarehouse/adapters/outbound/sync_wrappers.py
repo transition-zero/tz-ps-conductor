@@ -6,6 +6,9 @@ from datetime import datetime
 from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
+    ImportOutcome,
+    ImportRequest,
+    ImportStatus,
     Job,
     JobAttempt,
     JobStatus,
@@ -13,6 +16,7 @@ from tz_ps_models import (
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
+    NetworkImport,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -35,6 +39,7 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.import_store import AsyncImportStore
 from tz_ps_datawarehouse.run_store import (
     AsyncDurableRunStore,
     RunFilter,
@@ -344,3 +349,34 @@ class SyncDurableRunStore:
 
     def read_count(self, filter: RunFilter | None = None) -> int:
         return self._loop_thread.run_until_complete(self._store.read_count(filter))
+
+
+class SyncImportStore:
+    def __init__(self, store: AsyncImportStore, loop_thread: EventLoopThread) -> None:
+        self._store = store
+        self._loop_thread = loop_thread
+
+    def submit(self, request: ImportRequest) -> NetworkImport:
+        return self._loop_thread.run_until_complete(self._store.submit(request))
+
+    def get(self, import_id: str) -> NetworkImport:
+        return self._loop_thread.run_until_complete(self._store.get(import_id))
+
+    def record_dispatch(self, import_id: str, workflow_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_dispatch(import_id, workflow_id)
+        )
+
+    def record_redispatch(self, import_id: str, held_by: str, workflow_id: str) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_redispatch(import_id, held_by, workflow_id)
+        )
+
+    def list_pending_dispatches(self) -> list[NetworkImport]:
+        return self._loop_thread.run_until_complete(self._store.list_pending_dispatches())
+
+    def mark_running(self, import_id: str) -> ImportStatus:
+        return self._loop_thread.run_until_complete(self._store.mark_running(import_id))
+
+    def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
+        return self._loop_thread.run_until_complete(self._store.record_outcome(import_id, outcome))
