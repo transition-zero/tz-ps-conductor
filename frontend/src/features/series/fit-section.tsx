@@ -69,7 +69,9 @@ export function FitSection({
 				Fit to the network's timesteps
 			</h3>
 			<dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-				<dt className="text-muted-foreground">File</dt>
+				<dt className="text-muted-foreground">
+					{fit.source === undefined ? "File" : "Source"}
+				</dt>
 				<dd>{fileSpan(fit)}</dd>
 				<dt className="text-muted-foreground">Network</dt>
 				<dd>{axisSpan(fit.axis)}</dd>
@@ -89,7 +91,7 @@ export function FitSection({
 			{fit.offers.between && (
 				<Choice
 					id={`${idPrefix}-between`}
-					legend="Between the file's values"
+					legend={`Between the ${fit.source === undefined ? "file" : "source"}'s values`}
 					value={fit.choices.between}
 					options={[
 						["line", "Straight line"],

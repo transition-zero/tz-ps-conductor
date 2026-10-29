@@ -42,9 +42,12 @@ const REORDERED = network(PROJECT, "iberia-reordered", {
 	timesteps: ["2030-01-01T00:00", "2030-01-01T02:00", "2030-01-01T01:00"],
 });
 
-function arrange(series: Record<string, NetworkSeriesIndexSeries>) {
-	arrangeSeries();
-	serveSeries([0.5, 0.6, 0.7], LABELS);
+function arrange(
+	series: Record<string, NetworkSeriesIndexSeries>,
+	timesteps: string[] = LABELS,
+) {
+	arrangeSeries({ timesteps });
+	serveSeries([0.5, 0.6, 0.7], timesteps);
 	server.use(
 		getListNetworksMockHandler(
 			networkPage([HIGH_RE, LATER, BASE, ONE_STEP, REORDERED]),
@@ -441,4 +444,70 @@ test("a source that cannot be fitted says why and leaves Save off", async () => 
 		"iberia-reordered's timestep 1 is not an ISO 8601 date and time.",
 	);
 	expect(save(dialog)).toBeDisabled();
+});
+
+test("a copy across years says so in the source's words, never a file's", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		"iberia-2040": { generators: { p_max_pu: { "ES1-wind": 6 } } },
+	});
+	serveSource(
+		"iberia-2040",
+		"p_max_pu",
+		"ES1-wind",
+		[1, 3, 5, 7, 9, 11],
+		"a1b2c3d4e5f6",
+		HALF_HOURLY_2040,
+	);
+	const writes = captureWrites();
+	const dialog = await openCopy();
+
+	// Act
+	await choose(dialog, "Network", "iberia-2040");
+
+	// Assert
+	const fit = await dialog.findByRole("region", {
+		name: "Fit to the network's timesteps",
+	});
+	expect(
+		within(fit).getByText("The source network's 2040 is matched to 2030", {
+			exact: false,
+		}),
+	).toBeInTheDocument();
+	expect(within(fit).getByText("Source")).toBeInTheDocument();
+	expect(fit).not.toHaveTextContent(/file/i);
+	await userEvent.click(save(dialog));
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.description).not.toMatch(/file/i);
+});
+
+test("a copy that shares no labels with the network says so in the source's words", async () => {
+	// Arrange
+	arrange(
+		{
+			"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+			"iberia-reordered": { generators: { p_max_pu: { "ES1-wind": 3 } } },
+		},
+		["a", "b", "c"],
+	);
+	serveSource(
+		"iberia-reordered",
+		"p_max_pu",
+		"ES1-wind",
+		[0.1, 0.2, 0.3],
+		"v3",
+		["x", "y", "z"],
+	);
+	const dialog = await openCopy();
+
+	// Act
+	await choose(dialog, "Network", "iberia-reordered");
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent(
+		"No row of the source network is on the network's timesteps.",
+	);
+	expect(alert).not.toHaveTextContent(/file/i);
 });

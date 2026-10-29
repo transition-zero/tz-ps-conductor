@@ -73,6 +73,8 @@ export interface Fit {
 	axis: TimeAxis;
 	file: FileFacts;
 	choices: FitChoices;
+	// The network a copy came from; undefined for a file.
+	source: string | undefined;
 	rows: number;
 	headers: string[] | undefined;
 	// The file's times moved onto the axis: seconds since the epoch on a dated axis, the
@@ -610,7 +612,9 @@ export function fitTable(
 		body.push({ row, cells });
 	}
 	if (body.length === 0) {
-		return { problem: "The file holds no times." };
+		return {
+			problem: `${source === undefined ? "The file" : "The source network"} holds no times.`,
+		};
 	}
 	const layout =
 		axis.kind === "dated"
@@ -620,7 +624,9 @@ export function fitTable(
 		return layout;
 	}
 	if (layout.points.length === 0) {
-		return { problem: "No row of the file is on the network's timesteps." };
+		return {
+			problem: `No row of ${source === undefined ? "the file" : "the source network"} is on the network's timesteps.`,
+		};
 	}
 	const columns = values.map((column) =>
 		fitColumn(
@@ -635,6 +641,7 @@ export function fitTable(
 		axis,
 		file: layout.file,
 		choices,
+		source,
 		rows: body.length,
 		headers,
 		pointXs: layout.pointXs,
@@ -758,6 +765,8 @@ function filledSameWay(
  */
 export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
+	const the = fit.source === undefined ? "the file" : "the source network";
+	const The = `${the[0]?.toUpperCase()}${the.slice(1)}`;
 	const notes: string[] = [];
 	if (file.kind === "dated") {
 		if (file.zones.length > 0) {
@@ -767,20 +776,20 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		}
 		if (file.yearsDiffer && choices.years === "calendar") {
 			notes.push(
-				`The file's ${file.fileYear} is matched to ${file.axisYear} by month, day and hour.`,
+				`${The}'s ${file.fileYear} is matched to ${file.axisYear} by month, day and hour.`,
 			);
 		}
 		if (file.yearsDiffer && choices.years === "position") {
 			notes.push(
-				`The file's first time, ${minute(file.start)}, is matched to the network's first, keeping the time between them.`,
+				`${The}'s first time, ${minute(file.start)}, is matched to the network's first, keeping the time between them.`,
 			);
 		}
 		for (const year of file.fromFebruary28) {
-			notes.push(`29 Feb ${year} takes the file's 28 February values.`);
+			notes.push(`29 Feb ${year} takes ${the}'s 28 February values.`);
 		}
 		for (const year of file.leftOutLeapDays) {
 			notes.push(
-				`The file's 29 Feb ${year} is left out, since ${year - file.fileYear + file.axisYear} has no 29 February.`,
+				`${The}'s 29 Feb ${year} is left out, since ${year - file.fileYear + file.axisYear} has no 29 February.`,
 			);
 		}
 		for (const at of file.repeated.slice(0, 3)) {
@@ -795,28 +804,26 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			const times = listed(file.missing.map(minute));
 			notes.push(
 				file.missing.length === 1
-					? `${times} is missing from the file, ${SAME_WAY}.`
-					: `${times} are missing from the file, so they are filled the same way.`,
+					? `${times} is missing from ${the}, ${SAME_WAY}.`
+					: `${times} are missing from ${the}, so they are filled the same way.`,
 			);
 		}
 		if (file.finer) {
-			notes.push(
-				"Each timestep takes the mean of the file's values within it.",
-			);
+			notes.push(`Each timestep takes the mean of ${the}'s values within it.`);
 		}
 		if (file.outside > 0) {
 			notes.push(
-				`${plural(file.outside, "time")} of the file ${file.outside === 1 ? "falls" : "fall"} outside the network's timesteps, so ${file.outside === 1 ? "it is" : "they are"} left out.`,
+				`${plural(file.outside, "time")} of ${the} ${file.outside === 1 ? "falls" : "fall"} outside the network's timesteps, so ${file.outside === 1 ? "it is" : "they are"} left out.`,
 			);
 		}
 		if (column !== undefined && column.heldStart > 0) {
 			notes.push(
-				`The file starts at ${minute(file.start)}, so the first ${plural(column.heldStart, "timestep")} hold its first value.`,
+				`${The} starts at ${minute(file.start)}, so the first ${plural(column.heldStart, "timestep")} hold its first value.`,
 			);
 		}
 		if (column !== undefined && column.heldEnd > 0) {
 			notes.push(
-				`The file ends at ${minute(file.end)}, so the last ${plural(column.heldEnd, "timestep")} hold its last value.`,
+				`${The} ends at ${minute(file.end)}, so the last ${plural(column.heldEnd, "timestep")} hold its last value.`,
 			);
 		}
 	} else {
@@ -836,8 +843,8 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		if (gaps > 0) {
 			notes.push(
 				filledSameWay(gaps, "timestep", [
-					"has no row in the file",
-					"have no row in the file",
+					`has no row in ${the}`,
+					`have no row in ${the}`,
 				]),
 			);
 		}
@@ -845,8 +852,8 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	if (column !== undefined && column.empty > 0) {
 		notes.push(
 			filledSameWay(column.empty, "value", [
-				"in the file is empty",
-				"in the file are empty",
+				`in ${the} is empty`,
+				`in ${the} are empty`,
 			]),
 		);
 	}
