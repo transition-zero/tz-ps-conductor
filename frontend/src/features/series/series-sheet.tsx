@@ -13,6 +13,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { displayValue } from "#/features/components/format-value";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
+import { typeMaps } from "#/features/components/type-label";
 import { UndoButton } from "#/features/components/undo-history";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
@@ -33,6 +34,7 @@ import {
 	getGetNetworkQueryOptions,
 	useDeleteNetworkSeriesItem,
 } from "#/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import {
 	AlertDialog,
@@ -77,8 +79,14 @@ import {
 	fallbackOf,
 	type SeriesCells,
 	type SeriesDraft,
+	withoutSeries,
 } from "./series-draft";
-import { useSeriesDraft } from "./series-draft-store";
+import { SaveSeriesDraftDialog } from "./series-draft-bar";
+import {
+	editSeriesDraft,
+	readSeriesDraft,
+	useSeriesDraft,
+} from "./series-draft-store";
 import { CellProblems } from "./series-grid-tools";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
@@ -172,6 +180,8 @@ function SeriesPanel(props: PanelProps) {
 	);
 }
 
+type Action = "load" | "copy" | "remove";
+
 const NO_CELLS: SeriesCells = {};
 
 function SeriesBoard({
@@ -232,6 +242,32 @@ function SeriesBoard({
 	});
 	const [uploading, setUploading] = useState(false);
 	const [copying, setCopying] = useState(false);
+	const [removing, setRemoving] = useState(false);
+	const [unsaved, setUnsaved] = useState<{
+		action: Action;
+		step: "ask" | "save";
+		draft?: SeriesDraft;
+	}>();
+	const types = useQuery(
+		getListFrameworkComponentTypesQueryOptions(network.framework),
+	);
+	const typeNames = useMemo(
+		() => typeMaps(types.data?.items ?? []).names,
+		[types.data],
+	);
+	const proceed = (action: Action) => {
+		if (action === "load") {
+			setUploading(true);
+		} else if (action === "copy") {
+			setCopying(true);
+		} else {
+			setRemoving(true);
+		}
+	};
+	const begin = (action: Action) =>
+		Object.keys(cells).length > 0
+			? setUnsaved({ action, step: "ask" })
+			: proceed(action);
 	const labels = network.timesteps ?? [];
 	const writable =
 		!readOnly &&
@@ -305,7 +341,7 @@ function SeriesBoard({
 						<Button
 							variant="outline"
 							disabled={!writable}
-							onClick={() => setUploading(true)}
+							onClick={() => begin("load")}
 						>
 							<UploadSimpleIcon data-icon="inline-start" />
 							Load from CSV
@@ -313,7 +349,7 @@ function SeriesBoard({
 						<Button
 							variant="outline"
 							disabled={!writable}
-							onClick={() => setCopying(true)}
+							onClick={() => begin("copy")}
 						>
 							<CopyIcon data-icon="inline-start" />
 							Copy from another series
@@ -322,6 +358,9 @@ function SeriesBoard({
 							<RemoveSeries
 								address={address}
 								version={saved?.version_id}
+								asking={removing}
+								onAskingChange={setRemoving}
+								onRequest={() => begin("remove")}
 								onRemoved={onClose}
 							/>
 						)}
@@ -334,6 +373,72 @@ function SeriesBoard({
 					<Button onClick={onClose}>Done</Button>
 				</div>
 			</div>
+			{!readOnly && unsaved !== undefined && (
+				<>
+					<AlertDialog
+						open={unsaved.step === "ask"}
+						onOpenChange={(open) => {
+							if (!open) {
+								setUnsaved(undefined);
+							}
+						}}
+					>
+						<AlertDialogContent>
+							<AlertDialogHeader>
+								<AlertDialogTitle>
+									Unsaved edits to {component}
+								</AlertDialogTitle>
+								<AlertDialogDescription>
+									{plural(Object.keys(cells).length, "cell")} of {field.name}{" "}
+									are in the series draft. Writing a new version first would
+									leave them out of date.
+								</AlertDialogDescription>
+							</AlertDialogHeader>
+							<AlertDialogFooter>
+								<AlertDialogCancel>Cancel</AlertDialogCancel>
+								<Button
+									variant="outline"
+									onClick={() => {
+										editSeriesDraft(network.project, network.name, (current) =>
+											withoutSeries(current, type, field.name, component),
+										);
+										proceed(unsaved.action);
+										setUnsaved(undefined);
+									}}
+								>
+									Discard edits
+								</Button>
+								<Button
+									onClick={() =>
+										setUnsaved({ ...unsaved, step: "save", draft })
+									}
+								>
+									Save draft…
+								</Button>
+							</AlertDialogFooter>
+						</AlertDialogContent>
+					</AlertDialog>
+					{unsaved.draft !== undefined && (
+						<SaveSeriesDraftDialog
+							network={network}
+							draft={unsaved.draft}
+							typeNames={typeNames}
+							open={unsaved.step === "save"}
+							onOpenChange={(open) => {
+								if (open) {
+									return;
+								}
+								const left = readSeriesDraft(network.project, network.name)
+									?.draft?.changes[type]?.[field.name]?.[component];
+								if (left === undefined) {
+									proceed(unsaved.action);
+								}
+								setUnsaved(undefined);
+							}}
+						/>
+					)}
+				</>
+			)}
 			{!readOnly && (
 				<>
 					<UploadSeriesDialog
@@ -662,14 +767,19 @@ function fallbackSentence(field: FieldDescription, value: unknown): string {
 function RemoveSeries({
 	address,
 	version,
+	asking,
+	onAskingChange: setAsking,
+	onRequest,
 	onRemoved,
 }: {
 	address: SeriesAddress;
 	version: string | undefined;
+	asking: boolean;
+	onAskingChange: (asking: boolean) => void;
+	onRequest: () => void;
 	onRemoved: () => void;
 }) {
 	const queryClient = useQueryClient();
-	const [asking, setAsking] = useState(false);
 	const remove = useDeleteNetworkSeriesItem({
 		request: { headers: ifMatch(version) },
 	});
@@ -706,7 +816,7 @@ function RemoveSeries({
 				variant="ghost"
 				className="text-destructive hover:text-destructive"
 				disabled={version === undefined}
-				onClick={() => setAsking(true)}
+				onClick={onRequest}
 			>
 				<TrashIcon data-icon="inline-start" />
 				Remove series
