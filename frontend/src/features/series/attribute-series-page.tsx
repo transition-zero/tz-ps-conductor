@@ -90,6 +90,12 @@ import {
 import { SeriesSetFilters } from "./series-set-filters";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
+import {
+	DownloadAllButton,
+	UploadAllButton,
+	WideTemplateButton,
+	wideTemplate,
+} from "./wide-series-actions";
 
 export const SERIES_SET =
 	"/projects/$project/networks/$name/components/$type/series";
@@ -206,6 +212,7 @@ export function AttributeSeriesPage({
 		[saved, search, filters, held],
 	);
 	const page = pageOf(matched, search.page);
+	const everyName = useMemo(() => saved.items.map((row) => row.name), [saved]);
 	const noun = typeLabel(type);
 
 	const go = (next: SeriesSetSearch, replace = false) =>
@@ -293,6 +300,8 @@ export function AttributeSeriesPage({
 	return (
 		<SeriesSetBoard
 			key={`${type}/${field.name}`}
+			project={project}
+			name={network}
 			network={networkRead}
 			type={type}
 			field={field}
@@ -300,6 +309,8 @@ export function AttributeSeriesPage({
 			readOnly={isReadOnly(field, networkRead.version_id, current.version_id)}
 			rows={page.rows}
 			held={held}
+			everyName={everyName}
+			componentType={description.component_type}
 			header={header}
 			filters={
 				<SeriesSetFilters
@@ -438,6 +449,8 @@ function Pager({
 const NO_EDITS: Record<string, SeriesCells> = {};
 
 function SeriesSetBoard({
+	project,
+	name,
 	network,
 	type,
 	field,
@@ -445,10 +458,16 @@ function SeriesSetBoard({
 	readOnly,
 	rows: components,
 	held,
+	everyName,
+	componentType,
 	header,
 	filters,
 	pager,
 }: {
+	project: string;
+	name: string;
+	everyName: readonly string[];
+	componentType: string;
 	header: ReactNode;
 	filters: ReactNode;
 	pager: ReactNode;
@@ -460,7 +479,6 @@ function SeriesSetBoard({
 	rows: readonly ComponentBody[];
 	held: Readonly<Record<string, number>>;
 }) {
-	const { project, name } = network;
 	const attribute = field.name;
 	const holders = useMemo(
 		() =>
@@ -620,12 +638,7 @@ function SeriesSetBoard({
 	return (
 		<>
 			{draft !== undefined && !readOnly && (
-				<SeriesDraftBar
-					network={network}
-					draft={draft}
-					typeNames={typeNames}
-					history={history}
-				/>
+				<SeriesDraftBar network={network} draft={draft} typeNames={typeNames} />
 			)}
 			<PageBody>
 				{header}
@@ -690,6 +703,32 @@ function SeriesSetBoard({
 									onCellRangeFillDown: fillDown,
 									onUndo: history.undo,
 								})}
+								actions={
+									<>
+										{!readOnly && (
+											<WideTemplateButton
+												template={wideTemplate(type, field, everyName)}
+												labels={network.timesteps ?? []}
+											/>
+										)}
+										<DownloadAllButton
+											network={network}
+											type={type}
+											field={field}
+											components={everyName}
+											version={version}
+										/>
+										{!readOnly && (
+											<UploadAllButton
+												network={network}
+												type={type}
+												componentType={componentType}
+												field={field}
+												components={everyName}
+											/>
+										)}
+									</>
+								}
 								filterPlaceholder="Filter timesteps…"
 								summary={
 									editedCount === 0

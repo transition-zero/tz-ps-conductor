@@ -133,13 +133,13 @@ function SeriesCount({
 			className="hover:bg-muted"
 			render={
 				<Link
-					to="/projects/$project/networks/$name/components/$type/series/$attribute"
+					to="/projects/$project/networks/$name/components/$type/series"
 					params={{
 						project: context.project,
 						name: context.network,
 						type: context.type,
-						attribute: field.name,
 					}}
+					search={{ attribute: field.name }}
 				/>
 			}
 		>
