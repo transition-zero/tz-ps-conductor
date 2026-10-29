@@ -42,7 +42,7 @@ def test_the_warehouse_is_stopped_at_shutdown_after_the_runner_off_the_event_loo
         app_module, "stop_runner", lambda: events.append(("released", _is_loop_running()))
     )
     monkeypatch.setattr(
-        app_module, "stop_warehouse", lambda: events.append(("stopped", _is_loop_running()))
+        app_module, "stop_persistence", lambda: events.append(("stopped", _is_loop_running()))
     )
 
     # Act
@@ -65,7 +65,7 @@ def test_a_failed_startup_stops_the_runner_before_the_warehouse(
 
     monkeypatch.setattr(app_module, "get_runner", fail_after_the_durable_runtime_launched)
     monkeypatch.setattr(app_module, "stop_runner", lambda: events.append("released"))
-    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+    monkeypatch.setattr(app_module, "stop_persistence", lambda: events.append("stopped"))
 
     # Act
     with (
@@ -93,7 +93,7 @@ def test_a_failed_stop_after_a_failed_startup_keeps_the_startup_error_and_the_la
 
     monkeypatch.setattr(app_module, "get_runner", fail_after_the_durable_runtime_launched)
     monkeypatch.setattr(app_module, "stop_runner", fail_to_stop_the_runner)
-    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+    monkeypatch.setattr(app_module, "stop_persistence", lambda: events.append("stopped"))
     monkeypatch.setattr(app_module, "stop_telemetry", lambda: events.append("flushed"))
 
     # Act
@@ -120,7 +120,7 @@ def test_a_failed_stop_at_shutdown_stops_each_dependency_once(
 
     monkeypatch.setattr(app_module, "get_runner", lambda: None)
     monkeypatch.setattr(app_module, "stop_runner", fail_to_stop_the_runner)
-    monkeypatch.setattr(app_module, "stop_warehouse", lambda: events.append("stopped"))
+    monkeypatch.setattr(app_module, "stop_persistence", lambda: events.append("stopped"))
     monkeypatch.setattr(app_module, "stop_telemetry", lambda: events.append("flushed"))
 
     # Act

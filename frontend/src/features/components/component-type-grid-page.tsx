@@ -61,10 +61,16 @@ import {
 	DRAFT_ROW_CLASSES,
 	exportedRow,
 	fillToWidth,
-	referenceTargets,
+	type GridContext,
 } from "./grid/columns";
 import { draftEdits } from "./grid/draft-edits";
-import { defaultColumns, gridFields, NO_SERIES } from "./grid/grid-fields";
+import {
+	defaultColumns,
+	gridFields,
+	NO_SERIES,
+	referenceTargets,
+} from "./grid/grid-fields";
+import { GridScopeContext } from "./grid/grid-scope";
 import { SetCellsDialog } from "./grid/set-cells-dialog";
 import { ImportComponentsDialog } from "./import/import-dialog";
 import { incomingFields } from "./incoming";
@@ -300,27 +306,24 @@ export function ComponentTypeGridPage({
 		[selectedRows, costField, costLength, series],
 	);
 
-	const columns = useMemo(
-		() =>
-			componentColumns(fields, visible, {
-				project,
-				network,
-				framework,
-				type,
-				componentType: description.component_type,
-				helpers: HELPERS,
-				tokens,
-				series,
-				openSeries,
-				...edits,
-				writeCells,
-				duplicate: (row) => setSourced({ mode: "duplicate", row }),
-				editRow: (row) => setSourced({ mode: "edit", row }),
-				remove: (row) => void deletes.start([row]),
-			}),
+	const gridContext = useMemo<GridContext>(
+		() => ({
+			project,
+			network,
+			framework,
+			type,
+			componentType: description.component_type,
+			helpers: HELPERS,
+			tokens,
+			series,
+			openSeries,
+			...edits,
+			writeCells,
+			duplicate: (row) => setSourced({ mode: "duplicate", row }),
+			editRow: (row) => setSourced({ mode: "edit", row }),
+			remove: (row) => void deletes.start([row]),
+		}),
 		[
-			fields,
-			visible,
 			project,
 			network,
 			framework,
@@ -333,6 +336,14 @@ export function ComponentTypeGridPage({
 			writeCells,
 			deletes.start,
 		],
+	);
+	const scope = useMemo(
+		() => ({ fields, context: gridContext }),
+		[fields, gridContext],
+	);
+	const columns = useMemo(
+		() => componentColumns(fields, visible, gridContext),
+		[fields, visible, gridContext],
 	);
 
 	useWindowDropHandler({
@@ -376,82 +387,84 @@ export function ComponentTypeGridPage({
 					<NetworkButtons network={networkRead} />
 				</PageHeaderActions>
 			</PageHeader>
-			<DataGrid
-				key={`${project}/${network}/${type}`}
-				columns={columns}
-				rows={rows}
-				rowId={rowId}
-				rowClasses={DRAFT_ROW_CLASSES}
-				focusCell={focusCell}
-				cellRange
-				onCellRangeClear={(range) => writeCells(cellsOf(range, () => ""))}
-				menuItems={menuItems}
-				onUndo={undo}
-				onPaste={writeCells}
-				filterPlaceholder="Filter rows…"
-				exportName={`${network}-${type}`}
-				exportJson={componentBody}
-				exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
-				exportRow={exportedRow}
-				onMeasured={setGridWidth}
-				selection={{ selected, onChange: select }}
-				summary={summaryOf(count, selected.length, seriesIndex.isError)}
-				actions={
-					<>
-						{costField !== undefined && (
-							<BulkCostCalculatorButton
-								disabled={selectedRows.length === 0}
-								framework={framework}
-								type={type}
-								field={costField}
-								rows={costRows}
-								{...(costLength === undefined
-									? {}
-									: { lengthLabel: costLength.display_name })}
-								timesteps={networkRead.timesteps ?? NONE}
-								onApply={(writes) => {
-									const values = new Map(
-										writes.map(({ key, value }) => [key, value]),
-									);
-									edits.editCells(
-										selectedRows.flatMap((row) =>
-											values.has(row.key)
-												? [
-														{
-															row,
-															field: costField.name,
-															value: values.get(row.key),
-														},
-													]
-												: [],
-										),
-									);
-								}}
+			<GridScopeContext value={scope}>
+				<DataGrid
+					key={`${project}/${network}/${type}`}
+					columns={columns}
+					rows={rows}
+					rowId={rowId}
+					rowClasses={DRAFT_ROW_CLASSES}
+					focusCell={focusCell}
+					cellRange
+					onCellRangeClear={(range) => writeCells(cellsOf(range, () => ""))}
+					menuItems={menuItems}
+					onUndo={undo}
+					onPaste={writeCells}
+					filterPlaceholder="Filter rows…"
+					exportName={`${network}-${type}`}
+					exportJson={componentBody}
+					exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
+					exportRow={exportedRow}
+					onMeasured={setGridWidth}
+					selection={{ selected, onChange: select }}
+					summary={summaryOf(count, selected.length, seriesIndex.isError)}
+					actions={
+						<>
+							{costField !== undefined && (
+								<BulkCostCalculatorButton
+									disabled={selectedRows.length === 0}
+									framework={framework}
+									type={type}
+									field={costField}
+									rows={costRows}
+									{...(costLength === undefined
+										? {}
+										: { lengthLabel: costLength.display_name })}
+									timesteps={networkRead.timesteps ?? NONE}
+									onApply={(writes) => {
+										const values = new Map(
+											writes.map(({ key, value }) => [key, value]),
+										);
+										edits.editCells(
+											selectedRows.flatMap((row) =>
+												values.has(row.key)
+													? [
+															{
+																row,
+																field: costField.name,
+																value: values.get(row.key),
+															},
+														]
+													: [],
+											),
+										);
+									}}
+								/>
+							)}
+							<ColumnChooser
+								fields={fields}
+								visible={visible}
+								onChange={choose}
 							/>
-						)}
-						<ColumnChooser
-							fields={fields}
-							visible={visible}
-							onChange={choose}
-						/>
-						<Button
-							variant="outline"
-							size="sm"
-							disabled={seriesIndex.data === undefined}
-							onClick={() => setImporting({ dropped: undefined })}
-						>
-							<UploadSimpleIcon data-icon="inline-start" />
-							Import
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={seriesIndex.data === undefined}
+								onClick={() => setImporting({ dropped: undefined })}
+							>
+								<UploadSimpleIcon data-icon="inline-start" />
+								Import
+							</Button>
+						</>
+					}
+					end={
+						<Button size="sm" onClick={() => setAdding(true)}>
+							<PlusIcon data-icon="inline-start" />
+							Add {singular(description.component_type)}
 						</Button>
-					</>
-				}
-				end={
-					<Button size="sm" onClick={() => setAdding(true)}>
-						<PlusIcon data-icon="inline-start" />
-						Add {singular(description.component_type)}
-					</Button>
-				}
-			/>
+					}
+				/>
+			</GridScopeContext>
 			<SeriesSheet
 				network={networkRead}
 				type={type}

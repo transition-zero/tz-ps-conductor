@@ -323,6 +323,18 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     }
 
 
+def _to_12_figures(value: Any) -> Any:
+    """The committed NetCDF was built when pandas read a CSV float to within one ulp, so a
+    value from the shipped CSVs can differ from it in the last bit."""
+    if isinstance(value, float):
+        return float(f"{value:.12g}")
+    if isinstance(value, list):
+        return [_to_12_figures(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _to_12_figures(item) for key, item in value.items()}
+    return value
+
+
 @then("both networks hold the same components and attribute values")
 def _(calliope_import_context: CalliopeImportContext) -> None:
     from_yaml, from_netcdf = (
@@ -330,7 +342,9 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     )
     held = {
         label: {
-            (component.component_type, component.name): component.model_dump(mode="json")
+            (component.component_type, component.name): _to_12_figures(
+                component.model_dump(mode="json")
+            )
             for component in network.model.components
         }
         for label, network in (("yaml", from_yaml), ("netcdf", from_netcdf))
@@ -339,4 +353,6 @@ def _(calliope_import_context: CalliopeImportContext) -> None:
     assert held["yaml"].keys() == held["netcdf"].keys()
     differing = [key for key in held["yaml"] if held["yaml"][key] != held["netcdf"][key]]
     assert differing == []
-    assert from_yaml.model.model_dump(mode="json") == from_netcdf.model.model_dump(mode="json")
+    assert _to_12_figures(from_yaml.model.model_dump(mode="json")) == _to_12_figures(
+        from_netcdf.model.model_dump(mode="json")
+    )

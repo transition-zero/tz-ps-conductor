@@ -337,13 +337,19 @@ class TestARemovedSeriesIsGone:
         assert _series_of(_read(warehouse_with_solved_network, info), "p_min_pu") is None
 
     def test_the_removal_reaches_where_non_versioned_reads_the_network(
-        self, warehouse_with_solved_network: NetworkWarehouse, tmp_path: Path
+        self,
+        warehouse_with_solved_network: NetworkWarehouse,
+        tmp_path: Path,
+        writes_json_records: bool,
     ) -> None:
         """The git adapter publishes each version as a JSON mirror at the same root."""
         change = _build_series_change({}, removed_series=frozenset({GAS_MIN}))
 
         warehouse_with_solved_network.update(KEY, change, "remove a series")
 
+        if not writes_json_records:
+            assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
+            return
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert _series_of(mirrored, "p_min_pu") is None
 
@@ -370,6 +376,7 @@ class TestNoWrittenNumberBecomesAPythonObject:
         self,
         warehouse_with_long_network: NetworkWarehouse,
         monkeypatch: pytest.MonkeyPatch,
+        writes_json_records: bool,
     ) -> None:
         """The rows a version is written from are the numbers that passed through
         Python. A written series over the inline limit contributes none of them."""
@@ -393,9 +400,12 @@ class TestNoWrittenNumberBecomesAPythonObject:
             KEY, _build_series_change({GAS_MAX: values}), "update series"
         )
 
+        assert _series_of(_read(warehouse_with_long_network, info), "p_max_pu") == values
+        if not writes_json_records:
+            assert written == {}
+            return
         assert written["rows"] == []
         assert written["copy_from_update"].series == [GAS_MAX]
-        assert _series_of(_read(warehouse_with_long_network, info), "p_max_pu") == values
 
 
 class TestAMisindexedSeriesIsRefused:

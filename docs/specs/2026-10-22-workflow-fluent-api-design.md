@@ -529,8 +529,8 @@ diagnostics and a single solve. The board's feature files are not used. By
 **Decided** with @thomaschristopherking on 2026-10-21. This refines decision 10. Each
 sub-issue's body holds the options that were considered.
 
-- The run store's database change `0011` deletes each old run with no network, with its
-  jobs and log lines. `Run.input` is required. Such a run had no readable result.
+- The run store's database change `0011`, on SQLite and on PostgreSQL, deletes each old run
+  with no network, with its jobs and log lines. `Run.input` is required. Such a run had no readable result.
 - `RunStore.submit` keeps the check for a pinned version, and raises `UnpinnedNetworkError`.
 - #958 adds all four kinds of input and target, and every column, in the one change `0011`.
   Each field is its own column, not JSON, as the `runs` table already requires.

@@ -209,10 +209,13 @@ class TestASliceCutsEverySeries:
         assert set(lengths.values()) == {len(_kept(count))}
 
     def test_the_cut_reaches_where_non_versioned_reads_the_network(
-        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
+        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path, writes_json_records: bool
     ) -> None:
         warehouse.update(KEY, TimestepsChange(_kept(count)), "slice timesteps")
 
+        if not writes_json_records:
+            assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
+            return
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert mirrored.timesteps == tuple(f"t{index}" for index in _kept(count))
         assert _series_of(mirrored, "p_min_pu") == tuple(float(i) for i in _kept(count))

@@ -92,6 +92,8 @@ class RunStore(Protocol):
         - key "" — raises EmptyIdempotencyKeyError. That is what an unset or defaulted
           config value looks like, and claiming it would collapse unrelated submissions
           onto one run. A caller wanting no deduplication passes None.
+        - key holding the NUL character — raises NulCharacterError, as no stored text may
+          hold it.
         - key unseen — a fresh run, ``is_new`` True, with the key recorded *in the same
           atomic step* as the run. Two concurrent claims on one key must not both create.
         - key seen, same ``request`` — the existing run and its first job, ``is_new``

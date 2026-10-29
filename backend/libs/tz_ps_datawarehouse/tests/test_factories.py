@@ -5,6 +5,7 @@ import shutil
 import sys
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -12,8 +13,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
+    RunRequest,
     StorageConfig,
     WarehouseKind,
+    build_async_run_store,
     build_async_warehouse,
     build_run_store,
     build_warehouse,
@@ -21,7 +24,15 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.errors import GitNotInstalledError
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import (
+    NetworkKey,
+    NetworkModel,
+    NetworkRef,
+    NewVersionTarget,
+    ProjectModel,
+    StoredVersionInput,
+    VersionId,
+)
 
 
 def _storage(root: Path, kind: WarehouseKind) -> StorageConfig:
@@ -133,6 +144,49 @@ def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> Non
     # Assert
     assert isinstance(store, SqliteRunStore)
     assert (tmp_path / "state" / "jobs.sqlite").is_file()
+
+
+_REQUEST = RunRequest(
+    input=StoredVersionInput(
+        network=NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
+    ),
+    target=NewVersionTarget(),
+)
+
+
+def _submit_through_the_sync_form(storage: StorageConfig) -> str:
+    return build_run_store(storage).submit(_REQUEST).run_id
+
+
+def _submit_through_the_async_form(storage: StorageConfig) -> str:
+    return asyncio.run(build_async_run_store(storage).submit(_REQUEST)).run_id
+
+
+@pytest.mark.parametrize(
+    "submit", [_submit_through_the_sync_form, _submit_through_the_async_form], ids=["sync", "async"]
+)
+def test_the_postgresql_kind_keeps_its_runs_in_the_warehouse_database(
+    postgresql_url: str,
+    tmp_path: Path,
+    read_postgresql: Callable[..., list[Any]],
+    submit: Callable[[StorageConfig], str],
+) -> None:
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=postgresql_url,
+        root_path=str(tmp_path),
+    )
+
+    # Act
+    run_id = submit(storage)
+
+    # Assert
+    assert [row.run_id for row in read_postgresql(postgresql_url, _RUN_IDS)] == [run_id]
+    assert not (tmp_path / "state" / "jobs.sqlite").exists()
+
+
+_RUN_IDS = "SELECT run_id FROM runs"
 
 
 @pytest.fixture

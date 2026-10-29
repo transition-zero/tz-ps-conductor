@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -16,6 +17,7 @@ from tz_ps_datawarehouse import (
     DurableRunStore,
     LogCap,
     NetworkWarehouse,
+    PostgresqlLimits,
     ProjectWarehouse,
     StorageConfig,
     WarehouseKind,
@@ -34,6 +36,8 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
+from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
@@ -85,6 +89,33 @@ def _read_postgresql(
 
 
 @pytest.fixture()
+def record_postgresql_run(postgresql_url: str) -> Callable[[str], None]:
+    """Records a run under the given id, as ``Runner.solve`` does before a run's save
+    names it."""
+    return partial(_record_run, postgresql_url)
+
+
+def _record_run(url: str, run_id: str) -> None:
+    async def run() -> None:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(text(_RECORD_RUN), {"run_id": run_id})
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
+_RECORD_RUN = (
+    "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
+    "input_series_key, target_kind, solve_params_json, created_at) "
+    "VALUES (:run_id, 'handover', 'pypsa', 'load/topology.json', 'load/series.parquet', "
+    "'new-version', '{}', now()) ON CONFLICT (run_id) DO NOTHING"
+)
+
+
+@pytest.fixture()
 def event_loop_thread() -> Iterator[EventLoopThread]:
     with EventLoopThread() as started:
         yield started
@@ -101,9 +132,23 @@ def _sqlite_run_store_through_the_async_form(
     return SyncDurableRunStore(threaded, request.getfixturevalue("event_loop_thread"))
 
 
+def _postgresql_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
+    return _build_postgresql_run_store(request, LogCap())
+
+
+def _build_postgresql_run_store(request: pytest.FixtureRequest, log_cap: LogCap) -> DurableRunStore:
+    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+    url = request.getfixturevalue("postgresql_url")
+    limits = PostgresqlLimits()
+    migrate_to_head(url, limits)
+    engine = build_engine(url, limits)
+    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
+    return SyncDurableRunStore(PostgresqlRunStore(engine, log_cap), loop_thread)
+
+
 @pytest.fixture(
-    params=[_sqlite_run_store, _sqlite_run_store_through_the_async_form],
-    ids=["sqlite", "sqlite-through-async"],
+    params=[_sqlite_run_store, _sqlite_run_store_through_the_async_form, _postgresql_run_store],
+    ids=["sqlite", "sqlite-through-async", "postgresql"],
 )
 def run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
     """A new backend joins the contract suite by joining `params`."""
@@ -111,10 +156,26 @@ def run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunSt
     return store
 
 
-@pytest.fixture(params=[SqliteRunStore])
+_SMALL_LOG_CAP = LogCap(head_lines=2, tail_lines=3)
+
+
+def _capped_sqlite_run_store(database_url: str, request: pytest.FixtureRequest) -> DurableRunStore:
+    return SqliteRunStore(database_url, _SMALL_LOG_CAP)
+
+
+def _capped_postgresql_run_store(
+    database_url: str, request: pytest.FixtureRequest
+) -> DurableRunStore:
+    return _build_postgresql_run_store(request, _SMALL_LOG_CAP)
+
+
+@pytest.fixture(
+    params=[_capped_sqlite_run_store, _capped_postgresql_run_store],
+    ids=["sqlite", "postgresql"],
+)
 def capped_run_store(request: pytest.FixtureRequest, database_url: str) -> DurableRunStore:
     """Keeps two lines at the head of an attempt and three at the tail."""
-    store: DurableRunStore = request.param(database_url, log_cap=LogCap(head_lines=2, tail_lines=3))
+    store: DurableRunStore = request.param(database_url, request)
     return store
 
 
@@ -137,16 +198,24 @@ class _Warehouses(NamedTuple):
     """True for a backend that writes a version into each network's history when its
     project is renamed."""
 
+    writes_json_records: bool = True
+    """True for a backend that writes each network's current version under its root as
+    the JSON record and parquet partitions that ``NON_VERSIONED`` reads."""
+
     stores_series: bool = True
     """False for a backend that does not yet store a series or take a handover, which
     skips every test that needs one."""
 
-    deletes_versions: bool = True
-    """False for a backend that does not yet delete one version, which skips the tests of
-    ``delete_version``."""
-
     renames_networks: bool = True
     """False for a backend that refuses a network rename, which the rename tests assert."""
+
+    record_run: Callable[[str], None] = lambda run_id: None
+    """Records a run for a run's save to name, on a backend whose versions must name a
+    run its run store holds."""
+
+    writes_series_inline: bool = True
+    """False for a backend whose stored document holds every series apart, as its length,
+    however short."""
 
 
 def _json_warehouses(root: Path) -> _Warehouses:
@@ -182,9 +251,10 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse.projects,
         keeps_every_version=True,
         records_a_rename_version=False,
-        stores_series=False,
-        deletes_versions=False,
+        writes_json_records=False,
         renames_networks=False,
+        record_run=request.getfixturevalue("record_postgresql_run"),
+        writes_series_inline=False,
     )
 
 
@@ -246,20 +316,29 @@ def records_a_rename_version(_both_warehouses: _Warehouses) -> bool:
 
 
 @pytest.fixture()
+def writes_json_records(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.writes_json_records
+
+
+@pytest.fixture()
 def renames_networks(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.renames_networks
+
+
+@pytest.fixture()
+def record_run(_both_warehouses: _Warehouses) -> Callable[[str], None]:
+    return _both_warehouses.record_run
+
+
+@pytest.fixture()
+def writes_series_inline(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.writes_series_inline
 
 
 @pytest.fixture()
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
-
-
-@pytest.fixture()
-def needs_version_deletes(_both_warehouses: _Warehouses) -> None:
-    if not _both_warehouses.deletes_versions:
-        pytest.skip("this backend deletes no single version yet")
 
 
 @dataclass(frozen=True)

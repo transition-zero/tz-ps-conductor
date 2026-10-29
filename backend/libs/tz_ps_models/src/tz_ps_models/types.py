@@ -21,12 +21,12 @@ _RELATIVE_PATH_NAMES = frozenset((".", ".."))
 
 _DELETE_CHARACTER = "\x7f"
 
-_NUL_CHARACTER = "\x00"
+NUL_CHARACTER = "\x00"
 
 
 def validate_storable_text(text: str) -> str:
     """PostgreSQL cannot store the NUL character, so no backend stores it."""
-    if _NUL_CHARACTER in text:
+    if NUL_CHARACTER in text:
         raise NulCharacterError(f"{text!r} holds the NUL character, which no text may hold")
     return text
 

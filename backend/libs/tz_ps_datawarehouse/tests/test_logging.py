@@ -42,7 +42,8 @@ RUN = "run-1"
 
 _NETWORK_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse"
 _PROJECT_LOGGER = "tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse"
-_RUN_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound.sqlite.run_store"
+# The parent of every run store adapter's logger, since the suite runs each backend.
+_RUN_STORE_LOGGER = "tz_ps_datawarehouse.adapters.outbound"
 
 
 KEY = NetworkKey(project="acme", name="baseline")
