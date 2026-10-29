@@ -20,7 +20,11 @@ import {
 	type SeriesDraft,
 } from "./series-draft";
 import { loadSeriesDraft, writeSeriesDraft } from "./series-draft-store";
-import { attributeSeriesQueryOptions } from "./series-read";
+import {
+	type AttributeAddress,
+	type AttributeSeries,
+	attributeSeriesQueryOptions,
+} from "./series-read";
 import { sameValues, type VersionText } from "./series-save";
 import { ifMatch, settle } from "./series-write";
 
@@ -31,7 +35,51 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
-// Each edited series in full, since the PATCH replaces a series whole: the values
+const READ_BUDGET = 6000;
+
+function partsWithin(names: readonly string[]): string[][] {
+	const parts: string[][] = [];
+	let used = 0;
+	for (const name of names) {
+		const cost = encodeURIComponent(name).length + "&component=".length;
+		if (parts.length === 0 || used + cost > READ_BUDGET) {
+			parts.push([]);
+			used = 0;
+		}
+		parts.at(-1)?.push(name);
+		used += cost;
+	}
+	return parts;
+}
+
+// Reads in parts whose names stay within READ_BUDGET characters of the query, so the
+// URL stays under common proxy limits. The later parts read together at the first's
+// version, so the series all come from one.
+async function readHeld(
+	queryClient: QueryClient,
+	address: AttributeAddress & { components: string[] },
+): Promise<AttributeSeries> {
+	const read = (names: string[], version?: string) =>
+		queryClient.fetchQuery({
+			...attributeSeriesQueryOptions(
+				{ ...address, components: names, version },
+				names.length,
+			),
+			staleTime: 0,
+		});
+	const [firstPart = [], ...rest] = partsWithin(address.components);
+	const first = await read(firstPart);
+	const later = await Promise.all(
+		rest.map((names) => read(names, first.version_id)),
+	);
+	const series = { ...first.series };
+	for (const part of later) {
+		Object.assign(series, part.series);
+	}
+	return { ...first, series };
+}
+
+// Only the edited components are read. Each edited series in full, since the PATCH replaces a series whole: the values
 // held at the draft's base, or the component's fallback where it holds none, with
 // the draft's cells over them. A series the edits leave as held is not sent. The
 // held values are read afresh: a cached copy can predate the base that Keep my
@@ -54,12 +102,15 @@ export async function draftPatch(
 		]);
 		for (const [attribute, components] of Object.entries(attributes)) {
 			const field = description.fields.find((item) => item.name === attribute);
-			const held = await queryClient.fetchQuery({
-				...attributeSeriesQueryOptions(
-					{ project, network: name, type, attribute },
-					rows.items.length,
-				),
-				staleTime: 0,
+			if (Object.keys(components).length === 0) {
+				continue;
+			}
+			const held = await readHeld(queryClient, {
+				project,
+				network: name,
+				type,
+				attribute,
+				components: Object.keys(components),
 			});
 			if (held.version_id !== draft.baseVersion) {
 				return { stale: true };

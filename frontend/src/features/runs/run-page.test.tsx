@@ -562,7 +562,7 @@ test("the solved grid reads the output version, shows p_nom_opt beside p_nom as 
 	expect(
 		await within(
 			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p")),
-		).findByText("series · 3"),
+		).findByText("Series · 3"),
 	).toBeInTheDocument();
 	expect(
 		screen.getByTestId(gridTestId.cell("ES1-solar", "p_nom")),
@@ -730,7 +730,7 @@ test("the solved grid shows each output family member a row or a series holds, a
 	expect(
 		await within(
 			screen.getByTestId(gridTestId.cell("ccgt", "flow_out[carriers=power]")),
-		).findByText("series · 3"),
+		).findByText("Series · 3"),
 	).toBeInTheDocument();
 	expect(screen.queryByTestId(gridTestId.headerCell("flow_cap"))).toBeNull();
 });
@@ -914,7 +914,10 @@ describe("Solved series", () => {
 		// Act
 		const sheet = await openSolvedSeries("p", "ES1-solar");
 		await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
-		await userEvent.click(sheet.getByRole("button", { name: "Download CSV" }));
+		await userEvent.click(sheet.getByRole("button", { name: "More" }));
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Download CSV" }),
+		);
 
 		// Assert
 		expect(sheet.getByRole("heading", { name: /ES1-solar/ })).toHaveTextContent(
@@ -931,16 +934,13 @@ describe("Solved series", () => {
 		expect(stat(sheet, "Min")).toHaveTextContent("1");
 		expect(stat(sheet, "Max")).toHaveTextContent("3");
 		expect(stat(sheet, "Mean")).toHaveTextContent("2");
-		expect(sheet.getByRole("list", { name: "Values" })).toHaveTextContent(
-			"t22",
-		);
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
 			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p?version=v-10",
 		);
 		for (const name of [
-			"Upload CSV…",
-			"Copy from…",
+			"Load from CSV",
+			"Copy from another series",
 			"Remove series",
 			/^Upload for all/,
 			/^Download all/,
@@ -948,7 +948,6 @@ describe("Solved series", () => {
 		]) {
 			expect(sheet.queryByRole("button", { name })).toBeNull();
 		}
-		expect(sheet.queryByRole("link", { name: "Edit in grid" })).toBeNull();
 		expect(downloads.map(({ fileName }) => fileName)).toEqual([
 			"ES1-solar-p.csv",
 		]);
@@ -996,8 +995,17 @@ describe("Solved series", () => {
 		await waitFor(() => expect(stat(sheet, "Max")).toHaveTextContent("0.75"));
 		expect(reads).toEqual(["v-10"]);
 		expect(sheet.getByText("Read-only")).toBeInTheDocument();
-		expect(sheet.queryByRole("button", { name: "Upload CSV…" })).toBeNull();
+		expect(sheet.queryByRole("button", { name: "Load from CSV" })).toBeNull();
 		expect(sheet.queryByRole("button", { name: "Remove series" })).toBeNull();
+		const earlier = await screen.findByTestId(
+			gridTestId.cell("1", "ES1-solar"),
+		);
+		expect(earlier).toHaveTextContent("0.5");
+		await userEvent.dblClick(earlier);
+		expect(screen.queryByRole("textbox", { name: /^ES1-solar at/ })).toBeNull();
+		for (const name of ["Set selected cells", "Fill down", "Undo"]) {
+			expect(sheet.queryByRole("button", { name })).toBeNull();
+		}
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
 			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu?version=v-10",
@@ -1053,7 +1061,7 @@ describe("Solved series", () => {
 			expect(sheet.queryByText("Read-only")).toBeNull();
 			expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
 			expect(
-				await sheet.findByRole("link", { name: "Edit in grid" }),
+				await sheet.findByRole("button", { name: "Load from CSV" }),
 			).toBeInTheDocument();
 			expect(sheet.queryByText("Read-only")).toBeNull();
 		});

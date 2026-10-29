@@ -8,6 +8,7 @@ import { closeImportNetworks } from "#/features/networks/import-networks-opener"
 import { forgetLoadedSeriesDrafts } from "#/features/series/series-draft-store";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
+import { forgetDrawnPaths, installCanvas } from "./canvas";
 import { clearIndexedDb, installIndexedDb } from "./indexed-db";
 import { server } from "./server";
 
@@ -56,6 +57,7 @@ Element.prototype.getBoundingClientRect = function () {
 
 configureGridForTests();
 installIndexedDb();
+installCanvas();
 
 beforeAll(async () => {
 	await registerGridModules();
@@ -66,6 +68,7 @@ afterEach(() => {
 	// Sonner keeps its toasts in a module-level store that outlives the Toaster.
 	toast.dismiss();
 	cleanup();
+	forgetDrawnPaths();
 	server.resetHandlers();
 	localStorage.clear();
 	clearIndexedDb();

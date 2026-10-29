@@ -120,6 +120,26 @@ describe("selecting", () => {
 		expect(cell("p1", "capacity")).not.toHaveClass(CELL_RANGE_CLASS);
 	});
 
+	test("onCellRangeChange gives the page the rectangle after each change, and undefined once it ends", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const changes: (CellRange | undefined)[] = [];
+		renderRangeGrid({ onCellRangeChange: (range) => changes.push(range) });
+		await screen.findByTestId(gridTestId.cell("p2", "technology"));
+
+		// Act
+		await user.click(cell("p2", "technology"));
+		await user.keyboard("{Shift>}");
+		await user.click(cell("p3", "name"));
+		await user.keyboard("{/Shift}");
+		await waitFor(() => expect(changes.at(-1)?.rowIds).toHaveLength(2));
+		await user.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() => expect(changes.at(-1)).toBeUndefined());
+		expect(changes.some((range) => range?.rowIds.length === 2)).toBe(true);
+	});
+
 	test("Shift+Arrow grows the range from the cell clicked, past the columns that take no range", async () => {
 		// Arrange
 		const user = userEvent.setup();

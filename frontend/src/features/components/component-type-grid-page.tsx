@@ -1,4 +1,5 @@
 import {
+	ChartLineIcon,
 	CursorTextIcon,
 	PlusIcon,
 	TrashIcon,
@@ -15,6 +16,8 @@ import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
 import { NetworkButtons } from "#/features/networks/network-buttons";
+import { SeriesDraftBar } from "#/features/series/series-draft-bar";
+import { useSeriesDraft } from "#/features/series/series-draft-store";
 import { SeriesSheet } from "#/features/series/series-sheet";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import { useWindowDropHandler } from "#/features/shell/window-drop";
@@ -36,7 +39,7 @@ import {
 	getListFrameworkComponentTypesSuspenseQueryOptions,
 } from "#/sdk/generated/registry/registry";
 import { Badge } from "#/ui/components/badge";
-import { Button } from "#/ui/components/button";
+import { Button, buttonVariants } from "#/ui/components/button";
 import {
 	PageBody,
 	PageHeader,
@@ -67,6 +70,7 @@ import { draftEdits } from "./grid/draft-edits";
 import {
 	defaultColumns,
 	gridFields,
+	isSeriesCapable,
 	NO_SERIES,
 	referenceTargets,
 } from "./grid/grid-fields";
@@ -158,6 +162,7 @@ export function ComponentTypeGridPage({
 		componentRowsQueryOptions(project, network, type),
 	);
 	const draft = useDraft(project, network);
+	const seriesDraft = useSeriesDraft(project, network)?.draft;
 	const rows = useMemo(
 		() => overlayRows(draft, type, description.component_type, saved.items),
 		[draft, type, description, saved],
@@ -294,6 +299,10 @@ export function ComponentTypeGridPage({
 		];
 	};
 
+	const seriesPageField =
+		fields.find((field) => Object.keys(series[field.name] ?? {}).length > 0) ??
+		fields.find(isSeriesCapable);
+
 	const costField = fields.find((field) =>
 		costCalculatorHelper.offers(field, type),
 	);
@@ -364,201 +373,228 @@ export function ComponentTypeGridPage({
 	});
 
 	return (
-		<PageBody>
-			<PageHeader>
-				<PageHeaderHeading>
-					<PageHeaderTitle>{description.component_type}</PageHeaderTitle>
-					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-						<Badge
-							variant="outline"
-							className="font-mono"
-							render={
-								<Link
-									to="/frameworks/$framework/component-types/$type"
-									params={{ framework, type }}
-								/>
-							}
-						>
-							{type}
-						</Badge>
-					</PageHeaderSubtitle>
-				</PageHeaderHeading>
-				<PageHeaderActions>
-					<NetworkButtons network={networkRead} />
-				</PageHeaderActions>
-			</PageHeader>
-			<GridScopeContext value={scope}>
-				<DataGrid
-					key={`${project}/${network}/${type}`}
-					columns={columns}
-					rows={rows}
-					rowId={rowId}
-					rowClasses={DRAFT_ROW_CLASSES}
-					focusCell={focusCell}
-					cellRange
-					onCellRangeClear={(range) => writeCells(cellsOf(range, () => ""))}
-					menuItems={menuItems}
-					onUndo={undo}
-					onPaste={writeCells}
-					filterPlaceholder="Filter rows…"
-					exportName={`${network}-${type}`}
-					exportJson={componentBody}
-					exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
-					exportRow={exportedRow}
-					onMeasured={setGridWidth}
-					selection={{ selected, onChange: select }}
-					summary={summaryOf(count, selected.length, seriesIndex.isError)}
-					actions={
-						<>
-							{costField !== undefined && (
-								<BulkCostCalculatorButton
-									disabled={selectedRows.length === 0}
-									framework={framework}
-									type={type}
-									field={costField}
-									rows={costRows}
-									{...(costLength === undefined
-										? {}
-										: { lengthLabel: costLength.display_name })}
-									timesteps={networkRead.timesteps ?? NONE}
-									onApply={(writes) => {
-										const values = new Map(
-											writes.map(({ key, value }) => [key, value]),
-										);
-										edits.editCells(
-											selectedRows.flatMap((row) =>
-												values.has(row.key)
-													? [
-															{
-																row,
-																field: costField.name,
-																value: values.get(row.key),
-															},
-														]
-													: [],
-											),
-										);
-									}}
-								/>
-							)}
-							<ColumnChooser
-								fields={fields}
-								visible={visible}
-								onChange={choose}
-							/>
-							<Button
-								variant="outline"
-								size="sm"
-								disabled={seriesIndex.data === undefined}
-								onClick={() => setImporting({ dropped: undefined })}
-							>
-								<UploadSimpleIcon data-icon="inline-start" />
-								Import
-							</Button>
-						</>
-					}
-					end={
-						<Button size="sm" onClick={() => setAdding(true)}>
-							<PlusIcon data-icon="inline-start" />
-							Add {singular(description.component_type)}
-						</Button>
-					}
+		<>
+			{seriesDraft !== undefined && (
+				<SeriesDraftBar
+					network={networkRead}
+					draft={seriesDraft}
+					typeNames={typeNames}
 				/>
-			</GridScopeContext>
-			<SeriesSheet
-				network={networkRead}
-				type={type}
-				componentType={description.component_type}
-				target={
-					seriesField &&
-					seriesRow && {
-						field: seriesField,
-						component: seriesRow.key,
-						value: seriesRow.body[seriesField.name],
-					}
-				}
-				held={
-					seriesField && seriesRow && series[seriesField.name]?.[seriesRow.key]
-				}
-				onOpenChange={(open) => {
-					if (!open) {
-						setSeriesOf(undefined);
-					}
-				}}
-			/>
-			<SetCellsDialog
-				open={setting !== undefined}
-				onClose={() => setSetting(undefined)}
-				onSet={(text) => {
-					if (setting !== undefined) {
-						writeCells(cellsOf(setting, () => text));
-					}
-				}}
-			/>
-			<DeleteComponentsDialog
-				plan={deletes.plan}
-				type={type}
-				componentType={description.component_type}
-				typeNames={typeNames}
-				onConfirm={deletes.confirm}
-				onCancel={deletes.cancel}
-			/>
-			<ImportComponentsDialog
-				open={importing !== undefined}
-				onOpenChange={(open) => {
-					if (!open) {
-						setImporting(undefined);
-					}
-				}}
-				dropped={importing?.dropped}
-				project={project}
-				network={network}
-				framework={framework}
-				base={base}
-				type={type}
-				description={description}
-				tokens={tokens}
-				rows={rows}
-				series={series}
-				timesteps={networkRead.timesteps?.length ?? 0}
-			/>
-			<AddComponentSheet
-				open={adding || sourced !== undefined}
-				onOpenChange={(open) => {
-					setAdding(open);
-					if (!open) {
-						setSourced(undefined);
-						if (add) {
-							void navigate({
-								to: "/projects/$project/networks/$name/components/$type",
-								params: { project, name: network, type },
-								search: {},
-								replace: true,
-							});
+			)}
+			<PageBody>
+				<PageHeader>
+					<PageHeaderHeading>
+						<PageHeaderTitle>{description.component_type}</PageHeaderTitle>
+						<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
+							<Badge
+								variant="outline"
+								className="font-mono"
+								render={
+									<Link
+										to="/frameworks/$framework/component-types/$type"
+										params={{ framework, type }}
+									/>
+								}
+							>
+								{type}
+							</Badge>
+						</PageHeaderSubtitle>
+					</PageHeaderHeading>
+					<PageHeaderActions>
+						{seriesPageField !== undefined && (
+							<Link
+								to="/projects/$project/networks/$name/components/$type/series/$attribute"
+								params={{
+									project,
+									name: network,
+									type,
+									attribute: seriesPageField.name,
+								}}
+								className={buttonVariants({ size: "sm" })}
+							>
+								<ChartLineIcon data-icon="inline-start" />
+								Edit series
+							</Link>
+						)}
+						<NetworkButtons network={networkRead} />
+					</PageHeaderActions>
+				</PageHeader>
+				<GridScopeContext value={scope}>
+					<DataGrid
+						key={`${project}/${network}/${type}`}
+						columns={columns}
+						rows={rows}
+						rowId={rowId}
+						rowClasses={DRAFT_ROW_CLASSES}
+						focusCell={focusCell}
+						cellRange
+						onCellRangeClear={(range) => writeCells(cellsOf(range, () => ""))}
+						menuItems={menuItems}
+						onUndo={undo}
+						onPaste={writeCells}
+						filterPlaceholder="Filter rows…"
+						exportName={`${network}-${type}`}
+						exportJson={componentBody}
+						exportColumnar={(shown) => columnarBodies(shown.map(componentBody))}
+						exportRow={exportedRow}
+						onMeasured={setGridWidth}
+						selection={{ selected, onChange: select }}
+						summary={summaryOf(count, selected.length, seriesIndex.isError)}
+						actions={
+							<>
+								{costField !== undefined && (
+									<BulkCostCalculatorButton
+										disabled={selectedRows.length === 0}
+										framework={framework}
+										type={type}
+										field={costField}
+										rows={costRows}
+										{...(costLength === undefined
+											? {}
+											: { lengthLabel: costLength.display_name })}
+										timesteps={networkRead.timesteps ?? NONE}
+										onApply={(writes) => {
+											const values = new Map(
+												writes.map(({ key, value }) => [key, value]),
+											);
+											edits.editCells(
+												selectedRows.flatMap((row) =>
+													values.has(row.key)
+														? [
+																{
+																	row,
+																	field: costField.name,
+																	value: values.get(row.key),
+																},
+															]
+														: [],
+												),
+											);
+										}}
+									/>
+								)}
+								<ColumnChooser
+									fields={fields}
+									visible={visible}
+									onChange={choose}
+								/>
+								<Button
+									variant="outline"
+									size="sm"
+									disabled={seriesIndex.data === undefined}
+									onClick={() => setImporting({ dropped: undefined })}
+								>
+									<UploadSimpleIcon data-icon="inline-start" />
+									Import
+								</Button>
+							</>
+						}
+						end={
+							<Button size="sm" onClick={() => setAdding(true)}>
+								<PlusIcon data-icon="inline-start" />
+								Add {singular(description.component_type)}
+							</Button>
+						}
+					/>
+				</GridScopeContext>
+				<SeriesSheet
+					network={networkRead}
+					type={type}
+					componentType={description.component_type}
+					target={
+						seriesField &&
+						seriesRow && {
+							field: seriesField,
+							component: seriesRow.key,
+							value: seriesRow.body[seriesField.name],
 						}
 					}
-				}}
-				source={
-					sourced && {
-						...sourced,
-						series: fields
-							.filter(
-								(field) => series[field.name]?.[sourced.row.key] !== undefined,
-							)
-							.map((field) => field.name),
+					held={
+						seriesField &&
+						seriesRow &&
+						series[seriesField.name]?.[seriesRow.key]
 					}
-				}
-				incoming={incoming}
-				helpers={HELPERS}
-				scope={{ project, network, framework }}
-				baseVersion={base}
-				type={type}
-				componentType={description.component_type}
-				fields={fields}
-				shownColumns={visible}
-				rows={rows}
-				targetsOf={(field) => referenceTargets(field.references, tokens)}
-			/>
-		</PageBody>
+					onOpenChange={(open) => {
+						if (!open) {
+							setSeriesOf(undefined);
+						}
+					}}
+				/>
+				<SetCellsDialog
+					open={setting !== undefined}
+					onClose={() => setSetting(undefined)}
+					onSet={(text) => {
+						if (setting !== undefined) {
+							writeCells(cellsOf(setting, () => text));
+						}
+					}}
+				/>
+				<DeleteComponentsDialog
+					plan={deletes.plan}
+					type={type}
+					componentType={description.component_type}
+					typeNames={typeNames}
+					onConfirm={deletes.confirm}
+					onCancel={deletes.cancel}
+				/>
+				<ImportComponentsDialog
+					open={importing !== undefined}
+					onOpenChange={(open) => {
+						if (!open) {
+							setImporting(undefined);
+						}
+					}}
+					dropped={importing?.dropped}
+					project={project}
+					network={network}
+					framework={framework}
+					base={base}
+					type={type}
+					description={description}
+					tokens={tokens}
+					rows={rows}
+					series={series}
+					timesteps={networkRead.timesteps?.length ?? 0}
+				/>
+				<AddComponentSheet
+					open={adding || sourced !== undefined}
+					onOpenChange={(open) => {
+						setAdding(open);
+						if (!open) {
+							setSourced(undefined);
+							if (add) {
+								void navigate({
+									to: "/projects/$project/networks/$name/components/$type",
+									params: { project, name: network, type },
+									search: {},
+									replace: true,
+								});
+							}
+						}
+					}}
+					source={
+						sourced && {
+							...sourced,
+							series: fields
+								.filter(
+									(field) =>
+										series[field.name]?.[sourced.row.key] !== undefined,
+								)
+								.map((field) => field.name),
+						}
+					}
+					incoming={incoming}
+					helpers={HELPERS}
+					scope={{ project, network, framework }}
+					baseVersion={base}
+					type={type}
+					componentType={description.component_type}
+					fields={fields}
+					shownColumns={visible}
+					rows={rows}
+					targetsOf={(field) => referenceTargets(field.references, tokens)}
+				/>
+			</PageBody>
+		</>
 	);
 }

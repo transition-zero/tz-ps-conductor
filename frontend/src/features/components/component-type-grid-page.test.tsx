@@ -309,7 +309,7 @@ test("a field that holds a series for a component shows a chip with its length",
 	expect(
 		await within(
 			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
-		).findByText("series · 8,760"),
+		).findByText("Series · 8,760"),
 	).toBeInTheDocument();
 	expect(cell("ES1-ccgt", "p_max_pu")).toHaveTextContent("1");
 });
@@ -425,7 +425,7 @@ describe("export", () => {
 		await renderComponentGrid();
 		await within(
 			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
-		).findByText("series · 8,760");
+		).findByText("Series · 8,760");
 
 		// Act
 		await exportAs("CSV (selected columns)");

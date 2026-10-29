@@ -67,6 +67,7 @@ at their locked versions during the add, so the lockfile changes only by it.
   it. Change a rule there and in this table together.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
+- `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
 
 ## The SDK
 
@@ -245,20 +246,22 @@ them is a review finding. Paths are under `src/`.
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
 | Timestep and value pairs in axis order | `matchTimesteps` | `features/series/match` |
 | Filling a series' gaps | `fillGaps` | `features/series/fill` |
+| A line chart of a series, reduced to each pixel's min and max; zoom by drag | `LineChart`, `reduceMinMax` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
 | One attribute across a type as a CSV | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
 | The wide template, Download all and Upload for all | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and its series to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
-| A series' side sheet | `SeriesSheet` | `features/series/series-sheet` |
+| A series' side sheet, which edits one series in a grid of its timesteps | `SeriesSheet` | `features/series/series-sheet` |
+| A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo into the series draft | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing` | `features/series/series-cells`, `use-series-cell-editing` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's series draft | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/series/series-draft-store` |
 | A series grid's cells that are not numbers | `CellProblems` | `features/series/series-grid-tools` |
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
-| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
+| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it; the rectangle reported to a page's own toolbar | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem`, `onCellRangeChange` | `lib/data-grid` |
 | A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text | `DataGrid`'s `onPaste`, `PastedCell`, `cellsOf` | `lib/data-grid` |
 | Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
 | A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |

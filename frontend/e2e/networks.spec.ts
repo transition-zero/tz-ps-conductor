@@ -684,7 +684,7 @@ test("Run solves the network, keeps its solver log, and lands its results", asyn
 	).toContainText("Solved from v3 update series");
 	await expect(
 		main.getByRole("button", { name: "Open the marginal_price series of ES" }),
-	).toHaveText("series · 24");
+	).toHaveText("Series · 24");
 
 	// Act
 	await header.getByRole("link", { name: `${project} / ${network}` }).click();
