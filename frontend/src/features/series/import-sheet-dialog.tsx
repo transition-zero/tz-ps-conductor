@@ -476,7 +476,8 @@ function ImportSheet({
 									</SelectTrigger>
 									<SelectContent>
 										{columnNames.map((name, index) => (
-											<SelectItem key={name} value={String(index)}>
+											// biome-ignore lint/suspicious/noArrayIndexKey: headers can repeat; a column is its place
+											<SelectItem key={index} value={String(index)}>
 												{name}
 											</SelectItem>
 										))}

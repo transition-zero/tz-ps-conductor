@@ -1,5 +1,5 @@
 import { act } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { stubChartBox } from "#/test/canvas";
 import { component, field, network } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -14,7 +14,10 @@ import { capturePatches, serveTypeSeries } from "#/test/series";
 import { ImportSheetDialog } from "./import-sheet-dialog";
 
 let restoreBox = () => {};
-afterEach(() => restoreBox());
+afterEach(() => {
+	restoreBox();
+	vi.restoreAllMocks();
+});
 
 const FIELD = field("p_max_pu", {
 	unit: "per unit",
@@ -145,6 +148,35 @@ test("columns are matched to generators by name, ignoring case, and each says wh
 		dialog.getByText("1 new series · 1 replaced · 1 column not imported"),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Import 2 series" })).toBeEnabled();
+});
+
+test("two columns with the same header are both offered as the time column, and the second can be picked", async () => {
+	// Arrange
+	const logged = vi.spyOn(console, "error");
+	arrange();
+	const dialog = await choose(
+		csv(
+			"ES1-solar,ES1-solar,ES1-wind",
+			"2030-01-01T00:00,2030-01-01T00:00,0.1",
+			"2030-01-01T01:00,2030-01-01T01:00,0.2",
+			"2030-01-01T02:00,2030-01-01T02:00,0.3",
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByLabelText("Time column"));
+	const options = await screen.findAllByRole("option", { name: "ES1-solar" });
+	await userEvent.click(options[1] as HTMLElement);
+
+	// Assert
+	expect(options).toHaveLength(2);
+	expect(logged).not.toHaveBeenCalled();
+	expect(
+		within(dialog.getByRole("list", { name: "Columns" })).getAllByRole(
+			"listitem",
+		),
+	).toHaveLength(2);
+	expect(dialog.getByLabelText("Time column")).toHaveTextContent("ES1-solar");
 });
 
 test("a column can be pointed at another generator or not imported, and a generator no column reaches is named", async () => {
