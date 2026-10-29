@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import {
@@ -199,4 +200,41 @@ test("a matched set past ten million values is refused with its count before any
 	).toBeInTheDocument();
 	expect(reads).toEqual([]);
 	expect(downloads).toEqual([]);
+});
+
+async function typeInto(row: number, name: string, text: string) {
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell(String(row), name)),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: `${name} at ${LABELS[row]}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, `${text}{Enter}`);
+}
+
+test("Download CSV writes the draft's edited cells over the saved values, and a series the draft adds as a column", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	await typeInto(0, "G01", "9");
+	await typeInto(1, "G04", "7");
+	const button = await screen.findByRole("button", {
+		name: "Download CSV of the 20 matched",
+	});
+
+	// Act
+	await userEvent.click(button);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	const lines = ((await downloads[0]?.text) ?? "").split("\r\n");
+	const header = lines[0]?.split(",") ?? [];
+	const column = (name: string) =>
+		lines
+			.slice(1)
+			.map((line) => line.split(",")[header.indexOf(`${name} [per unit]`)]);
+	expect(column("G01")).toEqual(["9", "0.5", "0.25"]);
+	expect(column("G04")).toEqual(["", "7", ""]);
+	expect(column("G02")).toEqual(["1", "1.5", "1.25"]);
 });

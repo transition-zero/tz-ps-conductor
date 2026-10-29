@@ -718,6 +718,7 @@ function SeriesSetBoard({
 											field={field}
 											matched={matchedNames}
 											held={held}
+											edits={edits}
 											version={version}
 										/>
 										{!readOnly && (

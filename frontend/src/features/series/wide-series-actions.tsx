@@ -12,6 +12,8 @@ import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
 import { Button } from "#/ui/components/button";
 import { seriesHeader, writeWideCsv } from "./csv";
+import { withEditedValues } from "./series-cells";
+import type { SeriesCells } from "./series-draft";
 import {
 	attributeSeriesQueryOptions,
 	readAttributeSeries,
@@ -27,12 +29,15 @@ export const DOWNLOAD_CAP = 10_000_000;
 
 // Only the matched components that hold a series are columns, so the file reads
 // back through Upload for all as unchanged. Every page is read at the first's version.
+// The draft's cells go over the saved values, and a matched component the draft gives
+// a series is a column too, blank where the draft sets nothing.
 export function DownloadMatchedButton({
 	network,
 	type,
 	field,
 	matched,
 	held,
+	edits,
 	version,
 }: {
 	network: Network;
@@ -40,10 +45,15 @@ export function DownloadMatchedButton({
 	field: FieldDescription;
 	matched: readonly string[];
 	held: Readonly<Record<string, number>>;
+	edits: Readonly<Record<string, SeriesCells>>;
 	version?: string;
 }) {
 	const [busy, setBusy] = useState(false);
 	const holders = matched.filter((name) => held[name] !== undefined);
+	const written = matched.filter(
+		(name) =>
+			held[name] !== undefined || Object.keys(edits[name] ?? {}).length > 0,
+	);
 	const download = async () => {
 		const values = holders.reduce((sum, name) => sum + (held[name] ?? 0), 0);
 		if (values > DOWNLOAD_CAP) {
@@ -84,13 +94,18 @@ export function DownloadMatchedButton({
 			saveCsv(
 				`${type}-${field.name}.csv`,
 				writeWideCsv(
-					holders.map((name) => seriesHeader(name, field.unit)),
+					written.map((name) => seriesHeader(name, field.unit)),
 					timesteps,
-					holders.map((name) => columns.get(name)),
+					written.map((name) =>
+						withEditedValues(
+							columns.get(name) ?? new Array<ExtendedFloat>(timesteps.length),
+							edits[name] ?? {},
+						),
+					),
 				),
 			);
 			progress.succeed(
-				`Downloaded ${plural(holders.length, "series", "series")}.`,
+				`Downloaded ${plural(written.length, "series", "series")}.`,
 			);
 		} catch (error) {
 			progress.fail(readProblem(error)?.detail ?? "Could not read the series.");
@@ -102,7 +117,7 @@ export function DownloadMatchedButton({
 		<Button
 			variant="outline"
 			size="sm"
-			disabled={busy || holders.length === 0}
+			disabled={busy || written.length === 0}
 			onClick={() => void download()}
 		>
 			<DownloadSimpleIcon data-icon="inline-start" />
