@@ -277,7 +277,7 @@ Each part is a sub-choice; the recommendation is the first unless said.
     or add "match by week and weekday" as a third choice.
 - **"Match by position from the start":** the file's first time lands on the axis's first, and
   **elapsed time is kept**, so a 3-hourly file stays 3-hourly; or **rows are counted**, so row
-  n lands on step n whatever the steps. A non-date axis or file allows only the row count.
+  n lands on step n whatever the steps. A non-date axis fits by label match only, as below.
 - **A coarser file** (3-hourly into hourly): the between-values method fills the steps, **and
   holds the nearest value past the file's last point**, so 22:00 and 23:00 of 31 December are
   filled (`fill.ts:81-92` refuses today); or refuse there, as today.
@@ -290,7 +290,9 @@ Each part is a sub-choice; the recommendation is the first unless said.
   Today a repeat is refused (`match.ts:84-90`). With decision 4A, a file with offsets has no
   repeat.
 - **An axis that is not regular** (representative days, a CSV of labels): fit by label match
-  only, as today; the year and resolution choices are not shown.
+  only, as today; the year and resolution choices are not shown. C reads a file with no time
+  column by position when its row count equals the axis's, and its summary says so (owner,
+  2026-10-29).
 
 **Recommendation:** the first option of each, without weekday alignment in this epic.
 
@@ -349,7 +351,8 @@ Download CSV, Download all, Download template, the wide template and Upload for 
 (`series-sheet.tsx:383-475`).
 
 - **Option A: drop them from B.** Download CSV and the sheet import live on D (Download CSV of
-  the matched set, Import a sheet). Templates go: C and E read any file with a time column.
+  the matched set, Import a sheet). Templates go: C and E read any file with a time column, and
+  C also reads a one-column file by position when its rows equal the axis.
 - **Option B: keep one-series Download CSV in B** as a menu item.
 - **Option C: keep everything** behind a "More" menu.
 
@@ -499,7 +502,7 @@ Reversible, and listed for the owner to overturn:
 | A 3-hourly 2019 file fits an hourly 2030 axis by month, day and hour, a straight line or held value between points, held at the end | fit tests at the `features/series` module boundary |
 | 29 February: a 2019 file into 2028 takes 28 February; a 2024 file into 2030 leaves it out and says so | the same |
 | A zoned time is read as UTC; a local-time file's repeated hour keeps its first value | the same |
-| Match by position keeps elapsed time, and a non-date axis offers only position | the same, plus the C dialog test |
+| Match by position keeps elapsed time; a non-date axis fits by label only; C reads a one-column file whose rows equal the axis by position | the same, plus the C dialog test |
 | C writes one titled version with the fitted values | C dialog test, MSW on `PUT …/series/…` |
 | D reads only the page's eight series, by `component` | D page test, MSW asserting the query |
 | D's filters (name, categorical fields, with or without a series) and paging narrow the matched set | the same |
