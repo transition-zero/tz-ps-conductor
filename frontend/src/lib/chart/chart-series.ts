@@ -92,14 +92,15 @@ function chartAxis(
 	};
 }
 
-// The first index whose x is at least `x`, or whose x is above it when `above`.
-export function firstIndex(xs: Float64Array, x: number, above = false): number {
+function firstIndexWhere(
+	xs: Float64Array,
+	isBefore: (value: number) => boolean,
+): number {
 	let low = 0;
 	let high = xs.length;
 	while (low < high) {
 		const middle = (low + high) >> 1;
-		const value = xs[middle] as number;
-		if (above ? value <= x : value < x) {
+		if (isBefore(xs[middle] as number)) {
 			low = middle + 1;
 		} else {
 			high = middle;
@@ -107,3 +108,9 @@ export function firstIndex(xs: Float64Array, x: number, above = false): number {
 	}
 	return low;
 }
+
+export const firstIndexAtLeast = (xs: Float64Array, x: number): number =>
+	firstIndexWhere(xs, (value) => value < x);
+
+export const firstIndexAbove = (xs: Float64Array, x: number): number =>
+	firstIndexWhere(xs, (value) => value <= x);

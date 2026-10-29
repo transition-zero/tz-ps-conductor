@@ -5,7 +5,12 @@ import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { Button } from "#/ui/components/button";
-import { type ChartLines, chartLines, firstIndex } from "./chart-series";
+import {
+	type ChartLines,
+	chartLines,
+	firstIndexAbove,
+	firstIndexAtLeast,
+} from "./chart-series";
 import { reduceLines } from "./reduce";
 
 interface Hover {
@@ -320,17 +325,17 @@ function drawChart(
 
 	const view = (buckets: number): uPlot.AlignedData => {
 		const from =
-			zoom === undefined ? 0 : Math.max(0, firstIndex(xs, zoom[0]) - 1);
+			zoom === undefined ? 0 : Math.max(0, firstIndexAtLeast(xs, zoom[0]) - 1);
 		const to =
-			zoom === undefined ? last : Math.min(last, firstIndex(xs, zoom[1], true));
+			zoom === undefined ? last : Math.min(last, firstIndexAbove(xs, zoom[1]));
 		kept = reduceLines(lines, from, to, buckets);
 		if (kept.length > 0) {
 			const first =
-				zoom === undefined ? 0 : Math.min(last, firstIndex(xs, zoom[0]));
+				zoom === undefined ? 0 : Math.min(last, firstIndexAtLeast(xs, zoom[0]));
 			const final =
 				zoom === undefined
 					? last
-					: Math.max(first, firstIndex(xs, zoom[1], true) - 1);
+					: Math.max(first, firstIndexAbove(xs, zoom[1]) - 1);
 			on.onView(first, final);
 		}
 		return [
