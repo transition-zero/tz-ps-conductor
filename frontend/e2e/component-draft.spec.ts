@@ -431,17 +431,19 @@ test.describe("series", () => {
 		await expect(sheet.getByText("0.550417")).toBeVisible();
 		await sheet.getByRole("button", { name: "Load from CSV" }).click();
 		const upload = page.getByRole("dialog", {
-			name: "Upload p_max_pu for es-wind",
+			name: "Load p_max_pu for es-wind",
 		});
 		const chooser = page.waitForEvent("filechooser");
-		await upload.getByRole("button", { name: "CSV file" }).click();
+		await upload.getByRole("button", { name: "Choose file" }).click();
 		await (await chooser).setFiles(csv);
-		await expect(upload.getByRole("status")).toContainText(
-			"24 values, matches the time axis",
-		);
+		await expect(
+			upload.getByText(
+				"No time column, so values were read in timestep order.",
+			),
+		).toBeVisible();
 
 		// Act
-		await upload.getByRole("button", { name: "Save as a new version" }).click();
+		await upload.getByRole("button", { name: "Load 24 values" }).click();
 
 		// Assert
 		await expect(upload).toBeHidden();
@@ -453,7 +455,7 @@ test.describe("series", () => {
 			`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(network)}`,
 		);
 		await expect(
-			page.getByRole("link", { name: "v4 Upload p_max_pu for es-wind" }),
+			page.getByRole("link", { name: "v4 Load p_max_pu for es-wind" }),
 		).toBeVisible();
 	});
 
