@@ -1,0 +1,743 @@
+import { CursorTextIcon, PlusIcon } from "@phosphor-icons/react";
+import {
+	type QueryClient,
+	useQuery,
+	useSuspenseQuery,
+} from "@tanstack/react-query";
+import { Link, notFound, redirect, useNavigate } from "@tanstack/react-router";
+import { cn } from "cn";
+import { type ReactNode, useMemo, useState } from "react";
+import { displayValue } from "#/features/components/format-value";
+import { isSeriesCapable } from "#/features/components/grid/grid-fields";
+import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
+import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
+import { typeLabel, typeMaps } from "#/features/components/type-label";
+import { readProblem } from "#/features/forms/problem";
+import { Mono } from "#/features/networks/time-axis-fields";
+import { notFoundFrom } from "#/features/shell/shell-not-found";
+import { LineChart } from "#/lib/chart/line-chart";
+import {
+	type CellRange,
+	cellsOf,
+	DataGrid,
+	type DataGridColumn,
+	type DataGridMenuItem,
+	type GridCell,
+} from "#/lib/data-grid";
+import { formatCount, plural } from "#/lib/format-number";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
+import type { Network } from "#/sdk/generated/model/network";
+import {
+	getGetNetworkSeriesIndexSuspenseQueryOptions,
+	getGetNetworkSuspenseQueryOptions,
+} from "#/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeSuspenseQueryOptions,
+	getListFrameworkComponentTypesSuspenseQueryOptions,
+} from "#/sdk/generated/registry/registry";
+import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
+import { Badge } from "#/ui/components/badge";
+import { Button } from "#/ui/components/button";
+import {
+	PageBody,
+	PageHeader,
+	PageHeaderActions,
+	PageHeaderHeading,
+	PageHeaderSubtitle,
+	PageHeaderTitle,
+} from "#/ui/components/page-header";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
+import { Skeleton } from "#/ui/components/skeleton";
+import { readValue } from "./csv";
+import { LoadSeriesDialog } from "./load-series-dialog";
+import {
+	CELL_CLASSES,
+	type Column,
+	rowId,
+	SeriesCellEditor,
+	SeriesEditContext,
+	type TimestepRow,
+	timestepRows,
+	ValueCell,
+	withEditedValues,
+} from "./series-cells";
+import {
+	badCells,
+	changedSeries,
+	fallbackOf,
+	type SeriesCells,
+} from "./series-draft";
+import { SeriesDraftBar } from "./series-draft-bar";
+import { useSeriesDraft } from "./series-draft-store";
+import { CellProblems, RangeTools } from "./series-grid-tools";
+import { attributeSeriesQueryOptions, versionParams } from "./series-read";
+import {
+	defaultAttribute,
+	filterFields,
+	matchRows,
+	PAGE_SIZE,
+	pageOf,
+	type SeriesSetSearch,
+	seriesFields,
+} from "./series-set";
+import { SeriesSetFilters } from "./series-set-filters";
+import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
+import { useSeriesCellEditing } from "./use-series-cell-editing";
+
+export const SERIES_SET =
+	"/projects/$project/networks/$name/components/$type/series";
+
+const indexQueryOptions = (
+	project: string,
+	network: string,
+	version: string | undefined,
+) =>
+	getGetNetworkSeriesIndexSuspenseQueryOptions(
+		project,
+		network,
+		versionParams(version),
+	);
+
+export async function loadSeriesSetPage(
+	queryClient: QueryClient,
+	project: string,
+	network: string,
+	type: string,
+	{ attribute, version }: Pick<SeriesSetSearch, "attribute" | "version">,
+): Promise<void> {
+	try {
+		const [{ framework }] = await Promise.all([
+			queryClient.ensureQueryData(
+				getGetNetworkSuspenseQueryOptions(
+					project,
+					network,
+					versionParams(version),
+				),
+			),
+			queryClient.ensureQueryData(
+				getGetNetworkSuspenseQueryOptions(project, network),
+			),
+		]);
+		const types = await queryClient.ensureQueryData(
+			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+		);
+		if (!types.items.some((item) => item.url_token === type)) {
+			throw notFound();
+		}
+		const [description] = await Promise.all([
+			queryClient.ensureQueryData(
+				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+			),
+			queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, network, type, version),
+			),
+			queryClient.ensureQueryData(indexQueryOptions(project, network, version)),
+		]);
+		if (attribute === undefined) {
+			return;
+		}
+		const field = description.fields.find((item) => item.name === attribute);
+		if (field?.is_output && field.series_support !== "none") {
+			throw redirect({
+				to: "/projects/$project/networks/$name/components/$type/series/$attribute",
+				params: { project, name: network, type, attribute },
+				search: version === undefined ? {} : { version },
+				replace: true,
+			});
+		}
+		if (field === undefined || !isSeriesCapable(field)) {
+			throw notFound();
+		}
+	} catch (error) {
+		throw notFoundFrom(error, { project, network });
+	}
+}
+
+const NO_HELD: Record<string, number> = {};
+
+export function AttributeSeriesPage({
+	project,
+	network,
+	type,
+	search,
+}: {
+	project: string;
+	network: string;
+	type: string;
+	search: SeriesSetSearch;
+}) {
+	const { version } = search;
+	const navigate = useNavigate();
+	const { data: networkRead } = useSuspenseQuery(
+		getGetNetworkSuspenseQueryOptions(project, network, versionParams(version)),
+	);
+	const { data: current } = useSuspenseQuery(
+		getGetNetworkSuspenseQueryOptions(project, network),
+	);
+	const { framework } = networkRead;
+	const { data: description } = useSuspenseQuery(
+		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+	);
+	const { data: saved } = useSuspenseQuery(
+		componentRowsQueryOptions(project, network, type, version),
+	);
+	const { data: index } = useSuspenseQuery(
+		indexQueryOptions(project, network, version),
+	);
+	const typeHeld = index.series[type];
+	const fields = useMemo(() => seriesFields(description), [description]);
+	const attribute =
+		search.attribute ?? defaultAttribute(fields, typeHeld ?? {});
+	const field = fields.find((item) => item.name === attribute);
+	const held = (attribute && typeHeld?.[attribute]) || NO_HELD;
+	const filters = useMemo(
+		() => filterFields(description, saved.items),
+		[description, saved],
+	);
+	const matched = useMemo(
+		() => matchRows(saved.items, search, filters, held),
+		[saved, search, filters, held],
+	);
+	const page = pageOf(matched, search.page);
+	const noun = typeLabel(type);
+
+	const go = (next: SeriesSetSearch, replace = false) =>
+		void navigate({
+			to: SERIES_SET,
+			params: { project, name: network, type },
+			search: next,
+			replace,
+		});
+	const refine = (change: Partial<SeriesSetSearch>, replace = false) => {
+		const { page: _page, ...kept } = search;
+		go(dropEmpty({ ...kept, ...change }), replace);
+	};
+
+	const header = (
+		<PageHeader>
+			<PageHeaderHeading>
+				<PageHeaderTitle>
+					<Mono>{attribute ?? "Series"}</Mono>
+				</PageHeaderTitle>
+				<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
+					<Link
+						to="/projects/$project/networks/$name"
+						params={{ project, name: network }}
+						className="text-link"
+					>
+						{network}
+					</Link>
+					<Badge
+						variant="outline"
+						className="font-mono"
+						render={
+							<Link
+								to="/projects/$project/networks/$name/components/$type"
+								params={{ project, name: network, type }}
+							/>
+						}
+					>
+						{type}
+					</Badge>
+					<span>
+						{[
+							field?.unit,
+							`${formatCount(networkRead.timesteps?.length ?? 0)} timesteps`,
+						]
+							.filter(Boolean)
+							.join(" · ")}
+					</span>
+					{networkRead.version_id !== current.version_id && (
+						<>
+							<ReadOnlyBadge />
+							{networkRead.version_id != null && (
+								<ShownVersion
+									project={project}
+									network={network}
+									versionId={networkRead.version_id}
+								/>
+							)}
+						</>
+					)}
+				</PageHeaderSubtitle>
+			</PageHeaderHeading>
+			{field !== undefined && (
+				<PageHeaderActions>
+					<AttributePicker
+						fields={fields}
+						held={typeHeld ?? {}}
+						chosen={field.name}
+						onChoose={(next) => refine({ attribute: next })}
+					/>
+				</PageHeaderActions>
+			)}
+		</PageHeader>
+	);
+	if (field === undefined) {
+		return (
+			<PageBody>
+				{header}
+				<p className="text-muted-foreground text-sm">
+					{description.component_type} has no attribute that takes a series.
+				</p>
+			</PageBody>
+		);
+	}
+	return (
+		<SeriesSetBoard
+			key={`${type}/${field.name}`}
+			network={networkRead}
+			type={type}
+			field={field}
+			version={version}
+			readOnly={isReadOnly(field, networkRead.version_id, current.version_id)}
+			rows={page.rows}
+			held={held}
+			header={header}
+			filters={
+				<SeriesSetFilters
+					noun={noun}
+					filters={filters}
+					search={search}
+					matched={matched.length}
+					total={saved.items.length}
+					onChange={refine}
+				/>
+			}
+			pager={
+				<Pager
+					noun={noun}
+					page={page}
+					matched={matched.length}
+					holding={
+						page.rows.filter((row) => held[row.name] !== undefined).length
+					}
+					onPage={(next) =>
+						go(dropEmpty({ ...search, page: next > 1 ? next : undefined }))
+					}
+				/>
+			}
+		/>
+	);
+}
+
+function dropEmpty(search: SeriesSetSearch): SeriesSetSearch {
+	return Object.fromEntries(
+		Object.entries(search).filter(
+			([, value]) =>
+				value !== undefined &&
+				value !== "" &&
+				!(typeof value === "object" && Object.keys(value).length === 0),
+		),
+	);
+}
+
+function AttributePicker({
+	fields,
+	held,
+	chosen,
+	onChoose,
+}: {
+	fields: readonly FieldDescription[];
+	held: Readonly<Record<string, Readonly<Record<string, number>>>>;
+	chosen: string;
+	onChoose: (attribute: string) => void;
+}) {
+	const items = fields.map((field) => {
+		const count = Object.keys(held[field.name] ?? {}).length;
+		return {
+			value: field.name,
+			label: `${field.name} · ${count === 0 ? "none" : plural(count, "series", "series")}`,
+		};
+	});
+	return (
+		<div className="flex items-center gap-2 font-medium text-sm">
+			<span aria-hidden="true">Attribute</span>
+			<Select
+				value={chosen}
+				items={items}
+				onValueChange={(next) => {
+					if (next !== null && next !== chosen) {
+						onChoose(next);
+					}
+				}}
+			>
+				<SelectTrigger aria-label="Attribute" className="min-w-56">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{items.map((item) => (
+						<SelectItem key={item.value} value={item.value}>
+							{item.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
+	);
+}
+
+function Pager({
+	noun,
+	page,
+	matched,
+	holding,
+	onPage,
+}: {
+	noun: string;
+	page: ReturnType<typeof pageOf>;
+	matched: number;
+	holding: number;
+	onPage: (page: number) => void;
+}) {
+	const label = noun.charAt(0).toUpperCase() + noun.slice(1);
+	return (
+		<nav
+			aria-label={`Pages of ${noun}`}
+			className="flex flex-wrap items-center justify-between gap-2 text-sm"
+		>
+			<span className="text-muted-foreground">
+				{matched === 0
+					? `No ${noun} match`
+					: `${label} ${formatCount(page.first + 1)} to ${formatCount(page.first + page.rows.length)} of ${formatCount(matched)} · ${formatCount(holding)} ${holding === 1 ? "holds" : "hold"} a series`}
+			</span>
+			<div className="flex items-center gap-1.5">
+				<Button
+					variant="outline"
+					size="sm"
+					aria-label={`Previous ${PAGE_SIZE} ${noun}`}
+					disabled={page.page <= 1}
+					onClick={() => onPage(page.page - 1)}
+				>
+					Previous
+				</Button>
+				<span className="px-1.5">
+					Page {formatCount(page.page)} of {formatCount(page.pages)}
+				</span>
+				<Button
+					variant="outline"
+					size="sm"
+					aria-label={`Next ${PAGE_SIZE} ${noun}`}
+					disabled={page.page >= page.pages}
+					onClick={() => onPage(page.page + 1)}
+				>
+					Next
+				</Button>
+			</div>
+		</nav>
+	);
+}
+
+const NO_EDITS: Record<string, SeriesCells> = {};
+
+function SeriesSetBoard({
+	network,
+	type,
+	field,
+	version,
+	readOnly,
+	rows: components,
+	held,
+	header,
+	filters,
+	pager,
+}: {
+	header: ReactNode;
+	filters: ReactNode;
+	pager: ReactNode;
+	network: Network;
+	type: string;
+	field: FieldDescription;
+	version: string | undefined;
+	readOnly: boolean;
+	rows: readonly ComponentBody[];
+	held: Readonly<Record<string, number>>;
+}) {
+	const { project, name } = network;
+	const attribute = field.name;
+	const holders = useMemo(
+		() =>
+			components
+				.filter((row) => held[row.name] !== undefined)
+				.map((row) => row.name),
+		[components, held],
+	);
+	const series = useQuery({
+		...attributeSeriesQueryOptions(
+			{ project, network: name, type, attribute, version, components: holders },
+			holders.length,
+		),
+		enabled: holders.length > 0,
+	});
+	const loaded = useSeriesDraft(project, name);
+	const draft = loaded?.draft;
+	const edits =
+		(readOnly ? undefined : draft?.changes[type]?.[attribute]) ?? NO_EDITS;
+	const read = series.data;
+	const waiting = holders.length > 0 && read === undefined;
+	const labels = read?.timesteps ?? network.timesteps ?? [];
+	const sources = useMemo<Column[]>(
+		() =>
+			components.map((body) => ({
+				component: body.name,
+				held: read?.series[body.name],
+				fallback: fallbackOf(field, body[attribute]),
+			})),
+		[components, read, field, attribute],
+	);
+	const rows = useMemo(
+		() => timestepRows(labels, sources, edits),
+		[labels, sources, edits],
+	);
+	const base =
+		read?.version_id ??
+		(holders.length === 0 ? (network.version_id ?? undefined) : undefined);
+	const { history, write, clear, fillDown, editScope } = useSeriesCellEditing({
+		project,
+		network: name,
+		type,
+		attribute,
+		base,
+		draft,
+		rows,
+		sources,
+	});
+	const lines = useMemo(
+		() =>
+			read === undefined
+				? []
+				: holders.flatMap((component) => {
+						const values = read.series[component];
+						return values === undefined
+							? []
+							: [
+									{
+										name: component,
+										values: withEditedValues(values, edits[component] ?? {}),
+									},
+								];
+					}),
+		[read, holders, edits],
+	);
+	const [adding, setAdding] = useState<ComponentBody>();
+	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
+		() => [
+			{
+				colId: "timestep",
+				headerName: "Timestep",
+				valueGetter: ({ data }) => data?.label,
+				pinned: "left",
+				width: 170,
+				cellClass: "font-mono text-[0.8rem] text-muted-foreground",
+			},
+			...components.map((body): DataGridColumn<TimestepRow> => {
+				const component = body.name;
+				const holds = held[component] !== undefined;
+				const fallback = fallbackOf(field, body[attribute]);
+				return {
+					colId: component,
+					headerName: component,
+					headerSubtitle: [
+						subtitleOf(body),
+						holds
+							? undefined
+							: fallback === undefined
+								? "no series"
+								: `${displayValue(fallback)}, no series`,
+					]
+						.filter(Boolean)
+						.join(" · "),
+					...(!holds &&
+						!readOnly && {
+							headerEnd: (
+								<Button
+									variant="outline"
+									size="xs"
+									aria-label={`Add a ${attribute} series for ${component}`}
+									onClick={() => setAdding(body)}
+								>
+									<PlusIcon data-icon="inline-start" />
+									Add series
+								</Button>
+							),
+						}),
+					valueGetter: ({ data }) => data?.cells[component]?.text,
+					cellRenderer: ValueCell,
+					numeric: true,
+					sortable: false,
+					width: 170,
+					editable: !readOnly,
+					...(readOnly ? {} : { editor: SeriesCellEditor }),
+					cellClass: (row) =>
+						cn(row && CELL_CLASSES[row.cells[component]?.state ?? "empty"]),
+				};
+			}),
+		],
+		[components, held, field, attribute, readOnly],
+	);
+
+	const [range, setRange] = useState<CellRange>();
+	const [goTo, setGoTo] = useState<GridCell>();
+	const [setting, setSetting] = useState<CellRange>();
+	const menuItems = (selected: CellRange): DataGridMenuItem[] =>
+		readOnly
+			? []
+			: [
+					{
+						label: "Set selected cells…",
+						icon: <CursorTextIcon />,
+						onSelect: () => setSetting(selected),
+					},
+				];
+	const problems = badCells(edits);
+	const elsewhere =
+		changedSeries(draft).reduce(
+			(count, { cells }) =>
+				count +
+				Object.values(cells).filter((text) => readValue(text) === undefined)
+					.length,
+			0,
+		) - problems.length;
+	const editedCount = Object.values(edits).reduce(
+		(count, cells) => count + Object.keys(cells).length,
+		0,
+	);
+	const types = useSuspenseQuery(
+		getListFrameworkComponentTypesSuspenseQueryOptions(network.framework),
+	);
+	const typeNames = useMemo(() => typeMaps(types.data.items).names, [types]);
+
+	return (
+		<>
+			{draft !== undefined && !readOnly && (
+				<SeriesDraftBar
+					network={network}
+					draft={draft}
+					typeNames={typeNames}
+					history={history}
+				/>
+			)}
+			<PageBody>
+				{header}
+				{filters}
+				{series.isError ? (
+					<Alert variant="destructive">
+						<AlertTitle>Could not read the series.</AlertTitle>
+						<AlertDescription>
+							{readProblem(series.error)?.detail ?? "Try again later."}
+						</AlertDescription>
+					</Alert>
+				) : waiting || (!readOnly && loaded === undefined) ? (
+					<div role="status" className="flex flex-col gap-3">
+						<p className="text-muted-foreground text-sm">
+							Loading {plural(holders.length, "series", "series")}…
+						</p>
+						<Skeleton className="h-40 w-full" />
+						<Skeleton className="h-72 w-full" />
+					</div>
+				) : (
+					<SeriesEditContext value={editScope}>
+						{lines.length > 0 && (
+							<figure className="rounded-lg border p-3">
+								<LineChart
+									labels={labels}
+									lines={lines}
+									label={`${attribute} of the ${plural(lines.length, "component")} on this page that hold a series`}
+								/>
+							</figure>
+						)}
+						{!readOnly && (
+							<RangeTools
+								range={range}
+								history={history}
+								onSet={setSetting}
+								onFillDown={fillDown}
+							/>
+						)}
+						{!readOnly && (
+							<CellProblems
+								cells={problems}
+								labels={labels}
+								elsewhere={elsewhere}
+								onGoTo={({ component, index }) =>
+									setGoTo({ rowId: String(index), colId: component })
+								}
+							/>
+						)}
+						<div className="flex min-h-72 flex-col">
+							<DataGrid
+								key={`${project}/${name}/${type}/${attribute}`}
+								columns={columns}
+								rows={rows}
+								rowId={rowId}
+								focusCell={goTo}
+								cellRange
+								onCellRangeChange={setRange}
+								menuItems={menuItems}
+								{...(!readOnly && {
+									onPaste: write,
+									onCellRangeClear: clear,
+									onCellRangeFillDown: fillDown,
+									onUndo: history.undo,
+								})}
+								filterPlaceholder="Filter timesteps…"
+								summary={
+									editedCount === 0
+										? undefined
+										: `${plural(editedCount, "cell")} edited`
+								}
+								empty={
+									<p className="text-muted-foreground text-sm">
+										{name} has no time axis.
+									</p>
+								}
+							/>
+						</div>
+					</SeriesEditContext>
+				)}
+				{pager}
+			</PageBody>
+			<SetCellsDialog
+				open={setting !== undefined}
+				onClose={() => setSetting(undefined)}
+				onSet={(text) => {
+					if (setting !== undefined) {
+						write(cellsOf(setting, () => text));
+					}
+				}}
+			/>
+			{!readOnly && adding !== undefined && (
+				<LoadSeriesDialog
+					network={network}
+					address={{
+						project,
+						network: name,
+						type,
+						attribute,
+						component: adding.name,
+					}}
+					held={undefined}
+					fallback={fallbackOf(field, adding[attribute])}
+					open
+					onOpenChange={(open) => {
+						if (!open) {
+							setAdding(undefined);
+						}
+					}}
+				/>
+			)}
+		</>
+	);
+}
+
+function subtitleOf(body: ComponentBody): string | undefined {
+	const bus = body.bus ?? body.node;
+	return typeof bus === "string" ? bus : undefined;
+}
