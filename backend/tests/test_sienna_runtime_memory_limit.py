@@ -22,12 +22,8 @@ _README = _BACKEND / "README.md"
 _SIZING_SECTION = "### Each solve runs in a process of its own"
 _C_SYS5 = _BACKEND / "tests" / "fixtures" / "sienna" / "c_sys5.json"
 
-# Read when the module is collected, before the autouse isolated_home fixture points HOME at
-# an empty directory: the runtime this test starts is the one provisioned on this machine.
-_PROVISIONED_HOME = Path.home()
 _NOT_PROVISIONED = (
-    "the Sienna runtime is not provisioned on this machine; run `tz-ps-composer provision "
-    "sienna`, as the sienna-runtime workflow does"
+    "no julia on PATH has the Sienna runtime project instantiated, as the -sienna image's has"
 )
 
 
@@ -75,11 +71,9 @@ def _handover(name: str) -> NetworkHandover:
 
 @pytest.mark.julia
 def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    tmp_path: Path,
 ) -> None:
     # Arrange
-    monkeypatch.setenv("HOME", str(_PROVISIONED_HOME))
-    monkeypatch.setenv("USERPROFILE", str(_PROVISIONED_HOME))
     runtime = SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_runtime()
     if runtime is None:
         pytest.skip(_NOT_PROVISIONED)
@@ -87,9 +81,7 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
     run_directory = _build_c_sys5_run_directory(tmp_path / "run")
     command = runtime.build_command(run_directory, heap_size_hint_bytes=compute.memory_limit_bytes)
     settings = SolveProcessSettings(
-        functools.partial(
-            stand_ins.run_a_command, command, runtime.build_environment(dict(os.environ))
-        ),
+        functools.partial(stand_ins.run_a_command, command, dict(os.environ)),
         tmp_path / "work",
         compute.solve_memory_limit_bytes,
         grace_seconds=compute.solve_grace_seconds,

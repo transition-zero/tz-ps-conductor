@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import yaml
+from tz_ps_solver_sienna.pins import read_pins
+from tz_ps_solver_sienna.runtime import PROJECT
 
 _WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "sienna-runtime.yml"
+_CONTAINERFILE = PROJECT / "Containerfile"
 
 
 def _load() -> dict[str, Any]:
@@ -21,29 +25,68 @@ def _index_of(job: dict[str, Any], text: str) -> int:
     return next(index for index, run in enumerate(_runs(job)) if text in run)
 
 
-def test_the_runtime_suite_runs_on_macos_arm_linux_and_windows() -> None:
+def test_the_runtime_image_is_built_and_tested_on_hosted_linux_runners_of_each_architecture() -> (
+    None
+):
+    # Arrange
+    job = _load()["jobs"]["runtime-image"]
+
+    # Act
+    legs = {(leg["platform"], leg["runner"]) for leg in job["strategy"]["matrix"]["include"]}
+
+    # Assert
+    assert legs == {("linux/amd64", "ubuntu-24.04"), ("linux/arm64", "ubuntu-24.04-arm")}
+    build = _index_of(job, "backend/runtimes/sienna/Containerfile")
+    suite = _index_of(job, "runtimes/sienna/test/runtests.jl")
+    assert build < suite
+    assert "docker run" in _runs(job)[suite]
+
+
+def test_one_multi_architecture_manifest_is_pushed_to_ghcr_on_dispatch_only() -> None:
     # Arrange
     jobs = _load()["jobs"]
 
     # Act
-    runtime = jobs["runtime"]
-    image = jobs["image"]
+    manifest = jobs["runtime-manifest"]
 
     # Assert
-    assert set(runtime["strategy"]["matrix"]["os"]) == {
-        "macos-self-hosted",
-        "ubuntu-24.04",
-        "windows-2025",
-    }
-    assert '["self-hosted", "macOS", "ARM64"]' in runtime["runs-on"]
-    provision = _index_of(runtime, "tz-ps-composer provision sienna")
-    suite = _index_of(runtime, "runtimes/sienna/test/runtests.jl")
-    memory = _index_of(runtime, "tests/test_sienna_runtime_memory_limit.py")
-    assert provision < suite < memory
-    assert "-m julia" in _runs(runtime)[memory]
+    assert manifest["needs"] == "runtime-image"
+    assert manifest["if"] == "github.event_name == 'workflow_dispatch'"
+    assert manifest["permissions"] == {"contents": "read", "packages": "write"}
+    assert "docker buildx imagetools create" in "\n".join(_runs(manifest))
+    assert read_pins().image in str(_load()["env"])
+
+
+def test_the_image_leg_builds_the_sienna_image_and_runs_the_image_tests() -> None:
+    # Arrange
+    image = _load()["jobs"]["image"]
+
+    # Act
     build = "\n".join(run for run in _runs(image) if "docker build" in run)
+
+    # Assert
     assert "--target sienna" in build
-    assert '-sienna"' in build
+    assert "SIENNA_RUNTIME" in build
     tests = _runs(image)[_index_of(image, "tests/test_container_image.py")]
-    assert "TZ_PS_COMPOSER_IMAGE" in str(image) and "TZ_PS_COMPOSER_SIENNA_IMAGE" in str(image)
     assert "pytest" in tests
+    assert "TZ_PS_COMPOSER_IMAGE" in str(image) and "TZ_PS_COMPOSER_SIENNA_IMAGE" in str(image)
+
+
+def test_the_runtime_image_uses_the_manifest_julia_and_builds_no_sysimage() -> None:
+    # Arrange
+    with (PROJECT / "Manifest.toml").open("rb") as file:
+        julia_version = tomllib.load(file)["julia_version"]
+
+    # Act
+    lines = _CONTAINERFILE.read_text(encoding="utf-8").splitlines()
+    base = next(line for line in lines if line.startswith("FROM ")).split()[1]
+
+    # Assert
+    assert base.startswith(f"julia:{julia_version}-")
+    assert "@sha256:" in base
+    text = "\n".join(lines)
+    assert "Pkg.instantiate()" in text
+    assert "PackageCompiler" not in text
+    assert "build_sysimage" not in text
+    assert not (PROJECT / "build_sysimage.jl").exists()
+    assert not (PROJECT / "sysimage").exists()

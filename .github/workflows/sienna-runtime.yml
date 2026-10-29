@@ -1,11 +1,12 @@
 name: Sienna runtime
 
-# The Sienna solver runtime on each platform it supports. Each runtime leg provisions it
-# with `tz-ps-composer provision sienna`, runs its Julia suite, and checks that it solves
-# c_sys5 under the solve memory limit it inherits. The image leg builds the main image and
-# the -sienna image from one checkout and runs the image tests against both, the cold
-# start included. It runs on dispatch and nightly, because a provision builds a sysimage,
-# which takes about twenty minutes and 10 to 12 GB of memory.
+# The Sienna solver runtime image, built from backend/runtimes/sienna/Containerfile on a
+# hosted runner of each architecture, with the runtime's Julia suite run inside it. On
+# dispatch, the two images are pushed to GHCR as one multi-architecture manifest, whose
+# digest goes in backend/runtimes/sienna/pins.toml and the Dockerfile's SIENNA_RUNTIME in a
+# reviewed commit. The image leg builds the main image and the -sienna image, from the new
+# runtime on dispatch and from the pinned one on schedule, and runs the image tests
+# against both, the cold start included.
 on:
   schedule:
     - cron: "45 3 * * *"
@@ -18,49 +19,90 @@ concurrency:
   group: sienna-runtime
   cancel-in-progress: false
 
+env:
+  RUNTIME_IMAGE: ghcr.io/transition-zero/tz-ps-composer/sienna-runtime
+
 defaults:
   run:
     shell: bash
     working-directory: backend
 
 jobs:
-  runtime:
+  runtime-image:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-self-hosted, ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    timeout-minutes: 120
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+      - name: Build the runtime image
+        working-directory: .
+        run: docker build -f backend/runtimes/sienna/Containerfile -t sienna-runtime:local backend/runtimes/sienna
 
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
-
-      - name: Provision the runtime
-        run: uv run tz-ps-composer provision sienna
-
-      - name: Run the runtime's Julia suite
+      - name: Run the runtime's Julia suite in the image
         run: |
-          home="$HOME/tz-ps-composer/runtimes/sienna"
-          JULIA_DEPOT_PATH="$home/depot" "$home/julia/julia-1.13.2/bin/julia" --startup-file=no \
-            --project=runtimes/sienna --compiled-modules=existing --pkgimages=existing \
-            runtimes/sienna/test/runtests.jl
+          docker run --rm -v "$PWD:/app/backend" sienna-runtime:local \
+            julia --startup-file=no --project=/app/backend/runtimes/sienna \
+            --compiled-modules=existing --pkgimages=existing \
+            /app/backend/runtimes/sienna/test/runtests.jl
 
-      - name: Solve c_sys5 under the solve memory limit
-        run: uv run pytest -m julia --durations=30 tests/test_sienna_runtime_memory_limit.py
+      - name: Push the architecture's image
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          tag="$RUNTIME_IMAGE:${GITHUB_SHA}-${PLATFORM#linux/}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag sienna-runtime:local "$tag"
+          docker push "$tag"
+
+  runtime-manifest:
+    needs: runtime-image
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      reference: ${{ steps.manifest.outputs.reference }}
+    steps:
+      - name: Push one manifest for both architectures
+        id: manifest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$RUNTIME_IMAGE:$GITHUB_SHA" \
+            "$RUNTIME_IMAGE:$GITHUB_SHA-amd64" "$RUNTIME_IMAGE:$GITHUB_SHA-arm64"
+          digest="$(docker buildx imagetools inspect "$RUNTIME_IMAGE:$GITHUB_SHA" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          echo "reference=$RUNTIME_IMAGE@$digest" >> "$GITHUB_OUTPUT"
+          {
+            echo "Sienna runtime image: \`$RUNTIME_IMAGE@$digest\`"
+            echo
+            echo "Put \`$digest\` in backend/runtimes/sienna/pins.toml and the Dockerfile's SIENNA_RUNTIME."
+          } >> "$GITHUB_STEP_SUMMARY"
+        working-directory: .
 
   image:
+    needs: runtime-manifest
+    # Runs on schedule, when runtime-manifest is skipped, against the pinned runtime.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,10 +116,16 @@ jobs:
 
       - name: Build the main and the -sienna image
         working-directory: .
+        env:
+          NEW_RUNTIME: ${{ needs.runtime-manifest.outputs.reference }}
         run: |
           version="0.0.0.dev$(date -u +%Y%m%d)"
+          runtime=()
+          if [ -n "$NEW_RUNTIME" ]; then
+            runtime=(--build-arg SIENNA_RUNTIME="$NEW_RUNTIME")
+          fi
           docker build --build-arg VERSION="$version" -t "tz-ps-composer:$version" .
-          docker build --build-arg VERSION="$version" --target sienna -t "tz-ps-composer:$version-sienna" .
+          docker build --build-arg VERSION="$version" "${runtime[@]}" --target sienna -t "tz-ps-composer:$version-sienna" .
           echo "TZ_PS_COMPOSER_IMAGE=tz-ps-composer:$version" >> "$GITHUB_ENV"
           echo "TZ_PS_COMPOSER_SIENNA_IMAGE=tz-ps-composer:$version-sienna" >> "$GITHUB_ENV"
 
@@ -85,4 +133,4 @@ jobs:
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
 
       - name: Test the images
-        run: uv run pytest --durations=30 tests/test_container_image.py
+        run: uv run pytest -rP --durations=30 tests/test_container_image.py
