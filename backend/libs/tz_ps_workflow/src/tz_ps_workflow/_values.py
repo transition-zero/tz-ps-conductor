@@ -68,8 +68,8 @@ def _is_named_member(member: Enum) -> bool:
     return getattr(type(member), name, None) is member
 
 
-def _is_plain_collection(items: Iterable[object]) -> bool:
-    return all(_is_plain_value(item) for item in items)
+def _is_plain_collection(members: Iterable[object]) -> bool:
+    return all(_is_plain_value(member) for member in members)
 
 
 def _is_plain_mapping(entries: dict[object, object]) -> bool:

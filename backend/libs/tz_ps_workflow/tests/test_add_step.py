@@ -391,3 +391,17 @@ def test_add_step_refuses_a_name_the_generated_module_already_holds(
 
     with pytest.raises(ReservedNameError):
         workflow.add_step(step_id, load, Var(variable_name))
+
+
+def test_add_step_keeps_its_own_copy_of_a_list_argument() -> None:
+    # Arrange
+    descriptions: list[object] = ["gas", 1]
+    workflow = _start_workflow().add_step("describe", set_description, description=descriptions)
+    copied = workflow.copy()
+
+    # Act
+    descriptions.append(object())
+
+    # Assert
+    assert workflow._graph.steps[-1].keywords == (("description", ["gas", 1]),)
+    assert copied._graph.steps[-1].keywords == (("description", ["gas", 1]),)

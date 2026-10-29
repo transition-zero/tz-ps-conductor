@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import inspect
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -36,11 +37,13 @@ def build_step_call(
     graph: WorkflowGraph, step_id: str, function: Callable[..., object], arguments: StepArguments
 ) -> StepCall:
     _validate_new_step(graph, step_id, function)
+    # A copy, because the caller can still change a list or dict it passed after the check.
+    owned = copy.deepcopy(arguments)
     call = StepCall(
         step_id,
         function,
-        _list_arguments_with_input(graph, function, arguments),
-        tuple(arguments.keywords.items()),
+        _build_arguments_with_input(graph, function, owned),
+        tuple(owned.keywords.items()),
     )
     _validate_arguments(graph, call)
     return call
@@ -54,7 +57,7 @@ def _validate_new_step(graph: WorkflowGraph, step_id: str, function: Callable[..
     validate_importable_step(function)
 
 
-def _list_arguments_with_input(
+def _build_arguments_with_input(
     graph: WorkflowGraph, function: Callable[..., object], arguments: StepArguments
 ) -> tuple[object, ...]:
     """A step whose arguments leave its first parameter unbound reads the step before it."""
@@ -98,9 +101,9 @@ def _iterate_bound_values(
     for name, value in bound.arguments.items():
         kind = signature.parameters[name].kind
         if kind is inspect.Parameter.VAR_POSITIONAL:
-            yield from ((name, item) for item in value)
+            yield from ((name, member) for member in value)
         elif kind is inspect.Parameter.VAR_KEYWORD:
-            yield from ((name, item) for item in value.values())
+            yield from ((name, entry) for entry in value.values())
         else:
             yield name, value
 

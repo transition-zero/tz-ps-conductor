@@ -24,8 +24,9 @@ _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "op
 # `upgrade` and `downgrade`.
 _FOREIGN_PREFIXES = ("test_", "model_")
 _MIGRATION_HOOKS = frozenset({"upgrade", "downgrade"})
-# A step verb may lead only a function with this decorator.
+# A step verb may lead only a function with this decorator, imported from one of these modules.
 _STEP_DECORATOR = "step"
+_STEP_MODULES = frozenset({"tz_ps_workflow", "tz_ps_workflow._step"})
 # Each is recorded under 'The exceptions to every rule above' in backend/CLAUDE.md.
 _EXCEPTIONS = frozenset({"tz_ps_workflow._step:step"})
 
@@ -97,16 +98,30 @@ def _takes_its_name_elsewhere(function: ast.FunctionDef | ast.AsyncFunctionDef) 
     return False
 
 
-def _is_step(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    return any(
-        _decorator_name(decorator) == _STEP_DECORATOR for decorator in function.decorator_list
+def _list_step_decorator_names(tree: ast.AST) -> frozenset[str]:
+    return frozenset(
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module in _STEP_MODULES
+        for alias in node.names
+        if alias.name == _STEP_DECORATOR
     )
 
 
-def _iterate_named_functions(tree: ast.AST, prefix: str = "") -> Iterator[tuple[_Function, str]]:
+def _is_step(function: ast.FunctionDef | ast.AsyncFunctionDef, step_names: frozenset[str]) -> bool:
+    for decorator in function.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if isinstance(target, ast.Name) and target.id in step_names:
+            return True
+    return False
+
+
+def _iterate_named_functions(
+    tree: ast.AST, step_names: frozenset[str], prefix: str = ""
+) -> Iterator[tuple[_Function, str]]:
     for node in ast.iter_child_nodes(tree):
         if isinstance(node, ast.ClassDef):
-            yield from _iterate_named_functions(node, f"{prefix}{node.name}.")
+            yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             is_dunder = node.name.startswith("__") and node.name.endswith("__")
             if not (
@@ -114,10 +129,10 @@ def _iterate_named_functions(tree: ast.AST, prefix: str = "") -> Iterator[tuple[
                 or node.name.startswith(_FOREIGN_PREFIXES)
                 or _takes_its_name_elsewhere(node)
             ):
-                yield _Function(node.name, _is_step(node)), f"{prefix}{node.name}"
-            yield from _iterate_named_functions(node, f"{prefix}{node.name}.")
+                yield _Function(node.name, _is_step(node, step_names)), f"{prefix}{node.name}"
+            yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         else:
-            yield from _iterate_named_functions(node, prefix)
+            yield from _iterate_named_functions(node, step_names, prefix)
 
 
 def _module_name(root: Path, source: Path) -> str:
@@ -133,7 +148,8 @@ def _list_functions(backend: Path) -> dict[str, _Function]:
             tree = ast.parse(source.read_text(encoding="utf-8"))
             module = _module_name(root, source)
             is_migration = "._migrations.versions." in module
-            for function, qualified in _iterate_named_functions(tree):
+            step_names = _list_step_decorator_names(tree)
+            for function, qualified in _iterate_named_functions(tree, step_names):
                 if not (is_migration and qualified in _MIGRATION_HOOKS):
                     functions[f"{module}:{qualified}"] = function
     return functions
@@ -289,8 +305,15 @@ def test_a_step_verb_leads_only_the_name_of_a_workflow_step(tmp_path: Path) -> N
     # Arrange
     _write_backend(
         tmp_path,
+        "import other\n"
+        "from tz_ps_workflow import step\n"
+        "from tz_ps_workflow._step import step as workflow_step\n"
         "@step(name='testing.check', version=1)\n"
         "def check_predicate(): ...\n"
+        "@workflow_step(name='testing.check_more', version=1)\n"
+        "def check_more(): ...\n"
+        "@other.step(name='other.check', version=1)\n"
+        "def check_other(): ...\n"
         "def check_value(): ...\n",
     )
 
@@ -301,8 +324,10 @@ def test_a_step_verb_leads_only_the_name_of_a_workflow_step(tmp_path: Path) -> N
 
     # Assert
     assert problems == [
+        "pkg.mod:check_other: `check` is not a verb in the table. Add it to the table "
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function.",
         "pkg.mod:check_value: `check` is not a verb in the table. Add it to the table "
-        "under '### The verbs' in backend/CLAUDE.md, or rename the function."
+        "under '### The verbs' in backend/CLAUDE.md, or rename the function.",
     ]
 
 
