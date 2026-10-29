@@ -1,7 +1,7 @@
 [project]
 name = "tz-ps-workflow"
 version = "0.1.0"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.13,<3.15"
 # The fluent API that builds a workflow and generates its Python module.
 dependencies = ["pydantic>=2.7", "tz-ps-models"]
 
