@@ -17,7 +17,9 @@ function seconds(label: string): number {
 		return Number.NaN;
 	}
 	const iso = label.replace(" ", "T");
-	return Date.parse(ZONE.test(iso) ? iso : `${iso}Z`) / 1000;
+	return (
+		Date.parse(ZONE.test(iso) || !iso.includes("T") ? iso : `${iso}Z`) / 1000
+	);
 }
 
 export function chartSeries(
