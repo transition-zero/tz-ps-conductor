@@ -28,10 +28,17 @@ export async function customFetch<T>(
 		headers: new Headers(init?.headers),
 	});
 
+	const contentType = response.headers.get("content-type");
+	// Orval types a success that is not JSON, such as a CSV, as a Blob, and reading it
+	// as one keeps a large file out of a string.
+	if (response.ok && contentType !== null && !contentType.includes("json")) {
+		return (await response.blob()) as T;
+	}
+
 	const text = await response.text();
 	let body: unknown = text || undefined;
 
-	if (text && response.headers.get("content-type")?.includes("json")) {
+	if (text && contentType?.includes("json")) {
 		try {
 			body = JSON.parse(text);
 		} catch (error) {

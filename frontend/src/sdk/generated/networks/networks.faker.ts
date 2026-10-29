@@ -132,6 +132,8 @@ export const getGetNetworkSeriesIndexResponseMock = (overrideResponse: Partial<E
       }
       }, ...overrideResponse})
 
+export const getGetNetworkSeriesCsvResponseMock = (): Blob => (new Blob([new Uint8Array(faker.number.int({ min: 1, max: 64 }))]))
+
 export const getGetNetworkSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesItem, object>> = {}): NetworkSeriesItem => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), values: [1.5, 'Infinity', 'NaN'], ...overrideResponse})
 
 export const getWriteNetworkSeriesItemResponseCopiedFromMock = (overrideResponse: Partial<CopiedFrom> = {}): CopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), network: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});

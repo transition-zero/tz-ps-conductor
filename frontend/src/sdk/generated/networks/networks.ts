@@ -100,6 +100,7 @@ import type {
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage,
+  SeriesCsvSelection,
   SeriesPatch,
   SeriesValues,
   TimestepsSlice,
@@ -1783,7 +1784,116 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
 
 
 
-export const getGetNetworkSeriesItemUrl = (project: string,
+export const getGetNetworkSeriesCsvUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/series:csv`
+}
+
+/**
+ * Writes the input series of one attribute, across the components the body
+ * names, at the version it names, as a CSV attachment. Nothing is written to
+ * the network; it is a `POST` because a large set of names does not fit in a
+ * URL.
+ *
+ * The first column is the time axis, headed `timestep`. Then each named
+ * component that holds a series of the attribute at that version gets a
+ * column, in the order named, headed by its name and, where the attribute has
+ * one, its unit in brackets (`gas [per unit]`). A component holding no such
+ * series, or one the network does not hold, gets no column. A name or time
+ * label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
+ * feed, after any leading `'`, takes one more leading `'`, so a spreadsheet
+ * does not run it as a formula. Numbers are written as JavaScript writes
+ * them, and a non-finite one as `NaN`, `Infinity` or `-Infinity`; a timestep
+ * a series holds no value for is an empty cell. Cells are separated by
+ * commas, and one holding a comma, a quote, a line break or a byte order mark,
+ * or a space at either end, is quoted with its quotes doubled. Rows end in
+ * CRLF, and the last row has no line ending. So the file reads back through
+ * the series import as all unchanged.
+ * @summary Download one attribute's series across a set of components as a CSV.
+ */
+export const getNetworkSeriesCsv = async (project: string,
+    name: string,
+    seriesCsvSelection: SeriesCsvSelection, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Blob>(getGetNetworkSeriesCsvUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(seriesCsvSelection)
+  }
+);}
+
+
+
+
+
+export const getGetNetworkSeriesCsvMutationKey = () => ['getNetworkSeriesCsv'] as const;
+
+export const getGetNetworkSeriesCsvMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof getNetworkSeriesCsv>>, TError,GetNetworkSeriesCsvMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof getNetworkSeriesCsv>>, TError,GetNetworkSeriesCsvMutationVariables, TContext> => {
+
+const mutationKey = getGetNetworkSeriesCsvMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof getNetworkSeriesCsv>>, GetNetworkSeriesCsvMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  getNetworkSeriesCsv(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GetNetworkSeriesCsvMutationResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesCsv>>>
+    export type GetNetworkSeriesCsvMutationBody = SeriesCsvSelection
+    export type GetNetworkSeriesCsvMutationError = ErrorType<Error>
+    export type GetNetworkSeriesCsvMutationVariables = {project: string;name: string;data: SeriesCsvSelection}
+
+    /**
+ * @summary Download one attribute's series across a set of components as a CSV.
+ */
+export const useGetNetworkSeriesCsv = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof getNetworkSeriesCsv>>, TError,GetNetworkSeriesCsvMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof getNetworkSeriesCsv>>,
+        TError,
+        GetNetworkSeriesCsvMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGetNetworkSeriesCsvMutationOptions(options), queryClient);
+    }
+    export const getGetNetworkSeriesItemUrl = (project: string,
     name: string,
     type: string,
     attribute: string,
