@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import StepStatus, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import RUN_SECONDS, list_step_keys_and_statuses, wait_for_run
+from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, get_workflow_run
 
 _HELD_STEPS = """\
@@ -67,7 +67,7 @@ def test_a_cancel_during_a_step_keeps_its_output_and_runs_no_later_step(
     get_workflow_run(run.run_id).cancel()
     waiting = str(run.get_status())
     held.released.set()
-    wait_for_run(run)
+    get_finished_run(run)
 
     # Assert
     assert waiting == "running, cancel requested"
@@ -97,7 +97,7 @@ def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -
     # Act
     run.cancel()
     held.released.set()
-    wait_for_run(run)
+    get_finished_run(run)
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.CANCELLED
@@ -111,7 +111,7 @@ def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -
 def test_a_cancel_of_a_run_that_has_ended_leaves_it_as_it_ended(held: types.ModuleType) -> None:
     held.released.set()
     workflow = Workflow("held").add_variable("start", float)
-    run = wait_for_run(workflow.add_step("hold", held.hold, Var("start")).run(start=1.0))
+    run = get_finished_run(workflow.add_step("hold", held.hold, Var("start")).run(start=1.0))
 
     run.cancel()
 
