@@ -424,10 +424,11 @@ The limit counts what the solve adds after it starts, on every platform. On Linu
 macOS it counts the memory the solve uses, not the memory it reserves: the service reads
 the solve process's footprint every 0.1 seconds and stops the solve when it goes over.
 macOS counts `phys_footprint`, which Activity Monitor shows as Memory, and Linux the
-resident anonymous and shared memory and the swap, without the files the process maps. A
-hard limit at twice the limit stops an allocation too large or too fast for that check:
-Linux counts the data address space against it, and macOS the whole address space. On
-Windows the hard limit is the limit itself, and counts the committed memory.
+resident anonymous and shared memory and the swap, without the files the process maps. The
+hard limit is set at twice the limit, and it stops a single allocation that would take the
+solve past twice the limit: Linux counts the data address space against it, and macOS the
+whole address space. On Windows the hard limit is the limit itself, and counts the
+committed memory.
 
 A solve process that ends with no response cannot report `out_of_memory`, so it fails
 with reason `solver_error`. This occurs when a native library stops the
