@@ -264,10 +264,9 @@ function SeriesBoard({
 			setRemoving(true);
 		}
 	};
+	const cellCount = Object.keys(cells).length;
 	const begin = (action: Action) =>
-		Object.keys(cells).length > 0
-			? setUnsaved({ action, step: "ask" })
-			: proceed(action);
+		cellCount > 0 ? setUnsaved({ action, step: "ask" }) : proceed(action);
 	const labels = network.timesteps ?? [];
 	const writable =
 		!readOnly &&
@@ -389,9 +388,10 @@ function SeriesBoard({
 									Unsaved edits to {component}
 								</AlertDialogTitle>
 								<AlertDialogDescription>
-									{plural(Object.keys(cells).length, "cell")} of {field.name}{" "}
-									are in the series draft. Writing a new version first would
-									leave them out of date.
+									{plural(cellCount, "cell")} of {field.name}{" "}
+									{cellCount === 1 ? "is" : "are"} in the series draft. Writing
+									a new version first would leave{" "}
+									{cellCount === 1 ? "it" : "them"} out of date.
 								</AlertDialogDescription>
 							</AlertDialogHeader>
 							<AlertDialogFooter>

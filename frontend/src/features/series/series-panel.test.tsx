@@ -244,7 +244,9 @@ test.each(WRITES)(
 				name: "Unsaved edits to ES1-solar",
 			}),
 		);
-		expect(ask.getByText(/1 cell of p_max_pu/)).toBeInTheDocument();
+		expect(
+			ask.getByText(/1 cell of p_max_pu is in the series draft/),
+		).toBeInTheDocument();
 		await userEvent.click(ask.getByRole("button", { name: "Discard edits" }));
 
 		// Assert
