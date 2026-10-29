@@ -278,8 +278,10 @@ _MAIN_IMAGE_VARIABLE = "TZ_PS_IMAGE"
 _SIENNA_IMAGE_VARIABLE = "TZ_PS_SIENNA_IMAGE"
 _PROBE = Path(__file__).resolve().parent / "support" / "sienna_image_probe.py"
 _C_SYS5 = Path(__file__).resolve().parent / "fixtures" / "sienna"
-_SOLVING_BOUND_SECONDS = 30.0
-_EXIT_BOUND_SECONDS = 45.0
+# Decision 42's cold-start bound: the start-up allowance's default. A solve also compiles
+# after `solving`, inside its time limit and the 30 s grace.
+_SOLVING_BOUND_SECONDS = 300.0
+_EXIT_BOUND_SECONDS = 360.0
 _IMAGE_TIMEOUT_SECONDS = 600.0
 
 
@@ -309,22 +311,27 @@ def test_a_build_with_no_target_builds_the_main_image() -> None:
     assert "sienna" not in last
 
 
-def test_the_sienna_target_bakes_in_the_pinned_julia_its_depot_and_sysimage() -> None:
+def test_the_sienna_target_copies_julia_and_the_depot_from_the_pinned_runtime_image() -> None:
     # Arrange
     from tz_ps_solver_sienna.pins import read_pins
 
+    text = (_REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
     stages = _list_stages()
 
     # Act
-    julia_image, _ = stages["sienna-instantiate"]
+    default = next(
+        line.split("=", 1)[1]
+        for line in text.splitlines()
+        if line.startswith("ARG SIENNA_RUNTIME=")
+    )
     _, sienna = stages["sienna"]
 
     # Assert
-    assert julia_image.startswith(f"julia:{read_pins().julia_version}-")
-    assert "@sha256:" in julia_image
-    assert stages["sienna-sysimage"][0] == "sienna-instantiate"
-    copied = " ".join(line for line in sienna if line.startswith("COPY --from=sienna-"))
-    for part in ("/runtimes/sienna/depot", "/runtimes/sienna/sysimage", "julia-"):
+    assert default == read_pins().reference
+    assert stages["sienna-runtime"][0] == "${SIENNA_RUNTIME}"
+    assert not {"sienna-instantiate", "sienna-sysimage"} & set(stages)
+    copied = " ".join(line for line in sienna if line.startswith("COPY --from=sienna-runtime"))
+    for part in ("/usr/local/julia", "/opt/sienna/depot"):
         assert part in copied
 
 
@@ -361,7 +368,7 @@ def _probe(image: str, *arguments: str) -> dict[str, object]:
     return report
 
 
-def test_the_sienna_image_holds_the_julia_depot_and_sysimage() -> None:
+def test_the_sienna_image_holds_a_julia_with_the_runtime_project_instantiated() -> None:
     # Arrange
     image = _require_image(_SIENNA_IMAGE_VARIABLE)
 
@@ -370,8 +377,7 @@ def test_the_sienna_image_holds_the_julia_depot_and_sysimage() -> None:
 
     # Assert
     assert report["is_provisioned"] is True
-    assert report["sysimage"] is not None
-    assert report["depot"] is not None
+    assert report["julia"] == "/usr/local/julia/bin/julia"
 
 
 def test_the_main_image_holds_no_sienna_package_or_julia() -> None:
@@ -394,6 +400,7 @@ def test_the_sienna_image_reaches_the_solving_phase_within_the_cold_start_bound(
 
     # Assert
     assert report["exit_code"] == 0, report
+    print(f"cold start of the -sienna image: {report}")
     phases = report["phases"]
     assert isinstance(phases, dict)
     assert phases["solving"] < _SOLVING_BOUND_SECONDS, report

@@ -2,7 +2,7 @@
 runs in a solve process that starts the Sienna solver runtime.
 
 A scenario that names how the runtime behaves gets the stand-in in
-``tests/support/sienna_stand_in.py``, installed where provisioning puts Julia.
+``tests/support/sienna_stand_in.py``, installed as a ``julia`` on PATH.
 """
 
 from __future__ import annotations
@@ -24,8 +24,6 @@ from tz_ps_datawarehouse import StorageConfig, build_run_store
 from tz_ps_models import FailureReason, InvalidSolveParamsError, ObjectKey, Outcome
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolverDependencies, SolveRequest
 from tz_ps_solver_sienna import SiennaSolver
-from tz_ps_solver_sienna.pins import read_pins
-from tz_ps_solver_sienna.runtime import RuntimeLayout
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 
@@ -132,6 +130,16 @@ def _build_handover(store: InMemoryObjectStore, name: str) -> NetworkHandover:
     )
 
 
+def _install_stand_in(
+    context: SiennaSolveContext, monkeypatch: pytest.MonkeyPatch, directory: Path, behaviour: str
+) -> None:
+    stand_in.install(directory, context.state, behaviour)
+    julia_directory = stand_in.build_julia_directory(directory)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(julia_directory), os.environ.get("PATH", "")]))
+    monkeypatch.setenv("JULIA_DEPOT_PATH", str(stand_in.build_depot(directory)))
+    monkeypatch.setenv(stand_in.STATE_VARIABLE, str(context.state))
+
+
 # -- Given -------------------------------------------------------------------
 
 
@@ -142,8 +150,7 @@ def _(
     assert behaviour in stand_in.BEHAVIOURS, behaviour
     if sys.platform == "win32":
         pytest.skip("the stand-in runtime is a shell script")
-    stand_in.install(Path.home(), sienna_solve_context.state, behaviour)
-    monkeypatch.setenv(stand_in.STATE_VARIABLE, str(sienna_solve_context.state))
+    _install_stand_in(sienna_solve_context, monkeypatch, Path.home() / "sienna", behaviour)
 
 
 @given(
@@ -157,13 +164,7 @@ def _(
     PATH and JULIA_DEPOT_PATH."""
     if sys.platform == "win32":
         pytest.skip("the stand-in runtime is a shell script")
-    elsewhere = tmp_path / "elsewhere"
-    stand_in.install(elsewhere, sienna_solve_context.state, "solves it")
-    layout = RuntimeLayout.build_for_user_home(elsewhere)
-    julia = layout.build_julia_path(read_pins().julia_version)
-    monkeypatch.setenv("PATH", os.pathsep.join([str(julia.parent), os.environ.get("PATH", "")]))
-    monkeypatch.setenv("JULIA_DEPOT_PATH", str(layout.depot))
-    monkeypatch.setenv(stand_in.STATE_VARIABLE, str(sienna_solve_context.state))
+    _install_stand_in(sienna_solve_context, monkeypatch, tmp_path / "elsewhere", "solves it")
 
 
 @given("no Sienna solver runtime provisioned")

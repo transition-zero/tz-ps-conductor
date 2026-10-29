@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import subprocess
 import sys
@@ -21,9 +22,8 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_models import OBJECTIVE, SOLVE_TIME
-from tz_ps_solver_sienna.pins import read_pins
 from tz_ps_solver_sienna.runtime import PROJECT as RUNTIME_PROJECT
-from tz_ps_solver_sienna.runtime import Runtime, RuntimeLayout, find_runtime
+from tz_ps_solver_sienna.runtime import Runtime, find_runtime
 
 from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT
 from tests.steps.sienna_solve import SiennaSolveContext, configure, wait_for_the_outcome
@@ -34,9 +34,10 @@ from tz_ps_composer import Network, Project
 from tz_ps_composer.dependencies import clear_dependencies, get_config, get_runner
 
 # Read when the module is imported, before the autouse isolated_home fixture points HOME at
-# an empty directory: the runtime these scenarios start is the one provisioned here.
+# an empty directory, which would hide Julia's default depot under the real home.
 _PROVISIONED_HOME = Path.home()
-_RUNTIME_HOME = Path("tz-ps-composer") / "runtimes" / "sienna"
+_PROVISIONED_PATH = os.environ.get("PATH", "")
+_PROVISIONED_DEPOT_PATH = os.environ.get("JULIA_DEPOT_PATH")
 _LOCK = Path(tempfile.gettempdir()) / "tz-ps-composer-sienna-runtime.lock"
 _DIRECT_SOLVE = Path(__file__).resolve().parents[1] / "support" / "sienna_direct_solve.jl"
 _DIRECT_TIMEOUT_SECONDS = 900.0
@@ -98,12 +99,18 @@ def one_sienna_runtime_at_a_time() -> Iterator[None]:
 
 def _find_provisioned_runtime() -> Runtime | None:
     return find_runtime(
-        RuntimeLayout.build_for_user_home(_PROVISIONED_HOME),
         RUNTIME_PROJECT,
-        read_pins().julia_version,
-        path="",
+        path=_PROVISIONED_PATH,
+        depot_path=_PROVISIONED_DEPOT_PATH,
         user_home=_PROVISIONED_HOME,
     )
+
+
+def _build_provisioned_depot_path() -> str:
+    """The depots ``find_runtime`` searched, named outright, so a runtime started under the
+    scenario's home still finds the packages in the default depot of the real one."""
+    named = [entry for entry in (_PROVISIONED_DEPOT_PATH or "").split(os.pathsep) if entry]
+    return os.pathsep.join([*named, str(_PROVISIONED_HOME / ".julia")])
 
 
 def _is_within_parity(value: float, reference: float) -> bool:
@@ -163,7 +170,7 @@ def _read_inputs(network: Network) -> dict[tuple[str, str, str], object]:
 
 def _solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[str, Any]:
     runtime = _find_provisioned_runtime()
-    assert runtime is not None and runtime.sysimage is not None, NOT_PROVISIONED
+    assert runtime is not None, NOT_PROVISIONED
     # Not beside the document, which may be a committed fixture.
     output = scratch / "direct.json"
     completed = subprocess.run(
@@ -171,7 +178,6 @@ def _solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[
             str(runtime.julia),
             "--startup-file=no",
             f"--project={RUNTIME_PROJECT}",
-            f"--sysimage={runtime.sysimage}",
             "--compiled-modules=existing",
             "--pkgimages=existing",
             str(_DIRECT_SOLVE),
@@ -179,7 +185,11 @@ def _solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[
             "true" if use_slacks else "false",
             str(output),
         ],
-        env=runtime.build_environment({"HOME": str(_PROVISIONED_HOME)}),
+        env={
+            **os.environ,
+            "HOME": str(_PROVISIONED_HOME),
+            "JULIA_DEPOT_PATH": _build_provisioned_depot_path(),
+        },
         capture_output=True,
         text=True,
         timeout=_DIRECT_TIMEOUT_SECONDS,
@@ -219,18 +229,12 @@ def _collect_dispatch(outputs: Outputs) -> dict[str, list[float]]:
 
 @given("a Sienna solver runtime provisioned")
 def _(one_sienna_runtime_at_a_time: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Linked into this scenario's home, so the solver finds it there as provisioning would
-    have put it. Where a link cannot be made, as on Windows without developer mode, the
-    scenario's home is the real one, and the storage root stays the scenario's own."""
+    """The solver finds the provisioned runtime as it would outside the test: through PATH
+    and JULIA_DEPOT_PATH."""
     if _find_provisioned_runtime() is None:
         report_no_runtime()
-    link = Path.home() / _RUNTIME_HOME
-    link.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        link.symlink_to(_PROVISIONED_HOME / _RUNTIME_HOME, target_is_directory=True)
-    except OSError:
-        monkeypatch.setenv("HOME", str(_PROVISIONED_HOME))
-        monkeypatch.setenv("USERPROFILE", str(_PROVISIONED_HOME))
+    monkeypatch.setenv("PATH", _PROVISIONED_PATH)
+    monkeypatch.setenv("JULIA_DEPOT_PATH", _build_provisioned_depot_path())
 
 
 @given(parsers.parse("solve parameters with use_slacks {slacks}"))

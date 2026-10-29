@@ -1,16 +1,15 @@
 """A stand-in for the Sienna solver runtime, so a scenario can make the runtime fail, hang,
 block or ignore a signal without Julia.
 
-``install`` puts it where provisioning puts Julia, under a home, with the depot and a
-stamped sysimage that ``find_runtime`` checks, so the Sienna solver starts it as it starts
-Julia. Run as the runtime, it reads what to do from the file ``behaviour`` in the
-directory ``STATE_VARIABLE`` names, records how it was started in ``launch.json`` there,
-and then behaves.
+``install`` puts it in a directory as ``bin/julia``, beside a ``depot`` holding the
+runtime project's packages, so the Sienna solver starts it as it starts Julia once both are
+on ``PATH`` and ``JULIA_DEPOT_PATH``. Run as the runtime, it reads what to do from the file
+``behaviour`` in the directory ``STATE_VARIABLE`` names, records how it was started in
+``launch.json`` there, and then behaves.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import signal
@@ -42,13 +41,19 @@ _VERSIONS: Final = {
 }
 
 
-def install(home: Path, state: Path, behaviour: str) -> None:
-    """Imported by the tests only: the runtime half below runs with nothing of Composer."""
-    from tz_ps_solver_sienna.pins import read_pins
-    from tz_ps_solver_sienna.runtime import PROJECT, RuntimeLayout, encode_version_slug
+def build_julia_directory(directory: Path) -> Path:
+    return directory / "bin"
 
-    layout = RuntimeLayout.build_for_user_home(home)
-    julia = layout.build_julia_path(read_pins().julia_version)
+
+def build_depot(directory: Path) -> Path:
+    return directory / "depot"
+
+
+def install(directory: Path, state: Path, behaviour: str) -> None:
+    """Imported by the tests only: the runtime half below runs with nothing of Composer."""
+    from tz_ps_solver_sienna.runtime import PROJECT, encode_version_slug
+
+    julia = build_julia_directory(directory) / "julia"
     julia.parent.mkdir(parents=True, exist_ok=True)
     julia.write_text(
         f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).resolve()}" "$@"\n',
@@ -60,11 +65,7 @@ def install(home: Path, state: Path, behaviour: str) -> None:
     for name, (entry,) in deps.items():
         if "git-tree-sha1" in entry:
             slug = encode_version_slug(entry["uuid"], entry["git-tree-sha1"])
-            (layout.depot / "packages" / name / slug).mkdir(parents=True, exist_ok=True)
-    layout.sysimage.parent.mkdir(parents=True, exist_ok=True)
-    layout.sysimage.write_bytes(b"stand-in")
-    digest = hashlib.sha256((PROJECT / "Manifest.toml").read_bytes()).hexdigest()
-    layout.sysimage_stamp.write_text(digest, encoding="utf-8")
+            (build_depot(directory) / "packages" / name / slug).mkdir(parents=True, exist_ok=True)
     state.mkdir(parents=True, exist_ok=True)
     (state / "behaviour").write_text(behaviour, encoding="utf-8")
 

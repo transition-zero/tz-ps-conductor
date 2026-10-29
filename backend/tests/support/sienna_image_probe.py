@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -54,8 +53,6 @@ def _report_runtime() -> dict[str, object]:
     return {
         "is_provisioned": solver.is_provisioned(),
         "julia": None if runtime is None else str(runtime.julia),
-        "depot": None if runtime is None or runtime.depot is None else str(runtime.depot),
-        "sysimage": None if runtime is None or runtime.sysimage is None else str(runtime.sysimage),
     }
 
 
@@ -76,7 +73,6 @@ def _time_a_cold_start(document: Path, directory: Path) -> dict[str, object]:
     started = time.monotonic()
     process = subprocess.Popen(
         command,
-        env=runtime.build_environment(dict(os.environ)),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
