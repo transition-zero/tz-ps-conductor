@@ -86,6 +86,9 @@ export async function draftPatch(
 		]);
 		for (const [attribute, components] of Object.entries(attributes)) {
 			const field = description.fields.find((item) => item.name === attribute);
+			if (Object.keys(components).length === 0) {
+				continue;
+			}
 			const held = await readHeld(queryClient, {
 				project,
 				network: name,

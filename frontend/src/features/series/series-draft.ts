@@ -67,7 +67,16 @@ export function withoutSeries(
 		return undefined;
 	}
 	const changes = structuredClone(draft.changes);
-	delete changes[type]?.[attribute]?.[component];
+	const attributes = changes[type];
+	if (attributes?.[attribute] !== undefined) {
+		delete attributes[attribute][component];
+		if (Object.keys(attributes[attribute]).length === 0) {
+			delete attributes[attribute];
+		}
+		if (Object.keys(attributes).length === 0) {
+			delete changes[type];
+		}
+	}
 	return { ...draft, changes };
 }
 

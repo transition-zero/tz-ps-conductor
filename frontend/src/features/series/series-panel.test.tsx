@@ -11,7 +11,7 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
-import { readSeriesDraft } from "./series-draft-store";
+import { readSeriesDraft, writeSeriesDraft } from "./series-draft-store";
 
 const cell = (row: number) =>
 	screen.findByTestId(gridTestId.cell(String(row), "ES1-solar"));
@@ -254,6 +254,68 @@ test.each(WRITES)(
 		expect(draftChanges()).toBeUndefined();
 	},
 );
+
+test("saving what is left after Discard edits never reads a type's series without naming components", async () => {
+	// Arrange
+	const reads: { attribute: string | null; components: string[] }[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			const attribute = query.get("attribute");
+			const components = query.getAll("component");
+			reads.push({ attribute, components });
+			return HttpResponse.json({
+				version_id: "v-7",
+				timesteps: LABELS,
+				series: {
+					generators: {
+						[attribute ?? ""]: Object.fromEntries(
+							components.map((name) => [name, [1, 2, 3]]),
+						),
+					},
+				},
+			});
+		}),
+	);
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_set: { "ES1-ccgt": { 1: "9" } } } },
+	});
+	const sheet = await openPanel();
+	await typeInto(1, "0.5");
+	await userEvent.click(sheet.getByRole("button", { name: "Remove series" }));
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Discard edits",
+		}),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("alertdialog", {
+				name: "Remove the p_max_pu series of ES1-solar?",
+			}),
+		).getByRole("button", { name: "Keep it" }),
+	);
+	await userEvent.click(sheet.getByRole("button", { name: "Done" }));
+	reads.length = 0;
+
+	// Act
+	await userEvent.click(
+		within(
+			await screen.findByRole("region", { name: "Series draft" }),
+		).getByRole("button", { name: "Save as version…" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: /^Save / })).getByRole(
+			"button",
+			{ name: "Save as a new version" },
+		),
+	);
+
+	// Assert
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	expect(reads.filter((read) => read.components.length === 0)).toEqual([]);
+});
 
 test("Cancel on the question keeps the cells and opens nothing", async () => {
 	// Arrange
