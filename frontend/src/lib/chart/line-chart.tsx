@@ -1,17 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { Button } from "#/ui/components/button";
-import { type ChartSeries, chartSeries, firstIndex } from "./chart-series";
-import { reduceMinMax } from "./reduce";
+import { type ChartLines, chartLines, firstIndex } from "./chart-series";
+import { reduceLines } from "./reduce";
 
 interface Hover {
 	left: number;
 	label: string;
-	value: string;
+	values: string[];
 }
+
+export interface ChartLine {
+	name: string;
+	values: readonly ExtendedFloat[];
+}
+
+// `--chart-series-1` to `-8` in the theme, reused in turn past the eighth line.
+const LINE_COLOURS = 8;
 
 const MIN_DRAG = 4;
 
@@ -22,15 +31,20 @@ export interface ChartPoints {
 	ys: ArrayLike<number>;
 }
 
-interface LineChartProps {
+type LineChartProps = {
 	labels: readonly string[];
-	values: readonly ExtendedFloat[];
 	label: string;
 	height?: number;
 	points?: ChartPoints;
 	// Opens zoomed to this many leading steps.
 	initialSteps?: number;
-}
+} & (
+	| { values: readonly ExtendedFloat[]; lines?: undefined }
+	// Several lines over `labels`, with a legend naming them and the span shown.
+	| { lines: readonly ChartLine[]; values?: undefined }
+);
+
+const NO_VALUES: readonly ExtendedFloat[] = [];
 
 function useColours(): string {
 	const [version, setVersion] = useState(0);
@@ -47,20 +61,42 @@ function useColours(): string {
 
 export function LineChart({
 	labels,
-	values,
+	values = NO_VALUES,
+	lines,
 	label,
 	height = 160,
 	points,
 	initialSteps,
 }: LineChartProps) {
-	const series = useMemo(() => chartSeries(labels, values), [labels, values]);
+	const shownLines = useMemo(
+		() => lines ?? [{ name: label, values }],
+		[lines, label, values],
+	);
+	const series = useMemo(
+		() =>
+			chartLines(
+				lines === undefined ? labels.slice(0, values.length) : labels,
+				shownLines.map((line) => line.values),
+			),
+		[labels, lines, values, shownLines],
+	);
 	const host = useRef<HTMLDivElement>(null);
 	const reset = useRef<() => void>(() => {});
-	const colours = useColours();
+	const theme = useColours();
 	const [hover, setHover] = useState<Hover>();
 	const [zoomed, setZoomed] = useState(false);
+	const [span, setSpan] = useState<[number, number]>();
+	const colours = useMemo(
+		() =>
+			lines === undefined
+				? ["--chart-2"]
+				: lines.map(
+						(_, index) => `--chart-series-${(index % LINE_COLOURS) + 1}`,
+					),
+		[lines],
+	);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `colours` re-reads the theme's tokens.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `theme` re-reads the theme's tokens.
 	useEffect(() => {
 		const element = host.current;
 		if (element === null || series.xs.length === 0) {
@@ -68,25 +104,69 @@ export function LineChart({
 		}
 		setZoomed(false);
 		setHover(undefined);
-		const chart = drawChart(element, series, height, points, initialSteps, {
-			onHover: (index, left) =>
-				setHover(
-					index === undefined
-						? undefined
-						: {
-								left,
-								label: labels[index] ?? "",
-								value: shown(values[index]),
-							},
-				),
-			onZoom: setZoomed,
-		});
+		const chart = drawChart(
+			element,
+			series,
+			colours,
+			height,
+			points,
+			initialSteps,
+			{
+				onHover: (index, left) =>
+					setHover(
+						index === undefined
+							? undefined
+							: {
+									left,
+									label: labels[index] ?? "",
+									values: shownLines.map((line) => shown(line.values[index])),
+								},
+					),
+				onZoom: setZoomed,
+				onView: (from, to) => setSpan([from, to]),
+			},
+		);
 		reset.current = chart.reset;
 		return chart.destroy;
-	}, [series, labels, values, height, points, initialSteps, colours]);
+	}, [
+		series,
+		labels,
+		shownLines,
+		colours,
+		height,
+		points,
+		initialSteps,
+		theme,
+	]);
+	const spanLabel = (index: number) => {
+		const text = labels[index] ?? "";
+		return series.dated ? formatDate(text) : text;
+	};
 
 	return (
 		<div className="relative">
+			{lines !== undefined && (
+				<div className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+					<ul aria-label="Lines" className="flex flex-wrap gap-x-4 gap-y-1">
+						{lines.map((line, index) => (
+							<li key={line.name} className="inline-flex items-center gap-1.5">
+								<span
+									aria-hidden="true"
+									className="h-0.75 w-3.5"
+									style={{ background: `var(${colours[index]})` }}
+								/>
+								{line.name}
+							</li>
+						))}
+					</ul>
+					{span !== undefined && (
+						<span className="ms-auto text-muted-foreground">
+							Showing {spanLabel(span[0])} to {spanLabel(span[1])} · drag to
+							zoom
+						</span>
+					)}
+				</div>
+			)}
 			<div
 				ref={host}
 				data-chart=""
@@ -97,12 +177,37 @@ export function LineChart({
 			/>
 			{hover !== undefined && (
 				<div
+					role="tooltip"
 					className="pointer-events-none absolute top-1 z-10 -translate-x-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md"
 					style={{ left: hover.left }}
 				>
 					<span className="text-muted-foreground">{hover.label}</span>
-					{" · "}
-					<span className="font-medium tabular-nums">{hover.value}</span>
+					{lines === undefined ? (
+						<>
+							{" · "}
+							<span className="font-medium tabular-nums">
+								{hover.values[0]}
+							</span>
+						</>
+					) : (
+						<dl className="mt-0.5 grid grid-cols-[auto_auto] gap-x-3">
+							{lines.map((line, index) => (
+								<div key={line.name} className="contents">
+									<dt className="inline-flex items-center gap-1.5">
+										<span
+											aria-hidden="true"
+											className="h-0.75 w-2.5"
+											style={{ background: `var(${colours[index]})` }}
+										/>
+										{line.name}
+									</dt>
+									<dd className="text-end font-medium tabular-nums">
+										{hover.values[index]}
+									</dd>
+								</div>
+							))}
+						</dl>
+					)}
 				</div>
 			)}
 			{zoomed && (
@@ -125,13 +230,15 @@ function shown(value: ExtendedFloat | undefined): string {
 
 function drawChart(
 	element: HTMLDivElement,
-	{ xs, ys, dated }: ChartSeries,
+	{ xs, ys: lines, dated }: ChartLines,
+	colours: readonly string[],
 	height: number,
 	points: ChartPoints | undefined,
 	initialSteps: number | undefined,
 	on: {
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
+		onView: (from: number, to: number) => void;
 	},
 ) {
 	const style = getComputedStyle(element);
@@ -155,13 +262,18 @@ function drawChart(
 			zoom === undefined ? 0 : Math.max(0, firstIndex(xs, zoom[0]) - 1);
 		const to =
 			zoom === undefined ? last : Math.min(last, firstIndex(xs, zoom[1], true));
-		kept = reduceMinMax(ys, from, to, buckets);
+		kept = reduceLines(lines, from, to, buckets);
+		if (kept.length > 0) {
+			on.onView(kept[0] as number, kept[kept.length - 1] as number);
+		}
 		return [
 			Float64Array.from(kept, (index) => xs[index] as number),
-			kept.map((index) => {
-				const value = ys[index] as number;
-				return Number.isNaN(value) ? null : value;
-			}),
+			...lines.map((ys) =>
+				kept.map((index) => {
+					const value = ys[index] as number;
+					return Number.isNaN(value) ? null : value;
+				}),
+			),
 		];
 	};
 
@@ -196,16 +308,19 @@ function drawChart(
 			axes: [axis, { ...axis, size: 56 }],
 			series: [
 				{},
-				{
-					stroke: token("--chart-2"),
+				...colours.map((colour) => ({
+					stroke: token(colour),
 					width: 1.3,
 					points: { show: false },
 					spanGaps: false,
-				},
+				})),
 			],
 			cursor: {
 				drag: { x: true, y: false, setScale: false },
-				points: { size: 7, fill: token("--chart-2") },
+				points: {
+					size: 7,
+					fill: (_u: uPlot, index: number) => token(colours[index - 1] ?? ""),
+				},
 				bind: {
 					dblclick: () => () => {
 						reset();

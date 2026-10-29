@@ -247,7 +247,7 @@ them is a review finding. Paths are under `src/`.
 | Timestep and value pairs in axis order | `matchTimesteps` | `features/series/match` |
 | Filling a series' gaps | `fillGaps` | `features/series/fill` |
 | A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf` | `features/series/fit` |
-| A line chart of a series, reduced to each pixel's min and max; zoom by drag; points drawn over it, and a first view of its leading steps | `LineChart`, `reduceMinMax` | `lib/chart/line-chart`, `lib/chart/reduce` |
+| A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, and a first view of its leading steps | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
 | Loading one series from a CSV, fitted to the network's timesteps, as one version | `LoadSeriesDialog` | `features/series/load-series-dialog` |
