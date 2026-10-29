@@ -56,7 +56,7 @@ def build_step_call(
 def iterate_bound_arguments(call: StepCall) -> Iterator[BoundArgument]:
     signature = inspect.signature(call.function)
     annotations = get_annotations(call.function)
-    for name, value in _iterate_bound_values(signature, _bind(signature, call)):
+    for name, value in _iterate_bound_values(signature, _build_bound_arguments(signature, call)):
         yield BoundArgument(name, value, annotations[name])
 
 
@@ -90,7 +90,7 @@ def _validate_plain_arguments(call: StepCall) -> None:
             validate_value_type(argument.value, argument.annotation, place)
 
 
-def _bind(signature: inspect.Signature, call: StepCall) -> inspect.BoundArguments:
+def _build_bound_arguments(signature: inspect.Signature, call: StepCall) -> inspect.BoundArguments:
     keywords = dict(call.keywords)
     for name in keywords:
         validate_keyword_name(call.step_id, name)
