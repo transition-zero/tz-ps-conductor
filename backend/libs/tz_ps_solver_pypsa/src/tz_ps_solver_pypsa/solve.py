@@ -21,7 +21,11 @@ from tz_ps_solver_pypsa._custom_constraints import (
     compile_constraints,
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, describe_optimize_call
+from tz_ps_solver_pypsa._optimize_call import (
+    build_optimize_arguments,
+    build_solver_banner,
+    describe_optimize_call,
+)
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
@@ -45,11 +49,9 @@ def solve_handover(
     arguments = build_optimize_arguments(request.params)
     request.log.write(
         [
-            LogLine(
-                at=datetime.now(UTC),
-                source=LogSource.COMPOSER,
-                text=describe_optimize_call(arguments),
-            )
+            LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=text)
+            for text in (describe_optimize_call(arguments), build_solver_banner(arguments))
+            if text is not None
         ]
     )
     scratch = limits.spill_directory if limits is not None else None

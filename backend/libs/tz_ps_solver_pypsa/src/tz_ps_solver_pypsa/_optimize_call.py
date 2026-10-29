@@ -2,7 +2,7 @@
 
 Only a name the framework declares is read, so an unknown key never reaches PyPSA. With
 no params the call is ``optimize(io_api='direct', set_names=False,
-include_objective_constant=False)``.
+include_objective_constant=False)``; ``set_names`` is HiGHS's, and a run may turn it on.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from tz_ps_pypsa.solve_options import (
     METHOD,
     MIP_GAP,
     PYPSA_KEYWORD_OPTIONS,
+    SET_NAMES,
     SOLVER,
     SOLVER_OPTIONS,
     THREADS,
@@ -26,6 +27,10 @@ from tz_ps_pypsa.solve_options import (
 
 
 def build_optimize_arguments(params: Mapping[str, object]) -> dict[str, Any]:
+    """HiGHS gets the model directly, not through an LP file that HiGHS parses with every
+    name and linopy reads back whole, which peaks higher and runs slower. Without
+    ``set_names`` HiGHS logs rows and columns by index. Another solver keeps the file
+    route, the one tested with it."""
     arguments: dict[str, Any] = {}
     solver = params.get(SOLVER)
     if solver is not None:
@@ -33,7 +38,7 @@ def build_optimize_arguments(params: Mapping[str, object]) -> dict[str, Any]:
     if solver in (None, HIGHS):
         if solver_options := _build_highs_options(params):
             arguments["solver_options"] = solver_options
-        arguments |= _HIGHS_DIRECT_IO
+        arguments |= {"io_api": "direct", "set_names": params.get(SET_NAMES) is True}
     arguments[INCLUDE_OBJECTIVE_CONSTANT] = False
     for name in PYPSA_KEYWORD_OPTIONS:
         if params.get(name) is not None:
@@ -46,11 +51,14 @@ def describe_optimize_call(arguments: Mapping[str, object]) -> str:
     return f"Solving with optimize({listed})"
 
 
-_HIGHS_DIRECT_IO = {"io_api": "direct", "set_names": False}
-"""linopy's default route writes an LP file, which HiGHS parses with every name and linopy
-reads back whole, so it peaks higher and runs slower than handing HiGHS the matrices.
-HiGHS then logs rows and columns by index. Another solver keeps the file route, the one
-tested with it."""
+def build_solver_banner(arguments: Mapping[str, object]) -> str | None:
+    """HiGHS's own banner, which names its version, no longer reaches the run log."""
+    if arguments.get("solver_name", HIGHS) != HIGHS:
+        return None
+    import highspy
+
+    return f"Solving with HiGHS {highspy.Highs().version()}"  # type: ignore[no-untyped-call]
+
 
 _HIGHS_NAMES = {
     METHOD: "solver",
