@@ -18,9 +18,11 @@ tz-ps-composer/
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
                  # and the frontend generates its client from it
   docs/          # specs/ (committed designs) and examples/ (notebooks)
-  deploy/        # the image's config.json and entrypoint.sh
+  deploy/        # the image's config file for each DATABASE, and entrypoint.sh
   Dockerfile     # the full-stack image: frontend, release wheel, slim runtime
   ci_scripts/    # repo-wide hook scripts (check_action_pins.sh, trufflehog.sh)
+  scripts/       # repo-wide developer scripts a root make target calls; each has a test
+                 # in backend/tests that puts a fake command on PATH
   .github/       # workflows/. See .github/CLAUDE.md: the rules every workflow follows.
   .gitignore     # single shared ignore file for the whole repo
 ```
@@ -35,7 +37,7 @@ and delegates to them; a target for one stack goes in that stack's `Makefile`.
 there that leaves out the `dev` group of `backend/pyproject.toml` removes `pre-commit`,
 and every commit in every worktree then fails with "No module named pre_commit". Three
 syncs do that: `--no-dev`, `--only-group`, and `--package <member>`. `make -C backend
-serve` and the root `make dev` run the last, in `backend/scripts/serve.sh`. Run
+serve` and the root `make dev` run the first and the last, in `backend/scripts/serve.sh`. Run
 `make -C backend install` in the main checkout to put it back. Do not judge a commit by filtering its output for
 `Failed` alone; check that the commit exists.
 

@@ -74,8 +74,9 @@ Ruled by the owner during design, in order.
 
 ## What ships
 
-One distribution, `tz-ps-composer`, one wheel, one sdist, no extras, attached to a
-GitHub release. The wheel
+One distribution, `tz-ps-composer`, one wheel, one sdist, attached to a GitHub release.
+Its one extra, `postgresql`, adds the PostgreSQL driver; the wheel installs the git
+database without it. The wheel
 holds every shipped import package from the workspace: `tz_ps_composer`,
 `tz_ps_models`, `tz_ps_ports`, `tz_ps_datawarehouse`, `tz_ps_duckdb_filesystem`,
 `tz_ps_local_objectstore`, `tz_ps_runner`, `tz_ps_durable_runner`, `tz_ps_http`,
@@ -395,7 +396,7 @@ and deploys nothing.
    config that leaves `warehouse_kind` unset falls back to the non-versioned warehouse
    with only a warning.
 
-`deploy/config.json`, moved from `backend/deploy/`, sets host `0.0.0.0`, root `/data`
+`deploy/config.git.json`, moved from `backend/deploy/`, sets host `0.0.0.0`, root `/data`
 and `warehouse_kind: GIT`, and the Dockerfile declares `VOLUME ["/data"]`, so one image
 is hosted anywhere by mounting storage at `/data` (owner, 2026-10-03). Everything the
 app keeps is under that root: the warehouse, the run store, the object store and the

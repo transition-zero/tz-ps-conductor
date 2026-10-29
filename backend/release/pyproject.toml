@@ -36,6 +36,13 @@ dependencies = [
     "xarray>=2023.1",
 ]
 
+[project.optional-dependencies]
+postgresql = [
+    "alembic>=1.19.1",
+    "asyncpg>=0.30",
+    "sqlalchemy[asyncio]>=2",
+]
+
 [project.scripts]
 tz-ps-composer = "tz_ps_app.__main__:main"
 tz-ps-http = "tz_ps_http.__main__:main"

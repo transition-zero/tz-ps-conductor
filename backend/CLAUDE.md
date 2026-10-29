@@ -74,7 +74,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA framework, solver and runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -161,6 +161,16 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   contract does not carry it: `tz-ps-datawarehouse`'s `sqlite` and `postgresql`. A package
   whose own code builds such an adapter depends on the extra, as
   `tz-ps-composer-backend` does on `sqlite` for `build_run_store`.
+- **A deployment installs one database, the one `DATABASE` names.** The root package's
+  `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
+  names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
+  `scripts/serve.sh`. Only the `git` image installs git, and only the `postgresql` image
+  the driver and DuckDB's `postgres` extension. `serve.sh` syncs with `--no-dev`, because a
+  member's test packages install both databases. The published wheel installs `git` with
+  no extra, through `tz-ps-app`, and offers `postgresql` as its one extra:
+  `PUBLISHED_EXTRAS` in `generate_release_manifest.py` names it, and every other extra is
+  folded in. A `POSTGRESQL` warehouse built without its driver raises
+  `PostgresqlDriverNotInstalledError`, which names the extra.
 - **One distribution holds one object store backend, and names it.** An S3 or GCS adapter
   arrives as its own `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, never as an extra
   of `tz_ps_local_objectstore`.

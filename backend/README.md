@@ -38,7 +38,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
 Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
-(the repository's `deploy/config.json`). Each top-level key belongs to one package, which owns its schema
+(the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
@@ -108,6 +108,39 @@ holds, which is kept, with a warning, rather than orphaning them.
 A git warehouse written before the mirror existed holds records it has never published
 one for. Those are backfilled on the next construction, so `NON_VERSIONED` reads them
 too — there is no separate conversion step to run.
+
+### A PostgreSQL warehouse
+
+`POSTGRESQL` keeps every version of each network in one PostgreSQL database, with the runs,
+the jobs and DBOS's checkpoints. It needs:
+
+1. The driver. Install the `postgresql` extra: `tz-ps-composer[postgresql]` from a release,
+   or `DATABASE=postgresql` for `make serve` and the image. Without the driver, the service
+   stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
+2. An empty database, and a role that can create tables and a schema in it. The service
+   creates and migrates every table when it starts, so there is no migration step to run.
+3. The config. `warehouse_url` must start `postgresql+asyncpg://`, must name the
+   database and must hold no password. Give the password in `PGPASSWORD` or in a
+   `~/.pgpass` file.
+
+   ```json
+   {
+     "storage": {
+       "root_path": "/data",
+       "warehouse_kind": "POSTGRESQL",
+       "warehouse_url": "postgresql+asyncpg://composer@db-host:5432/composer"
+     }
+   }
+   ```
+4. A writable `root_path`. It still holds the object store, DuckDB's scratch folders and
+   the logs, so run one process only (see [Operating notes](#operating-notes)).
+
+DuckDB downloads its `postgres` extension the first time the service reaches the database,
+so the machine must reach the internet once. The image installs it when it is built.
+
+`storage.keyframe_interval`, 50 by default, is how many changed rows a read of an old
+version applies past its nearest keyframe. A lower value makes an old version faster to
+read, and each extra keyframe costs another copy of the network's rows.
 
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:
@@ -238,7 +271,7 @@ make serve
 ```
 
 This runs `scripts/serve.sh`, which syncs the workspace with
-`--package tz-ps-http --extra pypsa --extra calliope` and starts the API on
+`--package tz-ps-http --no-dev --extra pypsa --extra git` and starts the API on
 `http://127.0.0.1:8080`. The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
@@ -250,6 +283,14 @@ Change the address under `http_server` in the config file (see
 
 ```bash
 TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
+```
+
+`DATABASE` chooses the warehouse's database and installs only its driver: `git`, the
+default, or `postgresql`. With no `TZ_PS_COMPOSER_CONFIG`, `postgresql` needs the database
+in `WAREHOUSE_URL`; with one, the document names it:
+
+```bash
+make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
 With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`

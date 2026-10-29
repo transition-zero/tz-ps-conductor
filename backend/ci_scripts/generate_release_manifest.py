@@ -35,6 +35,9 @@ DESCRIPTION = "The TZ Power System Composer: the app, its API, and the PyPSA fra
 _NOT_RELEASED = frozenset(
     {"tz-ps-testing", "tz-ps-calliope", "tz-ps-reader-calliope", "tz-ps-solver-calliope"}
 )
+ROOT_DISTRIBUTION = "tz-ps-composer-backend"
+PUBLISHED_EXTRAS = ("postgresql",)
+"""The root package's extras the wheel offers as its own; every other extra is folded in."""
 
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
@@ -93,7 +96,17 @@ def read_members(backend: Path) -> dict[str, Member]:
 
 
 def _dependencies(members: dict[str, Member], shipped: list[Member]) -> list[str]:
-    pending = [requirement for member in shipped for requirement in member.project["dependencies"]]
+    return _resolve(members, [req for member in shipped for req in member.project["dependencies"]])
+
+
+def _optional_dependencies(members: dict[str, Member]) -> dict[str, list[str]]:
+    extras = members[_normalise(ROOT_DISTRIBUTION)].project["optional-dependencies"]
+    return {extra: _resolve(members, extras[extra]) for extra in PUBLISHED_EXTRAS}
+
+
+def _resolve(members: dict[str, Member], requirements: list[str]) -> list[str]:
+    """Third-party requirements only, with each workspace member's named extras folded in."""
+    pending = list(requirements)
     folded: set[tuple[str, str]] = set()
     third_party: set[str] = set()
     while pending:
@@ -143,6 +156,7 @@ def build_manifest(backend: Path) -> dict[str, Any]:
             "description": DESCRIPTION,
             "requires-python": root["project"]["requires-python"],
             "dependencies": _dependencies(members, shipped),
+            "optional-dependencies": _optional_dependencies(members),
             "scripts": _scripts(shipped),
             "entry-points": _entry_points(shipped),
         },
