@@ -18,13 +18,18 @@ export function ColumnPicker({
 	children?: ReactNode;
 }) {
 	const indexes = Array.from({ length: columns }, (_, index) => index);
-	const preview = useMemo(
-		() =>
-			rows
-				.filter(({ cells }) => cells.some((cell) => cell.trim() !== ""))
-				.slice(0, PREVIEW_ROWS),
-		[rows],
-	);
+	const preview = useMemo(() => {
+		const shown: CsvTable["rows"] = [];
+		for (const row of rows) {
+			if (row.cells.some((cell) => cell.trim() !== "")) {
+				shown.push(row);
+				if (shown.length === PREVIEW_ROWS) {
+					break;
+				}
+			}
+		}
+		return shown;
+	}, [rows]);
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
 			<p className="text-muted-foreground text-xs">
