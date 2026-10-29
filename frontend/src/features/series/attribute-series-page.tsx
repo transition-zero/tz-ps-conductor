@@ -596,7 +596,10 @@ function SeriesSetBoard({
 						onSelect: () => setSetting(selected),
 					},
 				];
-	const problems = badCells(edits);
+	const shown = new Set(components.map(({ name }) => name));
+	const problems = badCells(edits).filter(({ component }) =>
+		shown.has(component),
+	);
 	const elsewhere =
 		changedSeries(draft).reduce(
 			(count, { cells }) =>

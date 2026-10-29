@@ -467,3 +467,31 @@ test("the breadcrumbs end at Series, after a link back to the type", async () =>
 		"/projects/Iberia%202035/networks/iberia-base/components/generators",
 	);
 });
+
+test("a cell that is not a number on another page is counted, not listed with a Go to", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	await userEvent.dblClick(await cell(0, "ES1-solar"));
+	const input = await screen.findByRole("textbox", {
+		name: `ES1-solar at ${LABELS[0]}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "abc{Enter}");
+	await screen.findByRole("alert");
+
+	// Act
+	await userEvent.click(
+		pager().getByRole("button", { name: "Next 8 generators" }),
+	);
+
+	// Assert
+	await cell(1, "PT3-wind");
+	const problem = await screen.findByRole("alert");
+	expect(problem).toHaveTextContent("1 cell is not a number");
+	expect(problem).toHaveTextContent("1 cell in other series of the draft.");
+	expect(problem).not.toHaveTextContent("ES1-solar");
+	expect(
+		within(problem).queryByRole("button", { name: "Go to" }),
+	).not.toBeInTheDocument();
+});
