@@ -112,7 +112,7 @@ the corrections on 20 October 2026. Decisions 2, 3, 4, 8, 10, 11, 13, 14, 16, 17
 
 **Reversed for the runtime image:** the runtime is an OCI image that Composer runs as a
 container on a laptop. "Decisions settled for the runtime image" holds the decision, and
-decisions 39 to 41 settle what it left open. The text below is the decision as it was.
+decisions 39 to 42 settle what it left open. The text below is the decision as it was.
 
 A `julia` subprocess, everywhere. On a laptop, `tz-ps-composer provision sienna` installs
 Julia with `juliaup` into `~/tz-ps-composer/runtimes/sienna/`, instantiates the project and
@@ -281,7 +281,8 @@ in the release asset's per-type files (finding 11).
 `make sienna-registry-check` fails on drift and on a schema-version mismatch with the
 installed package; a narrowing check refuses a bump that narrows an attribute.
 
-Rejected: introspecting the pydantic models, which drop `x-unit` and descriptions.
+Rejected: introspecting the pydantic models. They keep descriptions but drop `x-unit`,
+which they carry only as prose in a description.
 
 **Decided:** by @jed72, 2026-10-20.
 
@@ -375,9 +376,10 @@ estimate from this Mac; no Linux image was built (finding 8).
 
 **Decided:** by @jed72, 2026-10-20.
 
-**Changed for the runtime image:** the `-sienna` image copies the Julia install, the depot
-and the sysimage from the runtime image, and the two Julia build stages go ("Decisions
-settled for the runtime image"). How it starts the runtime is decision 40.
+**Changed for the runtime image:** the `-sienna` image copies the Julia install and the
+depot from the runtime image, and the two Julia build stages go ("Decisions settled for the
+runtime image"). There is no sysimage (decision 42). How it starts the runtime is decision
+40.
 
 ### 18. Limits, phases and time - **Decided**
 
@@ -399,6 +401,9 @@ runner's: with the sysimage, c_sys5 reaches `::phase solving` within 30 s of lau
 exits within 45 s. The start-up allowance's default of 120 s stays. The figures on
 GitHub-hosted Linux, macOS and Windows runners are measured with the drafted workflow when
 the rungs are pushed for review (finding 8).
+
+**Changed for the runtime image:** there is no sysimage. The start-up allowance's default
+is 300 s, and the cold-start bound is decision 42's figures.
 
 **Changed for #901:** this decision said that the launcher starts the runtime in its own
 process group. The launcher now starts the runtime in the process group that the solve
@@ -665,8 +670,8 @@ lines; a cancel is `CANCELLED`; `is_provisioned()` false before the run is
 ### Risks
 
 - **Schema churn:** exact pins, the drift check, refusal at import.
-- **Cold start:** the sysimage, a start-up allowance separate from `time_limit`, a measured
-  bound.
+- **Cold start:** precompiled package images, a start-up allowance separate from
+  `time_limit`, a measured bound (decision 42).
 - **Image size:** the `-sienna` image adds about a gigabyte; the spike measures it.
 - **Two kinds of solver in one worker:** the launcher owns the child's memory, scratch
   space, time and shutdown.
@@ -1039,10 +1044,10 @@ each where it changes a decision.
   its SHA-256 `e2e85552a79ebad7ca1cf53917908ce6f01151acb2f8981ccaebd9694933767f`
   (decision 11).
 - **The attachment cap.** 256 MB, 256,000,000 bytes (decision 23).
-- **The cold-start bound.** With the sysimage, c_sys5 reaches `::phase solving` within 30 s
-  of launch and exits within 45 s, approved on this Mac's figure. The start-up allowance's
-  default of 120 s stays. The figures on GitHub-hosted runners are measured when the rungs
-  are pushed for review (decision 18).
+- **The cold-start bound.** Without a sysimage, in a container on this Mac, c_sys5 reaches
+  `::phase solving` 145 s after launch on a cold file cache and 66 s on a warm one, and
+  exits after 170 s and 89 s. The start-up allowance's default is 300 s. The figures on
+  GitHub-hosted runners are measured when rungs 8 and 9 are pushed for review (decision 42).
 - **The corrections to decisions 3, 8, 14 and 37**, and to the other places the findings
   contradict, are applied in part 1 and in the PRD.
 
@@ -1090,8 +1095,8 @@ decision.
 ### Decisions settled for the runtime image
 
 The owner settled these on 29 October 2026, after rungs 1 to 10 were built and pushed for
-review. They reverse decision 1 and change decisions 17, 18, 24 and 33. Decisions 39, 40
-and 41 below settle what the reversal left open. Rungs 8 and 9 are rebuilt to them.
+review. They reverse decision 1 and change decisions 17, 18, 24 and 33. Decisions 39 to 42
+below settle what the reversal left open. Rungs 8 and 9 are rebuilt to them.
 
 - **Decision 1 is reversed.** The Sienna solver runtime is an OCI image, not a `julia`
   that each machine provisions. The `sienna-runtime` workflow builds it for `linux/amd64`
@@ -1104,10 +1109,10 @@ and 41 below settle what the reversal left open. Rungs 8 and 9 are rebuilt to th
 - **The runtime protocol does not change:** the three input files in the run directory,
   `::phase` lines on stdout, `result.json` and `results.parquet`, and the exit status. Only
   the command that starts the runtime and the way it is ended change.
-- **The `-sienna` image copies the Julia install, the depot and the sysimage from the
-  runtime image** (`COPY --from`) and does not build them. The Dockerfile's
-  `sienna-instantiate` and `sienna-sysimage` stages go. How the hosted image starts the
-  runtime is decision 40.
+- **The `-sienna` image copies the Julia install and the depot from the runtime image**
+  (`COPY --from`) and does not build them. There is no sysimage (decision 42). The
+  Dockerfile's `sienna-instantiate` and `sienna-sysimage` stages go. How the hosted image
+  starts the runtime is decision 40.
 - **The licence boundary of decision 2 holds.** The runtime is still a separate program
   that talks to Composer only through files and an exit status. GenX (GPL-2.0) takes the
   same shape from its start: an image built and distributed from its own repository.
@@ -1116,9 +1121,8 @@ Reasons:
 
 - One build of the runtime, on free hosted runners: the repository is about to become
   public, which gives 4 vCPU and 16 GB on both Linux architectures. There is no macOS or
-  Windows sysimage build, so no self-hosted Mac runner for the runtime.
-- No user builds a sysimage. Today a provision takes 20 to 25 minutes and up to about
-  12 GB of memory (finding 8).
+  Windows build, so no self-hosted Mac runner for the runtime.
+- No user builds the runtime. Today a provision takes 20 to 25 minutes (finding 8).
 - GenX gets a separately distributed image from the start.
 - The hosted image stops rebuilding what the runtime image already holds.
 
@@ -1135,12 +1139,6 @@ the rebuild of rungs 8 and 9, and until then read as before:
   client but not the container (decision 41);
 - decision 33: process records come back as container labels (decision 41);
 - "The runtime protocol, as the spike found it": the `process` block.
-
-**The sysimage must name its CPU targets.** `build_sysimage.jl` passes no `cpu_target`, so
-PackageCompiler builds for the CPU of the machine that builds it. An image built on a hosted
-runner and run on another CPU then fails to load the sysimage or compiles again at start.
-The build must name a generic target for each architecture, as Julia's own release builds
-do. This also holds for today's `-sienna` image.
 
 ### 39. The laptop prerequisite - **Decided**
 
@@ -1287,16 +1285,73 @@ labels, and Composer sweeps them at start-up and on a timer. The container's lim
 
 **Decided:** by @jed72, 2026-10-29.
 
-**Before rung 9 is rebuilt, these are measured.** Nothing in this section has been run.
+**Measured before rung 9 is rebuilt,** with Docker Desktop 29.7.2 on this Mac
+(`linux/arm64`), in a container from a runtime image without a sysimage:
 
-- Container start plus sysimage load, from the image's file system, inside the VM on macOS
-  and on Windows, against finding 8's 3.6 s warm and 14.2 s cold. The cold-start bound of
-  30 s to `solving` stays unless these figures exceed it.
-- The bind-mounted run directory across the VM boundary: whether the container's user can
-  read and write a 0700 directory that the host user owns, with Docker Desktop, with Podman
-  rootless and with Docker on Linux (where `--user <uid>:<gid>` is likely to be needed).
-- The HDF5 read time for a large system, such as RTS-GMLC, through the bind mount, against
-  the same read from the image's own file system.
+- **Container start:** decision 42.
+- **A 0700 run directory that the host user owns, bind-mounted:** the solve read its inputs
+  and wrote its results as root, as uid 10001 and as the host user's uid. On the host, the
+  results belong to the host user, and the host user can delete the directory each time.
+- **RTS-GMLC read with PowerSystems.jl's `from_file`** (a 710 KB document and a 5.2 MB HDF5
+  file): 0.17 to 0.23 s through the bind mount and 0.17 to 0.18 s from the image's own file
+  system. The first read in a process takes about 20 s, which is compilation.
+- **Not checked:** Podman rootless, Docker on Linux (where `--user <uid>:<gid>` is likely to
+  be needed) and Windows. GitHub's Windows runners cannot run Linux containers.
+
+### 42. No sysimage - **Decided**
+
+The runtime image has no sysimage. Its build instantiates the runtime project and
+precompiles the packages, so each package's compiled code is in its package image. The
+runtime starts `julia` without `--sysimage`. `build_sysimage.jl` and the `sysimage/`
+environment go.
+
+**Why: a sysimage build does not fit a hosted runner,** which has 16 GB. Measured with
+Docker Desktop 29.7.2 on this Mac (`linux/arm64`, 14 CPUs):
+
+| Build | Docker VM memory | Result |
+| --- | --- | --- |
+| PackageCompiler's default CPU targets, other containers running | 16 GB | Killed out of memory after about 13 minutes |
+| PackageCompiler's default CPU targets, other containers running | 28 GB | Used all the memory; stopped after 28 minutes |
+| Two CPU targets (`generic;neoverse-n1`), nothing else running | 28 GB | 26 GB used after 13 minutes; killed out of memory after 32 minutes |
+
+The process that runs out of memory is the single-threaded PackageCompiler process that
+compiles the sysimage's object file. Fewer CPU targets do not reduce its memory. Finding 8
+measured a peak of 12.2 GB on macOS with `/usr/bin/time`, which does not count compressed
+memory; not checked.
+
+**What it costs.** c_sys5, in a container from the image without a sysimage, on this Mac:
+
+| | First run, cold file cache | Next two runs |
+| --- | --- | --- |
+| Launch to `::phase solving` | 145 s | 66 s |
+| `solving` to `writing` | 17 s | 15 s |
+| Launch to exit | 170 s | 89 s |
+
+- **The start-up allowance's default is 300 s,** not 120 s, so a cold first run reaches
+  `solving` within it.
+- **The first `solve!` compiles, and that time counts against `time_limit`.** The grace
+  period of 30 s covers c_sys5's 15 s. A larger system can compile more; not checked.
+- **Every solve pays this,** because each solve starts a new process.
+- **Memory stays within decision 41's limit.** c_sys5 solved in a container limited to
+  3 GiB and to 4 GiB, with a peak of about 2.2 GiB, sampled every 2 s.
+- **The cold-start bound is these figures,** in place of the 30 s to `solving` that decision
+  18 names. The figures on hosted runners are measured when rungs 8 and 9 are pushed for
+  review.
+
+**Follow-up:** a PrecompileTools `@compile_workload` in the runtime project that solves
+c_sys5, so the package images hold the compiled code of the solve path. Sienna has
+prototyped workloads in InfrastructureOptimizationModels.jl and PowerOperationsModels.jl;
+none is merged.
+
+Rejected:
+
+- a larger hosted runner, which is paid;
+- building on the self-hosted Mac, which brings back the runner that the reversal of
+  decision 1 removes, on a Mac of 36 GB, where the build failed in a 28 GB VM;
+- swap on the hosted runner (not measured);
+- a sysimage of fewer packages, or without the precompile workload (not measured).
+
+**Decided:** by @jed72, 2026-10-29.
 
 ### Named people
 
