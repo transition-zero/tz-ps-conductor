@@ -446,7 +446,9 @@ test.describe("series", () => {
 		// Assert
 		await expect(upload).toBeHidden();
 		await expect(sheet.getByText("0.5", { exact: true })).toBeVisible();
-		await expect(cell(page, "0", "es-wind")).toHaveText("0.25");
+		await expect(sheet.locator('[row-id="0"] [col-id="es-wind"]')).toHaveText(
+			"0.25",
+		);
 		await page.goto(
 			`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(network)}`,
 		);
@@ -599,7 +601,9 @@ test.describe("series", () => {
 		await expect(dialog).toBeHidden();
 		const sheet = page.getByRole("dialog", { name: "es-coal · marginal_cost" });
 		await expect(sheet.getByText("0.550417")).toBeVisible();
-		await expect(cell(page, "0", "es-coal")).toHaveText("0.9");
+		await expect(sheet.locator('[row-id="0"] [col-id="es-coal"]')).toHaveText(
+			"0.9",
+		);
 		await page.keyboard.press("Escape");
 		await expect(
 			page.getByRole("button", {
