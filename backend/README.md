@@ -119,8 +119,9 @@ the jobs and DBOS's checkpoints. It needs:
    stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
 2. An empty database, and a role that can create tables and a schema in it. The service
    creates and migrates every table when it starts, so there is no migration step to run.
-3. The config. `warehouse_url` must start `postgresql+asyncpg://` and must hold no
-   password. Give the password in `PGPASSWORD` or in a `~/.pgpass` file.
+3. The config. `warehouse_url` must start `postgresql+asyncpg://`, must name the
+   database and must hold no password. Give the password in `PGPASSWORD` or in a
+   `~/.pgpass` file.
 
    ```json
    {
