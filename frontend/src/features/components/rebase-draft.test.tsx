@@ -1,8 +1,10 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentReferrersMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentReferrersQuery } from "#/sdk/generated/model/componentReferrersQuery";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -295,6 +297,53 @@ test("an edit nobody else made carries over with nothing to resolve", async () =
 					},
 				],
 			},
+		},
+	]);
+});
+
+test("a cascade delete reads its referrers at the new version in one request", async () => {
+	// Arrange
+	arrange({ at: "v-9" });
+	const reads: { version: string | null; sent: ComponentReferrersQuery }[] = [];
+	server.use(
+		getListComponentReferrersMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as ComponentReferrersQuery;
+			const version = new URL(request.url).searchParams.get("version");
+			reads.push({ version, sent });
+			return {
+				version_id: "v-9",
+				components: sent.components.map(({ type, name }) => ({
+					type,
+					name,
+					required: [],
+					cascade: [],
+					advisory: [],
+				})),
+			};
+		}),
+	);
+	storeDraft([
+		{
+			op: "delete",
+			type: "generators",
+			name: "ES1-ccgt",
+			cascade: true,
+			referrers: [],
+		},
+	]);
+	await renderComponentGrid();
+
+	// Act
+	const dialog = await openRebase();
+
+	// Assert
+	expect(
+		dialog.getByRole("listitem", { name: "delete Generator ES1-ccgt" }),
+	).toBeInTheDocument();
+	expect(reads).toEqual([
+		{
+			version: "v-9",
+			sent: { components: [{ type: "generators", name: "ES1-ccgt" }] },
 		},
 	]);
 });

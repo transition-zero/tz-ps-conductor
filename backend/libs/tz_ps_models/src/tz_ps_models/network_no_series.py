@@ -11,7 +11,13 @@ from tz_ps_models.network import (
     NetworkRecord,
     parse_network_without_series,
 )
-from tz_ps_models.references import Referrer, list_dependents, list_referrers
+from tz_ps_models.references import (
+    ReferenceIndex,
+    Referrer,
+    build_reference_index,
+    list_dependents,
+    list_referrers,
+)
 from tz_ps_models.series_table import HeldSeries
 
 
@@ -61,6 +67,16 @@ class NetworkNoSeries:
             self.components,
             Framework.get(self.record.framework_name).component_types,
             ComponentKey(name=name, component_type=component_type),
+        )
+
+    def build_reference_index(self) -> ReferenceIndex:
+        """What refers to each component, for a question about many. Raises
+        PartialNetworkError on a page."""
+        self._validate_whole("what refers to its components")
+        if not Framework.is_registered(self.record.framework_name):
+            return build_reference_index((), ())
+        return build_reference_index(
+            self.components, Framework.get(self.record.framework_name).component_types
         )
 
     def _validate_whole(self, question: str) -> None:

@@ -63,6 +63,7 @@ import type {
   ComponentBatchWrite,
   ComponentPage,
   ComponentReferrers,
+  ComponentReferrersBatch,
   ComponentWrite,
   NetworkComponents,
   VersionedComponent
@@ -75,11 +76,12 @@ import {
   getGetComponentReferrersResponseMock,
   getGetComponentResponseMock,
   getListAllComponentsResponseMock,
+  getListComponentReferrersResponseMock,
   getListComponentsResponseMock,
   getUpdateComponentResponseMock
 } from './components.faker.ts';
 
-export { getListAllComponentsResponseMock, getGetComponentReferrersResponseMock, getEditComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock, getDeleteComponentResponseMock } from './components.faker.ts';
+export { getListAllComponentsResponseMock, getGetComponentReferrersResponseMock, getListComponentReferrersResponseMock, getEditComponentsResponseMock, getListComponentsResponseMock, getCreateComponentResponseMock, getGetComponentResponseMock, getUpdateComponentResponseMock, getDeleteComponentResponseMock } from './components.faker.ts';
 
 
 export const getListAllComponentsMockHandler = (overrideResponse?: NetworkComponents | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkComponents> | NetworkComponents), options?: RequestHandlerOptions) => {
@@ -101,6 +103,18 @@ export const getGetComponentReferrersMockHandler = (overrideResponse?: Component
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getGetComponentReferrersResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getListComponentReferrersMockHandler = (overrideResponse?: ComponentReferrersBatch | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<ComponentReferrersBatch> | ComponentReferrersBatch), options?: RequestHandlerOptions) => {
+  return http.post('*/projects/:project/networks/:name/components\\:referrers', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListComponentReferrersResponseMock(),
       { status: 200
       })
   }, options)
@@ -180,6 +194,7 @@ export const getDeleteComponentMockHandler = (overrideResponse?: ComponentWrite 
 export const getComponentsMock = () => [
   getListAllComponentsMockHandler(),
   getGetComponentReferrersMockHandler(),
+  getListComponentReferrersMockHandler(),
   getEditComponentsMockHandler(),
   getListComponentsMockHandler(),
   getCreateComponentMockHandler(),

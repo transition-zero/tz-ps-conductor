@@ -105,8 +105,10 @@ from tz_ps_models.project import (
 )
 from tz_ps_models.references import (
     IncomingReference,
+    ReferenceIndex,
     Referrer,
     UnresolvedReference,
+    build_reference_index,
     list_dependents,
     list_incoming_references,
     list_referrers,
@@ -239,6 +241,7 @@ __all__ = [
     "StandardType",
     "IncomingReference",
     "ReferenceKind",
+    "ReferenceIndex",
     "Referrer",
     "UnresolvedReference",
     "ReferenceStrength",
@@ -292,6 +295,7 @@ __all__ = [
     "NetworkRef",
     "is_writable_outside_a_solve",
     "get_series_fields",
+    "build_reference_index",
     "list_dependents",
     "list_incoming_references",
     "list_referrers",

@@ -4,6 +4,7 @@
 #
 # A client previews what a delete takes with it before it sends one. The read is a verb on
 # the network, not on the component's path, because a component name may hold ":" and "/".
+# A GET reads one component; a POST reads every component its body sends, in one request.
 # Bus "b" and what refers to it: a generator, a load, a line on bus1, a link on bus1 and
 # bus2 (all required), and a shape whose idx names it (advisory).
 
@@ -113,3 +114,63 @@ Feature: Reading a component's referrers
       | missing | query        |
       | name    | type=buses   |
       | type    | name=zone_1  |
+
+  Scenario: One request reads the referrers of each component it sends, in the order sent
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And "acme"/"baseline" holds bus "b" and what refers to it
+    When the referrers of "buses/x", "buses/b", "generators/g" of "acme"/"baseline" are read in one request
+    Then the API answers 200
+    And the read answers for "buses/x", "buses/b", "generators/g" in that order
+    And each entry of the read lists what the read of its component alone lists
+    And the ETag names the version the body reports
+    And the version the body reports is the current version of network "baseline" of "acme"
+
+  Scenario: A component sent twice in one request is answered twice
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline"
+    And "acme"/"baseline" holds bus "b" and what refers to it
+    When the referrers of "buses/b", "buses/b" of "acme"/"baseline" are read in one request
+    Then the API answers 200
+    And the read answers for "buses/b", "buses/b" in that order
+    And each entry of the read lists what the read of its component alone lists
+
+  Scenario: One request at an earlier version reads that version's referrers
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "before"
+    And "generators/gas" of "acme"/"baseline" is deleted
+    And the referrers of "buses/zone_1", "generators/gas" of "acme"/"baseline" are read in one request at version "before"
+    Then the API answers 200
+    And entry 1 of the read requires "generators/gas/bus", "loads/demand/bus"
+    And the network body is at version "before"
+    And the ETag names the version the body reports
+
+  Scenario: One request that sends a component the network does not hold is not found
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the referrers of "buses/zone_1", "generators/wind" of "acme"/"baseline" are read in one request
+    Then the API answers 404
+    And the problem is a "component-not-found"
+
+  Scenario: One request that sends a type the framework does not declare is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the referrers of "buses/zone_1", "widgets/w" of "acme"/"baseline" are read in one request
+    Then the API answers 422
+    And the problem is a "unknown-component-type"
+
+  Scenario Outline: One request whose body <fault> is refused
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the referrers of "acme"/"baseline" are read in one request with the body <body>
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "<location>"
+
+    Examples:
+      | fault                                 | body                                                                      | location                    |
+      | sends no components                   | {"components": []}                                                        | body.components             |
+      | holds another member                  | {"components": [{"type": "buses", "name": "zone_1"}], "version": "1"}     | body.version                |
+      | sends a component with another member | {"components": [{"type": "buses", "name": "zone_1", "attribute": "bus"}]} | body.components.0.attribute |
+      | sends a component with an empty name  | {"components": [{"type": "buses", "name": ""}]}                           | body.components.0.name      |

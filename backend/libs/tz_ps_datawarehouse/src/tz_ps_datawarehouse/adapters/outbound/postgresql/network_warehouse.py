@@ -83,6 +83,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
+    VERSION_INFO_COLUMNS,
     build_network_record,
     build_network_record_query,
     build_network_records_query,
@@ -485,7 +486,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         run_id: str | None = None,
         parent_version_id: VersionId | None = None,
     ) -> list[VersionInfo]:
-        statement = select(VERSION).order_by(VERSION.c.version_number)
+        statement: Select[Any] = select(*VERSION_INFO_COLUMNS).order_by(VERSION.c.version_number)
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
             where = VERSION.c.network_id == network.network_id

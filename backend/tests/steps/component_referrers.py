@@ -3,6 +3,7 @@ ids a scenario names from network_versions.py's ``versions_context``."""
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -95,6 +96,7 @@ def _build_chain_framework(framework: str) -> _ChainFramework:
 @dataclass
 class ReferrersContext:
     remembered: list[str] = field(default_factory=list)
+    network_url: str = ""
 
 
 @pytest.fixture
@@ -185,6 +187,90 @@ def _(
 @when(parsers.parse('the referrers of "{project}"/"{network}" are read with "{query}"'))
 def _(lifecycle_context: LifecycleContext, project: str, network: str, query: str) -> None:
     _read_referrers(lifecycle_context, project, network, query)
+
+
+def _read_referrers_in_one_request(
+    context: LifecycleContext, url: str, body: dict[str, Any], params: dict[str, str]
+) -> None:
+    response: Response = _client(context).post(
+        f"{url}/components:referrers", json=body, params=params
+    )
+    context.response = response
+
+
+@when(parsers.parse('the referrers of {listed} of "{project}"/"{network}" are read in one request'))
+def _(
+    lifecycle_context: LifecycleContext,
+    referrers_context: ReferrersContext,
+    listed: str,
+    project: str,
+    network: str,
+) -> None:
+    referrers_context.network_url = network_url(project, network)
+    body = {"components": [_split_path(path) for path in _quoted(listed)]}
+    _read_referrers_in_one_request(lifecycle_context, referrers_context.network_url, body, {})
+
+
+@when(
+    parsers.parse(
+        'the referrers of {listed} of "{project}"/"{network}" are read in one request '
+        'at version "{label}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    versions_context: VersionsContext,
+    listed: str,
+    project: str,
+    network: str,
+    label: str,
+) -> None:
+    body = {"components": [_split_path(path) for path in _quoted(listed)]}
+    params = {"version": versions_context.by_label[label]}
+    _read_referrers_in_one_request(lifecycle_context, network_url(project, network), body, params)
+
+
+@when(
+    parsers.parse(
+        'the referrers of "{project}"/"{network}" are read in one request with the body {body}'
+    )
+)
+def _(lifecycle_context: LifecycleContext, project: str, network: str, body: str) -> None:
+    sent = json.loads(body)
+    _read_referrers_in_one_request(lifecycle_context, network_url(project, network), sent, {})
+
+
+@then(parsers.re(r"the read answers for (?P<listed>\"[^\"]+\"(?:, \"[^\"]+\")*) in that order$"))
+def _(lifecycle_context: LifecycleContext, listed: str) -> None:
+    body: Any = _body(lifecycle_context)
+    read = [f"{entry['type']}/{entry['name']}" for entry in body["components"]]
+    assert read == _quoted(listed), body
+
+
+@then("each entry of the read lists what the read of its component alone lists")
+def _(lifecycle_context: LifecycleContext, referrers_context: ReferrersContext) -> None:
+    body: Any = _body(lifecycle_context)
+    for entry in body["components"]:
+        params = {"type": entry["type"], "name": entry["name"], "version": body["version_id"]}
+        alone = _client(lifecycle_context).get(
+            f"{referrers_context.network_url}/components:referrers", params=params
+        )
+        assert alone.status_code == 200, alone.text
+        lists = ("required", "cascade", "advisory")
+        assert {key: entry[key] for key in lists} == {key: alone.json()[key] for key in lists}
+
+
+@then(
+    parsers.re(
+        r"entry (?P<position>\d+) of the read requires "
+        r"(?P<listed>nothing|\"[^\"]+\"(?:, \"[^\"]+\")*)$"
+    )
+)
+def _(lifecycle_context: LifecycleContext, position: str, listed: str) -> None:
+    body: Any = _body(lifecycle_context)
+    entry = body["components"][int(position) - 1]
+    read = [f"{item['type']}/{item['name']}/{item['attribute']}" for item in entry["required"]]
+    assert read == _quoted(listed), body
 
 
 @then(parsers.re(r"the read requires (?P<listed>nothing|\"[^\"]+\"(?:, \"[^\"]+\")*)$"))

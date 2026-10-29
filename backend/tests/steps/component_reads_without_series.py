@@ -5,14 +5,16 @@ import unicodedata
 from dataclasses import dataclass, field
 
 import pytest
+from fastapi.testclient import TestClient
+from httpx import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import (
-    ComponentKey,
     ComponentModel,
     ComponentSelection,
     NetworkRecord,
-    Referrer,
+    ReferenceIndex,
     VersionId,
+    build_reference_index,
 )
 
 from tests.steps.api_client import (
@@ -23,11 +25,13 @@ from tests.steps.api_client import (
     get,
     network_url,
     patch_bytes,
+    post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _client
 from tz_ps_composer import Network, Project
 
 _TIMESTEP_COUNT = 600
+_POST = "POST "
 
 
 @dataclass
@@ -99,9 +103,17 @@ def _(
     project: str,
     network: str,
 ) -> None:
-    response = get(_client(lifecycle_context), f"{network_url(project, network)}/{read}")
+    response = _send_component_read(_client(lifecycle_context), network_url(project, network), read)
     lifecycle_context.response = response
     component_reads_context.answers.append(response.content)
+
+
+def _send_component_read(client: TestClient, url: str, read: str) -> Response:
+    """A read that starts with ``POST`` sends the JSON after its path as the body."""
+    if not read.startswith(_POST):
+        return get(client, f"{url}/{read}")
+    path, body = read.removeprefix(_POST).split(" ", 1)
+    return post(client, f"{url}/{path}", json.loads(body))
 
 
 @dataclass(frozen=True)
@@ -141,11 +153,10 @@ class _FullLoad:
     def list_components(self, component_type: str) -> list[ComponentModel]:
         return self.network.list_components(component_type)
 
-    def list_referrers(self, component_type: str, name: str) -> list[Referrer]:
-        return self.network.list_referrers(component_type, name)
-
-    def list_dependents(self, component_type: str, name: str) -> list[ComponentKey]:
-        return self.network.list_dependents(component_type, name)
+    def build_reference_index(self) -> ReferenceIndex:
+        return build_reference_index(
+            self.network.components, self.network.framework.component_types
+        )
 
 
 def _fold(name: str) -> str:

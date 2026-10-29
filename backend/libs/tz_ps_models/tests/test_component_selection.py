@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
+from operator import methodcaller
 
 import pytest
 from tz_ps_models import (
@@ -11,6 +14,7 @@ from tz_ps_models import (
     NetworkDocument,
     NetworkKey,
     NetworkModel,
+    NetworkNoSeries,
     NetworkRecord,
     PartialNetworkError,
     VersionId,
@@ -97,11 +101,32 @@ def _page_of_a_network() -> NetworkDocument:
     return NetworkDocument(record, network.model_dump(mode="json"), (), component_total=1)
 
 
-@pytest.mark.parametrize("question", ["list_referrers", "list_dependents"])
-def test_a_page_refuses_a_question_about_the_whole_network(question: str) -> None:
+@pytest.mark.parametrize(
+    "question",
+    [
+        methodcaller("list_referrers", "Generator", "gas"),
+        methodcaller("list_dependents", "Generator", "gas"),
+        methodcaller("build_reference_index"),
+    ],
+    ids=["list_referrers", "list_dependents", "build_reference_index"],
+)
+def test_a_page_refuses_a_question_about_the_whole_network(
+    question: Callable[[NetworkNoSeries], object],
+) -> None:
     # Arrange
     page = parse_network_no_series(_page_of_a_network())
 
     # Act / Assert
     with pytest.raises(PartialNetworkError):
-        getattr(page, question)("Generator", "gas")
+        question(page)
+
+
+def test_a_whole_network_on_a_framework_nothing_registers_refers_to_nothing() -> None:
+    # Arrange
+    whole = parse_network_no_series(replace(_page_of_a_network(), component_total=None))
+
+    # Act
+    index = whole.build_reference_index()
+
+    # Assert
+    assert index.list_referrers(ComponentKey("gas", "Generator")) == []

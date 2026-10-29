@@ -1,9 +1,13 @@
-import type { QueryClient } from "@tanstack/react-query";
-import { getGetComponentReferrersQueryOptions } from "#/sdk/generated/components/components";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+	getGetComponentReferrersQueryKey,
+	getListComponentReferrersMutationKey,
+	listComponentReferrers,
+} from "#/sdk/generated/components/components";
 import type { ComponentReferrer } from "#/sdk/generated/model/componentReferrer";
-import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
+import type { ReferrersOfComponent } from "#/sdk/generated/model/referrersOfComponent";
 import { getGetFrameworkComponentTypeQueryOptions } from "#/sdk/generated/registry/registry";
 import {
 	type Attributes,
@@ -19,9 +23,9 @@ import {
 } from "../draft/draft";
 import { type TypeNames, typeNameOf } from "../type-label";
 
-export interface DeleteReading {
-	key: EntryKey;
-	referrers: ComponentReferrers;
+export interface DeleteReading<Key extends EntryKey = EntryKey> {
+	key: Key;
+	referrers: ReferrersOfComponent;
 }
 
 export interface PlannedDelete {
@@ -292,27 +296,56 @@ export function planDeletes(
 	};
 }
 
-export function readReferrers(
-	queryClient: QueryClient,
-	{
-		project,
-		network,
-		version,
-	}: { project: string; network: string; version: string | undefined },
-	saved: readonly EntryKey[],
-): Promise<DeleteReading[]> {
-	return Promise.all(
-		saved.map(async (key) => ({
-			key,
-			referrers: await queryClient.fetchQuery(
-				getGetComponentReferrersQueryOptions(project, network, {
-					type: key.type,
-					name: key.name,
-					...(version === undefined ? {} : { version }),
-				}),
+interface ReferrersAt {
+	project: string;
+	network: string;
+	version: string | undefined;
+}
+
+// Keyed under the network's path, so a delete of the network drops it.
+export function referrersQueryOptions(
+	{ project, network, version }: ReferrersAt,
+	keys: readonly EntryKey[],
+) {
+	const components = keys.map(({ type, name }) => ({ type, name }));
+	return queryOptions({
+		queryKey: [
+			...getGetComponentReferrersQueryKey(project, network),
+			...getListComponentReferrersMutationKey(),
+			{ version, components },
+		],
+		queryFn: ({ signal }) =>
+			listComponentReferrers(
+				project,
+				network,
+				{ components },
+				version === undefined ? undefined : { version },
+				{ signal },
 			),
-		})),
+	});
+}
+
+// The answer holds one entry for each key sent, in the order sent.
+export async function readReferrers<Key extends EntryKey>(
+	queryClient: QueryClient,
+	at: ReferrersAt,
+	saved: readonly Key[],
+): Promise<DeleteReading<Key>[]> {
+	if (saved.length === 0) {
+		return [];
+	}
+	const { components } = await queryClient.fetchQuery(
+		referrersQueryOptions(at, saved),
 	);
+	return saved.map((key, position) => {
+		const referrers = components[position];
+		if (referrers === undefined) {
+			throw new Error(
+				"The referrers read answered fewer components than it was sent.",
+			);
+		}
+		return { key, referrers };
+	});
 }
 
 export function isCascade(plan: DeletePlan): boolean {

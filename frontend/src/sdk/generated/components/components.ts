@@ -80,12 +80,15 @@ import type {
   ComponentCreate,
   ComponentPage,
   ComponentReferrers,
+  ComponentReferrersBatch,
+  ComponentReferrersQuery,
   ComponentUpdate,
   ComponentWrite,
   DeleteComponentParams,
   Error,
   GetComponentReferrersParams,
   ListAllComponentsParams,
+  ListComponentReferrersParams,
   ListComponentsParams,
   NetworkComponents,
   VersionedComponent
@@ -498,7 +501,113 @@ export function useGetComponentReferrersSuspense<TData = Awaited<ReturnType<type
 
 
 
-export const getEditComponentsUrl = (project: string,
+export const getListComponentReferrersUrl = (project: string,
+    name: string,
+    params?: ListComponentReferrersParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:referrers?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:referrers`
+}
+
+/**
+ * For each component sent, the same lists the `GET` answers for one
+ * component, sorted the same way. The network is read once for the whole
+ * list, so a client that deletes many components sends one request, not
+ * one for each component. It writes nothing.
+ *
+ * The answer holds one entry for each component sent, in the order sent.
+ * A component sent twice gets two entries.
+ * @summary List what refers to each of many components, from one read of the network.
+ */
+export const listComponentReferrers = async (project: string,
+    name: string,
+    componentReferrersQuery: ComponentReferrersQuery,
+    params?: ListComponentReferrersParams, options?: Parameters<typeof customFetch>[1]): Promise<ComponentReferrersBatch> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ComponentReferrersBatch>(getListComponentReferrersUrl(project,name,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(componentReferrersQuery)
+  }
+);}
+
+
+
+
+
+export const getListComponentReferrersMutationKey = () => ['listComponentReferrers'] as const;
+
+export const getListComponentReferrersMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof listComponentReferrers>>, TError,ListComponentReferrersMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof listComponentReferrers>>, TError,ListComponentReferrersMutationVariables, TContext> => {
+
+const mutationKey = getListComponentReferrersMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof listComponentReferrers>>, ListComponentReferrersMutationVariables> = (props) => {
+          const {project,name,data,params} = props ?? {};
+
+          return  listComponentReferrers(project,name,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ListComponentReferrersMutationResult = NonNullable<Awaited<ReturnType<typeof listComponentReferrers>>>
+    export type ListComponentReferrersMutationBody = ComponentReferrersQuery
+    export type ListComponentReferrersMutationError = ErrorType<Error>
+    export type ListComponentReferrersMutationVariables = {project: string;name: string;data: ComponentReferrersQuery;params?: ListComponentReferrersParams}
+
+    /**
+ * @summary List what refers to each of many components, from one read of the network.
+ */
+export const useListComponentReferrers = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof listComponentReferrers>>, TError,ListComponentReferrersMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof listComponentReferrers>>,
+        TError,
+        ListComponentReferrersMutationVariables,
+        TContext
+      > => {
+      return useMutation(getListComponentReferrersMutationOptions(options), queryClient);
+    }
+    export const getEditComponentsUrl = (project: string,
     name: string,) => {
 
 

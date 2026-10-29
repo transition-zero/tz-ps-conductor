@@ -1,10 +1,12 @@
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { getListComponentReferrersMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ComponentBatchWrite } from "#/sdk/generated/model/componentBatchWrite";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
+import type { ComponentReferrersQuery } from "#/sdk/generated/model/componentReferrersQuery";
 import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
+import type { ReferrersOfComponent } from "#/sdk/generated/model/referrersOfComponent";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -104,13 +106,15 @@ const ccgt = { type: "generators", name: "ES3-ccgt" };
 const es3Solar = { type: "generators", name: "ES3-solar" };
 const line = { type: "lines", name: "ES2-ES3" };
 
-const NOTHING: Omit<ComponentReferrers, "version_id"> = {
+type Lists = Omit<ReferrersOfComponent, "type" | "name">;
+
+const NOTHING: Lists = {
 	required: [],
 	cascade: [],
 	advisory: [],
 };
 
-const REFERRERS: Record<string, Omit<ComponentReferrers, "version_id">> = {
+const REFERRERS: Record<string, Lists> = {
 	"buses/ES3": {
 		required: [
 			{ ...ccgt, attribute: "bus" },
@@ -140,8 +144,13 @@ const CASCADE_ES3 = {
 	referrers: [ccgt, es3Solar, line],
 };
 
+interface ReferrersRead {
+	version: string | null;
+	sent: ComponentReferrersQuery;
+}
+
 function arrange(answer: () => ComponentBatchWrite = () => written()) {
-	const reads: URLSearchParams[] = [];
+	const reads: ReferrersRead[] = [];
 	const batches: unknown[] = [];
 	let saved = false;
 	server.use(
@@ -167,18 +176,19 @@ function arrange(answer: () => ComponentBatchWrite = () => written()) {
 		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
 			HttpResponse.json(DESCRIPTIONS[String(params.type)]),
 		),
-		http.get(
-			"*/projects/:project/networks/:name/components\\:referrers",
-			({ request }) => {
-				const params = new URL(request.url).searchParams;
-				reads.push(params);
-				return HttpResponse.json({
-					version_id: "v-8",
-					...(REFERRERS[`${params.get("type")}/${params.get("name")}`] ??
-						NOTHING),
-				});
-			},
-		),
+		getListComponentReferrersMockHandler(async ({ request }) => {
+			const sent = (await request.json()) as ComponentReferrersQuery;
+			const version = new URL(request.url).searchParams.get("version");
+			reads.push({ version, sent });
+			return {
+				version_id: "v-8",
+				components: sent.components.map(({ type, name }) => ({
+					type,
+					name,
+					...(REFERRERS[`${type}/${name}`] ?? NOTHING),
+				})),
+			};
+		}),
 		http.get(
 			"*/projects/:project/networks/:name/components/:type",
 			({ params }) =>
@@ -274,8 +284,11 @@ test("a delete with required referrers shows the closure and joins the draft as 
 	);
 
 	// Assert
-	expect(reads.map((params) => Object.fromEntries(params))).toEqual([
-		{ type: "buses", name: "ES3", version: "v-8" },
+	expect(reads).toEqual([
+		{
+			version: "v-8",
+			sent: { components: [{ type: "buses", name: "ES3" }] },
+		},
 	]);
 	expect(storedDraft().entries).toEqual([CASCADE_ES3]);
 	await waitFor(() => expect(isStruck("ES3")).toBe(true));
@@ -565,7 +578,7 @@ test("saving after the delete sends no create for the draft's referrer", async (
 
 test("with no row checked, Delete in the right-click menu deletes the rows the range covers", async () => {
 	// Arrange
-	arrange();
+	const { reads } = arrange();
 	await renderGrid("generators");
 	await userEvent.click(
 		screen.getByTestId(gridTestId.cell("ES3-ccgt", "name")),
@@ -585,6 +598,9 @@ test("with no row checked, Delete in the right-click menu deletes the rows the r
 	expect(listed(dialog)).toEqual([
 		"delete Generator ES3-ccgt",
 		"delete Generator ES3-solar",
+	]);
+	expect(reads).toEqual([
+		{ version: "v-8", sent: { components: [ccgt, es3Solar] } },
 	]);
 });
 

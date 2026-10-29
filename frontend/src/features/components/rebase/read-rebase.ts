@@ -1,8 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getGetComponentReferrersQueryOptions } from "#/sdk/generated/components/components";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
 import { getGetNetworkQueryOptions } from "#/sdk/generated/networks/networks";
-import { planDeletes } from "../delete/plan";
+import { planDeletes, readReferrers } from "../delete/plan";
 import { type Draft, type EntryKey, entryId } from "../draft/draft";
 import { type AtVersion, planRebase, type Rebase } from "../draft/rebase";
 import { componentRowsQueryOptions } from "../rows/component-rows";
@@ -37,15 +36,13 @@ export async function readRebase(
 			entry.cascade &&
 			components.get(entry.type)?.some((body) => body.name === entry.name),
 	);
-	const closures = await Promise.all(
-		cascades.map(async (entry): Promise<[string, EntryKey[]]> => {
-			const referrers = await queryClient.fetchQuery(
-				getGetComponentReferrersQueryOptions(project, network, {
-					type: entry.type,
-					name: entry.name,
-					version: target,
-				}),
-			);
+	const readings = await readReferrers(
+		queryClient,
+		{ project, network, version: target },
+		cascades,
+	);
+	const closures = readings.map(
+		({ key: entry, referrers }): [string, EntryKey[]] => {
 			const others = {
 				...draft,
 				entries: draft.entries.filter((other) => other !== entry),
@@ -54,7 +51,7 @@ export async function readRebase(
 				{ key: { type: entry.type, name: entry.name }, referrers },
 			]).deletes;
 			return [entryId(entry), planned?.referrers ?? []];
-		}),
+		},
 	);
 
 	const atVersion: AtVersion = {

@@ -1,28 +1,34 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+from typing import Any
 
 import pytest
 import tz_ps_pypsa  # noqa: F401  Registers the framework the network is built on.
 from tz_ps_datawarehouse import WarehouseKind
 
-from tests.steps.api_client import build_client_on, get, network_url
+from tests.steps.api_client import build_client_on, get, network_url, post
 from tz_ps_composer import Network, Project
 
 _TIMESTEP_COUNT = 600
+_REFERRERS_OF_TWO = {
+    "components": [{"type": "buses", "name": "zone_1"}, {"type": "generators", "name": "gas"}]
+}
 
 
 @pytest.mark.parametrize(
-    "read",
+    ("read", "body"),
     [
-        "components/generators",
-        "components/generators/gas",
-        "components:referrers?type=buses&name=zone_1",
-        "components",
+        ("components/generators", None),
+        ("components/generators/gas", None),
+        ("components:referrers?type=buses&name=zone_1", None),
+        ("components:referrers", _REFERRERS_OF_TWO),
+        ("components", None),
     ],
 )
 def test_a_component_read_answers_no_series_numbers_on_postgresql(
     read: str,
+    body: dict[str, Any] | None,
     postgresql_url: str,
     answered_numbers: list[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -41,7 +47,8 @@ def test_a_component_read_answers_no_series_numbers_on_postgresql(
         answered_numbers.clear()
 
         # Act
-        response = get(client, f"{network_url('acme', 'baseline')}/{read}")
+        url = f"{network_url('acme', 'baseline')}/{read}"
+        response = get(client, url) if body is None else post(client, url, body)
 
     # Assert
     assert response.status_code == 200, response.text

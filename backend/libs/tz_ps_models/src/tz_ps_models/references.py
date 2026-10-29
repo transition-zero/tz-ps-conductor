@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping
-from typing import NamedTuple
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from typing import NamedTuple, TypeAlias
 
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
 from tz_ps_models.parameter import FieldReference, ReferenceKind, ReferenceStrength
@@ -55,75 +56,116 @@ def _can_name_type(reference: FieldReference | None, type_name: str) -> bool:
     return reference.type_from_field is not None or type_name in reference.component_types
 
 
+_Target: TypeAlias = tuple[str, str]
+"""A lowercased type name and a component name."""
+
+
+class _ReferringAttribute(NamedTuple):
+    component: ComponentKey
+    referrer: Referrer
+
+
+@dataclass(frozen=True)
+class ReferenceIndex:
+    """What each component's references name, read once, so a question about many targets
+    costs one pass over the components. Type names match lowercased, as a network matches
+    them."""
+
+    _referring: Mapping[_Target, Sequence[_ReferringAttribute]]
+    _required_by: Mapping[_Target, Sequence[ComponentKey]]
+
+    def list_referrers(self, target: ComponentKey) -> list[Referrer]:
+        """Every attribute of another component whose value names ``target``, sorted."""
+        return sorted(
+            referring.referrer
+            for referring in self._referring.get(_build_target(target), ())
+            if referring.component != target
+        )
+
+    def list_dependents(self, target: ComponentKey) -> list[ComponentKey]:
+        """Every component that holds a required reference to ``target``, or to another
+        such component, sorted by type and name. ``target`` is not one of them."""
+        found: set[ComponentKey] = set()
+        pending = [target]
+        while pending:
+            for dependent in self._required_by.get(_build_target(pending.pop()), ()):
+                if dependent != target and dependent not in found:
+                    found.add(dependent)
+                    pending.append(dependent)
+        return sorted(found, key=lambda key: (key.component_type, key.name))
+
+
+def build_reference_index(
+    components: Iterable[ComponentModel], declared: Iterable[ComponentType]
+) -> ReferenceIndex:
+    """By the references ``declared`` states. A component of a type ``declared`` does not
+    hold names nothing."""
+    referring: dict[_Target, list[_ReferringAttribute]] = {}
+    required_by: dict[_Target, list[ComponentKey]] = {}
+    for component, component_type in _iterate_typed_components(components, declared):
+        values = component.metadata
+        for target, referrer in _iterate_named_targets(component.name, component_type, values):
+            attribute = _ReferringAttribute(component.component_key, referrer)
+            referring.setdefault(target, []).append(attribute)
+        for target in _iterate_required_targets(component_type, values):
+            required_by.setdefault(target, []).append(component.component_key)
+    return ReferenceIndex(referring, required_by)
+
+
 def list_referrers(
     components: Iterable[ComponentModel], declared: Iterable[ComponentType], target: ComponentKey
 ) -> list[Referrer]:
-    """Every attribute of ``components`` whose value names ``target``, by the references
-    ``declared`` states, sorted. A component of a type ``declared`` does not hold names
-    nothing. Type names match lowercased, as a network matches them."""
-    by_type = {
-        _normalise_type_name(component_type.name): component_type for component_type in declared
-    }
-    target_type = _normalise_type_name(target.component_type)
-    return sorted(
-        referrer
-        for component in components
-        if component.component_key != target
-        and (component_type := by_type.get(_normalise_type_name(component.component_type)))
-        for referrer in _iterate_referrers(component, component_type, target.name, target_type)
-    )
-
-
-def _iterate_referrers(
-    component: ComponentModel, component_type: ComponentType, name: str, target_type: str
-) -> Iterator[Referrer]:
-    held = component.metadata
-    for attribute, value in held.items():
-        if value != name:
-            continue
-        reference = component_type.find_reference(attribute)
-        if reference is None or reference.kind is not ReferenceKind.COMPONENT:
-            continue
-        if reference.type_from_field is not None:
-            chosen = held.get(reference.type_from_field)
-            names_type = isinstance(chosen, str) and _normalise_type_name(chosen) == target_type
-        else:
-            names_type = target_type in map(_normalise_type_name, reference.component_types)
-        if names_type:
-            yield Referrer(component_type.name, component.name, attribute, reference.strength)
+    """As ``ReferenceIndex.list_referrers``, for one target."""
+    return build_reference_index(components, declared).list_referrers(target)
 
 
 def list_dependents(
     components: Iterable[ComponentModel], declared: Iterable[ComponentType], target: ComponentKey
 ) -> list[ComponentKey]:
-    """Every component of ``components`` that holds a required reference to ``target``, or
-    to another such component, sorted by type and name. ``target`` is not one of them."""
-    held = list(components)
+    """As ``ReferenceIndex.list_dependents``, for one target."""
+    return build_reference_index(components, declared).list_dependents(target)
+
+
+def _build_target(key: ComponentKey) -> _Target:
+    return _normalise_type_name(key.component_type), key.name
+
+
+def _iterate_typed_components(
+    components: Iterable[ComponentModel], declared: Iterable[ComponentType]
+) -> Iterator[tuple[ComponentModel, ComponentType]]:
     by_type = {
         _normalise_type_name(component_type.name): component_type for component_type in declared
     }
-    required_by: dict[tuple[str, str], list[ComponentKey]] = {}
-    for component in held:
+    for component in components:
         component_type = by_type.get(_normalise_type_name(component.component_type))
-        if component_type is None:
+        if component_type is not None:
+            yield component, component_type
+
+
+def _iterate_named_targets(
+    name: str, component_type: ComponentType, values: dict[str, MetadataValue]
+) -> Iterator[tuple[_Target, Referrer]]:
+    for attribute, value in values.items():
+        if not isinstance(value, str):
             continue
-        for named in _iterate_required_targets(component, component_type):
-            required_by.setdefault(named, []).append(component.component_key)
-    found: set[ComponentKey] = set()
-    pending = [target]
-    while pending:
-        key = pending.pop()
-        for dependent in required_by.get((_normalise_type_name(key.component_type), key.name), []):
-            if dependent != target and dependent not in found:
-                found.add(dependent)
-                pending.append(dependent)
-    return sorted(found, key=lambda key: (key.component_type, key.name))
+        reference = component_type.find_reference(attribute)
+        if reference is None or reference.kind is not ReferenceKind.COMPONENT:
+            continue
+        referrer = Referrer(component_type.name, name, attribute, reference.strength)
+        for target_type in _build_named_types(reference, values):
+            yield (target_type, value), referrer
+
+
+def _build_named_types(reference: FieldReference, values: dict[str, MetadataValue]) -> set[str]:
+    if reference.type_from_field is None:
+        return {_normalise_type_name(target) for target in reference.component_types}
+    chosen = values.get(reference.type_from_field)
+    return {_normalise_type_name(chosen)} if isinstance(chosen, str) else set()
 
 
 def _iterate_required_targets(
-    component: ComponentModel, component_type: ComponentType
-) -> Iterator[tuple[str, str]]:
-    values = component.metadata
+    component_type: ComponentType, values: dict[str, MetadataValue]
+) -> Iterator[_Target]:
     for attribute, value in values.items():
         if not isinstance(value, str) or not value:
             continue

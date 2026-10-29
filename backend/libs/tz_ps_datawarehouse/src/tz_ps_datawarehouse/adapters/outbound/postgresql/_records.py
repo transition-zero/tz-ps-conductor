@@ -144,6 +144,22 @@ def build_network_record(key: NetworkKey, row: Row[Any]) -> NetworkRecord:
     )
 
 
+VERSION_INFO_COLUMNS = (
+    VERSION.c.version_number,
+    VERSION.c.parent_version_number,
+    VERSION.c.title,
+    VERSION.c.description,
+    VERSION.c.created_at,
+    VERSION.c.authoring_run_id,
+    VERSION.c.restored_from,
+    VERSION.c.copied_from_project,
+    VERSION.c.copied_from_network,
+    VERSION.c.copied_from_version_id,
+    VERSION.c.authoring_import_id,
+    VERSION.c.status,
+)
+
+
 def build_version_info(row: Row[Any]) -> VersionInfo:
     parent = row.parent_version_number
     return VersionInfo(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ComponentReferrers } from "#/sdk/generated/model/componentReferrers";
+import type { ReferrersOfComponent } from "#/sdk/generated/model/referrersOfComponent";
 import {
 	component,
 	componentTypeDescription,
@@ -7,7 +7,12 @@ import {
 	fieldReference,
 	portFamily,
 } from "#/test/fixtures";
-import { createComponent, editField, emptyDraft } from "../draft/draft";
+import {
+	createComponent,
+	type EntryKey,
+	editField,
+	emptyDraft,
+} from "../draft/draft";
 import { type DeleteReading, type DraftReferences, planDeletes } from "./plan";
 
 const es3 = { type: "buses", name: "ES3" };
@@ -15,9 +20,12 @@ const ccgt = { type: "generators", name: "ES3-ccgt" };
 const line = { type: "lines", name: "ES2-ES3" };
 const unit = { type: "storage_units", name: "ES3-store" };
 
-function referrers(overrides: Partial<ComponentReferrers>): ComponentReferrers {
+function referrers(
+	key: EntryKey,
+	overrides: Partial<ReferrersOfComponent> = {},
+): ReferrersOfComponent {
 	return {
-		version_id: "v-8",
+		...key,
 		required: [],
 		cascade: [],
 		advisory: [],
@@ -27,7 +35,7 @@ function referrers(overrides: Partial<ComponentReferrers>): ComponentReferrers {
 
 const ES3_READING: DeleteReading = {
 	key: es3,
-	referrers: referrers({
+	referrers: referrers(es3, {
 		required: [
 			{ ...ccgt, attribute: "bus" },
 			{ ...line, attribute: "bus0" },
@@ -40,7 +48,7 @@ const ES3_READING: DeleteReading = {
 describe("several targets", () => {
 	const ccgtReading: DeleteReading = {
 		key: ccgt,
-		referrers: referrers({}),
+		referrers: referrers(ccgt),
 	};
 
 	test("a target inside another's closure joins only through that cascade, whichever comes first", () => {
@@ -164,7 +172,7 @@ describe("the draft's own creates", () => {
 		name: string;
 	}): DeleteReading => ({
 		key,
-		referrers: referrers({}),
+		referrers: referrers(key),
 	});
 
 	test("a create naming the target through a port-family member is removed, without a cascade", () => {

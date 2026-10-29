@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { http } from "msw";
 import { expect, test } from "vitest";
+import { referrersQueryOptions } from "#/features/components/delete/plan";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getGetCapabilitiesMockHandler } from "#/sdk/generated/capabilities/capabilities.msw";
 import {
-	getGetComponentReferrersQueryKey,
 	getListAllComponentsQueryKey,
 	getListComponentsQueryKey,
 } from "#/sdk/generated/components/components";
@@ -1004,11 +1004,10 @@ function cacheReferrersAndVersion(
 ) {
 	for (const name of names) {
 		queryClient.setQueryData(
-			getGetComponentReferrersQueryKey(project, name, {
-				type: "buses",
-				name: "ES1",
-			}),
-			{},
+			referrersQueryOptions({ project, network: name, version: undefined }, [
+				{ type: "buses", name: "ES1" },
+			]).queryKey,
+			{ version_id: "v1", components: [] },
 		);
 		queryClient.setQueryData(
 			getGetNetworkVersionQueryKey(project, name, "v1"),

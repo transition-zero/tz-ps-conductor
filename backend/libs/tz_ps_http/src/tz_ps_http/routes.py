@@ -6,7 +6,7 @@ import itertools
 import math
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, NamedTuple, TypeVar
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
+    ComponentKey,
     ComponentModel,
     ComponentSelection,
     ComponentType,
@@ -52,7 +53,9 @@ from tz_ps_models import (
     Outcome,
     ParameterType,
     ProjectRecord,
+    ReferenceIndex,
     ReferenceStrength,
+    Referrer,
     Run,
     StorableText,
     UnknownComponentTypeError,
@@ -1651,27 +1654,95 @@ def get_component_referrers(
     held = _get_component(
         no_series, spellings.get_component_type_by_url_token(component_type), component_name
     )
-    referrers = [
-        (
-            referrer.strength is ReferenceStrength.REQUIRED,
-            schemas.ComponentReferrer(
-                type=spellings.get_declared_type(referrer.component_type).url_token,
-                name=referrer.name,
-                attribute=referrer.attribute,
-            ),
-        )
-        for referrer in no_series.list_referrers(held.component_type, held.name)
-    ]
+    lists = _build_referrer_lists(no_series.build_reference_index(), held.component_key, spellings)
     version_id = no_series.record.version.version_id
     _set_etag(response, version_id)
     return schemas.ComponentReferrers(
         version_id=version_id,
-        required=[referrer for required, referrer in referrers if required],
+        required=lists.required,
+        cascade=lists.cascade,
+        advisory=lists.advisory,
+    )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/components:referrers",
+    operation_id="list_component_referrers",
+    response_model=schemas.ComponentReferrersBatch,
+    responses=schemas.build_problem_responses(404, 422, 503),
+    tags=["components"],
+    description=(
+        "What refers to each component sent, as the GET answers it for one component. The "
+        "network is read once, and the answer holds one entry for each component sent, in "
+        "the order sent."
+    ),
+)
+def list_component_referrers(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ComponentReferrersQuery,
+    response: Response,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+) -> schemas.ComponentReferrersBatch:
+    no_series = _get_network_no_series(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
+    held = _HeldComponents(no_series, spellings)
+    targets = [held.get_component(sent.type, sent.name).component_key for sent in body.components]
+    index = no_series.build_reference_index()
+    version_id = no_series.record.version.version_id
+    _set_etag(response, version_id)
+    return schemas.ComponentReferrersBatch(
+        version_id=version_id,
+        components=[
+            _build_referrers_of_component(sent, _build_referrer_lists(index, target, spellings))
+            for sent, target in zip(body.components, targets, strict=True)
+        ],
+    )
+
+
+class _ReferrerLists(NamedTuple):
+    required: list[schemas.ComponentReferrer]
+    cascade: list[schemas.RemovedComponent]
+    advisory: list[schemas.ComponentReferrer]
+
+
+def _build_referrer_lists(
+    index: ReferenceIndex, held: ComponentKey, spellings: ComponentTypeSpellings
+) -> _ReferrerLists:
+    referrers = [
+        (referrer.strength is ReferenceStrength.REQUIRED, _build_referrer(referrer, spellings))
+        for referrer in index.list_referrers(held)
+    ]
+    return _ReferrerLists(
+        required=[referrer for is_required, referrer in referrers if is_required],
         cascade=[
             _build_removed_component(dependent.component_type, dependent.name, spellings)
-            for dependent in no_series.list_dependents(held.component_type, held.name)
+            for dependent in index.list_dependents(held)
         ],
-        advisory=[referrer for required, referrer in referrers if not required],
+        advisory=[referrer for is_required, referrer in referrers if not is_required],
+    )
+
+
+def _build_referrer(
+    referrer: Referrer, spellings: ComponentTypeSpellings
+) -> schemas.ComponentReferrer:
+    return schemas.ComponentReferrer(
+        type=spellings.get_declared_type(referrer.component_type).url_token,
+        name=referrer.name,
+        attribute=referrer.attribute,
+    )
+
+
+def _build_referrers_of_component(
+    sent: schemas.ComponentIdentity, lists: _ReferrerLists
+) -> schemas.ReferrersOfComponent:
+    return schemas.ReferrersOfComponent(
+        type=sent.type,
+        name=sent.name,
+        required=lists.required,
+        cascade=lists.cascade,
+        advisory=lists.advisory,
     )
 
 
@@ -2473,9 +2544,40 @@ def _get_component(
     for component in network.list_components(declared.name):
         if component.name == component_name:
             return component
-    raise ComponentNotFoundError(
-        f"network {network.name!r} holds no {declared.name} {component_name!r}"
+    raise _build_component_not_found_error(network.name, declared, component_name)
+
+
+def _build_component_not_found_error(
+    network_name: str, declared: ComponentType, component_name: str
+) -> ComponentNotFoundError:
+    return ComponentNotFoundError(
+        f"network {network_name!r} holds no {declared.name} {component_name!r}"
     )
+
+
+class _HeldComponents:
+    """Finds each component as ``_get_component`` finds it, but resolves each url token,
+    and indexes the names of its type, only once for each request."""
+
+    def __init__(self, network: NetworkNoSeries, spellings: ComponentTypeSpellings) -> None:
+        self._network = network
+        self._spellings = spellings
+        self._by_token: dict[str, tuple[ComponentType, dict[str, ComponentModel]]] = {}
+
+    def get_component(self, url_token: str, component_name: str) -> ComponentModel:
+        if url_token not in self._by_token:
+            declared = self._spellings.get_component_type_by_url_token(url_token)
+            self._by_token[url_token] = (declared, self._build_first_by_name(declared))
+        declared, by_name = self._by_token[url_token]
+        if component_name not in by_name:
+            raise _build_component_not_found_error(self._network.name, declared, component_name)
+        return by_name[component_name]
+
+    def _build_first_by_name(self, declared: ComponentType) -> dict[str, ComponentModel]:
+        by_name: dict[str, ComponentModel] = {}
+        for component in self._network.list_components(declared.name):
+            by_name.setdefault(component.name, component)
+        return by_name
 
 
 def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:

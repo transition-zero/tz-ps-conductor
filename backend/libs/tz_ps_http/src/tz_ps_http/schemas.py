@@ -532,6 +532,37 @@ class ComponentReferrers(BaseModel):
     """Every referrer that is not required, which a delete keeps, naming nothing."""
 
 
+class ComponentIdentity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Annotated[str, Field(min_length=1)]
+    """The url token, as in an item route's path."""
+
+    name: Annotated[str, Field(min_length=1)]
+
+
+class ComponentReferrersQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    components: list[ComponentIdentity] = Field(min_length=1)
+
+
+class ReferrersOfComponent(BaseModel):
+    """As ``ComponentReferrers``, for the one component it names."""
+
+    type: str
+    name: str
+    required: list[ComponentReferrer]
+    cascade: list[RemovedComponent]
+    advisory: list[ComponentReferrer]
+
+
+class ComponentReferrersBatch(BaseModel):
+    version_id: str
+    components: list[ReferrersOfComponent]
+    """One for each component sent, in the order sent."""
+
+
 class Framework(BaseModel):
     name: str
     version: str | None
