@@ -4,6 +4,7 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -388,10 +389,16 @@ function ImportSheet({
 		timeText === undefined &&
 		!refused &&
 		ready.length > 0;
-	readyRef.current =
-		canWrite && file !== undefined
-			? { patch, description: versionText(file, fitted) }
-			: undefined;
+	const plan = useMemo(
+		() =>
+			canWrite && file !== undefined
+				? { patch, description: versionText(file, fitted) }
+				: undefined,
+		[canWrite, file, patch, fitted],
+	);
+	useLayoutEffect(() => {
+		readyRef.current = plan;
+	}, [plan]);
 
 	const setTarget = useCallback(
 		(index: number, target: string) =>
