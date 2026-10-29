@@ -107,10 +107,10 @@ def _build_literal(value: object) -> str:
 def _build_string_literal(text: str) -> str:
     """Double quotes unless the text holds more of them than single quotes, as ruff formats."""
     quote = "'" if text.count('"') > text.count("'") else '"'
-    return quote + "".join(_escape_character(character, quote) for character in text) + quote
+    return quote + "".join(_encode_character(character, quote) for character in text) + quote
 
 
-def _escape_character(character: str, quote: str) -> str:
+def _encode_character(character: str, quote: str) -> str:
     if character in ("\\", quote):
         return f"\\{character}"
     return character if character.isprintable() else repr(character)[1:-1]
