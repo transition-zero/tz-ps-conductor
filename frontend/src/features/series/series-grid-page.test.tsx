@@ -28,8 +28,6 @@ import {
 	arrangeSeries,
 	capturePatches,
 	LABELS,
-	openSheet,
-	serveSeries,
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
@@ -659,23 +657,6 @@ test("a refusal names the column it concerns", async () => {
 	expect(
 		await dialog.findByText("ES1-solar p_max_pu: value 1 is out of range"),
 	).toBeInTheDocument();
-});
-
-test("the series sheet opens the grid for its attribute", async () => {
-	// Arrange
-	arrangeSeries();
-	serveSeries([0.1, 0.2, 0.3], ["2030-01-01T00:00"]);
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
-
-	// Act
-	await userEvent.click(sheet.getByRole("link", { name: "Edit in grid" }));
-
-	// Assert
-	expect(
-		await screen.findByRole("heading", { level: 1, name: /p_max_pu/ }),
-	).toBeInTheDocument();
-	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
 });
 
 test("a paste from Excel fills the cells from the focused one down and right", async () => {

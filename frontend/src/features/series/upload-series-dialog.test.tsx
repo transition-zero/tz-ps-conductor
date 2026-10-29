@@ -58,7 +58,7 @@ async function openUpload(sheetButton: string) {
 	if (sheetButton.startsWith("Open")) {
 		await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
 	}
-	await userEvent.click(sheet.getByRole("button", { name: "Upload CSV…" }));
+	await userEvent.click(sheet.getByRole("button", { name: "Load from CSV" }));
 	return within(await screen.findByRole("dialog", { name: /^Upload / }));
 }
 

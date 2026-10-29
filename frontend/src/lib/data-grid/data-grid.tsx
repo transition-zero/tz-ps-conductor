@@ -123,6 +123,9 @@ interface DataGridProps<TRow> {
 	// Ctrl/Cmd+Z in a cell that is not being edited; an editor keeps the key for its
 	// own text.
 	onUndo?: () => void;
+	// The selected rectangle, or undefined once it ends, after each change to it. Not
+	// called for a single focused cell that was never selected as a range.
+	onCellRangeChange?: (range: CellRange | undefined) => void;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -289,6 +292,7 @@ export function DataGrid<TRow>({
 	onCellRangeClear,
 	onCellRangeFillDown,
 	onUndo,
+	onCellRangeChange,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
@@ -299,6 +303,7 @@ export function DataGrid<TRow>({
 		onClear: onCellRangeClear,
 		onFillDown: onCellRangeFillDown,
 		onUndo,
+		onChange: onCellRangeChange,
 	});
 	const [menuRange, setMenuRange] = useState<CellRange>();
 	const pageItems =

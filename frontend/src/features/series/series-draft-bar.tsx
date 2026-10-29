@@ -124,20 +124,13 @@ export function SeriesDraftBar({
 					</Button>
 				)}
 			</div>
-			<SeriesWriteDialog
+			<SaveSeriesDraftDialog
+				network={network}
+				draft={draft}
+				typeNames={typeNames}
 				open={open === "save"}
 				onOpenChange={(next) => setOpen(next ? "save" : undefined)}
-				className="sm:max-w-lg"
-			>
-				{(body) => (
-					<SaveDraft
-						network={network}
-						draft={draft}
-						typeNames={typeNames}
-						{...body}
-					/>
-				)}
-			</SeriesWriteDialog>
+			/>
 			<AlertDialog
 				open={open === "discard"}
 				onOpenChange={(next) => setOpen(next ? "discard" : undefined)}
@@ -162,6 +155,37 @@ export function SeriesDraftBar({
 				</AlertDialogContent>
 			</AlertDialog>
 		</section>
+	);
+}
+
+export function SaveSeriesDraftDialog({
+	network,
+	draft,
+	typeNames,
+	open,
+	onOpenChange,
+}: {
+	network: Network;
+	draft: SeriesDraft;
+	typeNames: TypeNames;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
+	return (
+		<SeriesWriteDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			className="sm:max-w-lg"
+		>
+			{(body) => (
+				<SaveDraft
+					network={network}
+					draft={draft}
+					typeNames={typeNames}
+					{...body}
+				/>
+			)}
+		</SeriesWriteDialog>
 	);
 }
 
