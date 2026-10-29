@@ -67,6 +67,7 @@ import type {
   NetworkSeries,
   NetworkSeriesIndex,
   NetworkSeriesItem,
+  NetworkSeriesWrite,
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage
@@ -228,7 +229,7 @@ export const getGetNetworkSeriesMockHandler = (overrideResponse?: NetworkSeries 
   }, options)
 }
 
-export const getUpdateNetworkSeriesMockHandler = (overrideResponse?: NetworkVersion | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<NetworkVersion> | NetworkVersion), options?: RequestHandlerOptions) => {
+export const getUpdateNetworkSeriesMockHandler = (overrideResponse?: NetworkSeriesWrite | ((info: Parameters<Parameters<typeof http.patch>[1]>[0]) => Promise<NetworkSeriesWrite> | NetworkSeriesWrite), options?: RequestHandlerOptions) => {
   return http.patch('*/projects/:project/networks/:name/series', async (info: Parameters<Parameters<typeof http.patch>[1]>[0]) => {
 
 

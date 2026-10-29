@@ -26,7 +26,7 @@ Feature: Reading, replacing and deleting one series
       | versioned   |
       | unversioned |
 
-  Scenario: Each write makes exactly one version, even one that changes nothing
+  Scenario: Each write makes exactly one version, and one that changes nothing makes none
     Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the current version of network "baseline" of "acme" is remembered as "before"
@@ -36,7 +36,7 @@ Feature: Reading, replacing and deleting one series
     When the current version of network "baseline" of "acme" is remembered as "put"
     And the series item "loads/p_set/demand" is put as [30.0, 20.0]
     Then the API answers 200
-    And the network holds exactly one version after "put", the one the body reports
+    And the network holds no version after "put", which the body reports
     When the current version of network "baseline" of "acme" is remembered as "again"
     And the series item "loads/p_set/demand" is deleted
     Then the API answers 200

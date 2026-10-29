@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
     NetworkKey,
@@ -212,25 +213,78 @@ async def build_sliced_change(
     return change, replace(_build_cleared_fields(parent, request), timesteps=tuple(kept))
 
 
+@dataclass(frozen=True)
+class SeriesChangeAgainstParent:
+    change: Change
+    fields: VersionFields
+    changed: frozenset[SeriesIdentity]
+    unchanged: frozenset[SeriesIdentity]
+
+
 async def build_series_change(
     connection: AsyncConnection,
     parent: VersionAt,
     request: UpdateRequest,
     staged: Staged,
-) -> tuple[Change, VersionFields]:
-    """Raises SeriesChangeRefusedError, naming every series the parent cannot take."""
+) -> SeriesChangeAgainstParent:
+    """The change holds only the series that differ from the parent's, compared in SQL.
+
+    Raises SeriesChangeRefusedError, naming every series the parent cannot take."""
     assert isinstance(request.content, SeriesChange)
     removed_series = request.content.removed_series
     in_parent = await read_version_keys(connection, parent.lineage)
     document = _build_parent_skeleton(parent, in_parent)
     validate_series_lengths(request.key, document, staged.lengths, removed_series)
-    written = build_value_keys(sorted(staged.lengths))
-    replaced = in_parent.list_row_ids([*written, *build_value_keys(sorted(removed_series))])
+    unchanged = {
+        identity
+        for identity in removed_series
+        if not in_parent.list_row_ids(build_value_keys([identity]))
+    }
+    unchanged |= await _read_unchanged_writes(connection, staged, in_parent)
+    changed = frozenset((set(staged.lengths) | removed_series) - unchanged)
+    written = build_value_keys(
+        sorted(identity for identity in staged.lengths if identity in changed)
+    )
+    removed = build_value_keys(sorted(removed_series & changed))
+    replaced = in_parent.list_row_ids([*written, *removed])
     copied = _build_staged_series(staged, written, parent.row.framework_name)
     change = Change(
         removed_values=_build_removed_row_ids(in_parent.outputs, replaced), copied_values=copied
     )
-    return change, _build_cleared_fields(parent, request)
+    return SeriesChangeAgainstParent(
+        change, _build_cleared_fields(parent, request), changed, frozenset(unchanged)
+    )
+
+
+_UNCHANGED_STAGED_SERIES = text("""
+SELECT staged.component_type, staged.component_name, staged.attribute
+FROM staging_value AS staged
+JOIN value AS held
+  ON held.component_type = staged.component_type
+ AND held.component_name = staged.component_name
+ AND held.attribute = staged.attribute
+WHERE staged.staging_key = :staging_key
+  AND held.row_id = ANY(CAST(:row_ids AS bigint[]))
+  AND held."values" = staged."values"
+""")
+"""PostgreSQL's float8 equality takes a NaN as equal to a NaN, and so does an array's."""
+
+
+async def _read_unchanged_writes(
+    connection: AsyncConnection, staged: Staged, in_parent: VersionKeys
+) -> set[SeriesIdentity]:
+    held_series = [
+        in_parent.values[key].row_id
+        for key in build_value_keys(sorted(staged.lengths))
+        if key in in_parent.values and in_parent.values[key].is_series
+    ]
+    if not held_series:
+        return set()
+    found = await connection.execute(
+        _UNCHANGED_STAGED_SERIES,
+        {"staging_key": staged.staging_key, "row_ids": held_series},
+    )
+    return {SeriesIdentity(*row) for row in found.all()}
 
 
 async def build_solved_change(

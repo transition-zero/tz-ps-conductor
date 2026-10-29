@@ -66,6 +66,7 @@ class LifecycleContext:
     run_result_responses: list[Response] = field(default_factory=list)
     created_at: str = ""
     version_id: str = ""
+    version_count: int = 0
     listed_names: list[str] = field(default_factory=list)
     project_created_at: str = ""
     project_updated_at: str = ""
