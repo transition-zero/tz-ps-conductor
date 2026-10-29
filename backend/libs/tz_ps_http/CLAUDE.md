@@ -14,5 +14,5 @@ error and HTTP resource rules other packages, or the contract, can break.
 - **An edit route reads its network with `Project.get_network_without_series_values`, never
   `get_network`,** so it loads no series value and its save writes only what it changed.
   Each series there is a stand-in of its length that holds no value of the series, so a
-  route must not read a series value from it. `component_writes_without_series.feature` fails a route that loads
-  the whole network.
+  route must not read a series value from it. `component_writes_without_series.feature`
+  fails a route that loads the whole network.
