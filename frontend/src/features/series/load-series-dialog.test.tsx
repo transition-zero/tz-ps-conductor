@@ -73,9 +73,16 @@ async function openLoad(sheetButton: string) {
 async function choose(
 	dialog: ReturnType<typeof within>,
 	text: string,
-	{ name = "solar.csv", size }: { name?: string; size?: number } = {},
+	{
+		name = "solar.csv",
+		size,
+		unreadable = false,
+	}: { name?: string; size?: number; unreadable?: boolean } = {},
 ) {
 	const file = new File([text], name, { type: "text/csv" });
+	if (unreadable) {
+		file.text = () => Promise.reject(new Error("NotFoundError"));
+	}
 	if (size !== undefined) {
 		Object.defineProperty(file, "size", { value: size });
 	}
@@ -237,6 +244,21 @@ test("the drop zone states the 50 MB cap, and a larger file is refused before it
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
 	expect(dialog.queryByText("2 rows · 3 columns")).not.toBeInTheDocument();
+});
+
+test("a file the browser cannot read is refused with a message", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+
+	// Act
+	await choose(dialog, THREE_HOURLY_2019, { unreadable: true });
+
+	// Assert
+	expect(
+		await dialog.findByText("The file could not be read."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
 });
 
 test("a time that is not ISO 8601 is refused on the time column", async () => {

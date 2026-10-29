@@ -254,18 +254,27 @@ function LoadSeries({
 		if (fileProblem(file) !== undefined) {
 			return;
 		}
-		void file.text().then((text) => {
-			if (form.getFieldValue("file") !== file) {
-				return;
-			}
-			const table = parseCsv(text);
-			if ("rows" in table) {
-				const time = timeColumnOf(table);
-				form.setFieldValue("time", time);
-				form.setFieldValue("value", time === 0 ? 1 : 0);
-			}
-			form.setFieldValue("table", table);
-		});
+		void file.text().then(
+			(text) => {
+				if (form.getFieldValue("file") !== file) {
+					return;
+				}
+				const table = parseCsv(text);
+				if ("rows" in table) {
+					const time = timeColumnOf(table);
+					form.setFieldValue("time", time);
+					form.setFieldValue("value", time === 0 ? 1 : 0);
+				}
+				form.setFieldValue("table", table);
+			},
+			() => {
+				if (form.getFieldValue("file") === file) {
+					form.setFieldValue("table", {
+						problem: "The file could not be read.",
+					});
+				}
+			},
+		);
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
 
