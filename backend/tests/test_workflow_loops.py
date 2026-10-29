@@ -11,9 +11,17 @@ from tz_ps_models import (
     StepStatus,
     WorkflowRunStatus,
 )
-from tz_ps_testing.workflow_runs import list_step_keys_and_statuses, wait_for_run
+from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
-from tz_ps_workflow.steps import Add, OnInfeasible, change, check, load, save, solve
+from tz_ps_workflow.steps import (
+    Add,
+    OnInfeasible,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
@@ -47,7 +55,7 @@ def _build_raise_gas() -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check, has_component=("Generator", "gas"))
+        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),
@@ -56,7 +64,12 @@ def _build_raise_gas() -> Workflow:
                 .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
                 .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
                 .add_step(
-                    "raise", change, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+                    "raise",
+                    update_component,
+                    LoopInput(),
+                    "Generator",
+                    "gas",
+                    p_nom=Add(Var("step_mw")),
                 )
             ),
         )
@@ -66,7 +79,7 @@ def _build_raise_gas() -> Workflow:
 
 def _run_raise_gas(**values: object) -> WorkflowRun:
     base = NetworkRef(project="Demo", name="short-of-supply")
-    return wait_for_run(_build_raise_gas().run(base=base, **values), seconds=_LOOP_SECONDS)
+    return get_finished_run(_build_raise_gas().run(base=base, **values), seconds=_LOOP_SECONDS)
 
 
 def _load_solved_pass(run: WorkflowRun, pass_number: int) -> Network:
