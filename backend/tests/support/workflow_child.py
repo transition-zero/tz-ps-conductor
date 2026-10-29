@@ -17,7 +17,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import tz_ps_pypsa
-from tz_ps_datawarehouse import StorageConfig, read_network_handover
+from tz_ps_datawarehouse import StorageConfig
+from tz_ps_datawarehouse.solved_network import read_network_handover
 from tz_ps_models import ComponentKey, NetworkRef
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
