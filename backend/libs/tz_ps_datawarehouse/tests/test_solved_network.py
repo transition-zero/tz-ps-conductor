@@ -8,19 +8,18 @@ from typing import Any
 
 import duckdb
 import pytest
-from tz_ps_datawarehouse import (
-    DuckdbLimits,
-    SolveResult,
-    read_handover_metadata,
-    write_network_without_results,
-    write_solved_network,
-)
+from tz_ps_datawarehouse import DuckdbLimits, SolveResult
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.solved_network import (
+    read_handover_metadata,
+    write_network_without_results,
+    write_solved_network,
 )
 from tz_ps_models import (
     OBJECTIVE,

@@ -70,6 +70,15 @@ class HandoverKeyReservedError(ValueError):
         self.key = key
 
 
+class HandoverKeySharedError(ValueError):
+    def __init__(self, key: ObjectKey) -> None:
+        super().__init__(
+            f"object key {str(key)!r} names two of this run's objects; the input and the "
+            "target each need keys of their own"
+        )
+        self.key = key
+
+
 class RunTargetMismatchError(ValueError):
     def __init__(self, input_kind: str, target_kind: str) -> None:
         super().__init__(

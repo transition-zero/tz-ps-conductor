@@ -46,7 +46,11 @@ from tz_ps_runner.errors import (
     UnknownSolverError,
 )
 from tz_ps_runner.fold import build_run_result
-from tz_ps_runner.handover import HandoverSpace, validate_unreserved_keys
+from tz_ps_runner.handover import (
+    HandoverSpace,
+    validate_distinct_keys,
+    validate_unreserved_keys,
+)
 from tz_ps_runner.registry import SolverRegistry
 from tz_ps_runner.worker import (
     LocalSolveWorker,
@@ -104,8 +108,8 @@ class Runner:
         another request. A key whose run already failed answers with that failed run
         and starts no further attempt: submit again with no key for a fresh run.
 
-        Raises RunTargetMismatchError and HandoverKeyReservedError before it records a
-        run."""
+        Raises RunTargetMismatchError, HandoverKeyReservedError and HandoverKeySharedError
+        before it records a run."""
         _validate_run_request(request)
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
@@ -315,6 +319,7 @@ class Runner:
 def _validate_run_request(request: RunRequest) -> None:
     validate_matching_target(request.input, request.target)
     validate_unreserved_keys(request.input, request.target)
+    validate_distinct_keys(request.input, request.target)
 
 
 def _build_resolved_future(outcome: Outcome) -> Future[Outcome]:

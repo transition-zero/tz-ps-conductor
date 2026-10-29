@@ -3,9 +3,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import (
-    DuckdbLimits,
-    RunStore,
+from tz_ps_datawarehouse import DuckdbLimits, RunStore
+from tz_ps_datawarehouse.solved_network import (
     read_handover_metadata,
     write_network_without_results,
     write_solved_network,
@@ -22,7 +21,7 @@ from tz_ps_models import (
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import NetworkHandover, ObjectStore
 
-from tz_ps_runner.errors import HandoverKeyReservedError
+from tz_ps_runner.errors import HandoverKeyReservedError, HandoverKeySharedError
 
 logger = logging.getLogger(__name__)
 
@@ -108,10 +107,24 @@ def _build_job_prefix(job_id: str) -> str:
 
 
 def validate_unreserved_keys(input: RunInput, target: RunTarget) -> None:
-    for keys in _list_handover_keys(input, target):
-        for key in (keys.topology, keys.series):
-            if _is_under_the_prefix(key):
-                raise HandoverKeyReservedError(key, HANDOVER_PREFIX)
+    for key in _list_object_keys(input, target):
+        if _is_under_the_prefix(key):
+            raise HandoverKeyReservedError(key, HANDOVER_PREFIX)
+
+
+def validate_distinct_keys(input: RunInput, target: RunTarget) -> None:
+    named: set[str] = set()
+    for key in _list_object_keys(input, target):
+        # casefold, because a case-insensitive disk keeps both spellings in one file.
+        if key.casefold() in named:
+            raise HandoverKeySharedError(key)
+        named.add(key.casefold())
+
+
+def _list_object_keys(input: RunInput, target: RunTarget) -> list[ObjectKey]:
+    return [
+        key for keys in _list_handover_keys(input, target) for key in (keys.topology, keys.series)
+    ]
 
 
 def _list_handover_keys(input: RunInput, target: RunTarget) -> list[HandoverKeys]:

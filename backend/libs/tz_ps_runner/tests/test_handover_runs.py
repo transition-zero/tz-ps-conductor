@@ -47,6 +47,7 @@ from tz_ps_ports import (
 from tz_ps_runner import (
     FailureReason,
     HandoverKeyReservedError,
+    HandoverKeySharedError,
     HandoverSpace,
     JobStatus,
     LocalSolveWorker,
@@ -396,6 +397,39 @@ class TestAKeyUnderTheRunnersHandoversIsRefused:
     ) -> None:
         with pytest.raises(HandoverKeyReservedError):
             solving.runner.solve(request_with_a_reserved_key)
+
+        assert solving.runner.read_run_count() == 0
+
+
+@pytest.mark.parametrize(
+    "target_keys",
+    [
+        INPUT_KEYS,
+        _with_key(TARGET_KEYS, "topology", INPUT_KEYS.series),
+        _with_key(TARGET_KEYS, "series", INPUT_KEYS.topology),
+        _with_key(TARGET_KEYS, "series", TARGET_KEYS.topology),
+        _with_key(TARGET_KEYS, "series", INPUT_KEYS.series.upper()),
+    ],
+    ids=[
+        "the input's keys",
+        "input series as target topology",
+        "input topology as target series",
+        "one key for both target objects",
+        "another case",
+    ],
+)
+class TestAKeyTheRunAlreadyNamesIsRefused:
+    def test_the_solve_is_refused(self, solving: _Solving, target_keys: HandoverKeys) -> None:
+        with pytest.raises(HandoverKeySharedError):
+            solving.runner.solve(
+                HANDOVER_REQUEST.model_copy(update={"target": HandoverTarget(keys=target_keys)})
+            )
+
+    def test_no_run_is_recorded(self, solving: _Solving, target_keys: HandoverKeys) -> None:
+        with pytest.raises(HandoverKeySharedError):
+            solving.runner.solve(
+                HANDOVER_REQUEST.model_copy(update={"target": HandoverTarget(keys=target_keys)})
+            )
 
         assert solving.runner.read_run_count() == 0
 

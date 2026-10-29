@@ -16,6 +16,7 @@ from tz_ps_ports import Executor, SolveError, Solver
 
 from tz_ps_runner.errors import (
     HandoverKeyReservedError,
+    HandoverKeySharedError,
     ResultNotStoredError,
     RunCancelledError,
     RunFinishedError,
@@ -51,6 +52,7 @@ __all__ = [
     "Outcome",
     "SolveError",
     "HandoverKeyReservedError",
+    "HandoverKeySharedError",
     "ResultNotStoredError",
     "RunCancelledError",
     "RunFinishedError",
