@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import logging
 import shutil
 import time
 from collections.abc import Callable
@@ -50,7 +51,7 @@ from tz_ps_composer.dependencies import (
     stop_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.logging_config import FileLoggingConfig
+from tz_ps_composer.logging_config import FileLoggingConfig, configure_logging
 
 _THREAD_COUNT = 8
 
@@ -335,6 +336,25 @@ class TestBuildLoggingConfig:
         _use_inline(monkeypatch, {"logging": {"file": None}})
 
         assert build_logging_config().file is None
+
+    def test_a_file_that_names_only_its_level_logs_at_that_level_under_the_storage_root(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(
+            monkeypatch,
+            {"storage": {"root_path": str(tmp_path)}, "logging": {"file": {"level": "DEBUG"}}},
+        )
+
+        # Act
+        configure_logging(build_logging_config())
+        logging.getLogger("tz_ps_composer.dependencies").debug("a debug line")
+        for handler in logging.getLogger("tz_ps_composer").handlers:
+            handler.flush()
+
+        # Assert
+        written = (tmp_path / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+        assert " DEBUG tz_ps_composer.dependencies a debug line" in written
 
     def test_a_named_file_is_kept(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         named = {"path": str(tmp_path / "elsewhere.log"), "level": "DEBUG"}

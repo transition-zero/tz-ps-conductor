@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from tz_ps_models import (
+    ComponentSelection,
     CopiedFrom,
     Job,
     JobAttempt,
@@ -177,10 +178,14 @@ class SyncNetworkWarehouse:
         )
 
     def get_document(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument:
         return self._loop_thread.run_until_complete(
-            self._networks.get_document(key, version_id=version_id)
+            self._networks.get_document(key, version_id=version_id, components=components)
         )
 
     def get_version(

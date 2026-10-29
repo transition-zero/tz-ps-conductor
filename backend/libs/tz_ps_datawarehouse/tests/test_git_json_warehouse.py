@@ -643,6 +643,26 @@ class TestRecords:
         assert first_reads > 0
         assert len(reads) == first_reads
 
+    def test_get_document_reads_and_decodes_the_document_once(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        reads: list[str] = []
+        original = warehouse._reads.read_blob_at_path
+
+        def counted(commit_sha: str, entry_name: str) -> bytes:
+            reads.append(entry_name)
+            return original(commit_sha, entry_name)
+
+        monkeypatch.setattr(warehouse._reads, "read_blob_at_path", counted)
+
+        # Act
+        warehouse.get_document(KEY)
+
+        # Assert
+        assert len(reads) == 1
+
     def test_list_records_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:

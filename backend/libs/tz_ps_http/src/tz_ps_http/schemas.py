@@ -472,7 +472,7 @@ class ComponentPage(BaseModel):
     version_id: str
     items: list[ComponentBody]
     total: int
-    limit: int
+    limit: int | None
     offset: int
 
 

@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig.json",
   "include": ["src"],
+  "exclude": ["src/settings-window/page.ts"],
   "compilerOptions": {
     "noEmit": false,
     "lib": ["ES2023"],

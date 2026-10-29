@@ -60,6 +60,10 @@ export interface ComponentPage {
   items: ComponentBody[];
   /** How many components the list holds after `name_prefix`, across every page. */
   total: number;
-  limit: number;
+  /**
+     * The `limit` the request sent, or null when it sent none.
+     * @nullable
+     */
+  limit: number | null;
   offset: number;
 }
