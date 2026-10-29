@@ -2,7 +2,14 @@ import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { screen, userEvent, waitFor, within } from "#/test/render";
-import { arrangeSeries, LABELS, openSheet, serveSeries } from "#/test/series";
+import {
+	arrangeSeries,
+	capturePatches,
+	LABELS,
+	openSheet,
+	serveSeries,
+	serveTypeSeries,
+} from "#/test/series";
 import { server } from "#/test/server";
 import { readSeriesDraft } from "./series-draft-store";
 
@@ -168,6 +175,21 @@ test("Undo takes back the last edit, leaving the draft as it was", async () => {
 	expect(await cell(1)).toHaveTextContent("0.2");
 });
 
+test("Ctrl+Z in the panel's grid undoes its series cells", async () => {
+	// Arrange
+	await openPanel();
+	await typeInto(1, "0.5");
+	await waitFor(() => expect(draftChanges()).toBeDefined());
+	const user = userEvent.setup();
+	await user.click(await cell(2));
+
+	// Act
+	await user.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	await waitFor(() => expect(draftChanges()).toBeUndefined());
+});
+
 test("a cell that is not a number is marked on the cell and counted", async () => {
 	// Arrange
 	const sheet = await openPanel();
@@ -199,4 +221,115 @@ test("the chart and statistics follow the edited cells", async () => {
 			sheet.getByText("Max", { selector: "dt" }).nextElementSibling,
 		).toHaveTextContent("0.9"),
 	);
+});
+
+const WRITES = [
+	["Load from CSV", "dialog", /^Upload /],
+	["Copy from another series", "dialog", "Copy from another series"],
+	["Remove series", "alertdialog", "Remove the p_max_pu series of ES1-solar?"],
+] as const;
+
+test.each(WRITES)(
+	"%s first asks about the series' unsaved cells, and Discard edits drops them and goes on",
+	async (button, role, name) => {
+		// Arrange
+		const sheet = await openPanel();
+		await typeInto(1, "0.5");
+		await waitFor(() => expect(draftChanges()).toBeDefined());
+
+		// Act
+		await userEvent.click(sheet.getByRole("button", { name: button }));
+		const ask = within(
+			await screen.findByRole("alertdialog", {
+				name: "Unsaved edits to ES1-solar",
+			}),
+		);
+		expect(
+			ask.getByText(/1 cell of p_max_pu is in the series draft/),
+		).toBeInTheDocument();
+		await userEvent.click(ask.getByRole("button", { name: "Discard edits" }));
+
+		// Assert
+		expect(await screen.findByRole(role, { name })).toBeInTheDocument();
+		expect(draftChanges()).toBeUndefined();
+	},
+);
+
+test("Cancel on the question keeps the cells and opens nothing", async () => {
+	// Arrange
+	const sheet = await openPanel();
+	await typeInto(1, "0.5");
+	await waitFor(() => expect(draftChanges()).toBeDefined());
+	await userEvent.click(sheet.getByRole("button", { name: "Load from CSV" }));
+	const ask = within(await screen.findByRole("alertdialog"));
+
+	// Act
+	await userEvent.click(ask.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+	expect(screen.queryByRole("dialog", { name: /^Upload / })).toBeNull();
+	expect(draftChanges()).toEqual({
+		generators: { p_max_pu: { "ES1-solar": { "1": "0.5" } } },
+	});
+});
+
+test("Save draft… writes the cells as one version with If-Match, then goes on", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.1, 0.2, 0.3], LABELS);
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches();
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await cell(0);
+	await typeInto(1, "0.5");
+	await waitFor(() => expect(draftChanges()).toBeDefined());
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Copy from another series" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Save draft…",
+		}),
+	);
+	const save = within(await screen.findByRole("dialog", { name: /^Save / }));
+	await userEvent.click(
+		save.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Copy from another series" }),
+	).toBeInTheDocument();
+	expect(patches).toHaveLength(1);
+	expect(patches[0]?.ifMatch).toBe('"v-7"');
+	expect(patches[0]?.body).toEqual({
+		generators: { p_max_pu: { "ES1-solar": [0.1, 0.5, 0.3] } },
+	});
+	expect(draftChanges()).toBeUndefined();
+});
+
+test("another series' cells in the draft raise no question", async () => {
+	// Arrange
+	const sheet = await openPanel();
+	await typeInto(1, "0.5");
+	await waitFor(() => expect(draftChanges()).toBeDefined());
+	await userEvent.click(sheet.getByRole("button", { name: "Done" }));
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Add a p_max_pu series for ES1-ccgt",
+		}),
+	);
+	const other = within(await screen.findByRole("dialog"));
+
+	// Act
+	await userEvent.click(other.getByRole("button", { name: "Load from CSV" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: /^Upload / }),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("alertdialog")).toBeNull();
 });
