@@ -59,7 +59,7 @@ def set_carrier(net: Network, generators: tuple[str, ...], carrier: Fuel) -> Net
 
 
 @step(name="testing.update_component", version=1, recovery=Recovery.RECOMPUTE)
-def update_component(
+def set_component_values(
     net: Network, component_type: str, name: str, **attributes: float | str | None
 ) -> Network:
     net.update_component(component_type, name, set=attributes)
@@ -80,7 +80,7 @@ def set_description(net: Network, description: object) -> Network:
 
 
 @step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)
-def count_components(net: Network, component_type: str) -> int:
+def calculate_component_count(net: Network, component_type: str) -> int:
     return len(net.list_components(component_type))
 
 
@@ -98,5 +98,5 @@ def save_another_version(net: Network, title: str) -> Network:
     return net
 
 
-def undecorated(net: Network) -> Network:
+def build_unchanged_network(net: Network) -> Network:
     return net

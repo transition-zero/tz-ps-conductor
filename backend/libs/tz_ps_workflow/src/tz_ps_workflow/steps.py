@@ -52,7 +52,7 @@ def load(version: NetworkRef) -> Network:
 
 
 @step(name="workflow.check", version=1, recovery=Recovery.RECOMPUTE, label="Check", group="Model")
-def check(net: Network, has_component: tuple[str, str]) -> Network:
+def check_predicate(net: Network, has_component: tuple[str, str]) -> Network:
     component_type, name = has_component
     if net.find_component(component_type, name) is None:
         raise CheckFailedError(f"the network {net.name!r} has no {component_type} {name!r}")
@@ -60,7 +60,7 @@ def check(net: Network, has_component: tuple[str, str]) -> Network:
 
 
 @step(name="workflow.change", version=1, recovery=Recovery.RECOMPUTE, label="Change", group="Model")
-def change(
+def update_component(
     net: Network, component_type: str, name: str, **attributes: Set | Add | Scale
 ) -> Network:
     """Changes static values only. An unset attribute takes Set, and never Add or Scale."""
