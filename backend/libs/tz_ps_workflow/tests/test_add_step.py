@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import threading
 import types
 from collections.abc import Callable
 from enum import Enum
@@ -405,3 +406,18 @@ def test_add_step_keeps_its_own_copy_of_a_list_argument() -> None:
     # Assert
     assert workflow._graph.steps[-1].keywords == (("description", ["gas", 1]),)
     assert copied._graph.steps[-1].keywords == (("description", ["gas", 1]),)
+
+
+class _CopiesToAnInt:
+    def __deepcopy__(self, memo: dict[int, object]) -> int:
+        return 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    [threading.Lock(), [threading.Lock()], _CopiesToAnInt()],
+    ids=["uncopyable", "uncopyable-in-a-list", "copies-to-a-plain-value"],
+)
+def test_add_step_refuses_a_value_before_it_copies_it(value: object) -> None:
+    with pytest.raises(UnsupportedValueError, match="'describe'"):
+        _start_workflow().add_step("describe", set_description, description=value)
