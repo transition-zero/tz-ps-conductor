@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from tz_ps_models.component import ComponentKey
+from tz_ps_models.errors import InvalidComponentSelectionError
 from tz_ps_models.types import NamedModel
 
 _TYPE_LABEL = "component type"
@@ -36,6 +37,12 @@ class ComponentSelection:
     name_prefix: str = ""
     limit: int | None = None
     offset: int = 0
+
+    def __post_init__(self) -> None:
+        if self.offset < 0:
+            raise InvalidComponentSelectionError(f"offset must be 0 or more, not {self.offset}")
+        if self.limit is not None and self.limit < 1:
+            raise InvalidComponentSelectionError(f"limit must be 1 or more, not {self.limit}")
 
     def is_type_selected(self, component_type: str) -> bool:
         return _normalise_type(component_type) == _normalise_type(self.component_type)

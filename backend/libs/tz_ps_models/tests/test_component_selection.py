@@ -7,6 +7,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     ComponentSelection,
+    InvalidComponentSelectionError,
     NetworkDocument,
     NetworkKey,
     NetworkModel,
@@ -65,6 +66,17 @@ def test_an_offset_past_the_end_answers_no_key_and_the_total() -> None:
 
     # Assert
     assert (page.keys, page.total) == ((), 4)
+
+
+@pytest.mark.parametrize(
+    ("limit", "offset"), [(None, -2), (0, 0), (-1, 0)], ids=["offset", "zero", "negative"]
+)
+def test_a_selection_refuses_a_negative_offset_or_a_limit_below_one(
+    limit: int | None, offset: int
+) -> None:
+    # Act / Assert
+    with pytest.raises(InvalidComponentSelectionError):
+        ComponentSelection("Generator", limit=limit, offset=offset)
 
 
 def _page_of_a_network() -> NetworkDocument:
