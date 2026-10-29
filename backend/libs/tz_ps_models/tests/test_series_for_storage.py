@@ -5,6 +5,7 @@ from typing import Any, ClassVar, Literal
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -254,5 +255,33 @@ class TestTheModelOfADumpWithSeriesInParts:
         document["parameters"].append(dict(_find_parameter(document, _GAS)))
 
         # Act / Assert
-        with pytest.raises(ValueError, match="duplicate parameter for attribute 'p_max_pu'"):
+        with pytest.raises(ValidationError, match="duplicate parameter for attribute 'p_max_pu'"):
             NetworkAwaitingSeries.parse(document)
+
+    def test_a_series_a_part_gives_twice_is_refused(self) -> None:
+        # Arrange
+        awaiting = _parse_awaiting_series(_build_network())
+        awaiting.add_series_values({_GAS: np.array([0.1, 0.2, 0.3])})
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="duplicate parameter for attribute 'p_max_pu'"):
+            awaiting.add_series_values({_GAS: np.array([0.1, 0.2, 0.3])})
+
+    def test_a_series_of_a_component_the_network_lacks_is_refused_as_the_model_refuses_it(
+        self,
+    ) -> None:
+        """A reader of a stored network reports a ValidationError as a corrupt record."""
+        # Arrange
+        document = _build_network().serialize_with_series_lengths()
+        ghost = {**_find_parameter(document, _GAS), "component_name": "ghost"}
+        document["parameters"].append(ghost)
+
+        # Act / Assert
+        with pytest.raises(ValidationError, match="no component 'ghost' of type 'Generator'"):
+            NetworkModel.parse_with_series_values(
+                document,
+                {
+                    **dict(_build_network().iterate_series_values()),
+                    SeriesIdentity("Generator", "ghost", "p_max_pu"): np.array([1.0, 2.0, 3.0]),
+                },
+            )

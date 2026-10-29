@@ -199,6 +199,19 @@ class TestAListingSurvivesAnUnreadableRecord:
         with pytest.raises(CorruptRecordError):
             warehouse.get_record(key)
 
+    def test_a_series_held_apart_twice_is_reported_as_corrupt(
+        self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
+    ) -> None:
+        """A series held in parquet is attached after the model is built, and a refusal
+        there must read as corrupt as one the model's own validator makes."""
+        # Arrange
+        warehouse._create_the_first_version(_network_with_a_long_series(), title="first")
+        _plant_a_second_entry_of_each_series_held_apart(tmp_path)
+
+        # Act / Assert
+        with pytest.raises(CorruptRecordError, match="acme/baseline"):
+            warehouse.get_version(NetworkKey(project="acme", name="baseline"))
+
     def test_loading_it_still_fails(
         self, warehouse: GitJsonNetworkWarehouse, tmp_path: Path
     ) -> None:
@@ -1102,3 +1115,39 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         assert batched == expected
         held = _run_git(tmp_path / "batched", "ls-tree", "-r", "--name-only", batched)
         assert len(held.splitlines()) == 1 + 9
+
+
+_LONG = 600
+"""Past the 512 values a stored version keeps in its document."""
+
+
+def _network_with_a_long_series() -> NetworkModel:
+    network = _network()
+    network.timesteps = tuple(f"t{index}" for index in range(_LONG))
+    load = ComponentModel(component_type="Load", name="city")
+    load.set_parameter(
+        Parameter(attribute="p_set", values=tuple(float(step) for step in range(_LONG))),
+        check_capability=False,
+    )
+    network.add_or_replace(load)
+    return network
+
+
+def _plant_a_second_entry_of_each_series_held_apart(root: Path) -> None:
+    """The partitions stay, carried by their blobs, so only the document is wrong."""
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+        git_json_network_warehouse,
+    )
+
+    key = NetworkKey(project="acme", name="baseline")
+    project_segment, name_segment = git_json_network_warehouse._build_segments(key)
+    ref = GitJsonNetworkWarehouse.build_network_current_ref(project_segment, name_segment)
+    parent = _git.find_ref_sha(root, ref)
+    assert parent is not None
+    stored = json.loads(_git.read_blob_at_path(root, parent, f"{name_segment}.json"))
+    held_apart = [entry for entry in stored["parameters"] if entry.get("form") == "parquet"]
+    assert held_apart
+    stored["parameters"] = [*stored["parameters"], *held_apart]
+    tree = _git.write_network_tree_over_partitions(root, name_segment, stored, parent)
+    commit = _git.commit_tree(root, tree, parent, "planted", "", 2)
+    _git.update_refs(root, [_git.RefUpdate(ref, commit, parent)])

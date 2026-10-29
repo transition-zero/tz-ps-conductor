@@ -328,7 +328,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def _write_version_in_one_transaction(
         self, request: UpdateRequest, parent_version_id: VersionId, staged: Staged | None
     ) -> Row[Any]:
-        prepared = await self._prepare_model_change(request, parent_version_id)
+        prepared = await self._build_change_before_locking(request, parent_version_id)
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
@@ -338,7 +338,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 await write_keyframe(connection, written.row, lineage)
             return written.row
 
-    async def _prepare_model_change(
+    async def _build_change_before_locking(
         self, request: UpdateRequest, parent_version_id: VersionId
     ) -> _PreparedChange | None:
         """Holds no lock while it compares, so neither a read nor another save waits for it. A
@@ -494,13 +494,13 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             found = await _get_version_at(connection, key, network, version_id)
             rows = await _read_rows_without_series(connection, found)
         try:
-            model = await self._read_model(key, rows)
+            model = await self._load_model(key, rows)
         except (KeyError, TypeError, ValueError) as unreadable:
             await self._validate_still_held(key, found)
             raise_logged(logger, CorruptRecordError(_build_record_identity(key, found)), unreadable)
         return NetworkVersion(network=model, version=build_version_info(found.row))
 
-    async def _read_model(self, key: NetworkKey, rows: _RowsWithoutSeries) -> NetworkModel:
+    async def _load_model(self, key: NetworkKey, rows: _RowsWithoutSeries) -> NetworkModel:
         """Reads the series outside the network lock, as a handover's copy does: a version's
         rows never change while it exists, so only a delete meanwhile can leave one out. Each
         part goes into the model before the next is read. Raises KeyError, TypeError or
