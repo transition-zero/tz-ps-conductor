@@ -100,30 +100,46 @@ def build_reference_index(
 ) -> ReferenceIndex:
     """By the references ``declared`` states. A component of a type ``declared`` does not
     hold names nothing."""
-    referring: dict[_Target, list[_ReferringAttribute]] = {}
-    required_by: dict[_Target, list[ComponentKey]] = {}
-    for component, component_type in _iterate_typed_components(components, declared):
-        values = component.metadata
-        for target, referrer in _iterate_named_targets(component.name, component_type, values):
-            attribute = _ReferringAttribute(component.component_key, referrer)
-            referring.setdefault(target, []).append(attribute)
-        for target in _iterate_required_targets(component_type, values):
-            required_by.setdefault(target, []).append(component.component_key)
-    return ReferenceIndex(referring, required_by)
+    typed = list(_iterate_typed_components(components, declared))
+    return ReferenceIndex(_build_referring(typed), _build_required_by(typed))
 
 
 def list_referrers(
     components: Iterable[ComponentModel], declared: Iterable[ComponentType], target: ComponentKey
 ) -> list[Referrer]:
-    """As ``ReferenceIndex.list_referrers``, for one target."""
-    return build_reference_index(components, declared).list_referrers(target)
+    """As ``ReferenceIndex.list_referrers``, for one target. Builds only the map it reads."""
+    typed = _iterate_typed_components(components, declared)
+    return ReferenceIndex(_build_referring(typed), {}).list_referrers(target)
 
 
 def list_dependents(
     components: Iterable[ComponentModel], declared: Iterable[ComponentType], target: ComponentKey
 ) -> list[ComponentKey]:
-    """As ``ReferenceIndex.list_dependents``, for one target."""
-    return build_reference_index(components, declared).list_dependents(target)
+    """As ``ReferenceIndex.list_dependents``, for one target. Builds only the map it reads."""
+    typed = _iterate_typed_components(components, declared)
+    return ReferenceIndex({}, _build_required_by(typed)).list_dependents(target)
+
+
+def _build_referring(
+    typed: Iterable[tuple[ComponentModel, ComponentType]],
+) -> dict[_Target, list[_ReferringAttribute]]:
+    referring: dict[_Target, list[_ReferringAttribute]] = {}
+    for component, component_type in typed:
+        values = component.metadata
+        for target, referrer in _iterate_named_targets(component.name, component_type, values):
+            attribute = _ReferringAttribute(component.component_key, referrer)
+            referring.setdefault(target, []).append(attribute)
+    return referring
+
+
+def _build_required_by(
+    typed: Iterable[tuple[ComponentModel, ComponentType]],
+) -> dict[_Target, list[ComponentKey]]:
+    required_by: dict[_Target, list[ComponentKey]] = {}
+    for component, component_type in typed:
+        for target in _iterate_required_targets(component_type, component.metadata):
+            required_by.setdefault(target, []).append(component.component_key)
+    return required_by
 
 
 def _build_target(key: ComponentKey) -> _Target:
