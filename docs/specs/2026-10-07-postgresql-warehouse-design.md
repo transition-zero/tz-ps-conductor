@@ -11,7 +11,7 @@ A third warehouse backend beside the git and JSON backends. It stores in one Pos
 
 A series is one list of numbers, one number for each timestep of the network. An input series is one a person supplies, such as the hourly demand of a load. An output series is one a solve produces, such as the hourly power of a generator.
 
-Every write is one transaction. SQL can search across networks and across versions. The warehouse ports gain an async form and keep their sync form as a wrapper of it, so the HTTP API, the Python API in `tz_ps_composer` and the OpenAPI contract do not change.
+Every write is one transaction. The schema lets SQL search across networks and across versions, and section 9 designs that search for a later part. The warehouse ports gain an async form and keep their sync form as a wrapper of it, so the HTTP API, the Python API in `tz_ps_composer` and the OpenAPI contract do not change.
 
 ## 2. Decisions
 
@@ -26,7 +26,7 @@ Every write is one transaction. SQL can search across networks and across versio
 | What a save writes | Only the values that changed. An unchanged value writes nothing. |
 | Inputs and outputs | One table. An output is a parameter like any other, marked `is_output`. |
 | Keyframes | One mechanism for reads. A keyframe lists the rows in one version and never changes. A save writes one every N changes. There is no current keyframe; section 4.3 says why. |
-| Search | One search, across networks and across versions: which versions hold a value. Parity with the searches tz-core serves is not a goal of this epic. |
+| Search | None in this epic. Section 9 designs one search, across networks and across versions: which versions hold a value. A later part builds it when a route needs it. Parity with the searches tz-core serves is not a goal. |
 | Series rows | Arrays in PostgreSQL. Parquet in the object store through pg_lake is recorded in section 10 as a possible later move. |
 | Driver | asyncpg, through SQLAlchemy's async engine. The warehouse ports gain an async form; the sync form stays, as a wrapper. |
 | Run store | Moves to the same PostgreSQL database, in one Alembic environment with the warehouse. The git and JSON warehouses keep their SQLite run store. |
@@ -522,7 +522,7 @@ The application talks to PostgreSQL through asyncpg, the driver of section 3, an
 
 ## 9. Search
 
-This epic builds one search: which versions, in any network, hold a value that matches a condition. Parity with the searches tz-core serves is not a goal of this epic. A later part adds each of those searches when a route needs it.
+This epic builds no search. This section designs one search for a later part, which builds it when a route needs it: which versions, in any network, hold a value that matches a condition. That part also tests the search across branches. Parity with the searches tz-core serves is not a goal of this epic. A later part adds each of those searches when a route needs it.
 
 A condition applies to one attribute's value, such as `p_nom > 500` or `carrier = 'gas'`. Section 4.2 gives each attribute value its own row with the value in a typed column, so a condition is an index condition on that column and not a scan of a JSON document for each component. The condition runs on the value rows and finds each distinct row once. A condition on a number reads the `(attribute, number_value)` index, and a condition on a text reads the `(attribute, text_value)` index. A condition on a boolean reads the rows of its attribute through the first column of either index. A value that changed 300 times is 300 rows. Then the GIN index on `ancestors` maps each row to the versions that hold it: every version of the same network that descends from the version that added it, minus every version that descends from one of its removals.
 
@@ -598,7 +598,9 @@ Option B stays recorded as a possible later move, not a planned one. pg_lake has
 | `command_timeout_seconds` (asyncpg `command_timeout`) | 60 seconds | Longer than one statement of a call. It ends a statement that waits on a lock or on a lost server. The test before use obeys it too. |
 | `call_timeout_seconds` (one call of the sync form) | 300 seconds | `EventLoopThread` cancels a call that runs longer. It ends a call that waits on something the driver's limits do not cover. |
 
-A solve's publish holds the advisory lock on its attempt for the whole call. It holds that lock on a connection that a second engine opens outside the pool, with the same connect and command timeouts. A publish therefore needs one pooled connection, and a pool of one still serves it. The server needs one more connection for each publish that runs.
+The warehouse and the run store that `build_persistence` builds share one engine, so these values size one pool for the process. `build_warehouse` and `build_run_store` called alone each start an engine of their own.
+
+A solve's publish holds the advisory lock on its attempt for the whole call. It holds that lock on a connection that a second engine opens outside the pool, with the same connect and command timeouts. The second engine starts and stops with the first. A publish therefore needs one pooled connection, and a pool of one still serves it. The server needs one more connection for each publish that runs.
 
 When a call of the sync form passes a limit, it raises `StorageTimeoutError`, a subclass of `TimeoutError`. The cause holds the timeout that the driver or the wait raised.
 
@@ -612,7 +614,7 @@ This part leaves three items to a later part:
 
 **Contract.** The suites run against PostgreSQL through the `_both_warehouses` fixture, with `keeps_every_version=True`, through the sync wrappers of the async ports. CI runs an embedded PostgreSQL package on every runner, Linux and Windows alike; part 2 of section 14 chooses the package. One async smoke test for each backend calls the async form directly. The suites include `test_warehouse_series_change.py` and `test_warehouse_timesteps_change.py`, so a slice is refused, cut and renumbered as the other adapters do it.
 
-**Lineage.** A read on each branch after a removal on one branch. The same row removed on two branches. A keyframe boundary: the version before, the keyframe, and the version after read the same rows. `delete_version` of a version that owns a keyframe. The search of section 9 across branches. A save that changes one attribute of an unsolved network writes exactly three rows. An unedited copy of a solved version writes one version row and nothing else, and reads back with the results. A solve writes one removal row for each of the parent's outputs. Two networks with the same version numbers never see each other's rows.
+**Lineage.** A read on each branch after a removal on one branch. The same row removed on two branches. A keyframe boundary: the version before, the keyframe, and the version after read the same rows. `delete_version` of a version that owns a keyframe. A save that changes one attribute of an unsolved network writes exactly three rows. An unedited copy of a solved version writes one version row and nothing else, and reads back with the results. A solve writes one removal row for each of the parent's outputs. Two networks with the same version numbers never see each other's rows.
 
 **Keyframes.** Every keyframe equals the lineage read from the root of the version it is exact for, after every kind of save, and still does after a thousand later saves. The first version gets a keyframe. A save whose count reaches N writes one, a run's save that lost the race included. A read of the current version equals its lineage read from the root.
 
@@ -624,7 +626,7 @@ This part leaves three items to a later part:
 |---|---|
 | A read of the current version after 10 versions and after 1,000 versions of one-attribute edits | The second takes at most twice the first. |
 | A read of version 10 after 1,000 later versions | The same bound. An old version does not get slower as history grows. This is the keyframe test, and it tunes N. |
-| The section 9 search with 1 network and with 100 networks of 100 versions each | Grows with the matches, not with the versions: at most ten times, for a hundred times the versions. |
+| The section 9 search, once a part builds it, with 1 network and with 100 networks of 100 versions each | Grows with the matches, not with the versions: at most ten times, for a hundred times the versions. |
 | A person's save of one attribute, against a network with 10 versions and with 1,000 | Flat. |
 | A run's save of 8,000 output series | Under a fixed budget, measured on the CI runner and recorded in the test. |
 | Database size after 100 solved versions, from `pg_total_relation_size` | Inputs stay under 10 MB; outputs grow linearly and nothing else does. |
@@ -653,5 +655,5 @@ The numbers in this document rest on these estimates, not yet confirmed against 
 3. `NetworkWarehouse` with lineage reads, the first keyframe and a person's save; no series.
 4. Value rows for series, the handover crossings, a run's save, `write_handover`, `SeriesChange` and `TimestepsChange`.
 5. Keyframes and `delete_version`. The performance tests of section 12 are left to a later nightly job.
-6. The search of section 9, behind a port.
+6. Not built in this epic: the search of section 9, behind a port. A later part builds it when a route needs it.
 7. The run store on PostgreSQL, in the same database and the same Alembic environment.

@@ -432,13 +432,13 @@ def test_a_restart_between_reading_the_lines_and_the_count_is_not_mixed_into_one
         1,
         [LogLine(at=datetime.now(UTC), source=LogSource.SOLVER, text="first try")],
     )
-    count_the_restarts = sqlite_run_store._count_the_restarts
+    count_the_restarts = sqlite_run_store._read_restart_count
 
     def restart_then_count(connection: Connection, attempt: JobAttempt) -> int:
         SqliteRunStore(database_url).restart_log(submission.job_id, 1)
         return count_the_restarts(connection, attempt)
 
-    monkeypatch.setattr(sqlite_run_store, "_count_the_restarts", restart_then_count)
+    monkeypatch.setattr(sqlite_run_store, "_read_restart_count", restart_then_count)
 
     # Act
     log = store.read_log(submission.run_id, limit=10)

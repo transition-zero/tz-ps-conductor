@@ -17,7 +17,7 @@ from typing import TypeVar, cast
 
 import tz_ps_datawarehouse as datawarehouse
 from pydantic import ValidationError
-from tz_ps_datawarehouse import ImportStore, StorageConfig, Warehouse, WarehouseKind
+from tz_ps_datawarehouse import ImportStore, Persistence, StorageConfig, Warehouse, WarehouseKind
 from tz_ps_durable_runner import DbosImportExecutor, DurableConfig
 from tz_ps_local_objectstore import LocalObjectStore
 from tz_ps_models import Config
@@ -66,13 +66,12 @@ REPLACEMENT_KEY = "storage"
 
 ConfigType = TypeVar("ConfigType", bound=Config)
 
-# Reentrant: get_warehouse() holds it and build_warehouse() re-enters via get_config().
+# Reentrant: get_persistence() holds it and build_persistence() re-enters via get_config().
 _lock = threading.RLock()
 _sections: dict[str, object] | None = None
 _runner: Runner | None = None
-_warehouse: Warehouse | None = None
+_persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
-_import_store: ImportStore | None = None
 _root_lock: RootLock | None = None
 
 
@@ -217,24 +216,28 @@ def stop_runner() -> None:
         _runner = None
 
 
-def get_warehouse() -> Warehouse:
-    global _warehouse
+def get_persistence() -> Persistence:
+    global _persistence
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
     configure_logging(build_logging_config())
     discover_frameworks()
     with _lock:
-        if _warehouse is None:
-            _warehouse = build_warehouse()
-        return _warehouse
+        if _persistence is None:
+            _persistence = build_persistence()
+        return _persistence
 
 
-def stop_warehouse() -> None:
-    global _warehouse
+def get_warehouse() -> Warehouse:
+    return get_persistence().warehouse
+
+
+def stop_persistence() -> None:
+    global _persistence
     with _lock:
-        if _warehouse is not None:
-            _warehouse.stop()
-        _warehouse = None
+        if _persistence is not None:
+            _persistence.stop()
+        _persistence = None
 
 
 def start_root_lock() -> None:
@@ -267,11 +270,7 @@ def get_series_staging_space() -> SeriesStagingSpace:
 
 
 def get_import_store() -> ImportStore:
-    global _import_store
-    with _lock:
-        if _import_store is None:
-            _import_store = datawarehouse.build_import_store(get_config(StorageConfig))
-        return _import_store
+    return get_persistence().import_store
 
 
 def get_import_staging_space() -> ImportStagingSpace:
@@ -287,20 +286,19 @@ def get_import_executor() -> ImportExecutor:
 
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _object_store, _import_store, _frameworks_discovered
+    global _sections, _object_store, _frameworks_discovered
     with _lock:
         try:
             stop_runner()
         finally:
             try:
-                stop_warehouse()
+                stop_persistence()
                 stop_telemetry()
             finally:
                 stop_root_lock()
                 _frameworks_discovered = False
                 _sections = None
                 _object_store = None
-                _import_store = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -374,7 +372,7 @@ def _build_durable_runner_dependencies(
     return DurableRunnerDependencies(
         storage=storage,
         object_store=object_store,
-        runs=datawarehouse.build_run_store(storage, config.log_cap),
+        runs=get_persistence().run_store,
         networks=get_warehouse().networks,
         projects=get_warehouse().projects,
         solvers=build_solvers(storage, object_store),
@@ -398,13 +396,13 @@ def _build_import_steps() -> ImportSteps:
     )
 
 
-def build_warehouse() -> Warehouse:
+def build_persistence() -> Persistence:
     configure_logging(build_logging_config())
     storage = _build_warehouse_storage_config()
     logger.info(
         "opening a %s warehouse at %s", storage.warehouse_kind.value, storage.warehouse_location
     )
-    return datawarehouse.build_warehouse(storage)
+    return datawarehouse.build_persistence(storage, get_config(DurableConfig).log_cap)
 
 
 def _build_warehouse_storage_config() -> StorageConfig:

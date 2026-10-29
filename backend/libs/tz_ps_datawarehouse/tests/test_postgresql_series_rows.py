@@ -51,6 +51,7 @@ from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "series_rows_fw"
 KEY = NetworkKey(project="acme", name="baseline")
+RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 WIND = ComponentKey(name="wind", component_type="Generator")
 CAPABLE = frozenset({"p", "p_max_pu"})
@@ -101,7 +102,9 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 
 @pytest.fixture()
-def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
+def warehouse(
+    postgresql_url: str, tmp_path: Path, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
@@ -111,6 +114,7 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     )
     try:
         built.projects.create(ProjectModel(name=KEY.project))
+        record_postgresql_run(RUN)
         yield built
     finally:
         built.stop()
@@ -160,7 +164,7 @@ def _solve(
     parent = warehouse.networks.get_record(KEY).version.version_id
     return warehouse.networks.update(
         KEY,
-        SolveResult(RunAttempt(run_id="run-1", attempt_id=attempt), handover),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id=attempt), handover),
         "results",
         parent_version_id=parent,
     ).version_id
