@@ -596,6 +596,7 @@ const ColumnRow = memo(function ColumnRow({
 	step: number;
 	onTarget: (index: number, target: string) => void;
 }) {
+	const [picking, setPicking] = useState(false);
 	const preview =
 		step > 0
 			? Math.max(2, Math.round((PREVIEW_DAYS * 86_400_000) / step))
@@ -619,6 +620,8 @@ const ColumnRow = memo(function ColumnRow({
 				)}
 			</div>
 			<Select
+				open={picking}
+				onOpenChange={setPicking}
 				value={target === NOT_IMPORTED ? NONE : target}
 				onValueChange={(next) => {
 					if (next !== null) {
@@ -636,12 +639,16 @@ const ColumnRow = memo(function ColumnRow({
 					</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
-					<SelectItem value={NONE}>Not imported</SelectItem>
-					{names.map((option) => (
-						<SelectItem key={option} value={option}>
-							{option}
-						</SelectItem>
-					))}
+					{picking && (
+						<>
+							<SelectItem value={NONE}>Not imported</SelectItem>
+							{names.map((option) => (
+								<SelectItem key={option} value={option}>
+									{option}
+								</SelectItem>
+							))}
+						</>
+					)}
 				</SelectContent>
 			</Select>
 			<ColumnResult row={row} noun={noun} />
