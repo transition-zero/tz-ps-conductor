@@ -470,7 +470,7 @@ Reversible, and listed for the owner to overturn:
 
 - `frontend/package.json`: the chart library, pinned exactly (decision 2).
 - `frontend/src/lib/chart` (new, decision 2A): a line chart with min–max reduction, a time axis,
-  hover and drag to zoom; a layer row in `scripts/check-boundaries.ts` and `frontend/CLAUDE.md`.
+  hover and drag to zoom; an import rule in `scripts/check-boundaries.ts` and `frontend/CLAUDE.md` confining `uplot` to this directory.
 - `frontend/src/features/components/grid`: the visible Add series button, the "Series · N" chip,
   the header's series count; Edit series on the type grid page.
 - `frontend/src/features/series`:

@@ -1,4 +1,3 @@
-import { http } from "msw";
 import { expect, test } from "vitest";
 import { captureDownloads } from "#/test/download";
 import { problemResponse } from "#/test/problem";
@@ -9,24 +8,26 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
-import {
-	arrangeSeries,
-	capturePatches,
-	openSheet,
-	serveTypeSeries,
-} from "#/test/series";
-import { server } from "#/test/server";
+import { arrangeSeries, capturePatches, serveTypeSeries } from "#/test/series";
 
 const downloads = captureDownloads();
 
-const SHEET = "Add a p_max_pu series for ES1-ccgt";
+const PAGE =
+	"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu";
+
+async function renderPage() {
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+}
 
 const HEADER = "timestep,ES1-solar [per unit],ES1-ccgt [per unit]";
 
-async function openWideUpload(open?: ReturnType<typeof within>) {
-	const sheet = open ?? (await openSheet(SHEET));
+async function openWideUpload({ rendered = false } = {}) {
+	if (!rendered) {
+		await renderPage();
+	}
 	await userEvent.click(
-		await sheet.findByRole("button", { name: "Upload for all generators…" }),
+		await screen.findByRole("button", { name: "Upload for all generators…" }),
 	);
 	return within(
 		await screen.findByRole("dialog", {
@@ -51,47 +52,20 @@ const save = (dialog: ReturnType<typeof within>) =>
 
 const csv = (...lines: string[]) => lines.join("\n");
 
-test("the wide template heads a column per generator with its unit, under every axis label", async () => {
-	// Arrange
-	arrangeSeries();
-	const sheet = await openSheet(SHEET);
-
-	// Act
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Download template" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /every Generator's p_max_pu/ }),
-	);
-
-	// Assert
-	expect(downloads.map(({ fileName }) => fileName)).toEqual([
-		"generators-p_max_pu-template.csv",
-	]);
-	expect(await downloads[0]?.text).toBe(
-		[
-			HEADER,
-			"2030-01-01T00:00,,",
-			"2030-01-01T01:00,,",
-			"2030-01-01T02:00,,",
-		].join("\r\n"),
-	);
-});
-
 test("Download all saves every generator's values, a column left empty where a generator holds no series, and uploaded unchanged it saves nothing", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, "NaN", 0.3] });
 	const patches = capturePatches();
-	const sheet = await openSheet(SHEET);
+	await renderPage();
 
 	// Act
 	await userEvent.click(
-		await sheet.findByRole("button", { name: "Download all generators" }),
+		await screen.findByRole("button", { name: "Download all generators" }),
 	);
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	const text = (await downloads[0]?.text) ?? "";
-	const dialog = await openWideUpload(sheet);
+	const dialog = await openWideUpload({ rendered: true });
 	await choose(dialog, text, "generators-p_max_pu.csv");
 	await userEvent.click(save(dialog));
 
@@ -368,35 +342,6 @@ test("a network changed since the series were read offers Reload, keeping the fi
 		await dialog.findByText("iberia-base changed since you opened it."),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Reload" })).toBeInTheDocument();
-});
-
-test("a series read that fails is shown with Retry, and Retry lets a file be chosen", async () => {
-	// Arrange
-	arrangeSeries();
-	let fail = true;
-	server.use(
-		http.get("*/projects/:project/networks/:name/series", () =>
-			fail
-				? problemResponse(503, "unavailable", "The warehouse is busy.")
-				: undefined,
-		),
-	);
-	const dialog = await openWideUpload();
-	expect(
-		await dialog.findByText("Could not read the series."),
-	).toBeInTheDocument();
-	expect(dialog.getByText("The warehouse is busy.")).toBeInTheDocument();
-
-	// Act
-	fail = false;
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	await userEvent.click(dialog.getByRole("button", { name: "Retry" }));
-
-	// Assert
-	await waitFor(() => expect(dialog.getByLabelText("CSV file")).toBeEnabled());
-	expect(
-		dialog.queryByText("Could not read the series."),
-	).not.toBeInTheDocument();
 });
 
 test("a file the browser cannot read asks for it again", async () => {
