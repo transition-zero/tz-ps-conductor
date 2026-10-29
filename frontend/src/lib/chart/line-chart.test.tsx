@@ -146,3 +146,34 @@ test("the line takes its colour from the theme's chart token and follows a chang
 	expect(light).toContain("rgb(1,2,3)");
 	expect(strokeColours()).toContain("rgb(4,5,6)");
 });
+
+test("zooming refits the y range to the points inside the window", async () => {
+	// Arrange
+	restoreBox = stubChartBox(WIDTH, 160);
+	const labels = hourly(100);
+	const xs = labels.map((label) => Date.parse(`${label}Z`) / 1000);
+	const ys = labels.map((_, index) => (index < 50 ? 1 + (index % 2) : 1000));
+	const { container } = renderWithQuery(
+		<LineChart
+			labels={labels}
+			values={ys}
+			points={{ xs, ys }}
+			label="p_max_pu"
+		/>,
+	);
+	await settle();
+	const element = container.querySelector<HTMLElement>("[data-chart]");
+	const over = container.querySelector<HTMLElement>(".u-over") as HTMLElement;
+	const top = () => Number(String(element?.dataset.yRange).split(",")[1]);
+	const whole = top();
+
+	// Act
+	fireEvent.mouseDown(over, { clientX: 100, clientY: 50 });
+	fireEvent.mouseMove(over, { clientX: 160, clientY: 50, movementX: 60 });
+	fireEvent.mouseUp(document, { clientX: 160, clientY: 50 });
+	await settle();
+
+	// Assert
+	expect(whole).toBeGreaterThan(900);
+	expect(top()).toBeLessThan(10);
+});

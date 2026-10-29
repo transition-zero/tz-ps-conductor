@@ -148,7 +148,6 @@ function drawChart(
 		initialSteps !== undefined && initialSteps < xs.length
 			? [xs[0] as number, xs[initialSteps - 1] as number]
 			: undefined;
-	const [pointsLow, pointsHigh] = extent(points?.ys);
 	let kept: number[] = [];
 
 	const view = (buckets: number): uPlot.AlignedData => {
@@ -181,6 +180,10 @@ function drawChart(
 				...(points !== undefined && {
 					y: {
 						range: (_u: uPlot, min: number | null, max: number | null) => {
+							const [pointsLow, pointsHigh] = extent(
+								points,
+								zoom ?? [xs[0] as number, xs[last] as number],
+							);
 							const low = Math.min(min ?? pointsLow, pointsLow);
 							const high = Math.max(max ?? pointsHigh, pointsHigh);
 							return Number.isFinite(low) && Number.isFinite(high)
@@ -213,6 +216,7 @@ function drawChart(
 			hooks: {
 				draw: [
 					(u) => {
+						element.dataset.yRange = `${u.scales.y?.min},${u.scales.y?.max}`;
 						if (points !== undefined) {
 							element.dataset.markers = String(
 								drawPoints(u, points, token("--warning-accent")),
@@ -280,12 +284,17 @@ function drawChart(
 	};
 }
 
-function extent(ys: ArrayLike<number> | undefined): [number, number] {
+// The y extent of the points inside the x window, as drawPoints shows them.
+function extent(
+	points: ChartPoints | undefined,
+	[from, to]: [number, number],
+): [number, number] {
 	let low = Number.POSITIVE_INFINITY;
 	let high = Number.NEGATIVE_INFINITY;
-	for (let index = 0; index < (ys?.length ?? 0); index += 1) {
-		const y = ys?.[index] as number;
-		if (Number.isFinite(y)) {
+	for (let index = 0; index < (points?.ys.length ?? 0); index += 1) {
+		const x = points?.xs[index] as number;
+		const y = points?.ys[index] as number;
+		if (x >= from && x <= to && Number.isFinite(y)) {
 			low = Math.min(low, y);
 			high = Math.max(high, y);
 		}

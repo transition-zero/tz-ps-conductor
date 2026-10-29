@@ -1,5 +1,5 @@
 import { useStore } from "@tanstack/react-form";
-import { type RefObject, useMemo, useRef } from "react";
+import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
 import { FieldControl } from "#/features/forms/field-message";
@@ -27,7 +27,7 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, parseCsv } from "./csv";
+import { type CsvRead, type CsvTable, parseCsv, readValue } from "./csv";
 import {
 	axisSpan,
 	type Between,
@@ -95,13 +95,52 @@ interface LoadValues {
 	between: Between;
 }
 
-function fileProblem(file: File): string | undefined {
+const NO_TIME_NOTE = "No time column, so values were read in timestep order.";
+
+function fileProblem(file: File | undefined): string | undefined {
+	if (file === undefined) {
+		return undefined;
+	}
 	if (!file.name.toLowerCase().endsWith(".csv")) {
 		return "Choose a .csv file.";
 	}
 	return file.size > MAX_BYTES
 		? "The file is over 50 MB, the most a load takes."
 		: undefined;
+}
+
+// A lone numeric column holding one value per timestep, as a table keyed by the
+// network's own timesteps.
+function byTimestep(
+	table: CsvTable,
+	labels: readonly string[],
+): CsvTable | undefined {
+	if (table.columns !== 1) {
+		return undefined;
+	}
+	const head = table.rows[0];
+	const headed = tableHeaders(table) !== undefined;
+	const body = headed ? table.rows.slice(1) : table.rows;
+	if (
+		body.length !== labels.length ||
+		body.some(
+			({ cells }) => readValue(cells[0] ?? "", table.delimiter) === undefined,
+		)
+	) {
+		return undefined;
+	}
+	const rows = body.map(({ row, cells }, index) => ({
+		row,
+		cells: [labels[index] ?? "", cells[0] ?? ""],
+	}));
+	return {
+		...table,
+		columns: 2,
+		rows:
+			headed && head !== undefined
+				? [{ row: head.row, cells: ["", head.cells[0] ?? ""] }, ...rows]
+				: rows,
+	};
 }
 
 function shown(value: ExtendedFloat): string {
@@ -125,6 +164,7 @@ function versionDescription(
 	fit: Fit,
 	column: FittedColumn,
 	name: string,
+	positional: boolean,
 ): string {
 	const between = !fit.offers.between
 		? []
@@ -134,6 +174,7 @@ function versionDescription(
 	return [
 		`Loaded from ${file.name}, column ${name}: ${fileSpan(fit)}.`,
 		...between,
+		...(positional ? [NO_TIME_NOTE] : []),
 		...fitSummary(fit, column),
 	].join(" ");
 }
@@ -208,8 +249,8 @@ function LoadSeries({
 		if (file === undefined || form.state.isSubmitting) {
 			return;
 		}
-		form.setFieldValue("file", file);
 		form.setFieldValue("table", undefined);
+		form.setFieldValue("file", file);
 		if (fileProblem(file) !== undefined) {
 			return;
 		}
@@ -232,17 +273,22 @@ function LoadSeries({
 		form.store,
 		(state) => state.values,
 	);
-	const parsed = table !== undefined && "rows" in table ? table : undefined;
+	const read = table !== undefined && "rows" in table ? table : undefined;
+	const positional = useMemo(
+		() => (read === undefined ? undefined : byTimestep(read, axis.labels)),
+		[read, axis],
+	);
+	const parsed = positional ?? read;
 	const names = useMemo(() => {
-		if (parsed === undefined) {
+		if (read === undefined) {
 			return [];
 		}
-		const headers = tableHeaders(parsed);
+		const headers = tableHeaders(read);
 		return Array.from(
-			{ length: parsed.columns },
+			{ length: read.columns },
 			(_, index) => headers?.[index] || `Column ${index + 1}`,
 		);
-	}, [parsed]);
+	}, [read]);
 	const fit = useMemo(
 		() =>
 			parsed === undefined || parsed.columns < 2
@@ -264,15 +310,12 @@ function LoadSeries({
 		[fitted, good],
 	);
 
-	const zoneProblem =
-		file === undefined
-			? undefined
-			: (fileProblem(file) ??
-				(table !== undefined && "problem" in table
-					? table.problem
-					: parsed !== undefined && parsed.columns < 2
-						? "The file needs a time column and a value column."
-						: undefined));
+	const tableProblem =
+		table !== undefined && "problem" in table
+			? table.problem
+			: parsed !== undefined && parsed.columns < 2
+				? "The file needs a time column and a value column."
+				: undefined;
 	const timeProblem =
 		fit !== undefined && "problem" in fit ? fit.problem : undefined;
 	const valueProblem =
@@ -285,11 +328,14 @@ function LoadSeries({
 						file,
 						fitted,
 						good,
-						names[value] ?? "",
+						names[positional === undefined ? value : 0] ?? "",
+						positional !== undefined,
 					),
 				}
 			: undefined;
-	readyRef.current = ready;
+	useEffect(() => {
+		readyRef.current = ready;
+	}, [ready]);
 
 	const select = (
 		id: string,
@@ -350,28 +396,39 @@ function LoadSeries({
 				onReload={() => void reload()}
 				refusal={refusal.form}
 			/>
-			<Field data-invalid={zoneProblem !== undefined}>
-				<FieldLabel htmlFor="load-series-file">File</FieldLabel>
-				<FieldControl error={zoneProblem} place="top-end">
-					<FileDropZone
-						id="load-series-file"
-						accept={[".csv"]}
-						file={file}
-						detail={
-							parsed === undefined
-								? undefined
-								: `${plural(parsed.rows.length - (tableHeaders(parsed) === undefined ? 0 : 1), "row")} · ${plural(parsed.columns, "column")}`
-						}
-						over={over}
-						labels={{
-							prompt: "Drop a .csv file of up to 50 MB here, or",
-							overHint: "Drop anywhere on this dialog.",
-						}}
-						onFiles={(files) => load(files[0])}
-					/>
-				</FieldControl>
-			</Field>
-			{parsed !== undefined && parsed.columns >= 2 && (
+			<form.Field
+				name="file"
+				validators={{ onChange: ({ value }) => fileProblem(value) }}
+			>
+				{(field) => {
+					const message = field.state.meta.errors[0] ?? tableProblem;
+					return (
+						<Field data-invalid={message !== undefined}>
+							<FieldLabel htmlFor="load-series-file">File</FieldLabel>
+							<FieldControl error={message} place="top-end">
+								<FileDropZone
+									id="load-series-file"
+									accept={[".csv"]}
+									file={field.state.value}
+									detail={
+										read === undefined
+											? undefined
+											: `${plural(read.rows.length - (tableHeaders(read) === undefined ? 0 : 1), "row")} · ${plural(read.columns, "column")}`
+									}
+									over={over}
+									labels={{
+										prompt: "Drop a .csv file of up to 50 MB here, or",
+										overHint: "Drop anywhere on this dialog.",
+									}}
+									onBlur={field.handleBlur}
+									onFiles={(files) => load(files[0])}
+								/>
+							</FieldControl>
+						</Field>
+					);
+				}}
+			</form.Field>
+			{read !== undefined && read.columns >= 2 && (
 				<div className="grid gap-3 sm:grid-cols-2">
 					{select(
 						"load-series-time",
@@ -400,6 +457,7 @@ function LoadSeries({
 				<FitSection
 					fit={fitted}
 					column={good}
+					positional={positional !== undefined}
 					onYearsChange={(next) => form.setFieldValue("years", next)}
 					onBetweenChange={(next) => form.setFieldValue("between", next)}
 				/>
@@ -440,7 +498,7 @@ function LoadSeries({
 			)}
 			<form.Subscribe selector={(state) => state.isSubmitting}>
 				{(submitting) => (
-					<DialogFooter>
+					<DialogFooter className="sticky -bottom-4 z-10 bg-muted">
 						<Button
 							type="button"
 							variant="outline"
@@ -503,15 +561,20 @@ function Choice<T extends string>({
 function FitSection({
 	fit,
 	column,
+	positional,
 	onYearsChange,
 	onBetweenChange,
 }: {
 	fit: Fit;
 	column: FittedColumn;
+	positional: boolean;
 	onYearsChange: (years: YearMatch) => void;
 	onBetweenChange: (between: Between) => void;
 }) {
-	const notes = fitSummary(fit, column);
+	const notes = [
+		...(positional ? [NO_TIME_NOTE] : []),
+		...fitSummary(fit, column),
+	];
 	return (
 		<section
 			aria-labelledby="load-series-fit"

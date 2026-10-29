@@ -1,7 +1,8 @@
-import { act } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test } from "vitest";
 import { drawnLine, stubChartBox } from "#/test/canvas";
+import { drop } from "#/test/drop";
 import { problemResponse } from "#/test/problem";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import { arrangeSeries, LABELS, openSheet, serveSeries } from "#/test/series";
@@ -294,4 +295,113 @@ test("a 412 offers to reload, and a load after it sends the version read then", 
 	// Assert
 	await waitFor(() => expect(writes).toHaveLength(2));
 	expect(writes.map(({ ifMatch }) => ifMatch)).toEqual(['"v-7"', '"v-8"']);
+});
+
+function dropOnDialog(file: File) {
+	fireEvent.drop(screen.getByRole("dialog", { name: /^Load / }), {
+		dataTransfer: drop(file),
+	});
+}
+
+test("a file dropped anywhere on the dialog goes through the file field's extension check", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+
+	// Act
+	dropOnDialog(new File(["x"], "solar.txt"));
+
+	// Assert
+	expect(await dialog.findByText("Choose a .csv file.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+
+	// Act
+	dropOnDialog(new File([THREE_HOURLY_2019], "solar.csv"));
+	await act(async () => {});
+
+	// Assert
+	expect(await dialog.findByText("2 rows · 3 columns")).toBeInTheDocument();
+	expect(dialog.queryByText("Choose a .csv file.")).not.toBeInTheDocument();
+});
+
+test("a lone numeric column with one value per timestep is read in timestep order", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+
+	// Act
+	await choose(dialog, ["pv", "5", "4", "3", "2", "1", "0"].join("\n"));
+
+	// Assert
+	expect(dialog.getByText("6 rows · 1 column")).toBeInTheDocument();
+	expect(
+		dialog.getByText("No time column, so values were read in timestep order."),
+	).toBeInTheDocument();
+	expect(dialog.queryByLabelText("Time column")).not.toBeInTheDocument();
+	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [5, 4, 3, 2, 1, 0] });
+	expect(writes[0]?.description).toContain("Loaded from solar.csv, column pv:");
+	expect(writes[0]?.description).toContain(
+		"No time column, so values were read in timestep order.",
+	);
+});
+
+test("a lone column with the wrong number of rows is refused", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+
+	// Act
+	await choose(dialog, ["pv", "5", "4", "3"].join("\n"));
+
+	// Assert
+	expect(
+		await dialog.findByText("The file needs a time column and a value column."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+});
+
+test("the Load button sits in a footer that stays in view while the dialog scrolls", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+
+	// Act
+	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+
+	// Assert
+	expect(
+		dialog
+			.getByRole("button", { name: /^Load / })
+			.closest("[data-slot=dialog-footer]"),
+	).toHaveClass("sticky", "-bottom-4");
+});
+
+test("the preview's y range fits the file's points in the visible window, not the whole file", async () => {
+	// Arrange
+	const hours = Array.from({ length: 120 }, (_, index) =>
+		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
+	);
+	arrangeSeries({ timesteps: hours });
+	const dialog = await openLoad("Add a p_max_pu series for ES1-ccgt");
+
+	// Act
+	await choose(
+		dialog,
+		[
+			"utc_time,pv",
+			...hours.map(
+				(hour, index) => `${hour},${index < 72 ? 1 + (index % 2) : 1000}`,
+			),
+		].join("\n"),
+	);
+
+	// Assert
+	const chart = dialog.getByRole("img", {
+		name: "The file's points and the fitted series",
+	});
+	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
+	expect(high).toBeGreaterThan(2);
+	expect(high).toBeLessThan(10);
 });
