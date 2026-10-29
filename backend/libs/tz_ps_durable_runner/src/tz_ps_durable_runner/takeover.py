@@ -40,33 +40,33 @@ class TakeOver:
         self.heartbeats.record_beat(self.executor_id, now)
         since = now - self.takeover_seconds
         live = {*self.heartbeats.list_live_executor_ids(since), self.executor_id}
-        self._take_over_stopped_executors(live)
-        self._take_over_runs(live)
+        self._submit_workflows_of_stopped_executors(live)
+        self._submit_unowned_runs(live)
         self.heartbeats.discard_beats_before(since)
 
-    def _take_over_stopped_executors(self, live: set[str]) -> None:
+    def _submit_workflows_of_stopped_executors(self, live: set[str]) -> None:
         """A recovered workflow run goes back to the run queue of the process that stopped,
-        which no process takes work from, so ``_take_over_runs`` decides who runs it."""
+        which no process takes work from, so ``_submit_unowned_runs`` decides who runs it."""
         stopped = sorted(_list_executors_with_pending_workflows() - live)
         if stopped:
             logger.warning("taking over the workflows of the stopped executors %s", stopped)
             # Private in DBOS 3.2.0; tests/test_durable_recovery.py holds a DBOS upgrade to it.
             DBOS._recover_pending_workflows(stopped)
 
-    def _take_over_runs(self, live: set[str]) -> None:
+    def _submit_unowned_runs(self, live: set[str]) -> None:
         if self.workflow_runs is None:
             return
         for run in self.workflow_run_store.list_unowned_runs(live):
             try:
-                self._take_over_run(self.workflow_runs, run)
+                self._submit_unowned_run(self.workflow_runs, run)
             except Exception:
                 # One run must not stop this process from taking over the others.
                 logger.exception("could not take over workflow run %r", run.run_id)
 
-    def _take_over_run(self, workflow_runs: WorkflowRuns, run: WorkflowRunRecord) -> None:
+    def _submit_unowned_run(self, workflow_runs: WorkflowRuns, run: WorkflowRunRecord) -> None:
         missing = workflow_runs.find_missing_step_package(run.run_id)
         if missing is not None:
-            self._leave_run(run, missing)
+            self._record_missing_package(run, missing)
             return
         store = self.workflow_run_store
         if store.record_takeover(run.run_id, run.executor_id, self.executor_id) is not (
@@ -79,7 +79,7 @@ class TakeOver:
                 run.run_id, self.executor_id, WorkflowRunStatus.FAILED, note=_ENDED_WITHOUT_ITS_END
             )
 
-    def _leave_run(self, run: WorkflowRunRecord, package: str) -> None:
+    def _record_missing_package(self, run: WorkflowRunRecord, package: str) -> None:
         note = f"waiting for a process with step package {package!r}"
         if run.note != note:
             logger.warning(

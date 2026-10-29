@@ -409,8 +409,7 @@ them affects jobs submitted afterwards; a job already in flight keeps the policy
 started with, including across a restart.
 
 `worker_concurrency`, `cancel_poll_seconds`, the three log fields and the two heartbeat
-fields are fixed when the
-process launches and cannot be changed without restarting it.
+fields are fixed when the process launches and cannot be changed without restarting it.
 
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
