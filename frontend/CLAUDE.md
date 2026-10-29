@@ -67,6 +67,7 @@ at their locked versions during the add, so the lockfile changes only by it.
   it. Change a rule there and in this table together.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
+- `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
 
 ## The SDK
 
@@ -245,6 +246,7 @@ them is a review finding. Paths are under `src/`.
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
 | Timestep and value pairs in axis order | `matchTimesteps` | `features/series/match` |
 | Filling a series' gaps | `fillGaps` | `features/series/fill` |
+| A line chart of a series, reduced to each pixel's min and max; zoom by drag | `LineChart`, `reduceMinMax` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |

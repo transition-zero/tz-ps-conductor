@@ -19,6 +19,7 @@ import { displayValue } from "#/features/components/format-value";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
+import { LineChart } from "#/lib/chart/line-chart";
 import { formatCount, formatNumber, plural } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
@@ -232,7 +233,12 @@ function ReadOnlyPanel({
 				readOnly
 			/>
 			<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-				<SeriesValues held={held} component={component} series={series} />
+				<SeriesValues
+					held={held}
+					component={component}
+					attribute={field.name}
+					series={series}
+				/>
 				<Section title="Download">
 					<div className="flex flex-wrap gap-2">
 						{held !== undefined && (
@@ -268,10 +274,12 @@ function ReadOnlyPanel({
 function SeriesValues({
 	held,
 	component,
+	attribute,
 	series,
 }: {
 	held: number | undefined;
 	component: string;
+	attribute: string;
 	series: UseQueryResult<NetworkSeriesItem>;
 }) {
 	if (held === undefined) {
@@ -300,6 +308,11 @@ function SeriesValues({
 	return (
 		<>
 			<Statistics values={series.data.values} />
+			<LineChart
+				labels={series.data.timesteps}
+				values={series.data.values}
+				label={`${attribute} of ${component} over time`}
+			/>
 			<ValuesPreview
 				labels={series.data.timesteps}
 				values={series.data.values}
@@ -379,7 +392,12 @@ function EditablePanel({
 				held={held !== undefined}
 			/>
 			<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-				<SeriesValues held={held} component={component} series={series} />
+				<SeriesValues
+					held={held}
+					component={component}
+					attribute={field.name}
+					series={series}
+				/>
 				<Section title="Change">
 					<div className="flex flex-wrap gap-2">
 						<Button

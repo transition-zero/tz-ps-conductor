@@ -100,6 +100,20 @@ test("an input series on the current version opens the editable panel, read at t
 	expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
 });
 
+test("a held series is drawn as a chart in the sheet", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	expect(
+		await sheet.findByRole("img", { name: "p_max_pu of ES1-solar over time" }),
+	).toBeInTheDocument();
+});
+
 test("an optional field with no series opens the sheet from + Series, saying none is held and what it falls back to", async () => {
 	// Arrange
 	arrangeSeries();

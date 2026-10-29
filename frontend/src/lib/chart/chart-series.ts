@@ -1,0 +1,58 @@
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+
+export interface ChartSeries {
+	// Seconds since the epoch when every label is a date, else the position.
+	xs: Float64Array;
+	// NaN where the value is "NaN" or an infinity.
+	ys: Float64Array;
+	dated: boolean;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}/;
+const ZONE = /(Z|[+-]\d{2}:?\d{2})$/i;
+
+// A label with no zone is read as UTC, so the axis does not move with the browser's zone.
+function seconds(label: string): number {
+	if (!DATE.test(label)) {
+		return Number.NaN;
+	}
+	const iso = label.replace(" ", "T");
+	return Date.parse(ZONE.test(iso) ? iso : `${iso}Z`) / 1000;
+}
+
+export function chartSeries(
+	labels: readonly string[],
+	values: readonly ExtendedFloat[],
+): ChartSeries {
+	const ys = Float64Array.from(values, (value) =>
+		typeof value === "number" && Number.isFinite(value) ? value : Number.NaN,
+	);
+	const times = Float64Array.from(values, (_, index) =>
+		seconds(labels[index] ?? ""),
+	);
+	const dated =
+		times.length > 0 &&
+		times.every(
+			(time, index) =>
+				Number.isFinite(time) &&
+				(index === 0 || time > (times[index - 1] ?? 0)),
+		);
+	const positions = Float64Array.from(values, (_, index) => index);
+	return { xs: dated ? times : positions, ys, dated };
+}
+
+// The first index whose x is at least `x`, or whose x is above it when `above`.
+export function firstIndex(xs: Float64Array, x: number, above = false): number {
+	let low = 0;
+	let high = xs.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		const value = xs[middle] as number;
+		if (above ? value <= x : value < x) {
+			low = middle + 1;
+		} else {
+			high = middle;
+		}
+	}
+	return low;
+}
