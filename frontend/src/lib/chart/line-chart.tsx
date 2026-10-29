@@ -139,8 +139,12 @@ export function LineChart({
 		theme,
 	]);
 	const spanLabel = (index: number) => {
-		const text = labels[index] ?? "";
-		return series.dated ? formatDate(text) : text;
+		return series.dated
+			? formatDate(
+					new Date((series.xs[index] as number) * 1000).toISOString(),
+					"utc",
+				)
+			: (labels[index] ?? "");
 	};
 
 	return (
@@ -264,7 +268,13 @@ function drawChart(
 			zoom === undefined ? last : Math.min(last, firstIndex(xs, zoom[1], true));
 		kept = reduceLines(lines, from, to, buckets);
 		if (kept.length > 0) {
-			on.onView(kept[0] as number, kept[kept.length - 1] as number);
+			const first =
+				zoom === undefined ? 0 : Math.min(last, firstIndex(xs, zoom[0]));
+			const final =
+				zoom === undefined
+					? last
+					: Math.max(first, firstIndex(xs, zoom[1], true) - 1);
+			on.onView(first, final);
 		}
 		return [
 			Float64Array.from(kept, (index) => xs[index] as number),

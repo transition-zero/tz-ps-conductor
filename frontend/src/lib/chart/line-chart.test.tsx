@@ -239,3 +239,56 @@ test("hovering several lines lists each line's value at the timestep", async () 
 	expect(tip).toHaveTextContent("ES1-solar0.4");
 	expect(tip).toHaveTextContent("ES1-wind0.8");
 });
+
+test("the span shown names the zoomed steps, not the padding either side of them", async () => {
+	// Arrange
+	restoreBox = stubChartBox(WIDTH, 160);
+	const labels = hourly(48);
+
+	// Act
+	renderWithQuery(
+		<LineChart
+			labels={labels}
+			lines={[{ name: "ES1-solar", values: labels.map(() => 0.2) }]}
+			label="p_max_pu of the page"
+			initialSteps={24}
+		/>,
+	);
+	await settle();
+
+	// Assert
+	expect(
+		screen.getByText("Showing 1 Jan 2030 to 1 Jan 2030 · drag to zoom"),
+	).toBeInTheDocument();
+});
+
+test("the span shown reads date-only labels as UTC whatever the browser's zone", async () => {
+	// Arrange
+	const zone = process.env.TZ;
+	process.env.TZ = "America/Los_Angeles";
+	restoreBox = stubChartBox(WIDTH, 160);
+	const labels = ["2030-01-01", "2030-01-02", "2030-01-03"];
+
+	// Act
+	try {
+		renderWithQuery(
+			<LineChart
+				labels={labels}
+				lines={[{ name: "ES1-solar", values: [0.1, 0.2, 0.3] }]}
+				label="p_max_pu of the page"
+			/>,
+		);
+		await settle();
+	} finally {
+		if (zone === undefined) {
+			delete process.env.TZ;
+		} else {
+			process.env.TZ = zone;
+		}
+	}
+
+	// Assert
+	expect(
+		screen.getByText("Showing 1 Jan 2030 to 3 Jan 2030 · drag to zoom"),
+	).toBeInTheDocument();
+});
