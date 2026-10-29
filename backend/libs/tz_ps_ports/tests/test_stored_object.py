@@ -6,6 +6,7 @@ import io
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import pytest
 from tz_ps_models import ObjectKey
 from tz_ps_ports import (
     ObjectStore,
@@ -46,6 +47,7 @@ def _build_stored_object(store: ObjectStore) -> StoredObject:
     return StoredObject(store, SERIES_KEY)
 
 
+@pytest.mark.inspects_code
 def test_a_stored_object_gives_out_no_key() -> None:
     stored = _build_stored_object(_Store())
 

@@ -15,12 +15,13 @@ import yaml
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_models import NetworkModel
 from tz_ps_models.parameter import ValueKind
+from tz_ps_testing.paths import BACKEND
 
 from tz_ps_composer.dependencies import clear_dependencies
 from tz_ps_composer.network import Network
 from tz_ps_composer.project import Project
 
-FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "calliope"
+FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
