@@ -24,6 +24,7 @@ import {
 	NO_SERIES,
 	type TypeSeries,
 } from "./grid/grid-fields";
+import { type GridScope, GridScopeContext } from "./grid/grid-scope";
 import { componentRowsQueryOptions } from "./rows/component-rows";
 import { typeLabel, typeMaps } from "./type-label";
 
@@ -160,17 +161,16 @@ export function ComponentVersionGrid({
 		[],
 	);
 	const seriesField = fields.find((field) => field.name === seriesOf?.field);
+	const scope = useMemo<GridScope>(
+		() => ({
+			fields,
+			context: { project, network, type, tokens, series, openSeries },
+		}),
+		[fields, project, network, type, tokens, series, openSeries],
+	);
 	const columns = useMemo(
-		() =>
-			componentColumns(fields, visible, {
-				project,
-				network,
-				type,
-				tokens,
-				series,
-				openSeries,
-			}),
-		[fields, visible, project, network, type, tokens, series, openSeries],
+		() => componentColumns(fields, visible, scope.context),
+		[fields, visible, scope],
 	);
 
 	if (description.isError || components.isError) {
@@ -184,7 +184,7 @@ export function ComponentVersionGrid({
 		return <Skeleton className="m-4 h-40" />;
 	}
 	return (
-		<>
+		<GridScopeContext value={scope}>
 			<DataGrid
 				columns={columns}
 				rows={rows}
@@ -228,6 +228,6 @@ export function ComponentVersionGrid({
 					}}
 				/>
 			)}
-		</>
+		</GridScopeContext>
 	);
 }

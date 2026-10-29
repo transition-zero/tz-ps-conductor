@@ -26,22 +26,22 @@ import {
 import { BoolToggle } from "../bool-toggle";
 import type { DraftRow } from "../draft/draft";
 import { refusalAt, useComponentsEditor } from "../editor-context";
-import { helpersFor } from "../field-helper";
 import { displayValue } from "../format-value";
-import type { ReferenceTarget } from "../reference-command";
 import {
 	type EditContext,
-	nameEditor,
-	referenceEditor,
-	valueEditor,
+	NameEditor,
+	ReferenceEditor,
+	ValueEditor,
 } from "./editors";
 import {
 	asBool,
 	isNumeric,
 	isSeriesCapable,
 	isSet,
+	referenceTargets,
 	type TypeSeries,
 } from "./grid-fields";
+import { isEditing, useGridScope } from "./grid-scope";
 
 // What a read-only grid needs: links and series chips, no editing. With `openSeries`
 // a chip opens its series, and in an editing grid a saved row's empty
@@ -76,10 +76,6 @@ export const DRAFT_ROW_CLASSES = {
 	"[&_.ag-cell]:bg-destructive/10 [&_.ag-cell]:text-muted-foreground! [&_.ag-cell]:line-through":
 		(row: DraftRow) => row.status === "deleted",
 };
-
-const isEditing = (
-	context: ViewContext | GridContext,
-): context is GridContext => "edit" in context;
 
 function sortValue(field: FieldDescription, draftRow: DraftRow | undefined) {
 	if (draftRow === undefined) {
@@ -244,150 +240,153 @@ function refusalCell(
 	);
 }
 
-function fieldCell(
-	field: FieldDescription,
-	context: ViewContext | GridContext,
-) {
-	const target = targetToken(field.references, context.tokens);
+function FieldCell(props: DataGridCellProps<DraftRow>) {
+	const { fields, context } = useGridScope();
+	const colId = props.column?.getColId();
+	const field = fields.find((candidate) => candidate.name === colId);
+	const row = props.data;
+	if (row === undefined || field === undefined) {
+		return null;
+	}
+	const value = refusalCell(
+		context,
+		row,
+		field.name,
+		field.display_name,
+		isNumeric(field),
+		<FieldValue field={field} row={row} />,
+	);
+	const { openSeries } = context;
+	if (
+		openSeries !== undefined &&
+		isEditing(context) &&
+		isSeriesCapable(field) &&
+		row.status !== "created" &&
+		row.status !== "deleted" &&
+		timestepsOf(field, row.key, context.series) === undefined
+	) {
+		return (
+			<span className="group/series flex w-full items-center gap-2">
+				<span className="min-w-0 flex-1">{value}</span>
+				<button
+					type="button"
+					aria-label={`Add a ${field.name} series for ${row.key}`}
+					title="Give this a series"
+					onClick={(event) => {
+						event.stopPropagation();
+						openSeries(field, row);
+					}}
+					className="flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground text-xs opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/series:opacity-100"
+				>
+					<PlusIcon className="size-3" />
+					Series
+				</button>
+			</span>
+		);
+	}
 	const pickable =
 		isEditing(context) &&
 		referenceTargets(field.references, context.tokens).length > 0;
-	const editable = editableIn(field, context);
+	if (!pickable || !editableIn(field, context)(row)) {
+		return value;
+	}
+	return (
+		<span className="flex w-full items-center gap-1">
+			<span className="min-w-0 flex-1">{value}</span>
+			<button
+				type="button"
+				aria-label={`Choose ${field.display_name} for ${row.key}`}
+				title={`Choose ${field.display_name}`}
+				onClick={(event) => {
+					event.stopPropagation();
+					startEditing(props);
+				}}
+				className="shrink-0 rounded-sm text-muted-foreground/70 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+			>
+				<CaretDownIcon className="size-3.5" />
+			</button>
+		</span>
+	);
+}
 
-	return function FieldCell(props: DataGridCellProps<DraftRow>) {
-		const row = props.data;
-		if (row === undefined) {
-			return null;
-		}
-		const value = refusalCell(
-			context,
-			row,
-			field.name,
-			field.display_name,
-			isNumeric(field),
-			<FieldValue row={row} />,
-		);
+function FieldValue({
+	field,
+	row,
+}: {
+	field: FieldDescription;
+	row: DraftRow;
+}) {
+	const { context } = useGridScope();
+	const data = row.body;
+	const timesteps = timestepsOf(field, row.key, context.series);
+	if (timesteps !== undefined) {
 		const { openSeries } = context;
-		if (
-			openSeries !== undefined &&
-			isEditing(context) &&
-			isSeriesCapable(field) &&
-			row.status !== "created" &&
-			row.status !== "deleted" &&
-			timestepsOf(field, row.key, context.series) === undefined
-		) {
-			return (
-				<span className="group/series flex w-full items-center gap-2">
-					<span className="min-w-0 flex-1">{value}</span>
+		return openSeries === undefined ? (
+			<Badge variant="outline" className="font-mono">
+				{seriesChip(timesteps)}
+			</Badge>
+		) : (
+			<Badge
+				variant="outline"
+				className="cursor-pointer font-mono hover:bg-muted"
+				render={
 					<button
 						type="button"
-						aria-label={`Add a ${field.name} series for ${row.key}`}
-						title="Give this a series"
+						aria-label={`Open the ${field.name} series of ${row.key}`}
 						onClick={(event) => {
 							event.stopPropagation();
 							openSeries(field, row);
 						}}
-						className="flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground text-xs opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/series:opacity-100"
-					>
-						<PlusIcon className="size-3" />
-						Series
-					</button>
-				</span>
-			);
-		}
-		if (!pickable || !editable(row)) {
-			return value;
-		}
-		return (
-			<span className="flex w-full items-center gap-1">
-				<span className="min-w-0 flex-1">{value}</span>
-				<button
-					type="button"
-					aria-label={`Choose ${field.display_name} for ${row.key}`}
-					title={`Choose ${field.display_name}`}
-					onClick={(event) => {
-						event.stopPropagation();
-						startEditing(props);
-					}}
-					className="shrink-0 rounded-sm text-muted-foreground/70 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					<CaretDownIcon className="size-3.5" />
-				</button>
-			</span>
-		);
-	};
-
-	function FieldValue({ row }: { row: DraftRow }) {
-		const data = row.body;
-		const timesteps = timestepsOf(field, row.key, context.series);
-		if (timesteps !== undefined) {
-			const { openSeries } = context;
-			return openSeries === undefined ? (
-				<Badge variant="outline" className="font-mono">
-					{seriesChip(timesteps)}
-				</Badge>
-			) : (
-				<Badge
-					variant="outline"
-					className="cursor-pointer font-mono hover:bg-muted"
-					render={
-						<button
-							type="button"
-							aria-label={`Open the ${field.name} series of ${row.key}`}
-							onClick={(event) => {
-								event.stopPropagation();
-								openSeries(field, row);
-							}}
-						/>
-					}
-				>
-					{seriesChip(timesteps)}
-				</Badge>
-			);
-		}
-		if (isBool(field)) {
-			return (
-				<BoolToggle
-					name={`${field.display_name} of ${row.key}`}
-					value={asBool(isSet(data, field.name) ? data[field.name] : null)}
-					fallback={asBool(field.default)}
-					resettable={field.required !== true}
-					disabled={!isEditing(context) || !editable(row)}
-					onChange={(value) => {
-						if (isEditing(context)) {
-							context.edit(row, field.name, value);
-						}
-					}}
-				/>
-			);
-		}
-		if (!isSet(data, field.name)) {
-			return field.default === null || field.is_output ? (
-				<span className="text-muted-foreground">—</span>
-			) : (
-				<span className="text-muted-foreground italic">
-					{displayValue(field.default)}
-				</span>
-			);
-		}
-		const value = displayValue(data[field.name]);
-		if (target === undefined) {
-			return <span>{value}</span>;
-		}
-		return (
-			<Link
-				to="/projects/$project/networks/$name/components/$type"
-				params={{
-					project: context.project,
-					name: context.network,
-					type: target,
-				}}
-				className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary dark:text-foreground dark:decoration-foreground/30"
+					/>
+				}
 			>
-				{value}
-			</Link>
+				{seriesChip(timesteps)}
+			</Badge>
 		);
 	}
+	if (isBool(field)) {
+		return (
+			<BoolToggle
+				name={`${field.display_name} of ${row.key}`}
+				value={asBool(isSet(data, field.name) ? data[field.name] : null)}
+				fallback={asBool(field.default)}
+				resettable={field.required !== true}
+				disabled={!isEditing(context) || !editableIn(field, context)(row)}
+				onChange={(value) => {
+					if (isEditing(context)) {
+						context.edit(row, field.name, value);
+					}
+				}}
+			/>
+		);
+	}
+	if (!isSet(data, field.name)) {
+		return field.default === null || field.is_output ? (
+			<span className="text-muted-foreground">—</span>
+		) : (
+			<span className="text-muted-foreground italic">
+				{displayValue(field.default)}
+			</span>
+		);
+	}
+	const value = displayValue(data[field.name]);
+	const target = targetToken(field.references, context.tokens);
+	if (target === undefined) {
+		return <span>{value}</span>;
+	}
+	return (
+		<Link
+			to="/projects/$project/networks/$name/components/$type"
+			params={{
+				project: context.project,
+				name: context.network,
+				type: target,
+			}}
+			className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary dark:text-foreground dark:decoration-foreground/30"
+		>
+			{value}
+		</Link>
+	);
 }
 
 function headerSubtitle(
@@ -431,36 +430,21 @@ function nameColumn(
 		width: NAME_WIDTH,
 		...(isEditing(context) && {
 			editable: (row: DraftRow) => row.status !== "deleted",
-			editor: nameEditor(context),
+			editor: NameEditor,
 		}),
 	};
-}
-
-export function referenceTargets(
-	reference: FieldReference | null,
-	tokens: ReadonlyMap<string, string>,
-): ReferenceTarget[] {
-	if (reference?.kind !== "component") {
-		return [];
-	}
-	return reference.component_types.flatMap((componentType) => {
-		const token = tokens.get(componentType);
-		return token === undefined ? [] : [{ componentType, token }];
-	});
 }
 
 function isBool(field: FieldDescription): boolean {
 	return field.value_type === "bool" && field.references === null;
 }
 
-function editing(
-	field: FieldDescription,
-	fields: readonly FieldDescription[],
-	context: GridContext,
-) {
+function editing(field: FieldDescription, context: GridContext) {
 	const editable = editableIn(field, context);
 	if (!isBool(field)) {
-		return { editable, editor: fieldEditor(field, fields, context) };
+		const references =
+			referenceTargets(field.references, context.tokens).length > 0;
+		return { editable, editor: references ? ReferenceEditor : ValueEditor };
 	}
 	return {
 		onSpace: (row: DraftRow) => {
@@ -474,23 +458,6 @@ function editing(
 			return true;
 		},
 	};
-}
-
-function fieldEditor(
-	field: FieldDescription,
-	fields: readonly FieldDescription[],
-	context: GridContext,
-) {
-	const targets = referenceTargets(field.references, context.tokens);
-	if (targets.length > 0) {
-		return referenceEditor(field, targets, context);
-	}
-	return valueEditor(
-		field,
-		fields,
-		context,
-		helpersFor(context.helpers, field, context.type),
-	);
 }
 
 // A series or a curve is not edited in a cell, nor is a row the draft deletes.
@@ -700,7 +667,7 @@ export function componentColumns(
 									: seriesChip(timesteps);
 							},
 						}),
-				cellRenderer: fieldCell(field, context),
+				cellRenderer: FieldCell,
 				// A cell shows set or default, which its sort value cannot tell apart.
 				equals: () => false,
 				filter: isNumeric(field) ? "number" : "text",
@@ -713,7 +680,7 @@ export function componentColumns(
 						: field.is_output
 							? OUTPUT
 							: undefined,
-				...(isEditing(context) && editing(field, fields, context)),
+				...(isEditing(context) && editing(field, context)),
 			};
 		}),
 		...(isEditing(context) ? [FILL_COLUMN, actionsColumn(context)] : []),

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import ClassVar, Literal, Self
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from tz_ps_models import Config
 
 from tz_ps_datawarehouse.duckdb_limits import (
@@ -28,6 +28,7 @@ STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
 POSTGRESQL_SCHEME = "postgresql+asyncpg"
+DEFAULT_KEYFRAME_INTERVAL = 50
 
 
 class WarehouseKind(StrEnum):
@@ -49,6 +50,11 @@ class StorageConfig(Config):
     It must carry no password: the driver reads ``PGPASSWORD`` or a password file."""
 
     postgresql_limits: PostgresqlLimits = PostgresqlLimits()
+
+    keyframe_interval: int = Field(default=DEFAULT_KEYFRAME_INTERVAL, ge=1)
+    """How many changed rows a ``POSTGRESQL`` warehouse lets a version's read apply past
+    its nearest keyframe. Lower, and an old version reads faster and each keyframe costs
+    another copy of the rows in a version."""
 
     root_path: str = DEFAULT_ROOT_PATH
 
@@ -76,6 +82,13 @@ class StorageConfig(Config):
                 _validate_postgresql_url(url)
             case _, str():
                 raise ValueError("warehouse_url is read only when warehouse_kind is POSTGRESQL")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_keyframe_interval(self) -> Self:
+        is_postgresql = self.warehouse_kind is WarehouseKind.POSTGRESQL
+        if not is_postgresql and "keyframe_interval" in self.model_fields_set:
+            raise ValueError("keyframe_interval is read only when warehouse_kind is POSTGRESQL")
         return self
 
     @model_validator(mode="after")

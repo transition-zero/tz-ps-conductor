@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import time
 from collections.abc import Mapping, Sequence
@@ -20,7 +21,11 @@ from tz_ps_solver_pypsa._custom_constraints import (
     compile_constraints,
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
-from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, describe_optimize_call
+from tz_ps_solver_pypsa._optimize_call import (
+    build_optimize_arguments,
+    build_solver_banner,
+    describe_optimize_call,
+)
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
@@ -44,11 +49,9 @@ def solve_handover(
     arguments = build_optimize_arguments(request.params)
     request.log.write(
         [
-            LogLine(
-                at=datetime.now(UTC),
-                source=LogSource.COMPOSER,
-                text=describe_optimize_call(arguments),
-            )
+            LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=text)
+            for text in (describe_optimize_call(arguments), build_solver_banner(arguments))
+            if text is not None
         ]
     )
     scratch = limits.spill_directory if limits is not None else None
@@ -61,6 +64,7 @@ def solve_handover(
         seconds,
         build_constraint_metadata(read.network, compiled),
     )
+    _clear_model(read.network)
     logger.info(
         "run %r solved: objective %s in %.3f seconds",
         request.solve_id,
@@ -82,6 +86,16 @@ def _get_objective(pypsa_network: pypsa.Network) -> float:
             FailureReason.SOLVER_ERROR, detail="pypsa solved but reported no objective"
         )
     return float(objective)
+
+
+def _clear_model(pypsa_network: pypsa.Network) -> None:
+    """Frees the linopy model and the solver instance it keeps, which together hold most of
+    the solve's peak, before the output handover is built. PyPSA has already copied the
+    solution and the duals it assigns onto the network's frames, so nothing later reads
+    ``n.model``. The model's own reference cycles hold its arrays until a collection."""
+    pypsa_network.model.solver = None
+    del pypsa_network.model
+    gc.collect()
 
 
 def _optimize(pypsa_network: pypsa.Network, log_file: Path, arguments: Mapping[str, Any]) -> float:

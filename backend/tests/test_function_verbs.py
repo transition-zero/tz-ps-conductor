@@ -5,12 +5,13 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parent.parent
+from tz_ps_testing.paths import BACKEND
+
 VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 321
+ALLOW_LIST_LENGTH = 313
 
 # A property, a fixture, a route and an override take their names from elsewhere: a noun
 # by the naming rules, the route's `operation_id` in the contract, and the overridden

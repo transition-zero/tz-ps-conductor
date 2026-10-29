@@ -568,11 +568,11 @@ describe("pasting", () => {
 	});
 });
 
-describe("editing", () => {
-	function RangeProbe({ range }: DataGridEditorProps<Plant>) {
-		return <output aria-label="Range">{JSON.stringify(range ?? null)}</output>;
-	}
+function RangeProbe({ range }: DataGridEditorProps<Plant>) {
+	return <output aria-label="Range">{JSON.stringify(range ?? null)}</output>;
+}
 
+describe("editing", () => {
 	const PROBED: DataGridColumn<Plant>[] = COLUMNS.slice(0, 2).map((column) => ({
 		...column,
 		editable: true,

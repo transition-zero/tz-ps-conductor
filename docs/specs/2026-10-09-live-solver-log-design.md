@@ -251,7 +251,7 @@ data-loading rules prefer generated builders over hand-written accumulation.
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | A cursor read returns only newer lines, in order; the cap keeps the head and the tail; a restart clears one attempt only | Run-store contract tests and `test_migrations` |
-| A real `example_3` solve stores "Running HiGHS…" and "Model status" | `tz_ps_solver_pypsa` test |
+| A real `example_3` solve stores "Coefficient ranges" and "Model status" | `tz_ps_solver_pypsa` test |
 | Lines arrive before the solve finishes, and 4 concurrent solves do not mix | Runner test with a stub solver that writes, then blocks on an `Event` (like `BlockingSolver`, `tests/support/durable_child.py:44-61`) |
 | The API serves lines while the run is `running`; the cursor works; a failed run keeps its tail; a recovered attempt restarts | Gherkin scenarios with a threaded stub executor (today's `_InlineExecutor`, `tests/steps/api_lifecycle.py:111-125`, finishes before it answers) |
 | The Log tab appends lines live, stops polling when the run ends, and shows a failed run's tail | `renderWithRouter` with MSW and fake timers, as `run-network.test.tsx:72-77` does |

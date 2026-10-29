@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
 import pytest
 from tz_ps_datawarehouse import (
     CurrentVersionCannotBeDeletedError,
@@ -54,6 +55,7 @@ from tz_ps_ports import NetworkHandover
 
 KEY = NetworkKey(project="acme", name="baseline")
 RUN = "run-1"
+OTHER_RUN = "run-2"
 ATTEMPT = "job-1"
 
 
@@ -69,10 +71,15 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture()
-def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWarehouse:
-    """The network warehouse, holding one network at its first version."""
+def stored(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, record_run: Callable[[str], None]
+) -> NetworkWarehouse:
+    """The network warehouse, holding one network at its first version, and the runs whose
+    saves the tests name."""
     projects.create(ProjectModel(name=KEY.project))
     networks.add(_network(), "create network")
+    record_run(RUN)
+    record_run(OTHER_RUN)
     return networks
 
 
@@ -240,7 +247,7 @@ class TestOneVersionPerAttempt:
         # Read the parent again: an adapter keeping one version has moved it on.
         now = stored.get_version(KEY).version
         second = _authored(
-            stored, build_solved_handover, now.version_id, run="run-2", attempt="job-2"
+            stored, build_solved_handover, now.version_id, run=OTHER_RUN, attempt="job-2"
         )
 
         assert second.version_id != first.version_id
@@ -823,6 +830,44 @@ class TestALongSeriesSurvives:
         assert held is not None
         assert {p.attribute: tuple(p.values.tolist()) for p in held.parameters}["p"] == values
 
+    def test_several_series_read_back_in_timestep_order_with_their_nans(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        length = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+        network = _network()
+        network.timesteps = tuple(f"t{index}" for index in range(length))
+        written: dict[SeriesIdentity, tuple[float, ...]] = {}
+        for offset, name in enumerate(("gas", "wind", "coal")):
+            generator = ComponentModel(name=name, component_type="Generator")
+            network.add_or_replace(generator)
+            for attribute in ("p_max_pu", "marginal_cost"):
+                values = tuple(
+                    math.nan if index % 7 == offset else float((index * 31 + offset) % length)
+                    for index in range(length)
+                )
+                generator.set_parameter(
+                    Parameter(attribute=attribute, values=values), check_capability=False
+                )
+                written[SeriesIdentity("Generator", name, attribute)] = values
+        projects.create(ProjectModel(name=KEY.project))
+        networks.add(network, "create network")
+
+        # Act
+        read = networks.get_version(KEY).network
+
+        # Assert
+        held = {
+            SeriesIdentity(
+                component.component_type, component.name, parameter.attribute
+            ): parameter.values
+            for component in read.components
+            for parameter in component.parameters
+        }
+        assert held.keys() == written.keys()
+        for identity, values in written.items():
+            np.testing.assert_array_equal(held[identity], values, err_msg=str(identity))
+
     def test_a_second_version_still_reads_the_first(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
@@ -933,7 +978,7 @@ class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
     series into the document."""
 
     def test_a_series_a_person_saved(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, writes_series_inline: bool
     ) -> None:
         # Arrange
         projects.create(ProjectModel(name=KEY.project))
@@ -943,10 +988,13 @@ class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
 
         # Assert
         (parameter,) = networks.get_document(KEY).document["parameters"]
-        assert parameter["values"] == ["NaN", "Infinity", "-Infinity", -0.0, 1.5]
+        _assert_stored_series(parameter, writes_series_inline)
 
     def test_a_series_a_solve_wrote(
-        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+        self,
+        stored: NetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        writes_series_inline: bool,
     ) -> None:
         # Arrange
         timesteps = tuple(f"t{index}" for index in range(_SHORT_LENGTH))
@@ -961,7 +1009,16 @@ class TestAStoredDocumentSpellsANonFiniteNumberAsAString:
 
         # Assert
         (parameter,) = stored.get_document(KEY).document["parameters"]
+        _assert_stored_series(parameter, writes_series_inline)
+
+
+def _assert_stored_series(parameter: dict[str, Any], writes_series_inline: bool) -> None:
+    """A backend that holds every series apart stores its length and none of its numbers."""
+    if writes_series_inline:
         assert parameter["values"] == ["NaN", "Infinity", "-Infinity", -0.0, 1.5]
+    else:
+        assert (parameter["form"], parameter["length"]) == ("parquet", _SHORT_LENGTH)
+        assert "values" not in parameter
 
 
 class TestTheVersionCarriesTheStatus:
@@ -996,8 +1053,10 @@ class TestTheVersionCarriesTheStatus:
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
         build_solved_handover: Callable[..., Any],
+        record_run: Callable[[str], None],
     ) -> None:
         self._saved_with(projects, networks, NetworkStatus.NOT_RUN)
+        record_run(RUN)
         parent = networks.get_record(KEY).version.version_id
 
         authored = _published(
@@ -1389,7 +1448,6 @@ class _Branched(NamedTuple):
     current: VersionId
 
 
-@pytest.mark.usefixtures("needs_version_deletes")
 class TestDeleteVersion:
     """A backend keeping one version holds only the current one, so every refusal there
     is either the last version or a version it no longer holds."""

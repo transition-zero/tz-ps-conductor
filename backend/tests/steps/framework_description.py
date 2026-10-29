@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,6 +24,7 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_pypsa.registry import load_registry_document
+from tz_ps_testing.paths import REPOSITORY
 
 from tests.steps.api_client import (
     build_client,
@@ -37,7 +37,7 @@ from tests.steps.api_client import (
 from tests.steps.api_lifecycle import LifecycleContext
 
 FRAMEWORKS_URL = "/api/frameworks"
-CONTRACT = Path(__file__).resolve().parents[3] / "contracts" / "openapi" / "core-api.yaml"
+CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"
 
 
 @dataclass

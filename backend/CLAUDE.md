@@ -61,6 +61,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
+| `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
@@ -110,6 +111,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
+- **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
+  never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
+  folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
+- **A test that reads names, signatures or stack frames takes
+  `@pytest.mark.inspects_code`,** because mutmut's wrappers change all three; a mutation
+  run leaves it out. `make mutation-check` lists a test that needs it.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
@@ -212,6 +219,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
+- **One `Persistence` holds the warehouse, the run store and the import store.**
+  `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+  `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
+  it. For a `POSTGRESQL` warehouse the warehouse and the run store share one engine, so
+  `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
+  after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
@@ -335,7 +348,9 @@ section keeps only what none of them states.
   DBOS checkpoint, and a one-field dataclass would write `{"value": "a/b"}`.
 - **No stored text holds the NUL character.** `StorableText` / `validate_storable_text`
   is the one check. Apply it to every new stored text, in a model, an HTTP schema or a
-  warehouse argument; do not write a second check.
+  warehouse argument; do not write a second check. A solver log line is the one exception:
+  `LogLine` replaces each NUL with U+FFFD, because a solver may write any character and a
+  refused line would cost its whole batch.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,
@@ -409,6 +424,10 @@ section keeps only what none of them states.
 
 ### Storage: versions and the current version
 
+- **On PostgreSQL a run's version names a run the run store holds.**
+  `version.authoring_run_id` is a foreign key to `runs.run_id`, so a run's save that names
+  a run the run store does not hold raises `RunNotFoundError` and writes nothing.
+  `Runner.solve` submits the run before any save names it.
 - **A copy's `copied_from` is never rewritten.** A rename of the source's project or a
   delete of the source leaves it naming a version no read reaches.
 - **On `NON_VERSIONED` a run's results land on whatever is stored when the publish
@@ -479,6 +498,14 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands. A component that cannot be built without the value fails the import as
   `invalid-network-values`.
+- **`tests/test_import_memory.py` holds an import to a cost for each value.** A child
+  process writes synthetic PyPSA files of about one million and about ten million values.
+  Each file goes through `Project.import_network` in a child of its own, on the default
+  warehouse, and the test limits the growth of its RSS for each added value. It catches a
+  copy that holds every value at once, such as a JSON dump on a write path. It does not
+  catch a copy of one series at a time, such as a `tolist()` of one column in the reader,
+  because the import releases that copy before the next. The memory tests share
+  `tz_ps_testing.rss_growth`.
 
 ### Results
 
@@ -535,9 +562,11 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **Add no memory bound for the results read path:** a results read makes a Python object
-  per number by design. The input series read has its own bound
-  (`tests/test_series_read_memory.py`).
+- **Add no memory bound for the results response:** a results route answers JSON, so it
+  makes a Python object per number by design. Below it, a version's load holds its series
+  as arrays, with no Python object per number.
+  `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
+  `tests/test_series_read_memory.py` bounds the input series read.
 
 #### The warehouse side of a handover
 

@@ -11,10 +11,12 @@ from tz_ps_datawarehouse import (
     SolveResult,
     StorageConfig,
     VersionConflictError,
+    VersionNotFoundError,
     Warehouse,
     WarehouseKind,
     build_warehouse,
 )
+from tz_ps_datawarehouse.config import DEFAULT_KEYFRAME_INTERVAL
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -33,11 +35,14 @@ from tz_ps_models import (
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")
+RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 WIND = ComponentKey(name="wind", component_type="Generator")
 CITY = ComponentKey(name="city", component_type="Load")
 OUTPUT = "p_nom_opt"
 LINEAGE_TABLES = ("version", "component", "component_removal", "value", "value_removal")
+KEYFRAME_INTERVAL = 4
+"""Two one-attribute saves: each removes one value row and adds one."""
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -88,12 +93,33 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 
 @pytest.fixture()
-def warehouse(postgresql_url: str) -> Iterator[Warehouse]:
+def warehouse(
+    postgresql_url: str, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
+    yield from _open_warehouse(postgresql_url, DEFAULT_KEYFRAME_INTERVAL, record_postgresql_run)
+
+
+@pytest.fixture()
+def keyframed(
+    postgresql_url: str, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
+    """Writes a keyframe once a read would apply ``KEYFRAME_INTERVAL`` changed rows."""
+    yield from _open_warehouse(postgresql_url, KEYFRAME_INTERVAL, record_postgresql_run)
+
+
+def _open_warehouse(
+    url: str, keyframe_interval: int, record_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+        StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL,
+            warehouse_url=url,
+            keyframe_interval=keyframe_interval,
+        )
     )
     try:
         built.projects.create(ProjectModel(name=KEY.project))
+        record_run(RUN)
         yield built
     finally:
         built.stop()
@@ -276,7 +302,7 @@ class TestASaveWritesOnlyWhatChanged:
         # Act
         written = warehouse.networks.update(
             KEY,
-            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+            SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
             "a failed attempt",
             status=NetworkStatus.FAILED,
             parent_version_id=parent,
@@ -328,7 +354,7 @@ def _save_onto_an_older_version(warehouse: Warehouse) -> None:
 def _save_a_run_that_advances(warehouse: Warehouse) -> None:
     warehouse.networks.update(
         KEY,
-        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
         "results",
         status=NetworkStatus.FAILED,
         parent_version_id=VersionId("1"),
@@ -339,7 +365,7 @@ def _save_a_run_that_lost_the_race(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
     warehouse.networks.update(
         KEY,
-        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
         "results",
         status=NetworkStatus.FAILED,
         parent_version_id=VersionId("1"),
@@ -462,3 +488,230 @@ def test_a_record_counts_each_typed_component_its_version_holds(warehouse: Wareh
     counts = {"Generator": 2, "Load": 1}
     assert warehouse.networks.get_record(KEY).component_counts == counts
     assert [record.component_counts for record in warehouse.networks.list_records()] == [counts]
+
+
+_KEYFRAMES = """
+SELECT s.version_number, s.keyframe_id FROM keyframe s ORDER BY s.version_number
+"""
+
+_ROWS_OF_KEYFRAME = "SELECT row_id FROM keyframe_{table} WHERE keyframe_id = :keyframe_id"
+
+_LINEAGE_ROWS_OF_VERSION = """
+SELECT x.row_id FROM {table} x
+JOIN version v ON v.network_id = x.network_id AND v.version_number = :version_number
+WHERE x.added_in = ANY(v.ancestors)
+  AND NOT EXISTS (
+    SELECT 1 FROM {table}_removal r WHERE r.row_id = x.row_id AND r.removed_in = ANY(v.ancestors)
+  )
+"""
+
+_KEYFRAME_OF_VERSION = """
+SELECT keyframe_id, changes_since_keyframe FROM version WHERE version_number = :number
+"""
+
+
+def _read_keyframes(read: Reader, url: str) -> dict[int, int]:
+    """Each keyframe's id, by the version it is exact for."""
+    return {row.version_number: row.keyframe_id for row in read(url, _KEYFRAMES)}
+
+
+def _read_keyframe_rows(read: Reader, url: str, table: str, keyframe_id: int) -> set[int]:
+    statement = _ROWS_OF_KEYFRAME.format(table=table)
+    return {row[0] for row in read(url, statement, {"keyframe_id": keyframe_id})}
+
+
+def _read_lineage_rows(read: Reader, url: str, table: str, version_number: int) -> set[int]:
+    """The rows in a version, from its whole ancestor list and no keyframe."""
+    statement = _LINEAGE_ROWS_OF_VERSION.format(table=table)
+    return {row[0] for row in read(url, statement, {"version_number": version_number})}
+
+
+def _save_p_nom(warehouse: Warehouse, p_nom: float, parent: VersionId = VersionId.LATEST) -> int:
+    edited = _network(gas_p_nom=p_nom)
+    return warehouse.networks.update(
+        KEY, edited, f"p_nom {p_nom}", parent_version_id=parent
+    ).version_number
+
+
+class TestKeyframes:
+    def test_a_save_that_reaches_the_interval_writes_its_lineage_as_a_keyframe(
+        self, keyframed: Warehouse, postgresql_url: str, read_postgresql: Reader
+    ) -> None:
+        # Arrange
+        keyframed.networks.add(_network(), "create network")
+        _save_p_nom(keyframed, 200.0)
+
+        # Act
+        reached = _save_p_nom(keyframed, 300.0)
+
+        # Assert
+        keyframes = _read_keyframes(read_postgresql, postgresql_url)
+        assert list(keyframes) == [1, reached]
+        for table in ("component", "value"):
+            lineage = _read_lineage_rows(read_postgresql, postgresql_url, table, reached)
+            written = _read_keyframe_rows(
+                read_postgresql, postgresql_url, table, keyframes[reached]
+            )
+            assert written == lineage != set()
+        assert read_postgresql(postgresql_url, _KEYFRAME_OF_VERSION, {"number": reached}) == [
+            (keyframes[reached], 0)
+        ]
+
+    def test_the_versions_around_a_keyframe_read_as_they_were_saved(
+        self, keyframed: Warehouse, postgresql_url: str, read_postgresql: Reader
+    ) -> None:
+        """The keyframe falls on version 3; the versions after it remove ``city``."""
+        # Arrange
+        keyframed.networks.add(_network(), "create network")
+        saved = {_save_p_nom(keyframed, p_nom): p_nom for p_nom in (200.0, 300.0)}
+        for p_nom in (400.0, 500.0, 600.0):
+            edited = _network(gas_p_nom=p_nom, has_city=False)
+            saved[keyframed.networks.update(KEY, edited, "edit").version_number] = p_nom
+
+        # Act
+        read = {number: _read_p_nom(keyframed, VersionId(str(number))) for number in saved}
+        holds_city = [_holds_city(keyframed, VersionId(str(number))) for number in saved]
+
+        # Assert
+        assert 3 in _read_keyframes(read_postgresql, postgresql_url)
+        assert read == saved
+        assert holds_city == [True, True, False, False, False]
+
+    def test_a_run_that_lost_the_race_gets_a_keyframe_too(
+        self, keyframed: Warehouse, postgresql_url: str, read_postgresql: Reader
+    ) -> None:
+        """Version 2 edits one value and keeps both outputs; the run on it removes them,
+        which brings its count to the interval, while version 3 is current."""
+        # Arrange
+        keyframed.networks.add(_solved(_network()), "create network")
+        keyframed.networks.update(KEY, _solved(_network(gas_p_nom=200.0)), "edit")
+        keyframed.networks.update(KEY, _network(gas_p_nom=300.0), "edit")
+
+        # Act
+        lost = keyframed.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
+            "results",
+            status=NetworkStatus.FAILED,
+            parent_version_id=VersionId("2"),
+        )
+
+        # Assert
+        keyframes = _read_keyframes(read_postgresql, postgresql_url)
+        assert keyframed.networks.get_record(KEY).version.version_number == 3
+        assert read_postgresql(
+            postgresql_url, _KEYFRAME_OF_VERSION, {"number": lost.version_number}
+        ) == [(keyframes[lost.version_number], 0)]
+        for table in ("component", "value"):
+            lineage = _read_lineage_rows(
+                read_postgresql, postgresql_url, table, lost.version_number
+            )
+            written = _read_keyframe_rows(
+                read_postgresql, postgresql_url, table, keyframes[lost.version_number]
+            )
+            assert written == lineage
+
+    def test_a_keyframe_never_changes_after_a_thousand_later_saves(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Reader
+    ) -> None:
+        """Every 100th save makes an older branch current, and every 100th, offset, is a
+        run that lost its race."""
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+
+        # Act
+        for index in range(1, 1001):
+            _save_the_next_version(warehouse, index)
+
+        # Assert
+        keyframes = _read_keyframes(read_postgresql, postgresql_url)
+        assert len(keyframes) > 1000 // DEFAULT_KEYFRAME_INTERVAL
+        for number, keyframe_id in keyframes.items():
+            for table in ("component", "value"):
+                lineage = _read_lineage_rows(read_postgresql, postgresql_url, table, number)
+                listed = _read_keyframe_rows(read_postgresql, postgresql_url, table, keyframe_id)
+                assert listed == lineage, f"the keyframe of version {number} changed"
+        person_saves = (
+            "SELECT max(changes_since_keyframe) FROM version WHERE authoring_run_id IS NULL"
+        )
+        assert read_postgresql(postgresql_url, person_saves)[0][0] < DEFAULT_KEYFRAME_INTERVAL
+        assert read_postgresql(postgresql_url, _A_KEYFRAME_OFF_ITS_VERSIONS_LINEAGE) == []
+
+
+_A_KEYFRAME_OFF_ITS_VERSIONS_LINEAGE = """
+SELECT v.version_number FROM version v
+JOIN keyframe s ON s.keyframe_id = v.keyframe_id
+WHERE s.version_number <> ALL(v.ancestors)
+"""
+
+
+def _save_the_next_version(warehouse: Warehouse, index: int) -> None:
+    current = warehouse.networks.get_record(KEY).version.version_number
+    if index % 100 == 0:
+        _save_p_nom(warehouse, float(index), parent=VersionId(str(current - 5)))
+    elif index % 100 == 50:
+        warehouse.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=f"job-{index}")),
+            "results",
+            status=NetworkStatus.FAILED,
+            parent_version_id=VersionId(str(current - 1)),
+        )
+    else:
+        _save_p_nom(warehouse, float(index))
+
+
+class TestDeleteVersion:
+    def test_a_version_that_owns_a_keyframe_takes_it_with_it(
+        self, keyframed: Warehouse, postgresql_url: str, read_postgresql: Reader
+    ) -> None:
+        """Versions 2 and 3 each change two values off version 1, so each has its own
+        keyframe, and version 3 leaves version 2 behind with no child."""
+        # Arrange
+        keyframed.networks.add(_network(), "create network")
+        abandoned = keyframed.networks.update(KEY, _network(gas_p_nom=200.0, has_city=False), "a")
+        current = keyframed.networks.update(
+            KEY,
+            _network(gas_p_nom=300.0, has_city=False),
+            "b",
+            parent_version_id=VersionId("1"),
+        )
+        assert list(_read_keyframes(read_postgresql, postgresql_url)) == [1, 2, 3]
+
+        # Act
+        keyframed.networks.delete_version(KEY, abandoned.version_id)
+
+        # Assert
+        assert list(_read_keyframes(read_postgresql, postgresql_url)) == [1, 3]
+        assert [_read_p_nom(keyframed, VersionId(each)) for each in ("1", "3")] == [100.0, 300.0]
+        keyframes = _read_keyframes(read_postgresql, postgresql_url)
+        for table in ("component", "value"):
+            listed = _read_keyframe_rows(
+                read_postgresql, postgresql_url, table, keyframes[current.version_number]
+            )
+            lineage = _read_lineage_rows(
+                read_postgresql, postgresql_url, table, current.version_number
+            )
+            assert listed == lineage
+
+    def test_a_deleted_version_number_is_never_given_again(self, warehouse: Warehouse) -> None:
+        """The run's version is the highest number and not current, so it can go."""
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        _save_p_nom(warehouse, 200.0)
+        lost = warehouse.networks.update(
+            KEY,
+            SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
+            "results",
+            status=NetworkStatus.FAILED,
+            parent_version_id=VersionId("1"),
+        )
+        warehouse.networks.delete_version(KEY, lost.version_id)
+
+        # Act
+        written = _save_p_nom(warehouse, 300.0)
+
+        # Assert
+        assert written == lost.version_number + 1
+        with pytest.raises(VersionNotFoundError):
+            warehouse.networks.get_record(KEY, version_id=lost.version_id)

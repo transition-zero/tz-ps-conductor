@@ -9,6 +9,7 @@ from tz_ps_models import (
     ComponentModel,
     NamedModel,
     NetworkModel,
+    NetworkRef,
     NulCharacterError,
     Parameter,
     ProjectModel,
@@ -110,6 +111,8 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(
             lambda: Parameter(attribute=f"p{NUL}", values=(1.0,)), id="a parameter attribute"
         ),
+        pytest.param(lambda: NetworkRef(project=f"acme{NUL}", name="n"), id="a run's project"),
+        pytest.param(lambda: NetworkRef(project="acme", name=f"n{NUL}"), id="a run's network"),
         pytest.param(lambda: _build_step(step_key=f"solve{NUL}"), id="a step key"),
         pytest.param(lambda: _build_step(error_type=f"Error{NUL}"), id="a step's error type"),
         pytest.param(lambda: _build_step(error_message=f"a{NUL}"), id="a step's error message"),
