@@ -31,9 +31,7 @@ from tz_ps_datawarehouse import (
     build_async_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.adapters.outbound.postgresql import (
-    warehouse as postgresql_warehouse_module,
-)
+from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
@@ -41,6 +39,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncDurableRunStore,
     SyncNetworkWarehouse,
@@ -108,11 +107,12 @@ class TestEachBackendAnswersThroughItsAsyncForm:
         # Assert
         assert (name, keys) == ("acme", [KEY])
 
+    @pytest.mark.parametrize("kind", [WarehouseKind.GIT, WarehouseKind.POSTGRESQL])
     def test_a_run_recorded_through_the_async_form_reads_back_finished(
-        self, tmp_path: Path
+        self, tmp_path: Path, kind: WarehouseKind, request: pytest.FixtureRequest
     ) -> None:
         # Arrange
-        store = build_async_run_store(StorageConfig(root_path=str(tmp_path)))
+        store = build_async_run_store(_build_storage(tmp_path, kind, request))
 
         async def submit_then_finish() -> bool:
             submission = await store.submit(RunRequest())
@@ -125,6 +125,38 @@ class TestEachBackendAnswersThroughItsAsyncForm:
 
         # Assert
         assert is_finished
+
+    def test_the_async_postgresql_run_store_leaves_no_event_loop_thread(
+        self, postgresql_url: str
+    ) -> None:
+        """Its connections open on the caller's loop, so no call crosses to a thread."""
+        # Arrange
+        storage = StorageConfig(
+            warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url
+        )
+        before = _count_event_loop_threads()
+
+        # Act
+        build_async_run_store(storage)
+
+        # Assert
+        assert _count_event_loop_threads() == before
+
+
+def _count_event_loop_threads() -> int:
+    return sum(1 for thread in threading.enumerate() if thread.name == _LOOP_THREAD_NAME)
+
+
+_LOOP_THREAD_NAME = "tz-ps-warehouse-loop"
+
+
+def _build_storage(
+    root: Path, kind: WarehouseKind, request: pytest.FixtureRequest
+) -> StorageConfig:
+    if kind is not WarehouseKind.POSTGRESQL:
+        return StorageConfig(root_path=str(root), warehouse_kind=kind)
+    url = request.getfixturevalue("postgresql_url")
+    return StorageConfig(root_path=str(root), warehouse_kind=kind, warehouse_url=url)
 
 
 class _LoopRecordingProjects:
@@ -380,7 +412,7 @@ class TestTheSyncWrapper:
         caller.start()
         assert blocking.wait(timeout=5)
         engine = build_engine("postgresql+asyncpg://localhost/never-opened", PostgresqlLimits())
-        dispose = postgresql_warehouse_module._dispose_on_the_loop_thread
+        dispose = postgresql_engine_module._dispose_on_the_loop_thread
         disposing = threading.Thread(target=dispose, args=(engine, event_loop_thread), daemon=True)
 
         # Act
@@ -525,6 +557,7 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),
+    (PostgresqlRunStore, AsyncDurableRunStore),
 ]
 
 

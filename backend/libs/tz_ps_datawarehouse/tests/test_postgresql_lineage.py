@@ -35,6 +35,7 @@ from tz_ps_models import (
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")
+RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 WIND = ComponentKey(name="wind", component_type="Generator")
 CITY = ComponentKey(name="city", component_type="Load")
@@ -92,17 +93,23 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 
 @pytest.fixture()
-def warehouse(postgresql_url: str) -> Iterator[Warehouse]:
-    yield from _open_warehouse(postgresql_url, DEFAULT_KEYFRAME_INTERVAL)
+def warehouse(
+    postgresql_url: str, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
+    yield from _open_warehouse(postgresql_url, DEFAULT_KEYFRAME_INTERVAL, record_postgresql_run)
 
 
 @pytest.fixture()
-def keyframed(postgresql_url: str) -> Iterator[Warehouse]:
+def keyframed(
+    postgresql_url: str, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
     """Writes a keyframe once a read would apply ``KEYFRAME_INTERVAL`` changed rows."""
-    yield from _open_warehouse(postgresql_url, KEYFRAME_INTERVAL)
+    yield from _open_warehouse(postgresql_url, KEYFRAME_INTERVAL, record_postgresql_run)
 
 
-def _open_warehouse(url: str, keyframe_interval: int) -> Iterator[Warehouse]:
+def _open_warehouse(
+    url: str, keyframe_interval: int, record_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
     built = build_warehouse(
         StorageConfig(
             warehouse_kind=WarehouseKind.POSTGRESQL,
@@ -112,6 +119,7 @@ def _open_warehouse(url: str, keyframe_interval: int) -> Iterator[Warehouse]:
     )
     try:
         built.projects.create(ProjectModel(name=KEY.project))
+        record_run(RUN)
         yield built
     finally:
         built.stop()
@@ -294,7 +302,7 @@ class TestASaveWritesOnlyWhatChanged:
         # Act
         written = warehouse.networks.update(
             KEY,
-            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+            SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
             "a failed attempt",
             status=NetworkStatus.FAILED,
             parent_version_id=parent,
@@ -346,7 +354,7 @@ def _save_onto_an_older_version(warehouse: Warehouse) -> None:
 def _save_a_run_that_advances(warehouse: Warehouse) -> None:
     warehouse.networks.update(
         KEY,
-        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
         "results",
         status=NetworkStatus.FAILED,
         parent_version_id=VersionId("1"),
@@ -357,7 +365,7 @@ def _save_a_run_that_lost_the_race(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, _network(gas_p_nom=200.0), "edit")
     warehouse.networks.update(
         KEY,
-        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
         "results",
         status=NetworkStatus.FAILED,
         parent_version_id=VersionId("1"),
@@ -582,7 +590,7 @@ class TestKeyframes:
         # Act
         lost = keyframed.networks.update(
             KEY,
-            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+            SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
             "results",
             status=NetworkStatus.FAILED,
             parent_version_id=VersionId("2"),
@@ -644,7 +652,7 @@ def _save_the_next_version(warehouse: Warehouse, index: int) -> None:
     elif index % 100 == 50:
         warehouse.networks.update(
             KEY,
-            SolveResult(RunAttempt(run_id=f"run-{index}", attempt_id=f"job-{index}")),
+            SolveResult(RunAttempt(run_id=RUN, attempt_id=f"job-{index}")),
             "results",
             status=NetworkStatus.FAILED,
             parent_version_id=VersionId(str(current - 1)),
@@ -693,7 +701,7 @@ class TestDeleteVersion:
         _save_p_nom(warehouse, 200.0)
         lost = warehouse.networks.update(
             KEY,
-            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1")),
+            SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1")),
             "results",
             status=NetworkStatus.FAILED,
             parent_version_id=VersionId("1"),

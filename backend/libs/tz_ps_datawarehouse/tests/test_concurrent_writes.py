@@ -71,6 +71,7 @@ from tz_ps_models.types import NetworkStatus
 PROJECT = "acme"
 NETWORK = "baseline"
 KEY = NetworkKey(project=PROJECT, name=NETWORK)
+RUN = "run-1"
 
 
 class Warehouses(NamedTuple):
@@ -261,7 +262,7 @@ class TestTwoSavesRaceForTheNextVersion:
 def _publish_a_run(warehouses: Warehouses, parent: VersionId, attempt_id: str) -> VersionId:
     return warehouses.networks.update(
         KEY,
-        SolveResult(RunAttempt(run_id="run-1", attempt_id=attempt_id)),
+        SolveResult(RunAttempt(run_id=RUN, attempt_id=attempt_id)),
         "run output",
         status=NetworkStatus.FAILED,
         parent_version_id=parent,
@@ -456,6 +457,7 @@ def _postgresql_warehouses(tmp_path: Path, request: pytest.FixtureRequest) -> Wa
         )
     )
     request.addfinalizer(warehouse.stop)
+    request.getfixturevalue("record_postgresql_run")(RUN)
     return Warehouses(warehouse.projects, warehouse.networks)
 
 
@@ -651,7 +653,7 @@ class TestARunVersionRacesADelete:
                 warehouses.networks.update,
                 KEY,
                 SolveResult(
-                    RunAttempt(run_id="run-1", attempt_id="attempt-1"),
+                    RunAttempt(run_id=RUN, attempt_id="attempt-1"),
                     build_solved_handover().handover,
                 ),
                 "run output",
@@ -713,7 +715,7 @@ class TestARunVersionRacesAParentDelete:
         with pytest.raises(VersionNotFoundError):
             networks.update(
                 solved.network_key,
-                SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
+                SolveResult(RunAttempt(run_id=RUN, attempt_id="attempt-1")),
                 "run output",
                 status=solved.status,
                 parent_version_id=parent,
@@ -739,7 +741,7 @@ class TestARunVersionRacesAParentDelete:
             publishing = pool.submit(
                 warehouses.networks.update,
                 KEY,
-                SolveResult(RunAttempt(run_id="run-1", attempt_id="attempt-1")),
+                SolveResult(RunAttempt(run_id=RUN, attempt_id="attempt-1")),
                 "run output",
                 status=solved.status,
                 parent_version_id=parent,

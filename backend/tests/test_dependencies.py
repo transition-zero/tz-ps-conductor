@@ -6,18 +6,21 @@ import shutil
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 import tz_ps_datawarehouse
 from tz_ps_datawarehouse import (
+    LogCap,
+    Persistence,
     RunRequest,
     StorageConfig,
     Warehouse,
     WarehouseKind,
 )
-from tz_ps_datawarehouse import build_warehouse as build_real_warehouse
+from tz_ps_datawarehouse import build_persistence as build_real_persistence
 from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
@@ -33,16 +36,17 @@ from tz_ps_composer.dependencies import (
     ENV_VAR,
     build_logging_config,
     build_object_store,
+    build_persistence,
     build_runner,
     build_solve_process_settings,
     build_solver_dependencies,
-    build_warehouse,
     clear_dependencies,
     get_config,
+    get_persistence,
     get_runner,
     get_warehouse,
+    stop_persistence,
     stop_runner,
-    stop_warehouse,
 )
 from tz_ps_composer.errors import InvalidConfigError
 from tz_ps_composer.logging_config import FileLoggingConfig
@@ -173,11 +177,11 @@ class TestWarehouseKind:
 def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[WarehouseKind]:
     chosen: list[WarehouseKind] = []
 
-    def _record(storage: StorageConfig) -> object:
+    def _record(storage: StorageConfig, log_cap: object) -> object:
         chosen.append(storage.warehouse_kind)
         return object()
 
-    monkeypatch.setattr(tz_ps_datawarehouse, "build_warehouse", _record)
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", _record)
     return chosen
 
 
@@ -193,7 +197,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: None)
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
-        build_warehouse()
+        build_persistence()
 
         assert chosen == [WarehouseKind.NON_VERSIONED]
         warning = next(line for line in _read_log(tmp_path).splitlines() if " WARNING " in line)
@@ -207,7 +211,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: "/usr/local/bin/git")
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
-        build_warehouse()
+        build_persistence()
 
         assert chosen == [WarehouseKind.GIT]
         assert " WARNING " not in _read_log(tmp_path)
@@ -227,7 +231,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: git)
         _spy_on_the_warehouse_kind(monkeypatch)
 
-        build_warehouse()
+        build_persistence()
 
         info = [line for line in _read_log(tmp_path).splitlines() if " INFO " in line]
         assert any(kind.value in line for line in info)
@@ -242,7 +246,7 @@ class TestWarehouseKindFallback:
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.GIT]
@@ -254,7 +258,7 @@ class TestWarehouseKindFallback:
         monkeypatch.setattr(shutil, "which", lambda _: None)
 
         with pytest.raises(GitNotInstalledError):
-            build_warehouse()
+            build_persistence()
 
     def test_falls_back_on_a_mac_whose_git_is_the_stub_without_command_line_tools(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -267,7 +271,7 @@ class TestWarehouseKindFallback:
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.NON_VERSIONED]
@@ -282,7 +286,7 @@ class TestWarehouseKindFallback:
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.GIT]
@@ -298,7 +302,7 @@ class TestWarehouseKindFallback:
         chosen = _spy_on_the_warehouse_kind(monkeypatch)
 
         # Act
-        build_warehouse()
+        build_persistence()
 
         # Assert
         assert chosen == [WarehouseKind.GIT]
@@ -312,7 +316,7 @@ class TestWarehouseKindFallback:
 
         # Act / Assert
         with pytest.raises(GitNotInstalledError):
-            build_warehouse()
+            build_persistence()
 
 
 class TestBuildLoggingConfig:
@@ -524,55 +528,61 @@ class TestGetWarehouse:
         assert [record.project.name for record in get_warehouse().projects.list()] == [""]
 
 
-def _build_a_warehouse_that_records_its_stop(
+def _build_a_persistence_that_records_its_stop(
     monkeypatch: pytest.MonkeyPatch,
-) -> list[Warehouse]:
-    """Answers the warehouses each stop was called on, in order."""
-    stopped: list[Warehouse] = []
+) -> list[Persistence]:
+    """Answers the persistences each stop was called on, in order."""
+    stopped: list[Persistence] = []
 
-    def build(storage: StorageConfig) -> Warehouse:
-        built = build_real_warehouse(storage)
-        recording = Warehouse(
-            built.networks, built.projects, stop=lambda: stopped.append(recording)
-        )
+    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+        built = build_real_persistence(storage, log_cap)
+        recording = replace(built, stop=lambda: stopped.append(recording))
         return recording
 
-    monkeypatch.setattr(tz_ps_datawarehouse, "build_warehouse", build)
+    monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", build)
     return stopped
 
 
-class TestStopWarehouse:
-    def test_stops_the_warehouse_and_drops_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+class TestStopPersistence:
+    def test_stops_the_persistence_and_drops_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
         # Arrange
-        stopped = _build_a_warehouse_that_records_its_stop(monkeypatch)
-        first = get_warehouse()
+        stopped = _build_a_persistence_that_records_its_stop(monkeypatch)
+        first = get_persistence()
 
         # Act
-        stop_warehouse()
+        stop_persistence()
 
         # Assert
         assert stopped == [first]
-        assert get_warehouse() is not first
+        assert get_persistence() is not first
 
     def test_is_harmless_before_anything_is_built(self) -> None:
         # Act
-        stop_warehouse()
+        stop_persistence()
 
         # Assert
-        assert get_warehouse() is get_warehouse()
+        assert get_persistence() is get_persistence()
 
-    def test_clearing_the_dependencies_stops_the_warehouse(
+    def test_clearing_the_dependencies_stops_the_persistence(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Arrange
-        stopped = _build_a_warehouse_that_records_its_stop(monkeypatch)
-        first = get_warehouse()
+        stopped = _build_a_persistence_that_records_its_stop(monkeypatch)
+        first = get_persistence()
 
         # Act
         clear_dependencies()
 
         # Assert
         assert stopped == [first]
+
+    def test_the_warehouse_and_the_import_store_come_from_one_persistence(self) -> None:
+        # Act
+        persistence = get_persistence()
+
+        # Assert
+        assert get_warehouse() is persistence.warehouse
+        assert dependencies.get_import_store() is persistence.import_store
 
 
 class TestStorageConfig:
@@ -765,9 +775,13 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies, "configure_logging", lambda *_: order.append("configure_logging")
     )
     monkeypatch.setattr(dependencies, "discover_frameworks", lambda: order.append("discover"))
-    monkeypatch.setattr(dependencies, "build_warehouse", lambda: Warehouse(Mock(), Mock()))
+    monkeypatch.setattr(
+        dependencies,
+        "build_persistence",
+        lambda: Persistence(Warehouse(Mock(), Mock()), Mock(), Mock(), stop=lambda: None),
+    )
     monkeypatch.setattr(dependencies, "build_runner", lambda: object())
-    monkeypatch.setattr(dependencies, "_warehouse", None)
+    monkeypatch.setattr(dependencies, "_persistence", None)
     monkeypatch.setattr(dependencies, "_runner", None)
 
     getattr(dependencies, entry_point)()

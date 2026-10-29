@@ -27,6 +27,7 @@ from tz_ps_models import (
     LogLine,
     LogSource,
     NetworkRef,
+    NulCharacterError,
     Outcome,
     RecordResult,
     RunLog,
@@ -39,7 +40,8 @@ BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"
 EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v1"))
 
 # A job names the run it is an attempt at; no adapter checks that the run exists,
-# because SQLite enforces a foreign key only with a per-connection pragma.
+# because SQLite enforces a foreign key only with a per-connection pragma, and PostgreSQL
+# keeps the same contract.
 RUN = "run-1"
 
 
@@ -437,6 +439,24 @@ def test_a_listed_run_carries_its_most_recent_attempt(run_store: RunStore) -> No
     assert [view.latest_attempt.job_id for view in run_store.list()] == [retried]
 
 
+def test_a_viewed_run_carries_its_own_most_recent_attempt(run_store: RunStore) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest(network=BASELINE))
+    retried = run_store.create_job(submission.run_id)
+    run_store.submit(RunRequest(network=EXPANSION))
+
+    # Act
+    view = run_store.get_view(submission.run_id)
+
+    # Assert
+    assert (view.run.run_id, view.latest_attempt.job_id) == (submission.run_id, retried)
+
+
+def test_viewing_an_unknown_run_raises(run_store: RunStore) -> None:
+    with pytest.raises(RunNotFoundError):
+        run_store.get_view("nope")
+
+
 def test_mark_running_on_an_unknown_job_raises(run_store: RunStore) -> None:
     with pytest.raises(UnknownJobError):
         run_store.mark_running("nope")
@@ -690,6 +710,24 @@ def test_a_read_without_a_cursor_answers_the_last_lines(run_store: RunStore) -> 
     assert _read_texts(log) == ["three", "four"]
 
 
+# asyncpg takes at most 32,767 parameters in one statement, and a line takes seven.
+_LINES_PAST_THE_PARAMETER_LIMIT = 5_000
+
+
+def test_one_batch_past_the_driver_s_parameter_limit_keeps_its_last_line(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    texts = [f"line {number}" for number in range(_LINES_PAST_THE_PARAMETER_LIMIT)]
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines(*texts))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=1)) == [texts[-1]]
+
+
 def test_a_read_is_of_the_attempt_that_wrote_last(run_store: RunStore) -> None:
     # Arrange
     submission = run_store.submit(RunRequest())
@@ -923,6 +961,40 @@ def test_a_restart_that_drops_nothing_is_not_counted(run_store: RunStore) -> Non
     # Assert
     log = run_store.read_log(submission.run_id, limit=10)
     assert log.attempt == JobAttempt(submission.job_id, 1, restart=0)
+
+
+def test_solve_params_holding_the_nul_character_read_back_as_sent(run_store: RunStore) -> None:
+    # Arrange
+    request = RunRequest(solve_params={"label": "a\x00b", "solver_options": {"k\x00": 1}})
+
+    # Act
+    submission = run_store.submit(request)
+
+    # Assert
+    assert run_store.get(submission.run_id).solve_params == request.solve_params
+
+
+def test_an_idempotency_key_holding_the_nul_character_is_refused(run_store: RunStore) -> None:
+    # Act
+    with pytest.raises(NulCharacterError):
+        run_store.submit(RunRequest(), idempotency_key="retry\x00")
+
+    # Assert
+    assert run_store.read_count(RunFilter()) == 0
+
+
+def test_a_logged_line_holding_the_nul_character_keeps_its_other_characters(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines("iteration\x0012", "next"))
+
+    # Assert
+    log = run_store.read_log(submission.run_id, limit=10)
+    assert _read_texts(log) == ["iteration�12", "next"]
 
 
 def test_a_cancel_of_a_live_job_is_applied(run_store: RunStore) -> None:

@@ -18,7 +18,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import CheckConstraint, Connection, insert, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
-from tz_ps_datawarehouse import PostgresqlLimits
+from tz_ps_datawarehouse import PostgresqlLimits, StorageConfig, WarehouseKind, build_run_store
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     MIGRATION_LOCK_KEY,
     build_engine,
@@ -31,8 +31,16 @@ SPINE_TABLES = {"project", "project_alias", "network", "version"}
 LINEAGE_TABLES = {"component", "component_removal", "value", "value_removal"}
 KEYFRAME_TABLES = {"keyframe", "keyframe_component", "keyframe_value"}
 STAGING_TABLES = {"staging_value"}
+RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines", "run_log_restarts"}
 ALEMBIC_VERSION = "alembic_version"
-EVERY_TABLE = SPINE_TABLES | LINEAGE_TABLES | KEYFRAME_TABLES | STAGING_TABLES | {ALEMBIC_VERSION}
+EVERY_TABLE = (
+    SPINE_TABLES
+    | LINEAGE_TABLES
+    | KEYFRAME_TABLES
+    | STAGING_TABLES
+    | RUN_STORE_TABLES
+    | {ALEMBIC_VERSION}
+)
 _BLOCKED_SECONDS = 0.5
 """How long a blocked migration is watched to prove it blocked."""
 CREATE_ALL_CALL = re.compile(r"\.create_all\(")
@@ -108,6 +116,19 @@ def test_migrating_twice_is_a_no_op(postgresql_url: str) -> None:
 
     # Act
     migrate_to_head(postgresql_url, PostgresqlLimits())
+
+    # Assert
+    assert _list_tables(postgresql_url) == EVERY_TABLE
+    assert _run_on_the_database(postgresql_url, _count_version_rows) == 1
+
+
+def test_the_run_store_migrates_a_fresh_database_with_the_warehouse_under_one_version_table(
+    postgresql_url: str,
+) -> None:
+    # Act
+    build_run_store(
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=postgresql_url)
+    )
 
     # Assert
     assert _list_tables(postgresql_url) == EVERY_TABLE
@@ -572,6 +593,40 @@ def test_a_version_written_at_revision_0002_reads_the_same_at_head(postgresql_ur
     assert _run_on_the_database(postgresql_url, _read_the_version_at_head) == [
         (snapshot_id, snapshot_id, [])
     ]
+
+
+def test_a_version_a_run_wrote_before_revision_0008_keeps_its_run_at_head(
+    postgresql_url: str,
+) -> None:
+    """Before 0008 the runs lived in SQLite, so the ``runs`` table cannot hold this run."""
+    # Arrange
+    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0007"))
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+    _run_on_the_database(postgresql_url, _name_the_authoring_run)
+
+    # Act
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+
+    # Assert
+    assert _run_on_the_database(postgresql_url, _read_authoring_runs) == [
+        (north.network_id, _RUN_IN_SQLITE)
+    ]
+
+
+_RUN_IN_SQLITE = "a run the SQLite run store holds"
+
+
+async def _name_the_authoring_run(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE version SET authoring_run_id = :run"), {"run": _RUN_IN_SQLITE}
+        )
+
+
+async def _read_authoring_runs(engine: AsyncEngine) -> list[tuple[Any, ...]]:
+    statement = text("SELECT network_id, authoring_run_id FROM version")
+    async with engine.connect() as connection:
+        return [tuple(row) for row in await connection.execute(statement)]
 
 
 _AT_REVISION_0002 = (

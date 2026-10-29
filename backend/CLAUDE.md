@@ -212,6 +212,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
+- **One `Persistence` holds the warehouse, the run store and the import store.**
+  `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+  `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
+  it. For a `POSTGRESQL` warehouse the warehouse and the run store share one engine, so
+  `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
+  after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
@@ -337,7 +343,9 @@ section keeps only what none of them states.
   DBOS checkpoint, and a one-field dataclass would write `{"value": "a/b"}`.
 - **No stored text holds the NUL character.** `StorableText` / `validate_storable_text`
   is the one check. Apply it to every new stored text, in a model, an HTTP schema or a
-  warehouse argument; do not write a second check.
+  warehouse argument; do not write a second check. A solver log line is the one exception:
+  `LogLine` replaces each NUL with U+FFFD, because a solver may write any character and a
+  refused line would cost its whole batch.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,
@@ -411,6 +419,10 @@ section keeps only what none of them states.
 
 ### Storage: versions and the current version
 
+- **On PostgreSQL a run's version names a run the run store holds.**
+  `version.authoring_run_id` is a foreign key to `runs.run_id`, so a run's save that names
+  a run the run store does not hold raises `RunNotFoundError` and writes nothing.
+  `Runner.solve` submits the run before any save names it.
 - **A copy's `copied_from` is never rewritten.** A rename of the source's project or a
   delete of the source leaves it naming a version no read reaches.
 - **On `NON_VERSIONED` a run's results land on whatever is stored when the publish
@@ -545,9 +557,11 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **Add no memory bound for the results read path:** a results read makes a Python object
-  per number by design. The input series read has its own bound
-  (`tests/test_series_read_memory.py`).
+- **Add no memory bound for the results response:** a results route answers JSON, so it
+  makes a Python object per number by design. Below it, a version's load holds its series
+  as arrays, with no Python object per number.
+  `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
+  `tests/test_series_read_memory.py` bounds the input series read.
 
 #### The warehouse side of a handover
 

@@ -14,7 +14,7 @@ from tz_ps_models.errors import UnpinnedNetworkError
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.job import Job
 from tz_ps_models.run_result import OBJECTIVE, SOLVE_TIME
-from tz_ps_models.types import ExtendedFloat
+from tz_ps_models.types import ExtendedFloat, StorableText
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_models.version import VersionId
 
@@ -22,8 +22,8 @@ from tz_ps_models.version import VersionId
 class NetworkRef(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    project: str
-    name: str
+    project: StorableText
+    name: StorableText
     version_id: VersionId | None = None
 
 
