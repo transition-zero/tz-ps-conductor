@@ -112,7 +112,7 @@ the corrections on 20 October 2026. Decisions 2, 3, 4, 8, 10, 11, 13, 14, 16, 17
 
 **Reversed for the runtime image:** the runtime is an OCI image that Composer runs as a
 container on a laptop. "Decisions settled for the runtime image" holds the decision, and
-decisions 39 to 41 hold what it left Open. The text below is the decision as it was.
+decisions 39 to 41 settle what it left open. The text below is the decision as it was.
 
 A `julia` subprocess, everywhere. On a laptop, `tz-ps-composer provision sienna` installs
 Julia with `juliaup` into `~/tz-ps-composer/runtimes/sienna/`, instantiates the project and
@@ -1090,9 +1090,8 @@ decision.
 ### Decisions settled for the runtime image
 
 The owner settled these on 29 October 2026, after rungs 1 to 10 were built and pushed for
-review. They reverse decision 1 and change decisions 17, 18, 24 and 33. Decision 39 below is
-settled. Decisions 40 and 41 are Open, and rungs 8 and 9 are rebuilt only after they are
-settled.
+review. They reverse decision 1 and change decisions 17, 18, 24 and 33. Decisions 39, 40
+and 41 below settle what the reversal left open. Rungs 8 and 9 are rebuilt to them.
 
 - **Decision 1 is reversed.** The Sienna solver runtime is an OCI image, not a `julia`
   that each machine provisions. The `sienna-runtime` workflow builds it for `linux/amd64`
@@ -1125,8 +1124,8 @@ Reasons:
 
 **What this replaces.** Decision 1's rejection of "an OCI launcher that runs `docker run`"
 was for Cloud Run, which gives a container no Docker socket. That reason still holds for the
-hosted service (decision 40), not for a laptop. These parts of the design change when
-decisions 39 to 41 are settled, and until then read as before:
+hosted service (decision 40), not for a laptop. These parts of the design change with
+the rebuild of rungs 8 and 9, and until then read as before:
 
 - decision 17, the image, and the Dockerfile stages it names;
 - decision 18 and "Decisions settled after #901": the runtime no longer inherits the solve
@@ -1191,7 +1190,7 @@ the search.
 
 **Decided:** by @jed72, 2026-10-29.
 
-### 40. The hosted mode - **Open**
+### 40. The hosted mode - **Decided**
 
 Cloud Run gives a container no Docker socket, so the hosted service cannot start a
 container per solve. Today, with the runtime baked in, c_sys5 reaches `solving` 3.6 s after
@@ -1226,9 +1225,12 @@ service as it is, and it is what decision 1 already decided for the image. B and
 the path when managed compute arrives, and C changes the protocol. The cost of A is the
 second launch path, and that cost is small because both paths build the same command.
 
-**Status:** Open.
+Option A. The `-sienna` image copies the runtime image's files and starts `julia` as a
+subprocess of the solve process. A laptop starts the runtime as a container.
 
-### 41. Ending a runtime, and its memory - **Open**
+**Decided:** by @jed72, 2026-10-29.
+
+### 41. Ending a runtime, and its memory - **Decided**
 
 A container belongs to the container daemon, not to the solve process's group or job.
 When `LocalProcessSolver` ends the solve process's group, the `docker` client ends, and the
@@ -1278,7 +1280,12 @@ the host's limit for Composer; the README must say to size the VM.
 the solve process, and the sweep handles an API process that was killed too, which is the
 follow-up issue's accepted risk today. M2 keeps a Julia-specific minimum off every solve.
 
-**Status:** Open.
+Option B with the sweep, and M2. `LocalProcessSolver` stops a solve's container after it
+ends the solve process, through a role interface it forwards. Containers carry the owner
+labels, and Composer sweeps them at start-up and on a timer. The container's limit is
+`sienna.runtime_memory_limit_bytes`, default 4 GiB, with the 3 GiB minimum.
+
+**Decided:** by @jed72, 2026-10-29.
 
 **Before rung 9 is rebuilt, these are measured.** Nothing in this section has been run.
 
