@@ -403,13 +403,9 @@ export function ComponentTypeGridPage({
 					<PageHeaderActions>
 						{seriesPageField !== undefined && (
 							<Link
-								to="/projects/$project/networks/$name/components/$type/series/$attribute"
-								params={{
-									project,
-									name: network,
-									type,
-									attribute: seriesPageField.name,
-								}}
+								to="/projects/$project/networks/$name/components/$type/series"
+								params={{ project, name: network, type }}
+								search={{ attribute: seriesPageField.name }}
 								className={buttonVariants({ size: "sm" })}
 							>
 								<ChartLineIcon data-icon="inline-start" />

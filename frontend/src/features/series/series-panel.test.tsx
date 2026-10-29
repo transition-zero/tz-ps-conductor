@@ -224,7 +224,7 @@ test("the chart and statistics follow the edited cells", async () => {
 });
 
 const WRITES = [
-	["Load from CSV", "dialog", /^Upload /],
+	["Load from CSV", "dialog", /^Load /],
 	["Copy from another series", "dialog", "Copy from another series"],
 	["Remove series", "alertdialog", "Remove the p_max_pu series of ES1-solar?"],
 ] as const;
@@ -330,7 +330,7 @@ test("Cancel on the question keeps the cells and opens nothing", async () => {
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-	expect(screen.queryByRole("dialog", { name: /^Upload / })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
 	expect(draftChanges()).toEqual({
 		generators: { p_max_pu: { "ES1-solar": { "1": "0.5" } } },
 	});
@@ -391,7 +391,7 @@ test("another series' cells in the draft raise no question", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: /^Upload / }),
+		await screen.findByRole("dialog", { name: /^Load / }),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("alertdialog")).toBeNull();
 });

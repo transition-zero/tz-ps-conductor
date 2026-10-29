@@ -1,5 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import type { ProblemMapping } from "#/features/forms/problem";
@@ -43,11 +49,16 @@ export function SeriesWriteDialog({
 	open,
 	onOpenChange,
 	className,
+	contentProps,
 	children,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	className?: string;
+	contentProps?: Omit<
+		ComponentProps<typeof DialogContent>,
+		"className" | "children"
+	>;
 	children: (body: SeriesDialogBody) => ReactNode;
 }) {
 	const [submitting, setSubmitting] = useState(false);
@@ -60,7 +71,7 @@ export function SeriesWriteDialog({
 				}
 			}}
 		>
-			<DialogContent className={className}>
+			<DialogContent className={className} {...contentProps}>
 				{open &&
 					children({
 						onSubmittingChange: setSubmitting,
