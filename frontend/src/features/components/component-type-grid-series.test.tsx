@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { storeDraft } from "#/test/draft";
 import { renderComponentGrid } from "#/test/networks";
-import { screen, within } from "#/test/render";
+import { screen, userEvent, waitFor, within } from "#/test/render";
 import { arrangeSeries } from "#/test/series";
 import { server } from "#/test/server";
 import { createComponent, emptyDraft } from "./draft/draft";
@@ -86,6 +86,37 @@ test("a column header says how many series it holds, and links to that attribute
 			/series/,
 		),
 	).toBeNull();
+});
+
+test("the series link in a column header takes Tab and Enter from the header cell, and Enter does not sort", async () => {
+	// Arrange
+	arrangeSeries({
+		series: {
+			generators: { p_max_pu: { "ES1-solar": 3, "ES1-ccgt": 3 } },
+		},
+	});
+	const { router } = await renderComponentGrid();
+	const user = userEvent.setup();
+	const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
+	const link = within(cell).getByRole("link", { name: "2 series" });
+	cell.focus();
+
+	// Act
+	await user.tab();
+
+	// Assert
+	expect(link).toHaveFocus();
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${decodeURI(SERIES_PAGE)}/p_max_pu`,
+		),
+	);
+	expect(cell).not.toHaveAttribute("aria-sort", "ascending");
 });
 
 test("a header with one series says so in the singular", async () => {
