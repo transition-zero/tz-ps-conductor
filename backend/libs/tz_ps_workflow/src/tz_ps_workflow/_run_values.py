@@ -26,7 +26,7 @@ def build_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -> dict[
 def _build_value(variable: Variable, given: Mapping[str, object]) -> object:
     value = _get_given_value(variable, given)
     if variable.value_type is NetworkRef:
-        return _pin(_build_network_ref(variable, value))
+        return _get_pinned_network(_build_network_ref(variable, value))
     validate_value_type(value, variable.value_type, f"the variable {variable.name!r}")
     return value
 
@@ -57,7 +57,7 @@ def _build_network_ref(variable: Variable, value: object) -> NetworkRef:
     return NetworkRef(project=value.project_name, name=value.name, version_id=value.version)
 
 
-def _pin(network: NetworkRef) -> NetworkRef:
+def _get_pinned_network(network: NetworkRef) -> NetworkRef:
     if network.version_id is not None:
         return network
     record = Project.get(network.project).get_network_record(network.name)

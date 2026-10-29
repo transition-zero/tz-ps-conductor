@@ -9,13 +9,13 @@ from tz_ps_workflow import WorkflowRun
 RUN_SECONDS: Final = 30.0
 
 
-def wait_for_run(run: WorkflowRun) -> WorkflowRun:
+def get_finished_run(run: WorkflowRun) -> WorkflowRun:
     """Waits for the end of ``run`` from a test with no event loop of its own."""
 
-    async def wait() -> WorkflowRun:
+    async def get_ended_run() -> WorkflowRun:
         return await run
 
-    return asyncio.run(asyncio.wait_for(wait(), timeout=RUN_SECONDS))
+    return asyncio.run(asyncio.wait_for(get_ended_run(), timeout=RUN_SECONDS))
 
 
 def list_step_keys_and_statuses(run: WorkflowRun) -> list[tuple[str, StepStatus]]:

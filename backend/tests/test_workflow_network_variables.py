@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_models import NetworkRef, StepStatus, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import list_step_keys_and_statuses, wait_for_run
+from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import load
 from tz_ps_workflow import UnsavedNetworkError, Var, Workflow
 
@@ -36,7 +36,7 @@ def test_a_run_pins_a_network_ref_with_no_version_to_the_current_version() -> No
 
     # Assert
     assert run.values["base"] == NetworkRef(project="acme", name="baseline", version_id=current)
-    assert wait_for_run(run).get_status() is WorkflowRunStatus.SUCCEEDED
+    assert get_finished_run(run).get_status() is WorkflowRunStatus.SUCCEEDED
 
 
 def test_a_run_keeps_a_network_ref_that_names_its_version() -> None:
@@ -47,7 +47,7 @@ def test_a_run_keeps_a_network_ref_that_names_its_version() -> None:
     run = _build_workflow().run(base=pinned)
 
     assert run.values["base"] == pinned
-    wait_for_run(run)
+    get_finished_run(run)
 
 
 def test_a_run_takes_a_saved_network_as_the_version_it_holds() -> None:
@@ -61,7 +61,7 @@ def test_a_run_takes_a_saved_network_as_the_version_it_holds() -> None:
 
     # Assert
     assert run.values["base"] == NetworkRef(project="acme", name="baseline", version_id=first)
-    assert list_step_keys_and_statuses(wait_for_run(run)) == [("load", StepStatus.SUCCEEDED)]
+    assert list_step_keys_and_statuses(get_finished_run(run)) == [("load", StepStatus.SUCCEEDED)]
 
 
 def test_a_run_refuses_a_network_with_unsaved_changes() -> None:

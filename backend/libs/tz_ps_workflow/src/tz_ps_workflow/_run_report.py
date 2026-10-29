@@ -36,18 +36,18 @@ class RunReport:
         self.ended.set_result(None)
 
     def record_step_started(self, step_key: str) -> None:
-        record = StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=_now())
+        record = StepRecord(step_key=step_key, status=StepStatus.RUNNING, started_at=_build_now())
         with self._lock:
             self._steps[step_key] = record
 
     def record_step_succeeded(self, step_key: str) -> None:
-        self._update_step(step_key, status=StepStatus.SUCCEEDED, finished_at=_now())
+        self._update_step(step_key, status=StepStatus.SUCCEEDED, finished_at=_build_now())
 
     def record_step_failed(self, step_key: str, error: Exception) -> None:
         self._update_step(
             step_key,
             status=StepStatus.FAILED,
-            finished_at=_now(),
+            finished_at=_build_now(),
             error_type=type(error).__name__,
             error_message=str(error),
         )
@@ -57,5 +57,5 @@ class RunReport:
             self._steps[step_key] = self._steps[step_key].model_copy(update=fields)
 
 
-def _now() -> datetime:
+def _build_now() -> datetime:
     return datetime.now(UTC)
