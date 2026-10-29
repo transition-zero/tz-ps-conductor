@@ -429,7 +429,7 @@ test.describe("series", () => {
 			.click();
 		const sheet = page.getByRole("dialog", { name: "es-wind · p_max_pu" });
 		await expect(sheet.getByText("0.550417")).toBeVisible();
-		await sheet.getByRole("button", { name: "Upload CSV…" }).click();
+		await sheet.getByRole("button", { name: "Load from CSV" }).click();
 		const upload = page.getByRole("dialog", {
 			name: "Upload p_max_pu for es-wind",
 		});
@@ -446,9 +446,7 @@ test.describe("series", () => {
 		// Assert
 		await expect(upload).toBeHidden();
 		await expect(sheet.getByText("0.5", { exact: true })).toBeVisible();
-		await expect(
-			sheet.getByRole("list", { name: "Values" }).getByRole("listitem").first(),
-		).toHaveText(/^2030-01-01T00:00\s*0\.25$/);
+		await expect(cell(page, "0", "es-wind")).toHaveText("0.25");
 		await page.goto(
 			`/projects/${encodeURIComponent(project)}/networks/${encodeURIComponent(network)}`,
 		);
@@ -566,7 +564,7 @@ test.describe("series", () => {
 		expect(patches).toHaveLength(1);
 	});
 
-	test("Copy from… copies another component's series into this one", async ({
+	test("Copy from another series copies another component's series into this one", async ({
 		page,
 		request,
 	}, testInfo) => {
@@ -582,7 +580,7 @@ test.describe("series", () => {
 			.click();
 		await page
 			.getByRole("dialog", { name: "es-coal · marginal_cost" })
-			.getByRole("button", { name: "Copy from…" })
+			.getByRole("button", { name: "Copy from another series" })
 			.click();
 		const dialog = page.getByRole("dialog", {
 			name: "Copy from another series",
@@ -601,14 +599,7 @@ test.describe("series", () => {
 		await expect(dialog).toBeHidden();
 		const sheet = page.getByRole("dialog", { name: "es-coal · marginal_cost" });
 		await expect(sheet.getByText("0.550417")).toBeVisible();
-		await expect(
-			sheet
-				.getByRole("list", { name: "Values" })
-				.getByRole("listitem")
-				.first()
-				.locator("span")
-				.last(),
-		).toHaveText("0.9");
+		await expect(cell(page, "0", "es-coal")).toHaveText("0.9");
 		await page.keyboard.press("Escape");
 		await expect(
 			page.getByRole("button", {

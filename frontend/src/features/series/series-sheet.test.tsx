@@ -83,21 +83,21 @@ test("an input series on the current version opens the editable panel, read at t
 	expect(reads.map(({ version }) => version)).toEqual([null]);
 	expect(sheet.queryByText("Read-only")).toBeNull();
 	for (const name of [
-		"Upload CSV…",
-		"Copy from…",
+		"Load from CSV",
+		"Copy from another series",
 		"Remove series",
-		"Download CSV",
-		"Download template",
-		"Upload for all generators…",
-		"Download all generators",
+		"Done",
 	]) {
 		expect(sheet.getByRole("button", { name })).toBeEnabled();
 	}
-	expect(sheet.getByRole("link", { name: "Edit in grid" })).toHaveAttribute(
-		"href",
-		"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu",
-	);
-	expect(sheet.queryByRole("link", { name: "Open in grid" })).toBeNull();
+	for (const name of [
+		/^Download template/,
+		/^Upload for all/,
+		/^Download all/,
+	]) {
+		expect(sheet.queryByRole("button", { name })).toBeNull();
+	}
+	expect(sheet.queryByRole("link", { name: /in grid$/ })).toBeNull();
 });
 
 test("a held series is drawn as a chart in the sheet", async () => {
@@ -221,7 +221,10 @@ test("Download CSV saves the series under a header naming the attribute and its 
 	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
 
 	// Act
-	await userEvent.click(sheet.getByRole("button", { name: "Download CSV" }));
+	await userEvent.click(sheet.getByRole("button", { name: "More" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Download CSV" }),
+	);
 
 	// Assert
 	expect(downloads.map(({ fileName }) => fileName)).toEqual([
@@ -233,33 +236,6 @@ test("Download CSV saves the series under a header naming the attribute and its 
 			"2030-01-01T00:00,0.5",
 			"2030-01-01T01:00,NaN",
 			"2030-01-01T02:00,1",
-		].join("\r\n"),
-	);
-});
-
-test("the template holds every axis label with an empty value, under the same header", async () => {
-	// Arrange
-	arrangeSeries();
-	const sheet = await openSheet("Add a p_max_pu series for ES1-ccgt");
-
-	// Act
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Download template" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /p_max_pu on ES1-ccgt/ }),
-	);
-
-	// Assert
-	expect(downloads.map(({ fileName }) => fileName)).toEqual([
-		"ES1-ccgt-p_max_pu-template.csv",
-	]);
-	expect(await downloads[0]?.text).toBe(
-		[
-			"timestep,p_max_pu [per unit]",
-			"2030-01-01T00:00,",
-			"2030-01-01T01:00,",
-			"2030-01-01T02:00,",
 		].join("\r\n"),
 	);
 });

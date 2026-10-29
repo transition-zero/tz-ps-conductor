@@ -155,6 +155,7 @@ interface CellRangeOptions<TRow> {
 	onClear: ((range: CellRange) => void) | undefined;
 	onFillDown: ((range: CellRange) => void) | undefined;
 	onUndo: (() => void) | undefined;
+	onChange: ((range: CellRange | undefined) => void) | undefined;
 }
 
 export function useCellRange<TRow>({
@@ -164,6 +165,7 @@ export function useCellRange<TRow>({
 	onClear,
 	onFillDown,
 	onUndo,
+	onChange,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() =>
 		cellRangeStore(() => rangeColumnIds(api()), {
@@ -171,9 +173,9 @@ export function useCellRange<TRow>({
 			indexOf: (rowId) => api()?.getRowNode(rowId)?.rowIndex ?? undefined,
 		}),
 	);
-	const latest = useRef({ columns, onClear, onFillDown, onUndo });
+	const latest = useRef({ columns, onClear, onFillDown, onUndo, onChange });
 	useLayoutEffect(() => {
-		latest.current = { columns, onClear, onFillDown, onUndo };
+		latest.current = { columns, onClear, onFillDown, onUndo, onChange };
 	});
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
@@ -191,6 +193,7 @@ export function useCellRange<TRow>({
 				const grid = api();
 				if (grid !== undefined && !grid.isDestroyed()) {
 					grid.refreshCells({ force: true });
+					latest.current.onChange?.(rangeOf(grid, store));
 				}
 			});
 		}
