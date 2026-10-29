@@ -521,7 +521,8 @@ export function editableIn(
 }
 
 // About 7px a character at the header's 12px, plus the cell padding and the filter
-// button; a series chip, or a value beside "Add series", needs 160.
+// button; a series chip, or a value beside "Add series", needs 190, and a header
+// holding a series count another 110.
 function columnWidth(
 	field: FieldDescription,
 	subtitle: string | undefined,
@@ -529,9 +530,10 @@ function columnWidth(
 ): number {
 	const longest = Math.max(field.display_name.length, subtitle?.length ?? 0);
 	const header = Math.min(longest * 7 + 60, 240);
+	const held = series[field.name] !== undefined;
 	return Math.max(
-		header,
-		series[field.name] === undefined && !isSeriesCapable(field) ? 110 : 160,
+		held ? header + 110 : header,
+		!held && !isSeriesCapable(field) ? 110 : 190,
 	);
 }
 
