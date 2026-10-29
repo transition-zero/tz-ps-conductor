@@ -1,36 +1,62 @@
 """What each form of ``update`` content changes against the rows in its parent.
 
 Only a whole model reads the parent's numbers, because it holds its own to compare them
-with. Every other form names the parent's rows by key, so no number becomes a Python
-object."""
+with. Every other form names the parent's rows by key, and a series it adds is copied
+inside the database, so no number becomes a Python object."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     NetworkStatus,
+    SeriesIdentity,
     VersionId,
 )
 from tz_ps_models.constraints import normalise_constraints
+from tz_ps_ports import NetworkHandover
 
-from tz_ps_datawarehouse.adapters.outbound._series_codec import build_document_with_kept_timesteps
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
+from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
+from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
+    UnstorableSeriesError,
+    build_misindexed_refusal,
+    build_unstorable_refusal,
+    validate_series_lengths,
+)
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    build_document_with_kept_timesteps,
+)
+from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
+from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
+    PostgresqlAttachment,
+    write_staged_series,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import VersionAt
 from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     Change,
     VersionFields,
+    VersionKeys,
     build_change,
     read_version_components_and_values,
     read_version_keys,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql._series import SlicedSeries
+from tz_ps_datawarehouse.adapters.outbound.postgresql._series import (
+    SlicedSeries,
+    StagedSeries,
+    build_value_keys,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
+    ValueKey,
     build_incoming_components_and_values,
+    is_output,
 )
 from tz_ps_datawarehouse.warehouse import (
     ConstraintsChange,
@@ -52,6 +78,67 @@ class UpdateRequest:
     restored_from: VersionId | None
 
 
+@dataclass(frozen=True)
+class Staged:
+    """The series of one parquet object, in the staging table under ``staging_key``."""
+
+    staging_key: str
+    lengths: dict[SeriesIdentity, int]
+    topology: dict[str, Any] | None = None
+    """A solve's topology document, read before anything was staged."""
+
+
+def write_staged_content(
+    attachment: PostgresqlAttachment,
+    key: NetworkKey,
+    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
+) -> Staged | None:
+    """Raises before anything is staged when a solve's status or a series' indexes are
+    not valid."""
+    if isinstance(content, SolveResult) and content.handover is not None:
+        return _write_staged_solve(
+            attachment, key, content.handover, content.authored_by.attempt_id
+        )
+    if isinstance(content, SeriesChange):
+        return _write_staged_series_change(attachment, key, content)
+    return None
+
+
+def _write_staged_solve(
+    attachment: PostgresqlAttachment, key: NetworkKey, handover: NetworkHandover, attempt_id: str
+) -> Staged:
+    """A replay of the attempt stages under the same key, which clears what a killed
+    process left there."""
+    topology = read_topology(handover)
+    _validate_status(topology)
+    staging_key = build_attempt_staging_key(key, attempt_id)
+    return Staged(
+        staging_key, write_staged_series(attachment, handover.series, staging_key), topology
+    )
+
+
+def build_attempt_staging_key(key: NetworkKey, attempt_id: str) -> str:
+    return json.dumps(["attempt", key.project, key.name, attempt_id])
+
+
+def _validate_status(topology: dict[str, Any]) -> None:
+    """Raises ValueError for a status no ``NetworkStatus`` holds."""
+    NetworkStatus(topology["status"])
+
+
+def _write_staged_series_change(
+    attachment: PostgresqlAttachment, key: NetworkKey, change: SeriesChange
+) -> Staged:
+    staging_key = json.dumps(["change", uuid4().hex])
+    try:
+        lengths = write_staged_series(attachment, change.series_to_write, staging_key)
+    except MisindexedSeriesError as misindexed:
+        raise build_misindexed_refusal(key, misindexed) from misindexed
+    except UnstorableSeriesError as unstorable:
+        raise build_unstorable_refusal(key, unstorable) from unstorable
+    return Staged(staging_key, lengths)
+
+
 def build_fields(document: dict[str, Any], title: str, description: str) -> VersionFields:
     return VersionFields(
         title=title,
@@ -70,9 +157,10 @@ async def build_model_change(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, network: NetworkModel
 ) -> tuple[Change, VersionFields]:
     written = build_network_as_written(request.key, network, request.status)
-    document = written.model_dump(mode="json")
+    document = written.serialize_with_series_lengths()
+    incoming = build_incoming_components_and_values(document, dict(written.iterate_series_values()))
     in_parent = await read_version_components_and_values(connection, parent.lineage)
-    change = build_change(in_parent, build_incoming_components_and_values(document))
+    change = build_change(in_parent, incoming)
     return change, build_fields(document, request.title, request.description)
 
 
@@ -122,3 +210,92 @@ async def build_sliced_change(
         removed_values=(*in_parent.outputs, *in_parent.input_series), copied_values=copied
     )
     return change, replace(_build_cleared_fields(parent, request), timesteps=tuple(kept))
+
+
+async def build_series_change(
+    connection: AsyncConnection,
+    parent: VersionAt,
+    request: UpdateRequest,
+    staged: Staged,
+) -> tuple[Change, VersionFields]:
+    """Raises SeriesChangeRefusedError, naming every series the parent cannot take."""
+    assert isinstance(request.content, SeriesChange)
+    removed_series = request.content.removed_series
+    in_parent = await read_version_keys(connection, parent.lineage)
+    document = _build_parent_skeleton(parent, in_parent)
+    validate_series_lengths(request.key, document, staged.lengths, removed_series)
+    written = build_value_keys(sorted(staged.lengths))
+    replaced = in_parent.list_row_ids([*written, *build_value_keys(sorted(removed_series))])
+    copied = _build_staged_series(staged, written, parent.row.framework_name)
+    change = Change(
+        removed_values=_build_removed_row_ids(in_parent.outputs, replaced), copied_values=copied
+    )
+    return change, _build_cleared_fields(parent, request)
+
+
+async def build_solved_change(
+    connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, staged: Staged
+) -> tuple[Change, VersionFields]:
+    """The parent less its outputs, with what the solve produced for the components the
+    parent holds; a series in the parquet wins over one of the same name in the
+    topology."""
+    assert staged.topology is not None
+    in_parent = await read_version_keys(connection, parent.lineage)
+    solved = build_solved_document(_build_parent_skeleton(parent, in_parent), staged.topology)
+    written = _list_held_series(staged, in_parent)
+    # A solver writes every series to the parquet, so the topology holds none.
+    statics = {
+        key: value
+        for key, value in build_incoming_components_and_values(solved, {}).values.items()
+        if key not in written
+    }
+    replaced = in_parent.list_row_ids([*written, *statics])
+    copied = _build_staged_series(staged, written, parent.row.framework_name)
+    change = Change(
+        added_values=statics,
+        removed_values=_build_removed_row_ids(in_parent.outputs, replaced),
+        copied_values=copied,
+    )
+    return change, _build_solved_fields(parent, request, solved)
+
+
+def _list_held_series(staged: Staged, in_parent: VersionKeys) -> tuple[ValueKey, ...]:
+    """A solve's series naming a component the parent does not hold is left out."""
+    held = {(key.component_type, key.name) for key in in_parent.components}
+    return build_value_keys(sorted(identity for identity in staged.lengths if identity[:2] in held))
+
+
+def _build_staged_series(
+    staged: Staged, keys: tuple[ValueKey, ...], framework_name: str
+) -> StagedSeries:
+    outputs = tuple(is_output(framework_name, key) for key in keys)
+    return StagedSeries(staged.staging_key, keys, outputs)
+
+
+def _build_parent_skeleton(parent: VersionAt, in_parent: VersionKeys) -> dict[str, Any]:
+    """The parent's document as far as the components, the framework and the axis go: it
+    holds no value, so it holds no number."""
+    return {
+        "framework_name": parent.row.framework_name,
+        "timesteps": list(parent.row.timesteps),
+        "components": [
+            {"component_type": key.component_type, "name": key.name} for key in in_parent.components
+        ],
+        "parameters": [],
+    }
+
+
+def _build_solved_fields(
+    parent: VersionAt, request: UpdateRequest, solved: dict[str, Any]
+) -> VersionFields:
+    return replace(
+        _build_cleared_fields(parent, request),
+        status=request.status or NetworkStatus(solved["status"]),
+        metadata=solved["metadata"],
+        timesteps=tuple(solved["timesteps"]),
+    )
+
+
+def _build_removed_row_ids(*row_ids: tuple[int, ...]) -> tuple[int, ...]:
+    """A row is removed once, however many reasons name it."""
+    return tuple(dict.fromkeys(row_id for each in row_ids for row_id in each))

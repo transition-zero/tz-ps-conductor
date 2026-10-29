@@ -10,6 +10,7 @@ import type { CellRange } from "./use-cell-range";
 // editor that fills it reads as the cell itself.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
+	colId: string;
 	close: () => void;
 	cell: { width: number; height: number };
 	// The selected range, when it holds this cell.
@@ -48,6 +49,7 @@ export function PopupEditor<TRow>({
 	return (
 		<Editor
 			row={data}
+			colId={colId}
 			range={holds ? shown : undefined}
 			close={() => stopEditing()}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}

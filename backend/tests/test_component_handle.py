@@ -11,6 +11,7 @@ from tz_ps_composer import ComponentHandle
 from tz_ps_composer.network import Network
 
 
+@pytest.mark.inspects_code
 def test_a_handle_offers_component_operations_only() -> None:
     network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.add_component("Generator", "wind", bus="a")

@@ -180,12 +180,15 @@ class TestAConstraintsChange:
 
     @pytest.mark.usefixtures("needs_series")
     def test_it_reaches_where_non_versioned_reads_the_network(
-        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
+        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path, writes_json_records: bool
     ) -> None:
         # Act
         _replace(warehouse)
 
         # Assert
+        if not writes_json_records:
+            assert not JsonNetworkWarehouse(tmp_path).exists(KEY)
+            return
         mirrored = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
         assert mirrored.constraints == CONSTRAINTS
         assert _series_of(mirrored, "p_max_pu") == tuple(float(i) for i in range(count))

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 import pytest
 import tz_ps_models.framework as framework_registry
-from tz_ps_datawarehouse import WarehouseKind
+from tz_ps_datawarehouse import DurableRunStore, StorageConfig, WarehouseKind, build_run_store
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, ParameterType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 
@@ -21,7 +21,7 @@ from tests.support.expected_failures import (
     read_expected_failures,
 )
 from tz_ps_composer import logging_config, update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_persistence
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
@@ -155,6 +155,15 @@ def default_storage(request: pytest.FixtureRequest) -> dict[str, str]:
         storage: dict[str, str] = request.getfixturevalue("versioned_storage")
         return storage
     return {}
+
+
+@pytest.fixture
+def run_store(request: pytest.FixtureRequest, tmp_path: Path) -> DurableRunStore:
+    """On PostgreSQL, the warehouse's own run store, because a version a run authors
+    there must name a run that database holds."""
+    if _is_on_postgresql(request.config):
+        return get_persistence().run_store
+    return build_run_store(StorageConfig(root_path=str(tmp_path)))
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, NamedTuple, Protocol
 
-from sqlalchemy import Row, Table, func, insert, select, update
+from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import ComponentKey, CopiedFrom, NetworkStatus, VersionId
 
@@ -192,7 +192,7 @@ async def create_version(
     connection: AsyncConnection, parent: VersionAt, fields: VersionFields, change: Change
 ) -> Row[Any]:
     network_id = parent.row.network_id
-    number = await _read_next_version_number(connection, network_id)
+    number = await _update_last_version_number(connection, network_id)
     statement = (
         insert(VERSION)
         .values(
@@ -239,10 +239,16 @@ def _serialize_copied_from(copied_from: CopiedFrom | None) -> dict[str, str | No
     }
 
 
-async def _read_next_version_number(connection: AsyncConnection, network_id: int) -> int:
-    statement = select(func.max(VERSION.c.version_number)).where(VERSION.c.network_id == network_id)
-    highest: int = (await connection.execute(statement)).scalar_one()
-    return highest + 1
+async def _update_last_version_number(connection: AsyncConnection, network_id: int) -> int:
+    """Counts past a deleted version, so its number never names another version."""
+    statement = (
+        update(NETWORK)
+        .where(NETWORK.c.network_id == network_id)
+        .values(last_version_number=NETWORK.c.last_version_number + 1)
+        .returning(NETWORK.c.last_version_number)
+    )
+    number: int = (await connection.execute(statement)).scalar_one()
+    return number
 
 
 async def write_change(

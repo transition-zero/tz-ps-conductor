@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check release-manifest release-manifest-check release release-smoke serve
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -48,6 +48,10 @@ pypsa-coverage:
 
 maintainability:
 	uv run python ci_scripts/maintainability_report.py
+
+# Lists every test that fails only under mutmut. PACKAGE=<name> checks one package.
+mutation-check:
+	uv run python -m ci_scripts.mutation_kit --settings mutation.toml check $(if $(PACKAGE),--package $(PACKAGE))
 
 registry:
 	uv run python ci_scripts/generate_registry.py

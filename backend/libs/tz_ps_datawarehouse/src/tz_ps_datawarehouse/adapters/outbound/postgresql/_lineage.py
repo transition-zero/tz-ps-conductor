@@ -105,6 +105,11 @@ def _bind_lineage(version: Row[Any]) -> Lineage:
     )
 
 
+def build_child_lineage(parent: Lineage, child: Row[Any]) -> Lineage:
+    """``child`` holds its parent's keyframe."""
+    return parent._replace(ancestors=literal(child.ancestors, ARRAY(Integer)))
+
+
 def build_rows_in_version_query(table: LineageTable, lineage: Lineage) -> Select[Any]:
     """The two halves never share a row: a keyframe row was added on or before the
     keyframe's version, which the segment leaves out."""

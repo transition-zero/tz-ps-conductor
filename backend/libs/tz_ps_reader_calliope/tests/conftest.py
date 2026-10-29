@@ -7,8 +7,9 @@ from typing import Any
 import pytest
 import xarray as xr
 import yaml
+from tz_ps_testing.paths import BACKEND
 
-FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "calliope"
+FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 RewriteFile = Callable[..., Path]
 

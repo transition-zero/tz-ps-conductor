@@ -102,6 +102,7 @@ def test_register_distinct_names_return_different_instances() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.inspects_code
 def test_registering_a_framework_as_unsupported_warns_once() -> None:
     # Act
     with pytest.warns(UnsupportedFrameworkWarning, match="my-pypsa") as first:

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import tz_ps_pypsa
+from tz_ps_durable_runner import DurableConfig
 from tz_ps_models import JobStatus, LogLine, LogSource
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import Runner, SolverRegistry
@@ -21,8 +22,7 @@ from tz_ps_composer.network import Network
 
 _TIMEOUT_SECONDS = 60.0
 _EXAMPLE_3 = Path(__file__).parent / "fixtures" / "example_3.nc"
-_CONCURRENT_SOLVES = 4
-"""The durable queue's default ``worker_concurrency``."""
+_CONCURRENT_SOLVES = DurableConfig().worker_concurrency
 
 
 def _line(text: str) -> LogLine:
@@ -141,7 +141,7 @@ def test_a_real_solve_stores_the_solvers_own_output(
     assert run.get_status() is JobStatus.SUCCEEDED, run.find_outcome()
     lines = runner.runs.read_log(run.run_id, limit=1000).lines
     solver_texts = [line.text for line in lines if line.source is LogSource.SOLVER]
-    assert any(text.startswith("Running HiGHS") for text in solver_texts)
+    assert any(text.startswith("Coefficient ranges") for text in solver_texts)
     assert any(text.startswith("Model status") for text in solver_texts)
     assert any(
         line.source is LogSource.LINOPY and "Solve problem using Highs solver" in line.text

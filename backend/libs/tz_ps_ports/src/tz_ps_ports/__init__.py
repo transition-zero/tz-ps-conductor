@@ -13,7 +13,7 @@ from tz_ps_ports.errors import (
     SolveError,
     TransientSolveError,
 )
-from tz_ps_ports.executor import Executor, ImportExecutor
+from tz_ps_ports.executor import Executor, ImportExecutor, WorkflowRunExecutor
 from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
 from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.library_loggers import LIBRARY_LOGGER_ENTRY_POINT_GROUP
@@ -37,8 +37,10 @@ from tz_ps_ports.solver import (
     SolverLog,
     TransientSolveErrorResponse,
 )
+from tz_ps_ports.step_recorder import InProcessStepRecorder, StepRecorder
 from tz_ps_ports.stored_object import StoredObject
 from tz_ps_ports.streams import SeekableBinaryStream, WritableBinaryStream
+from tz_ps_ports.workflow_runs import WorkflowRuns
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
@@ -68,7 +70,11 @@ __all__ = [
     "Published",
     "Executor",
     "ImportExecutor",
+    "WorkflowRunExecutor",
+    "WorkflowRuns",
     "ImportSteps",
+    "StepRecorder",
+    "InProcessStepRecorder",
     "FileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LIBRARY_LOGGER_ENTRY_POINT_GROUP",

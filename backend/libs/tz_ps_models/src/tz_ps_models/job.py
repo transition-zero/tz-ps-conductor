@@ -44,14 +44,16 @@ class JobStatus(Enum):
 class RecordResult(Enum):
     """The disposition of a write a redelivery can repeat.
 
-    CONFLICT is a genuine fault (two different terminal outcomes for one job); the
-    store logs it and an out-of-process caller should alert on it and ack — never
-    retry, since redelivery cannot reconcile a contradiction.
+    For a job's outcome, CONFLICT is a genuine fault (two different terminal outcomes for
+    one job); the store logs it and an out-of-process caller should alert on it and ack —
+    never retry, since redelivery cannot reconcile a contradiction. A workflow run store
+    also answers CONFLICT when another process holds or ended the run, which is a lost
+    race and no fault.
     """
 
     APPLIED = "applied"  # the outcome was written (job was non-terminal)
     DUPLICATE = "duplicate"  # same terminal status already recorded; first write stands
-    CONFLICT = "conflict"  # a *different* terminal status was refused
+    CONFLICT = "conflict"  # a different terminal status, or a write another process won
     CANCELLED = "cancelled"  # the job was cancelled first; the cancel stands, and no fault
 
 

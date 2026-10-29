@@ -42,3 +42,15 @@ class ImportExecutor(Protocol):
         """Schedule the import off the caller's thread and return. The implementer reads
         the request from the import's record, never from a queue payload."""
         ...
+
+
+class WorkflowRunExecutor(Protocol):
+    @property
+    def executor_id(self) -> str:
+        """The executor of this process, which runs each run that it submits."""
+        ...
+
+    def submit_workflow_run(self, run_id: str) -> None:
+        """Schedule the run off the caller's thread and return. The implementer reads the run
+        and its code from storage, never from a queue payload."""
+        ...

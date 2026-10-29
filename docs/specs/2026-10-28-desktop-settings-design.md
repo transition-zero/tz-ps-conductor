@@ -1,0 +1,192 @@
+# Desktop settings window
+
+Owner: @jdunkerley. Designed in chat on 2026-10-28.
+
+## Why
+
+The desktop app starts the backend with one config document, but a user can change the
+backend's settings only by editing that JSON by hand. Two of those settings now hurt:
+
+- **A solve is capped at 4 GB.** `compute.solve_memory_limit_bytes` defaults to 4 × 1 GB
+  (`backend/src/tz_ps_composer/compute_config.py`), which stops real solves on machines
+  that have far more memory.
+- **The storage folder and the number of parallel solves** cannot be changed from the
+  app.
+
+## Goals
+
+- **A settings window in the desktop app** that edits the backend's settings a user needs,
+  and applies them by restarting the backend.
+- **A memory default that fits the machine,** in the backend, so every way of running
+  Composer gets it: the desktop app, `make serve` and Docker.
+
+## Non-goals
+
+- **No settings page in the web UI.** The hosted version never shows these settings.
+- **No moving of data** between storage folders.
+- **No control for the DuckDB memory limits** (`compute.memory_limit_bytes`,
+  `storage.duckdb_memory_limit_bytes`). They are internal.
+- **No control for the port, host, allowed origins, the largest import size**
+  (`http_server.max_import_bytes`, which the frontend repeats), or
+  `updates.check_releases` (the app's update channel covers it).
+
+## Anti-goals
+
+- **Saving never throws away a running solve without asking.**
+- **The window never writes a config that the backend then refuses at start.** Validate
+  first.
+
+## Decided (owner, 2026-10-28)
+
+1. **Its own window,** opened from the app menu as Settings… with ⌘, (Ctrl+, on Windows and
+   Linux). It has four tabs: **Storage**, **Solving**, **Diagnostics** and **Advanced**.
+   Mockup A at `.superpowers/brainstorm/24190-1793185083/content/settings-layout.html`.
+2. **Memory is a budget for all solves together.**
+   - The default is 80% of the memory the backend can see, shared across the parallel
+     solves. Each solve gets budget ÷ parallel solves, but at least 4 GiB, with the floor
+     capped at 80% of the memory the backend can see (owner, 2026-10-28). The solves
+     together may then use more than the budget.
+   - The window shows the budget, and under it a live line: "Each solve may use up to
+     12.8 GB."
+3. **Parallel solves (`durable.worker_concurrency`) default to 2,** not 4.
+4. **The backend computes the default,** not the desktop app. When no
+   `compute.solve_memory_limit_bytes` is set, it is 80% of the memory the process can see,
+   divided by `durable.worker_concurrency`, and at least min(4 GiB, 80% of that memory).
+   - In a container, "the memory it can see" is the cgroup limit: v2 `memory.max`, v1
+     `memory.limit_in_bytes`. Otherwise it is the machine's total.
+   - `compute.memory_limit_bytes` must stay below the solve limit, as
+     `ComputeConfig`'s validator requires. Derive it so that it does on a small machine.
+5. **Changing the storage folder switches only.**
+   - The app starts using the new folder and leaves the old one as it was.
+   - The window says "Your existing projects stay in the old folder" and offers Show in
+     Finder (Show in Explorer on Windows, Show in Files on Linux) for both folders.
+6. **Save and restart while solves run: warn, and offer to wait.**
+   - The window says: "2 solves are running. **Restart now** (they start again from their
+     last checkpoint) or **Apply when they finish**."
+   - When the owner chooses to wait, the app restarts the backend once nothing is
+     running. Until then, the window shows that settings are waiting to apply.
+7. **These other settings are in:**
+   - **Storage:** version history on or off (`storage.warehouse_kind`: `GIT` or
+     `NON_VERSIONED`), and `storage.git_path`, shown when history is on.
+   - **Diagnostics:**
+     - log detail (`logging.console_level`) and the log file settings (`logging.file`);
+     - the existing "Open Logs";
+     - usage data (`telemetry.enabled`), and its `telemetry.endpoint` under Advanced.
+   - **Advanced:** solve retries (`durable.max_attempts` and the backoff).
+
+## The window
+
+| Tab | Controls |
+| --- | --- |
+| Storage | Folder (path, Change…, Show in Finder); version history On/Off; git path (when On) |
+| Solving | Solves at once (stepper, 1–n); memory for solves (% of the machine's memory, with "of 32 GB"); the line "Each solve may use up to X GB" |
+| Diagnostics | Log detail (Errors, Warnings, Info, Debug); write a log file On/Off; Open Logs; usage data On/Off |
+| Advanced | Retries; backoff seconds and rate; telemetry endpoint |
+
+- **Buttons:** Cancel and Save and restart. Save is disabled until something changes.
+- **Inline validation** sits on each control, as `frontend/CLAUDE.md` asks: a folder that
+  cannot be written to, a percentage outside 10–95, solves at once below 1.
+- **No help text** beyond what a control needs (owner's standing preference).
+
+## Where the settings are kept
+
+The window writes into the same config document `serve` reads:
+`TZ_PS_COMPOSER_CONFIG`, or else `~/tz-ps-composer/config.json`
+(`desktop/src/settings.ts`, `readConfigDocument`).
+
+- It keeps every key it does not own unchanged.
+- One file means a hand edit and the window never disagree, and `make serve` uses the same
+  settings.
+- **Our call:** in that file, not the app's own `preferences.json`. If
+  `TZ_PS_COMPOSER_CONFIG` holds JSON rather than a path, the window is read-only and says
+  why.
+
+**The memory budget is stored as a fraction** (for example `compute.solve_memory_fraction`).
+The per-solve bytes are worked out at start, so the setting stays right on another machine
+and after the number of parallel solves changes.
+
+- An explicit `solve_memory_limit_bytes` still wins.
+- **Our call; the builder confirms the key name** against `backend/CLAUDE.md`'s config
+  rules (one key per package, and an unclaimed key is ignored silently).
+
+## Settled from the builder check (our calls, for the owner to check)
+
+1. **Where the default is computed: the composition root.**
+   - `ComputeConfig` and `DurableConfig` are separate keys, and nothing below the root reads
+     config (`backend/CLAUDE.md`, "Config"). So the root reads both, plus the memory it can
+     see, and works out the per-solve bytes: `ComputeConfig` gains a method that takes the
+     concurrency and the visible memory.
+   - The method is unit-tested with fakes, at `ComputeConfig`'s public boundary.
+2. **The default of 2 applies to every deployment.** It is `DurableConfig`'s default, as
+   the owner chose the backend over the desktop app (decision 4).
+3. **The query limit** (`compute.memory_limit_bytes`), when unset, is the smaller of 1 GiB
+   and a quarter of the solve limit. A set `solve_memory_limit_bytes` is otherwise kept as
+   given, but one below 4 bytes is refused, as a quarter of it would be 0.
+   - A set value at or above the solve limit is refused at start, as today, naming both.
+   - When the visible memory leaves a solve under 256 MiB, start-up refuses with a message
+     naming the memory it saw.
+4. **The window's preview reads `os.totalmem()`.** The desktop app's backend runs on the
+   same machine, so no endpoint is needed. It shows decimal GB to one decimal place.
+   - **The rule:** budget = fraction × memory; per solve = budget ÷ solves at once; query
+     limit = min(1 GiB, per solve ÷ 4). The floor: per solve = max(that, min(4 GiB, 80% of
+     the memory)). The 80% in the floor is fixed, not the fraction.
+   - The window and the backend each implement it, and a test on each side pins the same
+     three example machines.
+5. **Keys:**
+   - The window writes `compute.solve_memory_fraction`, `durable.worker_concurrency` and
+     the other keys it owns, only when they differ from the default. It removes a key that
+     is set back to its default.
+   - **When the file sets `compute.solve_memory_limit_bytes` by hand,** the memory control
+     shows that value as fixed, "set in the config file", with a **Use a share of memory**
+     button that removes the key.
+   - The builder reads `logging.file`'s sub-keys from `LoggingConfig`.
+6. **When the window is read-only, or creates the file:**
+   - If `TZ_PS_COMPOSER_CONFIG` holds inline JSON, the whole window is read-only.
+   - If `TZ_PS_COMPOSER_DESKTOP_ROOT` is set, the folder control is disabled, naming the
+     variable.
+   - A missing file is created at the default path.
+   - An unreadable file makes the window read-only, with the parse error and Open in
+     Editor.
+   - A rewrite keeps every key, but not the formatting.
+7. **"Apply when they finish":**
+   - The file is written on Save. A crash restart before the solves finish therefore picks
+     up the new settings early, which is accepted.
+   - The pending restart is held in memory. Quitting the app makes it moot, since the next
+     launch reads the file.
+   - "Running" means queued or running, as the update-on-quit check already counts.
+   - The app polls every 10 s. While the backend is down, the window says "waiting for the
+     backend".
+8. **A failed restart rolls back.**
+   - Before writing, the app keeps the previous document.
+   - If the backend then exits with code 2 (refused config) or 4 (folder held by another
+     Composer), the app restores the previous document, starts the backend again, and
+     shows why: "That folder is in use by another Composer", or the backend's message.
+9. **The port is kept across the restart** (`PortMemory`), so the web app keeps its
+   browser storage. A new storage folder does not change the origin.
+10. **The window checks the folder before saving:**
+    - it exists, or can be created;
+    - it can be written to;
+    - it is not inside the old folder, nor the old folder inside it.
+
+    "Held by another Composer" is caught by the rollback in 8.
+
+## Left to the builder
+
+- **How the desktop app asks the backend whether solves are running:**
+  - through the HTTP API (a runs listing filtered by status), or through the run store;
+  - how it polls while settings wait to apply.
+- **How the window is built:**
+  - a second `BrowserWindow` loading a small page bundled with the desktop app, its
+    preload and IPC;
+  - and how it shares styling with the frontend without depending on it. Read
+    `desktop/CLAUDE.md` for the dependency rule.
+- **Reading the memory the backend can see,** in Python without a new dependency, on macOS,
+  Linux (with cgroups) and Windows. If none works without a dependency, ask before adding
+  `psutil`.
+- **The restart:** `desktop/src/supervisor.ts` already restarts after a crash; a deliberate
+  restart reuses that.
+- **Tests:**
+  - the backend default, a unit test of `ComputeConfig` at its public boundary, with a
+    fake cgroup file and a fake machine total;
+  - the window, with the desktop suite's existing tools: the config written, the keys kept,
+    the wait-then-apply flow.

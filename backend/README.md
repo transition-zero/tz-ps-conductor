@@ -345,12 +345,12 @@ dependency.
 Tune it with a `durable` section in `TZ_PS_COMPOSER_CONFIG`:
 
 ```json
-{"durable": {"worker_concurrency": 4, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
+{"durable": {"worker_concurrency": 2, "max_attempts": 3}, "storage": {"root_path": "~/tz-ps-composer"}}
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `worker_concurrency` | `4` | How many solves run at once in this process; the rest queue. Imports have a queue of their own with the same limit. |
+| `worker_concurrency` | `2` | How many solves run at once in this process; the rest queue. Imports have a queue of their own with the same limit. It also divides the memory a solve may use by default; see [Each solve runs in a process of its own](#each-solve-runs-in-a-process-of-its-own). |
 | `max_attempts` | `3` | How many times a transient failure is tried before the job fails. |
 | `backoff_seconds` | `2.0` | Wait before the second attempt. |
 | `backoff_rate` | `2.0` | Multiplier applied to the wait after each further attempt. |
@@ -382,25 +382,53 @@ the other solves keep running. If the service stops, each solve process stops to
 DBOS runs the solve again when the service starts.
 
 Each solve process may use `compute.solve_memory_limit_bytes` more memory than it holds
-when the solve starts. Left out, the limit is four times `compute.memory_limit_bytes`, the
-memory a solve's queries may use before they spill to disk, so 4 GiB by default. A solve
-fails with reason `out_of_memory`, and is not retried, when an allocation fails in Python
-(a `MemoryError`) or in a query (DuckDB's out-of-memory error). It fails the same way when
-any other error occurs while the solve is within 64 MiB of its limit, because a library
-that cannot get memory often reports its own error. A limit that you set must be above
+when the solve starts. Left out, the limit is worked out when the service starts:
+`compute.solve_memory_fraction` (default `0.8`, from `0.1` to `0.95`) of the memory the
+process can see, divided by `durable.worker_concurrency`. The memory the process can see is
+the container's cgroup limit when one is set (v2 `memory.max`, v1
+`memory.limit_in_bytes`), and otherwise the machine's total. If that leaves a solve less
+than 256 MiB, the service does not start, and its error names the memory it saw. A solve
+gets at least 4 GiB, but never more than 80% of the visible memory (a fixed share, whatever
+`solve_memory_fraction` is), so all the solves together may use more than the fraction.
+Only the process's own cgroup files are read. On a host that limits Composer through a
+systemd slice without a cgroup namespace, set `compute.solve_memory_fraction` or
+`compute.solve_memory_limit_bytes` explicitly. A `solve_memory_limit_bytes` below 4 is
+refused, since a quarter of it would leave the queries no memory.
+
+`compute.memory_limit_bytes` is the memory a solve's queries may use before they spill to
+disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
+
+| Memory the process can see | Each solve (2 at once) | Its queries |
+| --- | --- | --- |
+| 2 GiB container | 1.6 GiB | 409.6 MiB |
+| 8 GiB machine | 4 GiB | 1 GiB |
+| 16 GiB machine | 6.4 GiB | 1 GiB |
+| 32 GiB machine | 12.8 GiB | 1 GiB |
+
+A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
+goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
+(DuckDB's out-of-memory error). It fails the same way when any other error occurs while
+the solve is within 64 MiB of its hard limit, because a library that cannot get memory
+often reports its own error. A solve limit must be above
 `compute.memory_limit_bytes`, or the service does not start:
 
 ```json
 {"compute": {"memory_limit_bytes": 1073741824, "solve_memory_limit_bytes": 4294967296}}
 ```
 
-Choose the limits so that they fit the machine or the container:
-`durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory the API
-uses, must be less than the container's limit.
+A limit that you set wins over the fraction. Choose it so that it fits the machine or the
+container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory
+the API uses, must be less than the container's limit.
 
-The limit counts what the solve adds after it starts, on every platform. Linux counts
-the data address space, macOS the whole address space and Windows the committed memory,
-so what one solve can reach in resident memory depends on the platform.
+The limit counts what the solve adds after it starts, on every platform. On Linux and
+macOS it counts the memory the solve uses, not the memory it reserves: the service reads
+the solve process's footprint every 0.1 seconds and stops the solve when it goes over.
+macOS counts `phys_footprint`, which Activity Monitor shows as Memory, and Linux the
+resident anonymous and shared memory and the swap, without the files the process maps. The
+hard limit is set at twice the limit, and it stops a single allocation that would take the
+solve past twice the limit: Linux counts the data address space against it, and macOS the
+whole address space. On Windows the hard limit is the limit itself, and counts the
+committed memory.
 
 A solve process that ends with no response cannot report `out_of_memory`, so it fails
 with reason `solver_error`. This occurs when a native library stops the

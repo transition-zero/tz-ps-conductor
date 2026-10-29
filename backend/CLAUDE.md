@@ -62,6 +62,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make coverage` | pytest with coverage. |
 | `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
+| `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
@@ -116,6 +117,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
   skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. After
   a run, update `COVERAGE.md`, including the date and commit it records.
+- **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
+  never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
+  folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
+- **A test that reads names, signatures or stack frames takes
+  `@pytest.mark.inspects_code`,** because mutmut's wrappers change all three; a mutation
+  run leaves it out. `make mutation-check` lists a test that needs it.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
@@ -218,6 +225,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
+- **One `Persistence` holds the warehouse, the run store and the import store.**
+  `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+  `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
+  it. For a `POSTGRESQL` warehouse the warehouse and the run store share one engine, so
+  `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
+  after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
   lifespan take it; `seed` and a notebook do not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
@@ -341,7 +354,9 @@ section keeps only what none of them states.
   DBOS checkpoint, and a one-field dataclass would write `{"value": "a/b"}`.
 - **No stored text holds the NUL character.** `StorableText` / `validate_storable_text`
   is the one check. Apply it to every new stored text, in a model, an HTTP schema or a
-  warehouse argument; do not write a second check.
+  warehouse argument; do not write a second check. A solver log line is the one exception:
+  `LogLine` replaces each NUL with U+FFFD, because a solver may write any character and a
+  refused line would cost its whole batch.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,
@@ -415,6 +430,10 @@ section keeps only what none of them states.
 
 ### Storage: versions and the current version
 
+- **On PostgreSQL a run's version names a run the run store holds.**
+  `version.authoring_run_id` is a foreign key to `runs.run_id`, so a run's save that names
+  a run the run store does not hold raises `RunNotFoundError` and writes nothing.
+  `Runner.solve` submits the run before any save names it.
 - **A copy's `copied_from` is never rewritten.** A rename of the source's project or a
   delete of the source leaves it naming a version no read reaches.
 - **On `NON_VERSIONED` a run's results land on whatever is stored when the publish
@@ -485,6 +504,14 @@ Design: `docs/specs/2026-10-09-network-file-import-design.md`.
   refuse is left out: a dangling reference or a number outside its range imports as it
   stands. A component that cannot be built without the value fails the import as
   `invalid-network-values`.
+- **`tests/test_import_memory.py` holds an import to a cost for each value.** A child
+  process writes synthetic PyPSA files of about one million and about ten million values.
+  Each file goes through `Project.import_network` in a child of its own, on the default
+  warehouse, and the test limits the growth of its RSS for each added value. It catches a
+  copy that holds every value at once, such as a JSON dump on a write path. It does not
+  catch a copy of one series at a time, such as a `tolist()` of one column in the reader,
+  because the import releases that copy before the next. The memory tests share
+  `tz_ps_testing.rss_growth`.
 
 ### Results
 
@@ -541,14 +568,60 @@ DuckDB binds that solver alone.
   PyPSA's `_optimize_call.py` reads only declared names, and Calliope fails the run naming
   the key (`tz_ps_calliope.solve_options.ACCEPTED_PARAMETERS`). A new solver does one or
   the other.
-- **Add no memory bound for the results read path:** a results read makes a Python object
-  per number by design. The input series read has its own bound
-  (`tests/test_series_read_memory.py`).
+- **Add no memory bound for the results response:** a results route answers JSON, so it
+  makes a Python object per number by design. Below it, a version's load holds its series
+  as arrays, with no Python object per number.
+  `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` bounds the load, and
+  `tests/test_series_read_memory.py` bounds the input series read.
 
 #### The warehouse side of a handover
 
 - **Write no new code that splits a series between document and parquet:**
   `_series_codec.build_version_to_write` does it.
+
+#### The warehouse write
+
+- **A write never dumps a model's series to JSON.** A write path takes
+  `NetworkModel.serialize_with_series_lengths()`, which writes each series as its identity and
+  a `length`, and `NetworkModel.iterate_series_values()`, which gives each series' own array.
+  `build_version_to_write` takes both. Do not call `model_dump(mode="json")` on a write path:
+  it makes a Python float for each value.
+- **The values reach DuckDB in parts of `PART_VALUE_COUNT` (one million).**
+  `_series_view.create_series_view` writes each part to a parquet file in a scratch folder
+  and reads the files back as one view, so DuckDB never holds every value. Open it through
+  `_series_codec.open_series_connection`, which removes the scratch folder after the
+  connection closes, because Windows cannot remove a file that is open. A part carries a NaN
+  flag, because DuckDB reads a NaN in a numpy array as NULL.
+- **A partitioned `COPY` sets `partitioned_write_flush_threshold` to 122,880 rows**, DuckDB's
+  own row group size. At the default a write of ten million values held about 18 bytes more
+  for each value.
+- **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
+  whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
+  the next write spells them as strings.
+- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write and a read to a
+  cost for each value.** A child process writes about one million and about ten million
+  values through `NetworkWarehouse.add`, and the test limits the growth of its RSS for each
+  added value. RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read is
+  measured in a child of its own, after the write's child, because a read in the writing
+  process reuses the memory the write released and measures too low.
+
+#### The warehouse read
+
+- **A read never makes a Python object of a stored number.** `StoredSeries.read` and
+  `ParquetSeriesReader.read_values` give one read-only array for each series, through
+  `_series_arrays.read_series_arrays`. `_series_codec.parse_stored_network` gives the arrays
+  and the stored document to `NetworkModel.parse_with_series_values`, which copies each array
+  into the model.
+- **The values come back in parts of `PART_VALUE_COUNT` rows of one file.** Each part goes
+  straight to its place in one array, at the series' start plus its timestep index, so DuckDB
+  neither sorts the values nor holds them all. The filters on `filename` and
+  `file_row_number` let DuckDB skip every other file and row group. **Do not add an
+  `ORDER BY` to the read:** a sort of ten million values measured 50 to 100 bytes for each
+  value.
+- **A misindexed stored series is refused, not read.** A gap or a repeated timestep index
+  raises `MisindexedSeriesError`, because each value goes to the place its index names. A
+  NULL value or index counts as absent, so the series reads as shorter than the document
+  says, which is `IncompleteSeriesError`.
 
 ## Naming
 
@@ -608,6 +681,7 @@ test skips it (owner, 2026-10-23).
 | `start_` | Begin a process-wide resource, and bind what it needs | raises on a second start with different settings | an object a caller holds, which is `build_` |
 | `stop_` | End a process-wide resource | returns, never raises | an in-memory slot, which is `clear_` |
 | `cancel_` | Ask running work to stop | raises when absent | ending a process-wide resource, which is `stop_` |
+| `run_` | Carry out work in this process to its end, and answer its result | raises when the work it names is absent | scheduling work off the caller's thread, which is `submit_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
@@ -620,11 +694,13 @@ there is nothing that can be absent. The column answers one question only: what 
 does when the thing it names is not there. It does not say whether the call can fail for
 some other reason, and any call that touches the disk can still raise.
 
-Three notes on the table.
+Four notes on the table.
 
 - **`record` is also a noun here.** `NetworkRecord` and `_paths.record_lock` hold the noun.
   The verb row applies to a method that writes an outcome, such as
   `RunStore.record_outcome`.
+- **`run` is also a noun here.** `Run` and `RunStore` hold the noun. The verb row applies
+  to a call that carries out work, such as `StepRecorder.run_step`.
 - **A read that substitutes a default is neither `get_` nor `find_`.** It never fails and
   it never answers `None`, so neither row describes it. Name it for the answer it always
   gives. `get_framework_or_fallback` is one of these, and **The exceptions to every rule

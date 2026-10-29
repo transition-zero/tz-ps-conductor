@@ -156,7 +156,7 @@ def _(network: str, project: str, types: str, labels: str) -> None:
 @when("reading a series' values is refused from here on")
 def _(monkeypatch: pytest.MonkeyPatch) -> None:
     def _refuse(*args: object, **kwargs: object) -> Any:
-        raise AssertionError("a comparison must read no series' values")
+        raise AssertionError("this read must read no series' values")
 
     monkeypatch.setattr(duckdb, "connect", _refuse)
     monkeypatch.setattr(StoredSeries, "read", _refuse)

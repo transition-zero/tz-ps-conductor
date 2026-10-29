@@ -72,9 +72,9 @@ from tz_ps_composer import (
     get_runner,
     get_warehouse,
     start_root_lock,
+    stop_persistence,
     stop_root_lock,
     stop_runner,
-    stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.release import get_release
@@ -156,7 +156,7 @@ def _no_such_run(exc: Exception) -> str:
     return f"no run with id {cast(_CarriesRunId, exc).run_id!r}"
 
 
-def _run_has_no_results(exc: Exception) -> str:
+def _build_run_has_no_results_detail(exc: Exception) -> str:
     return f"run {cast(_CarriesRunId, exc).run_id!r} has no results"
 
 
@@ -430,7 +430,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     VersionConflictError: Problem(409, "version-conflict", "Network changed during the write"),
     IdempotencyConflictError: Problem(409, "idempotency-conflict", "Idempotency key already used"),
-    RunNotFinishedError: Problem(409, "run-unfinished", "Run has no results", _run_has_no_results),
+    RunNotFinishedError: Problem(
+        409, "run-unfinished", "Run has no results", _build_run_has_no_results_detail
+    ),
     RunCancelledError: Problem(
         409, "run-cancelled", "Run was cancelled", _build_run_was_cancelled_detail
     ),
@@ -681,7 +683,7 @@ async def _stop_dependencies() -> None:
         await asyncio.to_thread(stop_runner)
     finally:
         try:
-            await asyncio.to_thread(stop_warehouse)
+            await asyncio.to_thread(stop_persistence)
         finally:
             try:
                 await asyncio.to_thread(stop_telemetry)
@@ -693,7 +695,7 @@ async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_warehouse, stop_telemetry, stop_root_lock):
+    for stop in (stop_runner, stop_persistence, stop_telemetry, stop_root_lock):
         try:
             await asyncio.to_thread(stop)
         except Exception:
