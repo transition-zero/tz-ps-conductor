@@ -478,6 +478,101 @@ test("a time axis longer than one window is read in windows at the first's versi
 	).toBeInTheDocument();
 }, 60_000);
 
+test("a draft over many components reads the held series in parts of at most 200 names, all at the first's version, then saves once", async () => {
+	// Arrange
+	const names = Array.from({ length: 450 }, (_, index) => `ES1-gen-${index}`);
+	arrangeSeries();
+	server.use(
+		getListComponentsMockHandler(
+			componentPage(
+				names.map((name) => component("Generator", name, { bus: "ES1" })),
+			),
+		),
+	);
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const reads: { names: string[]; version: string | null }[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			if (query.get("attribute") !== "p_set") {
+				return undefined;
+			}
+			const only = query.getAll("component");
+			reads.push({ names: only, version: query.get("version") });
+			return HttpResponse.json({
+				version_id: "v-7",
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_set: Object.fromEntries(only.map((name) => [name, [1, 2, 3]])),
+					},
+				},
+			});
+		}),
+	);
+	const patches = capturePatches();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: {
+			generators: {
+				p_set: Object.fromEntries(names.map((name) => [name, { 1: "9" }])),
+			},
+		},
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
+	expect(reads.map((read) => read.names.length)).toEqual([200, 200, 50]);
+	expect(reads.map((read) => read.version)).toEqual([null, "v-7", "v-7"]);
+	expect(reads.flatMap((read) => read.names).sort()).toEqual([...names].sort());
+	const sent = patches[0]?.body as { generators: { p_set: object } };
+	expect(Object.keys(sent.generators.p_set)).toHaveLength(450);
+}, 60_000);
+
+test("a small draft reads the held series in one request", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const reads: string[][] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			if (query.get("attribute") !== "p_set") {
+				return undefined;
+			}
+			reads.push(query.getAll("component"));
+			return HttpResponse.json({
+				version_id: "v-7",
+				timesteps: LABELS,
+				series: { generators: { p_set: { "ES1-solar": [1, 2, 3] } } },
+			});
+		}),
+	);
+	const patches = capturePatches();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_set: { "ES1-solar": { 1: "9" } } } },
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(reads).toEqual([["ES1-solar"]]);
+});
+
 test("a draft is not stale while the network reports no version", async () => {
 	// Arrange
 	arrangeSeries();
