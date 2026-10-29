@@ -35,8 +35,8 @@ class WorkflowRun:
         return self._report.list_steps()
 
     def __await__(self) -> Generator[Any, None, WorkflowRun]:
-        return self._wait_until_ended().__await__()
+        return self._get_ended_run().__await__()
 
-    async def _wait_until_ended(self) -> WorkflowRun:
+    async def _get_ended_run(self) -> WorkflowRun:
         await asyncio.wrap_future(self._report.ended)
         return self
