@@ -614,6 +614,6 @@ test.describe("series", () => {
 			page.getByRole("button", {
 				name: "Open the marginal_cost series of es-coal",
 			}),
-		).toHaveText("series · 24");
+		).toHaveText("Series · 24");
 	});
 });

@@ -20,7 +20,8 @@ export async function editCell(
 	column: string,
 	text: string,
 ) {
-	await cell(page, row, column).dblclick();
+	// Off-centre: a series-capable cell holds its Add series button there.
+	await cell(page, row, column).dblclick({ position: { x: 8, y: 8 } });
 	const editor = page.getByRole("dialog").getByRole("textbox");
 	await editor.fill(text);
 	await editor.press("Enter");

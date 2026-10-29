@@ -60,7 +60,7 @@ test.describe("a type opened from the tree", () => {
 			series.getByRole("button", {
 				name: "Open the p_max_pu series of es-wind",
 			}),
-		).toHaveText("series · 24");
+		).toHaveText("Series · 24");
 	});
 });
 
