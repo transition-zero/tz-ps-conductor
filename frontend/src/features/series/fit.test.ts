@@ -254,6 +254,35 @@ describe("fitting a file to the network's timesteps", () => {
 	});
 });
 
+test("a year-long axis that straddles new year is matched to the file's year by its midpoint, holding about a month", () => {
+	// Arrange
+	const file = hours("2019-01-01T00:00", 365 * 24);
+	const table = parseCsv(csv(file.map((time, index) => [time, String(index)])));
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+
+	// Act
+	const fit = fitTable(
+		table,
+		{ time: 0, values: [1] },
+		readAxis(hours("2030-12-01T00:00", 365 * 24)),
+		LINE,
+	);
+
+	// Assert
+	if ("problem" in fit) {
+		throw new Error(fit.problem);
+	}
+	const [column] = fit.columns;
+	if (column === undefined || "problem" in column) {
+		throw new Error(column?.problem ?? "no column");
+	}
+	const held = column.heldStart + column.heldEnd;
+	expect(held).toBeGreaterThan(0);
+	expect(held).toBeLessThanOrEqual(31 * 24);
+});
+
 test("a time that is not ISO 8601 is refused with an example of what is read", () => {
 	// Arrange
 	const table = parseCsv(csv([["01/01/2030 00:00", "1"]]));

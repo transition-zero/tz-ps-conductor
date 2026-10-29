@@ -308,7 +308,7 @@ function datedLayout(
 	const axisEnd = axis.times.at(-1) as number;
 	const yearsDiffer = end < axisStart || start > axisEnd;
 	const fileYear = new Date((start + end) / 2).getUTCFullYear();
-	const axisYear = new Date(axisStart).getUTCFullYear();
+	const axisYear = new Date((axisStart + axisEnd) / 2).getUTCFullYear();
 	const offset = fileYear - axisYear;
 	const mode = yearsDiffer ? choices.years : "same";
 
