@@ -44,7 +44,9 @@ class RunReport:
         self._update_step(step_key, status=StepStatus.SUCCEEDED, finished_at=_build_now())
 
     def record_step_infeasible(self, step_key: str, detail: str | None) -> None:
-        self._update_step(step_key, status=StepStatus.INFEASIBLE, finished_at=_now(), detail=detail)
+        self._update_step(
+            step_key, status=StepStatus.INFEASIBLE, finished_at=_build_now(), detail=detail
+        )
 
     def record_step_failed(self, step_key: str, error: Exception) -> None:
         self._update_step(

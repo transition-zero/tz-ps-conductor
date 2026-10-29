@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.workflow_steps import estimate, list_component_names, set_fuel_cost
+from tz_ps_testing.workflow_steps import build_estimate, list_component_names, set_fuel_cost
 from tz_ps_workflow import (
     All,
     Any,
@@ -22,7 +22,16 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
-from tz_ps_workflow.steps import Add, OnInfeasible, Set, change, check, load, save, solve
+from tz_ps_workflow.steps import (
+    Add,
+    OnInfeasible,
+    Set,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 
 _RunRuff = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -32,12 +41,24 @@ _RAISE_GAS = """\
 from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Finished, NextPass, loop_until
-from tz_ps_workflow.steps import Add, OnInfeasible, change, check, load, save, solve
+from tz_ps_workflow.steps import (
+    Add,
+    OnInfeasible,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 
 
 def raise_gas(base: NetworkRef, step_mw: float = 20.0, max_passes: int = 10) -> None:
     load_output = load(base, id="load")
-    check_gas_output = check(load_output, has_component=("Generator", "gas"), id="check-gas")
+    check_gas_output = check_predicate(
+        load_output,
+        has_component=("Generator", "gas"),
+        id="check-gas",
+    )
     raise_loop_output = loop_until(
         raise_loop_pass,
         start=check_gas_output,
@@ -52,7 +73,7 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = change(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 """
 
@@ -62,7 +83,7 @@ from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import set_fuel_cost
 from tz_ps_workflow import Finished, NextPass, loop_until
-from tz_ps_workflow.steps import Add, change, load, save
+from tz_ps_workflow.steps import Add, load, save, update_component
 
 
 def nested_loops(base: NetworkRef, step_mw: float = 20.0, cost: float = 5.0) -> None:
@@ -97,7 +118,7 @@ def outer_pass(
 
 
 def inner_pass(loop_input: Network, step_mw: float) -> Finished[Network] | NextPass[Network]:
-    raise_output = change(
+    raise_output = update_component(
         loop_input,
         component_type="Generator",
         name="gas",
@@ -114,7 +135,7 @@ _LOOP_IN_A_BRANCH = """\
 from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Finished, NextPass, loop_until
-from tz_ps_workflow.steps import Set, change, load, save
+from tz_ps_workflow.steps import Set, load, save, update_component
 
 
 def loop_in_a_branch(base: NetworkRef, is_short: bool) -> None:
@@ -133,7 +154,7 @@ def loop_in_a_branch(base: NetworkRef, is_short: bool) -> None:
 
 
 def raise_loop_pass(loop_input: Network, is_short: bool) -> Finished[Network] | NextPass[Network]:
-    raise_output = change(
+    raise_output = update_component(
         loop_input,
         component_type="Generator",
         name="gas",
@@ -150,7 +171,7 @@ _CONDITION_IN_A_BODY = """\
 from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
 from tz_ps_workflow import Finished, NextPass, loop_until
-from tz_ps_workflow.steps import Add, change, check, load, solve
+from tz_ps_workflow.steps import Add, check_predicate, load, solve, update_component
 
 
 def condition_in_a_body(base: NetworkRef, is_short: bool, step_mw: float = 20.0) -> None:
@@ -171,7 +192,7 @@ def raise_loop_pass(
     step_mw: float,
 ) -> Finished[Network] | NextPass[Network]:
     if is_short:
-        if_short_output = change(
+        if_short_output = update_component(
             loop_input,
             component_type="Generator",
             name="gas",
@@ -183,7 +204,7 @@ def raise_loop_pass(
     solve_output = solve(if_short_output, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    gas_output = check(if_short_output, has_component=("Generator", "gas"), id="gas")
+    gas_output = check_predicate(if_short_output, has_component=("Generator", "gas"), id="gas")
     return NextPass(gas_output)
 """
 
@@ -195,7 +216,7 @@ def _build_raise_gas() -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check, has_component=("Generator", "gas"))
+        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),
@@ -204,7 +225,12 @@ def _build_raise_gas() -> Workflow:
                 .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
                 .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
                 .add_step(
-                    "raise", change, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+                    "raise",
+                    update_component,
+                    LoopInput(),
+                    "Generator",
+                    "gas",
+                    p_nom=Add(Var("step_mw")),
                 )
             ),
         )
@@ -213,7 +239,9 @@ def _build_raise_gas() -> Workflow:
 
 
 def _build_raise(p_nom: object) -> LoopBody:
-    return LoopBody().add_step("raise", change, component_type="Generator", name="gas", p_nom=p_nom)
+    return LoopBody().add_step(
+        "raise", update_component, component_type="Generator", name="gas", p_nom=p_nom
+    )
 
 
 def _build_nested_loops() -> Workflow:
@@ -256,14 +284,14 @@ def _build_loop_in_a_branch() -> Workflow:
 
 def _build_condition_in_a_body() -> Workflow:
     raise_when_short = Branch().add_step(
-        "raise", change, component_type="Generator", name="gas", p_nom=Add(Var("step_mw"))
+        "raise", update_component, component_type="Generator", name="gas", p_nom=Add(Var("step_mw"))
     )
     body = (
         LoopBody()
         .add_condition("if-short", Var("is_short"), then=raise_when_short, otherwise=Branch())
         .add_step("solve", solve)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-        .add_step("gas", check, Output("if-short"), has_component=("Generator", "gas"))
+        .add_step("gas", check_predicate, Output("if-short"), has_component=("Generator", "gas"))
     )
     return (
         Workflow("condition-in-a-body")
@@ -508,13 +536,13 @@ def test_a_long_stop_condition_is_laid_out_as_ruff_lays_it_out(
 ) -> None:
     body = (
         LoopBody()
-        .add_step(_LONG_SOLVE, estimate)
+        .add_step(_LONG_SOLVE, build_estimate)
         .add_step("names", list_component_names, LoopInput(), "Generator")
         .set_finished_when(
             condition,  # type: ignore[arg-type]
             value=Output(_LONG_SOLVE).network,
         )
-        .add_step("gas", check, LoopInput(), has_component=("Generator", "gas"))
+        .add_step("gas", check_predicate, LoopInput(), has_component=("Generator", "gas"))
     )
     (
         Workflow("long-stop")

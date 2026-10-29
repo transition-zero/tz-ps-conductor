@@ -22,8 +22,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, ObjectStore, SolveError, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
-from tz_ps_testing.workflow_runs import list_step_keys_and_statuses, wait_for_run
-from tz_ps_testing.workflow_steps import keep_solve_result
+from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import OnInfeasible, load, solve
 
@@ -54,12 +54,12 @@ def _build_one_solve(**solve_arguments: object) -> Workflow:
         .add_variable("kept", str)
         .add_step("load", load, Var("base"))
         .add_step("solve", solve, **solve_arguments)
-        .add_step("keep", keep_solve_result, path=Var("kept"))
+        .add_step("keep", append_solve_result, path=Var("kept"))
     )
 
 
 def _run(workflow: Workflow, kept: Path) -> WorkflowRun:
-    return wait_for_run(
+    return get_finished_run(
         workflow.run(base=NetworkRef(project="Demo", name="one-bus"), kept=str(kept))
     )
 

@@ -6,11 +6,11 @@ import pytest
 from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
     Fuel,
-    count_components,
-    estimate,
+    build_estimate,
+    build_unchanged_network,
+    calculate_component_count,
     set_fuel_cost,
     set_marginal_cost,
-    undecorated,
 )
 from tz_ps_workflow import (
     All,
@@ -59,7 +59,9 @@ def test_add_condition_refuses_two_branches_that_give_different_types() -> None:
             "if-expensive",
             Var("gas_price") > 50.0,
             then=Branch(),
-            otherwise=Branch().add_step("count", count_components, component_type="Generator"),
+            otherwise=Branch().add_step(
+                "count", calculate_component_count, component_type="Generator"
+            ),
         )
 
 
@@ -68,7 +70,7 @@ def test_a_step_after_a_condition_with_an_empty_branch_reads_the_type_of_its_inp
         Workflow("counted")
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
-        .add_step("count", count_components, component_type="Generator")
+        .add_step("count", calculate_component_count, component_type="Generator")
         .add_variable("is_strict", bool, default=False)
         .add_condition("if-strict", Var("is_strict"), then=Branch(), otherwise=Branch())
     )
@@ -78,7 +80,9 @@ def test_a_step_after_a_condition_with_an_empty_branch_reads_the_type_of_its_inp
 
 
 def test_the_first_step_of_a_branch_reads_the_type_of_the_step_before_the_condition() -> None:
-    workflow = _start_workflow().add_step("count", count_components, component_type="Generator")
+    workflow = _start_workflow().add_step(
+        "count", calculate_component_count, component_type="Generator"
+    )
 
     with pytest.raises(TypeMismatchError, match="'cap-gas'.*'net'.*int"):
         workflow.add_condition(
@@ -92,7 +96,7 @@ def test_a_step_after_a_condition_reads_the_output_of_its_branches() -> None:
         .add_condition(
             "if-expensive", Var("gas_price") > 50.0, then=_build_cap_gas(), otherwise=Branch()
         )
-        .add_step("count", count_components, component_type="Generator")
+        .add_step("count", calculate_component_count, component_type="Generator")
     )
 
 
@@ -207,7 +211,7 @@ def test_add_condition_refuses_a_side_that_is_not_a_plain_value(condition: objec
 def test_add_condition_reads_the_fields_of_a_step_output() -> None:
     (
         _start_workflow()
-        .add_step("estimate", estimate)
+        .add_step("estimate", build_estimate)
         .add_condition(
             "if-dear",
             All(
@@ -260,7 +264,9 @@ def test_add_condition_refuses_a_field_that_the_output_does_not_have(
 
 
 def test_a_step_in_a_branch_reads_a_step_before_the_condition() -> None:
-    _start_workflow().add_step("count", count_components, component_type="Generator").add_condition(
+    _start_workflow().add_step(
+        "count", calculate_component_count, component_type="Generator"
+    ).add_condition(
         "if-expensive",
         Var("gas_price") > 50.0,
         then=Branch().add_step(
@@ -278,7 +284,7 @@ def test_a_step_after_a_condition_cannot_read_a_step_inside_a_branch() -> None:
     )
 
     with pytest.raises(StepNotFoundError, match="'cap-gas'"):
-        workflow.add_step("count", count_components, Output("cap-gas"), "Generator")
+        workflow.add_step("count", calculate_component_count, Output("cap-gas"), "Generator")
 
 
 def test_a_step_in_one_branch_cannot_read_a_step_in_the_other() -> None:
@@ -320,8 +326,8 @@ def test_a_branch_refuses_an_id_that_it_already_holds() -> None:
 
 
 def test_a_branch_refuses_a_function_with_no_step_decorator_at_once() -> None:
-    with pytest.raises(NotAStepError, match="'undecorated'"):
-        Branch().add_step("plain", undecorated)
+    with pytest.raises(NotAStepError, match="'build_unchanged_network'"):
+        Branch().add_step("plain", build_unchanged_network)
 
 
 @pytest.mark.parametrize(
@@ -378,7 +384,7 @@ def test_a_condition_with_no_step_before_it_accepts_branches_that_name_their_inp
             then=Branch().add_step("load", load, Var("base")),
             otherwise=Branch().add_step("load-other", load, Var("other")),
         )
-        .add_step("count", count_components, component_type="Generator")
+        .add_step("count", calculate_component_count, component_type="Generator")
     )
 
 
@@ -409,7 +415,7 @@ def test_a_nested_condition_with_no_step_before_it_takes_branches_that_name_thei
             then=inner,
             otherwise=Branch().add_step("load-third", load, Var("base")),
         )
-        .add_step("count", count_components, component_type="Generator")
+        .add_step("count", calculate_component_count, component_type="Generator")
         .write(tmp_path / "first.py")
     )
 
@@ -436,7 +442,9 @@ def test_a_nested_condition_with_no_step_before_it_refuses_an_empty_branch() -> 
 
 
 def test_a_condition_inside_a_branch_reads_the_input_of_the_outer_branch() -> None:
-    workflow = _start_workflow().add_step("count", count_components, component_type="Generator")
+    workflow = _start_workflow().add_step(
+        "count", calculate_component_count, component_type="Generator"
+    )
     inner = Branch().add_condition(
         "if-expensive", Var("gas_price") > 50.0, then=_build_cap_gas(), otherwise=Branch()
     )
@@ -450,7 +458,7 @@ def test_a_condition_inside_a_branch_refuses_branches_that_give_different_types(
         "if-expensive",
         Var("gas_price") > 50.0,
         then=_build_cap_gas(),
-        otherwise=Branch().add_step("count", count_components, component_type="Generator"),
+        otherwise=Branch().add_step("count", calculate_component_count, component_type="Generator"),
     )
 
     with pytest.raises(TypeMismatchError, match="'if-expensive'"):
