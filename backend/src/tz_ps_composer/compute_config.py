@@ -42,7 +42,7 @@ class MemoryLimits:
         return self.build_limits_in(root / SPILL_DIRECTORY)
 
     def build_limits_in(self, spill_directory: Path) -> SolveLimits:
-        return SolveLimits(self.memory_limit_bytes, spill_directory)
+        return SolveLimits(self.memory_limit_bytes, spill_directory, self.solve_memory_limit_bytes)
 
 
 class ComputeConfig(Config):

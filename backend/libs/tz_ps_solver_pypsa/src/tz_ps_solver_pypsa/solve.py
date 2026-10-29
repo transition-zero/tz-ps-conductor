@@ -22,6 +22,7 @@ from tz_ps_solver_pypsa._custom_constraints import (
 )
 from tz_ps_solver_pypsa._input_handover import read_input_handover
 from tz_ps_solver_pypsa._optimize_call import build_optimize_arguments, describe_optimize_call
+from tz_ps_solver_pypsa._size_estimate import build_memory_warning
 from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
@@ -52,6 +53,11 @@ def solve_handover(
             )
         ]
     )
+    warning = build_memory_warning(
+        read.network, limits.solve_memory_limit_bytes if limits is not None else None
+    )
+    if warning is not None:
+        request.log.write([warning])
     scratch = limits.spill_directory if limits is not None else None
     with collect_solve_output(request.log, scratch, log_poll_seconds) as log_file:
         seconds = _optimize(
