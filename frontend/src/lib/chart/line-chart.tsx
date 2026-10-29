@@ -266,6 +266,7 @@ function drawChart(
 			? [xs[0] as number, xs[initialSteps - 1] as number]
 			: undefined;
 	let kept: number[] = [];
+	let dragging = false;
 
 	const view = (buckets: number): uPlot.AlignedData => {
 		const from =
@@ -365,7 +366,9 @@ function drawChart(
 					(u) => {
 						const index = u.cursor.idx;
 						on.onHover(
-							index === null || index === undefined ? undefined : kept[index],
+							dragging || index === null || index === undefined
+								? undefined
+								: kept[index],
 							(u.cursor.left ?? 0) + u.bbox.left / uPlot.pxRatio,
 						);
 					},
@@ -389,6 +392,22 @@ function drawChart(
 		view(width()),
 		element,
 	);
+
+	const startDrag = () => {
+		dragging = true;
+		on.onHover(undefined, 0);
+	};
+	const endDrag = () => {
+		dragging = false;
+	};
+	plot.over.addEventListener("mousedown", startDrag);
+	document.addEventListener("mouseup", endDrag);
+	const box = plot.over.querySelector<HTMLElement>(".u-select");
+	if (box !== null) {
+		box.style.background =
+			"color-mix(in oklab, var(--chart-2) 30%, transparent)";
+		box.style.borderInline = "1px solid var(--chart-2)";
+	}
 
 	const plotWidth = () =>
 		Math.max(1, Math.round(plot.bbox.width / uPlot.pxRatio));
@@ -416,6 +435,7 @@ function drawChart(
 		reset,
 		destroy() {
 			observer.disconnect();
+			document.removeEventListener("mouseup", endDrag);
 			plot.destroy();
 		},
 	};
