@@ -63,6 +63,7 @@ import {
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
 import { readValue, seriesHeader, writeSeriesCsv } from "./csv";
+import { LoadSeriesDialog } from "./load-series-dialog";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -92,7 +93,6 @@ import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
-import { UploadSeriesDialog } from "./upload-series-dialog";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
 import { saveCsv } from "./wide-series-actions";
 
@@ -441,11 +441,11 @@ function SeriesBoard({
 			)}
 			{!readOnly && (
 				<>
-					<UploadSeriesDialog
+					<LoadSeriesDialog
 						network={network}
 						address={address}
-						unit={field.unit}
 						held={saved}
+						fallback={column.fallback}
 						open={uploading}
 						onOpenChange={setUploading}
 					/>

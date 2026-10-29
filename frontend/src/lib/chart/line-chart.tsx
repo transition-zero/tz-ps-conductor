@@ -15,11 +15,21 @@ interface Hover {
 
 const MIN_DRAG = 4;
 
+// In the chart's x units: seconds since the epoch on a date axis, else the position.
+// A point whose x or y is NaN is not drawn.
+export interface ChartPoints {
+	xs: ArrayLike<number>;
+	ys: ArrayLike<number>;
+}
+
 interface LineChartProps {
 	labels: readonly string[];
 	values: readonly ExtendedFloat[];
 	label: string;
 	height?: number;
+	points?: ChartPoints;
+	// Opens zoomed to this many leading steps.
+	initialSteps?: number;
 }
 
 function useColours(): string {
@@ -40,6 +50,8 @@ export function LineChart({
 	values,
 	label,
 	height = 160,
+	points,
+	initialSteps,
 }: LineChartProps) {
 	const series = useMemo(() => chartSeries(labels, values), [labels, values]);
 	const host = useRef<HTMLDivElement>(null);
@@ -56,7 +68,7 @@ export function LineChart({
 		}
 		setZoomed(false);
 		setHover(undefined);
-		const chart = drawChart(element, series, height, {
+		const chart = drawChart(element, series, height, points, initialSteps, {
 			onHover: (index, left) =>
 				setHover(
 					index === undefined
@@ -71,7 +83,7 @@ export function LineChart({
 		});
 		reset.current = chart.reset;
 		return chart.destroy;
-	}, [series, labels, values, height, colours]);
+	}, [series, labels, values, height, points, initialSteps, colours]);
 
 	return (
 		<div className="relative">
@@ -115,6 +127,8 @@ function drawChart(
 	element: HTMLDivElement,
 	{ xs, ys, dated }: ChartSeries,
 	height: number,
+	points: ChartPoints | undefined,
+	initialSteps: number | undefined,
 	on: {
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
@@ -130,7 +144,11 @@ function drawChart(
 		ticks: { stroke: token("--border"), width: 1 },
 	};
 	const last = xs.length - 1;
-	let zoom: [number, number] | undefined;
+	let zoom: [number, number] | undefined =
+		initialSteps !== undefined && initialSteps < xs.length
+			? [xs[0] as number, xs[initialSteps - 1] as number]
+			: undefined;
+	const [pointsLow, pointsHigh] = extent(points?.ys);
 	let kept: number[] = [];
 
 	const view = (buckets: number): uPlot.AlignedData => {
@@ -160,6 +178,17 @@ function drawChart(
 					time: dated,
 					range: (_u, min, max) => zoom ?? [min, max],
 				},
+				...(points !== undefined && {
+					y: {
+						range: (_u: uPlot, min: number | null, max: number | null) => {
+							const low = Math.min(min ?? pointsLow, pointsLow);
+							const high = Math.max(max ?? pointsHigh, pointsHigh);
+							return Number.isFinite(low) && Number.isFinite(high)
+								? uPlot.rangeNum(low, high, 0.1, true)
+								: [0, 1];
+						},
+					},
+				}),
 			},
 			axes: [axis, { ...axis, size: 56 }],
 			series: [
@@ -182,6 +211,15 @@ function drawChart(
 				},
 			},
 			hooks: {
+				draw: [
+					(u) => {
+						if (points !== undefined) {
+							element.dataset.markers = String(
+								drawPoints(u, points, token("--warning-accent")),
+							);
+						}
+					},
+				],
 				setCursor: [
 					(u) => {
 						const index = u.cursor.idx;
@@ -223,6 +261,9 @@ function drawChart(
 		on.onZoom(false);
 	}
 	redraw();
+	if (zoom !== undefined) {
+		on.onZoom(true);
+	}
 
 	const observer = new ResizeObserver(() => {
 		plot.setSize({ width: width(), height });
@@ -237,4 +278,45 @@ function drawChart(
 			plot.destroy();
 		},
 	};
+}
+
+function extent(ys: ArrayLike<number> | undefined): [number, number] {
+	let low = Number.POSITIVE_INFINITY;
+	let high = Number.NEGATIVE_INFINITY;
+	for (let index = 0; index < (ys?.length ?? 0); index += 1) {
+		const y = ys?.[index] as number;
+		if (Number.isFinite(y)) {
+			low = Math.min(low, y);
+			high = Math.max(high, y);
+		}
+	}
+	return [low, high];
+}
+
+// The points inside the shown x range, as dots; returns how many it drew.
+function drawPoints(u: uPlot, { xs, ys }: ChartPoints, fill: string): number {
+	const { min = 0, max = 0 } = u.scales.x ?? {};
+	const radius = 2.5 * uPlot.pxRatio;
+	let drawn = 0;
+	u.ctx.save();
+	u.ctx.fillStyle = fill;
+	for (let index = 0; index < xs.length; index += 1) {
+		const x = xs[index] as number;
+		const y = ys[index] as number;
+		if (!(x >= min && x <= max) || !Number.isFinite(y)) {
+			continue;
+		}
+		u.ctx.beginPath();
+		u.ctx.arc(
+			u.valToPos(x, "x", true),
+			u.valToPos(y, "y", true),
+			radius,
+			0,
+			2 * Math.PI,
+		);
+		u.ctx.fill();
+		drawn += 1;
+	}
+	u.ctx.restore();
+	return drawn;
 }

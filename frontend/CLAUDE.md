@@ -195,7 +195,7 @@ them is a review finding. Paths are under `src/`.
 | --- | --- | --- |
 | A field's error or warning on its control, as a coloured border and an icon's tooltip; a name input with it | `FieldControl`, `MessageInput` | `features/forms/field-message` |
 | A field's help text | `FieldMessage` | `features/forms/field-message` |
-| A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
+| A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label; `detail` replaces the chosen file's size | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
 | Whether focus inside an element came from the keyboard, not a click; `:focus-visible` cannot tell them apart in a text input | `useKeyboardFocusWithin` | `ui/hooks/use-keyboard-focus` |
 | A drop of files on the window | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
@@ -247,9 +247,10 @@ them is a review finding. Paths are under `src/`.
 | Timestep and value pairs in axis order | `matchTimesteps` | `features/series/match` |
 | Filling a series' gaps | `fillGaps` | `features/series/fill` |
 | A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf` | `features/series/fit` |
-| A line chart of a series, reduced to each pixel's min and max; zoom by drag | `LineChart`, `reduceMinMax` | `lib/chart/line-chart`, `lib/chart/reduce` |
+| A line chart of a series, reduced to each pixel's min and max; zoom by drag; points drawn over it, and a first view of its leading steps | `LineChart`, `reduceMinMax` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
+| Loading one series from a CSV, fitted to the network's timesteps, as one version | `LoadSeriesDialog` | `features/series/load-series-dialog` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
 | One attribute across a type as a CSV | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
 | The wide template, Download all and Upload for all | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |

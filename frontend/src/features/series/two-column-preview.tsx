@@ -1,73 +1,14 @@
-import {
-	CheckCircleIcon,
-	WarningCircleIcon,
-	WarningIcon,
-} from "@phosphor-icons/react";
-import { cn } from "cn";
+import { WarningCircleIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { formatCount, formatNumber, plural } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import { formatCount, plural } from "#/lib/format-number";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
-import { Badge } from "#/ui/components/badge";
 import { Input } from "#/ui/components/input";
 import { Label } from "#/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "#/ui/components/radio-group";
 import type { FillMethod } from "./fill";
 import type { AxisMatch } from "./match";
-import type { TwoColumnPlan } from "./upload-plan";
 
 const LISTED = 5;
-
-const AROUND = 2;
-
-const GAP_ROWS = 3;
-
-export function MatchLine({ plan }: { plan: TwoColumnPlan }) {
-	return (
-		<p role="status" className="flex items-start gap-1.5 text-sm">
-			<CheckCircleIcon
-				aria-hidden
-				className="mt-0.5 size-4 shrink-0 text-success"
-				weight="fill"
-			/>
-			<span>
-				<span className="font-medium">
-					{plural(plan.matched, "row")} matched by timestep
-				</span>{" "}
-				<span className="text-muted-foreground">
-					·{" "}
-					{plan.gaps.length === 0
-						? "every timestep has a value"
-						: plan.header === undefined
-							? "no header"
-							: `header “${plan.header.text}”`}
-				</span>
-			</span>
-		</p>
-	);
-}
-
-export function GapSummary({
-	plan,
-	axis,
-}: {
-	plan: TwoColumnPlan;
-	axis: readonly string[];
-}) {
-	const [first] = plan.gaps;
-	if (first === undefined) {
-		return null;
-	}
-	const more = plan.gaps.length - 1;
-	return (
-		<Alert>
-			<WarningIcon />
-			<AlertTitle>
-				{`${plural(plan.gaps.length, "timestep")} ${plan.gaps.length === 1 ? "has" : "have"} no value: ${axis[first]}${more > 0 ? ` … +${formatCount(more)} more` : ""}`}
-			</AlertTitle>
-		</Alert>
-	);
-}
 
 function Choice({
 	value,
@@ -270,111 +211,5 @@ export function OffAxisRows({
 				</RadioGroup>
 			</div>
 		</>
-	);
-}
-
-function shown(value: ExtendedFloat | undefined): string {
-	return value === undefined
-		? "—"
-		: typeof value === "number"
-			? formatNumber(value)
-			: value;
-}
-
-function previewWindow(gaps: readonly number[], length: number): number[] {
-	const [first] = gaps;
-	if (first === undefined) {
-		return [];
-	}
-	let end = first;
-	while (
-		end + 1 < length &&
-		gaps.includes(end + 1) &&
-		end - first < GAP_ROWS - 1
-	) {
-		end += 1;
-	}
-	const from = Math.max(0, first - AROUND);
-	const to = Math.min(length - 1, end + AROUND);
-	return Array.from({ length: to - from + 1 }, (_, index) => from + index);
-}
-
-function Ellipsis() {
-	return (
-		<tr aria-hidden>
-			<td colSpan={4} className="py-0.5 text-center text-muted-foreground">
-				⋮
-			</td>
-		</tr>
-	);
-}
-
-export function GapPreview({
-	plan,
-	axis,
-	attribute,
-}: {
-	plan: TwoColumnPlan;
-	axis: readonly string[];
-	attribute: string;
-}) {
-	const window = previewWindow(plan.gaps, axis.length);
-	if (window.length === 0) {
-		return null;
-	}
-	const values = "values" in plan.fill ? plan.fill.values : plan.match.values;
-	const filled = "values" in plan.fill;
-	const first = window[0] ?? 0;
-	const last = window[window.length - 1] ?? 0;
-	return (
-		<div className="flex flex-col gap-1.5">
-			<p className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-				Preview around the first gap
-			</p>
-			<div className="overflow-hidden rounded-lg border">
-				<table aria-label="Preview" className="w-full text-sm">
-					<thead className="bg-muted/50 text-muted-foreground text-xs">
-						<tr>
-							<th className="px-3 py-1.5 text-start font-medium">Row</th>
-							<th className="px-3 py-1.5 text-start font-medium">timestep</th>
-							<th className="px-3 py-1.5 text-end font-medium">{attribute}</th>
-							<th className="w-20 px-3 py-1.5" />
-						</tr>
-					</thead>
-					<tbody className="font-mono text-xs">
-						{first > 0 && <Ellipsis />}
-						{window.map((index) => {
-							const row = plan.match.rows[index];
-							const gap = row === undefined;
-							return (
-								<tr
-									key={index}
-									className={cn(
-										"border-t",
-										gap && "bg-warning-accent/10 text-warning",
-									)}
-								>
-									<td className="px-3 py-1.5 tabular-nums">
-										{row === undefined ? "—" : formatCount(row)}
-									</td>
-									<td className="px-3 py-1.5">{axis[index]}</td>
-									<td className="px-3 py-1.5 text-end tabular-nums">
-										{shown(values[index])}
-									</td>
-									<td className="px-3 py-1.5 text-end">
-										{gap && (
-											<Badge variant="outline" className="text-warning">
-												{filled ? "filled" : "no value"}
-											</Badge>
-										)}
-									</td>
-								</tr>
-							);
-						})}
-						{last < axis.length - 1 && <Ellipsis />}
-					</tbody>
-				</table>
-			</div>
-		</div>
 	);
 }
