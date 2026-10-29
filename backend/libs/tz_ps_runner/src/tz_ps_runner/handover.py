@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import unicodedata
 from dataclasses import dataclass
 
 from tz_ps_datawarehouse import DuckdbLimits, RunStore
@@ -115,10 +116,10 @@ def validate_unreserved_keys(input: RunInput, target: RunTarget) -> None:
 def validate_distinct_keys(input: RunInput, target: RunTarget) -> None:
     named: set[str] = set()
     for key in _list_object_keys(input, target):
-        # casefold, because a case-insensitive disk keeps both spellings in one file.
-        if key.casefold() in named:
+        normalised = _normalise_key(key)
+        if normalised in named:
             raise HandoverKeySharedError(key)
-        named.add(key.casefold())
+        named.add(normalised)
 
 
 def _list_object_keys(input: RunInput, target: RunTarget) -> list[ObjectKey]:
@@ -135,8 +136,13 @@ def _list_handover_keys(input: RunInput, target: RunTarget) -> list[HandoverKeys
 
 
 def _is_under_the_prefix(key: ObjectKey) -> bool:
-    # casefold, because a case-insensitive disk keeps Handover/ in the folder the sweep empties.
-    return key.split(_SEPARATOR)[0].casefold() == HANDOVER_PREFIX
+    return _normalise_key(key).split(_SEPARATOR)[0] == HANDOVER_PREFIX
+
+
+def _normalise_key(key: ObjectKey) -> str:
+    # Unicode canonical caseless form, because a disk that ignores case or normalisation
+    # keeps every such spelling in one file.
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", key).casefold())
 
 
 def discard_orphan_handovers(space: HandoverSpace, store: RunStore) -> list[str]:

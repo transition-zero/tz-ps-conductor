@@ -409,6 +409,7 @@ class TestAKeyUnderTheRunnersHandoversIsRefused:
         _with_key(TARGET_KEYS, "series", INPUT_KEYS.topology),
         _with_key(TARGET_KEYS, "series", TARGET_KEYS.topology),
         _with_key(TARGET_KEYS, "series", INPUT_KEYS.series.upper()),
+        _with_key(_with_key(TARGET_KEYS, "topology", "caf\u00e9/a"), "series", "cafe\u0301/a"),
     ],
     ids=[
         "the input's keys",
@@ -416,6 +417,7 @@ class TestAKeyUnderTheRunnersHandoversIsRefused:
         "input topology as target series",
         "one key for both target objects",
         "another case",
+        "another normalisation",
     ],
 )
 class TestAKeyTheRunAlreadyNamesIsRefused:
