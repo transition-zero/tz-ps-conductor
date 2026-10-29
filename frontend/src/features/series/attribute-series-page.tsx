@@ -1,4 +1,8 @@
-import { CursorTextIcon, PlusIcon } from "@phosphor-icons/react";
+import {
+	CursorTextIcon,
+	PlusIcon,
+	SpinnerGapIcon,
+} from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
@@ -552,7 +556,7 @@ function SeriesSetBoard({
 				headerName: "Timestep",
 				valueGetter: ({ data }) => data?.label,
 				pinned: "left",
-				width: 170,
+				width: 190,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",
 			},
 			...components.map((body): DataGridColumn<TimestepRow> => {
@@ -590,7 +594,7 @@ function SeriesSetBoard({
 					cellRenderer: ValueCell,
 					numeric: true,
 					sortable: false,
-					width: 170,
+					width: holds ? 170 : 250,
 					editable: !readOnly,
 					...(readOnly ? {} : { editor: SeriesCellEditor }),
 					cellClass: (row) =>
@@ -651,12 +655,16 @@ function SeriesSetBoard({
 						</AlertDescription>
 					</Alert>
 				) : waiting || (!readOnly && loaded === undefined) ? (
-					<div role="status" className="flex flex-col gap-3">
-						<p className="text-muted-foreground text-sm">
+					<div role="status" className="flex flex-1 flex-col gap-3">
+						<p className="flex items-center gap-2 font-medium text-sm">
+							<SpinnerGapIcon
+								aria-hidden="true"
+								className="size-4 animate-spin"
+							/>
 							Loading {plural(holders.length, "series", "series")}…
 						</p>
-						<Skeleton className="h-40 w-full" />
-						<Skeleton className="h-72 w-full" />
+						<Skeleton className="h-48 w-full border bg-foreground/8" />
+						<Skeleton className="min-h-72 w-full flex-1 border bg-foreground/8" />
 					</div>
 				) : (
 					<SeriesEditContext value={editScope}>
@@ -687,7 +695,7 @@ function SeriesSetBoard({
 								}
 							/>
 						)}
-						<div className="flex min-h-72 flex-col">
+						<div className="flex min-h-72 flex-1 flex-col">
 							<DataGrid
 								key={`${project}/${name}/${type}/${attribute}`}
 								columns={columns}
