@@ -83,6 +83,7 @@ if (mode === "long-traceback") {
 		);
 	process.stderr.write(
 		[
+			"Traceback (most recent call last):",
 			...frames(200),
 			"tz_ps_composer.errors.InvalidConfigError: invalid 'compute' config: 1 validation error for ComputeConfig",
 			...frames(400),
@@ -123,6 +124,31 @@ if (
 		].join("\n"),
 	);
 	process.exit(3);
+}
+
+// How Python prints an exception group, inside the lines uvicorn logs around it.
+if (mode === "exception-group") {
+	process.stderr.write(
+		[
+			"2026-10-28 15:21:06,096 ERROR uvicorn.error Traceback (most recent call last):",
+			"  + Exception Group Traceback (most recent call last):",
+			'  |   File "app.py", line 664, in lifespan',
+			"  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)",
+			"  +-+---------------- 1 ----------------",
+			"    | Traceback (most recent call last):",
+			'    |   File "dependencies.py", line 179, in get_warehouse',
+			"    | tz_ps_datawarehouse.errors.GitNotInstalled: git is not installed",
+			"    +------------------------------------",
+			"2026-10-28 15:21:06,097 ERROR uvicorn.error Application startup failed. Exiting.",
+			"",
+		].join("\n"),
+	);
+	process.exit(3);
+}
+
+if (mode === "info-then-exit") {
+	process.stderr.write("INFO:     Waiting for application startup.\n");
+	process.exit(1);
 }
 
 if (mode === "exit-before-listening") {

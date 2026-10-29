@@ -35,6 +35,10 @@ const FALLBACK_PATH_DIRECTORIES = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 export interface DesktopSettings {
 	readonly backend: BackendLaunch;
+	/** The backend's environment, read without the document or the storage folder. */
+	readonly env: NodeJS.ProcessEnv;
+	/** Whether the backend finds a git on its PATH. */
+	isGitInstalled(): boolean;
 	/** Read from the document as it is now, as each launch is. */
 	readonly logDirectory: string;
 }
@@ -78,18 +82,15 @@ export function readSettings(
 		}
 		return storage;
 	};
-	const rootOf = (document: ConfigDocument | undefined): string => {
-		const configured = storageOf(document).root_path;
-		return expandHome(
-			typeof configured === "string" ? configured : DEFAULT_ROOT,
-			installation.home,
-		);
-	};
+	const rootOf = (document: ConfigDocument | undefined): string =>
+		readStorageRoot(document, env, installation.home);
 	// The backend reads a relative `logging.file.path` against its working folder, so it
 	// starts in the storage root. A root that cannot be made is left for the backend to
 	// report.
-	const startingFolder = (): string | undefined => {
-		const folder = rootOf(readDocument());
+	const startingFolder = (
+		document: ConfigDocument | undefined,
+	): string | undefined => {
+		const folder = rootOf(document);
 		if (!path.isAbsolute(folder)) {
 			return undefined;
 		}
@@ -100,8 +101,7 @@ export function readSettings(
 		}
 		return folder;
 	};
-	const atPort = (port: number) => {
-		const document = readDocument();
+	const atPort = (port: number, document: ConfigDocument | undefined) => {
 		if (document === undefined && env[CONFIG_VARIABLE] !== undefined) {
 			return { args: [], env: backendEnv };
 		}
@@ -126,9 +126,13 @@ export function readSettings(
 		};
 	};
 	return {
+		env: backendEnv,
+		isGitInstalled: () =>
+			isGitOnPath(backendEnv.PATH ?? "", installation.platform),
 		backend: (port) => {
-			const { args, env } = atPort(port);
-			const cwd = startingFolder();
+			const document = readDocument();
+			const { args, env } = atPort(port, document);
+			const cwd = startingFolder(document);
 			return python === undefined
 				? {
 						command: override ?? DEFAULT_BACKEND,
@@ -161,6 +165,21 @@ export function readSettings(
 	};
 }
 
+/** The storage root the backend uses, `~` expanded: `TZ_PS_COMPOSER_DESKTOP_ROOT`, else
+ * the document's `storage.root_path`, else the default. */
+export function readStorageRoot(
+	document: ConfigDocument | undefined,
+	env: NodeJS.ProcessEnv,
+	home: string,
+): string {
+	const configured =
+		env[ROOT_VARIABLE] || asMapping(document?.storage).root_path;
+	return expandHome(
+		typeof configured === "string" ? configured : DEFAULT_ROOT,
+		home,
+	);
+}
+
 /** The layout `scripts/payload.ts` builds. */
 function findPython(
 	resourcesPath: string,
@@ -181,7 +200,7 @@ function findPython(
  * that is not cached. */
 function loginShellPath(env: NodeJS.ProcessEnv, cache?: PathCache): string {
 	const cached = cache?.recall();
-	if (cached !== undefined && hasGit(cached)) {
+	if (cached !== undefined && isGitOnPath(cached, "darwin")) {
 		return cached;
 	}
 	const found = readLoginShellPath(env);
@@ -226,20 +245,25 @@ function readLoginShellPath(env: NodeJS.ProcessEnv): string | undefined {
 	}
 }
 
-/** Looks for an executable `git` rather than running one. `/usr/bin/git` is a stub until
- * the Command Line Tools are installed, and running it asks the user to install them, so
- * it counts only when `xcode-select -p` finds them. */
-function hasGit(searchPath: string): boolean {
+/** Looks for an executable `git` rather than running one. On macOS `/usr/bin/git` is a
+ * stub until the Command Line Tools are installed, and running it asks the user to
+ * install them, so it counts only when `xcode-select -p` finds them. */
+function isGitOnPath(searchPath: string, platform: NodeJS.Platform): boolean {
+	const program = platform === "win32" ? "git.exe" : "git";
 	return searchPath
 		.split(path.delimiter)
 		.filter(Boolean)
 		.some((directory) => {
 			try {
-				accessSync(path.join(directory, "git"), constants.X_OK);
+				accessSync(path.join(directory, program), constants.X_OK);
 			} catch {
 				return false;
 			}
-			return directory !== "/usr/bin" || commandLineToolsInstalled();
+			return (
+				platform !== "darwin" ||
+				directory !== "/usr/bin" ||
+				commandLineToolsInstalled()
+			);
 		});
 }
 

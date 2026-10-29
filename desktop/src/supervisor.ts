@@ -11,8 +11,14 @@ const ERROR_PREFIX = /^\S+: error: /;
 // asyncio's wording for a failed bind, which uvicorn logs before it exits.
 const PORT_TAKEN = /error while attempting to bind on address/;
 const STARTUP_FAILED = /Application startup failed/;
+const TRACEBACK_START = /Traceback \(most recent call last\):$/;
+// An exception group's frame, as in `  | ` or `  +-+---- 1 ----`.
+const GROUP_MARGIN = /^\s*[|+]/;
+const GROUP_PREFIX = /^\s*\|\s?/;
 // A traceback's closing line: the exception's qualified name, then its message.
-const EXCEPTION_LINE = /^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception): /;
+const EXCEPTION_LINE = /^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:: (.*))?$/;
+// uvicorn's `INFO:     …`, or the backend's `<date> <time> INFO <logger> …`.
+const QUIET_LINE = /^(?:\S+ \S+ )?(?:DEBUG|INFO)\b/;
 
 export interface BackendCommand {
 	readonly command: string;
@@ -66,9 +72,26 @@ export interface SupervisorOptions {
 
 export class RootInUseError extends Error {}
 
-export class BackendStartError extends Error {}
+export class BackendStartError extends Error {
+	/** Unset when the backend could not be spawned. */
+	readonly exit: BackendExit | undefined;
+
+	constructor(message: string, exit?: BackendExit) {
+		super(message);
+		this.exit = exit;
+	}
+}
 
 export class BackendCrashedError extends Error {}
+
+/** An exit by which the backend refused its configuration, in its flags or its
+ * lifespan, rather than crashed. */
+export function isRefusalExit(exit: BackendExit | undefined): boolean {
+	return (
+		exit?.code === CONFIG_ERROR_EXIT_CODE ||
+		exit?.code === STARTUP_FAILURE_EXIT_CODE
+	);
+}
 
 type Backend = ChildProcessByStdio<Writable, Readable, Readable>;
 
@@ -86,6 +109,7 @@ export class BackendSupervisor {
 	#restart: NodeJS.Timeout | undefined;
 	#crashesInARow = 0;
 	#stopping = false;
+	#closed = false;
 	#port = 0;
 	#trial: ((result: TrialStart) => void) | undefined;
 
@@ -94,7 +118,11 @@ export class BackendSupervisor {
 		this.#options = options;
 	}
 
+	/** Does nothing once closed. */
 	start(): void {
+		if (this.#closed) {
+			return;
+		}
 		this.#stopping = false;
 		this.#crashesInARow = 0;
 		this.#port = this.#options.ports?.recall() ?? 0;
@@ -105,10 +133,19 @@ export class BackendSupervisor {
 	 * promise instead of reaching the listener, and is not restarted. Once the backend
 	 * listens, it is supervised as after `start`. */
 	startTrial(): Promise<TrialStart> {
+		if (this.#closed) {
+			return Promise.resolve({ outcome: "stopped" });
+		}
 		return new Promise((resolve) => {
 			this.#trial = resolve;
 			this.start();
 		});
+	}
+
+	/** Stops the backend for good, so an apply still in progress cannot start it again. */
+	async close(): Promise<void> {
+		this.#closed = true;
+		await this.stop();
 	}
 
 	async stop(): Promise<void> {
@@ -240,18 +277,18 @@ export class BackendSupervisor {
 		if (readyAt === undefined && this.#trial !== undefined) {
 			const reason =
 				errors.reason() ||
-				`The backend stopped before it listened, with ${describeExit(exit)}`;
+				`The server stopped as it started, with ${describeExit(exit)}`;
 			this.#settleTrial({
 				outcome: "refused",
 				error:
 					exit.code === ROOT_IN_USE_EXIT_CODE
 						? new RootInUseError(reason)
-						: new BackendStartError(reason),
+						: new BackendStartError(reason, exit),
 			});
 			return;
 		}
 		if (readyAt === undefined && exit.code === CONFIG_ERROR_EXIT_CODE) {
-			listener.failed(new BackendStartError(errors.reason()));
+			listener.failed(new BackendStartError(errors.reason(), exit));
 			return;
 		}
 		if (readyAt === undefined && exit.code === ROOT_IN_USE_EXIT_CODE) {
@@ -304,10 +341,13 @@ function readListeningUrl(line: string): string | undefined {
 
 /** Tracks as stderr streams in, so that the exception line survives the tail's cap.
  * After uvicorn's "Application startup failed", which says nothing, the reason is the
- * message of the last exception in the traceback before it. */
+ * message of the last exception in a traceback before it, the innermost one of an
+ * exception group. Otherwise it is the last line that is not DEBUG or INFO, and empty
+ * when there is none. */
 class ErrorLineTracker {
 	#partial = "";
 	#last = "";
+	#inTraceback = false;
 	#raised: string | undefined;
 
 	feed(text: string): void {
@@ -319,11 +359,12 @@ class ErrorLineTracker {
 	}
 
 	reason(): string {
-		const last = this.#partial.trim() === "" ? this.#last : this.#partial;
-		if (STARTUP_FAILED.test(last)) {
-			if (this.#raised !== undefined) {
-				return this.#raised.replace(EXCEPTION_LINE, "");
-			}
+		const last =
+			this.#partial.trim() === "" || QUIET_LINE.test(this.#partial)
+				? this.#last
+				: this.#partial;
+		if (STARTUP_FAILED.test(last) && this.#raised !== undefined) {
+			return this.#raised;
 		}
 		return last.replace(ERROR_PREFIX, "");
 	}
@@ -332,10 +373,30 @@ class ErrorLineTracker {
 		if (line.trim() === "") {
 			return;
 		}
-		this.#last = line;
-		if (EXCEPTION_LINE.test(line)) {
-			this.#raised = line;
+		if (TRACEBACK_START.test(line)) {
+			this.#inTraceback = true;
+		} else if (this.#inTraceback) {
+			this.#takeTraceback(line);
 		}
+		if (!QUIET_LINE.test(line)) {
+			this.#last = line;
+		}
+	}
+
+	/** Frames are indented; the exception's own line, which ends the traceback, is not,
+	 * once an exception group's margin is taken off. */
+	#takeTraceback(line: string): void {
+		const unframed = GROUP_MARGIN.test(line)
+			? line.replace(GROUP_PREFIX, "")
+			: line;
+		if (/^\s/.test(unframed) || unframed.startsWith("+")) {
+			return;
+		}
+		const raised = EXCEPTION_LINE.exec(unframed);
+		if (raised !== null) {
+			this.#raised = raised[1] ?? unframed;
+		}
+		this.#inTraceback = false;
 	}
 }
 

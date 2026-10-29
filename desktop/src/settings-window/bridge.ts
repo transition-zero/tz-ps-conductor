@@ -20,6 +20,8 @@ export interface StorageView {
 	readonly defaultFolder: string;
 	/** The variable that sets the folder, which then cannot be changed here. */
 	readonly fixedBy?: string;
+	/** Whether the backend finds a git with no `storage.git_path`. */
+	readonly gitFound: boolean;
 }
 
 /** Settings already in the file, whose restart waits for the solves to finish. */
@@ -47,9 +49,15 @@ export interface SettingsCheck {
 export type SaveResult =
 	| { readonly outcome: "applied" }
 	| { readonly outcome: "runs in progress"; readonly count: number }
+	/** The runs could not be counted, so some may be running. */
+	| { readonly outcome: "runs unknown" }
 	| { readonly outcome: "invalid"; readonly errors: SettingsErrors }
 	| { readonly outcome: "read-only" }
-	| { readonly outcome: "rolled back"; readonly message: string }
+	/** Not applied; `message` is a sentence that says why, and what Composer did. */
+	| {
+			readonly outcome: "rolled back" | "not written" | "not restored";
+			readonly message: string;
+	  }
 	| { readonly outcome: "stopped" }
 	| { readonly outcome: "waiting"; readonly pending: Pending };
 
@@ -64,10 +72,9 @@ export type PendingListener = (
 export interface SettingsBridge {
 	view(): Promise<SettingsView>;
 	check(changes: Partial<OwnedSettings>): Promise<SettingsCheck>;
-	save(
-		changes: Partial<OwnedSettings>,
-		restartNow: boolean,
-	): Promise<SaveResult>;
+	/** Asks first while solves are queued or running. */
+	save(changes: Partial<OwnedSettings>): Promise<SaveResult>;
+	saveNow(changes: Partial<OwnedSettings>): Promise<SaveResult>;
 	/** Writes the file now, and restarts once no solve is queued or running. */
 	saveWhenFinished(changes: Partial<OwnedSettings>): Promise<SaveResult>;
 	onPending(listener: PendingListener): void;
@@ -75,6 +82,8 @@ export interface SettingsBridge {
 	openFile(): Promise<void>;
 	/** The system's folder picker; `undefined` when cancelled. */
 	chooseFolder(current: string): Promise<string | undefined>;
+	/** The system's file picker; `undefined` when cancelled. */
+	chooseProgram(current: string): Promise<string | undefined>;
 	showFolder(folder: string): Promise<void>;
 	/** The folder of the log file, as the document now says. */
 	openLogs(): Promise<void>;

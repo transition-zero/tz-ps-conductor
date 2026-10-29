@@ -57,8 +57,12 @@ export class SettingsWindow {
 		);
 		ipcMain.handle(
 			"settings:save",
-			fromPage((changes, restartNow) =>
-				controller.save(changes as Partial<OwnedSettings>, restartNow === true),
+			fromPage((changes) => controller.save(changes as Partial<OwnedSettings>)),
+		);
+		ipcMain.handle(
+			"settings:save-now",
+			fromPage((changes) =>
+				controller.saveNow(changes as Partial<OwnedSettings>),
 			),
 		);
 		ipcMain.handle(
@@ -78,18 +82,13 @@ export class SettingsWindow {
 		);
 		ipcMain.handle(
 			"settings:choose-folder",
-			fromPage(async (current) => {
-				const options: OpenDialogOptions = {
-					properties: ["openDirectory", "createDirectory"],
-					...(typeof current === "string" ? { defaultPath: current } : {}),
-				};
-				const shown = this.#window;
-				const { canceled, filePaths } =
-					shown === undefined
-						? await dialog.showOpenDialog(options)
-						: await dialog.showOpenDialog(shown, options);
-				return canceled ? undefined : filePaths[0];
-			}),
+			fromPage((current) =>
+				this.#choose(["openDirectory", "createDirectory"], current),
+			),
+		);
+		ipcMain.handle(
+			"settings:choose-program",
+			fromPage((current) => this.#choose(["openFile"], current)),
 		);
 		ipcMain.handle(
 			"settings:open-logs",
@@ -105,6 +104,24 @@ export class SettingsWindow {
 				}
 			}),
 		);
+	}
+
+	async #choose(
+		properties: OpenDialogOptions["properties"],
+		current: unknown,
+	): Promise<string | undefined> {
+		const options: OpenDialogOptions = {
+			properties,
+			...(typeof current === "string" && current !== ""
+				? { defaultPath: current }
+				: {}),
+		};
+		const shown = this.#window;
+		const { canceled, filePaths } =
+			shown === undefined
+				? await dialog.showOpenDialog(options)
+				: await dialog.showOpenDialog(shown, options);
+		return canceled ? undefined : filePaths[0];
 	}
 
 	/** False when the window is not open. */

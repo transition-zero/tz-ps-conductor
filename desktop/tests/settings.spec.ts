@@ -205,6 +205,21 @@ test("starts the backend in the storage folder, which it creates and which a fol
 	expect(existsSync(path.join(home, "elsewhere"))).toBe(true);
 });
 
+test("gives the backend's environment without making the storage folder", () => {
+	// Arrange
+	writeDefaultConfig({ storage: { root_path: "~/unmounted/drive" } });
+
+	// Act
+	const { env } = readSettings(
+		{ KEPT: "yes" },
+		{ resourcesPath, home, platform },
+	);
+
+	// Assert
+	expect(env.KEPT).toBe("yes");
+	expect(existsSync(path.join(home, "unmounted"))).toBe(false);
+});
+
 test("the log folder of a relative log file path is under the storage folder", () => {
 	// Arrange
 	writeDefaultConfig({

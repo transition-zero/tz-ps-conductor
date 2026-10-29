@@ -835,9 +835,9 @@ async function openSettings(
 		.poll(() => app.windows().filter((shown) => !known.has(shown)).length)
 		.toBe(1);
 	const settings = app.windows().find((shown) => !known.has(shown)) as Page;
-	await expect(settings.getByLabel("Folder", { exact: true })).not.toHaveValue(
-		"",
-	);
+	await expect(
+		settings.getByLabel("Data folder", { exact: true }),
+	).not.toHaveValue("");
 	if (tab !== "Storage") {
 		await settings.getByRole("tab", { name: tab }).click();
 	}
@@ -946,7 +946,7 @@ test("the Solving tab shows the memory for solves as a share of the machine's, a
 	await settings.getByLabel("Solves at once").fill("1");
 
 	// Assert
-	await expect(settings.getByLabel("Memory for solves")).toHaveValue("50");
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("50");
 	await expect(
 		settings.getByText(`% of ${(memory / GB).toFixed(1)} GB`),
 	).toBeVisible();
@@ -968,18 +968,18 @@ test("a hand-set limit shows as fixed, and Use a share of memory brings the shar
 	await expect(
 		settings.getByText("6.0 GB per solve, set in the config file"),
 	).toBeVisible();
-	await expect(settings.getByLabel("Memory for solves")).toBeHidden();
+	await expect(settings.getByLabel("Memory for all solves")).toBeHidden();
 	await expect(
-		settings.getByRole("button", { name: "Save and restart" }),
+		settings.getByRole("button", { name: "Save and apply" }),
 	).toBeDisabled();
 
 	// Act
 	await settings.getByRole("button", { name: "Use a share of memory" }).click();
 
 	// Assert
-	await expect(settings.getByLabel("Memory for solves")).toHaveValue("80");
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("80");
 	await expect(
-		settings.getByRole("button", { name: "Save and restart" }),
+		settings.getByRole("button", { name: "Save and apply" }),
 	).toBeEnabled();
 	await app.close();
 });
@@ -988,8 +988,8 @@ test("Save is disabled until something changes, and a share out of range is refu
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
 	const settings = await openSettings(app, "Solving");
-	const save = settings.getByRole("button", { name: "Save and restart" });
-	const share = settings.getByLabel("Memory for solves");
+	const save = settings.getByRole("button", { name: "Save and apply" });
+	const share = settings.getByLabel("Memory for all solves");
 	await expect(save).toBeDisabled();
 
 	// Act
@@ -1017,7 +1017,7 @@ test("with solves queued or running, Save warns with the count and restarts only
 	const shown = recordShown(page);
 	const settings = await openSettings(app, "Solving");
 	await settings.getByLabel("Solves at once").fill("1");
-	const save = settings.getByRole("button", { name: "Save and restart" });
+	const save = settings.getByRole("button", { name: "Save and apply" });
 	await save.click();
 	const warning = settings.getByRole("alertdialog");
 	await expect(warning).toContainText("2 solves are running.");
@@ -1028,7 +1028,7 @@ test("with solves queued or running, Save warns with the count and restarts only
 
 	// Act
 	await save.click();
-	await warning.getByRole("button", { name: "Restart now" }).click();
+	await warning.getByRole("button", { name: "Apply now" }).click();
 
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1061,12 +1061,12 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app, "Solving");
 	await settings.getByLabel("Solves at once").fill("1");
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 	const warning = settings.getByRole("alertdialog");
 	await expect(warning.getByRole("button")).toHaveText([
 		"Cancel",
 		"Apply when they finish",
-		"Restart now",
+		"Apply now",
 	]);
 
 	// Act
@@ -1079,7 +1079,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	);
 	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
 	await expect(
-		settings.getByRole("button", { name: "Save and restart" }),
+		settings.getByRole("button", { name: "Save and apply" }),
 	).toBeDisabled();
 	expect(backendPids()).toHaveLength(1);
 	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
@@ -1104,11 +1104,11 @@ test("a save the backend refuses is rolled back, and the window says why", async
 	await settings.getByLabel("Solves at once").fill("1");
 
 	// Act
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 
 	// Assert
-	await expect(settings.getByRole("alert")).toContainText(
-		"invalid 'compute' config: 1 validation error for ComputeConfig",
+	await expect(settings.getByRole("alert")).toHaveText(
+		"The server refused the new Solves at once, so Composer went back to the previous settings.",
 	);
 	expect(readSettingsFile()).toEqual({ other: { kept: true } });
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1135,7 +1135,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 	});
 	const settings = await openSettings(app, "Solving");
 	await settings.getByLabel("Solves at once").fill("1");
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 	await settings
 		.getByRole("alertdialog")
 		.getByRole("button", { name: "Apply when they finish" })
@@ -1161,10 +1161,9 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		)
 		.toEqual([
 			expect.objectContaining({
-				message: "Composer went back to the previous settings",
-				detail: expect.stringContaining(
-					"invalid 'compute' config: 1 validation error for ComputeConfig",
-				),
+				message: "Composer could not apply the settings",
+				detail:
+					"The server refused the new Solves at once, so Composer went back to the previous settings.",
 			}),
 		]);
 	expect(readSettingsFile()).toEqual({ other: { kept: true } });
@@ -1189,9 +1188,9 @@ test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () =
 	await expect(settings.getByRole("note")).toContainText(CONFIG_VARIABLE);
 	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
 	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
-	await expect(settings.getByLabel("Memory for solves")).toBeDisabled();
+	await expect(settings.getByLabel("Memory for all solves")).toBeDisabled();
 	await expect(
-		settings.getByRole("button", { name: "Save and restart" }),
+		settings.getByRole("button", { name: "Save and apply" }),
 	).toBeDisabled();
 	await app.close();
 });
@@ -1225,7 +1224,7 @@ test("a settings file that cannot be read shows read-only, with its error, and o
 	await app.close();
 });
 
-test("Save and restart runs the real backend with the new settings, on the same origin", async () => {
+test("Save and apply runs the real backend with the new settings, on the same origin", async () => {
 	// Arrange
 	writeFileSync(settingsFile(), "{}");
 	const { app, page, backendPids } = await launch({
@@ -1237,8 +1236,8 @@ test("Save and restart runs the real backend with the new settings, on the same 
 
 	// Act
 	await settings.getByLabel("Solves at once").fill("1");
-	await settings.getByLabel("Memory for solves").fill("50");
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByLabel("Memory for all solves").fill("50");
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1286,9 +1285,12 @@ function openedPaths(app: ElectronApplication) {
 	return app.evaluate(() => (globalThis as { opened?: string[] }).opened);
 }
 
+// Locks, and SQLite's -wal and -shm files, come and go with the backend that holds them.
+const TRANSIENT_FILE = /(?:\.lock|-wal|-shm)$/;
+
 function listFiles(folder: string): string[] {
 	return readdirSync(folder, { recursive: true, encoding: "utf8" })
-		.filter((name) => !name.endsWith(".lock"))
+		.filter((name) => !TRANSIENT_FILE.test(name))
 		.sort();
 }
 
@@ -1308,16 +1310,18 @@ test("Change… switches the storage folder: the backend serves from the new one
 	await expectProjectsPage(page);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app);
-	await expect(settings.getByLabel("Folder", { exact: true })).toHaveValue(old);
+	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
+		old,
+	);
 	await chooseFolder(app, fresh);
 	await settings.getByRole("button", { name: "Change…" }).click();
 	await expect(
-		settings.getByText("Your existing projects stay in the old folder."),
+		settings.getByText(`Composer does not move your data. It stays in ${old}.`),
 	).toBeVisible();
 	const before = listFiles(old);
 
 	// Act
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1348,9 +1352,9 @@ test("a folder that cannot be written to, or that nests with the current one, is
 		{ [ROOT_VARIABLE]: undefined },
 	);
 	const settings = await openSettings(app);
-	const folder = settings.getByLabel("Folder", { exact: true });
+	const folder = settings.getByLabel("Data folder", { exact: true });
 	const change = settings.getByRole("button", { name: "Change…" });
-	const save = settings.getByRole("button", { name: "Save and restart" });
+	const save = settings.getByRole("button", { name: "Save and apply" });
 
 	// Act
 	await chooseFolder(app, locked);
@@ -1380,14 +1384,20 @@ test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the var
 	const settings = await openSettings(app);
 
 	// Assert
-	await expect(settings.getByLabel("Folder", { exact: true })).toHaveValue(
+	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
 		root,
 	);
-	await expect(settings.getByLabel("Folder", { exact: true })).toBeDisabled();
+	await expect(
+		settings.getByLabel("Data folder", { exact: true }),
+	).toBeDisabled();
 	await expect(
 		settings.getByRole("button", { name: "Change…" }),
 	).toBeDisabled();
-	await expect(settings.getByText(`Set by ${ROOT_VARIABLE}`)).toBeVisible();
+	await expect(
+		settings.getByText(
+			`The environment variable ${ROOT_VARIABLE} sets this folder, so you cannot change it here.`,
+		),
+	).toBeVisible();
 	await app.close();
 });
 
@@ -1405,11 +1415,11 @@ test("a folder another Composer holds rolls back, and the window says it is in u
 	await settings.getByRole("button", { name: "Change…" }).click();
 
 	// Act
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 
 	// Assert
 	await expect(settings.getByRole("alert")).toContainText(
-		"That folder is in use by another Composer",
+		"Another Composer is using that folder, so Composer went back to the previous settings.",
 	);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: old } });
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1425,13 +1435,13 @@ test("version history On shows the git path, and turning it Off removes the git 
 	const settings = await openSettings(app);
 	const history = settings.getByRole("checkbox", { name: "Version history" });
 	await expect(history).toBeChecked();
-	await expect(settings.getByLabel("Git", { exact: true })).toHaveValue(
+	await expect(settings.getByLabel("Git program", { exact: true })).toHaveValue(
 		"/opt/git/bin/git",
 	);
 
 	// Act
 	await history.uncheck();
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 
 	// Assert
 	await expect.poll(() => app.windows().length).toBe(1);
@@ -1454,7 +1464,9 @@ test("a folder other than the default says where the settings are kept, and Show
 	await recordOpenedPaths(app);
 	const settings = await openSettings(app);
 	await expect(
-		settings.getByText(`Settings are kept in ${settingsFile()}`),
+		settings.getByText(
+			`Your settings stay in ${settingsFile()}. Do not delete that folder.`,
+		),
 	).toBeVisible();
 	await chooseFolder(app, fresh);
 	await settings.getByRole("button", { name: "Change…" }).click();
@@ -1474,7 +1486,7 @@ test("a folder other than the default says where the settings are kept, and Show
 
 /** Saves, and waits for the settings window to close on success. */
 async function saveSettings(app: ElectronApplication, settings: Page) {
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 	await expect.poll(() => app.windows().length).toBe(1);
 }
 
@@ -1484,11 +1496,11 @@ test("Write a log file Off writes a null file and takes Log detail away, and On 
 	const settings = await openSettings(app, "Diagnostics");
 	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
 	await expect(logFile).toBeChecked();
-	await expect(settings.getByLabel("Log detail")).toHaveValue("INFO");
+	await expect(settings.getByLabel("Log file detail")).toHaveValue("INFO");
 
 	// Act
 	await logFile.uncheck();
-	await expect(settings.getByLabel("Log detail")).toBeDisabled();
+	await expect(settings.getByLabel("Log file detail")).toBeDisabled();
 	await saveSettings(app, settings);
 	const off = readSettingsFile();
 	const reopened = await openSettings(app, "Diagnostics");
@@ -1511,13 +1523,13 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 	});
 	const settings = await openSettings(app, "Diagnostics");
 	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
-	const save = settings.getByRole("button", { name: "Save and restart" });
+	const save = settings.getByRole("button", { name: "Save and apply" });
 
 	// Act
 	await logFile.uncheck();
 	await logFile.check();
 	await expect(save).toBeDisabled();
-	await settings.getByLabel("Log detail").selectOption("Debug");
+	await settings.getByLabel("Log file detail").selectOption("Debug");
 	await saveSettings(app, settings);
 
 	// Assert
@@ -1527,11 +1539,11 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 	await app.close();
 });
 
-test("usage data stays off until an endpoint is set under Advanced, and says so on its control", async () => {
+test("telemetry stays off until an endpoint is set under Advanced, and says so beside its control", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
 	const settings = await openSettings(app, "Diagnostics");
-	const usage = settings.getByRole("checkbox", { name: "Usage data" });
+	const usage = settings.getByRole("checkbox", { name: "Send telemetry" });
 	await expect(usage).toBeDisabled();
 	await expect(usage).toHaveAccessibleDescription(
 		"Set an endpoint under Advanced first",
@@ -1558,7 +1570,7 @@ test("an endpoint with credentials, a query string or a fragment is refused on i
 	const { app } = await launchOnFakeBackend({});
 	const settings = await openSettings(app, "Advanced");
 	const endpoint = settings.getByLabel("Telemetry endpoint");
-	const save = settings.getByRole("button", { name: "Save and restart" });
+	const save = settings.getByRole("button", { name: "Save and apply" });
 	const refused = [
 		[
 			"https://user:pass@otel.example.org", // trufflehog:ignore
@@ -1585,18 +1597,18 @@ test("an endpoint with credentials, a query string or a fragment is refused on i
 	}
 	await settings.getByRole("tab", { name: "Diagnostics" }).click();
 	await expect(
-		settings.getByRole("checkbox", { name: "Usage data" }),
+		settings.getByRole("checkbox", { name: "Send telemetry" }),
 	).toBeDisabled();
 	await app.close();
 });
 
-test("attempts and backoff are checked on their controls, and saved when they differ from the default", async () => {
+test("tries and waits are checked on their controls, and saved when they differ from the default", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
 	const settings = await openSettings(app, "Advanced");
-	const attempts = settings.getByLabel("Attempts");
-	const backoff = settings.getByLabel("Backoff", { exact: true });
-	const rate = settings.getByLabel("Backoff rate");
+	const attempts = settings.getByLabel("Tries");
+	const backoff = settings.getByLabel("First wait (seconds)");
+	const rate = settings.getByLabel("Multiply each wait by");
 	await expect(attempts).toHaveValue("3");
 	await expect(backoff).toHaveValue("2");
 	await expect(rate).toHaveValue("2");
@@ -1611,7 +1623,7 @@ test("attempts and backoff are checked on their controls, and saved when they di
 	);
 	await expect(rate).toHaveAccessibleDescription("Use 1 or more");
 	await expect(
-		settings.getByRole("button", { name: "Save and restart" }),
+		settings.getByRole("button", { name: "Save and apply" }),
 	).toBeDisabled();
 	await attempts.fill("5");
 	await backoff.fill("10");
@@ -1641,10 +1653,10 @@ test("Log detail reaches the real backend's log file, which follows a folder cha
 	await chooseFolder(app, fresh);
 	await settings.getByRole("button", { name: "Change…" }).click();
 	await settings.getByRole("tab", { name: "Diagnostics" }).click();
-	await settings.getByLabel("Log detail").selectOption("Debug");
+	await settings.getByLabel("Log file detail").selectOption("Debug");
 
 	// Act
-	await settings.getByRole("button", { name: "Save and restart" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
 
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);

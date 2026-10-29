@@ -89,7 +89,7 @@ function run(): void {
 		channel: preferences.updateChannel,
 		updater,
 		github,
-		readToken: () => readGhToken(settings.backend(0).env ?? process.env),
+		readToken: () => readGhToken(settings.env),
 		runInProgress: async () =>
 			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
 		openExternal: (url) => shell.openExternal(url),
@@ -128,16 +128,17 @@ function run(): void {
 			backendOrigin === undefined
 				? undefined
 				: await countRunsInProgress(backendOrigin),
+		isGitInstalled: () => settings.isGitInstalled(),
 		onApplying: () => {
 			backendOrigin = undefined;
 			void window?.loadURL(statusPage("Applying settings…"));
 		},
 		onPending: (pending, result) => {
 			const shown = settingsWindow.showPending(pending, result);
-			if (!shown && result?.outcome === "rolled back") {
+			if (!shown && result !== undefined && "message" in result) {
 				void dialog.showMessageBox({
 					type: "warning",
-					message: "Composer went back to the previous settings",
+					message: "Composer could not apply the settings",
 					detail: result.message,
 				});
 			}
@@ -464,7 +465,7 @@ function run(): void {
 			install = await updates.shouldInstallOnQuit();
 		} finally {
 			updates.dispose();
-			await supervisor.stop();
+			await supervisor.close();
 			stopped = true;
 			if (install) {
 				updates.install(restartAfterInstall);

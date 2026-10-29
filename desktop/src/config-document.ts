@@ -83,6 +83,11 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 };
 
 const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
+// The backend reads a missing `storage.warehouse_kind` as GIT only when git is
+// installed, and otherwise falls back to NON_VERSIONED; a written GIT never falls back.
+const WRITTEN_AT_DEFAULT: ReadonlySet<OwnedKey> = new Set([
+	"storage.warehouse_kind",
+]);
 
 export interface Machine {
 	readonly cpus: number;
@@ -107,23 +112,20 @@ export function readConfigSource(
 		try {
 			inline = JSON.parse(raw);
 		} catch {
-			return readFile(expandHome(raw, home), false);
+			return readFile(expandHome(raw, home));
 		}
 		const error = findShapeError(inline);
 		return error === undefined
 			? { kind: "inline", document: inline as ConfigDocument }
 			: { kind: "inline", error };
 	}
-	return readFile(
-		path.join(expandHome(DEFAULT_ROOT, home), DEFAULT_CONFIG_FILE),
-		true,
-	);
+	const file = path.join(expandHome(DEFAULT_ROOT, home), DEFAULT_CONFIG_FILE);
+	return existsSync(file)
+		? readFile(file)
+		: { kind: "file", path: file, document: {} };
 }
 
-function readFile(file: string, mayBeMissing: boolean): ConfigSource {
-	if (mayBeMissing && !existsSync(file)) {
-		return { kind: "file", path: file, document: {} };
-	}
+function readFile(file: string): ConfigSource {
 	let document: unknown;
 	try {
 		const text = readFileSync(file, "utf8");
@@ -165,7 +167,8 @@ export function readOwnedSettings(document: ConfigDocument): OwnedSettings {
 }
 
 /** Only the keys in `changes` are touched, so one the user left alone keeps what the
- * document says, even its default. A change back to the default removes the key. */
+ * document says, even its default. A change back to the default removes the key, except
+ * for the version history's kind. */
 export function applyChanges(
 	document: ConfigDocument,
 	changes: Partial<OwnedSettings>,
@@ -182,7 +185,7 @@ export function applyChanges(
 			continue;
 		}
 		const value = changes[key];
-		if (value === DEFAULT_SETTINGS[key]) {
+		if (value === DEFAULT_SETTINGS[key] && !WRITTEN_AT_DEFAULT.has(key)) {
 			removeAt(changed, key.split("."));
 		} else {
 			writeAt(changed, key.split("."), value);
@@ -229,13 +232,28 @@ export function calculateSolveMemory(
 			MAXIMUM_QUERY_LIMIT_BYTES,
 			Math.floor(solveBytes / QUERY_LIMITS_PER_SOLVE_LIMIT),
 		),
-		overcommitted:
-			solves * solveBytes > SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes,
+		overcommitted: isOvercommitted(memoryBytes, solves, solveBytes),
 	};
 }
 
+/** The solves together may use more than 80% of the memory. */
+export function isOvercommitted(
+	memoryBytes: number,
+	solves: number,
+	solveBytes: number,
+): boolean {
+	return solves * solveBytes > SHARE_OF_MEMORY_FOR_SOLVES * memoryBytes;
+}
+
+/** The range "Solves at once" takes (decision 19). The backend takes any count from 1, so
+ * only a count the user changes is held to the CPU count. */
+export function describeSolvesRange(machine: Machine): string {
+	return `Use 1 to ${machine.cpus}, the number of processors`;
+}
+
 /** The rules of the backend's models for each owned key, as a message per key that
- * breaks one. The folder is checked apart, by `checkStorageFolder`. */
+ * breaks one. The folder is checked apart, by `checkStorageFolder`, and the CPU count by
+ * the caller. */
 export function validateSettings(
 	settings: OwnedSettings,
 	machine: Machine,
@@ -253,8 +271,8 @@ export function validateSettings(
 		errors["compute.solve_memory_limit_bytes"] = "Use a whole number of bytes";
 	}
 	const solves = settings["durable.worker_concurrency"];
-	if (!isIntegerFrom(solves, 1) || solves > machine.cpus) {
-		errors["durable.worker_concurrency"] = `Use 1 to ${machine.cpus}`;
+	if (!isIntegerFrom(solves, 1)) {
+		errors["durable.worker_concurrency"] = describeSolvesRange(machine);
 	} else if (
 		limit === undefined &&
 		errors["compute.solve_memory_fraction"] === undefined &&
@@ -262,7 +280,7 @@ export function validateSettings(
 			SMALLEST_SOLVE_LIMIT_BYTES
 	) {
 		errors["durable.worker_concurrency"] =
-			"Each solve would get less than 256 MB";
+			"Each solve would get less than 256 MB. Use fewer solves or more memory.";
 	}
 	if (!isIntegerFrom(settings["durable.max_attempts"], 1)) {
 		errors["durable.max_attempts"] = "Use a whole number, at least 1";
@@ -313,6 +331,16 @@ function checkEndpoint(endpoint: unknown): string | undefined {
 		return "Leave out the query string and fragment";
 	}
 	return undefined;
+}
+
+/** That `file` is a file this process may run. */
+export function isProgram(file: string): boolean {
+	try {
+		accessSync(file, constants.X_OK);
+		return statSync(file).isFile();
+	} catch {
+		return false;
+	}
 }
 
 /** That `folder` exists or can be created, can be written to, and does not nest with

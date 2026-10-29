@@ -172,13 +172,13 @@ test("starts the backend again, on the old document, when the new one cannot be 
 	const { supervisor, recorded } = await startBackend();
 
 	// Act
-	const applying = applySettings(supervisor, configFile(), {
+	const result = await applySettings(supervisor, configFile(), {
 		fake_backend: { mode: "serve" },
 	});
-	await expect(applying).rejects.toThrow();
 	await expect.poll(() => recorded.ready.length).toBe(2);
 
 	// Assert
+	expect(result).toEqual({ outcome: "not written", error: expect.any(Error) });
 	expect(readFileSync(configFile(), "utf8")).toBe(PREVIOUS);
 	expect(recorded.ready[1]?.url).toBe(recorded.ready[0]?.url);
 	await supervisor.stop();
@@ -192,13 +192,13 @@ test("starts the backend again when the previous document cannot be read", async
 	mkdirSync(configFile());
 
 	// Act
-	const applying = applySettings(supervisor, configFile(), {
+	const result = await applySettings(supervisor, configFile(), {
 		fake_backend: { mode: "serve" },
 	});
-	await expect(applying).rejects.toThrow();
 	await expect.poll(() => recorded.ready.length).toBe(2);
 
 	// Assert
+	expect(result).toEqual({ outcome: "not written", error: expect.any(Error) });
 	expect(recorded.ready[1]?.url).toBe(recorded.ready[0]?.url);
 	await supervisor.stop();
 });
@@ -227,5 +227,34 @@ test("puts the previous document back by replacing the file, not by writing into
 	// Assert
 	expect(readFileSync(configFile(), "utf8")).toBe(PREVIOUS);
 	expect(statSync(configFile()).ino).not.toBe(during);
+	await supervisor.stop();
+});
+
+test("starts the backend again when the previous document cannot be put back, and says so", async () => {
+	// Arrange
+	writeConfig(PREVIOUS);
+	const { supervisor } = await startBackend();
+	const calls: string[] = [];
+	const blocked = {
+		start: () => {
+			calls.push("start");
+			supervisor.start();
+		},
+		stop: () => supervisor.stop(),
+		startTrial: async () => {
+			const trial = await supervisor.startTrial();
+			mkdirSync(`${configFile()}.${process.pid}.tmp`);
+			return trial;
+		},
+	};
+
+	// Act
+	const result = await applySettings(blocked, configFile(), {
+		fake_backend: { mode: "config-error" },
+	});
+
+	// Assert
+	expect(result).toEqual({ outcome: "not restored", error: expect.any(Error) });
+	expect(calls).toEqual(["start"]);
 	await supervisor.stop();
 });

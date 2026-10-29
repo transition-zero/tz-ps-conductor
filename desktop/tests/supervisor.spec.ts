@@ -532,3 +532,53 @@ test("settles a trial start that a stop ends before it listens", async () => {
 	expect(await trial).toEqual({ outcome: "stopped" });
 	expect(recorded.failed).toEqual([]);
 });
+
+test("gives the innermost exception of an exception group as a refused start-up's reason", async () => {
+	// Arrange
+	const { supervisor } = supervise("exception-group");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		"git is not installed",
+	);
+});
+
+test("gives a fixed reason, with the exit, when the backend printed only INFO lines", async () => {
+	// Arrange
+	const { supervisor } = supervise("info-then-exit");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "refused",
+		error: new BackendStartError(
+			"The server stopped as it started, with code 1",
+		),
+	});
+	expect(
+		result.outcome === "refused" &&
+			result.error instanceof BackendStartError &&
+			result.error.exit,
+	).toEqual({ code: 1, signal: null });
+});
+
+test("starts nothing once closed, and settles a trial start as stopped", async () => {
+	// Arrange
+	const { supervisor, recorded } = supervise("serve");
+	supervisor.start();
+	await expect.poll(() => recorded.ready.length).toBe(1);
+
+	// Act
+	await supervisor.close();
+	supervisor.start();
+	const trial = await supervisor.startTrial();
+
+	// Assert
+	expect(trial).toEqual({ outcome: "stopped" });
+	expect(events().filter((line) => line.startsWith("start"))).toHaveLength(1);
+});

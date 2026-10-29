@@ -7,8 +7,8 @@ const { contextBridge, ipcRenderer } =
 const settings: SettingsBridge = {
 	view: () => ipcRenderer.invoke("settings:view"),
 	check: (changes) => ipcRenderer.invoke("settings:check", changes),
-	save: (changes, restartNow) =>
-		ipcRenderer.invoke("settings:save", changes, restartNow),
+	save: (changes) => ipcRenderer.invoke("settings:save", changes),
+	saveNow: (changes) => ipcRenderer.invoke("settings:save-now", changes),
 	saveWhenFinished: (changes) =>
 		ipcRenderer.invoke("settings:save-when-finished", changes),
 	onPending: (listener) => {
@@ -19,6 +19,8 @@ const settings: SettingsBridge = {
 	openFile: () => ipcRenderer.invoke("settings:open-file"),
 	chooseFolder: (current) =>
 		ipcRenderer.invoke("settings:choose-folder", current),
+	chooseProgram: (current) =>
+		ipcRenderer.invoke("settings:choose-program", current),
 	showFolder: (folder) => ipcRenderer.invoke("settings:show-folder", folder),
 	openLogs: () => ipcRenderer.invoke("settings:open-logs"),
 };

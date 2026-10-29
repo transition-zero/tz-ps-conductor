@@ -102,6 +102,17 @@ test("leaves an owned key the user did not change as the document has it, even a
 	});
 });
 
+test("writes version history turned on as GIT, from which the backend does not fall back", () => {
+	// Act
+	const written = saved(
+		{ storage: { warehouse_kind: "NON_VERSIONED" } },
+		{ "storage.warehouse_kind": "GIT" },
+	);
+
+	// Assert
+	expect(written).toEqual({ storage: { warehouse_kind: "GIT" } });
+});
+
 test("removes the git path when version history is turned off", () => {
 	// Act
 	const written = saved(
@@ -336,17 +347,6 @@ test("refuses usage data with no endpoint, and a git path without version histor
 		"storage.git_path",
 		"telemetry.enabled",
 	]);
-});
-
-test("refuses more solves at once than the machine has CPUs", () => {
-	// Act
-	const errors = validateSettings(
-		{ ...DEFAULT_SETTINGS, "durable.worker_concurrency": 9 },
-		A_32_GIB_MACHINE,
-	);
-
-	// Assert
-	expect(errors["durable.worker_concurrency"]).toContain("8");
 });
 
 test("refuses solves at once that leave a solve less than 256 MiB", () => {

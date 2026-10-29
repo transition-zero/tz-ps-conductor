@@ -2,10 +2,14 @@ import path from "node:path";
 import {
 	applyChanges,
 	type ConfigDocument,
+	type ConfigSource,
 	calculateSolveMemory,
 	checkStorageFolder,
 	DEFAULT_ROOT,
+	describeSolvesRange,
 	expandHome,
+	isOvercommitted,
+	isProgram,
 	type Machine,
 	type OwnedKey,
 	type OwnedSettings,
@@ -14,15 +18,20 @@ import {
 	validateSettings,
 	writeConfigDocument,
 } from "../config-document.ts";
-import { ROOT_VARIABLE } from "../settings.ts";
+import { ROOT_VARIABLE, readStorageRoot } from "../settings.ts";
 import {
 	type ApplyResult,
 	applySettings,
+	applyWrittenSettings,
 	type KeptDocument,
 	keepDocument,
 	type RestartableBackend,
 } from "../settings-apply.ts";
-import { RootInUseError } from "../supervisor.ts";
+import {
+	BackendStartError,
+	isRefusalExit,
+	RootInUseError,
+} from "../supervisor.ts";
 import type {
 	FileManager,
 	Pending,
@@ -52,6 +61,23 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 	"durable.backoff_rate",
 ];
 
+/** The labels of the window's controls, which a rollback names. */
+const SETTING_NAMES: Record<OwnedKey, string> = {
+	"storage.root_path": "Data folder",
+	"storage.warehouse_kind": "Version history",
+	"storage.git_path": "Git program",
+	"durable.worker_concurrency": "Solves at once",
+	"compute.solve_memory_fraction": "Memory for all solves",
+	"compute.solve_memory_limit_bytes": "Memory for all solves",
+	"logging.file": "Write a log file",
+	"logging.file.level": "Log file detail",
+	"telemetry.enabled": "Send telemetry",
+	"telemetry.endpoint": "Telemetry endpoint",
+	"durable.max_attempts": "Tries",
+	"durable.backoff_seconds": "First wait",
+	"durable.backoff_rate": "Multiply each wait by",
+};
+
 export interface SettingsControllerOptions {
 	readonly env: NodeJS.ProcessEnv;
 	readonly home: string;
@@ -60,6 +86,8 @@ export interface SettingsControllerOptions {
 	readonly backend: RestartableBackend;
 	/** Runs queued or running; `undefined` while the backend is down. */
 	countRuns(): Promise<number | undefined>;
+	/** Whether the backend finds a git with no `storage.git_path`. */
+	isGitInstalled(): boolean;
 	/** Called as an apply begins, before the backend stops. */
 	onApplying(): void;
 	onPending: PendingListener;
@@ -67,13 +95,17 @@ export interface SettingsControllerOptions {
 	readonly pollMs?: number;
 }
 
+/** The new document is already in `file`. */
 interface PendingRestart {
 	readonly file: string;
-	readonly document: ConfigDocument;
 	/** The file before the first of the waiting saves, to roll back to. */
 	readonly kept: KeptDocument;
+	/** Every key the waiting saves changed. */
+	readonly keys: readonly OwnedKey[];
 	readonly shown: Pending;
 }
+
+type WritableSource = Extract<ConfigSource, { kind: "file" }>;
 
 /** What the settings page's IPC handlers answer. Each call reads the document again, so
  * a hand edit since the window opened is not lost. */
@@ -99,14 +131,16 @@ export class SettingsController {
 					: source.error === undefined
 						? { kind: source.kind }
 						: { kind: source.kind, error: source.error };
-		const settings = readOwnedSettings(
-			source.kind === "unreadable" ? {} : (source.document ?? {}),
-		);
+		const document =
+			source.kind === "unreadable" ? {} : (source.document ?? {});
 		return {
 			access,
-			settings,
+			settings: readOwnedSettings(document),
 			machine,
-			storage: this.#storage(settings),
+			storage: {
+				...this.#storage(document),
+				gitFound: this.#options.isGitInstalled(),
+			},
 			fileManager: FILE_MANAGERS[platform] ?? "Files",
 			...(this.#pending === undefined ? {} : { pending: this.#pending.shown }),
 		};
@@ -119,14 +153,18 @@ export class SettingsController {
 		const settings = readOwnedSettings(this.#apply(document, changes));
 		const { memoryBytes } = this.#options.machine;
 		const limit = settings["compute.solve_memory_limit_bytes"];
+		const solves = settings["durable.worker_concurrency"];
 		const memory =
 			limit === undefined
 				? calculateSolveMemory(
 						memoryBytes,
 						settings["compute.solve_memory_fraction"],
-						settings["durable.worker_concurrency"],
+						solves,
 					)
-				: { solveBytes: limit, overcommitted: false };
+				: {
+						solveBytes: limit,
+						overcommitted: isOvercommitted(memoryBytes, solves, limit),
+					};
 		return {
 			errors: this.#errors(document, changes),
 			solveBytes: memory.solveBytes,
@@ -134,12 +172,24 @@ export class SettingsController {
 		};
 	}
 
-	/** Saves one change set at a time, in the order asked. */
-	save(
-		changes: Partial<OwnedSettings>,
-		restartNow: boolean,
-	): Promise<SaveResult> {
-		return this.#queue(() => this.#save(changes, restartNow));
+	/** Saves one change set at a time, in the order asked, first asking when solves are
+	 * queued or running, or cannot be counted. */
+	save(changes: Partial<OwnedSettings>): Promise<SaveResult> {
+		return this.#queue(async () => {
+			const source = this.#writableSource(changes);
+			if ("outcome" in source) {
+				return source;
+			}
+			return (await this.#askFirst()) ?? this.#applyNow(source, changes);
+		});
+	}
+
+	/** Saves and restarts even while solves run. */
+	saveNow(changes: Partial<OwnedSettings>): Promise<SaveResult> {
+		return this.#queue(async () => {
+			const source = this.#writableSource(changes);
+			return "outcome" in source ? source : this.#applyNow(source, changes);
+		});
 	}
 
 	/** A second save while one waits writes over it, and keeps the one restart. */
@@ -159,55 +209,75 @@ export class SettingsController {
 		return done;
 	}
 
-	async #save(
+	#writableSource(
 		changes: Partial<OwnedSettings>,
-		restartNow: boolean,
-	): Promise<SaveResult> {
-		const { env, home, backend, countRuns, onApplying } = this.#options;
-		const source = readConfigSource(env, home);
+	): WritableSource | SaveResult {
+		const source = readConfigSource(this.#options.env, this.#options.home);
 		if (source.kind !== "file") {
 			return { outcome: "read-only" };
 		}
 		const errors = this.#errors(source.document, changes);
-		if (Object.keys(errors).length > 0) {
-			return { outcome: "invalid", errors };
+		return Object.keys(errors).length > 0
+			? { outcome: "invalid", errors }
+			: source;
+	}
+
+	async #askFirst(): Promise<SaveResult | undefined> {
+		let count: number | undefined;
+		try {
+			count = await this.#options.countRuns();
+		} catch {
+			return { outcome: "runs unknown" };
 		}
-		if (!restartNow) {
-			const count = (await countRuns()) ?? 0;
-			if (count > 0) {
-				return { outcome: "runs in progress", count };
-			}
-		}
-		const kept = this.#pending?.kept;
+		return count !== undefined && count > 0
+			? { outcome: "runs in progress", count }
+			: undefined;
+	}
+
+	async #applyNow(
+		source: WritableSource,
+		changes: Partial<OwnedSettings>,
+	): Promise<SaveResult> {
+		const pending = this.#pending;
 		this.dropPending();
-		onApplying();
-		return saveResult(
-			await applySettings(
-				backend,
-				source.path,
-				this.#apply(source.document, changes),
-				kept,
-			),
+		this.#options.onApplying();
+		const result = await applySettings(
+			this.#options.backend,
+			source.path,
+			this.#apply(source.document, changes),
+			pending?.kept,
+		);
+		return describeResult(
+			result,
+			[...(pending?.keys ?? []), ...keysOf(changes)],
+			source.path,
 		);
 	}
 
 	async #saveWhenFinished(
 		changes: Partial<OwnedSettings>,
 	): Promise<SaveResult> {
-		const { env, home } = this.#options;
-		const source = readConfigSource(env, home);
-		if (source.kind !== "file") {
-			return { outcome: "read-only" };
-		}
-		const errors = this.#errors(source.document, changes);
-		if (Object.keys(errors).length > 0) {
-			return { outcome: "invalid", errors };
+		const source = this.#writableSource(changes);
+		if ("outcome" in source) {
+			return source;
 		}
 		const kept = this.#pending?.kept ?? keepDocument(source.path);
-		const document = this.#apply(source.document, changes);
-		writeConfigDocument(source.path, document);
+		try {
+			writeConfigDocument(source.path, this.#apply(source.document, changes));
+		} catch (error) {
+			return describeResult(
+				{ outcome: "not written", error: error as Error },
+				keysOf(changes),
+				source.path,
+			);
+		}
 		const shown = await this.#waitingFor();
-		this.#pending = { file: source.path, document, kept, shown };
+		this.#pending = {
+			file: source.path,
+			kept,
+			keys: [...(this.#pending?.keys ?? []), ...keysOf(changes)],
+			shown,
+		};
 		this.#schedule();
 		return { outcome: "waiting", pending: shown };
 	}
@@ -249,41 +319,24 @@ export class SettingsController {
 		}
 		this.dropPending();
 		this.#options.onApplying();
-		const current = readConfigSource(this.#options.env, this.#options.home);
-		let result: SaveResult;
-		try {
-			result = saveResult(
-				await applySettings(
-					this.#options.backend,
-					pending.file,
-					current.kind === "file" ? current.document : pending.document,
-					pending.kept,
-				),
-			);
-		} catch (error) {
-			result = { outcome: "rolled back", message: (error as Error).message };
-		}
-		this.#options.onPending(undefined, result);
+		const result = await applyWrittenSettings(
+			this.#options.backend,
+			pending.file,
+			pending.kept,
+		);
+		this.#options.onPending(
+			undefined,
+			describeResult(result, pending.keys, pending.file),
+		);
 	}
 
-	#storage(settings: OwnedSettings): StorageView {
+	#storage(document: ConfigDocument): Omit<StorageView, "gitFound"> {
 		const { env, home } = this.#options;
-		const fixed = env[ROOT_VARIABLE] || undefined;
-		const named = settings["storage.root_path"];
+		const folder = path.resolve(readStorageRoot(document, env, home));
 		const defaultFolder = resolveFolder(DEFAULT_ROOT, home);
-		return fixed === undefined
-			? {
-					folder:
-						typeof named === "string"
-							? resolveFolder(named, home)
-							: defaultFolder,
-					defaultFolder,
-				}
-			: {
-					folder: resolveFolder(fixed, home),
-					defaultFolder,
-					fixedBy: ROOT_VARIABLE,
-				};
+		return env[ROOT_VARIABLE]
+			? { folder, defaultFolder, fixedBy: ROOT_VARIABLE }
+			: { folder, defaultFolder };
 	}
 
 	/** The default folder is written as the default, so `applyChanges` removes it. */
@@ -302,18 +355,26 @@ export class SettingsController {
 		);
 	}
 
-	/** Checks the document as `changes` would leave it. */
+	/** Checks the document as `changes` would leave it. A value the user did not touch is
+	 * held only to the backend's rules. */
 	#errors(
 		document: ConfigDocument,
 		changes: Partial<OwnedSettings>,
 	): SettingsErrors {
-		const all: SettingsErrors = validateSettings(
-			readOwnedSettings(this.#apply(document, changes)),
-			this.#options.machine,
-		);
+		const { machine } = this.#options;
+		const settings = readOwnedSettings(this.#apply(document, changes));
+		const all: SettingsErrors = validateSettings(settings, machine);
+		const solves = settings["durable.worker_concurrency"];
+		if (
+			Object.hasOwn(changes, "durable.worker_concurrency") &&
+			typeof solves === "number" &&
+			solves > machine.cpus
+		) {
+			all["durable.worker_concurrency"] = describeSolvesRange(machine);
+		}
 		const folder = changes["storage.root_path"];
 		if (folder !== undefined) {
-			const storage = this.#storage(readOwnedSettings(document));
+			const storage = this.#storage(document);
 			const error =
 				storage.fixedBy === undefined
 					? checkStorageFolder(folder, storage.folder, this.#options.home)
@@ -322,29 +383,94 @@ export class SettingsController {
 				all["storage.root_path"] = error;
 			}
 		}
-		const checked = new Set([
-			...SHOWN_KEYS,
-			...(Object.keys(changes) as OwnedKey[]),
-		]);
+		const gitError = this.#checkGit(settings, changes);
+		if (gitError !== undefined) {
+			all["storage.git_path"] = gitError;
+		}
+		const checked = new Set([...SHOWN_KEYS, ...keysOf(changes)]);
 		return Object.fromEntries(
 			Object.entries(all).filter(([key]) => checked.has(key as OwnedKey)),
 		);
 	}
+
+	/** The git the backend would run, when the save turns history on or names one. A bare
+	 * name, which the backend looks up on its PATH, is left to the rollback. */
+	#checkGit(
+		settings: OwnedSettings,
+		changes: Partial<OwnedSettings>,
+	): string | undefined {
+		const touched =
+			Object.hasOwn(changes, "storage.warehouse_kind") ||
+			Object.hasOwn(changes, "storage.git_path");
+		if (!touched || settings["storage.warehouse_kind"] !== "GIT") {
+			return undefined;
+		}
+		const program = settings["storage.git_path"];
+		if (program === undefined) {
+			return this.#options.isGitInstalled()
+				? undefined
+				: "Git is not installed. Install git, or choose the program.";
+		}
+		const expanded = expandHome(String(program), this.#options.home);
+		if (!expanded.includes("/") && !expanded.includes(path.sep)) {
+			return undefined;
+		}
+		return isProgram(expanded) ? undefined : "No program at this path";
+	}
 }
 
 const POLL_MS = 10_000;
+const ROLLED_BACK = "so Composer went back to the previous settings.";
 
-function saveResult(result: ApplyResult): SaveResult {
-	if (result.outcome === "rolled back") {
-		return {
-			outcome: "rolled back",
-			message:
-				result.error instanceof RootInUseError
-					? "That folder is in use by another Composer"
-					: result.error.message,
-		};
+function keysOf(changes: Partial<OwnedSettings>): OwnedKey[] {
+	return Object.keys(changes) as OwnedKey[];
+}
+
+function describeResult(
+	result: ApplyResult,
+	keys: readonly OwnedKey[],
+	file: string,
+): SaveResult {
+	switch (result.outcome) {
+		case "applied":
+		case "stopped":
+			return { outcome: result.outcome };
+		case "not written":
+			return {
+				outcome: result.outcome,
+				message: `Composer could not write ${file}, so it kept the previous settings.`,
+			};
+		case "not restored":
+			return {
+				outcome: result.outcome,
+				message: `Composer could not put back the previous settings in ${file}.`,
+			};
+		case "rolled back":
+			return {
+				outcome: result.outcome,
+				message: describeRollback(result.error, keys),
+			};
 	}
-	return { outcome: result.outcome };
+}
+
+function describeRollback(error: Error, keys: readonly OwnedKey[]): string {
+	if (error instanceof RootInUseError) {
+		return `Another Composer is using that folder, ${ROLLED_BACK}`;
+	}
+	const names = joinNames([...new Set(keys.map((key) => SETTING_NAMES[key]))]);
+	return error instanceof BackendStartError && isRefusalExit(error.exit)
+		? `The server refused the new ${names}, ${ROLLED_BACK}`
+		: `The server stopped as it started with the new ${names}, ${ROLLED_BACK}`;
+}
+
+function joinNames(names: readonly string[]): string {
+	if (names.length === 0) {
+		return "settings";
+	}
+	const last = names.at(-1) as string;
+	return names.length === 1
+		? last
+		: `${names.slice(0, -1).join(", ")} and ${last}`;
 }
 
 const FILE_MANAGERS: Partial<Record<NodeJS.Platform, FileManager>> = {

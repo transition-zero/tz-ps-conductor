@@ -26,7 +26,7 @@
 			<div id="pending" role="status" class="banner" hidden></div>
 			<section role="tabpanel" id="panel-storage" aria-labelledby="tab-storage">
 				<div class="row">
-					<label for="folder">Folder</label>
+					<label for="folder">Data folder</label>
 					<div class="control wide" id="folder-control">
 						<input id="folder" type="text" readonly spellcheck="false" />
 					</div>
@@ -35,10 +35,10 @@
 				<p id="fixed-by" class="hint" hidden></p>
 				<div class="row indented">
 					<button type="button" id="show-folder"></button>
-					<span id="settings-file" class="muted" hidden></span>
 				</div>
+				<p id="settings-file" class="hint" hidden></p>
 				<div class="row indented" id="old-folder-row" hidden>
-					<span>Your existing projects stay in the old folder.</span>
+					<span id="old-folder-text"></span>
 					<button type="button" id="show-old-folder"></button>
 				</div>
 				<div class="row">
@@ -47,11 +47,12 @@
 						<input id="history" type="checkbox" />
 					</div>
 				</div>
-				<div class="row" id="git-row">
-					<label for="git-path">Git</label>
+				<div class="row" id="git-row" hidden>
+					<label for="git-path">Git program</label>
 					<div class="control wide" id="git-control">
-						<input id="git-path" type="text" placeholder="git on the PATH" spellcheck="false" />
+						<input id="git-path" type="text" spellcheck="false" />
 					</div>
+					<button type="button" id="choose-git">Choose…</button>
 				</div>
 			</section>
 			<section role="tabpanel" id="panel-solving" aria-labelledby="tab-solving" hidden>
@@ -66,14 +67,14 @@
 					</div>
 				</div>
 				<div class="row" id="share-row">
-					<label for="share">Memory for solves</label>
+					<label for="share">Memory for all solves</label>
 					<div class="control" id="share-control">
 						<input id="share" class="percent" type="number" min="10" max="95" step="1" />
 					</div>
 					<span id="share-of" class="muted"></span>
 				</div>
 				<div class="row" id="fixed-row" hidden>
-					<span class="label">Memory for solves</span>
+					<span class="label">Memory per solve</span>
 					<div class="control" id="fixed-control">
 						<span id="fixed" class="fixed"></span>
 					</div>
@@ -83,7 +84,14 @@
 			</section>
 			<section role="tabpanel" id="panel-diagnostics" aria-labelledby="tab-diagnostics" hidden>
 				<div class="row">
-					<label for="log-level">Log detail</label>
+					<label for="log-file">Write a log file</label>
+					<div class="control" id="log-file-control">
+						<input id="log-file" type="checkbox" />
+					</div>
+					<button type="button" id="open-logs">Open Logs</button>
+				</div>
+				<div class="row">
+					<label for="log-level">Log file detail</label>
 					<div class="control" id="log-level-control">
 						<select id="log-level">
 							<option value="ERROR">Errors</option>
@@ -94,46 +102,41 @@
 					</div>
 				</div>
 				<div class="row">
-					<label for="log-file">Write a log file</label>
-					<div class="control" id="log-file-control">
-						<input id="log-file" type="checkbox" />
-					</div>
-					<button type="button" id="open-logs">Open Logs</button>
-				</div>
-				<div class="row">
-					<label for="usage">Usage data</label>
+					<label for="usage">Send telemetry</label>
 					<div class="control" id="usage-control">
 						<input id="usage" type="checkbox" />
 					</div>
+					<span id="usage-hint" class="muted" hidden>Set an endpoint under Advanced first</span>
 				</div>
 			</section>
 			<section role="tabpanel" id="panel-advanced" aria-labelledby="tab-advanced" hidden>
-				<div class="row">
-					<label for="attempts">Attempts</label>
-					<div class="control" id="attempts-control">
-						<input id="attempts" class="short" type="number" min="1" step="1" inputmode="numeric" />
-					</div>
-				</div>
-				<div class="row">
-					<label for="backoff">Backoff</label>
-					<div class="control" id="backoff-control">
-						<input id="backoff" class="short" type="number" min="0" step="any" inputmode="decimal" />
-					</div>
-					<span class="muted">seconds</span>
-				</div>
-				<div class="row">
-					<label for="backoff-rate">Backoff rate</label>
-					<div class="control" id="backoff-rate-control">
-						<input id="backoff-rate" class="short" type="number" min="1" step="any" inputmode="decimal" />
-					</div>
-					<span class="muted">×</span>
-				</div>
 				<div class="row">
 					<label for="endpoint">Telemetry endpoint</label>
 					<div class="control wide" id="endpoint-control">
 						<input id="endpoint" type="url" spellcheck="false" />
 					</div>
 				</div>
+				<fieldset>
+					<legend>When a solve fails</legend>
+					<div class="row">
+						<label for="attempts">Tries</label>
+						<div class="control" id="attempts-control">
+							<input id="attempts" class="short" type="number" min="1" step="1" inputmode="numeric" />
+						</div>
+					</div>
+					<div class="row">
+						<label for="backoff">First wait (seconds)</label>
+						<div class="control" id="backoff-control">
+							<input id="backoff" class="short" type="number" min="0" step="any" inputmode="decimal" />
+						</div>
+					</div>
+					<div class="row">
+						<label for="backoff-rate">Multiply each wait by</label>
+						<div class="control" id="backoff-rate-control">
+							<input id="backoff-rate" class="short" type="number" min="1" step="any" inputmode="decimal" />
+						</div>
+					</div>
+				</fieldset>
 			</section>
 		</main>
 		<div id="warning" role="alertdialog" aria-labelledby="warning-text" class="banner warning" hidden>
@@ -141,12 +144,12 @@
 			<div class="actions">
 				<button type="button" id="warning-cancel">Cancel</button>
 				<button type="button" id="apply-later">Apply when they finish</button>
-				<button type="button" id="restart-now" class="primary">Restart now</button>
+				<button type="button" id="restart-now" class="primary">Apply now</button>
 			</div>
 		</div>
 		<footer>
 			<button type="button" id="cancel">Cancel</button>
-			<button type="button" id="save" class="primary" disabled>Save and restart</button>
+			<button type="button" id="save" class="primary" disabled>Save and apply</button>
 		</footer>
 	</body>
 </html>

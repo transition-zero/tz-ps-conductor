@@ -43,16 +43,19 @@ backend's settings only by editing that JSON by hand. Two of those settings now 
    Mockup A at `.superpowers/brainstorm/24190-1793185083/content/settings-layout.html`.
 2. **Changing the storage folder switches only.**
    - The app starts using the new folder and leaves the old one as it was.
-   - The window says "Your existing projects stay in the old folder" and offers Show in
-     Finder (Show in Explorer on Windows, Show in Files on Linux) for both folders.
-3. **Save and restart while solves run: warn, and offer to wait.**
-   - The window says: "2 solves are running. **Restart now** (they start again from their
-     last checkpoint) or **Apply when they finish**."
+   - The window says "Composer does not move your data. It stays in <old folder>." and
+     offers Show in Finder (Show in Explorer on Windows, Show in Files on Linux) for both
+     folders.
+3. **Save and apply while solves run: warn, and offer to wait.**
+   - The window says: "2 solves are running. If you apply now, they start again from their
+     last checkpoint.", with **Apply now** and **Apply when they finish**. When the runs
+     cannot be counted, it says so and offers the same choice.
    - When the owner chooses to wait, the app restarts the backend once nothing is
      running. Until then, the window shows that settings are waiting to apply.
 4. **These other settings are in:**
    - **Storage:** version history on or off (`storage.warehouse_kind`: `GIT` or
-     `NON_VERSIONED`), and `storage.git_path`, shown when history is on.
+     `NON_VERSIONED`), and `storage.git_path` as "Git program", shown only when it is set
+     or no git is installed.
    - **Diagnostics:**
      - log detail and the log file (`logging.file`; decision 14 below says which keys);
      - the existing "Open Logs";
@@ -84,12 +87,12 @@ Design items 2–4 are built in part 1's PR, not in the settings window's.
 
 | Tab | Controls |
 | --- | --- |
-| Storage | Folder (path, Change…, Show in Finder); version history On/Off; git path (when On) |
-| Solving | Solves at once (stepper, 1–n); memory for solves (% of the machine's memory, with "of 32 GB"); the line "Each solve may use up to X GB" |
-| Diagnostics | Log detail (Errors, Warnings, Info, Debug); write a log file On/Off; Open Logs; usage data On/Off |
-| Advanced | Retries; backoff seconds and rate; telemetry endpoint |
+| Storage | Data folder (path, Change…, Show in Finder); version history On/Off; Git program (path, Choose…), when set or when no git is installed |
+| Solving | Solves at once (stepper, 1–n); memory for all solves (% of the machine's memory, with "of 32 GB"); the line "Each solve may use up to X GB" |
+| Diagnostics | Write a log file On/Off; Open Logs; log file detail (Errors, Warnings, Info, Debug); send telemetry On/Off |
+| Advanced | Telemetry endpoint; under "When a solve fails": tries, first wait (seconds), multiply each wait by |
 
-- **Buttons:** Cancel and Save and restart. Save is disabled until something changes.
+- **Buttons:** Cancel and Save and apply. Save is disabled until something changes.
 - **Inline validation** sits on each control, as `frontend/CLAUDE.md` asks: a folder that
   cannot be written to, a percentage outside 10–95, solves at once below 1. It copies
   `FieldControl`'s look, a coloured border and an icon whose tooltip holds the message, not
@@ -147,7 +150,8 @@ and after the number of parallel solves changes.
    - **The rule:** per solve = max(fraction × memory ÷ solves at once, min(4 GiB, 80% of
      the memory)); query limit = min(1 GiB, per solve ÷ 4). The 80% in the floor is fixed,
      not the fraction (owner, 2026-10-28).
-   - When solves at once × per solve passes 80% of the memory, the Solving tab warns. When a
+   - When solves at once × per solve passes 80% of the memory, the Solving tab warns, for a
+     hand-set `compute.solve_memory_limit_bytes` too. When a
      solve would get less than 256 MiB, the count is refused on its control, as the backend
      refuses it at start.
    - The window and the backend each implement it, and a test on each side pins the same
@@ -168,7 +172,7 @@ and after the number of parallel solves changes.
    - Two keys mean something different missing and set:
      - with no `storage.warehouse_kind` the backend falls back to `NON_VERSIONED` when git
        is missing, and a `GIT` the document names does not. A kind the user did not touch
-       is left as it is.
+       is left as it is, and one the user changes is written, `GIT` too.
      - `NON_VERSIONED` refuses `storage.git_path`, so turning history Off removes it.
 7. **When the window is read-only, or creates the file:**
    - If `TZ_PS_COMPOSER_CONFIG` holds inline JSON, the whole window is read-only. "Inline"
@@ -186,13 +190,19 @@ and after the number of parallel solves changes.
    - The pending restart is held in memory. Quitting the app makes it moot, since the next
      launch reads the file.
    - "Running" means queued or running, as the update-on-quit check already counts.
-   - The app polls every 10 s. While the backend is down, the window says "waiting for the
-     backend".
+   - The app polls every 10 s. While the backend is down, the window says "Composer
+     applies these settings when its server answers."
+   - The restart starts the backend on the file as it stands, without writing it again.
 9. **A failed restart rolls back.**
    - Before writing, the app keeps the previous document.
    - If the restarted backend exits before it listens, with any code, the app restores the
-     previous document, starts the backend again, and shows why: "That folder is in use by
-     another Composer", or the backend's last error line. The app does not quit.
+     previous document, starts the backend again, and shows a fixed sentence for the exit
+     that names the settings that changed: another Composer holds the folder (4), the
+     server refused them (2 or 3), or it stopped as it started (any other exit). The
+     backend's last error line goes to the log only. The app does not quit.
+   - The backend starts again whatever happens: when the new document cannot be written,
+     the window says so and the previous one stays; when the previous one cannot be put
+     back, the window says that instead.
    - Any code, not only 2 and 4: most of the keys the window writes are read in uvicorn's
      lifespan, and a refusal there exits with 3, uvicorn's `STARTUP_FAILURE`, as a folder
      that cannot be used does. A real crash just after a save is rolled back too, which
@@ -205,6 +215,9 @@ and after the number of parallel solves changes.
     - it exists, or can be created;
     - it can be written to;
     - it is not inside the old folder, nor the old folder inside it.
+
+    It checks a git program the save names, or turns history on with, the same way: the
+    path is a program it can run, or, with no path, git is installed.
 
     "Held by another Composer" is caught by the rollback in 9, not checked twice: the lock
     can still be taken between the check and the restart.
@@ -232,9 +245,10 @@ and after the number of parallel solves changes.
       storage root and follows a folder change.
     - Write a log file On removes `logging.file`, or keeps a hand-set path; Off writes
       `"file": null`.
-15. **Usage data needs an endpoint.** `telemetry.enabled` with no `telemetry.endpoint` is
-    refused at start, and the endpoint has no default. The toggle under Diagnostics is
-    disabled until an endpoint is set under Advanced, with the reason on the control.
+15. **Telemetry needs an endpoint.** `telemetry.enabled` with no `telemetry.endpoint` is
+    refused at start, and the endpoint has no default. "Send telemetry" under Diagnostics
+    is disabled until an endpoint is set under Advanced, with the reason as a plain hint
+    beside it.
 16. **Where Settings… sits:** on macOS, the app menu written out in full, with Settings… ⌘,
     after About. On Windows and Linux, the File menu written out in full, with Settings…
     Ctrl+, above Quit (or Exit). The roles `appMenu` and `fileMenu` take no extra item.
@@ -254,10 +268,12 @@ and after the number of parallel solves changes.
     Not a `check-config` subcommand: that is a Python start-up on each Save, and one more
     exit contract to keep.
 19. **Solves at once runs from 1 to the logical CPU count** (`os.availableParallelism()`).
+    The backend takes any count from 1, so a count the save does not change is not held
+    to the CPU count.
 20. **The settings file stays inside the default storage folder.** When the folder is
-    switched away from the default, the window says "Settings are kept in
-    ~/tz-ps-composer/config.json" beside Show in Finder, so deleting the old folder does
-    not surprise the user. Not Electron's `userData`: that would split the settings from
+    switched away from the default, the window says "Your settings stay in
+    ~/tz-ps-composer/config.json. Do not delete that folder.", so deleting the old folder
+    does not surprise the user. Not Electron's `userData`: that would split the settings from
     what `serve` reads.
 
 ## Tests

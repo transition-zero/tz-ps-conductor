@@ -20,11 +20,13 @@ const folder = element<HTMLInputElement>("folder");
 const changeFolder = element<HTMLButtonElement>("change-folder");
 const history = element<HTMLInputElement>("history");
 const gitPath = element<HTMLInputElement>("git-path");
+const chooseGit = element<HTMLButtonElement>("choose-git");
 const solves = element<HTMLInputElement>("solves");
 const share = element<HTMLInputElement>("share");
 const logLevel = element<HTMLSelectElement>("log-level");
 const logFile = element<HTMLInputElement>("log-file");
 const usage = element<HTMLInputElement>("usage");
+const usageHint = element("usage-hint");
 const attempts = element<HTMLInputElement>("attempts");
 const backoff = element<HTMLInputElement>("backoff");
 const backoffRate = element<HTMLInputElement>("backoff-rate");
@@ -47,7 +49,6 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	backoffRate,
 	endpoint,
 ];
-const NO_ENDPOINT = "Set an endpoint under Advanced first";
 
 let view: SettingsView;
 let chosenFolder: string | undefined;
@@ -71,7 +72,7 @@ function formatGigabytes(bytes: number): string {
 	return `${(bytes / GB).toFixed(1)} GB`;
 }
 
-function editable(): boolean {
+function isEditable(): boolean {
 	return view.access.kind === "file";
 }
 
@@ -80,7 +81,7 @@ function shownFolder(): string {
 }
 
 /** Another kind, such as POSTGRESQL, can be set only in the config file. */
-function historyKnown(): boolean {
+function isHistoryKnown(): boolean {
 	const kind = view.settings["storage.warehouse_kind"];
 	return kind === "GIT" || kind === "NON_VERSIONED";
 }
@@ -97,7 +98,7 @@ function changes(): Partial<OwnedSettings> {
 			? "GIT"
 			: "NON_VERSIONED";
 	}
-	if (history.checked && gitPath.value !== shownGitPath) {
+	if (gitPath.value !== shownGitPath) {
 		changed["storage.git_path"] = gitPath.value.trim() || undefined;
 	}
 	if (solves.value !== shownSolves) {
@@ -190,7 +191,7 @@ function icon(): SVGSVGElement {
 }
 
 function render(): void {
-	const readOnly = !editable();
+	const readOnly = !isEditable();
 	const hasLimit =
 		!useShare &&
 		view.settings["compute.solve_memory_limit_bytes"] !== undefined;
@@ -206,7 +207,7 @@ function render(): void {
 		"solves-control",
 		errors["durable.worker_concurrency"] ??
 			(checked?.overcommitted
-				? "Together, the solves may use more than 80% of memory"
+				? "Together, the solves may use more than 80% of memory. Use fewer solves."
 				: undefined),
 		errors["durable.worker_concurrency"] === undefined ? "warning" : "error",
 	);
@@ -248,24 +249,29 @@ function renderStorage(readOnly: boolean): void {
 	element("old-folder-row").hidden = shown === storage.folder;
 	element("settings-file").hidden =
 		shown === storage.defaultFolder || access.kind === "inline";
-	history.disabled = readOnly || saving || !historyKnown();
+	history.disabled = readOnly || saving || !isHistoryKnown();
 	gitPath.disabled = readOnly || saving;
-	element("git-row").hidden = !history.checked;
+	chooseGit.disabled = gitPath.disabled;
+	const noGit = history.checked && gitPath.value === "" && !storage.gitFound;
+	element("git-row").hidden =
+		shownGitPath === "" && gitPath.value === "" && !noGit;
 	const errors = checked?.errors ?? {};
 	showMessage("folder-control", errors["storage.root_path"], "error");
-	const historyError = history.checked ? undefined : errors["storage.git_path"];
 	showMessage(
 		"history-control",
-		historyError ??
-			(historyKnown()
-				? undefined
-				: `${view.settings["storage.warehouse_kind"]}, set in the config file`),
-		historyError === undefined ? "warning" : "error",
+		isHistoryKnown()
+			? undefined
+			: `The config file sets the storage to ${view.settings["storage.warehouse_kind"]}. Change it there.`,
+		"warning",
 	);
+	const gitError = errors["storage.git_path"];
 	showMessage(
 		"git-control",
-		history.checked ? errors["storage.git_path"] : undefined,
-		"error",
+		gitError ??
+			(noGit
+				? "Git is not installed, so Composer keeps no history. Install git, or choose the program."
+				: undefined),
+		gitError === undefined ? "warning" : "error",
 	);
 }
 
@@ -277,12 +283,12 @@ function renderDiagnostics(readOnly: boolean): void {
 	const hasEndpoint =
 		typed !== "" && errors["telemetry.endpoint"] === undefined;
 	usage.disabled = readOnly || saving || (!usage.checked && !hasEndpoint);
-	const usageError = errors["telemetry.enabled"];
-	showMessage(
-		"usage-control",
-		usageError ?? (!usage.checked && !hasEndpoint ? NO_ENDPOINT : undefined),
-		usageError === undefined ? "warning" : "error",
-	);
+	showMessage("usage-control", errors["telemetry.enabled"], "error");
+	usageHint.hidden =
+		usage.checked || hasEndpoint || errors["telemetry.enabled"] !== undefined;
+	if (!usageHint.hidden) {
+		usage.setAttribute("aria-describedby", usageHint.id);
+	}
 	showMessage("attempts-control", errors["durable.max_attempts"], "error");
 	showMessage("backoff-control", errors["durable.backoff_seconds"], "error");
 	showMessage("backoff-rate-control", errors["durable.backoff_rate"], "error");
@@ -290,7 +296,7 @@ function renderDiagnostics(readOnly: boolean): void {
 		"endpoint-control",
 		errors["telemetry.endpoint"] ??
 			(usage.checked && typed === ""
-				? "Usage data needs an endpoint"
+				? "Telemetry needs an endpoint"
 				: undefined),
 		"error",
 	);
@@ -332,7 +338,7 @@ function showPending(pending: Pending | undefined): void {
 		pending === undefined
 			? ""
 			: pending.waitingFor === "backend"
-				? "Settings are waiting to apply. Waiting for the backend."
+				? "Composer applies these settings when its server answers."
 				: `Settings are waiting to apply. ${running(pending.count)}.`;
 }
 
@@ -364,9 +370,13 @@ async function load(): Promise<void> {
 	chosenFolder = undefined;
 	const fixedBy = element("fixed-by");
 	fixedBy.hidden = storage.fixedBy === undefined;
-	fixedBy.textContent = `Set by ${storage.fixedBy}`;
+	fixedBy.textContent = `The environment variable ${storage.fixedBy} sets this folder, so you cannot change it here.`;
 	element("settings-file").textContent =
-		access.kind === "inline" ? "" : `Settings are kept in ${access.path}`;
+		access.kind === "inline"
+			? ""
+			: `Your settings stay in ${access.path}. Do not delete that folder.`;
+	element("old-folder-text").textContent =
+		`Composer does not move your data. It stays in ${storage.folder}.`;
 	element("show-folder").textContent = `Show in ${fileManager}`;
 	const showOld = element("show-old-folder");
 	showOld.textContent = `Show in ${fileManager}`;
@@ -420,7 +430,9 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 		result =
 			when === "when finished"
 				? await bridge.saveWhenFinished(changes())
-				: await bridge.save(changes(), when === "now");
+				: when === "now"
+					? await bridge.saveNow(changes())
+					: await bridge.save(changes());
 	} catch (error) {
 		saving = false;
 		showRefusal((error as Error).message);
@@ -434,8 +446,11 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 			window.close();
 			return;
 		case "runs in progress":
+		case "runs unknown":
 			element("warning-text").textContent =
-				`${running(result.count)}. If you restart now, they start again from their last checkpoint.`;
+				result.outcome === "runs unknown"
+					? "Composer cannot tell whether solves are running. If you apply now, any that are running start again from their last checkpoint."
+					: `${running(result.count)}. If you apply now, they start again from their last checkpoint.`;
 			warning.hidden = false;
 			element("restart-now").focus();
 			break;
@@ -449,9 +464,9 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 			await load();
 			break;
 		case "rolled back":
-			showRefusal(
-				`Composer went back to the previous settings. ${result.message}`,
-			);
+		case "not written":
+		case "not restored":
+			showRefusal(result.message);
 			break;
 	}
 	render();
@@ -490,6 +505,13 @@ for (const tab of document.querySelectorAll<HTMLElement>('[role="tab"]')) {
 	tab.addEventListener("click", () => selectTab(tab));
 	tab.addEventListener("keydown", moveTab);
 }
+chooseGit.addEventListener("click", async () => {
+	const chosen = await bridge.chooseProgram(gitPath.value);
+	if (chosen !== undefined) {
+		gitPath.value = chosen;
+		void recheck();
+	}
+});
 changeFolder.addEventListener("click", async () => {
 	const chosen = await bridge.chooseFolder(shownFolder());
 	if (chosen !== undefined) {
@@ -535,10 +557,8 @@ element("apply-later").addEventListener(
 );
 bridge.onPending((pending, result) => {
 	showPending(pending);
-	if (result?.outcome === "rolled back") {
-		showRefusal(
-			`Composer went back to the previous settings. ${result.message}`,
-		);
+	if (result !== undefined && "message" in result) {
+		showRefusal(result.message);
 		void load();
 	}
 });
