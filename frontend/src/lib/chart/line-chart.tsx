@@ -40,6 +40,8 @@ type LineChartProps = {
 	positions?: boolean;
 	// Opens zoomed to this many leading steps.
 	initialSteps?: number;
+	// A bare line: no axes, hover or zoom.
+	compact?: boolean;
 } & (
 	| { values: readonly ExtendedFloat[]; lines?: undefined }
 	// Several lines over `labels`, with a legend naming them and the span shown.
@@ -70,6 +72,7 @@ export function LineChart({
 	points,
 	positions,
 	initialSteps,
+	compact = false,
 }: LineChartProps) {
 	const shownLines = useMemo(
 		() => lines ?? [{ name: label, values }],
@@ -115,6 +118,7 @@ export function LineChart({
 			height,
 			points,
 			initialSteps,
+			compact,
 			{
 				onHover: (index, left) =>
 					setHover(
@@ -140,6 +144,7 @@ export function LineChart({
 		height,
 		points,
 		initialSteps,
+		compact,
 		theme,
 	]);
 	const spanLabel = (index: number) => {
@@ -218,7 +223,7 @@ export function LineChart({
 					)}
 				</div>
 			)}
-			{zoomed && (
+			{zoomed && !compact && (
 				<Button
 					variant="outline"
 					size="xs"
@@ -243,6 +248,7 @@ function drawChart(
 	height: number,
 	points: ChartPoints | undefined,
 	initialSteps: number | undefined,
+	compact: boolean,
 	on: {
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
@@ -264,6 +270,7 @@ function drawChart(
 			? [xs[0] as number, xs[initialSteps - 1] as number]
 			: undefined;
 	let kept: number[] = [];
+	let dragging = false;
 
 	const view = (buckets: number): uPlot.AlignedData => {
 		const from =
@@ -319,7 +326,10 @@ function drawChart(
 					},
 				}),
 			},
-			axes: [axis, { ...axis, size: 56 }],
+			...(compact && { padding: [2, 2, 2, 2] }),
+			axes: compact
+				? [{ show: false }, { show: false }]
+				: [axis, { ...axis, size: 56 }],
 			series: [
 				{},
 				...colours.map((colour) => ({
@@ -329,19 +339,22 @@ function drawChart(
 					spanGaps: false,
 				})),
 			],
-			cursor: {
-				drag: { x: true, y: false, setScale: false },
-				points: {
-					size: 7,
-					fill: (_u: uPlot, index: number) => token(colours[index - 1] ?? ""),
-				},
-				bind: {
-					dblclick: () => () => {
-						reset();
-						return null;
+			cursor: compact
+				? { show: false }
+				: {
+						drag: { x: true, y: false, setScale: false },
+						points: {
+							size: 7,
+							fill: (_u: uPlot, index: number) =>
+								token(colours[index - 1] ?? ""),
+						},
+						bind: {
+							dblclick: () => () => {
+								reset();
+								return null;
+							},
+						},
 					},
-				},
-			},
 			hooks: {
 				draw: [
 					(u) => {
@@ -357,7 +370,9 @@ function drawChart(
 					(u) => {
 						const index = u.cursor.idx;
 						on.onHover(
-							index === null || index === undefined ? undefined : kept[index],
+							dragging || index === null || index === undefined
+								? undefined
+								: kept[index],
 							(u.cursor.left ?? 0) + u.bbox.left / uPlot.pxRatio,
 						);
 					},
@@ -381,6 +396,22 @@ function drawChart(
 		view(width()),
 		element,
 	);
+
+	const startDrag = () => {
+		dragging = true;
+		on.onHover(undefined, 0);
+	};
+	const endDrag = () => {
+		dragging = false;
+	};
+	plot.over.addEventListener("mousedown", startDrag);
+	document.addEventListener("mouseup", endDrag);
+	const box = plot.over.querySelector<HTMLElement>(".u-select");
+	if (box !== null) {
+		box.style.background =
+			"color-mix(in oklab, var(--chart-2) 30%, transparent)";
+		box.style.borderInline = "1px solid var(--chart-2)";
+	}
 
 	const plotWidth = () =>
 		Math.max(1, Math.round(plot.bbox.width / uPlot.pxRatio));
@@ -408,6 +439,7 @@ function drawChart(
 		reset,
 		destroy() {
 			observer.disconnect();
+			document.removeEventListener("mouseup", endDrag);
 			plot.destroy();
 		},
 	};
