@@ -9,7 +9,7 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    ComponentSlice,
+    ComponentSelection,
     NetworkRecord,
     Referrer,
     VersionId,
@@ -107,12 +107,12 @@ def _(
 @dataclass(frozen=True)
 class _FullLoad:
     """Answers each call a component read makes of a no-series network from a whole ``Network``,
-    so a read answered this way is the read as it stood before the no-series read. A slice
+    so a read answered this way is the read as it stood before the no-series read. A selection
     is filtered and cut here, as the route did before the warehouse paged."""
 
     record: NetworkRecord
     network: Network
-    slice: ComponentSlice | None
+    selection: ComponentSelection | None
 
     @property
     def name(self) -> str:
@@ -120,21 +120,21 @@ class _FullLoad:
 
     @property
     def components(self) -> tuple[ComponentModel, ...]:
-        if self.slice is None:
+        if self.selection is None:
             return self.network.components
-        end = None if self.slice.limit is None else self.slice.offset + self.slice.limit
-        return tuple(self._list_matches()[self.slice.offset : end])
+        end = None if self.selection.limit is None else self.selection.offset + self.selection.limit
+        return tuple(self._list_matches()[self.selection.offset : end])
 
     @property
     def component_total(self) -> int | None:
-        return None if self.slice is None else len(self._list_matches())
+        return None if self.selection is None else len(self._list_matches())
 
     def _list_matches(self) -> list[ComponentModel]:
-        assert self.slice is not None
-        prefix = _fold(self.slice.name_prefix)
+        assert self.selection is not None
+        prefix = _fold(self.selection.name_prefix)
         return [
             component
-            for component in self.network.list_components(self.slice.component_type)
+            for component in self.network.list_components(self.selection.component_type)
             if _fold(component.name).startswith(prefix)
         ]
 
@@ -159,7 +159,7 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
         name: str,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSlice | None = None,
+        components: ComponentSelection | None = None,
     ) -> _FullLoad:
         return _FullLoad(
             project.get_network_record(name, version_id=version_id),

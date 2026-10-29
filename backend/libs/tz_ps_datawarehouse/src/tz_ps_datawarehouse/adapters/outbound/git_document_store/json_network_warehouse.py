@@ -34,7 +34,7 @@ from typing import Any
 from uuid import uuid4
 
 from tz_ps_models import (
-    ComponentSlice,
+    ComponentSelection,
     CopiedFrom,
     FloatArray,
     NetworkAlias,
@@ -599,14 +599,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSlice | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument:
         read = self._read_document(key, version_id, components)
         logger.debug("read the document of network %r (project %r)", key.name, key.project)
         return read
 
     def _read_document(
-        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSlice | None
+        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSelection | None
     ) -> NetworkDocument:
         with self._hold_existing_record(key) as path:
             record = self._read_record(path)

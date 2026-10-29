@@ -6,7 +6,7 @@ import pytest
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    ComponentSlice,
+    ComponentSelection,
     NetworkDocument,
     NetworkKey,
     NetworkModel,
@@ -18,7 +18,7 @@ from tz_ps_models import (
 )
 
 # No package registers it, so the component loads as a generic one whatever ran before.
-UNREGISTERED_FRAMEWORK = "component-slice-test-framework"
+UNREGISTERED_FRAMEWORK = "component-selection-test-framework"
 
 KEYS = (
     ComponentKey("wind", "Generator"),
@@ -31,7 +31,7 @@ KEYS = (
 
 def test_a_page_is_cut_from_the_matches_in_code_point_order() -> None:
     # Act
-    page = ComponentSlice("Generator", limit=2, offset=1).build_page(KEYS)
+    page = ComponentSelection("Generator", limit=2, offset=1).build_page(KEYS)
 
     # Assert
     assert page.keys == (ComponentKey("gas", "Generator"), ComponentKey("wind", "Generator"))
@@ -40,7 +40,7 @@ def test_a_page_is_cut_from_the_matches_in_code_point_order() -> None:
 
 def test_the_type_matches_whatever_its_case_and_surrounding_spaces() -> None:
     # Act
-    page = ComponentSlice(" GENERATOR ").build_page(KEYS)
+    page = ComponentSelection(" GENERATOR ").build_page(KEYS)
 
     # Assert
     assert ComponentKey("Gas_2", "generator") in page.keys
@@ -49,7 +49,7 @@ def test_the_type_matches_whatever_its_case_and_surrounding_spaces() -> None:
 
 def test_the_prefix_matches_full_width_and_half_width_forms_of_any_case() -> None:
     # Act
-    page = ComponentSlice("Generator", name_prefix="GAS").build_page(KEYS)
+    page = ComponentSelection("Generator", name_prefix="GAS").build_page(KEYS)
 
     # Assert
     assert page.keys == (
@@ -61,7 +61,7 @@ def test_the_prefix_matches_full_width_and_half_width_forms_of_any_case() -> Non
 
 def test_an_offset_past_the_end_answers_no_key_and_the_total() -> None:
     # Act
-    page = ComponentSlice("Generator", limit=10, offset=10).build_page(KEYS)
+    page = ComponentSelection("Generator", limit=10, offset=10).build_page(KEYS)
 
     # Assert
     assert (page.keys, page.total) == ((), 4)

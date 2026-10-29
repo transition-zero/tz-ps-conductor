@@ -19,7 +19,7 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_models import (
-    ComponentSlice,
+    ComponentSelection,
     ConstraintCheck,
     CopiedFrom,
     CustomConstraint,
@@ -266,11 +266,11 @@ class Project:
         name: str,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSlice | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkNoSeries:
         """One of this project's networks, read from its stored document without a series'
         number, for a caller that answers its components and none of their series. With
-        ``components``, it holds only the slice's components, as
+        ``components``, it holds only the selection's components, as
         ``NetworkWarehouse.get_document`` reads them. Raises what ``get_network`` raises."""
         key = NetworkKey(project=self.name, name=name)
         return parse_network_no_series(

@@ -12,7 +12,7 @@ from sqlalchemy.engine import Engine
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
 from tz_ps_models import (
     ComponentModel,
-    ComponentSlice,
+    ComponentSelection,
     NetworkKey,
     NetworkModel,
     Parameter,
@@ -89,7 +89,7 @@ def test_a_page_fetches_no_row_of_another_type_and_no_value_of_a_component_off_i
 
     # Act
     page = warehouse.networks.get_document(
-        KEY, components=ComponentSlice("Generator", limit=1, offset=1)
+        KEY, components=ComponentSelection("Generator", limit=1, offset=1)
     )
 
     # Assert

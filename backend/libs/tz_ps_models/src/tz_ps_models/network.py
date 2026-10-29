@@ -37,7 +37,7 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.component_slice import ComponentKeyPage
+from tz_ps_models.component_selection import ComponentKeyPage
 from tz_ps_models.constraints import (
     ConstraintCheck,
     ConstraintProblem,
@@ -1339,8 +1339,8 @@ class NetworkDocument:
     """The input series the version holds, as ``SeriesIndex.series`` lists them."""
 
     component_total: int | None = None
-    """Read with a ``ComponentSlice``, the document holds the slice's components alone,
-    and this counts every component the slice matched before its offset and limit."""
+    """Read with a ``ComponentSelection``, the document holds the selection's components alone,
+    and this counts every component the selection matched before its offset and limit."""
 
 
 class NetworkDiff(BaseModel):

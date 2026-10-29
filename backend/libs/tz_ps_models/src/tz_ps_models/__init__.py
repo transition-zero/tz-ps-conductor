@@ -9,9 +9,9 @@ from tz_ps_models.component import (
     PortFamily,
     StandardType,
 )
-from tz_ps_models.component_slice import (
+from tz_ps_models.component_selection import (
     ComponentKeyPage,
-    ComponentSlice,
+    ComponentSelection,
     normalise_name_for_search,
 )
 from tz_ps_models.config import Config
@@ -192,7 +192,7 @@ __all__ = [
     "ComponentModelType",
     "ComponentKey",
     "ComponentKeyPage",
-    "ComponentSlice",
+    "ComponentSelection",
     "normalise_name_for_search",
     "Config",
     "ConstraintCheck",

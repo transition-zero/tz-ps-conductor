@@ -23,7 +23,7 @@ class ComponentKeyPage:
 
 
 @dataclass(frozen=True)
-class ComponentSlice:
+class ComponentSelection:
     """The components of one type whose name starts with ``name_prefix``, by name in
     code-point order, from ``offset``, at most ``limit`` of them, or every one when
     ``limit`` is None.

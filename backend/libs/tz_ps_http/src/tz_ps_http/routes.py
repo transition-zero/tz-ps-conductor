@@ -29,7 +29,7 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
     ComponentModel,
-    ComponentSlice,
+    ComponentSelection,
     ComponentType,
     ConstraintCheck,
     CopiedFrom,
@@ -1931,9 +1931,9 @@ def list_components(
     page = holder.get_network_no_series(
         name,
         version_id=version,
-        components=ComponentSlice(declared.name, name_prefix, limit, offset),
+        components=ComponentSelection(declared.name, name_prefix, limit, offset),
     )
-    assert page.component_total is not None  # a sliced read always counts its matches
+    assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
     _set_etag(response, version_id)
     return schemas.ComponentPage(

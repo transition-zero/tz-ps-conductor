@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     ComponentKey,
-    ComponentSlice,
+    ComponentSelection,
     CopiedFrom,
     HeldSeries,
     NetworkAlias,
@@ -393,7 +393,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             return _VersionRows(found, list(components), list(values), record)
 
     async def _read_page_without_series(
-        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSlice
+        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSelection
     ) -> _VersionRows:
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
@@ -425,7 +425,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSlice | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument:
         rows = await (
             self._read_version_without_series(key, version_id)

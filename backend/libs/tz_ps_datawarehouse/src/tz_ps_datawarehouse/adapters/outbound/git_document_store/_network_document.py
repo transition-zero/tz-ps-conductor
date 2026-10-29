@@ -5,7 +5,7 @@ from typing import Any
 
 from tz_ps_models import (
     ComponentKey,
-    ComponentSlice,
+    ComponentSelection,
     NetworkDocument,
     NetworkRecord,
     build_component_page_document,
@@ -18,7 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series impo
 
 
 def build_network_document(
-    record: NetworkRecord, document: dict[str, Any], components: ComponentSlice | None
+    record: NetworkRecord, document: dict[str, Any], components: ComponentSelection | None
 ) -> NetworkDocument:
     if components is None:
         return NetworkDocument(record, document, tuple(list_held_series(document)))

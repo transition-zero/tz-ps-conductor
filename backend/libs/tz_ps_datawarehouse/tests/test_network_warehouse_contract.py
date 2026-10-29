@@ -37,7 +37,7 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    ComponentSlice,
+    ComponentSelection,
     ComponentType,
     CopiedFrom,
     CustomConstraint,
@@ -1304,8 +1304,8 @@ def _list_keys(document: Mapping[str, Any]) -> list[ComponentKey]:
     ]
 
 
-def _cut_in_python(whole: NetworkDocument, components: ComponentSlice) -> list[ComponentKey]:
-    """The whole read's components that the slice names, worked out without the slice's code."""
+def _cut_in_python(whole: NetworkDocument, components: ComponentSelection) -> list[ComponentKey]:
+    """The whole read's components that the selection names, worked out without its code."""
     wanted_type = components.component_type.strip().lower()
     matched = sorted(
         key
@@ -1351,7 +1351,7 @@ class _FrameworkWithAnOutputConstant(Framework):
         raise NotImplementedError
 
 
-class TestGetDocumentWithASlice:
+class TestGetDocumentWithASelection:
     """A page of the component grid reads only the components it shows, and must answer
     the bodies, the order and the total the whole read answers, filtered and cut."""
 
@@ -1391,7 +1391,7 @@ class TestGetDocumentWithASlice:
         return network
 
     def _assert_is_the_whole_read_cut(
-        self, sliced: NetworkDocument, whole: NetworkDocument, components: ComponentSlice
+        self, selected: NetworkDocument, whole: NetworkDocument, components: ComponentSelection
     ) -> None:
         keys = _cut_in_python(whole, components)
         held = set(keys)
@@ -1401,36 +1401,40 @@ class TestGetDocumentWithASlice:
                 _list_keys(whole.document), whole.document["components"], strict=True
             )
         }
-        assert sliced.record == whole.record
-        assert sliced.component_total == len(
-            _cut_in_python(whole, ComponentSlice(components.component_type, components.name_prefix))
+        assert selected.record == whole.record
+        assert selected.component_total == len(
+            _cut_in_python(
+                whole, ComponentSelection(components.component_type, components.name_prefix)
+            )
         )
-        assert _list_keys(sliced.document) == keys
-        assert list(sliced.document["components"]) == [bodies[key] for key in keys]
-        assert _sorted_parameters(sliced.document, held) == _sorted_parameters(whole.document, held)
-        assert len(sliced.document.get("parameters", [])) == len(
+        assert _list_keys(selected.document) == keys
+        assert list(selected.document["components"]) == [bodies[key] for key in keys]
+        assert _sorted_parameters(selected.document, held) == _sorted_parameters(
+            whole.document, held
+        )
+        assert len(selected.document.get("parameters", [])) == len(
             _sorted_parameters(whole.document, held)
         )
-        assert sliced.series == tuple(
+        assert selected.series == tuple(
             series
             for series in whole.series
             if ComponentKey(series.identity.component_name, series.identity.component_type) in held
         )
-        assert _without_components(sliced.document) == _without_components(whole.document)
+        assert _without_components(selected.document) == _without_components(whole.document)
 
     @pytest.mark.parametrize(
         "components",
         [
-            ComponentSlice("Generator"),
-            ComponentSlice("generator", limit=2, offset=1),
-            ComponentSlice(" GENERATOR ", limit=200),
-            ComponentSlice("Generator", name_prefix="\uff27\uff21\uff33"),
-            ComponentSlice("Generator", name_prefix="gas", limit=1),
-            ComponentSlice("Generator", name_prefix="gas", limit=2, offset=1),
-            ComponentSlice("Generator", offset=50),
-            ComponentSlice("Generator", limit=2, offset=3),
-            ComponentSlice("Bus"),
-            ComponentSlice("Line"),
+            ComponentSelection("Generator"),
+            ComponentSelection("generator", limit=2, offset=1),
+            ComponentSelection(" GENERATOR ", limit=200),
+            ComponentSelection("Generator", name_prefix="\uff27\uff21\uff33"),
+            ComponentSelection("Generator", name_prefix="gas", limit=1),
+            ComponentSelection("Generator", name_prefix="gas", limit=2, offset=1),
+            ComponentSelection("Generator", offset=50),
+            ComponentSelection("Generator", limit=2, offset=3),
+            ComponentSelection("Bus"),
+            ComponentSelection("Line"),
         ],
         ids=[
             "whole-type",
@@ -1446,17 +1450,17 @@ class TestGetDocumentWithASlice:
         ],
     )
     def test_it_answers_the_whole_read_filtered_and_cut(
-        self, stored: NetworkWarehouse, components: ComponentSlice
+        self, stored: NetworkWarehouse, components: ComponentSelection
     ) -> None:
         # Arrange
         stored.update(KEY, self._with_a_type_to_page(), "add a type to page")
         whole = stored.get_document(KEY)
 
         # Act
-        sliced = stored.get_document(KEY, components=components)
+        selected = stored.get_document(KEY, components=components)
 
         # Assert
-        self._assert_is_the_whole_read_cut(sliced, whole, components)
+        self._assert_is_the_whole_read_cut(selected, whole, components)
 
     def test_the_page_holds_the_constant_curve_and_series_of_its_component(
         self, stored: NetworkWarehouse
@@ -1466,7 +1470,7 @@ class TestGetDocumentWithASlice:
 
         # Act
         gas_page = stored.get_document(
-            KEY, components=ComponentSlice("Generator", name_prefix="gas", limit=1, offset=2)
+            KEY, components=ComponentSelection("Generator", name_prefix="gas", limit=1, offset=2)
         )
 
         # Assert
@@ -1500,26 +1504,26 @@ class TestGetDocumentWithASlice:
         solved = build_solved_handover(statics=[optimum], prefix=f"handover/{ATTEMPT}/output")
         version_id = _published(stored, solved.handover, parent).version_id
         whole = stored.get_document(KEY, version_id=version_id)
-        components = ComponentSlice("Generator", name_prefix="gas")
+        components = ComponentSelection("Generator", name_prefix="gas")
 
         # Act
-        sliced = stored.get_document(KEY, version_id=version_id, components=components)
+        selected = stored.get_document(KEY, version_id=version_id, components=components)
 
         # Assert
-        self._assert_is_the_whole_read_cut(sliced, whole, components)
-        assert [parameter["attribute"] for parameter in sliced.document["parameters"]] == [
+        self._assert_is_the_whole_read_cut(selected, whole, components)
+        assert [parameter["attribute"] for parameter in selected.document["parameters"]] == [
             "p_nom_opt"
         ]
 
     def test_an_unknown_version_is_refused(self, stored: NetworkWarehouse) -> None:
         with pytest.raises(VersionNotFoundError):
             stored.get_document(
-                KEY, version_id=VersionId("nope"), components=ComponentSlice("Generator")
+                KEY, version_id=VersionId("nope"), components=ComponentSelection("Generator")
             )
 
     def test_an_unknown_network_is_refused(self, networks: NetworkWarehouse) -> None:
         with pytest.raises(NetworkNotFoundError):
-            networks.get_document(KEY, components=ComponentSlice("Generator"))
+            networks.get_document(KEY, components=ComponentSelection("Generator"))
 
 
 def _sorted_parameters(
