@@ -157,13 +157,25 @@ export function toColDef<TRow>(
 			: {
 					// The grid's own Tab and Enter would skip the control and sort the column.
 					suppressHeaderKeyboardEvent: ({ event }) => {
-						const inControl =
-							event.target instanceof Element &&
-							event.target.closest("a, button") !== null;
+						const target = event.target;
+						if (!(target instanceof Element)) {
+							return false;
+						}
+						const inControl = target.closest("a, button") !== null;
+						if (!inControl && target.querySelector("a, button") === null) {
+							return false;
+						}
 						if (event.key === "Enter") {
 							return inControl;
 						}
-						return event.key === "Tab" && inControl === event.shiftKey;
+						if (event.key !== "Tab" || inControl !== event.shiftKey) {
+							return false;
+						}
+						if (inControl) {
+							target.closest<HTMLElement>(".ag-header-cell")?.focus();
+							event.preventDefault();
+						}
+						return true;
 					},
 				}),
 		...(numeric
