@@ -531,12 +531,6 @@ function ImportSheet({
 					<DialogFooter className="items-center sm:justify-between">
 						<p className="text-muted-foreground text-sm">
 							{summary.length > 0 && <span>{summary.join(" · ")}</span>}
-							{ready.length > 0 && (
-								<span className="block text-xs">
-									{formatCount(ready.length * axis.labels.length)} values; one
-									import takes up to {formatCount(IMPORT_CAP)}.
-								</span>
-							)}
 						</p>
 						<div className="flex gap-2">
 							<Button
