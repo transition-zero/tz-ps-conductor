@@ -5,12 +5,19 @@ from collections.abc import Callable
 
 import pytest
 from tz_ps_models import NetworkRef
-from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, change, check, load, save, solve
+from tz_ps_testing.builtin_step_stand_ins import (
+    OnInfeasible,
+    check_predicate,
+    load,
+    save,
+    solve,
+    update_component,
+)
 from tz_ps_testing.workflow_steps import (
-    count_components,
+    build_unchanged_network,
+    calculate_component_count,
     is_converged,
     set_fuel_cost,
-    undecorated,
 )
 from tz_ps_workflow import (
     Branch,
@@ -54,13 +61,13 @@ def _start_workflow() -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check, has_component=("Generator", "gas"))
+        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
     )
 
 
 def _build_raise() -> LoopBody:
     return LoopBody().add_step(
-        "raise", change, LoopInput(), "Generator", "gas", p_nom=Var("step_mw")
+        "raise", update_component, LoopInput(), "Generator", "gas", p_nom=Var("step_mw")
     )
 
 
@@ -69,7 +76,7 @@ def _build_body() -> LoopBody:
         LoopBody()
         .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-        .add_step("raise", change, LoopInput(), "Generator", "gas", p_nom=Var("step_mw"))
+        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=Var("step_mw"))
     )
 
 
@@ -112,7 +119,9 @@ def test_on_limit_stop_gives_the_loop_output_the_type_of_its_input() -> None:
 
 
 def test_the_first_step_of_a_body_reads_the_input_of_the_loop() -> None:
-    workflow = _start_workflow().add_step("count", count_components, component_type="Generator")
+    workflow = _start_workflow().add_step(
+        "count", calculate_component_count, component_type="Generator"
+    )
 
     with pytest.raises(TypeMismatchError, match="'solve'.*'net'.*int"):
         _add_loop(workflow, _build_body())
@@ -136,7 +145,9 @@ def test_a_loop_in_a_body_starts_from_the_step_before_it() -> None:
 
 
 def test_a_loop_first_in_a_branch_starts_from_the_step_before_the_condition() -> None:
-    workflow = _start_workflow().add_step("count", count_components, component_type="Generator")
+    workflow = _start_workflow().add_step(
+        "count", calculate_component_count, component_type="Generator"
+    )
     then = Branch().add_loop_until("raise-loop", body=_build_body(), max_passes=3)
 
     with pytest.raises(TypeMismatchError, match="'solve'.*'net'.*int"):
@@ -174,7 +185,7 @@ def test_add_loop_until_refuses_a_stop_value_of_another_type_than_its_input() ->
         LoopBody()
         .add_step("solve", solve)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve"))
-        .add_step("raise", change, LoopInput(), "Generator", "gas", p_nom=1.0)
+        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=1.0)
     )
 
     with pytest.raises(TypeMismatchError, match="'raise-loop'.*SolveResult.*Network"):
@@ -182,7 +193,7 @@ def test_add_loop_until_refuses_a_stop_value_of_another_type_than_its_input() ->
 
 
 def test_add_loop_until_refuses_a_last_step_that_does_not_give_the_type_of_its_input() -> None:
-    body = _build_body().add_step("count", count_components, LoopInput(), "Generator")
+    body = _build_body().add_step("count", calculate_component_count, LoopInput(), "Generator")
 
     with pytest.raises(TypeMismatchError, match="'raise-loop'.*int.*Network"):
         _add_loop(_start_workflow(), body)
@@ -280,7 +291,7 @@ def test_a_variable_that_a_body_reads_must_not_take_a_keyword_of_loop_until(
     )
     body = (
         LoopBody()
-        .add_step("raise", change, LoopInput(), "Generator", "gas", p_nom=Var(variable))
+        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=Var(variable))
         .set_finished_when(Var(variable) > 1.0, value=LoopInput())
     )
 
@@ -304,5 +315,5 @@ def test_add_loop_until_refuses_an_id_that_the_workflow_already_holds(
 
 
 def test_a_body_refuses_a_function_with_no_step_decorator_at_once() -> None:
-    with pytest.raises(NotAStepError, match="'undecorated'"):
-        LoopBody().add_step("plain", undecorated)
+    with pytest.raises(NotAStepError, match="'build_unchanged_network'"):
+        LoopBody().add_step("plain", build_unchanged_network)

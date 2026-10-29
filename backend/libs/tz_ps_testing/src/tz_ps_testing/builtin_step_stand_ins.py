@@ -36,7 +36,7 @@ def solve(net: Network, on_infeasible: OnInfeasible = OnInfeasible.FAIL) -> Solv
 
 
 @step(name="stand_in.check", version=1, recovery=Recovery.RECOMPUTE)
-def check(net: Network, has_component: tuple[str, str]) -> Network:
+def check_predicate(net: Network, has_component: tuple[str, str]) -> Network:
     component_type, name = has_component
     if net.find_component(component_type, name) is None:
         raise LookupError(f"the network has no {component_type} {name!r}")
@@ -44,7 +44,7 @@ def check(net: Network, has_component: tuple[str, str]) -> Network:
 
 
 @step(name="stand_in.change", version=1, recovery=Recovery.RECOMPUTE)
-def change(net: Network, component_type: str, name: str, **attributes: float) -> Network:
+def update_component(net: Network, component_type: str, name: str, **attributes: float) -> Network:
     net.update_component(component_type, name, set=attributes)
     return net
 
