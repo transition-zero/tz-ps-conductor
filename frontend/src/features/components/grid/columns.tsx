@@ -112,7 +112,10 @@ function timestepsOf(
 
 const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
 
-const chipLabel = (timesteps: number) => `Series · ${displayValue(timesteps)}`;
+const shownChip = (timesteps: number) => {
+	const label = seriesChip(timesteps);
+	return label.charAt(0).toUpperCase() + label.slice(1);
+};
 
 function SeriesCount({
 	field,
@@ -369,7 +372,7 @@ function FieldValue({
 		return openSeries === undefined ? (
 			<Badge variant="outline">
 				<ChartLineIcon data-icon="inline-start" />
-				{chipLabel(timesteps)}
+				{shownChip(timesteps)}
 			</Badge>
 		) : (
 			<Badge
@@ -387,7 +390,7 @@ function FieldValue({
 				}
 			>
 				<ChartLineIcon data-icon="inline-start" />
-				{chipLabel(timesteps)}
+				{shownChip(timesteps)}
 			</Badge>
 		);
 	}
