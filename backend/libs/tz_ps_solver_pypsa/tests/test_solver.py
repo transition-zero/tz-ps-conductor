@@ -869,7 +869,12 @@ def _arguments_without_log_fn(calls: list[dict[str, object]]) -> list[dict[str, 
     return [{key: value for key, value in call.items() if key != "log_fn"} for call in calls]
 
 
-_DEFAULT_CALL = {"io_api": "direct", "set_names": False, "include_objective_constant": False}
+_DEFAULT_CALL = {
+    "solver_name": "highs",
+    "io_api": "direct",
+    "set_names": False,
+    "include_objective_constant": False,
+}
 
 
 @requires_pypsa
@@ -883,7 +888,9 @@ def test_a_solve_with_no_params_calls_optimize_with_the_defaults(
     assert _arguments_without_log_fn(optimize_calls) == [_DEFAULT_CALL]
 
 
-@pytest.mark.parametrize(("params", "set_names"), [({}, False), ({"set_names": True}, True)])
+@pytest.mark.parametrize(
+    ("params", "set_names"), [({}, False), ({"pass_names_to_solver": True}, True)]
+)
 def test_names_go_to_highs_only_when_the_run_asks_for_them(
     params: dict[str, object], set_names: bool
 ) -> None:
@@ -893,6 +900,19 @@ def test_names_go_to_highs_only_when_the_run_asks_for_them(
     # Assert
     assert arguments["io_api"] == "direct"
     assert arguments["set_names"] is set_names
+
+
+def test_a_run_without_a_solver_names_highs_and_another_solver_keeps_the_file_route() -> None:
+    # Act
+    default = build_optimize_arguments({})
+    gurobi = build_optimize_arguments({"solver": "gurobi"})
+
+    # Assert
+    assert default["solver_name"] == "highs"
+    assert default["io_api"] == "direct"
+    assert gurobi["solver_name"] == "gurobi"
+    assert "io_api" not in gurobi
+    assert "set_names" not in gurobi
 
 
 def test_another_solver_gets_no_highs_version_line() -> None:
@@ -905,7 +925,7 @@ def test_another_solver_gets_no_highs_version_line() -> None:
 
 def test_another_solver_is_never_given_set_names() -> None:
     # Act
-    arguments = build_optimize_arguments({"solver": "gurobi", "set_names": True})
+    arguments = build_optimize_arguments({"solver": "gurobi", "pass_names_to_solver": True})
 
     # Assert
     assert "set_names" not in arguments
@@ -1036,7 +1056,8 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     # Assert
     assert log.lines[0].source is LogSource.COMPOSER
     assert log.lines[0].text == (
-        "Solving with optimize(solver_options={'solver': 'ipm', 'threads': 1}, "
+        "Solving with optimize(solver_name='highs', "
+        "solver_options={'solver': 'ipm', 'threads': 1}, "
         "io_api='direct', set_names=False, include_objective_constant=False)"
     )
 
@@ -1079,7 +1100,8 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
 
     # Assert
     assert log.lines[0].text == (
-        "Solving with optimize(io_api='direct', set_names=False, include_objective_constant=False)"
+        "Solving with optimize(solver_name='highs', io_api='direct', set_names=False, "
+        "include_objective_constant=False)"
     )
 
 

@@ -1,8 +1,8 @@
 """Turns a run's ``solve_params`` into the keyword arguments of ``Network.optimize``.
 
 Only a name the framework declares is read, so an unknown key never reaches PyPSA. With
-no params the call is ``optimize(io_api='direct', set_names=False,
-include_objective_constant=False)``; ``set_names`` is HiGHS's, and a run may turn it on.
+no params the call is ``optimize(solver_name='highs', io_api='direct', set_names=False,
+include_objective_constant=False)``; ``pass_names_to_solver`` is HiGHS's, and a run may turn it on.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from tz_ps_pypsa.solve_options import (
     INCLUDE_OBJECTIVE_CONSTANT,
     METHOD,
     MIP_GAP,
+    PASS_NAMES_TO_SOLVER,
     PYPSA_KEYWORD_OPTIONS,
-    SET_NAMES,
     SOLVER,
     SOLVER_OPTIONS,
     THREADS,
@@ -29,16 +29,15 @@ from tz_ps_pypsa.solve_options import (
 def build_optimize_arguments(params: Mapping[str, object]) -> dict[str, Any]:
     """HiGHS gets the model directly, not through an LP file that HiGHS parses with every
     name and linopy reads back whole, which peaks higher and runs slower. Without
-    ``set_names`` HiGHS logs rows and columns by index. Another solver keeps the file
+    ``pass_names_to_solver`` HiGHS logs rows and columns by index. Another solver keeps the file
     route, the one tested with it."""
     arguments: dict[str, Any] = {}
-    solver = params.get(SOLVER)
-    if solver is not None:
-        arguments["solver_name"] = solver
-    if solver in (None, HIGHS):
+    solver = params.get(SOLVER) or HIGHS
+    arguments["solver_name"] = solver
+    if solver == HIGHS:
         if solver_options := _build_highs_options(params):
             arguments["solver_options"] = solver_options
-        arguments |= {"io_api": "direct", "set_names": params.get(SET_NAMES) is True}
+        arguments |= {"io_api": "direct", "set_names": params.get(PASS_NAMES_TO_SOLVER) is True}
     arguments[INCLUDE_OBJECTIVE_CONSTANT] = False
     for name in PYPSA_KEYWORD_OPTIONS:
         if params.get(name) is not None:
