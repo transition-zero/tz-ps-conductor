@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Final
 
 from tz_ps_models import AuthoringStep, ComponentModel, NetworkRef, UnpinnedNetworkError
+from tz_ps_models.values import is_series_value
 
 from tz_ps_composer import ComponentHandle, Network, Project
 from tz_ps_workflow._changes import AttributeChange
@@ -99,7 +100,7 @@ def _build_changed_value(
 ) -> object:
     held = handle.find_value(attribute)
     component = handle.component
-    if isinstance(held, tuple):
+    if is_series_value(held):
         raise AttributeHasSeriesError(
             f"{component.component_type} {component.name!r} holds a time series in "
             f"{attribute!r}, and change changes static values only"
