@@ -11,7 +11,7 @@ CROSSOVER = "crossover"
 TIME_LIMIT = "time_limit"
 MIP_GAP = "mip_gap"
 SOLVER_OPTIONS = "solver_options"
-SET_NAMES = "set_names"
+PASS_NAMES_TO_SOLVER = "pass_names_to_solver"
 INCLUDE_OBJECTIVE_CONSTANT = "include_objective_constant"
 
 PYPSA_KEYWORD_OPTIONS = (
@@ -125,7 +125,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             allowed_keys=HIGHS_SOLVER_OPTIONS,
         ),
         _build_highs_option(
-            SET_NAMES,
+            PASS_NAMES_TO_SOLVER,
             SolveOptionType.BOOLEAN,
             "Whether HiGHS is given the name of every row and column, so that its log and "
             "messages show names, not indices. Names cost memory.",
