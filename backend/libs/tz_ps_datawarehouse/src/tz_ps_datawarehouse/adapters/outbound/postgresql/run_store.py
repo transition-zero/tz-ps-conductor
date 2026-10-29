@@ -6,6 +6,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from itertools import batched
 from typing import Any, override
 
 from sqlalchemy import Row, Select
@@ -92,6 +93,9 @@ _STATEMENTS = RunStatements(RUNS, JOBS, _serialize_time)
 _LOG_STATEMENTS = RunLogStatements(RunLogTables(RUN_LOG_LINES, RUN_LOG_RESTARTS), _serialize_time)
 
 _DEFAULT_LOG_CAP = LogCap()
+
+# asyncpg takes at most 32,767 parameters in one statement, and a line takes seven.
+_LINES_PER_INSERT = 4_000
 
 
 def build_postgresql_run_store(
@@ -268,7 +272,7 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             written = lines if locked.status in LIVE_STATUSES else ()
             logged = LoggedAttempt(locked.run_id, job_id, attempt)
             if written:
-                await connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, written))
+                await _write_lines(connection, logged, written)
                 await _discard_the_lines_past_the_cap(connection, logged, self._log_cap)
         logger.debug(
             "logged %d of %d lines for job %r attempt %d",
@@ -400,6 +404,13 @@ async def _read_restart_count(connection: AsyncConnection, attempt: JobAttempt) 
 async def _find_latest_attempt(connection: AsyncConnection, run_id: str) -> JobAttempt | None:
     latest = await connection.execute(_LOG_STATEMENTS.build_latest_attempt_query(run_id))
     return build_job_attempt(latest.one_or_none())
+
+
+async def _write_lines(
+    connection: AsyncConnection, logged: LoggedAttempt, lines: Sequence[LogLine]
+) -> None:
+    for chunk in batched(lines, _LINES_PER_INSERT, strict=False):
+        await connection.execute(_LOG_STATEMENTS.build_lines_insert(logged, chunk))
 
 
 async def _discard_the_lines_past_the_cap(

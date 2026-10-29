@@ -710,6 +710,24 @@ def test_a_read_without_a_cursor_answers_the_last_lines(run_store: RunStore) -> 
     assert _read_texts(log) == ["three", "four"]
 
 
+# asyncpg takes at most 32,767 parameters in one statement, and a line takes seven.
+_LINES_PAST_THE_PARAMETER_LIMIT = 5_000
+
+
+def test_one_batch_past_the_driver_s_parameter_limit_keeps_its_last_line(
+    run_store: RunStore,
+) -> None:
+    # Arrange
+    submission = run_store.submit(RunRequest())
+    texts = [f"line {number}" for number in range(_LINES_PAST_THE_PARAMETER_LIMIT)]
+
+    # Act
+    run_store.append_log(submission.job_id, 1, _build_lines(*texts))
+
+    # Assert
+    assert _read_texts(run_store.read_log(submission.run_id, limit=1)) == [texts[-1]]
+
+
 def test_a_read_is_of_the_attempt_that_wrote_last(run_store: RunStore) -> None:
     # Arrange
     submission = run_store.submit(RunRequest())

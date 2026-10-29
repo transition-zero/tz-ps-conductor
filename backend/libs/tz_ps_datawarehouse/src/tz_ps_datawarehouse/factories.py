@@ -44,14 +44,18 @@ def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Pe
     )
 
     started = _start_postgresql_engine(storage)
-    return Persistence(
-        warehouse=build_postgresql_warehouse(
-            started, storage.duckdb_limits, storage.keyframe_interval
-        ),
-        run_store=build_postgresql_run_store(started, log_cap),
-        import_store=build_postgresql_import_store(started),
-        stop=started.stop,
-    )
+    try:
+        return Persistence(
+            warehouse=build_postgresql_warehouse(
+                started, storage.duckdb_limits, storage.keyframe_interval
+            ),
+            run_store=build_postgresql_run_store(started, log_cap),
+            import_store=build_postgresql_import_store(started),
+            stop=started.stop,
+        )
+    except BaseException:
+        started.stop()
+        raise
 
 
 def _start_postgresql_engine(storage: StorageConfig) -> LoopBoundEngine:

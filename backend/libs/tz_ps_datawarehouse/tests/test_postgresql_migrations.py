@@ -597,6 +597,40 @@ def test_a_version_written_at_revision_0002_reads_the_same_at_head(postgresql_ur
     ]
 
 
+def test_a_version_a_run_wrote_before_revision_0008_keeps_its_run_at_head(
+    postgresql_url: str,
+) -> None:
+    """Before 0008 the runs lived in SQLite, so the ``runs`` table cannot hold this run."""
+    # Arrange
+    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0007"))
+    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
+    _run_on_the_database(postgresql_url, _name_the_authoring_run)
+
+    # Act
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+
+    # Assert
+    assert _run_on_the_database(postgresql_url, _read_authoring_runs) == [
+        (north.network_id, _RUN_IN_SQLITE)
+    ]
+
+
+_RUN_IN_SQLITE = "a run the SQLite run store holds"
+
+
+async def _name_the_authoring_run(engine: AsyncEngine) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE version SET authoring_run_id = :run"), {"run": _RUN_IN_SQLITE}
+        )
+
+
+async def _read_authoring_runs(engine: AsyncEngine) -> list[tuple[Any, ...]]:
+    statement = text("SELECT network_id, authoring_run_id FROM version")
+    async with engine.connect() as connection:
+        return [tuple(row) for row in await connection.execute(statement)]
+
+
 _AT_REVISION_0002 = (
     "INSERT INTO network (project_id, name, created_at, current_version_number)"
     " SELECT project_id, 'baseline', now(), 1 FROM project WHERE name = ''",
