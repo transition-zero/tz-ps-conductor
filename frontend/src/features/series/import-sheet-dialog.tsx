@@ -222,16 +222,25 @@ function ImportSheet({
 		if (fileProblem(file) !== undefined) {
 			return;
 		}
-		void file.text().then((text) => {
-			if (form.getFieldValue("file") !== file) {
-				return;
-			}
-			const table = parseCsv(text);
-			const time = "rows" in table ? timeColumnOf(table) : 0;
-			form.setFieldValue("time", time);
-			form.setFieldValue("targets", matchColumns(table, time));
-			form.setFieldValue("table", table);
-		});
+		void file.text().then(
+			(text) => {
+				if (form.getFieldValue("file") !== file) {
+					return;
+				}
+				const table = parseCsv(text);
+				const time = "rows" in table ? timeColumnOf(table) : 0;
+				form.setFieldValue("time", time);
+				form.setFieldValue("targets", matchColumns(table, time));
+				form.setFieldValue("table", table);
+			},
+			() => {
+				if (form.getFieldValue("file") === file) {
+					form.setFieldValue("table", {
+						problem: "The file could not be read.",
+					});
+				}
+			},
+		);
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
 

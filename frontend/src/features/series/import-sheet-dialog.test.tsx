@@ -54,11 +54,19 @@ function arrange(
 	return { reads, patches };
 }
 
-async function choose(text: string, name = "sheet.csv", size?: number) {
+async function choose(
+	text: string,
+	name = "sheet.csv",
+	size?: number,
+	unreadable = false,
+) {
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
 	);
 	const file = new File([text], name, { type: "text/csv" });
+	if (unreadable) {
+		file.text = () => Promise.reject(new Error("NotFoundError"));
+	}
 	if (size !== undefined) {
 		Object.defineProperty(file, "size", { value: size });
 	}
@@ -92,6 +100,20 @@ test("a file over the cap is refused in the import's own words", async () => {
 			"The file is over 50 MB, the most an import takes.",
 		),
 	).toBeInTheDocument();
+});
+
+test("a file the browser cannot read is refused with a message", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await choose(SHEET, "sheet.csv", undefined, true);
+
+	// Assert
+	expect(
+		await dialog.findByText("The file could not be read."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: /^Import/ })).toBeDisabled();
 });
 
 test("columns are matched to generators by name, ignoring case, and each says what it will do", async () => {
