@@ -117,7 +117,9 @@ class StorageConfig(Config):
         """``warehouse_url`` without asyncpg's driver name, as libpq and psycopg read it."""
         if self.warehouse_url is None:
             return None
-        return urlsplit(self.warehouse_url)._replace(scheme=LIBPQ_SCHEME).geturl()
+        # Not urlunsplit, which drops the "//" of a Unix socket URL that names no host.
+        _, _, rest = self.warehouse_url.partition(":")
+        return f"{LIBPQ_SCHEME}:{rest}"
 
     @property
     def duckdb_limits(self) -> DuckdbLimits:
@@ -152,3 +154,7 @@ def _validate_postgresql_url(url: str) -> None:
         raise ValueError(f"warehouse_url must start {POSTGRESQL_SCHEME}://, not {parts.scheme}://")
     if parts.password:
         raise ValueError("warehouse_url must carry no password; set PGPASSWORD instead")
+    if not parts.path.lstrip("/"):
+        raise ValueError(
+            f"warehouse_url must name its database, as {POSTGRESQL_SCHEME}://host/name"
+        )

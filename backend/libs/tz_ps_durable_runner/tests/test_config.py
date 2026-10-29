@@ -67,12 +67,19 @@ def test_the_workflows_database_is_separate_from_the_jobs_database() -> None:
     assert build_workflows_url(storage).endswith("dbos.sqlite")
 
 
-def test_a_postgresql_warehouse_keeps_the_workflows_in_its_own_database() -> None:
-    storage = StorageConfig(
-        warehouse_kind=WarehouseKind.POSTGRESQL,
-        warehouse_url="postgresql+asyncpg://composer@db.internal:5433/composer?host=/run/pg",
-    )
+@pytest.mark.parametrize(
+    ("warehouse_url", "workflows_url"),
+    [
+        (
+            "postgresql+asyncpg://composer@db.internal:5433/composer?host=/run/pg",
+            "postgresql://composer@db.internal:5433/composer?host=/run/pg",
+        ),
+        ("postgresql+asyncpg:///composer?host=/run/pg", "postgresql:///composer?host=/run/pg"),
+    ],
+)
+def test_a_postgresql_warehouse_keeps_the_workflows_in_its_own_database(
+    warehouse_url: str, workflows_url: str
+) -> None:
+    storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=warehouse_url)
 
-    assert build_workflows_url(storage) == (
-        "postgresql://composer@db.internal:5433/composer?host=/run/pg"
-    )
+    assert build_workflows_url(storage) == workflows_url
