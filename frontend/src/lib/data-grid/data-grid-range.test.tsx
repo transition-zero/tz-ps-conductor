@@ -726,6 +726,33 @@ describe("rows that move", () => {
 		});
 	});
 
+	test("onCellRangeChange follows the focused cell to the row now at its position", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const changes: (CellRange | undefined)[] = [];
+		const props = {
+			columns: COLUMNS.slice(0, 2),
+			rowId: plantId,
+			cellRange: true,
+			onCellRangeChange: (range: CellRange | undefined) => changes.push(range),
+		};
+		const { rerender } = renderWithQuery(<DataGrid {...props} rows={PLANTS} />);
+		await screen.findByTestId(gridTestId.cell("p1", "name"));
+		await user.click(cell("p1", "name"));
+		await user.keyboard("{ArrowDown}{ArrowUp}");
+		await waitFor(() =>
+			expect(changes.at(-1)).toEqual({ rowIds: ["p1"], colIds: ["name"] }),
+		);
+
+		// Act
+		rerender(<DataGrid {...props} rows={[...PLANTS].reverse()} />);
+
+		// Assert
+		await waitFor(() =>
+			expect(changes.at(-1)).toEqual({ rowIds: ["p3"], colIds: ["name"] }),
+		);
+	});
+
 	test("a range whose row is removed ends", async () => {
 		// Arrange
 		const user = userEvent.setup();

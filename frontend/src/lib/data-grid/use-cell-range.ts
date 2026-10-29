@@ -383,6 +383,11 @@ export function useCellRange<TRow>({
 					changed(store.clear());
 				} else if (store.current() !== undefined) {
 					repaint();
+				} else {
+					const grid = api();
+					if (grid !== undefined) {
+						latest.current.onChange?.(reported(grid, store));
+					}
 				}
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
