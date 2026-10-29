@@ -118,6 +118,8 @@ export interface AttributeAddress {
 	type: string;
 	attribute: string;
 	version?: string;
+	// Only these components' series; every component's when left out.
+	components?: readonly string[];
 }
 
 export interface AttributeSeries {
@@ -130,7 +132,14 @@ export interface AttributeSeries {
 // One attribute's series across a type, every window at the first's version. A
 // window holds SERIES_WINDOW values in all, shared between the type's components.
 export async function readAttributeSeries(
-	{ project, network, type, attribute, version: pinned }: AttributeAddress,
+	{
+		project,
+		network,
+		type,
+		attribute,
+		version: pinned,
+		components: named,
+	}: AttributeAddress,
 	components: number,
 ): Promise<AttributeSeries> {
 	const limit = Math.max(
@@ -141,6 +150,7 @@ export async function readAttributeSeries(
 		getNetworkSeries(project, network, {
 			type: [type],
 			attribute: [attribute],
+			...(named === undefined ? {} : { component: [...named] }),
 			offset,
 			limit,
 			...(version === undefined ? {} : { version }),
@@ -172,7 +182,14 @@ export function attributeSeriesQueryOptions(
 	components: number,
 	output = false,
 ) {
-	const { project, network, type, attribute, version } = address;
+	const {
+		project,
+		network,
+		type,
+		attribute,
+		version,
+		components: named,
+	} = address;
 	if (output) {
 		return queryOptions({
 			queryKey: [
@@ -205,6 +222,7 @@ export function attributeSeriesQueryOptions(
 			...getGetNetworkSeriesQueryKey(project, network, {
 				type: [type],
 				attribute: [attribute],
+				...(named === undefined ? {} : { component: [...named] }),
 				...versionParams(version),
 			}),
 			"windows",

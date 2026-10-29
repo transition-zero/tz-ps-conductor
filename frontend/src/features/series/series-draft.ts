@@ -57,6 +57,20 @@ export function withEdits(
 	return { baseVersion: draft?.baseVersion ?? baseVersion, changes };
 }
 
+export function withoutSeries(
+	draft: SeriesDraft | undefined,
+	type: string,
+	attribute: string,
+	component: string,
+): SeriesDraft | undefined {
+	if (draft === undefined) {
+		return undefined;
+	}
+	const changes = structuredClone(draft.changes);
+	delete changes[type]?.[attribute]?.[component];
+	return { ...draft, changes };
+}
+
 export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 	return Object.entries(draft?.changes ?? {}).flatMap(([type, attributes]) =>
 		Object.entries(attributes).flatMap(([attribute, components]) =>
