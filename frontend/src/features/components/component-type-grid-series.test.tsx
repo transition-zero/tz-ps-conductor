@@ -79,7 +79,7 @@ test("a column header says how many series it holds, and links to that attribute
 	);
 	expect(header.getByRole("link", { name: "2 series" })).toHaveAttribute(
 		"href",
-		`${SERIES_PAGE}/p_max_pu`,
+		`${SERIES_PAGE}?attribute=p_max_pu`,
 	);
 	expect(
 		within(screen.getByTestId(gridTestId.headerCell("p_set"))).queryByText(
@@ -112,10 +112,9 @@ test("the series link in a column header takes Tab and Enter from the header cel
 
 	// Assert
 	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(
-			`${decodeURI(SERIES_PAGE)}/p_max_pu`,
-		),
+		expect(router.state.location.pathname).toBe(decodeURI(SERIES_PAGE)),
 	);
+	expect(router.state.location.searchStr).toBe("?attribute=p_max_pu");
 	expect(cell).not.toHaveAttribute("aria-sort", "ascending");
 });
 
@@ -173,7 +172,7 @@ test("Edit series opens the series page of the first attribute holding a series"
 	// Assert
 	expect(
 		await screen.findByRole("link", { name: "Edit series" }),
-	).toHaveAttribute("href", `${SERIES_PAGE}/p_set`);
+	).toHaveAttribute("href", `${SERIES_PAGE}?attribute=p_set`);
 });
 
 test("Edit series falls back to the first series-capable attribute when none holds a series", async () => {
@@ -186,7 +185,7 @@ test("Edit series falls back to the first series-capable attribute when none hol
 	// Assert
 	expect(
 		await screen.findByRole("link", { name: "Edit series" }),
-	).toHaveAttribute("href", `${SERIES_PAGE}/p_max_pu`);
+	).toHaveAttribute("href", `${SERIES_PAGE}?attribute=p_max_pu`);
 });
 
 test("drawing the grid reads no series value", async () => {

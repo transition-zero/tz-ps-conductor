@@ -37,7 +37,11 @@ import {
 } from "./series-draft-store";
 
 const PAGE =
-	"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu";
+	"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p_max_pu";
+
+const BOTH_HELD = {
+	series: { generators: { p_max_pu: { "ES1-solar": 3, "ES1-ccgt": 3 } } },
+};
 
 const downloads = captureDownloads();
 
@@ -58,6 +62,13 @@ async function editCell(row: number, component: string, text: string) {
 	});
 	await userEvent.clear(input);
 	await userEvent.type(input, `${text}{Enter}`);
+}
+
+function rangeUndo() {
+	return within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+		"button",
+		{ name: "Undo" },
+	);
 }
 
 function draftBar() {
@@ -85,10 +96,14 @@ test("the grid shows a column per generator by timestep, with the fallback where
 	expect(
 		screen.getByTestId(gridTestId.cell("2", "timestep")),
 	).toHaveTextContent("2030-01-01T02:00");
-	expect(screen.getByText("per unit · no series")).toBeInTheDocument();
+	expect(
+		await within(
+			screen.getByTestId(gridTestId.headerCell("ES1-ccgt")),
+		).findByText("ES1 · 1, no series"),
+	).toBeInTheDocument();
 });
 
-test("the page's heading names the attribute, by timestep, and the type's count", async () => {
+test("the page's heading names the attribute, and its subtitle the unit and the timesteps", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -98,11 +113,9 @@ test("the page's heading names the attribute, by timestep, and the type's count"
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", {
-			level: 1,
-			name: "p_max_pu by timestep, 2 generators",
-		}),
+		await screen.findByRole("heading", { level: 1, name: "p_max_pu" }),
 	).toBeInTheDocument();
+	expect(screen.getByText("per unit · 3 timesteps")).toBeInTheDocument();
 });
 
 test("an edit is kept in the series draft and survives a reload", async () => {
@@ -428,7 +441,7 @@ test("a time axis longer than one window is read in windows at the first's versi
 	);
 	const solar = labels.map((_, index) => index / 10);
 	const ccgt = labels.map((_, index) => index + 1);
-	arrangeSeries({ timesteps: labels });
+	arrangeSeries({ ...BOTH_HELD, timesteps: labels });
 	const reads = serveTypeSeries(
 		{ "ES1-solar": solar, "ES1-ccgt": ccgt },
 		labels,
@@ -454,13 +467,13 @@ test("a time axis longer than one window is read in windows at the first's versi
 			offset: "0",
 			limit: "25000",
 			version: null,
-			components: [],
+			components: ["ES1-solar", "ES1-ccgt"],
 		},
 		{
 			offset: "25000",
 			limit: "25000",
 			version: "v-7",
-			components: [],
+			components: ["ES1-solar", "ES1-ccgt"],
 		},
 	]);
 	expect(patches[0]?.body).toEqual({
@@ -771,7 +784,7 @@ async function setFromMenu(
 describe("the selected range", () => {
 	test("Fill down in the right-click menu copies the range's first row into the rows below it, in each selected column", async () => {
 		// Arrange
-		arrangeSeries();
+		arrangeSeries(BOTH_HELD);
 		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
 		await renderPage();
 		const user = userEvent.setup();
@@ -793,7 +806,7 @@ describe("the selected range", () => {
 		"%s+D fills the range down, as Fill down does",
 		async (modifier) => {
 			// Arrange
-			arrangeSeries();
+			arrangeSeries(BOTH_HELD);
 			serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
 			await renderPage();
 			const user = userEvent.setup();
@@ -811,19 +824,6 @@ describe("the selected range", () => {
 			]);
 		},
 	);
-
-	test("the toolbar holds no Fill down button", async () => {
-		// Arrange
-		arrangeSeries();
-		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-
-		// Act
-		await renderPage();
-		await cell(0, "ES1-solar");
-
-		// Assert
-		expect(screen.queryByRole("button", { name: "Fill down" })).toBeNull();
-	});
 
 	test("Set selected cells… in the right-click menu writes one value into every selected cell, past the timestep column", async () => {
 		// Arrange
@@ -934,7 +934,7 @@ describe("the selected range", () => {
 		"%s resets each selected cell to the value it takes without a series",
 		async (key) => {
 			// Arrange
-			arrangeSeries();
+			arrangeSeries(BOTH_HELD);
 			serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
 			await renderPage();
 			const user = userEvent.setup();
@@ -985,7 +985,7 @@ describe("the selected range", () => {
 		expect(await screen.findByText("5 cells edited")).toBeInTheDocument();
 
 		// Act
-		await user.click(screen.getByRole("button", { name: "Undo" }));
+		await user.click(rangeUndo());
 
 		// Assert
 		expect(await screen.findByText("1 cell edited")).toBeInTheDocument();
@@ -1010,7 +1010,7 @@ test("Undo takes back the last action", async () => {
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+	await userEvent.click(rangeUndo());
 
 	// Assert
 	await waitFor(async () =>
@@ -1052,27 +1052,25 @@ test("Undo forgets the actions taken on another network", async () => {
 	});
 	const { router } = await renderPage();
 	await editCell(2, "ES1-solar", "0.9");
-	await waitFor(() =>
-		expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled(),
-	);
+	await waitFor(() => expect(rangeUndo()).toBeEnabled());
 
 	// Act
 	await act(() =>
-		router.navigate({ to: PAGE.replace("iberia-base", "iberia-copy") }),
+		router.navigate({ href: PAGE.replace("iberia-base", "iberia-copy") }),
 	);
 
 	// Assert
 	await waitFor(async () =>
 		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.6"),
 	);
-	expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+	expect(rangeUndo()).toBeDisabled();
 });
 
 async function undoButton() {
-	return within(await draftBar()).getByRole("button", { name: "Undo" });
+	return rangeUndo();
 }
 
-test("Undo in the series draft bar takes back the last 20 actions, and no more", async () => {
+test("Undo above the grid takes back the last 20 actions, and no more", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });

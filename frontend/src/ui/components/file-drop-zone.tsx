@@ -26,6 +26,8 @@ interface FileDropZoneProps
 	accept: readonly string[];
 	multiple?: boolean;
 	file?: File;
+	// Shown under the chosen file's name in place of its size.
+	detail?: string;
 	// A drag that holds files is over the drop target, which the caller owns.
 	over?: boolean;
 	disabled?: boolean;
@@ -59,6 +61,7 @@ export function FileDropZone({
 	accept,
 	multiple = false,
 	file,
+	detail,
 	over = false,
 	disabled = false,
 	onFiles,
@@ -142,7 +145,7 @@ export function FileDropZone({
 					<span className="grid min-w-0 flex-1">
 						<span className="truncate font-medium">{file.name}</span>
 						<span className="text-muted-foreground text-xs">
-							{formatSize(file.size)}
+							{detail ?? formatSize(file.size)}
 						</span>
 					</span>
 					<Button

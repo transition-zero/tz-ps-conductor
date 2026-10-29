@@ -41,6 +41,9 @@ export function ShellBreadcrumbs() {
 	const comparing = matchRoute({
 		to: "/projects/$project/networks/$name/versions/compare",
 	});
+	const seriesSet = matchRoute({
+		to: "/projects/$project/networks/$name/components/$type/series",
+	});
 	const root =
 		SECTIONS.find((entry) => entry.section === section) ?? SECTIONS[0];
 
@@ -170,7 +173,7 @@ export function ShellBreadcrumbs() {
 								/>
 							}
 							link={
-								attribute === undefined ? undefined : (
+								attribute === undefined && !seriesSet ? undefined : (
 									<Link
 										to="/projects/$project/networks/$name/components/$type"
 										params={{ project, name, type }}
@@ -191,6 +194,11 @@ export function ShellBreadcrumbs() {
 				{attribute !== undefined && (
 					<Crumb>
 						<CrumbPage>{attribute} series</CrumbPage>
+					</Crumb>
+				)}
+				{seriesSet !== false && (
+					<Crumb>
+						<CrumbPage>Series</CrumbPage>
 					</Crumb>
 				)}
 			</BreadcrumbList>
