@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { formatCount } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
 import { Input } from "#/ui/components/input";
@@ -49,19 +49,26 @@ export function SeriesSetFilters({
 	const nameId = useId();
 	const [typed, setTyped] = useState(search.name ?? "");
 	const name = search.name ?? "";
+	const sent = useRef(name);
+	const latest = useRef(onChange);
+	latest.current = onChange;
+	// The URL echoing what this input sent must not overwrite what was typed since.
 	useEffect(() => {
-		setTyped(name);
+		if (name !== sent.current) {
+			sent.current = name;
+			setTyped(name);
+		}
 	}, [name]);
 	useEffect(() => {
 		if (typed === name) {
 			return;
 		}
-		const timer = setTimeout(
-			() => onChange({ name: typed || undefined }, true),
-			TYPING_MS,
-		);
+		const timer = setTimeout(() => {
+			sent.current = typed;
+			latest.current({ name: typed || undefined }, true);
+		}, TYPING_MS);
 		return () => clearTimeout(timer);
-	}, [typed, name, onChange]);
+	}, [typed, name]);
 	const chosen = search.filter ?? {};
 	const filtered =
 		name !== "" ||
@@ -165,6 +172,7 @@ export function SeriesSetFilters({
 					size="sm"
 					onClick={() => {
 						setTyped("");
+						sent.current = "";
 						onChange({ name: undefined, series: undefined, filter: undefined });
 					}}
 				>
