@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
@@ -122,6 +123,14 @@ def build_workflow_run_store(storage: StorageConfig) -> WorkflowRunStore:
     )
 
     return SqliteWorkflowRunStore(storage.jobs_url)
+
+
+def build_heartbeat_store(storage: StorageConfig) -> ExecutorHeartbeatStore:
+    from tz_ps_datawarehouse.adapters.outbound.sqlite.heartbeat_store import (
+        SqliteExecutorHeartbeatStore,
+    )
+
+    return SqliteExecutorHeartbeatStore(storage.jobs_url)
 
 
 def build_async_run_store(

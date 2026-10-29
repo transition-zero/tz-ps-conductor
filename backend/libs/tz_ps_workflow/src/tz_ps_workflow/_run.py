@@ -44,9 +44,9 @@ class WorkflowRun:
         return self._store.list_steps(self._run_id)
 
     def __await__(self) -> Generator[Any, None, WorkflowRun]:
-        return self._wait_until_ended().__await__()
+        return self._get_ended_run().__await__()
 
-    async def _wait_until_ended(self) -> WorkflowRun:
+    async def _get_ended_run(self) -> WorkflowRun:
         """Wakes when this process ends the run, and reads the store at an interval, as
         another process can end it. Raises the store's error when the end was not
         recorded."""

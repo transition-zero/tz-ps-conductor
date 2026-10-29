@@ -6,6 +6,7 @@ neither.
 from __future__ import annotations
 
 from sqlalchemy import (
+    Boolean,
     Column,
     Float,
     Index,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
+    false,
 )
 
 METADATA = MetaData()
@@ -146,6 +148,18 @@ WORKFLOW_RUNS = Table(
     Column("created_at", String, nullable=False),
     Column("started_at", String, nullable=True),
     Column("finished_at", String, nullable=True),
+    Column("note", Text, nullable=True),
+    # The durable executor that runs the run; a take-over moves it with a guarded write.
+    Column("executor_id", String, nullable=True),
+    Column("steps_json", Text, nullable=False, server_default="[]"),
+    Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+)
+
+EXECUTOR_HEARTBEATS = Table(
+    "executor_heartbeats",
+    METADATA,
+    Column("executor_id", String, primary_key=True),
+    Column("beat_at", Float, nullable=False),
 )
 
 WORKFLOW_STEPS = Table(

@@ -548,7 +548,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   code hash is the SHA-256 of the generated text, in hex, with no `sha256:` prefix, so it
   can name an object.
 - **A workflow run's record is in `jobs.sqlite` on every warehouse kind,** in the
-  `workflow_runs` and `workflow_steps` tables (SQLite revision 0012), behind
+  `workflow_runs`, `workflow_steps` and `executor_heartbeats` tables (SQLite revisions 0012
+  to 0015), behind
   `WorkflowRunStore`, built by `build_workflow_run_store(storage)` and reached through
   `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged and left out
   of `list_steps`. `record_steps` writes 100 rows in one statement, because a row binds 8

@@ -41,6 +41,7 @@ from tz_ps_datawarehouse.factories import (
     build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_heartbeat_store,
     build_import_store,
     build_persistence,
     build_run_store,
@@ -152,6 +153,7 @@ __all__ = [
     "build_persistence",
     "build_run_store",
     "build_warehouse",
+    "build_heartbeat_store",
     "build_workflow_run_store",
     "is_git_installed",
 ]

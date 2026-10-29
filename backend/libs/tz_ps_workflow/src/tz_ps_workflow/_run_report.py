@@ -15,8 +15,9 @@ class RunReport:
     """The status of each step of one run. The engine's threads change it, and it writes
     the steps that changed to the store only when the engine calls ``write_steps``."""
 
-    def __init__(self, run_id: str, store: WorkflowRunStore) -> None:
+    def __init__(self, run_id: str, held_by: str | None, store: WorkflowRunStore) -> None:
         self._run_id = run_id
+        self._held_by = held_by
         self._store = store
         self._lock = threading.Lock()
         # Held across a store write, so two writes cannot reach the store out of order.
@@ -45,7 +46,7 @@ class RunReport:
         except Exception as error:
             first_error = error
         try:
-            self._store.record_outcome(self._run_id, status)
+            self._store.record_outcome(self._run_id, self._held_by, status)
         except Exception as error:
             first_error = first_error or error
         return first_error

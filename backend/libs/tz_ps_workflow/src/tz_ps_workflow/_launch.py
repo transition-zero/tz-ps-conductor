@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import types
 from collections.abc import Callable, Mapping
-from typing import cast
+from typing import Final, cast
 from uuid import uuid4
 
 from tz_ps_models import WorkflowRunRequest
@@ -19,6 +19,9 @@ from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_values import build_run_values, serialize_run_values
 
+# The process that launches a run also runs it, so it is the executor of each run it holds.
+_PROCESS_EXECUTOR_ID: Final = uuid4().hex
+
 
 def run_workflow(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowRun:
     """Checks the steps and the values before anything runs, and answers once the store
@@ -28,8 +31,8 @@ def run_workflow(graph: WorkflowGraph, given: Mapping[str, object]) -> WorkflowR
     text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
     store = get_workflow_run_store()
     run_id = uuid4().hex
-    store.create(run_id, _build_request(graph, values, text))
-    report = RunReport(run_id, store)
+    store.create(run_id, _build_request(graph, values, text), executor_id=_PROCESS_EXECUTOR_ID)
+    report = RunReport(run_id, _PROCESS_EXECUTOR_ID, store)
     entry = _load_entry_function(graph, text)
     run_in_worker_thread(EngineRun(run_id, InProcessStepRecorder(), report, entry, values))
     return WorkflowRun(run_id, values, store, report.ended)

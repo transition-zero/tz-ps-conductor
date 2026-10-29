@@ -61,7 +61,9 @@ def test_a_database_that_the_lower_revisions_made_keeps_its_runs_and_gains_workf
     store = SqliteWorkflowRunStore(database_url)
 
     # Assert
-    created = store.create("workflow-run", WorkflowRunRequest(code_hash="abc", values={}))
+    created = store.create(
+        "workflow-run", WorkflowRunRequest(code_hash="abc", values={}), executor_id="executor-1"
+    )
     assert created.status is WorkflowRunStatus.QUEUED
     assert SqliteRunStore(database_url).exists(_RUN)
 
@@ -70,7 +72,9 @@ def test_the_downgrade_removes_the_workflow_runs_and_keeps_the_runs(database_url
     # Arrange
     _insert_run_at_0011(database_url)
     store = SqliteWorkflowRunStore(database_url)
-    store.create("workflow-run", WorkflowRunRequest(code_hash="abc", values={}))
+    store.create(
+        "workflow-run", WorkflowRunRequest(code_hash="abc", values={}), executor_id="executor-1"
+    )
 
     # Act
     command.downgrade(_configuration(database_url), _REVISION_BEFORE_WORKFLOW_RUNS)

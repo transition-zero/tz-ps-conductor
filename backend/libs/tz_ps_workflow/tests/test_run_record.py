@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import StepStatus, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import RUN_SECONDS, wait_for_run
+from tz_ps_testing.workflow_runs import RUN_SECONDS, get_finished_run
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 
 from tz_ps_composer.dependencies import get_workflow_run_store
@@ -98,7 +98,7 @@ def test_the_run_record_keeps_the_values_of_the_variables_and_the_code_hash(
     )
 
     # Act
-    run = wait_for_run(workflow.run(start=1.5))
+    run = get_finished_run(workflow.run(start=1.5))
 
     # Assert
     record = get_workflow_run_store().get(run.run_id)
@@ -172,7 +172,7 @@ def test_the_run_end_writes_the_steps_that_wait_in_the_batch(
         .add_step("add", followed.add_one)
     )
 
-    run = wait_for_run(workflow.run(start=1.0))
+    run = get_finished_run(workflow.run(start=1.0))
 
     assert _list_stored_steps(run) == [
         ("keep", StepStatus.SUCCEEDED),
@@ -232,5 +232,5 @@ def test_the_end_of_the_run_is_recorded_when_the_last_batch_cannot_be_written(
 
     # Assert
     with pytest.raises(RuntimeError, match="database is locked"):
-        wait_for_run(run)
+        get_finished_run(run)
     assert store.get(run.run_id).status is WorkflowRunStatus.SUCCEEDED

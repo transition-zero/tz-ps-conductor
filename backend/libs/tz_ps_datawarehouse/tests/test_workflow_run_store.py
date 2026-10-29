@@ -57,7 +57,7 @@ def test_a_created_run_reads_back_queued_with_its_values_and_its_code_hash(
     store: WorkflowRunStore,
 ) -> None:
     # Act
-    created = store.create(_RUN, _REQUEST)
+    created = store.create(_RUN, _REQUEST, executor_id="executor-1")
 
     # Assert
     read = store.get(_RUN)
@@ -67,10 +67,12 @@ def test_a_created_run_reads_back_queued_with_its_values_and_its_code_hash(
 
 
 def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
 
     with pytest.raises(WorkflowRunAlreadyExistsError):
-        store.create(_RUN, _REQUEST.model_copy(update={"code_hash": "other"}))
+        store.create(
+            _RUN, _REQUEST.model_copy(update={"code_hash": "other"}), executor_id="executor-1"
+        )
 
     assert store.get(_RUN).request == _REQUEST
 
@@ -80,11 +82,23 @@ def test_a_run_id_that_holds_the_nul_character_is_refused_and_writes_nothing(
 ) -> None:
     # Act
     with pytest.raises(NulCharacterError):
-        store.create("run\x00", _REQUEST)
+        store.create("run\x00", _REQUEST, executor_id="executor-1")
 
     # Assert
     with pytest.raises(WorkflowRunNotFoundError):
         store.get("run")
+
+
+def test_an_executor_id_that_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Act
+    with pytest.raises(NulCharacterError):
+        store.create(_RUN, _REQUEST, executor_id="executor\x00")
+
+    # Assert
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
 
 
 @pytest.mark.parametrize(
@@ -94,7 +108,7 @@ def test_a_run_id_that_holds_the_nul_character_is_refused_and_writes_nothing(
         lambda store: store.list_steps(_RUN),
         lambda store: store.mark_running(_RUN),
         lambda store: store.record_steps(_RUN, [_build_running("load")]),
-        lambda store: store.record_outcome(_RUN, WorkflowRunStatus.SUCCEEDED),
+        lambda store: store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED),
     ],
     ids=["get", "list_steps", "mark_running", "record_steps", "record_outcome"],
 )
@@ -109,7 +123,7 @@ def test_a_started_run_reads_running_from_when_it_first_started(
     store: WorkflowRunStore,
 ) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.mark_running(_RUN)
     first = store.get(_RUN).started_at
 
@@ -124,8 +138,8 @@ def test_a_started_run_reads_running_from_when_it_first_started(
 
 def test_a_late_start_does_not_reopen_an_ended_run(store: WorkflowRunStore) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
-    store.record_outcome(_RUN, WorkflowRunStatus.NOT_CONVERGED)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.NOT_CONVERGED)
 
     # Act
     status = store.mark_running(_RUN)
@@ -137,11 +151,11 @@ def test_a_late_start_does_not_reopen_an_ended_run(store: WorkflowRunStore) -> N
 
 def test_an_ended_run_reads_its_status_and_when_it_ended(store: WorkflowRunStore) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.mark_running(_RUN)
 
     # Act
-    result = store.record_outcome(_RUN, WorkflowRunStatus.NOT_CONVERGED)
+    result = store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.NOT_CONVERGED)
 
     # Assert
     run = store.get(_RUN)
@@ -155,12 +169,12 @@ def test_a_status_that_is_not_an_end_is_refused_and_writes_nothing(
     store: WorkflowRunStore, status: WorkflowRunStatus
 ) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.mark_running(_RUN)
 
     # Act
     with pytest.raises(ValueError, match="not an end"):
-        store.record_outcome(_RUN, status)
+        store.record_outcome(_RUN, "executor-1", status)
 
     # Assert
     run = store.get(_RUN)
@@ -179,23 +193,37 @@ def test_a_recorded_end_is_never_replaced(
     store: WorkflowRunStore, second: WorkflowRunStatus, expected: RecordResult
 ) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
-    store.record_outcome(_RUN, WorkflowRunStatus.SUCCEEDED)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
     first = store.get(_RUN)
 
     # Act
-    result = store.record_outcome(_RUN, second)
+    result = store.record_outcome(_RUN, "executor-1", second)
 
     # Assert
     assert result is expected
     assert store.get(_RUN) == first
 
 
+def test_an_end_whose_note_holds_the_nul_character_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+
+    # Act
+    with pytest.raises(NulCharacterError):
+        store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.FAILED, note="cannot\x00run")
+
+    # Assert
+    assert store.get(_RUN).status is WorkflowRunStatus.QUEUED
+
+
 def test_the_steps_read_back_in_the_order_that_the_store_first_held_them(
     store: WorkflowRunStore,
 ) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.record_steps(_RUN, [_build_running("raise-loop"), _build_running("raise-loop/1/solve")])
     solved = _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible")
     raised = _build_ended("raise-loop/1/raise", StepStatus.SUCCEEDED)
@@ -210,7 +238,7 @@ def test_the_steps_read_back_in_the_order_that_the_store_first_held_them(
 
 def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     failed = _build_ended(
         "raise-loop/3/solve",
         StepStatus.FAILED,
@@ -230,7 +258,7 @@ def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
     store: WorkflowRunStore,
 ) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.record_steps(_RUN, [_build_running("solve")])
     replayed = _build_ended("solve", StepStatus.SUCCEEDED).model_copy(
         update={"started_at": _STARTED + timedelta(minutes=1)}
@@ -245,7 +273,7 @@ def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
 
 def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     ended = _build_ended("raise-loop/1/solve", StepStatus.INFEASIBLE, detail="infeasible")
     store.record_steps(_RUN, [ended])
 
@@ -258,8 +286,8 @@ def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
 
 def test_the_steps_of_one_run_are_not_the_steps_of_another(store: WorkflowRunStore) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
-    store.create("run-2", _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.create("run-2", _REQUEST, executor_id="executor-1")
     store.record_steps(_RUN, [_build_running("load")])
 
     # Act
@@ -274,7 +302,7 @@ def test_a_step_that_a_newer_vocabulary_wrote_is_left_out_of_the_listing(
     store: WorkflowRunStore, tmp_path: Path
 ) -> None:
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.record_steps(_RUN, [_build_running("load")])
     with create_engine(StorageConfig(root_path=str(tmp_path)).jobs_url).begin() as connection:
         connection.execute(
@@ -297,7 +325,7 @@ def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
 ) -> None:
     """SQLite takes 32766 bound values in one statement, and a step row binds 8."""
     # Arrange
-    store.create(_RUN, _REQUEST)
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
     steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]
 
     # Act

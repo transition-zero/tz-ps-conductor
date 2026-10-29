@@ -46,7 +46,7 @@ def test_the_run_record_keeps_the_pinned_version_of_a_network_ref() -> None:
     current = project.get_network_record("baseline").version.version_id
 
     # Act
-    run = wait_for_run(_build_workflow().run(base=NetworkRef(project="acme", name="baseline")))
+    run = get_finished_run(_build_workflow().run(base=NetworkRef(project="acme", name="baseline")))
 
     # Assert
     values = get_workflow_run_store().get(run.run_id).request.values

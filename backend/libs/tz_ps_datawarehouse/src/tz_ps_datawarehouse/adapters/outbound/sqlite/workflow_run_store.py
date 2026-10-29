@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 from typing import Any, Final
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from sqlalchemy import Connection, Insert, Row, func, insert, select
+from sqlalchemy import Connection, Insert, Row, func, insert, or_, select
 from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from tz_ps_models import (
     RecordResult,
+    RequiredStep,
     StepRecord,
     StepStatus,
     WorkflowRunRecord,
@@ -31,6 +32,8 @@ _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNI
 
 _VALUES: Final = TypeAdapter(dict[str, JsonValue])
 
+_STEPS: Final = TypeAdapter(tuple[RequiredStep, ...])
+
 _STEP_FIELDS: Final = frozenset(StepRecord.model_fields)
 
 # A step row binds 8 values, and SQLite before 3.32 takes 999 in one statement.
@@ -45,13 +48,17 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         self._engine = build_engine(url)
         migrate(self._engine)
 
-    def create(self, run_id: str, request: WorkflowRunRequest) -> WorkflowRunRecord:
-        validate_storable_text(run_id)
+    def create(
+        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+    ) -> WorkflowRunRecord:
+        for text in (run_id, executor_id):
+            validate_storable_text(text)
         created = WorkflowRunRecord(
             run_id=run_id,
             request=request,
             status=WorkflowRunStatus.QUEUED,
             created_at=datetime.now(UTC),
+            executor_id=executor_id,
         )
         try:
             with self._engine.begin() as connection:
@@ -81,7 +88,7 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             # A repeated start must not move the time the run first started.
             started = func.coalesce(WORKFLOW_RUNS.c.started_at, _build_now_timestamp())
             running = {"status": WorkflowRunStatus.RUNNING.value, "started_at": started}
-            if not _advance(connection, run_id, running):
+            if not _update_live_run(connection, run_id, running):
                 return _get_run(connection, run_id).status
         logger.info("workflow run %r is running", run_id)
         return WorkflowRunStatus.RUNNING
@@ -94,22 +101,87 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
                 connection.execute(_build_step_upsert(run_id, chunk))
         logger.debug("recorded %d steps of workflow run %r", len(steps), run_id)
 
-    def record_outcome(self, run_id: str, status: WorkflowRunStatus) -> RecordResult:
+    def list_unowned_runs(self, live_executor_ids: Collection[str]) -> list[WorkflowRunRecord]:
+        owner = WORKFLOW_RUNS.c.executor_id
+        query = (
+            select(WORKFLOW_RUNS)
+            .where(
+                WORKFLOW_RUNS.c.status.in_(_LIVE_STATUSES),
+                or_(owner.is_(None), owner.not_in(list(live_executor_ids))),
+            )
+            .order_by(WORKFLOW_RUNS.c.created_at, WORKFLOW_RUNS.c.run_id)
+        )
+        with self._engine.connect() as connection:
+            return [_build_run(row) for row in connection.execute(query)]
+
+    def record_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> RecordResult:
+        validate_storable_text(executor_id)
+        result = self._write_held_run(run_id, held_by, {"executor_id": executor_id, "note": None})
+        if result is RecordResult.APPLIED:
+            logger.info(
+                "executor %s took over workflow run %r from %s", executor_id, run_id, held_by
+            )
+        return result
+
+    def record_note(self, run_id: str, held_by: str | None, note: str) -> RecordResult:
+        validate_storable_text(note)
+        return self._write_held_run(run_id, held_by, {"note": note})
+
+    def _write_held_run(
+        self, run_id: str, held_by: str | None, values: dict[str, Any]
+    ) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not _update_held_run(connection, run_id, held_by, values):
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        return RecordResult.APPLIED
+
+    def record_cancel_request(self, run_id: str) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not _update_live_run(connection, run_id, {"is_cancel_requested": True}):
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        logger.info("a cancel of workflow run %r is requested", run_id)
+        return RecordResult.APPLIED
+
+    def record_outcome(
+        self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
+    ) -> RecordResult:
         if not status.is_terminal:
             raise ValueError(f"{status.value} is not an end of a workflow run")
-        ended = {"status": status.value, "finished_at": _build_now_timestamp()}
+        if note is not None:
+            validate_storable_text(note)
+        ended = {"status": status.value, "finished_at": _build_now_timestamp(), "note": note}
         with self._engine.begin() as connection:
-            if not _advance(connection, run_id, ended):
-                return _report_refused_end(_get_run(connection, run_id), status)
+            if not _update_held_run(connection, run_id, held_by, ended):
+                return _log_refused_end(_get_run(connection, run_id), held_by, status)
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
 
 
-def _advance(connection: Connection, run_id: str, values: dict[str, Any]) -> bool:
+def _update_live_run(connection: Connection, run_id: str, values: dict[str, Any]) -> bool:
     return bool(
         connection.execute(
             WORKFLOW_RUNS.update()
             .where(WORKFLOW_RUNS.c.run_id == run_id, WORKFLOW_RUNS.c.status.in_(_LIVE_STATUSES))
+            .values(**values)
+        ).rowcount
+    )
+
+
+def _update_held_run(
+    connection: Connection, run_id: str, held_by: str | None, values: dict[str, Any]
+) -> bool:
+    owner = WORKFLOW_RUNS.c.executor_id
+    held = owner.is_(None) if held_by is None else owner == held_by
+    return bool(
+        connection.execute(
+            WORKFLOW_RUNS.update()
+            .where(
+                WORKFLOW_RUNS.c.run_id == run_id,
+                WORKFLOW_RUNS.c.status.in_(_LIVE_STATUSES),
+                held,
+            )
             .values(**values)
         ).rowcount
     )
@@ -135,7 +207,18 @@ def _build_step_upsert(run_id: str, steps: Sequence[StepRecord]) -> Insert:
     )
 
 
-def _report_refused_end(recorded: WorkflowRunRecord, status: WorkflowRunStatus) -> RecordResult:
+def _log_refused_end(
+    recorded: WorkflowRunRecord, held_by: str | None, status: WorkflowRunStatus
+) -> RecordResult:
+    if not recorded.status.is_terminal:
+        logger.warning(
+            "refused end %s for workflow run %r from %s: %s runs it now",
+            status.value,
+            recorded.run_id,
+            held_by,
+            recorded.executor_id,
+        )
+        return RecordResult.CONFLICT
     if status is recorded.status:
         return RecordResult.DUPLICATE
     logger.error(
@@ -156,14 +239,18 @@ def _build_run_row(run: WorkflowRunRecord) -> dict[str, object]:
         "run_id": run.run_id,
         "code_hash": run.request.code_hash,
         "values_json": _VALUES.dump_json(dict(run.request.values)).decode(),
+        "steps_json": _STEPS.dump_json(run.request.steps).decode(),
         "status": run.status.value,
         "created_at": run.created_at.isoformat(),
+        "executor_id": run.executor_id,
     }
 
 
 def _build_run(row: Row[Any]) -> WorkflowRunRecord:
     request = WorkflowRunRequest(
-        code_hash=row.code_hash, values=_VALUES.validate_json(row.values_json)
+        code_hash=row.code_hash,
+        values=_VALUES.validate_json(row.values_json),
+        steps=_STEPS.validate_json(row.steps_json),
     )
     return WorkflowRunRecord(
         run_id=row.run_id,
@@ -172,6 +259,9 @@ def _build_run(row: Row[Any]) -> WorkflowRunRecord:
         created_at=datetime.fromisoformat(row.created_at),
         started_at=_parse_timestamp(row.started_at),
         finished_at=_parse_timestamp(row.finished_at),
+        note=row.note,
+        executor_id=row.executor_id,
+        is_cancel_requested=row.is_cancel_requested,
     )
 
 
