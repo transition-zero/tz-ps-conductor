@@ -39,7 +39,7 @@ def test_the_discovered_engine_runs_a_run_from_the_stores_that_the_root_gives_it
     storage = StorageConfig(root_path=str(tmp_path / "given"))
     store = build_workflow_run_store(storage)
     request = WorkflowRunRequest(code_hash="0" * 64, values={})
-    store.create("given-run", request)
+    store.create("given-run", request, executor_id="this-test")
 
     # Act
     engine = discover_workflow_runs(store, build_object_store(storage))

@@ -22,8 +22,8 @@ class DbosStepRecorder:
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> R:
-        async def call() -> R:
+        async def run_function() -> R:
             return await function(*args, **kwargs)
 
-        recorded: R = await DBOS.run_step_async(StepOptions(name=step_key), call)
+        recorded: R = await DBOS.run_step_async(StepOptions(name=step_key), run_function)
         return recorded

@@ -4,7 +4,7 @@ import logging
 from typing import Final
 
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import WorkflowRunStatus
+from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepRecorder
 
 from tz_ps_workflow._engine import EngineRun, run_to_end
@@ -44,14 +44,14 @@ class WorkflowEngine:
             _run_stored(stored, store, self._object_store, recorder)
         except Exception as fault:
             # An escape would leave the run queued or running for good.
-            _record_fault(store, run_id, fault)
+            _record_fault(store, record, fault)
 
 
 def _run_stored(
     stored: StoredRun, store: WorkflowRunStore, object_store: ObjectStore, recorder: StepRecorder
 ) -> None:
     run_id = stored.record.run_id
-    report = RunReport(run_id, store)
+    report = RunReport(run_id, stored.record.executor_id, store)
     outputs = stored.build_outputs(object_store)
     entry = stored.load_entry_function()
     run_to_end(
@@ -60,14 +60,15 @@ def _run_stored(
     set_run_end(run_id, report.ended.exception())
 
 
-def _record_fault(store: WorkflowRunStore, run_id: str, fault: Exception) -> None:
+def _record_fault(store: WorkflowRunStore, record: WorkflowRunRecord, fault: Exception) -> None:
     """Raises the store's error when it cannot record the end, and a handle in this process
     then raises it too."""
+    run_id = record.run_id
     reason = _CODE_FAULT if isinstance(fault, _CODE_FAULTS) else _START_FAULT
     note = f"{reason}: {fault}"
     logger.error("workflow run %s failed: %s", run_id, note)
     try:
-        store.record_outcome(run_id, WorkflowRunStatus.FAILED, note=note)
+        store.record_outcome(run_id, record.executor_id, WorkflowRunStatus.FAILED, note=note)
     except Exception as error:
         set_run_end(run_id, error)
         raise

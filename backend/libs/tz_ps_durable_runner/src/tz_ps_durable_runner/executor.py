@@ -72,6 +72,10 @@ class DbosImportExecutor(ImportExecutor):
 
 
 class DbosWorkflowRunExecutor(WorkflowRunExecutor):
+    @property
+    def executor_id(self) -> str:
+        return DBOS.executor_id
+
     def submit_workflow_run(self, run_id: str) -> None:
         submit_root_workflow(
             build_run_workflow_id(run_id), RUN_QUEUE_NAME, run_workflow_durably, run_id
@@ -90,12 +94,12 @@ def submit_root_workflow(
     """DBOS refuses a workflow started inside a step, and makes one started inside a workflow
     its child, so this leaves the caller's DBOS context behind."""
     if DBOS.workflow_id is None:
-        _enqueue(workflow_id, queue_name, workflow, *args)
+        _submit_to_queue(workflow_id, queue_name, workflow, *args)
         return
-    contextvars.Context().run(_enqueue, workflow_id, queue_name, workflow, *args)
+    contextvars.Context().run(_submit_to_queue, workflow_id, queue_name, workflow, *args)
 
 
-def _enqueue(
+def _submit_to_queue(
     workflow_id: str, queue_name: str, workflow: Callable[..., None], *args: object
 ) -> None:
     with SetWorkflowID(workflow_id):

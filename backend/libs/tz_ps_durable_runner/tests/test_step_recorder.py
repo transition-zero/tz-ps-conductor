@@ -68,6 +68,9 @@ class _RecordingWorkflowRuns:
         self.recorders.append(recorder)
         recorder.run_step("load", _call, run_id)
 
+    def find_missing_step_package(self, run_id: str) -> str | None:
+        return None
+
 
 @pytest.fixture
 def start_with_workflow_runs(

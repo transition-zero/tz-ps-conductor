@@ -107,7 +107,7 @@ class _ActiveRun:
         """Only a RECORD step goes through the recorder: a RECOMPUTE step runs again on a
         replay."""
         if invocation.definition.recovery is Recovery.RECOMPUTE:
-            return await _call_step(invocation)
+            return await _run_invocation(invocation)
         attempt = _ThisAttempt()
         try:
             record = await self._record_through_recorder(step_key, invocation, attempt)
@@ -125,11 +125,11 @@ class _ActiveRun:
         """The recorder keeps the JSON record of the output, never the output itself."""
 
         async def run_and_write() -> str:
-            output = await attempt.call_async(invocation)
+            output = await attempt.run_async_step(invocation)
             return await asyncio.to_thread(self._write_output, step_key, output, attempt)
 
         def run_and_write_in_thread() -> str:
-            return self._write_output(step_key, attempt.call(invocation), attempt)
+            return self._write_output(step_key, attempt.run_step(invocation), attempt)
 
         if invocation.definition.is_async:
             return await self.recorder.run_async_step(step_key, run_and_write)
@@ -151,36 +151,36 @@ class _ThisAttempt:
         self.output: object = None
         self.error: Exception | None = None
 
-    def call(self, invocation: StepInvocation) -> object:
-        function, arguments, keywords = _unpack(invocation)
+    def run_step(self, invocation: StepInvocation) -> object:
+        function, arguments, keywords = _as_call_parts(invocation)
         try:
             return function(*arguments, **keywords)
         except Exception as error:
-            raise self._keep_error(error) from None
+            raise self._set_error(error) from None
 
-    async def call_async(self, invocation: StepInvocation) -> object:
+    async def run_async_step(self, invocation: StepInvocation) -> object:
         try:
-            return await _call_step(invocation)
+            return await _run_invocation(invocation)
         except Exception as error:
-            raise self._keep_error(error) from None
+            raise self._set_error(error) from None
 
     def set_output(self, output: object) -> None:
         self.output = output
         self.has_output = True
 
-    def _keep_error(self, error: Exception) -> Exception:
+    def _set_error(self, error: Exception) -> Exception:
         self.error = error
         return build_recordable_error(error)
 
 
-def _unpack(
+def _as_call_parts(
     invocation: StepInvocation,
 ) -> tuple[Callable[..., object], tuple[object, ...], Mapping[str, object]]:
     return invocation.function, invocation.arguments, invocation.keywords
 
 
-async def _call_step(invocation: StepInvocation) -> object:
-    function, arguments, keywords = _unpack(invocation)
+async def _run_invocation(invocation: StepInvocation) -> object:
+    function, arguments, keywords = _as_call_parts(invocation)
     if invocation.definition.is_async:
         awaited = cast(Callable[..., Awaitable[object]], function)
         return await awaited(*arguments, **keywords)

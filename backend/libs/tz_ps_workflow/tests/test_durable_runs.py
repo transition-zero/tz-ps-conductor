@@ -14,7 +14,7 @@ from uuid import uuid4
 import pytest
 from tz_ps_models import ObjectKey, WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_ports import InProcessStepRecorder
-from tz_ps_testing.workflow_runs import wait_for_run
+from tz_ps_testing.workflow_runs import get_finished_run
 from tz_ps_workflow import (
     NotGeneratedCodeError,
     StoredModuleNotFoundError,
@@ -131,7 +131,7 @@ def _create_run(text: str, values: dict[str, object], code_hash: str | None = No
         code_hash=code_hash or hash_module_text(text),
         values=values,  # type: ignore[arg-type]
     )
-    get_workflow_run_store().create(run_id, request)
+    get_workflow_run_store().create(run_id, request, executor_id="this-test")
     return run_id
 
 
@@ -149,7 +149,7 @@ def test_a_run_stores_its_code_under_its_hash(counted: types.ModuleType, tmp_pat
     workflow = _build_counted(counted).write(written)
 
     # Act
-    run = wait_for_run(workflow.run(start=1.0, path=str(tmp_path / "calls.txt")))
+    run = get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "calls.txt")))
 
     # Assert
     code_hash = get_workflow_run_store().get(run.run_id).request.code_hash
@@ -228,7 +228,7 @@ def test_a_replay_answers_each_recorded_step_from_its_record_and_runs_each_recom
 def test_a_run_that_has_ended_runs_no_step_again(counted: types.ModuleType, tmp_path: Path) -> None:
     # Arrange
     calls = tmp_path / "calls.txt"
-    run = wait_for_run(_build_counted(counted).run(start=1.0, path=str(calls)))
+    run = get_finished_run(_build_counted(counted).run(start=1.0, path=str(calls)))
     before = _read_calls(calls)
 
     # Act
@@ -320,10 +320,10 @@ def test_a_handle_by_run_id_reads_the_status_the_values_and_the_outputs_of_a_run
 ) -> None:
     # Arrange
     calls = str(tmp_path / "calls.txt")
-    started = wait_for_run(_build_counted(counted).run(start=1.0, path=calls))
+    started = get_finished_run(_build_counted(counted).run(start=1.0, path=calls))
 
     # Act
-    run = wait_for_run(get_workflow_run(started.run_id))
+    run = get_finished_run(get_workflow_run(started.run_id))
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
@@ -396,7 +396,7 @@ def test_a_recorded_step_that_raises_an_exception_that_cannot_be_pickled_records
     workflow.add_step("fail", counted.fail_holding_a_lock, Var("start"))
 
     # Act
-    run = wait_for_run(workflow.run(start=1.0))
+    run = get_finished_run(workflow.run(start=1.0))
 
     # Assert
     assert run.get_status().status is WorkflowRunStatus.FAILED
@@ -465,10 +465,10 @@ def test_a_run_with_an_async_step_leaves_the_durable_runtime_able_to_run_the_nex
 ) -> None:
     # Arrange
     workflow = _build_counted(counted)
-    wait_for_run(workflow.run(start=1.0, path=str(tmp_path / "first.txt")))
+    get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "first.txt")))
 
     # Act
-    second = wait_for_run(workflow.run(start=1.0, path=str(tmp_path / "second.txt")))
+    second = get_finished_run(workflow.run(start=1.0, path=str(tmp_path / "second.txt")))
 
     # Assert
     assert second.get_status().status is WorkflowRunStatus.SUCCEEDED

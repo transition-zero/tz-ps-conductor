@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from tz_ps_models import ComponentKey, WorkflowRunStatus
-from tz_ps_testing.workflow_runs import wait_for_run
+from tz_ps_testing.workflow_runs import get_finished_run
 from tz_ps_workflow import get_workflow_run
 
 from tests.support.workflow_child import (
@@ -72,7 +72,7 @@ def _read_lines(path: Path) -> list[str]:
 def _continue_the_run(state_dir: Path, monkeypatch: pytest.MonkeyPatch, run_id: str) -> None:
     solvers = build_noting_solvers(state_dir, "parent", block_at_mw=-1.0)
     monkeypatch.setattr(dependencies, "build_solvers", solvers)
-    run = wait_for_run(get_workflow_run(run_id), seconds=_RUN_SECONDS)
+    run = get_finished_run(get_workflow_run(run_id), seconds=_RUN_SECONDS)
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED, run.list_step_statuses()
 
 
