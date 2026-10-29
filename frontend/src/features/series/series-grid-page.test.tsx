@@ -476,9 +476,12 @@ test("a time axis longer than one window is read in windows at the first's versi
 	).toBeInTheDocument();
 }, 60_000);
 
-test("a draft over many components reads the held series in parts of at most 200 names, all at the first's version, then saves once", async () => {
+test("a draft over many long-named components reads the held series in parts whose URLs stay short, all at the first's version, then saves once", async () => {
 	// Arrange
-	const names = Array.from({ length: 450 }, (_, index) => `ES1-gen-${index}`);
+	const names = Array.from(
+		{ length: 200 },
+		(_, index) => `ES1-gen-${index}-${"x".repeat(90)}`,
+	);
 	arrangeSeries();
 	server.use(
 		getListComponentsMockHandler(
@@ -488,7 +491,7 @@ test("a draft over many components reads the held series in parts of at most 200
 		),
 	);
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	const reads: { names: string[]; version: string | null }[] = [];
+	const reads: { names: string[]; version: string | null; url: string }[] = [];
 	server.use(
 		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
 			const query = new URL(request.url).searchParams;
@@ -496,7 +499,11 @@ test("a draft over many components reads the held series in parts of at most 200
 				return undefined;
 			}
 			const only = query.getAll("component");
-			reads.push({ names: only, version: query.get("version") });
+			reads.push({
+				names: only,
+				version: query.get("version"),
+				url: request.url,
+			});
 			return HttpResponse.json({
 				version_id: "v-7",
 				timesteps: LABELS,
@@ -527,11 +534,17 @@ test("a draft over many components reads the held series in parts of at most 200
 
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
-	expect(reads.map((read) => read.names.length)).toEqual([200, 200, 50]);
-	expect(reads.map((read) => read.version)).toEqual([null, "v-7", "v-7"]);
+	expect(reads.length).toBeGreaterThan(1);
+	for (const read of reads) {
+		expect(new URL(read.url).search.length).toBeLessThan(6500);
+	}
+	expect(reads.filter((read) => read.version === null)).toHaveLength(1);
+	expect(reads.filter((read) => read.version === "v-7")).toHaveLength(
+		reads.length - 1,
+	);
 	expect(reads.flatMap((read) => read.names).sort()).toEqual([...names].sort());
 	const sent = patches[0]?.body as { generators: { p_set: object } };
-	expect(Object.keys(sent.generators.p_set)).toHaveLength(450);
+	expect(Object.keys(sent.generators.p_set)).toHaveLength(200);
 }, 60_000);
 
 test("a small draft reads the held series in one request", async () => {

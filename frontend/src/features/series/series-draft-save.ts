@@ -35,10 +35,26 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
-const READ_PART = 200;
+const READ_BUDGET = 6000;
 
-// Reads in parts of READ_PART names so the URL stays short, the later parts at the
-// first's version so the series all come from one.
+function partsWithin(names: readonly string[]): string[][] {
+	const parts: string[][] = [];
+	let used = 0;
+	for (const name of names) {
+		const cost = encodeURIComponent(name).length + "&component=".length;
+		if (parts.length === 0 || used + cost > READ_BUDGET) {
+			parts.push([]);
+			used = 0;
+		}
+		parts.at(-1)?.push(name);
+		used += cost;
+	}
+	return parts;
+}
+
+// Reads in parts whose names stay within READ_BUDGET characters of the query, so the
+// URL stays under common proxy limits. The later parts read together at the first's
+// version, so the series all come from one.
 async function readHeld(
 	queryClient: QueryClient,
 	address: AttributeAddress & { components: string[] },
@@ -51,13 +67,13 @@ async function readHeld(
 			),
 			staleTime: 0,
 		});
-	const first = await read(address.components.slice(0, READ_PART));
+	const [firstPart = [], ...rest] = partsWithin(address.components);
+	const first = await read(firstPart);
+	const later = await Promise.all(
+		rest.map((names) => read(names, first.version_id)),
+	);
 	const series = { ...first.series };
-	for (let at = READ_PART; at < address.components.length; at += READ_PART) {
-		const part = await read(
-			address.components.slice(at, at + READ_PART),
-			first.version_id,
-		);
+	for (const part of later) {
 		Object.assign(series, part.series);
 	}
 	return { ...first, series };
