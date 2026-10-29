@@ -42,6 +42,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -122,6 +123,7 @@ class ThreadedNetworkWarehouse:
         | SeriesChange
         | TimestepsChange
         | ConstraintsChange
+        | ComponentsChange
         | None,
         title: str,
         *,

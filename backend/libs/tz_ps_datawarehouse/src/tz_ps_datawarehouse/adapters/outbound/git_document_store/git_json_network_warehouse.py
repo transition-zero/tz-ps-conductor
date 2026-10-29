@@ -62,6 +62,13 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._components_change import (
+    build_document_with_components,
+    is_kept_in_place,
+    list_parent_holdings,
+    list_renamed_series,
+    validate_components_change,
+)
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
@@ -126,6 +133,7 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     ConstraintsChange,
     NetworkWarehouse,
     SeriesChange,
@@ -210,9 +218,13 @@ class _Save:
 
     kept_timesteps: tuple[int, ...] | None = None
 
+    series_sources: Mapping[SeriesIdentity, SeriesIdentity] = field(default_factory=dict)
+    """The series whose rows a renamed component's series takes from ``carried_from``."""
+
     keeps_parent_partitions: bool = False
-    """The document is the parent's with no series changed, so the version carries the
-    parent's partition blobs and the mirror keeps its own files."""
+    """The document renames no series of the parent's partitions, and drops none from a
+    partition it still names, so the version carries the parent's partition blobs and the
+    mirror keeps its own files."""
 
     copied_from: CopiedFrom | None = None
 
@@ -243,7 +255,15 @@ class _WriteRequest:
     differently."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
+    content: (
+        NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | ComponentsChange
+        | None
+    )
     status: NetworkStatus | None
     title: str
     description: str
@@ -269,6 +289,12 @@ class _WriteRequest:
     def series_values(self) -> dict[SeriesIdentity, FloatArray]:
         if isinstance(self.content, NetworkModel):
             return dict(self.content.iterate_series_values())
+        return {}
+
+    @property
+    def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
+        if isinstance(self.content, ComponentsChange):
+            return list_renamed_series(self.content)
         return {}
 
     @property
@@ -711,6 +737,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             partitions,
             save.carried_from,
             save.kept_timesteps,
+            save.series_sources,
         )
         return tree_sha, version_to_write.document
 
@@ -828,6 +855,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         | SeriesChange
         | TimestepsChange
         | ConstraintsChange
+        | ComponentsChange
         | None,
         title: str,
         *,
@@ -930,6 +958,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """
         _, name = _build_segments(write_request.key)
         document = self._build_document_for_write(write_request, name, parent_sha)
+        keeps_parent_partitions = self._keeps_parent_partitions(
+            write_request, name, parent_sha, document
+        )
         with TemporaryDirectory() as scratch:
             save = _Save(
                 document,
@@ -942,14 +973,30 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 restored_from=write_request.restored_from,
                 reader=self._build_incoming_series_reader(write_request, document),
                 series_values=write_request.series_values,
-                carried_from=self._build_carried_series(
-                    write_request, document, parent_sha, Path(scratch)
-                ),
+                carried_from=None
+                if keeps_parent_partitions
+                else self._build_carried_series(write_request, document, parent_sha, Path(scratch)),
                 removed_series=write_request.removed_series,
                 kept_timesteps=write_request.kept_timesteps,
-                keeps_parent_partitions=isinstance(write_request.content, ConstraintsChange),
+                series_sources=write_request.series_sources,
+                keeps_parent_partitions=keeps_parent_partitions,
             )
             return self._write_version(write_request.key, save)
+
+    def _keeps_parent_partitions(
+        self,
+        write_request: _WriteRequest,
+        name_segment: str,
+        parent_sha: str,
+        document: dict[str, Any],
+    ) -> bool:
+        content = write_request.content
+        if isinstance(content, ConstraintsChange):
+            return True
+        if not isinstance(content, ComponentsChange):
+            return False
+        parent = self._read_document_at_commit(name_segment, parent_sha)
+        return is_kept_in_place(document_without_results(parent), document)
 
     def _build_document_for_write(
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
@@ -977,6 +1024,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
+        if isinstance(content, ComponentsChange):
+            validate_components_change(write_request.key, content, list_parent_holdings(parent))
+            return build_document_with_components(parent, content)
         return cleared
 
     def _build_incoming_series_reader(
@@ -1007,9 +1057,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> StoredSeries | None:
         """The parent version's parquet, unpacked from its commit, narrowed to the
         partitions the new document still names. A whole model holds every number it
-        names, so it carries nothing forward, and a constraints change carries the parent's
-        partitions by their blobs."""
-        if isinstance(write_request.content, (NetworkModel, ConstraintsChange)):
+        names, so it carries nothing forward."""
+        if isinstance(write_request.content, NetworkModel):
             return None
         return _git.extract_series(
             self._root,

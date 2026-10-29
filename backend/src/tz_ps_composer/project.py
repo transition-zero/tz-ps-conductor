@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
+    ComponentsChange,
     ConstraintsChange,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
@@ -47,6 +48,7 @@ from tz_ps_composer.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_composer.network import Network
+from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_composer.series_patch import (
     SeriesChangeStaging,
     SeriesItem,
@@ -260,6 +262,41 @@ class Project:
     def get_network(self, name: str, *, version_id: VersionId | None = None) -> Network:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
+
+    def get_network_without_series_values(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks, read from its stored document, for a caller that
+        edits or solves its components and reads none of their series' values. Raises what
+        ``get_network`` raises."""
+        key = NetworkKey(project=self.name, name=name)
+        network = NetworkWithoutSeriesValues.build_from_document(
+            self._warehouse.networks.get_document(key, version_id=version_id)
+        )
+        network._set_projects(self._projects)
+        return network
+
+    def update_components(
+        self,
+        name: str,
+        change: ComponentsChange,
+        *,
+        title: str,
+        description: str = "",
+        parent_version_id: VersionId,
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Write ``change``, built against ``parent_version_id``, as a new version of one of
+        this project's networks. No series value is read or written. Raises what
+        ``NetworkWarehouse.update`` raises for a ``ComponentsChange``."""
+        return self._warehouse.networks.update(
+            NetworkKey(project=self.name, name=name),
+            change,
+            title,
+            description=description,
+            parent_version_id=parent_version_id,
+            expected_version_id=expected_version_id,
+        )
 
     def get_network_no_series(
         self,

@@ -59,6 +59,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
     UpdateRequest,
     build_attempt_staging_key,
     build_change_without_outputs,
+    build_components_change,
     build_constraints_change,
     build_fields,
     build_model_change,
@@ -134,6 +135,7 @@ from tz_ps_datawarehouse.errors import (
 )
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
+    ComponentsChange,
     ConstraintsChange,
     SeriesChange,
     SolveResult,
@@ -257,6 +259,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         | SeriesChange
         | TimestepsChange
         | ConstraintsChange
+        | ComponentsChange
         | None,
         title: str,
         *,
@@ -699,6 +702,8 @@ async def _build_person_change(
         return await build_sliced_change(connection, parent, request, content)
     if isinstance(content, ConstraintsChange):
         return await build_constraints_change(connection, parent, request, content)
+    if isinstance(content, ComponentsChange):
+        return await build_components_change(connection, parent, request, content)
     return await build_change_without_outputs(connection, parent, request)
 
 

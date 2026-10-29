@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -15,6 +17,7 @@ from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
+    ComponentKey,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -24,6 +27,10 @@ from tz_ps_models import (
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_ports import NetworkHandover
 
+from tz_ps_datawarehouse.adapters.outbound._components_change import (
+    ParentHoldings,
+    validate_components_change,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
@@ -41,7 +48,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     write_staged_series,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import VersionAt
+from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    VersionAt,
+    build_component_values_without_series_query,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     Change,
     VersionFields,
@@ -51,19 +61,25 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     read_version_keys,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import (
+    RenamedSeries,
     SlicedSeries,
     StagedSeries,
     build_value_keys,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
+    SERIES,
     IncomingModel,
+    StoredValue,
     ValueKey,
     build_incoming_components_and_values,
     build_incoming_model,
     is_output,
+    parse_stored_value,
 )
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     ConstraintsChange,
+    PutComponent,
     SeriesChange,
     SolveResult,
     TimestepsChange,
@@ -74,7 +90,15 @@ from tz_ps_datawarehouse.warehouse import (
 @dataclass(frozen=True)
 class UpdateRequest:
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
+    content: (
+        NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | ComponentsChange
+        | None
+    )
     title: str
     status: NetworkStatus | None
     description: str
@@ -95,7 +119,13 @@ class Staged:
 def write_staged_content(
     attachment: PostgresqlAttachment,
     key: NetworkKey,
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None,
+    content: NetworkModel
+    | SolveResult
+    | SeriesChange
+    | TimestepsChange
+    | ConstraintsChange
+    | ComponentsChange
+    | None,
 ) -> Staged | None:
     """Raises before anything is staged when a solve's status or a series' indexes are
     not valid."""
@@ -208,6 +238,140 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         timesteps=tuple(parent.row.timesteps),
         constraints=tuple(parent.row.constraints),
     )
+
+
+async def build_components_change(
+    connection: AsyncConnection,
+    parent: VersionAt,
+    request: UpdateRequest,
+    content: ComponentsChange,
+) -> tuple[Change, VersionFields]:
+    """Reads the keys of the parent's rows and the values of the components the change puts,
+    and no series' numbers. Raises ComponentsChangeRefusedError before anything is
+    written."""
+    in_parent = await read_version_keys(connection, parent.lineage)
+    validate_components_change(request.key, content, _build_parent_holdings(in_parent))
+    put = {held.component.component_key: held for held in content.put_components}
+    held = await _read_static_values(
+        connection, parent, [key for key in put if key in in_parent.components]
+    )
+    incoming = _build_incoming_static_values(content.put_components, parent.row.framework_name)
+    change = Change(
+        added_components=frozenset(put.keys() - in_parent.components.keys()),
+        removed_components=tuple(
+            in_parent.components[key] for key in sorted(content.removed_components)
+        ),
+        added_values={
+            key: value for key, value in incoming.items() if _find_value(held, key) != value
+        },
+        removed_values=_build_removed_row_ids(
+            in_parent.outputs,
+            _list_value_rows_of(in_parent, content.removed_components),
+            tuple(row_id for key, (row_id, value) in held.items() if incoming.get(key) != value),
+            _list_series_put_aside(in_parent, put),
+        ),
+        copied_values=_build_renamed_series(in_parent, content.put_components),
+    )
+    fields = _build_cleared_fields(parent, request)
+    if content.network_description is not None:
+        fields = replace(fields, network_description=content.network_description)
+    return change, fields
+
+
+def _build_parent_holdings(in_parent: VersionKeys) -> ParentHoldings:
+    return ParentHoldings(
+        set(in_parent.components),
+        {
+            _identity_of(key)
+            for key, value in in_parent.values.items()
+            if value.is_series and not value.is_output
+        },
+    )
+
+
+async def _read_static_values(
+    connection: AsyncConnection, parent: VersionAt, components: list[ComponentKey]
+) -> dict[ValueKey, tuple[int, StoredValue]]:
+    if not components:
+        return {}
+    rows = await connection.execute(
+        build_component_values_without_series_query(parent.lineage, components)
+    )
+    return {
+        ValueKey(row.component_type, row.component_name, row.attribute, row.is_unmapped): (
+            row.row_id,
+            parse_stored_value(row),
+        )
+        for row in rows
+        if row.value_kind != SERIES
+    }
+
+
+def _find_value(
+    held: Mapping[ValueKey, tuple[int, StoredValue]], key: ValueKey
+) -> StoredValue | None:
+    found = held.get(key)
+    return None if found is None else found[1]
+
+
+def _build_incoming_static_values(
+    put_components: tuple[PutComponent, ...], framework_name: str
+) -> dict[ValueKey, StoredValue]:
+    """Each value of the put components as a whole model's save stores it, less the
+    outputs, which an edit drops."""
+    components = [held.component for held in put_components]
+    document = {
+        "components": [component.serialize_stored_body("json") for component in components],
+        "parameters": [
+            {"component_type": component.component_type, "component_name": component.name, **body}
+            for component in components
+            for body in component.serialize_parameters("json")
+        ],
+    }
+    values = build_incoming_components_and_values(document, {}).values
+    return {key: value for key, value in values.items() if not is_output(framework_name, key)}
+
+
+def _list_value_rows_of(
+    in_parent: VersionKeys, components: AbstractSet[ComponentKey]
+) -> tuple[int, ...]:
+    return tuple(
+        value.row_id for key, value in in_parent.values.items() if _owner_of(key) in components
+    )
+
+
+def _list_series_put_aside(
+    in_parent: VersionKeys, put: Mapping[ComponentKey, PutComponent]
+) -> tuple[int, ...]:
+    """Each input series of a put component's key that the put component does not keep."""
+    return tuple(
+        value.row_id
+        for key, value in in_parent.values.items()
+        if value.is_series
+        and _owner_of(key) in put
+        and _identity_of(key) not in put[_owner_of(key)].kept_series
+    )
+
+
+def _owner_of(key: ValueKey) -> ComponentKey:
+    return ComponentKey(name=key.component_name, component_type=key.component_type)
+
+
+def _identity_of(key: ValueKey) -> SeriesIdentity:
+    return SeriesIdentity(key.component_type, key.component_name, key.attribute)
+
+
+def _build_renamed_series(
+    in_parent: VersionKeys, put_components: tuple[PutComponent, ...]
+) -> RenamedSeries:
+    """A kept series of another component is copied under the put component's name."""
+    renamed = [
+        (in_parent.values[ValueKey(*source, is_unmapped=False)].row_id, held.component.name)
+        for held in put_components
+        for source in sorted(held.kept_series)
+        if source.component_name != held.component.name
+    ]
+    return RenamedSeries(tuple(row_id for row_id, _ in renamed), tuple(name for _, name in renamed))
 
 
 async def build_sliced_change(

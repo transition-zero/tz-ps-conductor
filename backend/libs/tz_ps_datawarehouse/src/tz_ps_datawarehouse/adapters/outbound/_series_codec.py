@@ -66,6 +66,8 @@ _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 
 _KEPT_TIMESTEPS = "kept_timesteps"
 
+_SOURCE_NAME = "source_component_name"
+
 _Parquet = TypeVar("_Parquet", "StoredObject", "StoredSeries")
 
 
@@ -80,16 +82,24 @@ class SeriesToCopy(Generic[_Parquet]):
     """The source's timestep indexes to copy, in the order the copy numbers them from 0.
     None copies every row as it is."""
 
+    sources: Mapping[SeriesIdentity, SeriesIdentity] = field(default_factory=dict)
+    """The series whose rows a series of ``series`` takes, when it is not the series
+    itself: a renamed component's. Only the component name may differ."""
+
     @classmethod
     def build_if_any(
         cls,
         parquet: _Parquet | None,
         series: Sequence[SeriesIdentity],
         kept_timesteps: tuple[int, ...] | None = None,
+        sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
     ) -> SeriesToCopy[_Parquet] | None:
         if parquet is None or not series:
             return None
-        return cls(parquet, list(series), kept_timesteps)
+        return cls(parquet, list(series), kept_timesteps, dict(sources or {}))
+
+    def find_source(self, identity: SeriesIdentity) -> SeriesIdentity:
+        return self.sources.get(identity, identity)
 
 
 @dataclass(frozen=True)
@@ -320,10 +330,11 @@ class StoredSeries:
     """One version's long series as parquet: a directory partitioned by component type
     and attribute.
 
-    A constraints change keeps its parent's partitions as they are; every other write
-    makes its own. Two writes of the same rows do not give the same bytes, because DuckDB's
-    parquet writer is not deterministic once it writes in parallel, so nothing may assume
-    a written partition matches the version before it.
+    A constraints change, and a change of components that keeps every series in place,
+    keeps its parent's partitions as they are; every other write makes its own. Two writes
+    of the same rows do not give the same bytes, because DuckDB's parquet writer is not
+    deterministic once it writes in parallel, so nothing may assume a written partition
+    matches the version before it.
     """
 
     location: Path
@@ -443,8 +454,8 @@ def _create_wanted_tables(
     if copy_from_update is not None and copy_from_update.series:
         _create_wanted_table(connection, copy_from_update.series, _WANTED_FROM_THE_UPDATE)
     if copy_from_previous_version is not None and copy_from_previous_version.series:
-        _create_wanted_table(
-            connection, copy_from_previous_version.series, _WANTED_FROM_THE_PREVIOUS_VERSION
+        _create_wanted_sources_table(
+            connection, copy_from_previous_version, _WANTED_FROM_THE_PREVIOUS_VERSION
         )
         if copy_from_previous_version.kept_timesteps is not None:
             _create_kept_timesteps_table(connection, copy_from_previous_version.kept_timesteps)
@@ -494,6 +505,19 @@ def _create_wanted_table(
     )
 
 
+def _create_wanted_sources_table(
+    connection: duckdb.DuckDBPyConnection, copy: SeriesToCopy[StoredSeries], table: str
+) -> None:
+    """As ``_create_wanted_table``, with the component name each series takes its rows
+    from."""
+    columns = ", ".join(f"{name} VARCHAR" for name in (*_IDENTITY_COLUMNS, _SOURCE_NAME))
+    connection.execute(f"CREATE TABLE {table} ({columns})")
+    connection.executemany(
+        f"INSERT INTO {table} VALUES (?, ?, ?, ?)",
+        [[*identity, copy.find_source(identity).component_name] for identity in copy.series],
+    )
+
+
 def _build_update_rows_query(table: str) -> str:
     return (
         f"SELECT {', '.join(SERIES_COLUMNS)} "
@@ -506,13 +530,17 @@ def _build_previous_version_rows_query(
     parquet: StoredSeries, table: str, renumbers: bool = False
 ) -> str:
     """``hive_partitioning`` because the component type and the attribute are in the
-    directory names, not in the files. ``renumbers`` joins the table
+    directory names, not in the files. The join names each row by the series that takes
+    it, which ``_create_wanted_sources_table`` lists. ``renumbers`` joins the table
     ``_create_kept_timesteps_table`` made, which drops every other timestep."""
     partitions = encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
     held = (
-        f"SELECT {', '.join(SERIES_COLUMNS)} "
-        f"FROM read_parquet({partitions}, hive_partitioning=true) "
-        f"SEMI JOIN {table} USING ({', '.join(_IDENTITY_COLUMNS)})"
+        "SELECT stored.component_type, wanted.component_name, stored.attribute, "
+        "stored.timestep_index, stored.value "
+        f"FROM read_parquet({partitions}, hive_partitioning=true) AS stored "
+        f"JOIN {table} AS wanted ON stored.component_type = wanted.component_type "
+        f"AND stored.component_name = wanted.{_SOURCE_NAME} "
+        "AND stored.attribute = wanted.attribute"
     )
     if not renumbers:
         return held

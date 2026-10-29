@@ -49,6 +49,7 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    ComponentsChange,
     ConstraintsChange,
     SeriesChange,
     SolveResult,
@@ -132,6 +133,7 @@ class SyncNetworkWarehouse:
         | SeriesChange
         | TimestepsChange
         | ConstraintsChange
+        | ComponentsChange
         | None,
         title: str,
         *,

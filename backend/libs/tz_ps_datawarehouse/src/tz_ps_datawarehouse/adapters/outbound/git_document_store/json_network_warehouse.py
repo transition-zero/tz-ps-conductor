@@ -57,6 +57,13 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._components_change import (
+    build_document_with_components,
+    is_kept_in_place,
+    list_parent_holdings,
+    list_renamed_series,
+    validate_components_change,
+)
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
@@ -126,6 +133,7 @@ from tz_ps_datawarehouse.errors import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     ConstraintsChange,
     NetworkWarehouse,
     SeriesChange,
@@ -146,7 +154,15 @@ class _NewVersion:
     """What one call to update makes the stored version hold."""
 
     key: NetworkKey
-    content: NetworkModel | SolveResult | SeriesChange | TimestepsChange | ConstraintsChange | None
+    content: (
+        NetworkModel
+        | SolveResult
+        | SeriesChange
+        | TimestepsChange
+        | ConstraintsChange
+        | ComponentsChange
+        | None
+    )
     status: NetworkStatus | None
 
     @property
@@ -165,6 +181,12 @@ class _NewVersion:
     def series_values(self) -> dict[SeriesIdentity, FloatArray]:
         if isinstance(self.content, NetworkModel):
             return dict(self.content.iterate_series_values())
+        return {}
+
+    @property
+    def series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
+        if isinstance(self.content, ComponentsChange):
+            return list_renamed_series(self.content)
         return {}
 
 
@@ -290,6 +312,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
         series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
+        series_sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
     ) -> None:
         """The same write, for a caller that holds a document and not a NetworkModel."""
         record = build_split_record(
@@ -301,6 +324,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             removed_series,
             kept_timesteps,
             series_values,
+            series_sources,
         )
         self._write_record(path, _with_import_id(record, authoring_import_id))
 
@@ -417,6 +441,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         | SeriesChange
         | TimestepsChange
         | ConstraintsChange
+        | ComponentsChange
         | None,
         title: str,
         *,
@@ -433,6 +458,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         # discards the first's write.
         with self._hold_existing_record(key) as path:
             self._validate_current_version(path, key, expected_version_id)
+            if isinstance(content, ComponentsChange):
+                self._validate_built_on_the_stored_version(path, key, parent_version_id)
             info = self._write_the_replacement_version(path, _NewVersion(key, content, status))
         self._log_the_write(key, info, content)
         return info
@@ -442,7 +469,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         created_at = StoredNetwork.created_at_in(path)
         payload = StoredNetwork.payload_in(path)
         document = self._build_document_for_write(payload, path, new)
-        if isinstance(new.content, ConstraintsChange):
+        if self._keeps_held_partitions(payload, path, new, document):
             self._write_document_onto_held_partitions(path, document, created_at)
         else:
             self._write_document(
@@ -454,8 +481,19 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 new.removed_series,
                 new.kept_timesteps,
                 series_values=new.series_values,
+                series_sources=new.series_sources,
             )
         return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
+
+    def _keeps_held_partitions(
+        self, payload: dict[str, Any], path: Path, new: _NewVersion, document: dict[str, Any]
+    ) -> bool:
+        if isinstance(new.content, ConstraintsChange):
+            return True
+        if not isinstance(new.content, ComponentsChange):
+            return False
+        parent = document_without_results(self._build_document(payload, path))
+        return is_kept_in_place(parent, document)
 
     def _build_carried_series(
         self, payload: dict[str, Any], path: Path, new: _NewVersion
@@ -493,6 +531,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_kept_timesteps(cleared, content.keep_indices)
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
+        if isinstance(content, ComponentsChange):
+            validate_components_change(new.key, content, list_parent_holdings(parent))
+            return build_document_with_components(parent, content)
         return cleared
 
     def _build_incoming_series_reader(
@@ -527,6 +568,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         | SeriesChange
         | TimestepsChange
         | ConstraintsChange
+        | ComponentsChange
         | None,
     ) -> None:
         if not isinstance(content, SolveResult):
@@ -629,6 +671,17 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _build_stored_series(self, payload: dict[str, Any], path: Path) -> StoredSeries:
         name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
         return StoredSeries(build_series_directory(path, name), self._limits)
+
+    def _validate_built_on_the_stored_version(
+        self, path: Path, key: NetworkKey, parent_version_id: VersionId
+    ) -> None:
+        """A change names its own parent, and this backend holds one version to apply it
+        to."""
+        if parent_version_id == VersionId.LATEST:
+            return
+        found = self._read_version_id(path)
+        if parent_version_id != found:
+            raise_logged(logger, VersionConflictError(key, parent_version_id, found))
 
     def _validate_current_version(
         self, path: Path, key: NetworkKey, expected_version_id: VersionId | None

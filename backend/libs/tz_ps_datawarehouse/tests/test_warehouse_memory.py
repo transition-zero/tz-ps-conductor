@@ -162,6 +162,14 @@ def test_each_value_an_edit_adds_holds_a_few_bytes(storages: _Storages) -> None:
     assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
 
 
+def test_each_value_a_change_of_components_adds_holds_a_few_bytes(storages: _Storages) -> None:
+    # Act
+    growth = _measure_each_added_value(storages, ["add", "change"])
+
+    # Assert
+    assert growth.bytes <= _WRITE_BYTES_FOR_EACH_ADDED_VALUE, growth.description
+
+
 def _read_limit() -> int:
     if sys.platform == "darwin":
         return _MACOS_READ_BYTES_FOR_EACH_ADDED_VALUE

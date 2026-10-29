@@ -480,7 +480,7 @@ def _update_network_description(
 ) -> None:
     if holder.get_network_record(name).description == description:
         return
-    network = holder.get_network(name)
+    network = holder.get_network_without_series_values(name)
     # Another write may have set this description since the record was read.
     if network.description == description:
         return
@@ -1413,7 +1413,7 @@ def create_component(
 ) -> schemas.ComponentWrite:
     _validate_component_name(body.name)
     _validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
@@ -1502,7 +1502,7 @@ def update_component(
     if patch.name is not None:
         _validate_component_name(patch.name)
     _validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     if "component_type" in patch.model_fields_set:
@@ -1558,7 +1558,7 @@ def delete_component(
     if_match: IfMatch = None,
     cascade: bool = False,
 ) -> schemas.ComponentWrite:
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     held = _get_component(
         network, _get_path_component_type(spellings, component_type), component_name
@@ -1699,7 +1699,7 @@ def edit_components(
     for index, operation in enumerate(batch.operations):
         with _locate_operation(index):
             _validate_operation_body(operation)
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     edits = _ComponentEdits(network)
     with _refuse_a_stale_read_before_a_refusal(network, if_match):
         for index, operation in enumerate(batch.operations):
@@ -2669,7 +2669,7 @@ def create_run(
     idempotency_key: IdempotencyKey = None,
     if_match: IfMatch = None,
 ) -> schemas.Run:
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     _refuse_a_stale_if_match(network, if_match)
     submitted = network.solve(
         params=(body or schemas.RunCreate()).solve_params,
@@ -2864,10 +2864,10 @@ def _build_failure_reason(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _get_network(
-    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
+def _get_network_without_series_values(
+    project: str, name: str, projects: ProjectFactory
 ) -> Network:
-    return projects.get(project).get_network(name, version_id=version_id)
+    return projects.get(project).get_network_without_series_values(name)
 
 
 def _get_network_no_series(
