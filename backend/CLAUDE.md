@@ -1053,6 +1053,9 @@ above and stand as they are.
 - **`step` keeps its noun name.** It is the decorator that makes a function a workflow step,
   as in `@step(name="workflow.load", version=1)`. `tests/test_function_verbs.py` names it in
   `_EXCEPTIONS`.
+- **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
+  `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
+  part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
 
 ## Coding practices
 
