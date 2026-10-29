@@ -63,6 +63,9 @@ class NewVersionTarget(BaseModel):
 
 
 class HandoverTarget(BaseModel):
+    """A run replaces the network at ``keys``, and a write that fails leaves neither object
+    there, also when ``keys`` held a network before."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     kind: Literal["handover"] = "handover"
