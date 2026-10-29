@@ -124,8 +124,11 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 
 @pytest.fixture()
-def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
+def warehouse(
+    postgresql_url: str, tmp_path: Path, record_postgresql_run: Callable[[str], None]
+) -> Iterator[Warehouse]:
     with _start_warehouse(postgresql_url, tmp_path, PostgresqlLimits()) as built:
+        record_postgresql_run(RUN)
         yield built
 
 
@@ -865,10 +868,12 @@ seconds."""
 
 
 def test_a_publish_succeeds_on_a_pool_of_one_connection(
-    postgresql_url: str, tmp_path: Path
+    postgresql_url: str, tmp_path: Path, record_postgresql_run: Callable[[str], None]
 ) -> None:
     # Arrange
     with _start_warehouse(postgresql_url, tmp_path, ONE_CONNECTION) as warehouse:
+        record_postgresql_run(RUN)
+
         # Act
         published = _publish(warehouse, _solved_handover({GAS_P: (5.0, 6.0)}))
 

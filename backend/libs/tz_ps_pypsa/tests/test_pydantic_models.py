@@ -13,7 +13,6 @@ import json
 import sys
 from collections.abc import Callable
 from math import inf
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -30,6 +29,7 @@ from tz_ps_pypsa.models import (
     TransformerType,
 )
 from tz_ps_pypsa.registry import Attribute
+from tz_ps_testing.paths import BACKEND
 
 
 def _held(value: object) -> object:
@@ -42,10 +42,7 @@ Row = Callable[..., dict[str, str]]
 
 
 def _load_generator() -> ModuleType:
-    # This test lives in the tz_ps_pypsa member (libs/tz_ps_pypsa/tests/); the
-    # generator it exercises stays at the backend/ level (workspace tooling that
-    # writes into this library). parents[3] is backend/, four levels up.
-    path = Path(__file__).parents[3] / "ci_scripts" / "generate_pydantic_models.py"
+    path = BACKEND / "ci_scripts" / "generate_pydantic_models.py"
     spec = importlib.util.spec_from_file_location("generate_pydantic_models", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

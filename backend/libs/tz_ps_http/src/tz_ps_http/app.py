@@ -72,9 +72,9 @@ from tz_ps_composer import (
     get_runner,
     get_warehouse,
     start_root_lock,
+    stop_persistence,
     stop_root_lock,
     stop_runner,
-    stop_warehouse,
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.release import get_release
@@ -683,7 +683,7 @@ async def _stop_dependencies() -> None:
         await asyncio.to_thread(stop_runner)
     finally:
         try:
-            await asyncio.to_thread(stop_warehouse)
+            await asyncio.to_thread(stop_persistence)
         finally:
             try:
                 await asyncio.to_thread(stop_telemetry)
@@ -695,7 +695,7 @@ async def _stop_dependencies_after_a_failure() -> None:
     """Logs a failed stop rather than raising it, so it cannot replace the error that is
     the reason the lifespan is ending. The runner stops before the warehouse, because
     get_runner can fail after DBOS launched, and its recovered workflows hold the warehouse."""
-    for stop in (stop_runner, stop_warehouse, stop_telemetry, stop_root_lock):
+    for stop in (stop_runner, stop_persistence, stop_telemetry, stop_root_lock):
         try:
             await asyncio.to_thread(stop)
         except Exception:

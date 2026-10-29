@@ -12,6 +12,7 @@ from typing import Any, NamedTuple, NoReturn
 
 from sqlalchemy import Row, Select, delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     CopiedFrom,
@@ -93,7 +94,12 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._saves import (
     update_current_version,
     write_change,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import NETWORK, PROJECT, VERSION
+from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
+    AUTHORING_RUN_FOREIGN_KEY,
+    NETWORK,
+    PROJECT,
+    VERSION,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
@@ -108,6 +114,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkNotFoundError,
     NetworkRenameNotSupportedError,
     ProjectNotFoundError,
+    RunNotFoundError,
     VersionConflictError,
     VersionNotFoundError,
 )
@@ -276,6 +283,17 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             return await _find_attempt_version(connection, network.network_id, attempt_id)
 
     async def _write_version(
+        self, request: UpdateRequest, parent_version_id: VersionId, staged: Staged | None
+    ) -> Row[Any]:
+        try:
+            return await self._write_version_in_one_transaction(request, parent_version_id, staged)
+        except IntegrityError as refusal:
+            if not isinstance(request.content, SolveResult) or not _is_an_unknown_run(refusal):
+                raise
+            run_id = request.content.authored_by.run_id
+            raise_logged(logger, RunNotFoundError(run_id), refusal)
+
+    async def _write_version_in_one_transaction(
         self, request: UpdateRequest, parent_version_id: VersionId, staged: Staged | None
     ) -> Row[Any]:
         async with self._engine.begin() as connection:
@@ -490,6 +508,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.connect() as connection:
             rows = (await connection.execute(statement)).all()
         return [NetworkKey(project=row._mapping[PROJECT_NAME], name=row.name) for row in rows]
+
+
+def _is_an_unknown_run(refusal: IntegrityError) -> bool:
+    driver_error = getattr(refusal.orig, "driver_exception", None)
+    return getattr(driver_error, "constraint_name", None) == AUTHORING_RUN_FOREIGN_KEY
 
 
 def _as_version_number(version_id: str) -> int | None:
