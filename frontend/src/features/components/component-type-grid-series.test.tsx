@@ -119,6 +119,36 @@ test("the series link in a column header takes Tab and Enter from the header cel
 	expect(cell).not.toHaveAttribute("aria-sort", "ascending");
 });
 
+test.each([
+	["a click", undefined],
+	["a Control-click", "Control"],
+	["a Meta-click", "Meta"],
+] as const)(
+	"%s on the series link in a column header does not sort the column",
+	async (_, modifier) => {
+		// Arrange
+		arrangeSeries({
+			series: {
+				generators: { p_max_pu: { "ES1-solar": 3, "ES1-ccgt": 3 } },
+			},
+		});
+		await renderComponentGrid();
+		const user = userEvent.setup();
+		const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
+		const link = within(cell).getByRole("link", { name: "2 series" });
+
+		// Act
+		if (modifier !== undefined) {
+			await user.keyboard(`{${modifier}>}`);
+		}
+		await user.click(link);
+
+		// Assert
+		expect(cell).not.toHaveAttribute("aria-sort", "ascending");
+		expect(cell).not.toHaveAttribute("aria-sort", "descending");
+	},
+);
+
 test("a header with one series says so in the singular", async () => {
 	// Arrange
 	arrangeSeries();
