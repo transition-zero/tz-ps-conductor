@@ -54,13 +54,17 @@ function arrange(
 	return { reads, patches };
 }
 
-async function choose(text: string, name = "sheet.csv") {
+async function choose(text: string, name = "sheet.csv", size?: number) {
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
 	);
+	const file = new File([text], name, { type: "text/csv" });
+	if (size !== undefined) {
+		Object.defineProperty(file, "size", { value: size });
+	}
 	await userEvent.upload(
 		dialog.getByLabelText("File", { selector: "input" }),
-		new File([text], name, { type: "text/csv" }),
+		file,
 	);
 	await act(async () => {});
 	return dialog;
@@ -74,6 +78,21 @@ const SHEET = csv(
 	"2030-01-01T01:00,0.2,0.6,9",
 	"2030-01-01T02:00,0.3,0.7,9",
 );
+
+test("a file over the cap is refused in the import's own words", async () => {
+	// Arrange
+	arrange();
+
+	// Act
+	const dialog = await choose(SHEET, "sheet.csv", 50_000_001);
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The file is over 50 MB, the most an import takes.",
+		),
+	).toBeInTheDocument();
+});
 
 test("columns are matched to generators by name, ignoring case, and each says what it will do", async () => {
 	// Arrange
