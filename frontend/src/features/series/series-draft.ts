@@ -117,6 +117,16 @@ export function badCells(
 	);
 }
 
+export function invalidCells(draft: SeriesDraft | undefined): number {
+	return changedSeries(draft).reduce(
+		(count, { cells }) =>
+			count +
+			Object.values(cells).filter((text) => readValue(text) === undefined)
+				.length,
+		0,
+	);
+}
+
 function isExtendedFloat(value: unknown): value is ExtendedFloat {
 	return (
 		typeof value === "number" ||
