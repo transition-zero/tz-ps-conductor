@@ -301,11 +301,16 @@ test("an edit nobody else made carries over with nothing to resolve", async () =
 	]);
 });
 
-test("a cascade delete reads its referrers at the new version in one request", async () => {
+test("cascade deletes read their referrers at the new version in one request", async () => {
 	// Arrange
 	arrange({ at: "v-9" });
 	const reads: { version: string | null; sent: ComponentReferrersQuery }[] = [];
 	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			HttpResponse.json(
+				componentPage([...AT_V9, AT_V8[1]], { versionId: "v-9" }),
+			),
+		),
 		getListComponentReferrersMockHandler(async ({ request }) => {
 			const sent = (await request.json()) as ComponentReferrersQuery;
 			const version = new URL(request.url).searchParams.get("version");
@@ -330,6 +335,7 @@ test("a cascade delete reads its referrers at the new version in one request", a
 			cascade: true,
 			referrers: [],
 		},
+		{ ...DELETE_COAL, cascade: true },
 	]);
 	await renderComponentGrid();
 
@@ -343,7 +349,12 @@ test("a cascade delete reads its referrers at the new version in one request", a
 	expect(reads).toEqual([
 		{
 			version: "v-9",
-			sent: { components: [{ type: "generators", name: "ES1-ccgt" }] },
+			sent: {
+				components: [
+					{ type: "generators", name: "ES1-ccgt" },
+					{ type: "generators", name: "ES1-coal" },
+				],
+			},
 		},
 	]);
 });

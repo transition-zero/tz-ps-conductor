@@ -109,7 +109,7 @@ def list_referrers(
 ) -> list[Referrer]:
     """As ``ReferenceIndex.list_referrers``, for one target. Builds only the map it reads."""
     typed = _iterate_typed_components(components, declared)
-    return ReferenceIndex(_build_referring(typed), {}).list_referrers(target)
+    return ReferenceIndex(_build_referring(typed, target.name), {}).list_referrers(target)
 
 
 def list_dependents(
@@ -121,12 +121,14 @@ def list_dependents(
 
 
 def _build_referring(
-    typed: Iterable[tuple[ComponentModel, ComponentType]],
+    typed: Iterable[tuple[ComponentModel, ComponentType]], named: str | None = None
 ) -> dict[_Target, list[_ReferringAttribute]]:
+    """``named`` keeps only the values that name it, which one target's read needs alone."""
     referring: dict[_Target, list[_ReferringAttribute]] = {}
     for component, component_type in typed:
         values = component.metadata
-        for target, referrer in _iterate_named_targets(component.name, component_type, values):
+        found = _iterate_named_targets(component.name, component_type, values, named)
+        for target, referrer in found:
             attribute = _ReferringAttribute(component.component_key, referrer)
             referring.setdefault(target, []).append(attribute)
     return referring
@@ -159,10 +161,15 @@ def _iterate_typed_components(
 
 
 def _iterate_named_targets(
-    name: str, component_type: ComponentType, values: dict[str, MetadataValue]
+    name: str,
+    component_type: ComponentType,
+    values: dict[str, MetadataValue],
+    named: str | None = None,
 ) -> Iterator[tuple[_Target, Referrer]]:
+    """A value is compared with ``named`` before its reference is looked up, which is the
+    costly step."""
     for attribute, value in values.items():
-        if not isinstance(value, str):
+        if not isinstance(value, str) or (named is not None and value != named):
             continue
         reference = component_type.find_reference(attribute)
         if reference is None or reference.kind is not ReferenceKind.COMPONENT:
