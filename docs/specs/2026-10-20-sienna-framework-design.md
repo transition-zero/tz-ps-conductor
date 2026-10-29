@@ -108,7 +108,11 @@ HDF5 layout, schema behaviour) stay provisional until the spike confirms them.
 the corrections on 20 October 2026. Decisions 2, 3, 4, 8, 10, 11, 13, 14, 16, 17, 18, 19,
 20, 23 and 37 below carry them, each marked where it changed.
 
-### 1. Where the solver runtime runs - **Decided**
+### 1. Where the solver runtime runs - **Reversed**
+
+**Reversed for the runtime image:** the runtime is an OCI image that Composer runs as a
+container on a laptop. "Decisions settled for the runtime image" holds the decision, and
+decisions 39 to 41 hold what it left Open. The text below is the decision as it was.
 
 A `julia` subprocess, everywhere. On a laptop, `tz-ps-composer provision sienna` installs
 Julia with `juliaup` into `~/tz-ps-composer/runtimes/sienna/`, instantiates the project and
@@ -386,6 +390,10 @@ against them. No workflow publishes a Composer image yet; publishing both images
 release issue.
 
 **Decided:** by @jed72, 2026-10-20.
+
+**Changed for the runtime image:** the `-sienna` image copies the Julia install, the depot
+and the sysimage from the runtime image, and the two Julia build stages go ("Decisions
+settled for the runtime image"). How it starts the runtime is decision 40.
 
 ### 18. Limits, phases and time - **Decided**
 
@@ -1147,6 +1155,210 @@ decision.
   fails when a solver has no solve runtime.
 - **`cancelled` follows `invalid`** in `FailureReason` and in the contract's enum, as
   `invalid` follows `unknown`.
+
+### Decisions settled for the runtime image
+
+The owner settled these on 29 October 2026, after rungs 1 to 10 were built and pushed for
+review. They reverse decision 1 and change decisions 17, 18, 24 and 33. Decision 39 below is
+settled. Decisions 40 and 41 are Open, and rungs 8 and 9 are rebuilt only after they are
+settled.
+
+- **Decision 1 is reversed.** The Sienna solver runtime is an OCI image, not a `julia`
+  that each machine provisions. The `sienna-runtime` workflow builds it for `linux/amd64`
+  and `linux/arm64` on GitHub-hosted Linux runners, pushes one multi-architecture manifest
+  to GHCR, and `backend/runtimes/sienna/pins.toml` pins that manifest by digest.
+- **On a laptop, Composer runs the runtime as a container through the Docker CLI,** which
+  Podman also provides. The run directory is bind-mounted into the container.
+- **`tz-ps-composer provision sienna` pulls the pinned image.** It builds nothing. A
+  Sienna version bump is a new image and a new digest in `pins.toml`, in a reviewed commit.
+- **The runtime protocol does not change:** the three input files in the run directory,
+  `::phase` lines on stdout, `result.json` and `results.parquet`, and the exit status. Only
+  the command that starts the runtime and the way it is ended change.
+- **The `-sienna` image copies the Julia install, the depot and the sysimage from the
+  runtime image** (`COPY --from`) and does not build them. The Dockerfile's
+  `sienna-instantiate` and `sienna-sysimage` stages go. How the hosted image starts the
+  runtime is decision 40.
+- **The licence boundary of decision 2 holds.** The runtime is still a separate program
+  that talks to Composer only through files and an exit status. GenX (GPL-2.0) takes the
+  same shape from its start: an image built and distributed from its own repository.
+
+Reasons:
+
+- One build of the runtime, on free hosted runners: the repository is about to become
+  public, which gives 4 vCPU and 16 GB on both Linux architectures. There is no macOS or
+  Windows sysimage build, so no self-hosted Mac runner for the runtime.
+- No user builds a sysimage. Today a provision takes 20 to 25 minutes and up to about
+  12 GB of memory (finding 8).
+- GenX gets a separately distributed image from the start.
+- The hosted image stops rebuilding what the runtime image already holds.
+
+**What this replaces.** Decision 1's rejection of "an OCI launcher that runs `docker run`"
+was for Cloud Run, which gives a container no Docker socket. That reason still holds for the
+hosted service (decision 40), not for a laptop. These parts of the design change when
+decisions 39 to 41 are settled, and until then read as before:
+
+- decision 17, the image, and the Dockerfile stages it names;
+- decision 18 and "Decisions settled after #901": the runtime no longer inherits the solve
+  process's memory limit, because the container is a child of the container daemon, not of
+  the solve process (decision 41);
+- decision 24: a cancel ends the solve process's group or job, which ends the `docker`
+  client but not the container (decision 41);
+- decision 33: process records come back as container labels (decision 41);
+- "The runtime protocol, as the spike found it": the `process` block.
+
+**The sysimage must name its CPU targets.** `build_sysimage.jl` passes no `cpu_target`, so
+PackageCompiler builds for the CPU of the machine that builds it. An image built on a hosted
+runner and run on another CPU then fails to load the sysimage or compiles again at start.
+The build must name a generic target for each architecture, as Julia's own release builds
+do. This also holds for today's `-sienna` image.
+
+### 39. The laptop prerequisite - **Decided**
+
+A laptop needs a container runtime to solve a Sienna network. PyPSA and Calliope do not.
+The question is which container CLIs Composer supports, how a missing one is reported, and
+what the README says.
+
+- **Option A: the Docker CLI only.** Composer runs `docker`. Docker Desktop, Colima,
+  OrbStack, Rancher Desktop and Podman's `docker` alias all provide it. One command to
+  test. A Podman user without the alias sees "no container runtime".
+- **Option B: Docker, then Podman.** Composer looks for `docker` on `PATH`, then
+  `podman`, and a config key `sienna.container_cli` overrides the search. The two take the
+  same arguments for everything the launcher uses (`run`, `stop`, `ps`, `pull`,
+  `image inspect`, `--label`, `--memory`, `-v`). The differences are in ownership of bind
+  mounts (rootless Podman maps the container's root to the user) and in the daemon check.
+- **Option C: B, and Apple's `container`.** Apple's CLI runs each container in its own
+  light VM on macOS 26 and Apple silicon only. Its arguments differ, so it needs a second
+  command builder and a second set of tests.
+
+How a missing runtime is found and reported, for every option. `is_provisioned()` is false
+when any of these fails, and the run fails `solver_not_provisioned` with a detail that names
+the remedy:
+
+| Check | Remedy in the detail |
+|---|---|
+| No container CLI on `PATH` | Install Docker Desktop or Podman. |
+| The CLI is found but its daemon or VM does not answer (`docker version` fails) | Start Docker Desktop, or `podman machine start`. |
+| The pinned image is not present (`docker image inspect <name>@<digest>` fails) | Run `tz-ps-composer provision sienna`. |
+
+The checks start a process and can take a second when the daemon is slow, so the answer is
+cached for a short time. The capability that the run page reads (`GET /api/capabilities`)
+can use the three cases as three `reason` slugs. A new slug is a contract change. The
+desktop app has no Sienna code today; it shows the capability's `detail` as it shows any
+other.
+
+**README wording.** "Run fully locally with no dependency" becomes: "Run fully locally. A
+developer can install, run and complete a full workflow on their own machine without cloud
+resources. PyPSA and Calliope need nothing else. Sienna needs a container runtime, such as
+Docker Desktop or Podman, and one image pull."
+
+**Recommendation:** B. It covers the two CLIs that people use, at the cost of one
+`if`, and the config key is the override for a CLI that is in neither place. Apple's
+`container` waits until someone asks for it.
+
+Option B. Composer looks for `docker`, then `podman`, and `sienna.container_cli` overrides
+the search.
+
+**Decided:** by @jed72, 2026-10-29.
+
+### 40. The hosted mode - **Open**
+
+Cloud Run gives a container no Docker socket, so the hosted service cannot start a
+container per solve. Today, with the runtime baked in, c_sys5 reaches `solving` 3.6 s after
+launch on a warm file cache and 14.2 s on a cold one (finding 8, on an M3 Max; not measured
+on Linux or on Cloud Run).
+
+- **Option A: the hosted image keeps the runtime baked in.** The `-sienna` image copies the
+  runtime image's files and starts `julia` as a subprocess of the solve process, as now.
+  Start time does not change. There are two launch paths: a container on a laptop and a
+  subprocess in the image. Both build the same `julia` arguments; only the prefix and the
+  way the runtime is ended differ. Each path needs its own tests, and the hosted path keeps
+  today's inherited memory limit.
+- **Option B: a Kubernetes Job per solve.** Hosting moves from Cloud Run to GKE. Start time
+  is pod scheduling, plus the image pull on a node that does not have it, plus the sysimage
+  load. The pull is the largest part: the runtime image is about 2 GB before compression
+  (finding 8's estimate). After the first pull on a node, the start is near today's warm
+  figure plus scheduling. The run directory cannot be bind-mounted from the API's
+  container, so it moves to a shared volume or the object store, and the protocol's "files
+  in a run directory" needs a second transport. One launch path everywhere.
+- **Option C: a long-lived runtime sidecar with a queue.** Cloud Run runs the runtime as a
+  second container in the same instance, and it takes solves from a queue. There is no
+  start time after the first solve: the sysimage stays loaded. But one Julia process serves
+  many solves, so a crash or an out-of-memory error in one solve ends the others, and the
+  protocol changes from one process per run to a request loop. That contradicts "the
+  runtime protocol does not change".
+- **Option D: a Cloud Run job execution per solve.** Hosting stays on Cloud Run. Each solve
+  starts a job execution of the runtime image. Start time is the execution's start plus the
+  image fetch. Neither is measured. The run directory moves to the object store, as in B.
+
+**Recommendation:** A. It is the only option that keeps today's start time and the hosted
+service as it is, and it is what decision 1 already decided for the image. B and D are
+the path when managed compute arrives, and C changes the protocol. The cost of A is the
+second launch path, and that cost is small because both paths build the same command.
+
+**Status:** Open.
+
+### 41. Ending a runtime, and its memory - **Open**
+
+A container belongs to the container daemon, not to the solve process's group or job.
+When `LocalProcessSolver` ends the solve process's group, the `docker` client ends, and the
+container keeps running. If Composer is killed outright, the container keeps running too.
+Decision 33 removed process records because the solve process's group ended the runtime.
+That is no longer true on a laptop.
+
+**Ending one runtime.** Each container gets a name derived from the solve, such as
+`tz-ps-sienna-<solve id>-<attempt>`, `--rm`, and `--init`, so that Julia does not run as
+PID 1 and ignore SIGTERM. A cancel then needs an explicit stop:
+
+- **Option A: the solve process stops it.** The solve process handles SIGTERM, runs
+  `docker stop --time <grace> <name>`, and then exits. A SIGKILL at the end of the grace
+  period stops nothing, so a sweep (below) is still needed.
+- **Option B: the API process stops it.** `LocalProcessSolver` ends the solve process's
+  group as now, then asks the solver to end what the solve left outside the group, through
+  a new role interface that it forwards as it forwards `build_solve_options`. For Sienna
+  that is `docker stop --time <grace> <name>`. The API process outlives the solve process,
+  so this works after a SIGKILL too.
+
+**Sweeping what is left.** Each container carries labels in place of decision 33's
+process records: `tz-ps-composer.runtime=sienna`, the owner's host, its PID and its process
+start time. At start-up, and on a timer, Composer lists the containers with that label
+(`docker ps --filter label=tz-ps-composer.runtime=sienna`). It stops each one whose owner
+is on this host and is dead, or whose owner PID now belongs to a process that started at
+another time. The daemon keeps the labels, so `discard_left_solve_directories` cannot
+delete them, which was decision 33's objection to process records. A container whose owner
+is on another host is never stopped.
+
+**Memory.** The runtime no longer inherits `RLIMIT_DATA` or the job object's limit. The
+container gets `--memory` and `--memory-swap` with the same value, which the kernel enforces
+through the container's cgroup. The daemon then reports an out-of-memory kill as
+`State.OOMKilled` in `docker inspect`, so a kill maps to `out_of_memory` with certainty,
+not to `solver_error` with a guess, as now.
+
+- **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now.
+- **Option M2:** a new key, `sienna.runtime_memory_limit_bytes`, default 4 GiB, with the
+  3 GiB minimum moved to it. The solve process then needs only what a PyPSA solve needs.
+
+The sizing rule in `backend/README.md` changes. On Linux, the container's memory still
+comes from the same machine, so a Sienna solve still counts as two parts: the solve process
+under its limit and the container under its own. On macOS and Windows, the container runs
+inside the container runtime's VM, so its memory counts against the VM's size, not against
+the host's limit for Composer; the README must say to size the VM.
+
+**Recommendation:** B with the sweep, and M2. B ends the container even after a SIGKILL of
+the solve process, and the sweep handles an API process that was killed too, which is the
+follow-up issue's accepted risk today. M2 keeps a Julia-specific minimum off every solve.
+
+**Status:** Open.
+
+**Before rung 9 is rebuilt, these are measured.** Nothing in this section has been run.
+
+- Container start plus sysimage load, from the image's file system, inside the VM on macOS
+  and on Windows, against finding 8's 3.6 s warm and 14.2 s cold. The cold-start bound of
+  30 s to `solving` stays unless these figures exceed it.
+- The bind-mounted run directory across the VM boundary: whether the container's user can
+  read and write a 0700 directory that the host user owns, with Docker Desktop, with Podman
+  rootless and with Docker on Linux (where `--user <uid>:<gid>` is likely to be needed).
+- The HDF5 read time for a large system, such as RTS-GMLC, through the bind mount, against
+  the same read from the image's own file system.
 
 ### Named people
 
