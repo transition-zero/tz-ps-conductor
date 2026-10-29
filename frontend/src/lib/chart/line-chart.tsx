@@ -42,7 +42,7 @@ type LineChartProps = {
 	height?: number;
 	points?: ChartPoints;
 	// Draws the x axis as positions even where the labels read as dates.
-	positions?: boolean;
+	isPositional?: boolean;
 	// Opens zoomed to this many leading steps.
 	initialSteps?: number;
 	// A bare line: no axes, hover or zoom.
@@ -78,7 +78,7 @@ export function LineChart({
 	label,
 	height = 160,
 	points,
-	positions,
+	isPositional,
 	initialSteps,
 	compact = false,
 	highlight,
@@ -92,9 +92,9 @@ export function LineChart({
 			chartLines(
 				lines === undefined ? labels.slice(0, values.length) : labels,
 				shownLines.map((line) => line.values),
-				positions,
+				isPositional,
 			),
-		[labels, lines, values, shownLines, positions],
+		[labels, lines, values, shownLines, isPositional],
 	);
 	const host = useRef<HTMLDivElement>(null);
 	const from = highlight?.from;
@@ -168,7 +168,7 @@ export function LineChart({
 		repaintBand.current();
 	}, [band]);
 	const spanLabel = (index: number) => {
-		return series.dated
+		return series.isDated
 			? formatDate(
 					new Date((series.xs[index] as number) * 1000).toISOString(),
 					"utc",
@@ -263,7 +263,7 @@ function shown(value: ExtendedFloat | undefined): string {
 
 function drawChart(
 	element: HTMLDivElement,
-	{ xs, ys: lines, dated }: ChartLines,
+	{ xs, ys: lines, isDated }: ChartLines,
 	colours: readonly string[],
 	height: number,
 	points: ChartPoints | undefined,
@@ -358,7 +358,7 @@ function drawChart(
 			tzDate: (seconds) => uPlot.tzDate(new Date(seconds * 1000), "UTC"),
 			scales: {
 				x: {
-					time: dated,
+					time: isDated,
 					// A view that reaches the last step runs on to the end of the band, so
 					// the last step has room for its own band.
 					range: (_u, min, max) => {

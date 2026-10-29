@@ -161,17 +161,17 @@ export function toColDef<TRow>(
 						if (!(target instanceof Element)) {
 							return false;
 						}
-						const inControl = target.closest("a, button") !== null;
-						if (!inControl && target.querySelector("a, button") === null) {
+						const isInControl = target.closest("a, button") !== null;
+						if (!isInControl && target.querySelector("a, button") === null) {
 							return false;
 						}
 						if (event.key === "Enter") {
-							return inControl;
+							return isInControl;
 						}
-						if (event.key !== "Tab" || inControl !== event.shiftKey) {
+						if (event.key !== "Tab" || isInControl !== event.shiftKey) {
 							return false;
 						}
-						if (inControl) {
+						if (isInControl) {
 							target.closest<HTMLElement>(".ag-header-cell")?.focus();
 							event.preventDefault();
 						}

@@ -9,6 +9,6 @@ test("date-only labels are dated at their UTC midnights", () => {
 	const series = chartSeries(labels, [1, 2, 3]);
 
 	// Assert
-	expect(series.dated).toBe(true);
+	expect(series.isDated).toBe(true);
 	expect(Array.from(series.xs)).toEqual([1893456000, 1893542400, 1893628800]);
 });
