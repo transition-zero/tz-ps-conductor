@@ -385,6 +385,22 @@ test("a highlight that ends on the last step is a band as wide as its steps", as
 	expect(element.dataset.band).toBe(`${seconds(98)},${seconds(99) + 3600}`);
 });
 
+test("a highlight of only the last step is a band inside the plot", async () => {
+	// Arrange
+	const { over, band } = await highlighted(100, { from: 99, to: 99 });
+	const plotWidth = Number.parseFloat(over.style.width);
+
+	// Act
+	const box = band() as HTMLElement;
+	const left = Number.parseFloat(box.style.left);
+	const width = Number.parseFloat(box.style.width);
+
+	// Assert
+	expect(width).toBeGreaterThan(1);
+	expect(left).toBeGreaterThanOrEqual(0);
+	expect(left + width).toBeLessThanOrEqual(plotWidth);
+});
+
 test("removing the highlight removes the band", async () => {
 	// Arrange
 	const { element, band, show } = await highlighted(100, { from: 10, to: 19 });

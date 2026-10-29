@@ -310,9 +310,16 @@ function drawChart(
 			});
 			u.under.append(bandBox);
 		}
-		const left = u.valToPos(range[0], "x");
+		const edge = u.bbox.width / uPlot.pxRatio;
+		const right = Math.min(u.valToPos(range[1], "x"), edge);
+		let left = u.valToPos(range[0], "x");
+		if (range[0] === xs[last] && last > 0) {
+			// The last step sits on the plot's right edge, so its band is drawn as the
+			// span back to the step before it.
+			left = Math.min(left, u.valToPos(xs[last - 1] as number, "x"));
+		}
 		bandBox.style.left = `${left}px`;
-		bandBox.style.width = `${Math.max(u.valToPos(range[1], "x") - left, 1)}px`;
+		bandBox.style.width = `${Math.max(right - left, 1)}px`;
 	};
 
 	const view = (buckets: number): uPlot.AlignedData => {
