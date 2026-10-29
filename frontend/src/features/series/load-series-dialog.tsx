@@ -95,7 +95,10 @@ interface LoadValues {
 
 const NO_TIME_NOTE = "No time column, so values were read in timestep order.";
 
-export function fileProblem(file: File | undefined): string | undefined {
+export function fileProblem(
+	file: File | undefined,
+	action = "a load",
+): string | undefined {
 	if (file === undefined) {
 		return undefined;
 	}
@@ -103,7 +106,7 @@ export function fileProblem(file: File | undefined): string | undefined {
 		return "Choose a .csv file.";
 	}
 	return file.size > MAX_BYTES
-		? "The file is over 50 MB, the most a load takes."
+		? `The file is over 50 MB, the most ${action} takes.`
 		: undefined;
 }
 

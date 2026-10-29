@@ -524,7 +524,7 @@ test.describe("series", () => {
 		await expect(cell(page, "4", "es-wind")).toHaveText("0.1");
 	});
 
-	test("Upload for all generators writes every column of a wide CSV as one version", async ({
+	test("Import a sheet writes every column of a wide CSV as one version", async ({
 		page,
 		request,
 	}, testInfo) => {
@@ -545,19 +545,16 @@ test.describe("series", () => {
 			`${componentsUrl(project, network, "generators")}/series?attribute=p_max_pu&name=gas`,
 		);
 		const main = page.getByRole("main");
-		await main
-			.getByRole("button", { name: "Upload for all generators…" })
-			.click();
-		const dialog = page.getByRole("dialog", {
-			name: "Upload p_max_pu for every generator",
-		});
+		await main.getByRole("button", { name: "Import a sheet" }).click();
+		const dialog = page.getByRole("dialog", { name: "Import p_max_pu" });
 		const chooser = page.waitForEvent("filechooser");
-		await dialog.getByRole("button", { name: "CSV file" }).click();
+		await dialog.getByRole("button", { name: "Choose file" }).click();
 		await (await chooser).setFiles(csv);
+		await expect(dialog.getByText("2 of 2 columns matched")).toBeVisible();
 		const patches = countSeriesPatches(page);
 
 		// Act
-		await dialog.getByRole("button", { name: "Save as a new version" }).click();
+		await dialog.getByRole("button", { name: "Import 2 series" }).click();
 
 		// Assert
 		await expect(dialog).toBeHidden();

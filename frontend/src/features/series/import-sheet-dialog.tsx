@@ -366,7 +366,7 @@ function ImportSheet({
 	const fileText =
 		file === undefined
 			? undefined
-			: (fileProblem(file) ??
+			: (fileProblem(file, "an import") ??
 				(table !== undefined && "problem" in table
 					? table.problem
 					: parsed !== undefined && parsed.columns < 2
