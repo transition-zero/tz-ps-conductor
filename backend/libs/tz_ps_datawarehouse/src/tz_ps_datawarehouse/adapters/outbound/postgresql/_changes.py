@@ -282,7 +282,7 @@ def _build_parent_holdings(in_parent: VersionKeys) -> ParentHoldings:
     return ParentHoldings(
         set(in_parent.components),
         {
-            _identity_of(key)
+            _build_identity(key)
             for key, value in in_parent.values.items()
             if value.is_series and not value.is_output
         },
@@ -336,7 +336,9 @@ def _list_value_rows_of(
     in_parent: VersionKeys, components: AbstractSet[ComponentKey]
 ) -> tuple[int, ...]:
     return tuple(
-        value.row_id for key, value in in_parent.values.items() if _owner_of(key) in components
+        value.row_id
+        for key, value in in_parent.values.items()
+        if _build_owner_key(key) in components
     )
 
 
@@ -348,16 +350,16 @@ def _list_series_put_aside(
         value.row_id
         for key, value in in_parent.values.items()
         if value.is_series
-        and _owner_of(key) in put
-        and _identity_of(key) not in put[_owner_of(key)].kept_series
+        and _build_owner_key(key) in put
+        and _build_identity(key) not in put[_build_owner_key(key)].kept_series
     )
 
 
-def _owner_of(key: ValueKey) -> ComponentKey:
+def _build_owner_key(key: ValueKey) -> ComponentKey:
     return ComponentKey(name=key.component_name, component_type=key.component_type)
 
 
-def _identity_of(key: ValueKey) -> SeriesIdentity:
+def _build_identity(key: ValueKey) -> SeriesIdentity:
     return SeriesIdentity(key.component_type, key.component_name, key.attribute)
 
 

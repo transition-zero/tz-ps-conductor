@@ -45,6 +45,7 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
+    SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
 from tz_ps_composer.network import Network
@@ -838,6 +839,12 @@ class Project:
         parent_version_id: VersionId | None,
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
+        if isinstance(network, NetworkWithoutSeriesValues):
+            # A whole save of it would write each stand-in over its stored series.
+            raise SeriesValuesNotReadError(
+                f"network {network.name!r} was read without its series' values, so only its "
+                "own save can write it"
+            )
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"

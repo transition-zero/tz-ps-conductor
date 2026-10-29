@@ -18,6 +18,7 @@ from tz_ps_models import (
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     is_a_series,
+    parse_partition_pairs,
 )
 from tz_ps_datawarehouse.errors import ComponentsChangeRefusedError
 from tz_ps_datawarehouse.warehouse import ComponentsChange, PutComponent
@@ -31,7 +32,7 @@ class ParentHoldings(NamedTuple):
     input_series: Set[SeriesIdentity]
 
 
-def list_parent_holdings(document: Mapping[str, Any]) -> ParentHoldings:
+def build_parent_holdings(document: Mapping[str, Any]) -> ParentHoldings:
     """``document`` is a stored document."""
     components = {
         ComponentKey(name=name, component_type=component_type)
@@ -54,16 +55,16 @@ def validate_components_change(key: Any, change: ComponentsChange, parent: Paren
 def _list_key_reasons(change: ComponentsChange, parent: ParentHoldings) -> Iterator[str]:
     put = [put.component.component_key for put in change.put_components]
     for twice in sorted({held for held in put if put.count(held) > 1}):
-        yield f"{_describe(twice)} is put twice"
+        yield f"{_build_label(twice)} is put twice"
     for both in sorted(change.removed_components & set(put)):
-        yield f"{_describe(both)} is both removed and put"
+        yield f"{_build_label(both)} is both removed and put"
     for absent in sorted(change.removed_components - parent.components):
-        yield f"{_describe(absent)} is removed, and the parent holds no such component"
+        yield f"{_build_label(absent)} is removed, and the parent holds no such component"
 
 
 def _list_put_reasons(put: PutComponent, parent: ParentHoldings) -> Iterator[str]:
     component = put.component
-    named = _describe(component.component_key)
+    named = _build_label(component.component_key)
     for parameter in component.parameters:
         if parameter.value_kind is ValueKind.SERIES:
             yield f"{named} holds the series {parameter.attribute!r}, which no put component may"
@@ -89,7 +90,7 @@ def list_held_attributes(component: ComponentModel) -> set[str]:
     return held
 
 
-def _describe(key: ComponentKey) -> str:
+def _build_label(key: ComponentKey) -> str:
     return f"{key.component_type} {key.name!r}"
 
 
@@ -109,22 +110,22 @@ def build_document_with_components(
                 *(
                     body
                     for body in document.get("components") or []
-                    if _key_of(body) not in replaced
+                    if _build_body_key(body) not in replaced
                 ),
                 *(held.component.serialize_stored_body("json") for held in put.values()),
             ],
-            key=_key_of,
+            key=_build_body_key,
         ),
         "parameters": sorted(
             [
-                *(entry for entry in parameters if _parameter_key_of(entry) not in replaced),
+                *(entry for entry in parameters if _build_parameter_key(entry) not in replaced),
                 *(
                     entry
                     for held in put.values()
                     for entry in _list_put_parameters(held, by_identity)
                 ),
             ],
-            key=_sort_parameter,
+            key=_build_parameter_sort_key,
         ),
     }
     if change.network_description is not None:
@@ -156,16 +157,20 @@ def list_renamed_series(change: ComponentsChange) -> dict[SeriesIdentity, Series
     return renamed
 
 
-def is_kept_in_place(parent: Mapping[str, Any], written: Mapping[str, Any]) -> bool:
-    """Whether ``written`` can hold the parent's partitions as they are: it renames no
-    series held in parquet, and drops none from a partition it still names."""
+def is_kept_in_place(
+    parent: Mapping[str, Any], written: Mapping[str, Any], change: ComponentsChange
+) -> bool:
+    """Whether ``written`` can hold the parent's partitions as they are: no series it holds
+    in parquet takes another series' rows, and it drops no series from a partition it still
+    names. A partition is named by any parameter of its pair, as ``parse_partition_pairs``
+    names the partitions that a write keeps."""
     held = _list_parquet_series(parent)
+    if any(source in held for source in list_renamed_series(change).values()):
+        return False
     kept = _list_parquet_series(written)
     if not kept <= held:
         return False
-    named = {
-        (identity.component_type, identity.attribute) for identity in _list_identities(written)
-    }
+    named = parse_partition_pairs(dict(written))
     return not any(
         (identity.component_type, identity.attribute) in named for identity in held - kept
     )
@@ -185,18 +190,18 @@ def _list_identities(document: Mapping[str, Any]) -> Iterator[SeriesIdentity]:
             yield _build_identity(parameter)
 
 
-def _key_of(body: Mapping[str, Any]) -> ComponentKey:
+def _build_body_key(body: Mapping[str, Any]) -> ComponentKey:
     return ComponentKey(name=body["name"], component_type=body["component_type"])
 
 
-def _parameter_key_of(parameter: Mapping[str, Any]) -> ComponentKey:
+def _build_parameter_key(parameter: Mapping[str, Any]) -> ComponentKey:
     return ComponentKey(
         name=parameter["component_name"], component_type=parameter["component_type"]
     )
 
 
-def _sort_parameter(parameter: Mapping[str, Any]) -> tuple[ComponentKey, str]:
-    return _parameter_key_of(parameter), str(parameter["attribute"])
+def _build_parameter_sort_key(parameter: Mapping[str, Any]) -> tuple[ComponentKey, str]:
+    return _build_parameter_key(parameter), str(parameter["attribute"])
 
 
 def _build_identity(parameter: Mapping[str, Any]) -> SeriesIdentity:

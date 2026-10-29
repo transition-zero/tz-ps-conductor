@@ -14,7 +14,12 @@ from typing import Any
 import duckdb
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import ComponentsChange, PutComponent, WarehouseKind
+from tz_ps_datawarehouse import (
+    ComponentsChange,
+    PutComponent,
+    VersionConflictError,
+    WarehouseKind,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
@@ -291,18 +296,92 @@ def test_a_solved_network_saves_only_the_component_an_edit_changed(
 
 
 def test_a_change_names_the_version_it_was_read_at(project: Project) -> None:
+    """Another save lands between the read and this save, so the latest version is not the
+    one read."""
     # Arrange
     network = project.get_network_without_series_values("baseline")
     read = network.version
+    other = project.get_network_without_series_values("baseline")
+    other.update_component("Generator", "wind", set={"p_nom": 60.0})
+    _save(other)
     network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act / Assert
+    if not get_warehouse().networks.keeps_history:
+        with pytest.raises(VersionConflictError):
+            _save(network)
+        return
+    info = _save(network)
+    assert info.parent_version_id == read
+
+
+def _rename(network: Network, name: str, new_name: str) -> None:
+    network.update_component("Generator", name, set={"name": new_name})
+
+
+def _delete_gas_and_rename_wind_to_it(network: Network) -> None:
+    network.remove_component("Generator", "gas")
+    _rename(network, "wind", "gas")
+
+
+def _swap_gas_and_wind(network: Network) -> None:
+    _rename(network, "gas", "spare")
+    _rename(network, "wind", "gas")
+    _rename(network, "spare", "wind")
+
+
+@pytest.mark.parametrize(
+    ("edit", "expected"),
+    [
+        (_delete_gas_and_rename_wind_to_it, {("gas", "p_max_pu"): (0.25,) * _COUNT}),
+        (
+            _swap_gas_and_wind,
+            {("gas", "p_max_pu"): (0.25,) * _COUNT, ("wind", "p_max_pu"): (0.5,) * _COUNT},
+        ),
+    ],
+    ids=["delete-and-rename", "swap"],
+)
+def test_a_component_that_takes_another_ones_name_takes_its_series(
+    project: Project,
+    edit: Callable[[Network], None],
+    expected: dict[tuple[str, str], tuple[float, ...]],
+) -> None:
+    """Both generators hold the same values but their series, so only the stand-ins tell
+    them apart."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    edit(network)
+
+    # Act
+    _save(network)
+
+    # Assert
+    assert _read_series(project) == expected
+
+
+def test_a_save_that_changes_nothing_writes_nothing(project: Project) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    before = project.get_network_record("baseline").version.version_id
 
     # Act
     info = _save(network)
 
     # Assert
-    if get_warehouse().networks.keeps_history:
-        assert info.parent_version_id == read
-    assert network.version == info.version_id
+    assert info.version_id == before
+    assert project.get_network_record("baseline").version.version_id == before
+
+
+def test_a_whole_save_of_it_is_refused_and_writes_nothing(project: Project) -> None:
+    """A whole save would write each stand-in over its stored series."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act / Assert
+    with pytest.raises(SeriesValuesNotReadError):
+        project.save_network(network, title="edit")
+    assert _read_series(project)[("gas", "p_max_pu")] == (0.5,) * _COUNT
 
 
 def test_a_put_component_holds_no_stand_in(

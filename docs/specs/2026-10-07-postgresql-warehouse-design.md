@@ -490,7 +490,7 @@ A PostgreSQL array counts from 1 and `keep_indices` counts from 0, so the expres
 A change of components is the parent with its outputs dropped, the components it removes taken out, and each component it puts written in place of any the parent holds under that key. No number of a series is read.
 
 1. Lock the network row and read the keys of the parent's rows, as `read_version_keys` reads them. Then read the value rows of the put components, each series named by its length.
-2. Refuse, with `ComponentsChangeRefusedError` and before anything is written, a change that removes a component the parent does not hold, removes and puts one key, puts one key twice, puts a component that holds a series, or keeps a series that the parent does not hold as an input.
+2. Refuse, with `ComponentsChangeRefusedError` and before anything is written, a change that does not fit the parent. The error names each reason: for example, a change that removes a component the parent does not hold, or keeps a series that the parent does not hold as an input.
 3. Insert the version row, as step 4 of 6.1 does. `status` is the caller's, or not run, and `metadata` is empty, because a change of components is an edit.
 4. For each put component that the parent does not hold, insert one component row. For each value of a put component that differs from the parent's, insert one value row and one removal row for the old one.
 5. Insert one removal row for each output row in the parent, for each row of a removed component, and for each input series of a put component's key that the put component does not keep.

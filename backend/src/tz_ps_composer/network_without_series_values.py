@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Iterable
 from typing import Any, NamedTuple
 
 import numpy as np
-from tz_ps_datawarehouse import ComponentsChange, PutComponent
+from tz_ps_datawarehouse import ComponentsChange, CorruptRecordError, PutComponent
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -35,9 +36,13 @@ class SeriesStandIns:
 
     def __init__(self) -> None:
         self._held: dict[int, tuple[FloatArray, SeriesIdentity]] = {}
+        self._numbers = itertools.count(1)
 
     def build_stand_in(self, held: HeldSeries) -> FloatArray:
-        stand_in = np.broadcast_to(np.float64(np.nan), (held.length,))
+        """Each stand-in repeats a number of its own, which is no value of its series: two
+        stand-ins of one length must not compare equal, or an edit that moves one would
+        read as no change."""
+        stand_in = np.broadcast_to(np.float64(next(self._numbers)), (held.length,))
         self._held[id(stand_in)] = (stand_in, held.identity)
         return stand_in
 
@@ -74,6 +79,15 @@ class _DocumentFields(NamedTuple):
         return cls(network.name, network.framework_name, network.timesteps, network.constraints)
 
 
+class _Results(NamedTuple):
+    status: NetworkStatus
+    metadata: dict[str, Any]
+
+    @classmethod
+    def read(cls, model: NetworkModel) -> _Results:
+        return cls(model.status, dict(model.metadata))
+
+
 class NetworkWithoutSeriesValues(Network):
     """A network read without its series' values. Each input series is a stand-in of its
     length, so an edit, a check and a solve treat the network as one that holds its series.
@@ -86,29 +100,28 @@ class NetworkWithoutSeriesValues(Network):
     """A copy of each component as the version read or last saved holds it."""
     _saved_fields: _DocumentFields
     _saved_description: str
+    _saved_results: _Results
 
     @classmethod
     def build_from_document(cls, stored: NetworkDocument) -> NetworkWithoutSeriesValues:
         """The record's key wins over the names the document holds, as a full load's
-        does."""
+        does. Raises CorruptRecordError for a series of a component the document lacks."""
         model = parse_network_without_series(stored.document)
         model.project_name, model.name = stored.record.key
         network = cls._build_around(model)
         network._stand_ins = SeriesStandIns()
-        network._attach_stand_ins(stored.series)
+        network._add_stand_ins(stored.series)
         network._set_saved_version(stored.record.version)
         return network
 
-    def _attach_stand_ins(self, series: Iterable[HeldSeries]) -> None:
+    def _add_stand_ins(self, series: Iterable[HeldSeries]) -> None:
         for held in series:
             identity = held.identity
             component = self._model.find_component(
                 ComponentKey(name=identity.component_name, component_type=identity.component_type)
             )
             if component is None:
-                raise ValueError(
-                    f"series {identity.identifier} names a component the network does not hold"
-                )
+                raise CorruptRecordError(f"{self.project_name}/{self.name}")
             stand_in = self._stand_ins.build_stand_in(held)
             component.set_parameter(
                 Parameter.model_construct(attribute=identity.attribute, values=stand_in),
@@ -125,22 +138,27 @@ class NetworkWithoutSeriesValues(Network):
         }
         self._saved_fields = _DocumentFields.read(self)
         self._saved_description = self.description
+        self._saved_results = _Results.read(self._model)
         self._stand_ins.set_sources(self._model)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
     ) -> VersionInfo:
-        """Writes what the edits changed onto the version this network read or last saved,
-        as ``Network.save`` writes the whole network."""
+        """Writes what the edits changed onto the version this network read or last saved.
+        A save that changes nothing writes nothing, and answers that version: a change of
+        components drops the outputs, which the version holds."""
         self.validate()
-        read = self.version
+        change = self._build_components_change()
+        read = self._version_info
         assert read is not None
+        if not self._holds_changes(change):
+            return read
         info = self.project.update_components(
             self.name,
-            self._build_components_change(),
+            change,
             title=title,
             description=description,
-            parent_version_id=read,
+            parent_version_id=read.version_id,
             expected_version_id=expected_version_id,
         )
         self._set_saved_version(info)
@@ -153,11 +171,13 @@ class NetworkWithoutSeriesValues(Network):
         raise SeriesValuesNotReadError(f"network {self.name!r} holds no series value to frame")
 
     def _has_unsaved_edits(self) -> bool:
-        change = self._build_components_change()
-        return bool(
-            change.removed_components
-            or change.put_components
+        return self._holds_changes(self._build_components_change())
+
+    def _holds_changes(self, change: ComponentsChange) -> bool:
+        return (
+            bool(change.removed_components or change.put_components)
             or change.network_description is not None
+            or _Results.read(self._model) != self._saved_results
         )
 
     def _save_before_solving(self) -> None:
@@ -200,12 +220,12 @@ class NetworkWithoutSeriesValues(Network):
             return False
         if component == saved:
             return True
-        return self._has_cleared_results() and component == self._drop_outputs(saved)
+        return self._has_cleared_results() and component == self._build_without_outputs(saved)
 
     def _has_cleared_results(self) -> bool:
         return self._model.status is NetworkStatus.NOT_RUN and not self._model.metadata
 
-    def _drop_outputs(self, component: ComponentModel) -> ComponentModel:
+    def _build_without_outputs(self, component: ComponentModel) -> ComponentModel:
         without = _copy_component(component)
         declared = self._model.find_component_type(component.component_type)
         if declared is not None:

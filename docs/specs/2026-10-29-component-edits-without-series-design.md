@@ -17,8 +17,8 @@ edit then grows with the number of components, not with the number of series val
 - **A full load** is `NetworkWarehouse.get_version`: the whole `NetworkModel`, with every
   series value.
 - **A stand-in** is a read-only numpy array of a series' length that takes no memory: one
-  NaN, broadcast to the length. Its object identity names the stored series that it stands
-  in for.
+  number of its own, broadcast to the length. Its object identity names the stored series
+  that it stands in for, and its number keeps two stand-ins from comparing equal.
 - **A change of components** is the new content type of `NetworkWarehouse.update`,
   `ComponentsChange`.
 
@@ -51,7 +51,11 @@ edit then grows with the number of components, not with the number of series val
 6. **The description travels in the change.** `network_description` sets the network's
    description, so the description route edits through the same network and keeps its
    check of the whole network.
-7. **`create_run` reads no series values.** It solves a network that it does not edit, so
+7. **A save that changes nothing writes nothing.** A change of components drops the
+   outputs, so a save with no edit answers the version read and keeps a solve's results.
+   `Project.save_network` refuses this network, because a whole save would write each
+   stand-in over its stored series.
+8. **`create_run` reads no series values.** It solves a network that it does not edit, so
    a solve of the version read submits the run with no save.
 
 ## What each backend does

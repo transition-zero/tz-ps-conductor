@@ -98,9 +98,6 @@ class SeriesToCopy(Generic[_Parquet]):
             return None
         return cls(parquet, list(series), kept_timesteps, dict(sources or {}))
 
-    def find_source(self, identity: SeriesIdentity) -> SeriesIdentity:
-        return self.sources.get(identity, identity)
-
 
 @dataclass(frozen=True)
 class VersionToWrite:
@@ -514,7 +511,10 @@ def _create_wanted_sources_table(
     connection.execute(f"CREATE TABLE {table} ({columns})")
     connection.executemany(
         f"INSERT INTO {table} VALUES (?, ?, ?, ?)",
-        [[*identity, copy.find_source(identity).component_name] for identity in copy.series],
+        [
+            [*identity, copy.sources.get(identity, identity).component_name]
+            for identity in copy.series
+        ],
     )
 
 

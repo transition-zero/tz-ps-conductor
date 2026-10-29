@@ -59,8 +59,8 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
+    build_parent_holdings,
     is_kept_in_place,
-    list_parent_holdings,
     list_renamed_series,
     validate_components_change,
 )
@@ -469,7 +469,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         created_at = StoredNetwork.created_at_in(path)
         payload = StoredNetwork.payload_in(path)
         document = self._build_document_for_write(payload, path, new)
-        if self._keeps_held_partitions(payload, path, new, document):
+        if self._can_keep_held_partitions(payload, path, new, document):
             self._write_document_onto_held_partitions(path, document, created_at)
         else:
             self._write_document(
@@ -485,7 +485,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             )
         return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
 
-    def _keeps_held_partitions(
+    def _can_keep_held_partitions(
         self, payload: dict[str, Any], path: Path, new: _NewVersion, document: dict[str, Any]
     ) -> bool:
         if isinstance(new.content, ConstraintsChange):
@@ -493,7 +493,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if not isinstance(new.content, ComponentsChange):
             return False
         parent = document_without_results(self._build_document(payload, path))
-        return is_kept_in_place(parent, document)
+        return is_kept_in_place(parent, document, new.content)
 
     def _build_carried_series(
         self, payload: dict[str, Any], path: Path, new: _NewVersion
@@ -532,7 +532,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
         if isinstance(content, ComponentsChange):
-            validate_components_change(new.key, content, list_parent_holdings(parent))
+            validate_components_change(new.key, content, build_parent_holdings(parent))
             return build_document_with_components(parent, content)
         return cleared
 

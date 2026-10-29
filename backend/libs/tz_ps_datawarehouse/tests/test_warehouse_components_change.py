@@ -173,6 +173,19 @@ def _values_of(network: NetworkModel, key: ComponentKey) -> dict[str, Any]:
     return {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}
 
 
+def _read_handover_lengths(
+    warehouse: NetworkWarehouse, version_id: VersionId, tmp_path: Path
+) -> dict[SeriesIdentity, int]:
+    """A handover copies every row of every partition a version holds."""
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("handover/input/topology.json"),
+        series=ObjectKey("handover/input/series.parquet"),
+    )
+    warehouse.write_handover(KEY, handover, version_id)
+    return ParquetSeriesReader(handover.series, DuckdbLimits.build_default(tmp_path)).read_lengths()
+
+
 def _refuse(*args: object, **kwargs: object) -> Any:
     raise AssertionError("a change that keeps every series in place touched a partition")
 
@@ -243,19 +256,11 @@ class TestAComponentsChange:
         info = warehouse.update(
             KEY, ComponentsChange(removed_components=frozenset({WIND})), "remove wind"
         )
-        handover = NetworkHandover(
-            InMemoryObjectStore(),
-            topology=ObjectKey("handover/input/topology.json"),
-            series=ObjectKey("handover/input/series.parquet"),
-        )
 
         # Act
-        warehouse.write_handover(KEY, handover, info.version_id)
+        lengths = _read_handover_lengths(warehouse, info.version_id, tmp_path)
 
         # Assert
-        lengths = ParquetSeriesReader(
-            handover.series, DuckdbLimits.build_default(tmp_path)
-        ).read_lengths()
         assert lengths == {_held_series(GAS): count}
 
     @pytest.mark.usefixtures("needs_series")
@@ -282,6 +287,50 @@ class TestAComponentsChange:
             _held_series(renamed),
             _held_series(WIND),
         ]
+
+    @pytest.mark.usefixtures("needs_series")
+    def test_two_components_that_swap_their_series_each_hold_the_others(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        """Each name the change writes is one the parent holds, so only the sources show
+        that the rows move."""
+        # Arrange
+        change = ComponentsChange(
+            put_components=(
+                PutComponent(_build_generator(GAS, 20.0), frozenset({_held_series(WIND)})),
+                PutComponent(_build_generator(WIND, 10.0), frozenset({_held_series(GAS)})),
+            )
+        )
+
+        # Act
+        changed = _change(warehouse, change)
+
+        # Assert
+        assert _values_of(changed, GAS) == {"p_max_pu": _series(count, 10.0), "p_nom": (20.0,)}
+        assert _values_of(changed, WIND) == {"p_max_pu": _series(count, 0.0), "p_nom": (10.0,)}
+
+    @pytest.mark.usefixtures("needs_series")
+    def test_a_removed_series_leaves_no_row_where_a_constant_names_its_partition(
+        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
+    ) -> None:
+        """A write keeps each partition that any parameter of its pair names."""
+        # Arrange
+        wind = _build_generator(WIND)
+        wind.set_parameter(
+            Parameter(attribute="p_max_pu", values=(0.5,), value_kind=ValueKind.CONSTANT),
+            check_capability=False,
+        )
+        warehouse.update(
+            KEY, ComponentsChange(put_components=(PutComponent(wind),)), "a constant on wind"
+        )
+
+        # Act
+        info = warehouse.update(
+            KEY, ComponentsChange(removed_components=frozenset({GAS})), "remove gas"
+        )
+
+        # Assert
+        assert _read_handover_lengths(warehouse, info.version_id, tmp_path) == {}
 
     def test_it_drops_the_outputs_as_an_edit_does(self, warehouse: NetworkWarehouse) -> None:
         # Act

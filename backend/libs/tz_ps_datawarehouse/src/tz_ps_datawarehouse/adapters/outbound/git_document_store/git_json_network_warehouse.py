@@ -64,8 +64,8 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
+    build_parent_holdings,
     is_kept_in_place,
-    list_parent_holdings,
     list_renamed_series,
     validate_components_change,
 )
@@ -958,7 +958,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """
         _, name = _build_segments(write_request.key)
         document = self._build_document_for_write(write_request, name, parent_sha)
-        keeps_parent_partitions = self._keeps_parent_partitions(
+        keeps_parent_partitions = self._can_keep_parent_partitions(
             write_request, name, parent_sha, document
         )
         with TemporaryDirectory() as scratch:
@@ -983,7 +983,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
             return self._write_version(write_request.key, save)
 
-    def _keeps_parent_partitions(
+    def _can_keep_parent_partitions(
         self,
         write_request: _WriteRequest,
         name_segment: str,
@@ -996,7 +996,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if not isinstance(content, ComponentsChange):
             return False
         parent = self._read_document_at_commit(name_segment, parent_sha)
-        return is_kept_in_place(document_without_results(parent), document)
+        return is_kept_in_place(document_without_results(parent), document, content)
 
     def _build_document_for_write(
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
@@ -1025,7 +1025,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if isinstance(content, ConstraintsChange):
             return build_document_with_constraints(cleared, content.constraints)
         if isinstance(content, ComponentsChange):
-            validate_components_change(write_request.key, content, list_parent_holdings(parent))
+            validate_components_change(write_request.key, content, build_parent_holdings(parent))
             return build_document_with_components(parent, content)
         return cleared
 
