@@ -126,7 +126,6 @@ tz_ps_datawarehouse.adapters.outbound.postgresql._engine:_upgrade_to_head
 tz_ps_datawarehouse.adapters.outbound.postgresql._lineage:_bind_lineage
 tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.env:_apply_migrations
 tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.env:_apply_migrations_at_the_given_url
-tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.versions.0002_the_lineage:_added_in
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_network_records
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_project_id
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:lock_project_row

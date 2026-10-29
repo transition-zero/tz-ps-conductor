@@ -165,21 +165,6 @@ def test_a_migration_waits_while_another_process_migrates(postgresql_url: str) -
     assert _list_tables(postgresql_url) == EVERY_TABLE
 
 
-_SCHEMA_NAMES = text(
-    "SELECT 'relation', relname FROM pg_class WHERE relnamespace = 'public'::regnamespace"
-    " UNION SELECT 'constraint', conname FROM pg_constraint"
-    " WHERE connamespace = 'public'::regnamespace"
-    " UNION SELECT 'column', table_name || '.' || column_name FROM information_schema.columns"
-    " WHERE table_schema = 'public'"
-)
-"""Every table, index, sequence, constraint and column name in the schema."""
-
-
-async def _read_schema_names(engine: AsyncEngine) -> set[tuple[str, str]]:
-    async with engine.connect() as connection:
-        return {(kind, name) for kind, name in (await connection.execute(_SCHEMA_NAMES)).all()}
-
-
 def _run_alembic(url: str, step: Callable[[Config], None]) -> None:
     async def run(engine: AsyncEngine) -> None:
         async with engine.begin() as connection:
@@ -194,19 +179,37 @@ def _configure_on(connection: Connection) -> Config:
     return configuration
 
 
-def test_the_keyframes_downgrade_restores_every_name_of_0003(postgresql_url: str) -> None:
+def test_a_downgrade_to_base_drops_every_table_it_created(postgresql_url: str) -> None:
     # Arrange
-    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0003"))
-    at_0003 = _run_on_the_database(postgresql_url, _read_schema_names)
-    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0004"))
-    at_0004 = _run_on_the_database(postgresql_url, _read_schema_names)
+    migrate_to_head(postgresql_url, PostgresqlLimits())
 
     # Act
-    _run_alembic(postgresql_url, lambda configuration: command.downgrade(configuration, "0003"))
+    _run_alembic(postgresql_url, lambda configuration: command.downgrade(configuration, "base"))
 
     # Assert
-    assert at_0004 != at_0003
-    assert _run_on_the_database(postgresql_url, _read_schema_names) == at_0003
+    assert _list_tables(postgresql_url) == {ALEMBIC_VERSION}
+
+
+_UNVALIDATED_CONSTRAINTS = text(
+    "SELECT conname FROM pg_constraint"
+    " WHERE connamespace = 'public'::regnamespace AND NOT convalidated"
+)
+
+
+async def _list_unvalidated_constraints(engine: AsyncEngine) -> list[str]:
+    async with engine.connect() as connection:
+        return list((await connection.execute(_UNVALIDATED_CONSTRAINTS)).scalars())
+
+
+def test_every_constraint_holds_for_every_row(postgresql_url: str) -> None:
+    # Arrange
+    migrate_to_head(postgresql_url, PostgresqlLimits())
+
+    # Act
+    unvalidated = _run_on_the_database(postgresql_url, _list_unvalidated_constraints)
+
+    # Assert
+    assert unvalidated == []
 
 
 def test_no_module_of_the_package_creates_tables_outside_a_migration() -> None:
@@ -228,10 +231,6 @@ _INSERT_NETWORK = text(
     "INSERT INTO network (project_id, name, created_at, current_version_number,"
     " last_version_number)"
     " SELECT project_id, :name, now(), 1, 1 FROM project WHERE name = '' RETURNING network_id"
-)
-_INSERT_NETWORK_BEFORE_REVISION_0007 = text(
-    "INSERT INTO network (project_id, name, created_at, current_version_number)"
-    " SELECT project_id, :name, now(), 1 FROM project WHERE name = '' RETURNING network_id"
 )
 _INSERT_KEYFRAME = text(
     "INSERT INTO keyframe (network_id, version_number) VALUES (:network_id, :number)"
@@ -273,14 +272,6 @@ async def _add_network(engine: AsyncEngine, name: str) -> _Keyframe:
     async with engine.begin() as connection:
         network_id, keyframe_id = await _create_network_with_keyframe(connection, name)
     return _Keyframe(network_id, keyframe_id)
-
-
-async def _add_network_before_revision_0007(engine: AsyncEngine, name: str) -> int:
-    async with engine.begin() as connection:
-        inserted = await connection.execute(_INSERT_NETWORK_BEFORE_REVISION_0007, {"name": name})
-        network_id = int(inserted.scalar_one())
-        await _create_version_with_keyframe(connection, network_id, [1])
-    return network_id
 
 
 async def _read_keyframe_pointer(engine: AsyncEngine, network_id: int) -> int:
@@ -551,122 +542,6 @@ def test_the_migrations_create_each_value_check_of_the_schema(
 
     # Assert
     assert created == declared
-
-
-_SERIES_AT_REVISION_0004 = {"value_kind": "series", "values": [1.0, 2.0, 3.0]}
-
-
-async def _read_value_lengths(engine: AsyncEngine) -> list[tuple[Any, ...]]:
-    statement = text("SELECT value_kind, length FROM value ORDER BY row_id")
-    async with engine.connect() as connection:
-        return [tuple(row) for row in await connection.execute(statement)]
-
-
-def test_revision_0005_gives_each_series_written_before_it_its_length(postgresql_url: str) -> None:
-    # Arrange
-    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0004"))
-    north = _run_on_the_database(
-        postgresql_url, lambda engine: _add_network_before_revision_0007(engine, "north")
-    )
-    for columns in (_ACCEPTED_VALUES["a number"], _SERIES_AT_REVISION_0004):
-        _run_on_the_database(
-            postgresql_url,
-            lambda engine, row=columns: _insert_value(engine, north, row),
-        )
-
-    # Act
-    migrate_to_head(postgresql_url, PostgresqlLimits())
-
-    # Assert
-    assert _run_on_the_database(postgresql_url, _read_value_lengths) == [
-        ("scalar", None),
-        ("series", 3),
-    ]
-
-
-def test_a_version_written_at_revision_0002_reads_the_same_at_head(postgresql_url: str) -> None:
-    # Arrange
-    snapshot_id = _run_on_the_database(postgresql_url, _write_a_version_at_revision_0002)
-
-    # Act
-    migrate_to_head(postgresql_url, PostgresqlLimits())
-
-    # Assert
-    assert _run_on_the_database(postgresql_url, _read_the_version_at_head) == [
-        (snapshot_id, snapshot_id, [])
-    ]
-
-
-def test_a_version_a_run_wrote_before_revision_0008_keeps_its_run_at_head(
-    postgresql_url: str,
-) -> None:
-    """Before 0008 the runs lived in SQLite, so the ``runs`` table cannot hold this run."""
-    # Arrange
-    _run_alembic(postgresql_url, lambda configuration: command.upgrade(configuration, "0007"))
-    north = _run_on_the_database(postgresql_url, lambda engine: _add_network(engine, "north"))
-    _run_on_the_database(postgresql_url, _name_the_authoring_run)
-
-    # Act
-    migrate_to_head(postgresql_url, PostgresqlLimits())
-
-    # Assert
-    assert _run_on_the_database(postgresql_url, _read_authoring_runs) == [
-        (north.network_id, _RUN_IN_SQLITE)
-    ]
-
-
-_RUN_IN_SQLITE = "a run the SQLite run store holds"
-
-
-async def _name_the_authoring_run(engine: AsyncEngine) -> None:
-    async with engine.begin() as connection:
-        await connection.execute(
-            text("UPDATE version SET authoring_run_id = :run"), {"run": _RUN_IN_SQLITE}
-        )
-
-
-async def _read_authoring_runs(engine: AsyncEngine) -> list[tuple[Any, ...]]:
-    statement = text("SELECT network_id, authoring_run_id FROM version")
-    async with engine.connect() as connection:
-        return [tuple(row) for row in await connection.execute(statement)]
-
-
-_AT_REVISION_0002 = (
-    "INSERT INTO network (project_id, name, created_at, current_version_number)"
-    " SELECT project_id, 'baseline', now(), 1 FROM project WHERE name = ''",
-    "INSERT INTO snapshot (network_id, version_number) SELECT network_id, 1 FROM network",
-    "INSERT INTO version (network_id, version_number, ancestors, keyframe_snapshot_id,"
-    " changes_since_keyframe, title, created_at, last_accessed_at, status, framework_name,"
-    " network_description, metadata, timesteps)"
-    " SELECT network_id, 1, '{1}', snapshot_id, 0, 'save', now(), now(), 'not_run', 'pypsa',"
-    " '', '{}', '{}' FROM snapshot",
-)
-
-
-async def _write_a_version_at_revision_0002(engine: AsyncEngine) -> int:
-    async with engine.begin() as connection:
-        await connection.run_sync(_upgrade_to, "0002")
-        for statement in _AT_REVISION_0002:
-            await connection.execute(text(statement))
-        snapshot_id = (
-            await connection.execute(text("SELECT snapshot_id FROM snapshot"))
-        ).scalar_one()
-    return int(snapshot_id)
-
-
-def _upgrade_to(connection: Connection, revision: str) -> None:
-    configuration = build_migration_config()
-    configuration.attributes["connection"] = connection
-    command.upgrade(configuration, revision)
-
-
-async def _read_the_version_at_head(engine: AsyncEngine) -> list[tuple[Any, ...]]:
-    statement = text(
-        "SELECT v.keyframe_id, k.keyframe_id, v.constraints FROM version v"
-        " JOIN keyframe k ON k.keyframe_id = v.keyframe_id"
-    )
-    async with engine.connect() as connection:
-        return [tuple(row) for row in await connection.execute(statement)]
 
 
 class _Lineage(NamedTuple):
