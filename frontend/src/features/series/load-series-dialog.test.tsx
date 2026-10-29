@@ -317,6 +317,54 @@ test("a time that is not ISO 8601 is refused on the time column", async () => {
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
 });
 
+test("a file holding the series' values already writes nothing and says Nothing changed", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites();
+	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		[
+			"utc_time,pv",
+			...LABELS.map((label, index) => `${label},${[0.5, 0.6, 0.7][index]}`),
+		].join("\n"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(writes).toEqual([]);
+});
+
+test("a load the server answers at the version it was sent says Nothing changed", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const writes = captureWrites(() =>
+		HttpResponse.json({
+			version_id: "v-7",
+			version_number: 7,
+			title: "update series",
+			created_at: "2026-10-11T08:00:00Z",
+		}),
+	);
+	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
+	await choose(
+		dialog,
+		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(writes).toHaveLength(1);
+});
+
 test("a 412 offers to reload, and a load after it sends the version read then", async () => {
 	// Arrange
 	arrangeSeries();

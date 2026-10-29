@@ -233,15 +233,13 @@ function SaveDraft({
 					setStale(true);
 					return;
 				}
-				const outcome = await save(built.patch, version);
+				const { outcome } = await save(built.patch, version);
 				if (outcome === "refused") {
 					return;
 				}
 				writeSeriesDraft(project, name, undefined);
 				if (outcome === "unchanged") {
-					toast(
-						"Nothing to save: the edited series hold these values already.",
-					);
+					toast("Nothing changed.");
 				} else {
 					toast.success(`Saved ${seriesCount(built.count)} to ${name}.`);
 				}

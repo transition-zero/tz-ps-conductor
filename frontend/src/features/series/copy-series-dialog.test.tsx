@@ -264,11 +264,7 @@ test("a source holding the series already saves nothing", async () => {
 	await userEvent.click(save(dialog));
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"Nothing to save: p_max_pu of ES1-solar holds these values already.",
-		),
-	).toBeInTheDocument();
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
 	expect(writes).toEqual([]);
 });
 
