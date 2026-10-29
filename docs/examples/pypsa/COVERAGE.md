@@ -59,6 +59,12 @@ objective, the capacities and the time series the example is about. Data comes f
 committed fixtures under `backend/tests/fixtures/pypsa_examples/`, so the notebooks run
 offline. Each fixture has a builder under `backend/ci_scripts/`.
 
+The PyPSA reference solves with `io_api='direct'` and `set_names=False`, as the composer
+does, so HiGHS gets the model by the same route. Where several solutions reach the same
+cost, HiGHS can still return a different one for each, because the composer builds the
+model in a different order. A port then compares what every optimal solution shares,
+such as a total or a final value, and not the time series.
+
 A gap is one of four kinds:
 
 | Kind | Meaning |
