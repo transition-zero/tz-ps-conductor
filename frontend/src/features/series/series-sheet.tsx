@@ -530,6 +530,16 @@ function SeriesEditor({
 	const { history, write, clear, fillDown, editScope } = editing;
 	const [range, setRange] = useState<CellRange>();
 	const [setting, setSetting] = useState<CellRange>();
+	const steps = range?.rowIds.map(Number);
+	const first = steps?.reduce((low, step) => Math.min(low, step));
+	const last = steps?.reduce((high, step) => Math.max(high, step));
+	const highlight = useMemo(
+		() =>
+			first === undefined || last === undefined
+				? undefined
+				: { from: first, to: last },
+		[first, last],
+	);
 	const [goTo, setGoTo] = useState<GridCell>();
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
@@ -575,6 +585,7 @@ function SeriesEditor({
 				labels={saved.timesteps}
 				values={shown}
 				label={`${field.name} of ${component} over time`}
+				highlight={highlight}
 			/>
 			{!readOnly && (
 				<RangeTools

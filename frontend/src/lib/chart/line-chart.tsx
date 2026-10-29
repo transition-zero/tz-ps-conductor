@@ -42,6 +42,9 @@ type LineChartProps = {
 	initialSteps?: number;
 	// A bare line: no axes, hover or zoom.
 	compact?: boolean;
+	// A translucent band over these steps, from `from` to `to` inclusive, behind the
+	// line. It moves with the x axis and changing it does not reset the zoom.
+	highlight?: { from: number; to: number };
 } & (
 	| { values: readonly ExtendedFloat[]; lines?: undefined }
 	// Several lines over `labels`, with a legend naming them and the span shown.
@@ -73,6 +76,7 @@ export function LineChart({
 	positions,
 	initialSteps,
 	compact = false,
+	highlight,
 }: LineChartProps) {
 	const shownLines = useMemo(
 		() => lines ?? [{ name: label, values }],
@@ -88,6 +92,12 @@ export function LineChart({
 		[labels, lines, values, shownLines, positions],
 	);
 	const host = useRef<HTMLDivElement>(null);
+	const from = highlight?.from;
+	const to = highlight?.to;
+	const band = useMemo(() => bandOf(series.xs, from, to), [series, from, to]);
+	const bandNow = useRef(band);
+	bandNow.current = band;
+	const repaintBand = useRef<() => void>(() => {});
 	const reset = useRef<() => void>(() => {});
 	const theme = useColours();
 	const [hover, setHover] = useState<Hover>();
@@ -119,6 +129,7 @@ export function LineChart({
 			points,
 			initialSteps,
 			compact,
+			() => bandNow.current,
 			{
 				onHover: (index, left) =>
 					setHover(
@@ -135,6 +146,7 @@ export function LineChart({
 			},
 		);
 		reset.current = chart.reset;
+		repaintBand.current = chart.repaintBand;
 		return chart.destroy;
 	}, [
 		series,
@@ -147,6 +159,8 @@ export function LineChart({
 		compact,
 		theme,
 	]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `band` is read through `bandNow`.
+	useEffect(() => repaintBand.current(), [band]);
 	const spanLabel = (index: number) => {
 		return series.dated
 			? formatDate(
@@ -249,6 +263,7 @@ function drawChart(
 	points: ChartPoints | undefined,
 	initialSteps: number | undefined,
 	compact: boolean,
+	band: () => [number, number] | undefined,
 	on: {
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
@@ -271,6 +286,34 @@ function drawChart(
 			: undefined;
 	let kept: number[] = [];
 	let dragging = false;
+	let bandBox: HTMLDivElement | undefined;
+
+	const paintBand = (u: uPlot) => {
+		const range = band();
+		if (range === undefined) {
+			bandBox?.remove();
+			bandBox = undefined;
+			delete element.dataset.band;
+			return;
+		}
+		element.dataset.band = range.join(",");
+		if (bandBox === undefined) {
+			bandBox = document.createElement("div");
+			bandBox.dataset.bandBox = "";
+			Object.assign(bandBox.style, {
+				position: "absolute",
+				top: "0",
+				height: "100%",
+				background: token("--muted-foreground"),
+				opacity: "0.12",
+				pointerEvents: "none",
+			});
+			u.under.append(bandBox);
+		}
+		const left = u.valToPos(range[0], "x");
+		bandBox.style.left = `${left}px`;
+		bandBox.style.width = `${Math.max(u.valToPos(range[1], "x") - left, 1)}px`;
+	};
 
 	const view = (buckets: number): uPlot.AlignedData => {
 		const from =
@@ -358,6 +401,7 @@ function drawChart(
 			hooks: {
 				draw: [
 					(u) => {
+						paintBand(u);
 						element.dataset.yRange = `${u.scales.y?.min},${u.scales.y?.max}`;
 						if (points !== undefined) {
 							element.dataset.markers = String(
@@ -437,12 +481,37 @@ function drawChart(
 
 	return {
 		reset,
+		repaintBand: () => paintBand(plot),
 		destroy() {
 			observer.disconnect();
 			document.removeEventListener("mouseup", endDrag);
 			plot.destroy();
 		},
 	};
+}
+
+// The band's x range: its first step to the step after its last, which for the last
+// step of the axis is one step on from it.
+function bandOf(
+	xs: ArrayLike<number>,
+	from: number | undefined,
+	to: number | undefined,
+): [number, number] | undefined {
+	if (from === undefined || to === undefined || xs.length === 0) {
+		return undefined;
+	}
+	const first = Math.max(0, from);
+	const last = Math.min(xs.length - 1, to);
+	if (first > last) {
+		return undefined;
+	}
+	const start = xs[first] as number;
+	const after =
+		last + 1 < xs.length
+			? (xs[last + 1] as number)
+			: (xs[last] as number) +
+				(xs.length > 1 ? (xs[last] as number) - (xs[last - 1] as number) : 1);
+	return [start, after];
 }
 
 // The y extent of the points inside the x window, as drawPoints shows them.
