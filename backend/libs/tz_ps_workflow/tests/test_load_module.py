@@ -13,13 +13,13 @@ from tz_ps_models import NetworkRef, VersionId
 from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, solve
 from tz_ps_testing.workflow_steps import (
     Fuel,
-    count_components,
+    calculate_component_count,
     list_component_names,
     remove_components,
     set_carrier,
+    set_component_values,
     set_description,
     set_fuel_cost,
-    update_component,
 )
 from tz_ps_workflow import (
     All,
@@ -44,7 +44,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._module_parser import parse_module_text
 from tz_ps_workflow._references import Reference
-from tz_ps_workflow.steps import Add, Scale, Set, change, check, load, save
+from tz_ps_workflow.steps import Add, Scale, Set, check_predicate, load, save, update_component
 
 _InstallStepPackage = Callable[..., None]
 
@@ -64,7 +64,7 @@ def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=max_passes)
         .add_step("load", load, Var("base"))
-        .add_step("check-gas", check, has_component=("Generator", "gas"))
+        .add_step("check-gas", check_predicate, has_component=("Generator", "gas"))
         .add_loop_until(
             "raise-loop",
             max_passes=Var("max_passes"),
@@ -73,7 +73,12 @@ def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
                 .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
                 .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
                 .add_step(
-                    "raise", change, LoopInput(), "Generator", "gas", p_nom=Add(Var("step_mw"))
+                    "raise",
+                    update_component,
+                    LoopInput(),
+                    "Generator",
+                    "gas",
+                    p_nom=Add(Var("step_mw")),
                 )
             ),
         )
@@ -144,7 +149,7 @@ def _build_nested_conditions() -> Workflow:
     two_steps = (
         Branch()
         .add_step("cheap", set_fuel_cost, Output("load"), carrier="gas", cost_per_mwh=1.0)
-        .add_step("last", count_components, component_type="Link")
+        .add_step("last", calculate_component_count, component_type="Link")
     )
     return (
         Workflow("nested")
@@ -163,14 +168,16 @@ def _build_nested_conditions() -> Workflow:
         .add_condition(
             "if-many",
             Output("if-loose").objective < 3.0,
-            then=Branch().add_step("first", count_components, Output("load"), "Generator"),
+            then=Branch().add_step("first", calculate_component_count, Output("load"), "Generator"),
             otherwise=two_steps,
         )
     )
 
 
 def _build_raise(p_nom: object) -> LoopBody:
-    return LoopBody().add_step("raise", change, component_type="Generator", name="gas", p_nom=p_nom)
+    return LoopBody().add_step(
+        "raise", update_component, component_type="Generator", name="gas", p_nom=p_nom
+    )
 
 
 def _build_nested_loops() -> Workflow:
@@ -213,14 +220,14 @@ def _build_loop_in_a_branch() -> Workflow:
 
 def _build_condition_in_a_body() -> Workflow:
     raise_when_short = Branch().add_step(
-        "raise", change, component_type="Generator", name="gas", p_nom=Add(Var("step_mw"))
+        "raise", update_component, component_type="Generator", name="gas", p_nom=Add(Var("step_mw"))
     )
     body = (
         LoopBody()
         .add_condition("if-short", Var("is_short"), then=raise_when_short, otherwise=Branch())
         .add_step("solve", solve)
         .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-        .add_step("gas", check, Output("if-short"), has_component=("Generator", "gas"))
+        .add_step("gas", check_predicate, Output("if-short"), has_component=("Generator", "gas"))
     )
     return (
         Workflow("condition-in-a-body")
@@ -330,16 +337,16 @@ def _build_retire_coal() -> Workflow:
         .add_step("recarry", set_carrier, generators=("a", "b"), carrier=Fuel.GAS)
         .add_step(
             "raise-gas",
-            update_component,
+            set_component_values,
             component_type="Generator",
             name="gas-plant-1",
             marginal_cost=Var("gas_cost_per_mwh"),
             carrier=Var("fuel"),
         )
-        .add_step("count", count_components, Output("load"), "Generator")
+        .add_step("count", calculate_component_count, Output("load"), "Generator")
         .add_step(
             "change",
-            change,
+            update_component,
             Output("raise-gas"),
             "Generator",
             "gas-plant-2",
@@ -458,12 +465,16 @@ from tz_ps_composer import Network
 from tz_ps_models import NetworkRef
 from tz_ps_testing.builtin_step_stand_ins import OnInfeasible, solve
 from tz_ps_workflow import Finished, NextPass, loop_until
-from tz_ps_workflow.steps import Add, change, check, load, save
+from tz_ps_workflow.steps import Add, check_predicate, load, save, update_component
 
 
 def raise_gas(base: NetworkRef, step_mw: float = 20.0, max_passes: int = 10) -> None:
     load_output = load(base, id="load")
-    check_gas_output = check(load_output, has_component=("Generator", "gas"), id="check-gas")
+    check_gas_output = check_predicate(
+        load_output,
+        has_component=("Generator", "gas"),
+        id="check-gas",
+    )
     raise_loop_output = loop_until(
         raise_loop_pass,
         start=check_gas_output,
@@ -478,7 +489,7 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = change(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 """
 
@@ -556,12 +567,12 @@ _HAND_EDITS = (
     (
         "from tz_ps_workflow.steps import load\n",
         "from tz_ps_workflow.steps import load\n"
-        "from tz_ps_testing.workflow_steps import count_components\n",
+        "from tz_ps_testing.workflow_steps import calculate_component_count\n",
     ),
     (
         '    solve(cheap_gas_output, id="solve")\n',
         "    # count the generators before the solve\n"
-        '    count_components(cheap_gas_output, "Generator", id="count")\n'
+        '    calculate_component_count(cheap_gas_output, "Generator", id="count")\n'
         '    solve(cheap_gas_output, id="solve")\n',
     ),
 )
@@ -580,7 +591,7 @@ def test_load_module_reads_a_hand_edit_inside_the_grammar_and_warns_about_each_c
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_fuel_cost, carrier="gas", cost_per_mwh=40.0)
-        .add_step("count", count_components, Output("cheap-gas"), "Generator")
+        .add_step("count", calculate_component_count, Output("cheap-gas"), "Generator")
         .add_step("solve", solve, Output("cheap-gas"))
         .write(tmp_path / "expected" / "cheap_gas.py")
     )
@@ -622,14 +633,14 @@ from tz_ps_workflow.steps import (
     save,
     load,
 )
-from tz_ps_workflow.steps import Add, change, check
+from tz_ps_workflow.steps import Add, update_component, check_predicate
 from tz_ps_workflow import loop_until, Finished, NextPass
 from tz_ps_testing.builtin_step_stand_ins import solve, OnInfeasible
 from tz_ps_models import NetworkRef
 from tz_ps_composer import Network
 def raise_gas(base: NetworkRef, step_mw: float=2e1, max_passes: int=10)->None:
     load_output=load(base, id='load')
-    check_gas_output = check(
+    check_gas_output = check_predicate(
         load_output, has_component=('Generator', "gas"), id="check-gas",
     )
     raise_loop_output = loop_until(raise_loop_pass, start=check_gas_output,
@@ -640,7 +651,8 @@ def raise_loop_pass(loop_input: Network,
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if (solve_output.is_feasible):
         return Finished((solve_output.network))
-    raise_output = change(loop_input, "Gene" "rator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(
+        loop_input, "Gene" "rator", "gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 """
 
@@ -949,7 +961,8 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         more=(
             (
                 _SAVE,
-                '    check(check_gas_output, has_component=("Generator", "gas"), id="again")\n'
+                '    check_predicate(check_gas_output, has_component=("Generator", "gas"), '
+                'id="again")\n'
                 f"{_SAVE}",
             ),
         ),

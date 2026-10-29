@@ -46,7 +46,7 @@ def build_graph(source: Source, parsed: ParsedBody) -> WorkflowGraph:
 
 
 @contextmanager
-def builder_refusal_at(source: Source, node: Positioned) -> Iterator[None]:
+def raise_builder_errors_as_refusals(source: Source, node: Positioned) -> Iterator[None]:
     """A builder error becomes a refusal at the part that the builder call read, with the error
     as its cause (decision 31 of the design)."""
     try:
@@ -58,7 +58,7 @@ def builder_refusal_at(source: Source, node: Positioned) -> Iterator[None]:
 
 
 def _build_workflow(build: _Build, workflow: ParsedWorkflow) -> WorkflowGraph:
-    with builder_refusal_at(build.source, workflow.node):
+    with raise_builder_errors_as_refusals(build.source, workflow.node):
         built = _BuiltWorkflow(parse_python_name(workflow.node.name))
     for variable in workflow.variables:
         _add_built_variable(build.source, variable, built)
@@ -67,7 +67,7 @@ def _build_workflow(build: _Build, workflow: ParsedWorkflow) -> WorkflowGraph:
 
 
 def _add_built_variable(source: Source, variable: ParsedVariable, built: WorkflowBuilder) -> None:
-    with builder_refusal_at(source, variable.node):
+    with raise_builder_errors_as_refusals(source, variable.node):
         built.add_variable(variable.node.arg, variable.value_type, default=variable.default)
 
 
@@ -75,7 +75,7 @@ def _add_built_statements(
     build: _Build, statements: Sequence[ParsedStatement], block: StepBlock
 ) -> None:
     for statement in statements:
-        with builder_refusal_at(build.source, statement.node):
+        with raise_builder_errors_as_refusals(build.source, statement.node):
             _add_built_statement(build, statement, block)
 
 
