@@ -31,7 +31,7 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
-// Each edited series in full, since the PATCH replaces a series whole: the values
+// Only the edited components are read. Each edited series in full, since the PATCH replaces a series whole: the values
 // held at the draft's base, or the component's fallback where it holds none, with
 // the draft's cells over them. A series the edits leave as held is not sent. The
 // held values are read afresh: a cached copy can predate the base that Keep my
@@ -56,8 +56,14 @@ export async function draftPatch(
 			const field = description.fields.find((item) => item.name === attribute);
 			const held = await queryClient.fetchQuery({
 				...attributeSeriesQueryOptions(
-					{ project, network: name, type, attribute },
-					rows.items.length,
+					{
+						project,
+						network: name,
+						type,
+						attribute,
+						components: Object.keys(components),
+					},
+					Object.keys(components).length,
 				),
 				staleTime: 0,
 			});

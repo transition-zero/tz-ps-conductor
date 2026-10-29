@@ -452,8 +452,18 @@ test("a time axis longer than one window is read in windows at the first's versi
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
 	expect(reads.slice(0, 2)).toEqual([
-		{ offset: "0", limit: "25000", version: null },
-		{ offset: "25000", limit: "25000", version: "v-7" },
+		{
+			offset: "0",
+			limit: "25000",
+			version: null,
+			components: [],
+		},
+		{
+			offset: "25000",
+			limit: "25000",
+			version: "v-7",
+			components: [],
+		},
 	]);
 	expect(patches[0]?.body).toEqual({
 		generators: {

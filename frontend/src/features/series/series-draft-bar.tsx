@@ -53,7 +53,7 @@ export function SeriesDraftBar({
 	network: Network;
 	draft: SeriesDraft;
 	typeNames: TypeNames;
-	history: UndoHistory;
+	history?: UndoHistory;
 }) {
 	const [open, setOpen] = useState<"save" | "discard">();
 	const { project, name } = network;
@@ -102,7 +102,7 @@ export function SeriesDraftBar({
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
-				<UndoButton history={history} />
+				{history !== undefined && <UndoButton history={history} />}
 				<Button variant="outline" size="sm" onClick={() => setOpen("discard")}>
 					Discard
 				</Button>
