@@ -18,7 +18,7 @@ from unittest import mock
 import nbformat
 from nbclient import NotebookClient
 
-from tests.support.sienna_provisioned import PROVISIONED_HOME
+from tests.support.sienna_provisioned import PROVISIONED_HOME, build_runtime_environment
 
 EXAMPLES: Final = Path(__file__).resolve().parents[3] / "docs" / "examples"
 NOTEBOOK: Final = EXAMPLES / "sienna" / "c_sys5_in_sienna_and_pypsa.ipynb"
@@ -55,7 +55,7 @@ def report_the_example() -> dict[str, Any]:
     document = copy.deepcopy(document)
     document.cells.append(nbformat.v4.new_code_cell(_REPORT_CELL))
     home = {"HOME": str(PROVISIONED_HOME), "USERPROFILE": str(PROVISIONED_HOME)}
-    with mock.patch.dict(os.environ, home):
+    with mock.patch.dict(os.environ, {**home, **build_runtime_environment()}):
         NotebookClient(
             document,
             timeout=_EXECUTE_TIMEOUT_SECONDS,

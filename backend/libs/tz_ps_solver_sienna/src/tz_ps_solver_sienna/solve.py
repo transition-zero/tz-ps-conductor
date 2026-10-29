@@ -60,7 +60,7 @@ def _solve_in_a_run_directory(
     )
     launch = Launch(
         command,
-        runtime.build_environment(dict(os.environ)),
+        dict(os.environ),
         directory,
         dependencies.log_poll_seconds,
         allowances.grace_seconds,

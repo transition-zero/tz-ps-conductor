@@ -184,10 +184,10 @@ solve (`GLOSSARY.md`). Sienna's Julia project is the first. The Sienna design
   never runs in Composer's process, so there is no juliacall: a crash in the runtime must
   not take the worker down. Nothing starts it with `docker run` or as a sidecar, because
   Cloud Run gives a container no Docker socket.
-  `tz-ps-composer provision <framework>` installs it under
-  `~/tz-ps-composer/runtimes/<framework>/`, and a `julia` on PATH with the project
-  instantiated also counts as provisioned. A run never provisions. The image bakes the
-  runtime in.
+  `tz-ps-composer provision <framework>` pulls the runtime image that
+  `backend/runtimes/<framework>/pins.toml` names by digest, through Docker or Podman, and a
+  `julia` on PATH with the project instantiated also counts as provisioned. A run never
+  provisions. The image copies the runtime in from that same pinned image.
 - **The licence boundary is that process boundary.** Composer is Apache-2.0. Composer never
   imports or links runtime code, and the import-linter contracts enforce that. A runtime
   whose licence allows it may live in `backend/runtimes/<framework>/`. A runtime whose

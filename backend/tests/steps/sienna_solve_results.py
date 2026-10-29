@@ -26,8 +26,7 @@ from tests.steps.sienna_solve import SiennaSolveContext, configure, wait_for_the
 from tests.support import sienna_fixtures as fixtures
 from tests.support.sienna_files import C_SYS5, SiennaSystem, read_c_sys5
 from tests.support.sienna_provisioned import (
-    PROVISIONED_HOME,
-    RUNTIME_HOME,
+    build_runtime_environment,
     find_provisioned_runtime,
     hold_the_runtime,
     report_no_runtime,
@@ -167,18 +166,12 @@ def _collect_dispatch(outputs: Outputs) -> dict[str, list[float]]:
 
 @given("a Sienna solver runtime provisioned")
 def _(one_sienna_runtime_at_a_time: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Linked into this scenario's home, so the solver finds it there as provisioning would
-    have put it. Where a link cannot be made, as on Windows without developer mode, the
-    scenario's home is the real one, and the storage root stays the scenario's own."""
+    """The solver finds the provisioned runtime as it would outside the test: through PATH
+    and JULIA_DEPOT_PATH."""
     if find_provisioned_runtime() is None:
         report_no_runtime()
-    link = Path.home() / RUNTIME_HOME
-    link.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        link.symlink_to(PROVISIONED_HOME / RUNTIME_HOME, target_is_directory=True)
-    except OSError:
-        monkeypatch.setenv("HOME", str(PROVISIONED_HOME))
-        monkeypatch.setenv("USERPROFILE", str(PROVISIONED_HOME))
+    for name, value in build_runtime_environment().items():
+        monkeypatch.setenv(name, value)
 
 
 @given(parsers.parse("solve parameters with use_slacks {slacks}"))

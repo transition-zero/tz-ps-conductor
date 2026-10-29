@@ -1,19 +1,19 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from tz_ps_ports import NetworkHandover, Solver, SolverDependencies, SolveRequest
 from tz_ps_sienna import FRAMEWORK_NAME
 
-from tz_ps_solver_sienna.pins import find_platform_key, read_pins
+from tz_ps_solver_sienna.pins import read_pins
 from tz_ps_solver_sienna.provisioning import (
     Provisioning,
     SubprocessRunner,
-    UrlFetcher,
+    find_container_cli,
+    is_image_present,
     provision_runtime,
 )
-from tz_ps_solver_sienna.runtime import PROJECT, Runtime, RuntimeLayout, find_runtime
+from tz_ps_solver_sienna.runtime import PROJECT, Runtime, find_runtime
 
 PROVISION_COMMAND = "tz-ps-composer provision sienna"
 
@@ -25,31 +25,29 @@ class SiennaSolver(Solver):
         self._dependencies = dependencies
 
     def is_provisioned(self) -> bool:
-        return self.find_runtime() is not None
+        """True when the runtime runs here, as in the Sienna image, or when the container CLI
+        holds the pinned runtime image."""
+        if self.find_runtime() is not None:
+            return True
+        path = os.environ.get("PATH", "")
+        cli = find_container_cli(path)
+        return cli is not None and is_image_present(cli, read_pins(), SubprocessRunner())
 
     def find_provisioning_remedy(self) -> str:
-        return (
-            f"run `{PROVISION_COMMAND}` to install Julia and the runtime under "
-            f"{RuntimeLayout.build_for_user_home(Path('~')).home}"
-        )
+        return f"run `{PROVISION_COMMAND}` to pull the Sienna runtime image"
 
     def provision(self) -> None:
         provision_runtime(
             Provisioning(
-                layout=RuntimeLayout.build_for_user_home(Path.home()),
-                project=PROJECT,
                 pins=read_pins(),
-                platform_key=find_platform_key(),
-                fetcher=UrlFetcher(),
+                path=os.environ.get("PATH", ""),
                 runner=SubprocessRunner(),
             )
         )
 
     def find_runtime(self) -> Runtime | None:
         return find_runtime(
-            RuntimeLayout.build_for_user_home(Path.home()),
             PROJECT,
-            read_pins().julia_version,
             path=os.environ.get("PATH", ""),
             depot_path=os.environ.get("JULIA_DEPOT_PATH"),
         )

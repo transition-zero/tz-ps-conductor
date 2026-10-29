@@ -3,6 +3,9 @@
 # The Sienna image is a second target, built from the same checkout:
 #   docker build --target sienna -t tz-ps-composer:<wheel version>-sienna .
 
+# The digest is the one backend/runtimes/sienna/pins.toml names; change both together.
+ARG SIENNA_RUNTIME=ghcr.io/transition-zero/tz-ps-composer/sienna-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
 FROM node:22-trixie-slim@sha256:b26b04c123d9ff8ab646ceb18b9d75a1173acf64b9a401094b906d27b29338d4 AS frontend
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
@@ -54,28 +57,9 @@ ENV TZ_PS_COMPOSER_CONFIG=/app/deploy/config.json \
 VOLUME ["/data"]
 EXPOSE 8080
 
-# The Sienna runtime's Julia project, instantiated from its committed manifests. The Julia
-# image is pinned by digest, which is the checked download of Julia here; its version must
-# be the one backend/runtimes/sienna/pins.toml names.
-FROM julia:1.13.2-trixie@sha256:76f69113719a53d3b5b4fc57fb33e6a112b28ab81b7bdcdb7af1dd7fbfa73f0e AS sienna-instantiate
-ENV JULIA_DEPOT_PATH=/home/composer/tz-ps-composer/runtimes/sienna/depot
-COPY backend/runtimes/sienna /app/backend/runtimes/sienna
-RUN julia --startup-file=no --project=/app/backend/runtimes/sienna -e 'using Pkg; Pkg.instantiate()' \
-    && julia --startup-file=no --project=/app/backend/runtimes/sienna/sysimage -e 'using Pkg; Pkg.instantiate()'
-
-# PackageCompiler links the sysimage with a C compiler. The stamp is the manifest's SHA-256,
-# which the solver compares before it counts the runtime as provisioned.
-FROM sienna-instantiate AS sienna-sysimage
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc libc6-dev \
-    && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /home/composer/tz-ps-composer/runtimes/sienna/sysimage \
-    && JULIA_LOAD_PATH=@:/app/backend/runtimes/sienna/sysimage:@stdlib \
-        julia --startup-file=no --project=/app/backend/runtimes/sienna \
-        /app/backend/runtimes/sienna/build_sysimage.jl \
-        /home/composer/tz-ps-composer/runtimes/sienna/sysimage/sienna.so \
-    && sha256sum /app/backend/runtimes/sienna/Manifest.toml | cut -d ' ' -f 1 \
-        > /home/composer/tz-ps-composer/runtimes/sienna/sysimage/manifest.sha256
+# The Sienna solver runtime, built by the sienna-runtime workflow from
+# backend/runtimes/sienna/Containerfile.
+FROM ${SIENNA_RUNTIME} AS sienna-runtime
 
 # Composer from the checkout, with the Sienna extra, because the Sienna packages are not in
 # the wheel. The packages are installed in place, so the solver finds the Julia project
@@ -90,10 +74,10 @@ COPY --from=frontend /src/backend/libs/tz_ps_app/src/tz_ps_app/static /app/backe
 RUN cd /app/backend \
     && uv sync --locked --no-dev --package tz-ps-http --extra pypsa --extra sienna \
     && uv pip install --python /app/venv --no-deps -e libs/tz_ps_app
-COPY --from=sienna-sysimage /home/composer/tz-ps-composer/runtimes/sienna/depot /home/composer/tz-ps-composer/runtimes/sienna/depot
-COPY --from=sienna-sysimage /home/composer/tz-ps-composer/runtimes/sienna/sysimage /home/composer/tz-ps-composer/runtimes/sienna/sysimage
-COPY --from=sienna-instantiate /usr/local/julia /home/composer/tz-ps-composer/runtimes/sienna/julia/julia-1.13.2
-ENV PATH=/app/venv/bin:$PATH
+COPY --from=sienna-runtime /usr/local/julia /usr/local/julia
+COPY --from=sienna-runtime /opt/sienna/depot /opt/sienna/depot
+ENV PATH=/app/venv/bin:/usr/local/julia/bin:$PATH \
+    JULIA_DEPOT_PATH=/opt/sienna/depot
 USER 10001:10001
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]
 
