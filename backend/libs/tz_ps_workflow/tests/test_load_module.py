@@ -12,12 +12,12 @@ from tz_ps_models import NetworkRef, VersionId
 from tz_ps_testing.builtin_step_stand_ins import solve
 from tz_ps_testing.workflow_steps import (
     Fuel,
-    count_components,
+    calculate_component_count,
     remove_components,
     set_carrier,
+    set_component_values,
     set_description,
     set_fuel_cost,
-    update_component,
 )
 from tz_ps_workflow import (
     MalformedNameError,
@@ -30,7 +30,7 @@ from tz_ps_workflow import (
     Workflow,
 )
 from tz_ps_workflow._module_parser import parse_module_text
-from tz_ps_workflow.steps import Add, Scale, Set, change, load, save
+from tz_ps_workflow.steps import Add, Scale, Set, load, save, update_component
 
 _InstallStepPackage = Callable[..., None]
 
@@ -111,16 +111,16 @@ def _build_retire_coal() -> Workflow:
         .add_step("recarry", set_carrier, generators=("a", "b"), carrier=Fuel.GAS)
         .add_step(
             "raise-gas",
-            update_component,
+            set_component_values,
             component_type="Generator",
             name="gas-plant-1",
             marginal_cost=Var("gas_cost_per_mwh"),
             carrier=Var("fuel"),
         )
-        .add_step("count", count_components, Output("load"), "Generator")
+        .add_step("count", calculate_component_count, Output("load"), "Generator")
         .add_step(
             "change",
-            change,
+            update_component,
             Output("raise-gas"),
             "Generator",
             "gas-plant-2",
@@ -223,12 +223,12 @@ _HAND_EDITS = (
     (
         "from tz_ps_workflow.steps import load\n",
         "from tz_ps_workflow.steps import load\n"
-        "from tz_ps_testing.workflow_steps import count_components\n",
+        "from tz_ps_testing.workflow_steps import calculate_component_count\n",
     ),
     (
         '    solve(cheap_gas_output, id="solve")\n',
         "    # count the generators before the solve\n"
-        '    count_components(cheap_gas_output, "Generator", id="count")\n'
+        '    calculate_component_count(cheap_gas_output, "Generator", id="count")\n'
         '    solve(cheap_gas_output, id="solve")\n',
     ),
 )
@@ -247,7 +247,7 @@ def test_load_module_reads_a_hand_edit_inside_the_grammar_and_warns_about_each_c
         .add_variable("base", NetworkRef)
         .add_step("load", load, Var("base"))
         .add_step("cheap-gas", set_fuel_cost, carrier="gas", cost_per_mwh=40.0)
-        .add_step("count", count_components, Output("cheap-gas"), "Generator")
+        .add_step("count", calculate_component_count, Output("cheap-gas"), "Generator")
         .add_step("solve", solve, Output("cheap-gas"))
         .write(tmp_path / "expected" / "cheap_gas.py")
     )
