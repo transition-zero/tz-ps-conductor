@@ -5,10 +5,11 @@ models, solves each one, and compares the answer with PyPSA's. It lists what the
 cannot express or answers differently (the gaps), and what works without change. Each gap
 below is asserted in a notebook in this directory.
 
-The report is a point-in-time assessment. It was last run on 2026-10-21, with PyPSA 1.4.0
-and HiGHS 1.15.1 on macOS. CI does not run the notebooks, because they added about 40
-minutes to each backend test job. [Run the assessment](#run-the-assessment) says how to run
-them and update this report.
+The gaps are measured with PyPSA 1.4.0 and HiGHS 1.15.1. The notebooks check each gap, so
+this report changes only when a gap closes or changes, not after each run. CI does not run
+the notebooks, because they added about 40 minutes to each backend test job.
+[Run the assessment](#run-the-assessment) says how to run them and when to update this
+report.
 
 The examples are the 50 notebooks in PyPSA's
 [`docs/examples`](https://github.com/PyPSA/PyPSA/tree/v1.4.0/docs/examples) at v1.4.0, the
@@ -36,9 +37,12 @@ are ported here. 10 need a workflow of dependent solves and are listed under
 
 ### Update the report
 
-- Set the date and the PyPSA and HiGHS versions in the paragraph above.
+Update the report only when a run shows that a gap closed or changed. Do not record the
+date or commit of a run.
+
 - Update the summary, the gap sections and the coverage table for each gap that closed or
   changed.
+- If the PyPSA or HiGHS version changed, set it in the paragraph at the top.
 
 ### When the pinned PyPSA version changes
 

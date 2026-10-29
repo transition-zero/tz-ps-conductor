@@ -115,8 +115,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **The PyPSA coverage ports run on demand, not in CI** (owner, 2026-10-21). The notebooks
   under `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
   `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
-  skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. After
-  a run, update `COVERAGE.md`, including the date and commit it records.
+  skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
+  `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
+  or commit of a run in it.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
