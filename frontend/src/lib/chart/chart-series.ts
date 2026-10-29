@@ -26,10 +26,49 @@ export function chartSeries(
 	labels: readonly string[],
 	values: readonly ExtendedFloat[],
 ): ChartSeries {
-	const ys = Float64Array.from(values, (value) =>
-		typeof value === "number" && Number.isFinite(value) ? value : Number.NaN,
+	const { xs, dated } = chartAxis(
+		labels.slice(0, values.length),
+		values.length,
 	);
-	const times = Float64Array.from(values, (_, index) =>
+	return { xs, ys: chartValues(values, values.length), dated };
+}
+
+export interface ChartLines {
+	xs: Float64Array;
+	// One per line, each as long as `xs`, NaN where a line holds no number.
+	ys: Float64Array[];
+	dated: boolean;
+}
+
+export function chartLines(
+	labels: readonly string[],
+	lines: readonly (readonly ExtendedFloat[])[],
+): ChartLines {
+	const { xs, dated } = chartAxis(labels, labels.length);
+	return {
+		xs,
+		ys: lines.map((values) => chartValues(values, labels.length)),
+		dated,
+	};
+}
+
+function chartValues(
+	values: readonly ExtendedFloat[],
+	length: number,
+): Float64Array {
+	return Float64Array.from({ length }, (_, index) => {
+		const value = values[index];
+		return typeof value === "number" && Number.isFinite(value)
+			? value
+			: Number.NaN;
+	});
+}
+
+function chartAxis(
+	labels: readonly string[],
+	length: number,
+): { xs: Float64Array; dated: boolean } {
+	const times = Float64Array.from({ length }, (_, index) =>
 		seconds(labels[index] ?? ""),
 	);
 	const dated =
@@ -39,8 +78,8 @@ export function chartSeries(
 				Number.isFinite(time) &&
 				(index === 0 || time > (times[index - 1] ?? 0)),
 		);
-	const positions = Float64Array.from(values, (_, index) => index);
-	return { xs: dated ? times : positions, ys, dated };
+	const positions = Float64Array.from({ length }, (_, index) => index);
+	return { xs: dated ? times : positions, dated };
 }
 
 // The first index whose x is at least `x`, or whose x is above it when `above`.

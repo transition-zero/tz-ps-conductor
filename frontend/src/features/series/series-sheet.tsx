@@ -14,7 +14,6 @@ import { toast } from "sonner";
 import { displayValue } from "#/features/components/format-value";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { typeMaps } from "#/features/components/type-label";
-import { UndoButton } from "#/features/components/undo-history";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { LineChart } from "#/lib/chart/line-chart";
@@ -63,6 +62,7 @@ import {
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
 import { readValue, seriesHeader, writeSeriesCsv } from "./csv";
+import { LoadSeriesDialog } from "./load-series-dialog";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -72,6 +72,7 @@ import {
 	type TimestepRow,
 	timestepRows,
 	ValueCell,
+	withEditedValues,
 } from "./series-cells";
 import {
 	badCells,
@@ -87,12 +88,11 @@ import {
 	readSeriesDraft,
 	useSeriesDraft,
 } from "./series-draft-store";
-import { CellProblems } from "./series-grid-tools";
+import { CellProblems, RangeTools } from "./series-grid-tools";
 import { type SeriesAddress, seriesQueryOptions } from "./series-read";
 import { Statistics } from "./series-statistics";
 import { ifMatch, settle } from "./series-write";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
-import { UploadSeriesDialog } from "./upload-series-dialog";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
 import { saveCsv } from "./wide-series-actions";
 
@@ -441,11 +441,11 @@ function SeriesBoard({
 			)}
 			{!readOnly && (
 				<>
-					<UploadSeriesDialog
+					<LoadSeriesDialog
 						network={network}
 						address={address}
-						unit={field.unit}
 						held={saved}
+						fallback={column.fallback}
 						open={uploading}
 						onOpenChange={setUploading}
 					/>
@@ -461,23 +461,6 @@ function SeriesBoard({
 			)}
 		</>
 	);
-}
-
-// The saved values with every cell that reads as a number replaced. A cell that does
-// not stays as saved, so the chart and the statistics never count a half-typed value.
-function withEditedValues(
-	saved: readonly ExtendedFloat[],
-	cells: SeriesCells,
-): ExtendedFloat[] {
-	const values = [...saved];
-	for (const [key, text] of Object.entries(cells)) {
-		const index = Number(key);
-		const value = readValue(text);
-		if (value !== undefined && index >= 0 && index < values.length) {
-			values[index] = value;
-		}
-	}
-	return values;
 }
 
 function Loading({ count }: { count: number }) {
@@ -548,8 +531,6 @@ function SeriesEditor({
 	const [range, setRange] = useState<CellRange>();
 	const [setting, setSetting] = useState<CellRange>();
 	const [goTo, setGoTo] = useState<GridCell>();
-	const selected =
-		range === undefined ? 0 : range.rowIds.length * range.colIds.length;
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
 			{
@@ -596,29 +577,12 @@ function SeriesEditor({
 				label={`${field.name} of ${component} over time`}
 			/>
 			{!readOnly && (
-				<div className="flex flex-wrap items-center gap-2">
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={range === undefined}
-						onClick={() => setSetting(range)}
-					>
-						Set selected cells
-					</Button>
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={range === undefined || range.rowIds.length < 2}
-						onClick={() => range && fillDown(range)}
-					>
-						Fill down
-					</Button>
-					<UndoButton history={history} />
-
-					<span className="ms-auto text-muted-foreground text-xs">
-						{selected > 0 && `${plural(selected, "cell")} selected`}
-					</span>
-				</div>
+				<RangeTools
+					range={range}
+					history={history}
+					onSet={setSetting}
+					onFillDown={fillDown}
+				/>
 			)}
 			{!readOnly && (
 				<CellProblems

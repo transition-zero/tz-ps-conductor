@@ -1,0 +1,240 @@
+import { expect, test } from "vitest";
+import { gridTestId } from "#/lib/data-grid/testing";
+import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getListNetworksMockHandler,
+} from "#/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "#/sdk/generated/registry/registry.msw";
+import { captureDownloads } from "#/test/download";
+import {
+	component,
+	componentPage,
+	componentTypeDescription,
+	componentTypeSummary,
+	componentTypeSummaryPage,
+	field,
+	network,
+	networkPage,
+} from "#/test/fixtures";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
+import { LABELS, serveTypeSeries } from "#/test/series";
+import { server } from "#/test/server";
+
+const downloads = captureDownloads();
+
+const PAGE =
+	"/projects/Iberia%202035/networks/iberia-base/components/generators/series";
+
+const GENERATOR = componentTypeDescription("Generator", "generators", {
+	fields: [
+		field("carrier", { display_name: "Carrier", value_type: "string" }),
+		field("p_max_pu", {
+			display_name: "P Max Pu",
+			unit: "per unit",
+			default: 1,
+			series_support: "optional",
+		}),
+	],
+});
+
+const NAMES = Array.from(
+	{ length: 20 },
+	(_, index) => `G${String(index + 1).padStart(2, "0")}`,
+);
+const carrierOf = (name: string) =>
+	Number(name.slice(1)) % 2 === 0 ? "wind" : "solar";
+const WITHOUT = new Set(["G04"]);
+const HELD: Record<string, ExtendedFloat[]> = Object.fromEntries(
+	NAMES.filter((name) => !WITHOUT.has(name)).map((name, index) => [
+		name,
+		[index, index + 0.5, index === 3 ? "NaN" : index + 0.25],
+	]),
+);
+
+function arrangeSet(lengthOf: (name: string) => number = () => LABELS.length) {
+	const iberia = network("Iberia 2035", "iberia-base", {
+		version_id: "v-7",
+		timesteps: LABELS,
+		component_counts: { generators: NAMES.length },
+	});
+	server.use(
+		getGetNetworkMockHandler(iberia),
+		getListNetworksMockHandler(networkPage([iberia])),
+		getListFrameworkComponentTypesMockHandler(
+			componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]),
+		),
+		getGetFrameworkComponentTypeMockHandler(GENERATOR),
+		getListComponentsMockHandler(
+			componentPage(
+				NAMES.map((name) =>
+					component("Generator", name, { carrier: carrierOf(name) }),
+				),
+			),
+		),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v-7",
+			series: {
+				generators: {
+					p_max_pu: Object.fromEntries(
+						Object.keys(HELD).map((name) => [name, lengthOf(name)]),
+					),
+				},
+			},
+		}),
+	);
+	return serveTypeSeries(HELD);
+}
+
+async function renderSet(filter?: Record<string, string[]>) {
+	const search = `?attribute=p_max_pu${
+		filter === undefined
+			? ""
+			: `&filter=${encodeURIComponent(JSON.stringify(filter))}`
+	}`;
+	await renderWithRouter({ initialLocation: `${PAGE}${search}` });
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+}
+
+const WIND = NAMES.filter((name) => carrierOf(name) === "wind");
+
+test("Download CSV writes every matched generator's series, not only the page's, reading eight at a time at one version", async () => {
+	// Arrange
+	const reads = arrangeSet();
+	await renderSet({ carrier: ["wind"] });
+	const button = await screen.findByRole("button", {
+		name: "Download CSV of the 10 matched",
+	});
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	reads.length = 0;
+
+	// Act
+	await userEvent.click(button);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	const holders = WIND.filter((name) => !WITHOUT.has(name));
+	expect(reads.map(({ components }) => components)).toEqual([
+		holders.slice(0, 8),
+		holders.slice(8),
+	]);
+	expect(reads.map(({ version }) => version)).toEqual([null, "v-7"]);
+	expect(downloads[0]?.fileName).toBe("generators-p_max_pu.csv");
+	const lines = ((await downloads[0]?.text) ?? "").split("\r\n");
+	expect(lines).toEqual([
+		`timestep,${holders.map((name) => `${name} [per unit]`).join(",")}`,
+		...LABELS.map((label, step) =>
+			[label, ...holders.map((name) => String(HELD[name]?.[step]))].join(","),
+		),
+	]);
+});
+
+test("a downloaded file uploaded for all generators is all unchanged", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Download CSV of the 20 matched",
+		}),
+	);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const text = (await downloads[0]?.text) ?? "";
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Upload for all generators…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Upload p_max_pu for every generator",
+		}),
+	);
+	await userEvent.upload(
+		dialog.getByLabelText("CSV file"),
+		new File([text], "generators-p_max_pu.csv", { type: "text/csv" }),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Nothing to save: the file holds the p_max_pu of every generator already.",
+		),
+	).toBeInTheDocument();
+});
+
+test("a matched set past ten million values is refused with its count before any series is read", async () => {
+	// Arrange
+	const reads = arrangeSet(() => 600_000);
+	await renderSet();
+	const button = await screen.findByRole("button", {
+		name: "Download CSV of the 20 matched",
+	});
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	reads.length = 0;
+
+	// Act
+	await userEvent.click(button);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The 19 series hold 11,400,000 values, over the limit of 10,000,000. Filter to fewer.",
+		),
+	).toBeInTheDocument();
+	expect(reads).toEqual([]);
+	expect(downloads).toEqual([]);
+});
+
+async function typeInto(row: number, name: string, text: string) {
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell(String(row), name)),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: `${name} at ${LABELS[row]}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, `${text}{Enter}`);
+}
+
+test("Download CSV writes the draft's edited cells over the saved values, and a series the draft adds as a column", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	await typeInto(0, "G01", "9");
+	await typeInto(1, "G04", "7");
+	const button = await screen.findByRole("button", {
+		name: "Download CSV of the 20 matched",
+	});
+
+	// Act
+	await userEvent.click(button);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	const lines = ((await downloads[0]?.text) ?? "").split("\r\n");
+	const header = lines[0]?.split(",") ?? [];
+	const column = (name: string) =>
+		lines
+			.slice(1)
+			.map((line) => line.split(",")[header.indexOf(`${name} [per unit]`)]);
+	expect(column("G01")).toEqual(["9", "0.5", "0.25"]);
+	expect(column("G04")).toEqual(["", "7", ""]);
+	expect(column("G02")).toEqual(["1", "1.5", "1.25"]);
+});
