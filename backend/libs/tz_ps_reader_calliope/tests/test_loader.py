@@ -16,8 +16,9 @@ from tz_ps_calliope import CalliopeFramework
 from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_reader_calliope.loader import load_calliope_model
+from tz_ps_testing.paths import BACKEND
 
-FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "calliope"
+FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 
 def _count(

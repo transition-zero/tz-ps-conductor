@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import logging
 import shutil
 import time
 from collections.abc import Callable
@@ -27,6 +28,7 @@ from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import Config, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
 from tz_ps_runner import Runner
+from tz_ps_testing.paths import BACKEND
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
@@ -49,7 +51,7 @@ from tz_ps_composer.dependencies import (
     stop_runner,
 )
 from tz_ps_composer.errors import InvalidConfigError
-from tz_ps_composer.logging_config import FileLoggingConfig
+from tz_ps_composer.logging_config import FileLoggingConfig, configure_logging
 
 _THREAD_COUNT = 8
 
@@ -334,6 +336,25 @@ class TestBuildLoggingConfig:
         _use_inline(monkeypatch, {"logging": {"file": None}})
 
         assert build_logging_config().file is None
+
+    def test_a_file_that_names_only_its_level_logs_at_that_level_under_the_storage_root(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        _use_inline(
+            monkeypatch,
+            {"storage": {"root_path": str(tmp_path)}, "logging": {"file": {"level": "DEBUG"}}},
+        )
+
+        # Act
+        configure_logging(build_logging_config())
+        logging.getLogger("tz_ps_composer.dependencies").debug("a debug line")
+        for handler in logging.getLogger("tz_ps_composer").handlers:
+            handler.flush()
+
+        # Assert
+        written = (tmp_path / "logs" / "tz-ps-composer.log").read_text(encoding="utf-8")
+        assert " DEBUG tz_ps_composer.dependencies a debug line" in written
 
     def test_a_named_file_is_kept(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         named = {"path": str(tmp_path / "elsewhere.log"), "level": "DEBUG"}
@@ -648,7 +669,6 @@ def test_every_package_that_logs_is_configured() -> None:
 
     from tz_ps_composer.logging_config import _list_logger_names
 
-    backend = Path(__file__).resolve().parents[1]
     found = subprocess.run(
         [
             "git",
@@ -664,7 +684,7 @@ def test_every_package_that_logs_is_configured() -> None:
             "src",
             "libs",
         ],
-        cwd=backend,
+        cwd=BACKEND,
         capture_output=True,
         text=True,
         check=True,
@@ -681,7 +701,7 @@ def test_every_package_that_logs_is_configured() -> None:
         f"{', '.join(uncovered)} log through getLogger(__name__) but are not "
         f"configured, so their records go to bare stderr instead of the sink."
     )
-    assert _list_packages_without_a_null_handler(backend) == []
+    assert _list_packages_without_a_null_handler(BACKEND) == []
 
 
 # In a process of its own: this one's reset puts a NullHandler back on every configured

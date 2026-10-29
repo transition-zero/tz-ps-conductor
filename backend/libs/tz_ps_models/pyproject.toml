@@ -18,3 +18,6 @@ tz-ps-constraints = { workspace = true }
 # Isolated-run config; the suite fills up in Phase 4 (warehouse).
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
+markers = [
+    "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
+]

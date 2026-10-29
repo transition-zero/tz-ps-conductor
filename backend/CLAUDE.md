@@ -61,6 +61,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
+| `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
@@ -110,6 +111,12 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
+- **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
+  never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
+  folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
+- **A test that reads names, signatures or stack frames takes
+  `@pytest.mark.inspects_code`,** because mutmut's wrappers change all three; a mutation
+  run leaves it out. `make mutation-check` lists a test that needs it.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
@@ -302,7 +309,8 @@ section keeps only what none of them states.
   the run's `NetworkRef` names the version it loaded. A project or network `DELETE` takes
   no `If-Match`, because its storage takes no guard.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
-  and `offset` beside `items`.** `RunLogLimit` is not `PageLimit`: its 10,000 is the
+  and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
+  instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
   default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
   `NetworkRef`, `SolveOption`), so a change to that model is a contract change.

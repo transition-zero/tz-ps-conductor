@@ -36,6 +36,8 @@ Feature: Reading components without their series' numbers
     Examples:
       | read                                        |
       | components/generators?limit=1&offset=1      |
+      | components/generators?name_prefix=W         |
+      | components/generators                       |
       | components/links/ccgt                       |
       | components:referrers?type=buses&name=zone_1 |
       | components                                  |

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from tz_ps_models import (
+    ComponentSelection,
     CopiedFrom,
     ImportOutcome,
     ImportRequest,
@@ -169,9 +170,15 @@ class ThreadedNetworkWarehouse:
         return await to_thread(self._networks.get_series_index, key, version_id=version_id)
 
     async def get_document(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument:
-        return await to_thread(self._networks.get_document, key, version_id=version_id)
+        return await to_thread(
+            self._networks.get_document, key, version_id=version_id, components=components
+        )
 
     async def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None

@@ -198,7 +198,6 @@ tz_ps_http.multipart:_FilePartReader.on_part_end
 tz_ps_http.routes:_ComponentEdits.apply
 tz_ps_http.routes:_count_components_by_url_token
 tz_ps_http.routes:_describe_series_item
-tz_ps_http.routes:_fold_name
 tz_ps_http.routes:_index_components
 tz_ps_http.routes:_locate_network_values_problems
 tz_ps_http.routes:_locate_operation

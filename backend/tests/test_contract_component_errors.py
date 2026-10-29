@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from tz_ps_testing.paths import REPOSITORY
 
-CONTRACT = Path(__file__).resolve().parents[2] / "contracts" / "openapi" / "core-api.yaml"
+CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"
 CREATE_COMPONENT = "/projects/{project}/networks/{name}/components/{type}"
 EDIT_COMPONENTS = "/projects/{project}/networks/{name}/components:batch"
 

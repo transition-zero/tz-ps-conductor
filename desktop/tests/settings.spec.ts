@@ -139,6 +139,101 @@ test("leaves a config document it cannot read for the backend to report", () => 
 	expect(backend.env?.[CONFIG_VARIABLE]).toBe(missing);
 });
 
+test("reads the config document again at each launch", () => {
+	// Arrange
+	writeDefaultConfig({ durable: { worker_concurrency: 2 } });
+	const { backend } = readSettings({}, { resourcesPath, home, platform });
+	backend(0);
+	writeDefaultConfig({ durable: { worker_concurrency: 4 } });
+
+	// Act
+	const relaunched = backend(0);
+
+	// Assert
+	expect(JSON.parse(relaunched.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
+		durable: { worker_concurrency: 4 },
+		http_server: { port: 0 },
+	});
+});
+
+test("works out the log folder from the document as it is now", () => {
+	// Arrange
+	writeDefaultConfig({});
+	const settings = readSettings({}, { resourcesPath, home, platform });
+	const before = settings.logDirectory;
+	writeDefaultConfig({ storage: { root_path: "~/elsewhere" } });
+
+	// Act
+	const after = settings.logDirectory;
+
+	// Assert
+	expect([before, after]).toEqual([
+		path.join(home, "tz-ps-composer", "logs"),
+		path.join(home, "elsewhere", "logs"),
+	]);
+});
+
+test("the log folder is the folder of a log file the document names", () => {
+	// Arrange
+	writeDefaultConfig({
+		storage: { root_path: "~/elsewhere" },
+		logging: { file: { path: "~/logs/composer.log", level: "DEBUG" } },
+	});
+
+	// Act
+	const { logDirectory } = readSettings({}, { resourcesPath, home, platform });
+
+	// Assert
+	expect(logDirectory).toBe(path.join(home, "logs"));
+});
+
+test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
+	// Arrange
+	writeDefaultConfig({});
+	const { backend } = readSettings({}, { resourcesPath, home, platform });
+	const first = backend(0);
+	writeDefaultConfig({ storage: { root_path: "~/elsewhere" } });
+
+	// Act
+	const relaunched = backend(0);
+
+	// Assert
+	expect([first.cwd, relaunched.cwd]).toEqual([
+		path.join(home, "tz-ps-composer"),
+		path.join(home, "elsewhere"),
+	]);
+	expect(existsSync(path.join(home, "elsewhere"))).toBe(true);
+});
+
+test("gives the backend's environment without making the storage folder", () => {
+	// Arrange
+	writeDefaultConfig({ storage: { root_path: "~/unmounted/drive" } });
+
+	// Act
+	const { env } = readSettings(
+		{ KEPT: "yes" },
+		{ resourcesPath, home, platform },
+	);
+
+	// Assert
+	expect(env.KEPT).toBe("yes");
+	expect(existsSync(path.join(home, "unmounted"))).toBe(false);
+});
+
+test("the log folder of a relative log file path is under the storage folder", () => {
+	// Arrange
+	writeDefaultConfig({
+		storage: { root_path: "~/elsewhere" },
+		logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+	});
+
+	// Act
+	const { logDirectory } = readSettings({}, { resourcesPath, home, platform });
+
+	// Assert
+	expect(logDirectory).toBe(path.join(home, "elsewhere", "diagnostics"));
+});
+
 test.describe("on macOS", () => {
 	test.skip(windows, "The fake login shell is a POSIX shell script");
 

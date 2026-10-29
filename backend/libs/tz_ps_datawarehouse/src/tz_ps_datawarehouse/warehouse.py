@@ -28,6 +28,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from tz_ps_models import (
+    ComponentSelection,
     CopiedFrom,
     CustomConstraint,
     NamedModel,
@@ -564,7 +565,11 @@ class NetworkWarehouse(Protocol):
         ...
 
     def get_document(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument:
         """One stored version's document as written, with that version's record and the
         input series it holds, read in one step.
@@ -572,6 +577,11 @@ class NetworkWarehouse(Protocol):
         An implementer must not build a ``NetworkModel``, extract a series or decode a
         partition: a caller comparing two versions of a network holding a year of series
         must pay for neither's numbers. ``series`` lists what ``get_series_index`` would.
+
+        With ``components``, the document holds only the components the selection selects, in
+        its order, and only their parameter entries; ``series`` lists only their series,
+        ``component_total`` counts what the selection matched, and the record is unchanged. A
+        backend that stores components as rows must not read the other components' rows.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -802,7 +812,11 @@ class AsyncNetworkWarehouse(Protocol):
     ) -> SeriesIndex: ...
 
     async def get_document(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument: ...
 
     async def get_version(
