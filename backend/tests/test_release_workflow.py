@@ -339,13 +339,14 @@ def test_no_tracked_file_names_the_retired_preview_path() -> None:
         check=True,
     ).stdout.split("\0")
     this_file = Path(__file__).resolve().relative_to(_REPOSITORY_ROOT).as_posix()
-    found = {
-        path: name
-        for path in tracked
-        if path and path != this_file and (_REPOSITORY_ROOT / path).is_file()
-        for name in _RETIRED_PREVIEW_NAMES
-        if name in (_REPOSITORY_ROOT / path).read_text(encoding="utf-8", errors="ignore")
-    }
+    found: dict[str, list[str]] = {}
+    for path in tracked:
+        file = _REPOSITORY_ROOT / path
+        if not path or path == this_file or not file.is_file():
+            continue
+        text = file.read_text(encoding="utf-8", errors="ignore")
+        if names := [name for name in _RETIRED_PREVIEW_NAMES if name in text]:
+            found[path] = names
 
     assert not found
 
