@@ -5,8 +5,8 @@ a series are entries of the document's ``parameters``."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
 from sqlalchemy import Row
@@ -16,6 +16,7 @@ from tz_ps_models import (
     FloatArray,
     Framework,
     NetworkKey,
+    NetworkModel,
     SeriesIdentity,
     ValueKind,
 )
@@ -40,8 +41,8 @@ class ValueKey(NamedTuple):
 
 @dataclass(frozen=True)
 class StoredValue:
-    """A non-finite number is held as its ``ExtendedFloat`` sentinel, so two NaNs are equal
-    and an unchanged value is not written again."""
+    """A scalar, a constant or a curve. A non-finite number is held as its ``ExtendedFloat``
+    sentinel, so two NaNs are equal and an unchanged value is not written again."""
 
     value_kind: str
     number_value: ExtendedFloat | None = None
@@ -56,6 +57,20 @@ class StoredValue:
 class IncomingComponentsAndValues:
     components: frozenset[ComponentKey]
     values: Mapping[ValueKey, StoredValue]
+    series: Mapping[ValueKey, FloatArray] = field(default_factory=dict)
+
+
+class IncomingModel(NamedTuple):
+    document: dict[str, Any]
+    content: IncomingComponentsAndValues
+
+
+def build_incoming_model(network: NetworkModel) -> IncomingModel:
+    """Python work for each component of the network, so a caller runs it in a worker
+    thread."""
+    document = network.serialize_with_series_lengths()
+    series_values = dict(network.iterate_series_values())
+    return IncomingModel(document, build_incoming_components_and_values(document, series_values))
 
 
 def build_incoming_components_and_values(
@@ -66,8 +81,13 @@ def build_incoming_components_and_values(
     components = [_build_component_key(body) for body in document.get("components") or ()]
     values = dict(_iterate_body_values(document.get("components") or ()))
     values.update(_iterate_parameter_values(document.get("parameters") or ()))
-    values.update(_iterate_series_values(series_values))
-    return IncomingComponentsAndValues(frozenset(components), values)
+    series = {
+        ValueKey(identity.component_type, identity.component_name, identity.attribute, False): (
+            array
+        )
+        for identity, array in series_values.items()
+    }
+    return IncomingComponentsAndValues(frozenset(components), values, series)
 
 
 def _build_component_key(body: Mapping[str, Any]) -> ComponentKey:
@@ -129,19 +149,13 @@ def _build_parameter_value(kind: str, parameter: Mapping[str, Any]) -> StoredVal
     return StoredValue(kind, curve_x=tuple(parameter["x_values"]), values=numbers)
 
 
-def _iterate_series_values(
-    series_values: Mapping[SeriesIdentity, FloatArray],
-) -> Iterable[tuple[ValueKey, StoredValue]]:
-    for identity, array in series_values.items():
-        key = ValueKey(identity.component_type, identity.component_name, identity.attribute, False)
-        yield key, StoredValue(SERIES, values=_normalise_numbers(array.tolist()))
-
-
 def _normalise_numbers(numbers: Iterable[Any]) -> tuple[ExtendedFloat, ...]:
     return tuple(normalise_extended_float(number) for number in numbers)
 
 
 def parse_stored_value(row: Row[Any]) -> StoredValue:
+    """``row`` is a row of ``build_values_in_version_without_series_query`` that holds no
+    series."""
     return StoredValue(
         row.value_kind,
         number_value=None
@@ -151,7 +165,7 @@ def parse_stored_value(row: Row[Any]) -> StoredValue:
         text_value=row.text_value,
         boolean_value=row.boolean_value,
         curve_x=None if row.curve_x is None else tuple(row.curve_x),
-        values=None if row.values is None else _normalise_numbers(row.values),
+        values=None if row.curve_values is None else _normalise_numbers(row.curve_values),
     )
 
 
@@ -165,9 +179,6 @@ def serialize_stored_value(value: StoredValue) -> dict[str, Any]:
         "boolean_value": value.boolean_value,
         "curve_x": None if value.curve_x is None else list(value.curve_x),
         "values": None if value.values is None else [float(number) for number in value.values],
-        "length": len(value.values)
-        if value.value_kind == SERIES and value.values is not None
-        else None,
     }
 
 
@@ -177,16 +188,6 @@ def is_output(framework_name: str, key: ValueKey) -> bool:
         return False
     component_type = Framework.get(framework_name).find_component_type(key.component_type)
     return component_type is not None and component_type.is_output_attribute(key.attribute)
-
-
-def build_document(
-    key: NetworkKey,
-    version: Row[Any],
-    component_rows: Iterable[Row[Any]],
-    value_rows: Iterable[Row[Any]],
-) -> dict[str, Any]:
-    """Raises KeyError when a value names a component the version does not hold."""
-    return _build_document(_Rows(key, version, component_rows, value_rows), _build_parameter)
 
 
 def build_document_without_series(
@@ -199,8 +200,7 @@ def build_document_without_series(
     those of ``build_values_in_version_without_series_query``, so each series is named as
     held in parquet. Raises KeyError when a value names a component the version does not
     hold."""
-    rows = _Rows(key, version, component_rows, value_rows)
-    return _build_document(rows, _build_parameter_without_series)
+    return _build_document(_Rows(key, version, component_rows, value_rows))
 
 
 class _Rows(NamedTuple):
@@ -210,9 +210,7 @@ class _Rows(NamedTuple):
     values: Iterable[Row[Any]]
 
 
-def _build_document(
-    rows: _Rows, build_parameter: Callable[[Row[Any]], dict[str, Any]]
-) -> dict[str, Any]:
+def _build_document(rows: _Rows) -> dict[str, Any]:
     bodies = {
         ComponentKey(row.name, row.component_type): {
             "component_type": row.component_type,
@@ -227,7 +225,7 @@ def _build_document(
             target = body.setdefault(UNMAPPED, {}) if row.is_unmapped else body
             target[row.attribute] = _as_scalar(row)
         else:
-            parameters.append(build_parameter(row))
+            parameters.append(_build_parameter_without_series(row))
     # Sorted, so a list of one type answers in the same order on every backend.
     components = [bodies[key] for key in sorted(bodies)]
     return _build_network_document(rows, components, parameters)
@@ -258,10 +256,6 @@ def _as_scalar(row: Row[Any]) -> Any:
     if row.text_value is not None:
         return row.text_value
     return None if row.number_value is None else float(row.number_value)
-
-
-def _build_parameter(row: Row[Any]) -> dict[str, Any]:
-    return _build_parameter_holding(row, row.values)
 
 
 def _build_parameter_without_series(row: Row[Any]) -> dict[str, Any]:

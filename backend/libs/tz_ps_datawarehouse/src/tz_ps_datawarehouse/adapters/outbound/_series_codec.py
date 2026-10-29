@@ -16,6 +16,7 @@ from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
     FloatArray,
+    NetworkAwaitingSeries,
     NetworkModel,
     SeriesIdentity,
     ValueKind,
@@ -286,6 +287,16 @@ def parse_stored_network(
     return NetworkModel.parse_with_series_values(
         {**document, _PARAMETERS: parameters}, series_values
     )
+
+
+def parse_stored_network_awaiting_series(document: dict[str, Any]) -> NetworkAwaitingSeries:
+    """A stored document as a network whose parquet series take their values in parts. Each
+    must carry its ``length``."""
+    parameters = [
+        {key: value for key, value in parameter.items() if key != _FORM}
+        for parameter in document.get(_PARAMETERS) or []
+    ]
+    return NetworkAwaitingSeries.parse({**document, _PARAMETERS: parameters})
 
 
 def _build_parameter_without_form(

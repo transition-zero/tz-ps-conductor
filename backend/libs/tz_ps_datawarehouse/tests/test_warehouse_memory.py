@@ -37,14 +37,15 @@ SMALL_SERIES_COUNT = 115
 LARGE_SERIES_COUNT = 1_142
 """10,003,920 values."""
 
-_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 4.3
-"""The highest of six runs on Linux, three for each kind, which measured 2.5 to 4.3 bytes."""
+_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE = 5.4
+"""The highest of eighteen runs on Linux, three writes and three edits for each kind, which
+measured 0.0 to 5.4 bytes."""
 
 _WRITE_BYTES_FOR_EACH_ADDED_VALUE = 16
 """Raise it only with a new measurement in ``_MEASURED_WRITE_BYTES_FOR_EACH_ADDED_VALUE``."""
 
-_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 12.3
-"""The highest of six runs on Linux, three for each kind, which measured 11.7 to 12.3 bytes.
+_MEASURED_READ_BYTES_FOR_EACH_ADDED_VALUE = 13.5
+"""The highest of nine runs on Linux, three for each kind, which measured 9.7 to 13.5 bytes.
 The model's own copy is 8 of them. Before the read placed each part of DuckDB's answer
 straight into an array, it measured about 140."""
 

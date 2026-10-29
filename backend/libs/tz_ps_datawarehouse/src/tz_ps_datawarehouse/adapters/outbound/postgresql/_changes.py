@@ -1,11 +1,12 @@
 """What each form of ``update`` content changes against the rows in its parent.
 
-Only a whole model reads the parent's numbers, because it holds its own to compare them
-with. Every other form names the parent's rows by key, and a series it adds is copied
-inside the database, so no number becomes a Python object."""
+Only a whole model reads the parent's numbers, as bytes, because it holds its own arrays to
+compare them with. Every other form names the parent's rows by key, and a series it adds is
+copied inside the database. No number becomes a Python object."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -35,6 +36,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_document_with_kept_timesteps,
 )
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
+from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import list_unchanged_series
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     write_staged_series,
@@ -54,8 +56,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._series import (
     build_value_keys,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
+    IncomingModel,
     ValueKey,
     build_incoming_components_and_values,
+    build_incoming_model,
     is_output,
 )
 from tz_ps_datawarehouse.warehouse import (
@@ -156,12 +160,20 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
 async def build_model_change(
     connection: AsyncConnection, parent: VersionAt, request: UpdateRequest, network: NetworkModel
 ) -> tuple[Change, VersionFields]:
-    written = build_network_as_written(request.key, network, request.status)
-    document = written.serialize_with_series_lengths()
-    incoming = build_incoming_components_and_values(document, dict(written.iterate_series_values()))
+    incoming = await asyncio.to_thread(_build_incoming_as_written, request, network)
     in_parent = await read_version_components_and_values(connection, parent.lineage)
-    change = build_change(in_parent, incoming)
-    return change, build_fields(document, request.title, request.description)
+    unchanged = await list_unchanged_series(
+        connection, in_parent.series.values(), incoming.content.series
+    )
+    framework_name = incoming.document["framework_name"]
+    change = await asyncio.to_thread(
+        build_change, in_parent, incoming.content, unchanged, framework_name
+    )
+    return change, build_fields(incoming.document, request.title, request.description)
+
+
+def _build_incoming_as_written(request: UpdateRequest, network: NetworkModel) -> IncomingModel:
+    return build_incoming_model(build_network_as_written(request.key, network, request.status))
 
 
 async def build_change_without_outputs(

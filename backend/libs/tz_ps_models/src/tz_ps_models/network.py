@@ -521,18 +521,9 @@ class NetworkModel(NamedModel):
         """The model of a document that ``serialize_with_series_lengths`` wrote, whose series
         take their values from ``series_values``. Raises SeriesLengthMismatchError for a series
         whose values are absent or hold another count."""
-        parameters = document.get("parameters")
-        if not isinstance(parameters, (list, tuple)):
-            return cls.model_validate(document)
-        return cls.model_validate(
-            {
-                **document,
-                "parameters": [
-                    _build_parameter_with_values(parameter, series_values)
-                    for parameter in parameters
-                ],
-            }
-        )
+        awaiting = NetworkAwaitingSeries.parse(document)
+        awaiting.add_series_values(series_values)
+        return awaiting.build_network()
 
     def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
         """The array each series holds, with no copy."""
@@ -1031,6 +1022,99 @@ class NetworkModel(NamedModel):
         ]
 
 
+class _AwaitedSeries(NamedTuple):
+    length: int
+    body: dict[str, Any]
+    """The serialized parameter less its component identity and its length."""
+
+
+class NetworkAwaitingSeries:
+    """A network parsed from a document that ``NetworkModel.serialize_with_series_lengths``
+    wrote, whose series take their values in parts. Each part's arrays are copied into the
+    network as they arrive, so a reader need not hold every value beside the network's copy."""
+
+    def __init__(
+        self, network: NetworkModel, awaited: dict[SeriesIdentity, _AwaitedSeries]
+    ) -> None:
+        self._network = network
+        self._awaited = awaited
+
+    @classmethod
+    def parse(cls, document: Mapping[str, Any]) -> NetworkAwaitingSeries:
+        parameters = document.get("parameters")
+        if not isinstance(parameters, (list, tuple)):
+            return cls(NetworkModel.model_validate(document), {})
+        inline = [parameter for parameter in parameters if not _is_held_apart(parameter)]
+        network = NetworkModel.model_validate({**document, "parameters": inline})
+        awaited: dict[SeriesIdentity, _AwaitedSeries] = {}
+        for parameter in parameters:
+            if _is_held_apart(parameter):
+                _add_awaited_series(awaited, parameter)
+        return cls(network, awaited)
+
+    def add_series_values(self, series_values: Mapping[SeriesIdentity, FloatArray]) -> None:
+        """A series the document does not hold apart is left out. Raises
+        SeriesLengthMismatchError for one that holds another count."""
+        for identity, values in series_values.items():
+            awaited = self._awaited.pop(identity, None)
+            if awaited is None:
+                continue
+            if values.size != awaited.length:
+                raise _build_length_mismatch(identity, values.size, awaited.length)
+            key = ComponentKey(name=identity.component_name, component_type=identity.component_type)
+            component = self._network.find_component(key)
+            if component is None:
+                raise ValueError(
+                    f"no component {key.name!r} of type {key.component_type!r} to attach a "
+                    "parameter to"
+                )
+            component.add_serialized_parameter({**awaited.body, "values": values})
+
+    def build_network(self) -> NetworkModel:
+        """Raises SeriesLengthMismatchError for a series no part held."""
+        missing = next(iter(self._awaited.items()), None)
+        if missing is not None:
+            identity, awaited = missing
+            raise _build_length_mismatch(identity, 0, awaited.length)
+        network = self._network
+        if network.status is NetworkStatus.NOT_RUN and not network.metadata:
+            # The model's validator dropped the outputs before these series arrived.
+            network._drop_every_output()
+        return network
+
+
+def _is_held_apart(parameter: object) -> bool:
+    """An entry that is not a mapping stays in the document, for the model to refuse."""
+    return isinstance(parameter, Mapping) and _LENGTH in parameter
+
+
+def _add_awaited_series(
+    awaited: dict[SeriesIdentity, _AwaitedSeries], parameter: Mapping[str, Any]
+) -> None:
+    identity = SeriesIdentity(
+        str(parameter.get("component_type", "")),
+        str(parameter.get("component_name", "")),
+        str(parameter.get("attribute", "")),
+    )
+    if identity in awaited:
+        raise ValueError(
+            f"duplicate parameter for attribute {identity.attribute!r} on component "
+            f"{identity.component_name!r}"
+        )
+    identity_keys = ("component_type", "component_name", _LENGTH)
+    body = {key: value for key, value in parameter.items() if key not in identity_keys}
+    awaited[identity] = _AwaitedSeries(int(parameter[_LENGTH]), body)
+
+
+def _build_length_mismatch(
+    identity: SeriesIdentity, found: int, length: int
+) -> SeriesLengthMismatchError:
+    return SeriesLengthMismatchError(
+        f"series {identity.attribute!r} of {identity.component_type} "
+        f"{identity.component_name!r} holds {found} value(s), and the document says {length}"
+    )
+
+
 def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     """A stored network document with the last solve's outputs taken out.
 
@@ -1370,29 +1454,6 @@ def _serialize_series_as_length(parameter: Parameter) -> dict[str, Any]:
         serialized: dict[str, Any] = parameter.model_dump(mode="json")
         return serialized
     return {"attribute": parameter.attribute, _LENGTH: parameter.values.size}
-
-
-def _build_parameter_with_values(
-    parameter: object, series_values: Mapping[SeriesIdentity, FloatArray]
-) -> object:
-    """An entry that is not a mapping passes as it is, for the model to refuse."""
-    if not isinstance(parameter, Mapping) or _LENGTH not in parameter:
-        return parameter
-    identity = SeriesIdentity(
-        str(parameter.get("component_type", "")),
-        str(parameter.get("component_name", "")),
-        str(parameter.get("attribute", "")),
-    )
-    values = series_values.get(identity)
-    found = 0 if values is None else values.size
-    if values is None or found != parameter[_LENGTH]:
-        raise SeriesLengthMismatchError(
-            f"series {identity.attribute!r} of {identity.component_type} "
-            f"{identity.component_name!r} holds {found} value(s), and the document says "
-            f"{parameter[_LENGTH]}"
-        )
-    body = {key: value for key, value in parameter.items() if key != _LENGTH}
-    return {**body, "values": values}
 
 
 def _build_parameter_header(key: ComponentKey, parameter: Parameter) -> bytes:
