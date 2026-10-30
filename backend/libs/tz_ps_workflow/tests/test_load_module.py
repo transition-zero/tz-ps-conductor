@@ -880,6 +880,12 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     ),
     "an identity test": _Edit(_PRICE_CHECK, _TEST, "    if gas_price is None:\n", "gas_price is"),
     "a constant condition": _Edit(_PRICE_CHECK, _TEST, "    if True:\n", "True:"),
+    "more negations than the builder can copy": _Edit(
+        _PRICE_CHECK, _TEST, f"    if {'not ' * 500}gas_price > 50.0:\n", "if not"
+    ),
+    "more negations than the recursion limit": _Edit(
+        _PRICE_CHECK, _TEST, f"    if {'not ' * 3_000}gas_price > 50.0:\n", "if not"
+    ),
     "an elif": _Edit(
         _PRICE_CHECK,
         _OTHERWISE,
