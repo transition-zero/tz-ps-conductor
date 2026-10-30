@@ -465,8 +465,9 @@ container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus t
 the API uses, must be less than the container's limit.
 
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
-and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap
-and can take a long time; inside a container, the container's own limit still stops it.
+and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
+where the machine has it, and can take a long time; without swap, or inside a container
+whose own limit it reaches, the solve is killed and fails as `solver_error` (below).
 The queries still spill: left out, `compute.memory_limit_bytes` is a quarter of the memory
 the process can see, and never more than 1 GiB. The service does not start when
 `solve_memory_unlimited` and `solve_memory_limit_bytes` are both set. A PyPSA solve
