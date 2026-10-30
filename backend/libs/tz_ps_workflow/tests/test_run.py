@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import math
 import threading
 import types
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from tz_ps_workflow import (
     StepPackageBrokenError,
     TypeMismatchError,
     UnknownStepError,
+    UnsupportedValueError,
     Var,
     VariableNotFoundError,
     Workflow,
@@ -223,6 +225,18 @@ def test_a_value_of_another_type_is_refused(steps: types.ModuleType) -> None:
 
     with pytest.raises(TypeMismatchError, match="'start'.*'1'.*float"):
         workflow.run(start="1", path="out.txt")
+
+
+@pytest.mark.parametrize(
+    "value", [math.inf, -math.inf, math.nan], ids=["infinity", "minus-infinity", "nan"]
+)
+def test_a_value_that_is_not_a_finite_number_is_refused(
+    steps: types.ModuleType, value: float
+) -> None:
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    with pytest.raises(UnsupportedValueError, match="'start'"):
+        workflow.run(start=value, path="out.txt")
 
 
 def test_a_workflow_that_uses_no_step_of_a_broken_module_runs(

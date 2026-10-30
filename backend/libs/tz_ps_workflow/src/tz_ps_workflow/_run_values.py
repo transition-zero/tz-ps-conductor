@@ -9,7 +9,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_composer import Network, Project
 from tz_ps_workflow._graph import Variable, WorkflowGraph
 from tz_ps_workflow._types import build_type_text
-from tz_ps_workflow._values import validate_value_type
+from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
     MissingArgumentError,
     TypeMismatchError,
@@ -57,7 +57,9 @@ def _build_value(variable: Variable, given: Mapping[str, object]) -> object:
     value = _get_given_value(variable, given)
     if variable.value_type is NetworkRef:
         return _get_pinned_network(_build_network_ref(variable, value))
-    validate_value_type(value, variable.value_type, f"the variable {variable.name!r}")
+    place = f"the variable {variable.name!r}"
+    validate_plain_value(value, place)
+    validate_value_type(value, variable.value_type, place)
     return value
 
 
