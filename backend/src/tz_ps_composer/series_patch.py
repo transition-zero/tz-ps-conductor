@@ -5,9 +5,9 @@ framework declares. Storage keys them by the singular component type, so this mo
 where the two spellings meet: it sits above the warehouse, which must never see a url
 token, and below the transport, which must never see parquet.
 
-DuckDB reads the staged JSON, so no number the caller sent becomes a Python object on the
-way through. A caller that already holds a ``SeriesPatch`` is the exception, because its
-numbers are Python floats before this module is reached at all.
+DuckDB reads the numbers from the JSON text, so no number the caller sent becomes a
+Python object on the way through. A caller that already holds a ``SeriesPatch`` is the
+exception, because its numbers are Python floats before this module is reached at all.
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ import itertools
 import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse import (
@@ -72,10 +74,10 @@ _CREATE_CHANGE_SERIES = f"""CREATE TABLE {_CHANGE_SERIES} (
     non_number_index BIGINT
 )"""
 
-_BATCH_BYTES = 1024 * 1024
-"""The JSON text one insert parses, whatever the body's size. The bridge reads a batch
-through Python, so a larger one adds its size to the Python peak, which
-``test_series_patch_memory.py`` bounds. 4 MiB staged 17 million values 0.8 s faster."""
+_BATCH_BYTES = 8 * 1024 * 1024
+"""The JSON text one insert parses, whatever the body's size."""
+
+_BATCH_FILE = "batch.json"
 
 _DEFAULT_MAXIMUM_OBJECT_SIZE = 16 * 1024 * 1024
 """DuckDB's own, kept as the floor so a batch of short lines reads with its usual buffer."""
@@ -185,13 +187,19 @@ def build_series_change(
     """
     import duckdb
 
-    with duckdb.connect() as connection:
+    # The scratch folder is removed after the connection closes, because Windows cannot
+    # remove a file that is open.
+    staging.limits.temp_directory.mkdir(parents=True, exist_ok=True)
+    with (
+        TemporaryDirectory(dir=staging.limits.temp_directory) as scratch,
+        duckdb.connect() as connection,
+    ):
         _apply_limits(connection, staging.limits)
         _create_type_lookup_table(connection, staging.spellings)
         connection.execute(_CREATE_CHANGE_SERIES)
         try:
             if item is None:
-                _write_patch_series(connection, key, staging, content)
+                _write_patch_series(connection, key, Path(scratch) / _BATCH_FILE, content)
             else:
                 _write_item_series(connection, key, staging, content, item)
         except (duckdb.ConversionException, duckdb.InvalidInputException) as malformed:
@@ -204,51 +212,42 @@ def build_series_change(
 def _write_patch_series(
     connection: DuckDBPyConnection,
     key: NetworkKey,
-    staging: SeriesChangeStaging,
+    batch_file: Path,
     content: Iterable[bytes] | SeriesPatch,
 ) -> None:
-    """Each batch overwrites the staged JSON object, which the insert then reads."""
+    """Each batch overwrites ``batch_file``, which the insert then reads.
+
+    The lines are well formed apart from a series' own text, so a line DuckDB cannot read
+    is a series that is not JSON. DuckDB's message would name the scratch file instead.
+    """
+    import duckdb
+
     lines = iterate_series_lines(key, _encode_as_json_chunks(content))
-    while batch := _write_the_batch(staging.staged_json, lines):
-        _write_rows_from_staged_json(connection, staging, _build_patch_source(batch.longest_line))
+    while longest_line := _write_the_batch(batch_file, lines):
+        try:
+            connection.execute(
+                _build_insert_statement(_build_patch_source(batch_file, longest_line))
+            )
+        except duckdb.InvalidInputException as malformed:
+            raise MalformedSeriesChangeError(key, "a series is not a JSON array") from malformed
 
 
-@dataclass(frozen=True)
-class _Batch:
-    longest_line: int
-
-
-def _write_the_batch(staged: StoredObject, lines: Iterator[bytes]) -> _Batch | None:
-    """At least ``_BATCH_BYTES`` of ``lines``, or whatever is left of them; None, and
-    nothing written, when nothing is."""
+def _write_the_batch(batch_file: Path, lines: Iterator[bytes]) -> int:
+    """At least ``_BATCH_BYTES`` of ``lines``, or whatever is left of them. Answers the
+    length of the longest line written, and 0, writing nothing, when no line is left."""
     first = next(lines, None)
     if first is None:
-        return None
+        return 0
     written = 0
     longest = 0
-    with staged.open_for_write() as stream:
+    with batch_file.open("wb") as stream:
         for line in itertools.chain((first,), lines):
             stream.write(line)
             written += len(line)
             longest = max(longest, len(line))
             if written >= _BATCH_BYTES:
                 break
-    return _Batch(longest)
-
-
-def _write_rows_from_staged_json(
-    connection: DuckDBPyConnection, staging: SeriesChangeStaging, source: str, *parameters: str
-) -> None:
-    """DuckDB keys a filesystem by its protocol and refuses a second registration under
-    that name, so the JSON's filesystem is unregistered before the next one is
-    registered."""
-    from tz_ps_duckdb_filesystem import PROTOCOL, StoredObjectFileSystem
-
-    connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_json))
-    try:
-        connection.execute(_build_insert_statement(source), list(parameters))
-    finally:
-        connection.unregister_filesystem(PROTOCOL)
+    return longest
 
 
 def _write_item_series(
@@ -258,23 +257,27 @@ def _write_item_series(
     content: Iterable[bytes] | SeriesPatch,
     item: SeriesItem,
 ) -> None:
+    """DuckDB keys a filesystem by its protocol and refuses a second registration under
+    that name, so the JSON's filesystem is unregistered before the parquet's is
+    registered."""
     from tz_ps_duckdb_filesystem import PROTOCOL, SERIES_URL, StoredObjectFileSystem
 
     size = _write_the_json(staging, content)
     connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_json))
     try:
         _validate_item_shape(key, connection, size)
+        source = (
+            "SELECT $1::VARCHAR AS url_token, $2::VARCHAR AS attribute, "
+            "$3::VARCHAR AS component_name, NULL::DOUBLE[] AS numbers, "
+            "CAST(json -> '$.values' AS JSON[]) AS value "
+            f"FROM read_json_objects('{SERIES_URL}', maximum_object_size={size})"
+        )
+        connection.execute(
+            _build_insert_statement(source),
+            [item.url_token, item.attribute, item.component_name],
+        )
     finally:
         connection.unregister_filesystem(PROTOCOL)
-    source = (
-        "SELECT $1::VARCHAR AS url_token, $2::VARCHAR AS attribute, "
-        "$3::VARCHAR AS component_name, NULL::DOUBLE[] AS numbers, "
-        "CAST(json -> '$.values' AS JSON[]) AS value "
-        f"FROM read_json_objects('{SERIES_URL}', maximum_object_size={size})"
-    )
-    _write_rows_from_staged_json(
-        connection, staging, source, item.url_token, item.attribute, item.component_name
-    )
 
 
 def _write_the_json(staging: SeriesChangeStaging, content: Iterable[bytes] | SeriesPatch) -> int:
@@ -460,15 +463,14 @@ def _read_removed_series(connection: DuckDBPyConnection) -> frozenset[SeriesIden
     return frozenset(_build_identity(*row) for row in found)
 
 
-def _build_patch_source(longest_line: int) -> str:
-    """The lines ``iterate_series_lines`` wrote to the staged JSON object."""
-    from tz_ps_duckdb_filesystem import SERIES_URL
-
+def _build_patch_source(batch_file: Path, longest_line: int) -> str:
+    """The lines ``iterate_series_lines`` wrote to ``batch_file``."""
     columns = "{'t': 'VARCHAR', 'a': 'VARCHAR', 'c': 'VARCHAR', 'n': 'DOUBLE[]', 'v': 'JSON'}"
+    path = batch_file.as_posix().replace("'", "''")
     return (
         "SELECT t AS url_token, a AS attribute, c AS component_name, n AS numbers, "
         "CAST(v AS JSON[]) AS value "
-        f"FROM read_json('{SERIES_URL}', format = 'newline_delimited', columns = {columns}, "
+        f"FROM read_json('{path}', format = 'newline_delimited', columns = {columns}, "
         f"maximum_object_size = {max(longest_line + 1, _DEFAULT_MAXIMUM_OBJECT_SIZE)})"
     )
 

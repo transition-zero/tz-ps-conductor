@@ -98,3 +98,17 @@ def test_a_body_that_ends_inside_a_series_is_malformed(project: Project) -> None
 
     # Assert
     assert "a series is not closed" in str(malformed.value)
+
+
+def test_a_series_whose_text_is_not_json_is_malformed_without_naming_a_file(
+    project: Project,
+) -> None:
+    # Arrange
+    body = b'{"generators": {"p_max_pu": {"gas": [1.0,, 2.0]}}}'
+
+    # Act
+    with pytest.raises(MalformedSeriesChangeError) as malformed:
+        project.write_series(_NETWORK, [body], title="update")
+
+    # Assert
+    assert str(malformed.value).endswith("cannot be read: a series is not a JSON array")

@@ -80,15 +80,20 @@ floats before the call. The route streams the body from the socket: the worker t
 awaits each chunk of `request.stream()` on the event loop, so Python never holds the body
 whole.
 
-**DuckDB parses the body whole, within its memory limit.** The body is one JSON object, and
-DuckDB refuses an object above 16 MiB unless `maximum_object_size` says otherwise, so the
-staging sets it to the count of bytes written. A body too large for the DuckDB memory limit
-fails with 500. That limit is `StorageConfig.duckdb_memory_limit_bytes`, 1 GiB by default.
+**The body is staged a series at a time, within DuckDB's memory limit** (#1334). Parsed
+whole, as one JSON value cast to nested maps, a body needed about 230 bytes of DuckDB
+memory for each value, so 9.8 million values failed at the default 1 GiB
+(`StorageConfig.duckdb_memory_limit_bytes`). `series_patch_lines` reads the body in the
+chunks it arrives in and writes one line of JSON for each series, the values copied as the
+body spelled them. The lines go to a scratch file under DuckDB's temp directory in batches
+of 8 MiB, and DuckDB inserts each batch into one table of the change's series. A series of
+numbers alone is read straight into `DOUBLE[]`; any other keeps the value-by-value checks.
+The one series of an item route's body is still staged as `series.json` and parsed whole.
 
 ## 5. The key space
 
-One change stages two objects, `upload/<staging_id>/series.json` and
-`upload/<staging_id>/series.parquet`, and never anything under `handover/<job_id>`:
+One change stages `upload/<staging_id>/series.parquet`, and an item route's change also
+`upload/<staging_id>/series.json`, and never anything under `handover/<job_id>`:
 `discard_orphan_handovers` deletes each key under that prefix whose job is gone, and a
 change names no job.
 
@@ -197,8 +202,8 @@ that wants to change one series send every number the network holds.
 
 **`StoredObject` (`tz_ps_ports`) is one object in the object store.** It holds one
 `ObjectStore` and one `ObjectKey` and gives out neither. A `NetworkHandover` holds two of
-them, its topology and its series, and delegates to them. The staged JSON and the staged
-parquet of a change are one each.
+them, its topology and its series, and delegates to them. An item's staged JSON and a
+change's staged parquet are one each.
 
 **`StoredObjectFileSystem` (`tz_ps_duckdb_filesystem`) serves a series object and an
 optional topology object** at fixed URLs. With no topology object its topology path reads

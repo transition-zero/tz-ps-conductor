@@ -21,11 +21,8 @@ _STRING = re.compile(rb'"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"
 
 _NESTING_OR_QUOTE = re.compile(rb'[\[\]{}"]')
 
-_NOT_NUMBER_TEXT = re.compile(rb"[^0-9eE+\-.,\s]")
-"""A byte no JSON number, comma or whitespace holds. The first one in a series of numbers
-alone is its closing bracket."""
-
-_LINE_BREAKS = re.compile(rb"[\n\r]")
+_NUMBER_TEXT = b"0123456789eE+-., \t\n\r"
+"""Every byte a JSON number, a comma or whitespace can hold."""
 
 _OPENERS = frozenset(b"[{")
 
@@ -78,7 +75,9 @@ def _build_line(
 ) -> bytes:
     """A string's raw line break is refused before this, so each one left is whitespace."""
     values_key = b',"n":' if is_numbers_alone else b',"v":'
-    one_line = _LINE_BREAKS.sub(b" ", values)
+    one_line = values
+    if b"\n" in one_line or b"\r" in one_line:
+        one_line = one_line.replace(b"\n", b" ").replace(b"\r", b" ")
     line = b"".join(
         (b'{"t":', url_token, b',"a":', attribute, b',"c":', component_name, values_key)
     )
@@ -139,18 +138,16 @@ class _BodyReader:
         return bytes(self._buffer[start : self._position]), is_numbers_alone
 
     def _find_numbers_end(self, start: int) -> int | None:
-        """The offset after the array at ``start`` when it holds numbers alone."""
+        """The offset after the array at ``start`` when it holds numbers alone, which is
+        when nothing but number text comes before its first closing bracket."""
         scan = start + 1
-        while True:
-            found = _NOT_NUMBER_TEXT.search(self._buffer, scan)
-            if found is None:
-                scan = len(self._buffer)
-                if not self._read_next_chunk():
-                    raise _MalformedBodyError("a series is not closed")
-                continue
-            if self._buffer[found.start()] == ord("]"):
-                return found.start() + 1
+        while (close := self._buffer.find(b"]", scan)) < 0:
+            scan = len(self._buffer)
+            if not self._read_next_chunk():
+                raise _MalformedBodyError("a series is not closed")
+        if self._buffer[start + 1 : close].translate(None, _NUMBER_TEXT):
             return None
+        return close + 1
 
     def validate_end(self) -> None:
         if self._find_next_byte() is not None:
