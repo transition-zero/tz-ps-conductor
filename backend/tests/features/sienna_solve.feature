@@ -348,6 +348,28 @@ Feature: Solving a Sienna network
     When Composer starts
     Then that solve directory no longer exists
 
+  Scenario: A pulled runtime image solves as a container
+    Given a Sienna solver runtime image that solves it
+    And c_sys5 imported and saved as a Sienna network
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run succeeds
+    And the runtime container was started on the mounted run directory with a memory limit of 4294967296 bytes
+    And the runtime container was removed
+
+  Scenario: A container killed at its memory limit fails with out_of_memory
+    Given a Sienna solver runtime image that is killed by its container's memory limit
+    And c_sys5 imported and saved as a Sienna network
+    When the modeller submits a Sienna run and polls it to completion
+    Then the Sienna run fails with failure reason "out_of_memory"
+    And the Sienna failure detail names "4.0 GiB"
+    And the runtime container was removed
+
+  Scenario: Runtime containers left by an earlier Composer are ended when Composer next starts
+    Given a Sienna solver runtime image that solves it
+    And a Sienna runtime container left running by an earlier Composer
+    When Composer starts
+    Then the containers left for this storage root were stopped and removed
+
   Scenario Outline: A resolution Sienna cannot hold is refused when it is set
     Given a Sienna network built in Composer to solve with hourly snapshots
     When the modeller sets the Sienna time axis's resolution to "<value>"

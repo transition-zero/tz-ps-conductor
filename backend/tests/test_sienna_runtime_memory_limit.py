@@ -129,8 +129,11 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
     tmp_path: Path,
 ) -> None:
     # Arrange
-    runtime = SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_runtime()
+    solver = SiennaSolver(SolverDependencies(InMemoryObjectStore()))
+    runtime = solver.find_runtime()
     if runtime is None:
+        if solver.find_container_runtime() is not None:
+            pytest.skip("the runtime here runs as a container, which has a limit of its own")
         report_no_runtime()
     compute = ComputeConfig()
     run_directory = _build_c_sys5_run_directory(tmp_path / "run")
@@ -148,5 +151,38 @@ def test_the_runtime_solves_c_sys5_under_the_solve_memory_limit_it_inherits(
 
     # Assert
     assert handover is request.output_handover
+    result = json.loads((run_directory / "result.json").read_text(encoding="utf-8"))
+    assert result["status"] == "OPTIMAL"
+
+
+@pytest.mark.julia
+def test_the_runtime_container_solves_c_sys5_under_its_own_memory_limit(tmp_path: Path) -> None:
+    # Arrange
+    container = SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_container_runtime()
+    if container is None:
+        report_no_runtime()
+    compute = ComputeConfig()
+    run_directory = _build_c_sys5_run_directory(tmp_path / "run")
+    name = container.build_name("run-1", run_directory)
+    command = container.build_command(run_directory, name=name, solve_id="run-1")
+    settings = SolveProcessSettings(
+        functools.partial(stand_ins.run_a_command, command, dict(os.environ)),
+        tmp_path / "work",
+        compute.solve_memory_limit_bytes,
+        grace_seconds=compute.solve_grace_seconds,
+    )
+    request = SolveRequest("run-1", {}, _handover("input"), _handover("output"))
+
+    # Act
+    try:
+        handover = LocalProcessSolver(_Inner(), settings).solve(request)
+    finally:
+        is_oom_killed = container.is_oom_killed(name)
+        container.discard(name)
+
+    # Assert
+    assert handover is request.output_handover
+    assert not is_oom_killed
+    assert container.memory_limit_bytes == 4 * 1024**3
     result = json.loads((run_directory / "result.json").read_text(encoding="utf-8"))
     assert result["status"] == "OPTIMAL"

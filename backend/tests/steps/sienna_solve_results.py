@@ -27,6 +27,7 @@ from tests.support import sienna_fixtures as fixtures
 from tests.support.sienna_files import C_SYS5, SiennaSystem, read_c_sys5
 from tests.support.sienna_provisioned import (
     build_runtime_environment,
+    find_provisioned_container,
     find_provisioned_runtime,
     hold_the_runtime,
     report_no_runtime,
@@ -166,9 +167,9 @@ def _collect_dispatch(outputs: Outputs) -> dict[str, list[float]]:
 
 @given("a Sienna solver runtime provisioned")
 def _(one_sienna_runtime_at_a_time: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The solver finds the provisioned runtime as it would outside the test: through PATH
-    and JULIA_DEPOT_PATH."""
-    if find_provisioned_runtime() is None:
+    """The solver finds the provisioned runtime as it would outside the test: a julia through
+    PATH and JULIA_DEPOT_PATH, or else the pinned image through the container CLI on PATH."""
+    if find_provisioned_runtime() is None and find_provisioned_container() is None:
         report_no_runtime()
     for name, value in build_runtime_environment().items():
         monkeypatch.setenv(name, value)

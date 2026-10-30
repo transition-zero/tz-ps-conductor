@@ -3,9 +3,11 @@ block or ignore a signal without Julia.
 
 ``install`` puts it in a directory as ``bin/julia``, beside a ``depot`` holding the
 runtime project's packages, so the Sienna solver starts it as it starts Julia once both are
-on ``PATH`` and ``JULIA_DEPOT_PATH``. Run as the runtime, it reads what to do from the file
-``behaviour`` in the directory ``STATE_VARIABLE`` names, records how it was started in
-``launch.json`` there, and then behaves.
+on ``PATH`` and ``JULIA_DEPOT_PATH``. ``install_container_cli`` puts a ``docker`` there
+instead, which holds the runtime image and runs the stand-in on the mounted run directory,
+so the solver starts it as it starts a container. Run as the runtime, it reads what to do
+from the file ``behaviour`` in the directory ``STATE_VARIABLE`` names, records how it was
+started in ``launch.json`` there, and then behaves.
 """
 
 from __future__ import annotations
@@ -27,6 +29,12 @@ CHILD_HEARTBEAT: Final = "child-heartbeat"
 RELEASE: Final = "release"
 LAST_LINES: Final = ("ERROR: LoadError: the stand-in failed", "Stacktrace: [1] main()")
 OBJECTIVE: Final = 42.0
+CONTAINER_CALLS: Final = "container-calls.jsonl"
+LEFT_CONTAINERS: Final = "left-containers"
+_REFERENCE: Final = "reference"
+_OOM_KILLED: Final = "oom-killed"
+_KILLED_BY_ITS_LIMIT: Final = 137
+"""How a container CLI reports a container that SIGKILL ended: 128 + 9."""
 _BEAT_SECONDS: Final = 0.02
 _CHILD_BEATS: Final = """
 import sys, time
@@ -68,6 +76,31 @@ def install(directory: Path, state: Path, behaviour: str) -> None:
             (build_depot(directory) / "packages" / name / slug).mkdir(parents=True, exist_ok=True)
     state.mkdir(parents=True, exist_ok=True)
     (state / "behaviour").write_text(behaviour, encoding="utf-8")
+
+
+def build_container_cli_directory(directory: Path) -> Path:
+    return directory / "container-bin"
+
+
+def install_container_cli(directory: Path, state: Path, behaviour: str, reference: str) -> None:
+    """``reference`` is the image the CLI holds, as ``image@digest``."""
+    cli = build_container_cli_directory(directory) / "docker"
+    cli.parent.mkdir(parents=True, exist_ok=True)
+    cli.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" "{Path(__file__).resolve()}" --container-cli "$@"\n',
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "behaviour").write_text(behaviour, encoding="utf-8")
+    (state / _REFERENCE).write_text(reference, encoding="utf-8")
+
+
+def read_container_calls(state: Path) -> list[list[str]]:
+    calls = state / CONTAINER_CALLS
+    if not calls.exists():
+        return []
+    return [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
 
 
 def read_launch(state: Path) -> dict[str, Any]:
@@ -218,6 +251,14 @@ def _ignore_sigterm_then_block(run_directory: Path, state: Path) -> int:
     return _block_while_solving(run_directory, state)
 
 
+def _be_killed_by_the_memory_limit(run_directory: Path, state: Path) -> int:
+    _print_the_start()
+    _phase("built")
+    _phase("solving")
+    (state / _OOM_KILLED).touch()
+    return _KILLED_BY_ITS_LIMIT
+
+
 _BEHAVIOURS: Final = {
     "solves it": _solve,
     "logs then waits for a release": _log_then_wait,
@@ -229,13 +270,42 @@ _BEHAVIOURS: Final = {
     "blocks in the solving phase": _block_while_solving,
     "starts a child process and blocks in the solving phase": _start_a_child_then_block,
     "ignores SIGTERM and blocks in the solving phase": _ignore_sigterm_then_block,
+    "is killed by its container's memory limit": _be_killed_by_the_memory_limit,
 }
 
 BEHAVIOURS: Final = tuple(_BEHAVIOURS)
 
 
+def _act_as_container_cli(arguments: list[str], state: Path) -> int:
+    with (state / CONTAINER_CALLS).open("a", encoding="utf-8") as calls:
+        calls.write(json.dumps(arguments) + "\n")
+    reference = (state / _REFERENCE).read_text(encoding="utf-8")
+    command = arguments[0]
+    if command == "image":
+        print(json.dumps([reference]))
+    elif command == "inspect":
+        print("true" if (state / _OOM_KILLED).exists() else "false")
+    elif command == "ps":
+        left = state / LEFT_CONTAINERS
+        print(left.read_text(encoding="utf-8") if left.exists() else "")
+    elif command == "run":
+        return _run_the_container(arguments, reference)
+    return 0
+
+
+def _run_the_container(arguments: list[str], reference: str) -> int:
+    """Runs the stand-in on the host directory mounted at the runtime's run directory, in
+    a process of its own, as the daemon runs a container."""
+    (volume,) = (entry for entry in arguments if entry.startswith("--volume="))
+    mounted = volume.removeprefix("--volume=").rsplit(":", 1)[0]
+    julia = arguments[arguments.index(reference) + 1 :]
+    return subprocess.call([sys.executable, __file__, *julia[1:-1], mounted])
+
+
 def main() -> int:
     state = Path(os.environ[STATE_VARIABLE])
+    if sys.argv[1] == "--container-cli":
+        return _act_as_container_cli(sys.argv[2:], state)
     run_directory = Path(sys.argv[-1])
     _record_launch(state, run_directory)
     behaviour = (state / "behaviour").read_text(encoding="utf-8")

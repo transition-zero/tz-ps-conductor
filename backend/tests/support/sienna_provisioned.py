@@ -16,10 +16,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final, NoReturn
+from unittest import mock
 
 import pytest
+from tz_ps_ports import SolverDependencies
+from tz_ps_solver_sienna import SiennaSolver
+from tz_ps_solver_sienna.container import IMAGE_PROJECT, MOUNT, ContainerRuntime
 from tz_ps_solver_sienna.runtime import PROJECT as RUNTIME_PROJECT
 from tz_ps_solver_sienna.runtime import Runtime, find_runtime
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 PROVISIONED_HOME: Final = Path.home()
 _PROVISIONED_PATH: Final = os.environ.get("PATH", "")
@@ -34,6 +39,7 @@ RUNTIME_REQUIRED_VARIABLE: Final = "TZ_PS_SIENNA_RUNTIME_REQUIRED"
 _LOCK: Final = Path(tempfile.gettempdir()) / "tz-ps-composer-sienna-runtime.lock"
 _DIRECT_SOLVE: Final = Path(__file__).resolve().parent / "sienna_direct_solve.jl"
 _DIRECT_TIMEOUT_SECONDS: Final = 900.0
+_DIRECT_FLAGS: Final = ("--startup-file=no", "--compiled-modules=existing", "--pkgimages=existing")
 
 
 @contextmanager
@@ -62,6 +68,12 @@ def find_provisioned_runtime() -> Runtime | None:
     )
 
 
+def find_provisioned_container() -> ContainerRuntime | None:
+    """The pinned image, through the container CLI on the PATH the tests started with."""
+    with mock.patch.dict(os.environ, {"PATH": _PROVISIONED_PATH}):
+        return SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_container_runtime()
+
+
 def build_runtime_environment() -> dict[str, str]:
     """``PATH`` and ``JULIA_DEPOT_PATH`` as ``find_provisioned_runtime`` searched them, with
     each depot named outright, so a runtime started under another home still finds the
@@ -72,22 +84,25 @@ def build_runtime_environment() -> dict[str, str]:
 
 
 def solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[str, Any]:
-    runtime = find_provisioned_runtime()
-    assert runtime is not None, NOT_PROVISIONED
+    """Solves in the provisioned julia, or else in a container of the pinned image."""
     # Not beside the document, which may be a committed fixture.
     output = scratch / "direct.json"
-    completed = subprocess.run(
-        [
+    slacks = "true" if use_slacks else "false"
+    runtime = find_provisioned_runtime()
+    if runtime is not None:
+        command = [
             str(runtime.julia),
-            "--startup-file=no",
+            *_DIRECT_FLAGS,
             f"--project={RUNTIME_PROJECT}",
-            "--compiled-modules=existing",
-            "--pkgimages=existing",
             str(_DIRECT_SOLVE),
             str(document),
-            "true" if use_slacks else "false",
+            slacks,
             str(output),
-        ],
+        ]
+    else:
+        command = _build_direct_container_command(document, scratch, slacks)
+    completed = subprocess.run(
+        command,
         env={**os.environ, "HOME": str(PROVISIONED_HOME), **build_runtime_environment()},
         capture_output=True,
         text=True,
@@ -97,6 +112,30 @@ def solve_directly(document: Path, scratch: Path, *, use_slacks: bool) -> dict[s
     assert completed.returncode == 0, completed.stderr[-4000:]
     loaded: dict[str, Any] = json.loads(output.read_text(encoding="utf-8"))
     return loaded
+
+
+def _build_direct_container_command(document: Path, scratch: Path, slacks: str) -> list[str]:
+    container = find_provisioned_container()
+    assert container is not None, NOT_PROVISIONED
+    return [
+        container.cli,
+        "run",
+        "--rm",
+        "--init",
+        "--pull=never",
+        *container.build_user_mapping(),
+        f"--volume={document.parent}:/sienna-document:ro",
+        f"--volume={_DIRECT_SOLVE.parent}:/sienna-support:ro",
+        f"--volume={scratch}:{MOUNT}",
+        container.pins.reference,
+        "julia",
+        *_DIRECT_FLAGS,
+        f"--project={IMAGE_PROJECT}",
+        f"/sienna-support/{_DIRECT_SOLVE.name}",
+        f"/sienna-document/{document.name}",
+        slacks,
+        f"{MOUNT}/direct.json",
+    ]
 
 
 def report_no_runtime() -> NoReturn:

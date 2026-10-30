@@ -138,3 +138,8 @@ def test_a_solve_limit_just_above_the_query_limit_is_accepted() -> None:
     config = ComputeConfig(memory_limit_bytes=2048, solve_memory_limit_bytes=2049)
 
     assert config.solve_memory_limit_bytes == 2049
+
+
+def test_a_runtime_may_take_300_s_to_start_solving_by_default() -> None:
+    """A Sienna runtime with no sysimage took 145 s to reach "solving" on a cold first run."""
+    assert ComputeConfig().build_runtime_allowances().start_up_seconds == 300.0
