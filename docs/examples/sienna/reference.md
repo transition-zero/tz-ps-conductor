@@ -317,7 +317,7 @@ Pass these in the `params` of `network.solve(params=...)`, or as `solve_params` 
 | `infeasible` | HiGHS found no feasible dispatch. The detail holds its status and message. |
 | `timed_out` | The solving stretch passed `time_limit` plus the grace, or `maximum_solve_seconds`. |
 | `out_of_memory` | The runtime ran out of memory. The detail names the limit. |
-| `solver_error` | The solve memory limit is below 3 GiB, the runtime did not reach `solving` or did not finish `writing` in time, or it exited with an error. The detail holds the cause, or the exit status and the last lines of the log. |
+| `solver_error` | In the `-sienna` image, the solve memory limit is below 3 GiB; the runtime did not reach `solving` or did not finish `writing` in time, or it exited with an error. The detail holds the cause, or the exit status and the last lines of the log. |
 | `cancelled` | The run was cancelled. |
 
 A runtime failure is not retried.
@@ -328,38 +328,49 @@ These settings are in the `compute` section of the configuration document, which
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `compute.runtime_allowances.start_up_seconds` | 120 | The time from the launch of the runtime until it starts solving. |
+| `compute.runtime_allowances.start_up_seconds` | 300 | The time from the launch of the runtime until it starts solving. |
 | `compute.runtime_allowances.writing_seconds` | 60 | The time from when the runtime starts writing its results until it exits. |
 | `compute.runtime_allowances.maximum_solve_seconds` | none | The longest solve for a run that sets no `time_limit`. |
 | `compute.solve_grace_seconds` | 30 | How long a cancel, a stop or a solving overrun waits after SIGTERM before it kills the runtime. A run with a `time_limit` may solve for that limit plus this grace. |
-| `compute.solve_memory_limit_bytes` | 4 GiB | The most memory one solve process may add to what it holds when it starts. The runtime inherits it. |
-| `compute.memory_limit_bytes` | 1 GiB | What the solve's queries may use. The runtime also receives it as its heap size hint. |
+| `compute.solve_memory_limit_bytes` | 4 GiB | The most memory one solve process may add to what it holds when it starts. In the `-sienna` image the runtime inherits it. |
+| `compute.memory_limit_bytes` | 1 GiB | What the solve's queries may use. In the `-sienna` image the runtime also receives it as its heap size hint. |
+| `sienna.runtime_memory_limit_bytes` | 4 GiB | The memory limit of the runtime's container, and its heap size hint. The minimum is 3 GiB. |
+| `sienna.container_cli` | none | The container CLI to use. Without it, Composer uses `docker` on `PATH`, then `podman`. |
 
-Under heavy load the runtime can take longer than 120 seconds to reach `solving`. The run then fails as `solver_error`, and its detail says the runtime did not reach "solving" within the start-up allowance. Raise `start_up_seconds`.
+Under heavy load the runtime can take longer than 300 seconds to reach `solving`. The run then fails as `solver_error`, and its detail says the runtime did not reach "solving" within the start-up allowance. Raise `start_up_seconds`.
 
 ### Memory
 
-A Sienna solve needs a `compute.solve_memory_limit_bytes` of at least 3 GiB (`3221225472`). A run with a lower limit fails as `solver_error` before Julia starts, because the runtime does not start below it. The default of 4 GiB meets the minimum.
+A Sienna solve counts as **two processes**: the solve process, and the Julia runtime that it starts. On `c_sys5` the runtime alone peaks at about 2.2 GiB. The runtime does not start with less than 3 GiB (`3221225472`). Where its memory comes from depends on how it runs:
 
-A Sienna solve counts as **two processes**: the solve process, and the Julia runtime that it starts. Each is under the solve memory limit, so one solve can hold up to about twice the limit. On `c_sys5` the runtime alone peaks at about 1.3 GB resident, with the sysimage and the 1 GiB heap size hint. When you set `durable.worker_concurrency`, count two processes for each Sienna solve.
+- **As a container, on a laptop.** The container's limit is `sienna.runtime_memory_limit_bytes`, 4 GiB by default, and 3 GiB at least. On macOS and Windows the container runs in the container runtime's virtual machine, so that machine needs this limit free for each Sienna solve that runs at once. On Linux it comes from the same machine as the solve process. When the container reaches its limit, the run fails as `out_of_memory`.
+- **As a subprocess, in the `-sienna` image.** The runtime inherits `compute.solve_memory_limit_bytes`, so that limit must be at least 3 GiB. A run with a lower limit fails as `solver_error` before Julia starts. One solve can then hold up to about twice the limit.
+
+When you set `durable.worker_concurrency`, count both processes for each Sienna solve.
 
 ## The solver runtime
 
-The runtime is a Julia project in `backend/runtimes/sienna/`. A solve starts it as a subprocess in a run directory. Composer never loads Julia code into its own process.
+The runtime is a Julia project in `backend/runtimes/sienna/`. The `sienna-runtime` workflow builds it into an image for `linux/amd64` and `linux/arm64`, and `backend/runtimes/sienna/pins.toml` names that image by digest. A solve starts the runtime in a run directory, and reads only the files it writes there and its exit status. Composer never loads Julia code into its own process.
 
 ### On a laptop
 
-`tz-ps-composer provision sienna` installs the runtime under `~/tz-ps-composer/runtimes/sienna/`. It downloads juliaup and Julia, checks each against the SHA-256 in `pins.toml`, installs the packages that `Manifest.toml` pins, and builds a sysimage. It writes nothing outside that directory: no shell profile and no `~/.julia`. It takes about 20 to 25 minutes, needs up to about 12 GB of memory while it builds the sysimage, and uses about 5 GB of disk. It exits with status 2 when the framework has no runtime to install, and with status 1 when installing fails.
+On a laptop, each solve runs the runtime as a container of the pinned image, through Docker or Podman. The run directory is mounted into the container, and the container runs as your user. Composer names each container for its solve, and labels it with the host and the spill directory. When a solve ends, Composer stops and removes its container. When Composer starts, it stops and removes every container with its labels that an earlier Composer left.
 
-A run never provisions. A run on a machine without the runtime fails with `solver_not_provisioned`.
+`tz-ps-composer provision sienna` pulls the pinned image. It builds nothing. It exits with status 2 when the framework has no runtime to install, and with status 1 when the pull fails.
 
-A `julia` on `PATH` also counts as provisioned when every package of the manifest is in a depot that `JULIA_DEPOT_PATH` names. That path has no sysimage, so the runtime starts more slowly.
+A run never provisions. A run on a machine without the runtime fails with `solver_not_provisioned`, and its detail names what is missing:
+
+- no `docker` or `podman` on `PATH`: install Docker Desktop or Podman;
+- the CLI's daemon does not answer: start Docker Desktop, or run `podman machine start`;
+- the pinned image is not present: run `tz-ps-composer provision sienna`.
+
+A `julia` on `PATH` is used in place of the container when every package of the manifest is in a depot that `JULIA_DEPOT_PATH` names.
 
 The Sienna packages are not in the release wheel. Install them from a checkout with `make serve SIENNA=1`.
 
 ### In the `-sienna` image
 
-The `-sienna` image holds Composer, the Sienna packages, Julia, the depot and the sysimage. A run in the image never provisions. Build it from a checkout:
+The `-sienna` image holds Composer and the Sienna packages, and copies Julia and the depot from the pinned runtime image. Each solve runs the runtime as a subprocess, because Cloud Run gives a container no Docker socket. A run in the image never provisions. Build it from a checkout:
 
 ```text
 docker build --target sienna -t tz-ps-composer:<version>-sienna .

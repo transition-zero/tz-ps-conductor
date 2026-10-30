@@ -33,7 +33,7 @@ Three checks need a person. No test can make them. Each check below says who doe
 3. The observer notes each step where the modeller stops, asks for help, or does something the how-to does not say.
 4. The modeller reads the objective of the solved network.
 
-**What to record.** The date, the machine, the time each step took (provisioning takes about 20 to 25 minutes), and the list of steps where the modeller needed help.
+**What to record.** The date, the machine, the time each step took (including the image pull), and the list of steps where the modeller needed help.
 
 **Passes when** the modeller reaches a solved `c_sys5` network and the list of steps where they needed help is empty. A release of the Sienna framework is not complete until this check passes.
 

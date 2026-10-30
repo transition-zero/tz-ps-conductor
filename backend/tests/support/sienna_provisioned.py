@@ -74,6 +74,10 @@ def find_provisioned_container() -> ContainerRuntime | None:
         return SiennaSolver(SolverDependencies(InMemoryObjectStore())).find_container_runtime()
 
 
+def is_runtime_provisioned() -> bool:
+    return find_provisioned_runtime() is not None or find_provisioned_container() is not None
+
+
 def build_runtime_environment() -> dict[str, str]:
     """``PATH`` and ``JULIA_DEPOT_PATH`` as ``find_provisioned_runtime`` searched them, with
     each depot named outright, so a runtime started under another home still finds the

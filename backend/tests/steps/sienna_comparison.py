@@ -12,8 +12,8 @@ from pytest_bdd import given, then, when
 from tests.support.sienna_example import report_the_example
 from tests.support.sienna_files import read_c_sys5
 from tests.support.sienna_provisioned import (
-    find_provisioned_runtime,
     hold_the_runtime,
+    is_runtime_provisioned,
     report_no_runtime,
 )
 
@@ -32,7 +32,7 @@ def sienna_comparison_context() -> SiennaComparisonContext:
 @given("c_sys5 solved as a Sienna network and as a PyPSA network")
 def _(sienna_comparison_context: SiennaComparisonContext) -> None:
     with hold_the_runtime():
-        if find_provisioned_runtime() is None:
+        if not is_runtime_provisioned():
             report_no_runtime()
         sienna_comparison_context.report = report_the_example()
 

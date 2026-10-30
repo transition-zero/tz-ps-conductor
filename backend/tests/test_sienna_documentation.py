@@ -16,8 +16,8 @@ from tz_ps_sienna.preflight import DISPATCHED_CARRIED_TYPES
 from tests.support import sienna_example
 from tests.support.sienna_example import report_the_example
 from tests.support.sienna_provisioned import (
-    find_provisioned_runtime,
     hold_the_runtime,
+    is_runtime_provisioned,
     report_no_runtime,
 )
 
@@ -168,7 +168,7 @@ def test_the_known_differences_page_names_storage_end_state_and_thermal_minimums
 def test_the_known_differences_page_states_the_agreement_the_comparison_measures() -> None:
     # Arrange
     with hold_the_runtime():
-        if find_provisioned_runtime() is None:
+        if not is_runtime_provisioned():
             report_no_runtime()
 
         # Act

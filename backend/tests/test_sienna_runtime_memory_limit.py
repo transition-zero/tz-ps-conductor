@@ -94,7 +94,7 @@ def test_the_sizing_rule_counts_two_processes_for_a_sienna_solve() -> None:
 
     # Assert
     assert "two processes" in section
-    assert "1.3 GB" in section
+    assert "2.2 GiB" in section
 
 
 def _build_c_sys5_run_directory(directory: Path) -> Path:
