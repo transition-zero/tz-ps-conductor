@@ -504,6 +504,23 @@ test("Add series on a generator without one opens the load dialog for it", async
 	).toBeInTheDocument();
 });
 
+test("the toolbar counts the cell the arrow keys moved to, with no range selected, and Set selected cells is enabled for it", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	const user = userEvent.setup();
+	await user.click(await cell(0, "ES1-solar"));
+
+	// Act
+	await user.keyboard("{ArrowDown}{ArrowRight}");
+
+	// Assert
+	expect(await screen.findByText("1 cell selected")).toBeInTheDocument();
+	expect(
+		screen.getByRole("button", { name: "Set selected cells" }),
+	).toBeEnabled();
+});
+
 test("Fill down above the grid writes the selected range into the series draft, and Undo takes it back", async () => {
 	// Arrange
 	arrangeSet();
