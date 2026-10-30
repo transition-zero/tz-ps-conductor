@@ -302,8 +302,7 @@ export function useCellRange<TRow>({
 			}
 			const shown = store.rectangle();
 			const inside =
-				shown !== undefined &&
-				shown.rowIndices.includes(coord.rowIndex) &&
+				shown?.rowIndices.includes(coord.rowIndex) &&
 				shown.colIds.includes(coord.colId);
 			if (!inside) {
 				grid.setFocusedCell(coord.rowIndex, coord.colId);
