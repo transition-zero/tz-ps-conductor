@@ -73,11 +73,22 @@ class TakeOver:
             RecordResult.APPLIED
         ):
             return
-        if not self.submit_taken_over_run(run.run_id):
+        try:
+            is_submitted = self.submit_taken_over_run(run.run_id)
+        except Exception:
+            self._release_takeover(run)
+            raise
+        if not is_submitted:
             logger.error("workflow run %r failed: %s", run.run_id, _ENDED_WITHOUT_ITS_END)
             store.record_outcome(
                 run.run_id, self.executor_id, WorkflowRunStatus.FAILED, note=_ENDED_WITHOUT_ITS_END
             )
+
+    def _release_takeover(self, run: WorkflowRunRecord) -> None:
+        """Hands the run back to the process that stopped, so the next cycle takes it over
+        again. A run that names no process stays with this one."""
+        if run.executor_id is not None:
+            self.workflow_run_store.record_takeover(run.run_id, self.executor_id, run.executor_id)
 
     def _record_missing_package(self, run: WorkflowRunRecord, package: str) -> None:
         note = f"waiting for a process with step package {package!r}"

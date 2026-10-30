@@ -13,11 +13,13 @@ from uuid import uuid4
 
 import pytest
 from dbos import DBOS, SetWorkflowID
+from tz_ps_durable_runner import runtime
 from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.runtime import (
     build_run_queue_name,
     build_run_workflow_id,
     run_workflow_durably,
+    submit_taken_over_run,
 )
 from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_workflow import Var, Workflow
@@ -184,6 +186,35 @@ def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
     # Assert
     assert status is WorkflowRunStatus.SUCCEEDED
     assert get_workflow_run_store().get(run_id).executor_id not in (None, _STOPPED)
+
+
+def test_a_run_whose_hand_off_fails_once_is_taken_over_again_and_runs(
+    install_step_package: Callable[..., None],
+    quick_take_over: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    steps = _install(install_step_package, _STEPS.format(version=1))
+    assert steps is not None
+    hand_offs: list[str] = []
+
+    def fail_the_first_hand_off(run_id: str) -> bool:
+        hand_offs.append(run_id)
+        if len(hand_offs) == 1:
+            raise RuntimeError("database is locked")
+        return submit_taken_over_run(run_id)
+
+    monkeypatch.setattr(runtime, "submit_taken_over_run", fail_the_first_hand_off)
+    run_id = _store_a_run_of_a_stopped_process(steps, tmp_path)
+    get_runner()
+
+    # Act
+    status = _wait_for_the_end(run_id)
+
+    # Assert
+    assert status is WorkflowRunStatus.SUCCEEDED
+    assert hand_offs[:2] == [run_id, run_id]
 
 
 @DBOS.workflow()
