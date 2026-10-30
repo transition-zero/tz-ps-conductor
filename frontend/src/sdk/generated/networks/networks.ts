@@ -2048,9 +2048,10 @@ export const getWriteNetworkSeriesItemUrl = (project: string,
  * removes a series. A body that is not `{"values": [...]}` is refused with
  * 422 `malformed-series-change`.
  *
- * A write of the values already held saves no version, and answers the
- * current one. The results of the previous version are dropped, as they are
- * for any other edit.
+ * A write of the values already held saves no version, answers the
+ * current one and reports `created` false, with the series under
+ * `unchanged`. The results of the previous version are dropped, as they
+ * are for any other edit.
  * @summary Replace one series of a network.
  */
 export const writeNetworkSeriesItem = async (project: string,
@@ -2059,7 +2060,7 @@ export const writeNetworkSeriesItem = async (project: string,
     attribute: string,
     componentName: string,
     seriesValues: SeriesValues,
-    params?: WriteNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+    params?: WriteNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSeriesWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2075,7 +2076,7 @@ export const writeNetworkSeriesItem = async (project: string,
     }
     return headers;
   };
-return customFetch<NetworkVersion>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
+return customFetch<NetworkSeriesWrite>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
   {
     ...options,
     method: 'PUT',

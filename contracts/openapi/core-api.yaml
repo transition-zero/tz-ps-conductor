@@ -3486,9 +3486,10 @@ paths:
         removes a series. A body that is not `{"values": [...]}` is refused with
         422 `malformed-series-change`.
 
-        A write of the values already held saves no version, and answers the
-        current one. The results of the previous version are dropped, as they are
-        for any other edit.
+        A write of the values already held saves no version, answers the
+        current one and reports `created` false, with the series under
+        `unchanged`. The results of the previous version are dropped, as they
+        are for any other edit.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/SeriesWriteTitle'
@@ -3500,12 +3501,14 @@ paths:
             schema: {$ref: '#/components/schemas/SeriesValues'}
       responses:
         '200':
-          description: The version the write saved.
+          description: |
+            The version the write saved, or the current version when the values
+            were already held.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkVersion'}
+              schema: {$ref: '#/components/schemas/NetworkSeriesWrite'}
         '404':
           description: |
             Project, network, component type or component not found

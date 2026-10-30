@@ -247,6 +247,16 @@ def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, la
     assert after == [written], ids
 
 
+@then("the write is reported created")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["created"] is True, _body(lifecycle_context)
+
+
+@then("the write is reported not created")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["created"] is False, _body(lifecycle_context)
+
+
 @then(parsers.parse('the network holds no version after "{label}", which the body reports'))
 def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
     listed = get(

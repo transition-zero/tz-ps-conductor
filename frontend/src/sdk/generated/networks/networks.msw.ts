@@ -265,7 +265,7 @@ export const getGetNetworkSeriesItemMockHandler = (overrideResponse?: NetworkSer
   }, options)
 }
 
-export const getWriteNetworkSeriesItemMockHandler = (overrideResponse?: NetworkVersion | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<NetworkVersion> | NetworkVersion), options?: RequestHandlerOptions) => {
+export const getWriteNetworkSeriesItemMockHandler = (overrideResponse?: NetworkSeriesWrite | ((info: Parameters<Parameters<typeof http.put>[1]>[0]) => Promise<NetworkSeriesWrite> | NetworkSeriesWrite), options?: RequestHandlerOptions) => {
   return http.put('*/projects/:project/networks/:name/series/:type/:attribute/:componentName', async (info: Parameters<Parameters<typeof http.put>[1]>[0]) => {
 
 

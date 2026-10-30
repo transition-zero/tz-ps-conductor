@@ -866,6 +866,10 @@ async def update_network_series(
         _build_version_description(description, request),
     )
     _set_etag(response, written.version.version_id)
+    return _build_series_write(written)
+
+
+def _build_series_write(written: SeriesWriteSummary) -> schemas.NetworkSeriesWrite:
     return schemas.NetworkSeriesWrite(
         **_build_version_resource(written.version).model_dump(),
         created=written.created,
@@ -933,13 +937,14 @@ def get_network_series_item(
 @router.put(
     SERIES_ITEM_PATH,
     operation_id="write_network_series_item",
-    response_model=schemas.NetworkVersion,
+    response_model=schemas.NetworkSeriesWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 500, 503),
     tags=["networks"],
     description=(
         "Replace one input series whole, or set it where the component holds none, saving "
-        "a new version. A write of the values already held saves none, and answers the "
-        "current version. The results of the previous version are dropped, as they are "
+        "a new version. A write of the values already held saves none, answers the "
+        "current version and reports `created` false, with the series under `unchanged`. "
+        "The results of the previous version are dropped, as they are "
         "for any other edit."
     ),
     openapi_extra={
@@ -961,13 +966,13 @@ async def write_network_series_item(
     if_match: IfMatch = None,
     title: VersionTitleQuery = None,
     description: VersionDescriptionQuery = None,
-) -> schemas.NetworkVersion:
+) -> schemas.NetworkSeriesWrite:
     """Read as bytes, as ``update_network_series`` reads its body."""
     _validate_media_type(request)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
     item = SeriesItem(component_type, attribute, component_name)
     with _name_a_missing_path_type():
-        info = await asyncio.to_thread(
+        written = await asyncio.to_thread(
             _write_the_version,
             projects,
             project,
@@ -979,8 +984,8 @@ async def write_network_series_item(
             _build_version_description(description, request),
             item,
         )
-    _set_etag(response, info.version.version_id)
-    return _build_version_resource(info.version)
+    _set_etag(response, written.version.version_id)
+    return _build_series_write(written)
 
 
 @router.delete(
