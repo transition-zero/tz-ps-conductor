@@ -464,6 +464,15 @@ A limit that you set wins over the fraction. Choose it so that it fits the machi
 container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory
 the API uses, must be less than the container's limit.
 
+`compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
+and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap
+and can take a long time; inside a container, the container's own limit still stops it.
+The queries still spill: left out, `compute.memory_limit_bytes` is a quarter of the memory
+the process can see, and never more than 1 GiB. The service does not start when
+`solve_memory_unlimited` and `solve_memory_limit_bytes` are both set. A PyPSA solve
+estimated to need more than the memory the process can see writes a warning to its log,
+and runs.
+
 The limit counts what the solve adds after it starts, on every platform. On Linux and
 macOS it counts the memory the solve uses, not the memory it reserves: the service reads
 the solve process's footprint every 0.1 seconds and stops the solve when it goes over.

@@ -55,8 +55,12 @@ def solve_handover(
             if text is not None
         ]
     )
-    warning = build_memory_warning(
-        read.network, limits.solve_memory_limit_bytes if limits is not None else None
+    warning = (
+        build_memory_warning(
+            read.network, limits.solve_memory_limit_bytes, limits.visible_memory_bytes
+        )
+        if limits is not None
+        else None
     )
     if warning is not None:
         request.log.write([warning])
