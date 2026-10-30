@@ -959,6 +959,17 @@ class TestCorruptRecord:
         with pytest.raises(CorruptRecordError):
             network_warehouse.get_version(_network().network_key)
 
+    def test_get_raises_on_a_malformed_authoring_step(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        path = _stored_file(tmp_path, project_warehouse, network_warehouse)
+        _rewrite(path, authoring_step="not a step")
+        with pytest.raises(CorruptRecordError):
+            network_warehouse.get_version(_network().network_key)
+
 
 class TestACorruptProjectRecord:
     """The git project adapter answers `CorruptRecordError` for a project file it

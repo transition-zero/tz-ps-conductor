@@ -1351,7 +1351,7 @@ def _migrate_network_file(
 
         stored = StoredNetwork.load(path, DuckdbLimits.build_default(root))
         import_id = payload.get(AUTHORING_IMPORT_KEY)
-        authoring_step = parse_authoring_step(payload)
+        authoring_step = parse_authoring_step(payload, path)
         replaced = (
             _list_refs_a_recreated_network_replaces(root, project, name)
             if current_sha is not None and _is_recreated(root, current_sha, import_id)

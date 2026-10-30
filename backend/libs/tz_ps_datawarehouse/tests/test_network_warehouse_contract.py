@@ -2263,6 +2263,31 @@ class TestAStepSave:
         if keeps_every_version:
             assert second.authoring_step == other
 
+    def test_one_step_writes_a_version_of_each_network_it_saves(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        second = NetworkKey(project=KEY.project, name="second")
+        network = NetworkModel(
+            project_name=second.project, name=second.name, framework_name="pypsa"
+        )
+        stored.add(network, "create network")
+        _saved_by_a_step(stored, stored.get_version(KEY).version.version_id)
+        network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+
+        # Act
+        written = stored.update(
+            second,
+            StepSave(network, STEP),
+            "workflow save",
+            parent_version_id=stored.get_version(second).version.version_id,
+        )
+
+        # Assert
+        held = stored.get_version(second).network.list_components("Generator")
+        assert [component.name for component in held] == ["gas"]
+        assert stored.get_record(second).version.version_id == written.version_id
+
 
 class TestAStepNamesTheNetworkItCreated:
     """Every backend keeps it on the first version: a replayed save reads it to find the

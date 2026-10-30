@@ -256,7 +256,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             parent_version_id=None,
             status=status,
             authoring_import_id=payload.get(AUTHORING_IMPORT_KEY),
-            authoring_step=parse_authoring_step(payload),
+            authoring_step=parse_authoring_step(payload, path),
         )
 
     def _read_version_id(self, path: Path) -> VersionId:

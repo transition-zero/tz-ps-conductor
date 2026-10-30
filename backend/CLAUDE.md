@@ -448,12 +448,6 @@ section keeps only what none of them states.
   `version.authoring_run_id` is a foreign key to `runs.run_id`, so a run's save that names
   a run the run store does not hold raises `RunNotFoundError` and writes nothing.
   `Runner.solve` submits the run before any save names it.
-- **A workflow step's save follows the rule of a run's save.** `update` with a `StepSave`
-  needs a `parent_version_id`, takes no `expected_version_id`, never raises
-  `VersionConflictError`, and writes one version for each `StepSave.authored_by`. Git
-  claims a replay ref in the attempts namespace, keyed on the run id and the step key.
-  Git's JSON mirror carries no `authoring_step`, and the forward scan carries a
-  `NON_VERSIONED` record's into the first commit it writes.
 - **A copy's `copied_from` is never rewritten.** A rename of the source's project or a
   delete of the source leaves it naming a version no read reaches.
 - **On `NON_VERSIONED` a run's results land on whatever is stored when the publish

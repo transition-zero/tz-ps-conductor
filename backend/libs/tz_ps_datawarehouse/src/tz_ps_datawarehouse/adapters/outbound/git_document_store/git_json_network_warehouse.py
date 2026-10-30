@@ -300,7 +300,7 @@ class _WriteRequest:
 
     @property
     def replay_id(self) -> str | None:
-        return _find_replay_id(self.content)
+        return _find_replay_id(self.key, self.content)
 
 
 # SHA-1 or SHA-256, lower case, as git prints it.
@@ -330,13 +330,18 @@ def _build_attempt_ref(replay_id: str) -> str:
     return f"{prefix}{encode_segment(replay_id)}"
 
 
-def _find_replay_id(content: VersionContent) -> str | None:
-    """What one write is replayed under: a run's attempt, or a workflow step."""
+def _find_replay_id(key: NetworkKey, content: VersionContent) -> str | None:
+    """What one write is replayed under: a run's attempt, or a workflow step's save of one
+    network, because one step can save more than one network."""
     if isinstance(content, SolveResult):
         return content.authored_by.attempt_id
     if isinstance(content, StepSave):
+        step = content.authored_by
+        project_segment, name_segment = _build_segments(key)
         # No attempt id holds a "/", so no step takes the replay ref of an attempt.
-        return f"workflow-step/{content.authored_by.workflow_run_id}/{content.authored_by.step_key}"
+        return (
+            f"workflow-step/{step.workflow_run_id}/{step.step_key}/{project_segment}/{name_segment}"
+        )
     return None
 
 
@@ -875,7 +880,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         validate_update_arguments(content, status, parent_version_id, expected_version_id)
         validate_version_text(title, description)
         write_request = _WriteRequest(key, content, status, title, description, restored_from)
-        replay_id = _find_replay_id(content)
+        replay_id = _find_replay_id(key, content)
         if replay_id is None:
             return self._write_after_any_pending_rename(
                 lambda: self._write_version_appended_by_a_person(

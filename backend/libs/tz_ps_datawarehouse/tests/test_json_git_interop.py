@@ -12,6 +12,7 @@ missing is reconciled the same way an edited one is
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -20,7 +21,7 @@ from shutil import rmtree
 from typing import Any, NamedTuple
 
 import pytest
-from tz_ps_datawarehouse import SolveResult
+from tz_ps_datawarehouse import CorruptRecordError, SolveResult
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
@@ -171,6 +172,19 @@ class TestTheImportLeavesItsSource:
 
         # Assert
         assert git.networks.list_versions(KEY)[0].authoring_step == step
+
+    def test_a_malformed_workflow_step_is_a_corrupt_record(self, tmp_path: Path) -> None:
+        # Arrange
+        original = _json_pair(tmp_path)
+        original.projects.create(ProjectModel(name="acme"))
+        original.networks.add(_network(), "v1")
+        record = build_network_record_path(tmp_path, KEY.project, KEY.name)
+        stored = json.loads(record.read_text(encoding="utf-8"))
+        record.write_text(json.dumps({**stored, "authoring_step": "not a step"}), encoding="utf-8")
+
+        # Act and assert
+        with pytest.raises(CorruptRecordError, match="baseline"):
+            _git_pair(tmp_path)
 
     @pytest.mark.parametrize(
         ("earlier", "earlier_import_id"),
