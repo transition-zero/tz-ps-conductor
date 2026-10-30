@@ -52,6 +52,7 @@ from tz_ps_composer.series_patch import (
     SeriesItem,
     SeriesPatch,
     SeriesStagingSpace,
+    SeriesWriteSummary,
     build_series_change,
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
@@ -418,7 +419,7 @@ class Project:
         description: str = "",
         staging_id: str | None = None,
         expected_version_id: VersionId | None = None,
-    ) -> VersionInfo:
+    ) -> SeriesWriteSummary:
         """Change the per-timestep series of one of this project's networks.
 
         ``content`` is either the bytes of the JSON body, in as many chunks as the caller
@@ -428,7 +429,9 @@ class Project:
 
         A series ``content`` does not name is carried forward. ``None`` or an empty
         sequence against a name removes that series. No ``NetworkModel`` is built on
-        either side.
+        either side. A series equal to the one held is unchanged, as
+        ``NetworkWarehouse.write_series`` compares them, and a write that changes nothing
+        makes no version.
 
         Given ``item``, ``content`` is the bytes of that one series' ``{"values": [...]}``,
         which replace the series whole, and an absent component raises
@@ -450,13 +453,14 @@ class Project:
             if item is not None:
                 staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
-            return self._warehouse.networks.update(
+            written = self._warehouse.networks.write_series(
                 key,
                 change,
                 title,
                 description=description,
                 expected_version_id=expected_version_id,
             )
+            return SeriesWriteSummary.build_from_result(written, staging.spellings)
         except SeriesChangeRefusedError:
             if item is not None:
                 self._validate_component_held(name, item)
@@ -550,7 +554,7 @@ class Project:
             description=description,
             staging_id=staging_id,
             expected_version_id=expected_version_id,
-        )
+        ).version
 
     def _get_item_index(
         self, name: str, item: SeriesItem, version_id: VersionId | None

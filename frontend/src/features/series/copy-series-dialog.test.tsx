@@ -108,6 +108,9 @@ function captureWrites(answer?: () => Response | undefined) {
 						authoring_run_id: null,
 						restored_from: null,
 						copied_from: null,
+						created: true,
+						changed: [],
+						unchanged: [],
 					})
 				);
 			},
@@ -264,11 +267,7 @@ test("a source holding the series already saves nothing", async () => {
 	await userEvent.click(save(dialog));
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"Nothing to save: p_max_pu of ES1-solar holds these values already.",
-		),
-	).toBeInTheDocument();
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
 	expect(writes).toEqual([]);
 });
 
@@ -510,4 +509,36 @@ test("a copy that shares no labels with the network says so in the source's word
 		"No row of the source network is on the network's timesteps.",
 	);
 	expect(alert).not.toHaveTextContent(/file/i);
+});
+
+test("a copy the server reports as not created says Nothing changed", async () => {
+	// Arrange
+	arrange({
+		"iberia-base": { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		"iberia-high-re": { generators: { p_max_pu: { "ES1-wind": 3 } } },
+	});
+	serveSource("iberia-high-re", "p_max_pu", "ES1-wind", [0.1, 0.2, 0.3]);
+	const writes = captureWrites(() =>
+		HttpResponse.json({
+			version_id: "v-9",
+			version_number: 9,
+			title: "update series",
+			created_at: "2026-10-11T08:00:00Z",
+			created: false,
+			changed: [],
+			unchanged: [
+				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
+			],
+		}),
+	);
+	const dialog = await openCopy();
+	await choose(dialog, "Network", "iberia-high-re");
+	await waitFor(() => expect(stat(dialog, "Mean")).toHaveTextContent("0.2"));
+
+	// Act
+	await userEvent.click(save(dialog));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(writes).toHaveLength(1);
 });

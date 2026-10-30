@@ -14,6 +14,7 @@ import { useRefusal } from "#/features/forms/refusal";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { Network } from "#/sdk/generated/model/network";
 import type { NetworkSeriesItem } from "#/sdk/generated/model/networkSeriesItem";
+import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
 import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
 import {
 	useUpdateNetworkSeries,
@@ -94,6 +95,12 @@ export function sameValues(
 
 export type SaveOutcome = "unchanged" | "saved" | "refused";
 
+// `written` is what the server answered, when the patch was sent.
+export interface PatchSaved {
+	outcome: SaveOutcome;
+	written?: NetworkSeriesWrite;
+}
+
 function isStale(error: unknown): boolean {
 	const problem = readProblem(error);
 	const slug = problem === undefined ? undefined : problemSlug(problem);
@@ -139,8 +146,9 @@ export function useSeriesSave({
 		if (held !== undefined && sameValues(held.values, values)) {
 			return "unchanged";
 		}
+		let written: NetworkSeriesWrite;
 		try {
-			await write.mutateAsync({
+			written = await write.mutateAsync({
 				project,
 				name,
 				type,
@@ -159,6 +167,9 @@ export function useSeriesSave({
 				refuse(error, ["title", "description"]);
 			}
 			return "refused";
+		}
+		if (!written.created) {
+			return "unchanged";
 		}
 		await settle(queryClient, network);
 		return "saved";
@@ -204,12 +215,13 @@ export function useSeriesPatch(
 	const save = async (
 		patch: SeriesPatch,
 		{ title, description }: VersionText,
-	): Promise<SaveOutcome> => {
+	): Promise<PatchSaved> => {
 		if (Object.keys(patch).length === 0) {
-			return "unchanged";
+			return { outcome: "unchanged" };
 		}
+		let written: NetworkSeriesWrite;
 		try {
-			await update.mutateAsync({
+			written = await update.mutateAsync({
 				project: network.project,
 				name: network.name,
 				data: patch,
@@ -220,10 +232,14 @@ export function useSeriesPatch(
 			});
 		} catch (error) {
 			fail(error);
-			return "refused";
+			return { outcome: "refused" };
 		}
-		await settle(queryClient, network);
-		return "saved";
+		// A write that changes nothing skips the If-Match check, so it can answer a newer
+		// version than the one sent.
+		if (written.version_id !== version) {
+			await settle(queryClient, network);
+		}
+		return { outcome: written.created ? "saved" : "unchanged", written };
 	};
 
 	const reload = async () => {

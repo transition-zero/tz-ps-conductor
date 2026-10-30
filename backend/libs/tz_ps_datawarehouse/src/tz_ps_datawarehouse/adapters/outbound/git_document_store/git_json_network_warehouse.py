@@ -79,6 +79,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_without_removed_series,
     parse_partition_pairs,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
 from tz_ps_datawarehouse.adapters.outbound._solved_document import build_solved_document
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
@@ -129,6 +130,7 @@ from tz_ps_datawarehouse.warehouse import (
     ConstraintsChange,
     NetworkWarehouse,
     SeriesChange,
+    SeriesWriteResult,
     SolveResult,
     TimestepsChange,
     build_network_as_written,
@@ -823,12 +825,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel
-        | SolveResult
-        | SeriesChange
-        | TimestepsChange
-        | ConstraintsChange
-        | None,
+        content: NetworkModel | SolveResult | TimestepsChange | ConstraintsChange | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -851,6 +848,70 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 write_request, parent_version_id, content.authored_by
             )
         )
+
+    def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        validate_version_text(title, description)
+        write_request = _WriteRequest(key, change, None, title, description)
+        return self._write_after_any_pending_rename(
+            lambda: self._write_series_appended_by_a_person(
+                write_request, change, expected_version_id
+            )
+        )
+
+    def _write_series_appended_by_a_person(
+        self,
+        write_request: _WriteRequest,
+        change: SeriesChange,
+        expected_version_id: VersionId | None,
+    ) -> SeriesWriteResult:
+        key = write_request.key
+        refs = self._read_refs_of(key, VersionId.LATEST)
+        guard = self._build_tip_guard(key, None, refs)
+        _, name = _build_segments(key)
+        document = self._build_document_for_write(write_request, name, guard.expected)
+        reader = ValidatedSeriesReader.build_for_document(
+            key,
+            document,
+            ParquetSeriesReader(change.series_to_write, self._limits, self._max_inline_length),
+            change.removed_series,
+        )
+        with TemporaryDirectory() as scratch:
+            carried = self._build_carried_series(
+                write_request, document, guard.expected, Path(scratch)
+            )
+            comparison = read_series_comparison(document, reader, carried, change.removed_series)
+            if not comparison.changed:
+                logger.info(
+                    "a series change to network %r (project %r) changed nothing",
+                    key.name,
+                    key.project,
+                )
+                current = _build_version_info_from_commit(
+                    guard.expected, self._reads.read_commit_metadata(guard.expected)
+                )
+                return SeriesWriteResult(current, False, comparison.changed, comparison.unchanged)
+            self._build_tip_guard(key, expected_version_id, refs)
+            save = _Save(
+                document,
+                write_request.title,
+                write_request.description,
+                guard.expected,
+                current=guard,
+                reader=reader.build_narrowed(comparison.changed),
+                carried_from=carried,
+                removed_series=change.removed_series & comparison.changed,
+            )
+            written = self._write_version(key, save)
+        self._log_the_write(key, written, None)
+        return SeriesWriteResult(written.info, True, comparison.changed, comparison.unchanged)
 
     def _write_version_appended_by_a_person(
         self,
@@ -982,23 +1043,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _build_incoming_series_reader(
         self, write_request: _WriteRequest, document: dict[str, Any]
     ) -> SeriesReader | None:
-        """The parquet whose series this version takes: a solve's, or a person's change.
-
-        A change is checked against ``document`` first, which is the version being
-        written, so a series is refused against what the network will hold. Raises
-        SeriesChangeRefusedError when it refuses the change.
-        """
+        """The parquet of a solve's output, whose series this version takes."""
         content = write_request.content
         if isinstance(content, SolveResult) and content.handover is not None:
             return ParquetSeriesReader(
                 content.handover.series, self._limits, self._max_inline_length
-            )
-        if isinstance(content, SeriesChange):
-            reader = ParquetSeriesReader(
-                content.series_to_write, self._limits, self._max_inline_length
-            )
-            return ValidatedSeriesReader.build_for_document(
-                write_request.key, document, reader, content.removed_series
             )
         return None
 
