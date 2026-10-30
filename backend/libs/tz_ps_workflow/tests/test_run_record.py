@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import time
 import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -234,3 +235,26 @@ def test_the_end_of_the_run_is_recorded_when_the_last_batch_cannot_be_written(
     with pytest.raises(RuntimeError, match="database is locked"):
         get_finished_run(run)
     assert store.get(run.run_id).status is WorkflowRunStatus.SUCCEEDED
+
+
+def test_an_await_that_starts_after_the_end_still_raises_the_store_s_error(
+    followed: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    store = get_workflow_run_store()
+
+    def refuse_steps(run_id: str, steps: object) -> None:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(store, "record_steps", refuse_steps)
+    workflow = Workflow("followed").add_variable("start", float)
+    workflow.add_step("add", followed.add_one, Var("start"))
+    run = workflow.run(start=1.0)
+    deadline = time.monotonic() + RUN_SECONDS
+    while not store.get(run.run_id).status.is_terminal:
+        assert time.monotonic() < deadline, "the run did not end"
+        time.sleep(0.01)
+
+    # Act and assert
+    with pytest.raises(RuntimeError, match="database is locked"):
+        get_finished_run(run)

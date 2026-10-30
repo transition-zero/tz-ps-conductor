@@ -54,6 +54,9 @@ class WorkflowRun:
         while not self.get_status().is_terminal:
             finished, _ = await asyncio.wait({ended}, timeout=DEFAULT_POLL_SECONDS)
             if finished:
-                ended.result()
                 break
+        # The store holds the end before this process ends the future.
+        await asyncio.wait({ended}, timeout=DEFAULT_POLL_SECONDS)
+        if ended.done():
+            ended.result()
         return self
