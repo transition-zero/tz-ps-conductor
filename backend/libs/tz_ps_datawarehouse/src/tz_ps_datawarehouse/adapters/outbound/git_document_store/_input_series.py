@@ -31,20 +31,19 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 def write_input_series(
     target: StoredObject,
-    document: dict[str, Any],
+    inputs: dict[str, Any],
     stored: StoredSeries,
     limits: DuckdbLimits,
-    selection: SeriesSelection | None,
 ) -> None:
-    """``document`` is the stored network document and ``stored`` the parquet that same
-    version owns. A series held inline passes through Python, as a handover's does.
+    """``inputs`` is what ``build_selected_inputs`` answers for the stored network
+    document, and ``stored`` the parquet that same version owns, holding at least the
+    partitions ``inputs`` names. A series held inline passes through Python, as a
+    handover's does.
 
     A write through the bridge commits when its stream closes, so a failure part way
     discards ``target`` before it raises.
     """
-    version_to_write = build_version_to_write(
-        _select_inputs(document, selection), HANDOVER_INLINE_LIMIT
-    )
+    version_to_write = build_version_to_write(inputs, HANDOVER_INLINE_LIMIT)
     try:
         with open_series_connection(limits, version_to_write.series_values, target) as connection:
             kept = version_to_write.series_to_copy_from_previous_version
@@ -73,7 +72,11 @@ def list_held_series(document: dict[str, Any]) -> list[HeldSeries]:
     return [series for series in held if series.length]
 
 
-def _select_inputs(document: dict[str, Any], selection: SeriesSelection | None) -> dict[str, Any]:
+def build_selected_inputs(
+    document: dict[str, Any], selection: SeriesSelection | None
+) -> dict[str, Any]:
+    """The document without its results, keeping only the parameters ``selection``
+    keeps."""
     inputs = document_without_results(document)
     if selection is None:
         return inputs

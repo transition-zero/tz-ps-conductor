@@ -1,10 +1,11 @@
-"""The git adapter's two handover operations.
+"""The git adapter's handover operations and its read of the input series.
 
 A version's parquet is a set of blobs in a commit, not a directory, so this adapter
-unpacks a commit before either operation can read it. What that unpacking must never do
-is make a Python object of a number, which is the property these tests hold.
+unpacks a commit before any of these operations can read it. What that unpacking must
+never do is make a Python object of a number, or unpack a partition the operation does
+not copy from.
 
-The framework here declares one output attribute and one input attribute, which is the
+The framework here declares one output attribute and two input attributes, which is the
 only thing the warehouse needs to tell a parent version's results from its inputs.
 """
 
@@ -17,6 +18,7 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
+from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
     git_json_network_warehouse,
@@ -34,6 +36,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import GitCommandError, NetworkNotFoundError, VersionNotFoundError
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -47,12 +50,14 @@ from tz_ps_models import (
     ParameterType,
     ProjectModel,
     RunAttempt,
+    SeriesIdentity,
+    SeriesSelection,
     SeriesSupport,
     ValueType,
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 FRAMEWORK = "git_solving_fw"
@@ -63,7 +68,7 @@ RUN = "run-1"
 
 ATTEMPT = "job-1"
 
-CAPABLE = frozenset({"p", "p_max_pu"})
+CAPABLE = frozenset({"p", "p_max_pu", "p_min_pu"})
 
 LONG = tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
 """One value longer than the limit, so the version keeps this series as parquet."""
@@ -95,6 +100,7 @@ class _SolvingFramework(Framework):
                 parameter_types=(
                     _parameter_type("p", is_output=True),
                     _parameter_type("p_max_pu", is_output=False),
+                    _parameter_type("p_min_pu", is_output=False),
                 ),
             ),
         )
@@ -123,7 +129,9 @@ def stored(networks: GitJsonNetworkWarehouse, tmp_path: Path) -> GitJsonNetworkW
     return networks
 
 
-def _input_network(inputs: tuple[float, ...] = (0.1, 0.2)) -> NetworkModel:
+def _input_network(
+    inputs: tuple[float, ...] = (0.1, 0.2), minimums: tuple[float, ...] | None = None
+) -> NetworkModel:
     network = NetworkModel(
         project_name=KEY.project,
         name=KEY.name,
@@ -133,6 +141,8 @@ def _input_network(inputs: tuple[float, ...] = (0.1, 0.2)) -> NetworkModel:
     generator = ComponentModel(name="gas", component_type="generator")
     network.add_or_replace(generator)
     generator.set_parameter(Parameter(attribute="p_max_pu", values=inputs), capable=CAPABLE)
+    if minimums is not None:
+        generator.set_parameter(Parameter(attribute="p_min_pu", values=minimums), capable=CAPABLE)
     return network
 
 
@@ -286,6 +296,70 @@ class TestWritingTheInputHandover:
 
         assert not store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
         assert not store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
+
+
+def _discard_partition_blobs(root: Path, commit_sha: str, attribute: str) -> None:
+    """Deletes the generator partition's loose objects, so any later extraction of that
+    partition fails."""
+    prefix = f"{_git.SERIES_DIRECTORY}/component_type=generator/attribute={attribute}"
+    paths = _git.list_paths_under(root, commit_sha, prefix)
+    assert paths
+    for path in paths:
+        blob = _git._run_git(["rev-parse", f"{commit_sha}:{path}"], cwd=root).decode().strip()
+        loose = root / ".git" / "objects" / blob[:2] / blob[2:]
+        assert loose.is_file()
+        loose.unlink()
+
+
+def _read_staged_lengths(target: StoredObject, root: Path) -> dict[SeriesIdentity, int]:
+    return ParquetSeriesReader(target, DuckdbLimits.build_default(root)).read_lengths()
+
+
+class TestReadingTheInputSeries:
+    """A partition holds one attribute of every component of a type, so it can be far
+    larger than what a read keeps."""
+
+    def test_a_read_needs_no_partition_its_selection_leaves_out(
+        self, stored: GitJsonNetworkWarehouse, framework: Framework, tmp_path: Path
+    ) -> None:
+        # Arrange
+        minimums = tuple(value / 2 for value in LONG)
+        info = stored.update(KEY, _input_network(LONG, minimums=minimums), "two partitions")
+        _discard_partition_blobs(tmp_path, info.version_id, "p_min_pu")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_input_series(
+            KEY, target, selection=SeriesSelection(attributes=frozenset({"p_max_pu"}))
+        )
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p_max_pu"): len(LONG)
+        }
+
+    def test_a_read_needs_no_partition_of_a_solved_output(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        parent = stored.update(KEY, _input_network(LONG), "the input the solve reads")
+        dispatch = tuple(value * 3 for value in LONG)
+        solved = build_solved_handover({"p": dispatch}, component_type="generator")
+        info = _from_a_handover(stored, solved.handover, parent.version_id)
+        _discard_partition_blobs(tmp_path, info.version_id, "p")
+        target = StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
+
+        # Act
+        stored.write_input_series(KEY, target, version_id=info.version_id)
+
+        # Assert
+        assert _read_staged_lengths(target, tmp_path) == {
+            SeriesIdentity("generator", "gas", "p_max_pu"): len(LONG)
+        }
 
 
 class TestAParentThatKeepsItsNumbersInParquet:
