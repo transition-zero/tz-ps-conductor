@@ -31,8 +31,13 @@ def read_result(run_directory: Path) -> dict[str, Any]:
     return loaded
 
 
-def raise_for_exit(exit: RuntimeExit, run_directory: Path, allowances: RuntimeAllowances) -> None:
-    """Returns for an optimal solve, and raises the run's failure for any other exit."""
+def raise_for_exit(
+    exit: RuntimeExit,
+    run_directory: Path,
+    memory_limit_bytes: int | None,
+) -> None:
+    """Returns for an optimal solve, and raises the run's failure for any other exit.
+    ``memory_limit_bytes`` is the runtime's own, or ``None`` when none applies."""
     if exit.code == _OPTIMAL:
         return
     if exit.code == _INFEASIBLE:
@@ -41,7 +46,9 @@ def raise_for_exit(exit: RuntimeExit, run_directory: Path, allowances: RuntimeAl
         detail = _read_highs_detail(run_directory, "stopped at its time limit")
         raise SolveError(FailureReason.TIMED_OUT, detail)
     if exit.code == _OUT_OF_MEMORY:
-        raise SolveError(FailureReason.OUT_OF_MEMORY, _build_out_of_memory_detail(allowances))
+        raise SolveError(
+            FailureReason.OUT_OF_MEMORY, build_out_of_memory_detail(memory_limit_bytes)
+        )
     raise SolveError(FailureReason.SOLVER_ERROR, _build_failure_detail(exit))
 
 
@@ -69,13 +76,12 @@ def _read_highs_detail(run_directory: Path, outcome: str) -> str:
     )
 
 
-def _build_out_of_memory_detail(allowances: RuntimeAllowances) -> str:
-    limit = allowances.solve_memory_limit_bytes
-    if limit is None:
+def build_out_of_memory_detail(memory_limit_bytes: int | None) -> str:
+    if memory_limit_bytes is None:
         return "the Sienna runtime ran out of memory"
     return (
-        "the Sienna runtime ran out of memory under the solve memory limit of "
-        f"{_build_bytes_text(limit)}"
+        "the Sienna runtime ran out of memory under its memory limit of "
+        f"{_build_bytes_text(memory_limit_bytes)}"
     )
 
 

@@ -4,6 +4,9 @@ The runtime starts inside this process's group, or its job object on Windows, wi
 session or group of its own, so the solve process's cancel and stop end it too. Do not
 give it ``start_new_session`` or ``CREATE_NEW_PROCESS_GROUP``: it would then outlive a
 cancel. Its output goes to files in the run directory, which one loop reads every poll.
+
+A container's CLI client starts the same way, but ending the client does not end the
+container, which the container daemon owns: ``container.py`` ends it.
 """
 
 from __future__ import annotations

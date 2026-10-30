@@ -24,6 +24,8 @@ from tz_ps_datawarehouse import StorageConfig, build_run_store
 from tz_ps_models import FailureReason, InvalidSolveParamsError, ObjectKey, Outcome
 from tz_ps_ports import NetworkHandover, SolveError, SolveLimits, SolverDependencies, SolveRequest
 from tz_ps_solver_sienna import SiennaSolver
+from tz_ps_solver_sienna.container import MOUNT
+from tz_ps_solver_sienna.pins import read_pins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.input_handover import write_input_handover
 
@@ -33,7 +35,7 @@ from tests.steps.sienna_networks import FRAMEWORK, NETWORK, PROJECT, add_thermal
 from tests.support import sienna_stand_in as stand_in
 from tests.support.sienna_files import C_SYS5, read_c_sys5
 from tz_ps_composer import Network, Project
-from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY
+from tz_ps_composer.compute_config import SOLVE_PROCESS_DIRECTORY, SPILL_DIRECTORY, ComputeConfig
 from tz_ps_composer.dependencies import (
     ENV_VAR,
     clear_dependencies,
@@ -165,6 +167,29 @@ def _(
     if sys.platform == "win32":
         pytest.skip("the stand-in runtime is a shell script")
     _install_stand_in(sienna_solve_context, monkeypatch, tmp_path / "elsewhere", "solves it")
+
+
+@given(parsers.parse("a Sienna solver runtime image that {behaviour}"))
+def _(
+    sienna_solve_context: SiennaSolveContext, monkeypatch: pytest.MonkeyPatch, behaviour: str
+) -> None:
+    """No julia on PATH, so the solver runs the image through the container CLI."""
+    assert behaviour in stand_in.BEHAVIOURS, behaviour
+    if sys.platform == "win32":
+        pytest.skip("the stand-in container CLI is a shell script")
+    directory = Path.home() / "sienna-image"
+    stand_in.install_container_cli(
+        directory, sienna_solve_context.state, behaviour, read_pins().reference
+    )
+    cli_directory = stand_in.build_container_cli_directory(directory)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(cli_directory), os.environ.get("PATH", "")]))
+    monkeypatch.delenv("JULIA_DEPOT_PATH", raising=False)
+    monkeypatch.setenv(stand_in.STATE_VARIABLE, str(sienna_solve_context.state))
+
+
+@given("a Sienna runtime container left running by an earlier Composer")
+def _(sienna_solve_context: SiennaSolveContext) -> None:
+    (sienna_solve_context.state / stand_in.LEFT_CONTAINERS).write_text("left-1\n", encoding="utf-8")
 
 
 @given("no Sienna solver runtime provisioned")
@@ -598,6 +623,45 @@ def _(sienna_solve_context: SiennaSolveContext) -> None:
     time.sleep(1.0)
     job = build_run_store(get_config(StorageConfig)).get_latest_job(sienna_solve_context.held_run)
     assert job.outcome is None, job.outcome
+
+
+def _find_container_call(context: SiennaSolveContext, command: str) -> list[str]:
+    calls = [call for call in stand_in.read_container_calls(context.state) if call[0] == command]
+    assert calls, f"the container CLI was never asked to {command}"
+    return calls[-1]
+
+
+@then(
+    parsers.parse(
+        "the runtime container was started on the mounted run directory with a memory limit "
+        "of {limit:d} bytes"
+    )
+)
+def _(sienna_solve_context: SiennaSolveContext, limit: int) -> None:
+    run = _find_container_call(sienna_solve_context, "run")
+    assert f"--memory={limit}" in run, run
+    assert any(entry.endswith(f":{MOUNT}") for entry in run if entry.startswith("--volume=")), run
+    assert run[-1] == str(MOUNT), run
+
+
+@then("the runtime container was removed")
+def _(sienna_solve_context: SiennaSolveContext) -> None:
+    run = _find_container_call(sienna_solve_context, "run")
+    (name,) = (entry.removeprefix("--name=") for entry in run if entry.startswith("--name="))
+    calls = stand_in.read_container_calls(sienna_solve_context.state)
+    assert ["rm", "--force", name] in calls, calls
+
+
+@then("the containers left for this storage root were stopped and removed")
+def _(sienna_solve_context: SiennaSolveContext) -> None:
+    spill = get_config(StorageConfig).resolved_root_path / SPILL_DIRECTORY
+    ps = _find_container_call(sienna_solve_context, "ps")
+    assert f"--filter=label=tz-ps-composer.spill-directory={spill}" in ps, ps
+    assert not any("solve-id" in entry for entry in ps), ps
+    calls = stand_in.read_container_calls(sienna_solve_context.state)
+    grace = round(get_config(ComputeConfig).solve_grace_seconds)
+    assert ["stop", f"--time={grace}", "left-1"] in calls, calls
+    assert ["rm", "--force", "left-1"] in calls, calls
 
 
 @then("that solve directory no longer exists")

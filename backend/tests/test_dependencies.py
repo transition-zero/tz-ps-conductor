@@ -23,7 +23,7 @@ from tz_ps_datawarehouse.errors import GitNotInstalledError
 from tz_ps_durable_runner import DurableRuntime, start_durable_runtime
 from tz_ps_models import Config, NetworkKey, NetworkModel, ObjectKey, ProjectModel
 from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP
-from tz_ps_runner import LocalProcessSolver, Runner
+from tz_ps_runner import LocalProcessSolver, Runner, SolverRegistry
 
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
 from tz_ps_composer import dependencies
@@ -42,6 +42,7 @@ from tz_ps_composer.dependencies import (
     get_config,
     get_runner,
     get_warehouse,
+    read_solver_config,
     stop_runner,
     stop_warehouse,
 )
@@ -878,7 +879,49 @@ class TestTheSolverDependencies:
         assert dependencies.runtime_allowances.solve_memory_limit_bytes == limit
 
 
+class TestASolversOwnConfig:
+    def test_a_framework_reads_the_section_named_for_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_inline(monkeypatch, {"sienna": {"container_cli": "podman"}})
+
+        assert read_solver_config("sienna") == {"container_cli": "podman"}
+
+    def test_a_framework_with_no_section_reads_an_empty_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_inline(monkeypatch, {})
+
+        assert read_solver_config("sienna") == {}
+
+    def test_a_section_that_is_not_a_mapping_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _use_inline(monkeypatch, {"sienna": ["podman"]})
+
+        with pytest.raises(InvalidConfigError, match="'sienna'"):
+            read_solver_config("sienna")
+
+
 class TestTheSolveProcesses:
+    def test_the_runtimes_an_earlier_process_left_are_discarded_at_start_up(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Arrange
+        discarded: list[SolverRegistry] = []
+
+        def _discard(registry: SolverRegistry) -> None:
+            discarded.append(registry)
+
+        monkeypatch.setattr(SolverRegistry, "discard_left_runtimes", _discard)
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        solvers = build_solvers(storage, build_object_store(storage))
+
+        # Assert
+        assert discarded == [solvers]
+
     def test_every_discovered_solver_solves_in_a_process_of_its_own(self, tmp_path: Path) -> None:
         storage = StorageConfig(root_path=str(tmp_path))
 
