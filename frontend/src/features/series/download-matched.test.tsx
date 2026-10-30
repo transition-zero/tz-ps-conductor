@@ -230,7 +230,7 @@ test("an import the server finds unchanged but answers at a newer version refres
 test("a downloaded file with one column edited, imported back, names that column replaced and the rest unchanged", async () => {
 	// Arrange
 	arrangeSet();
-	capturePatches((patch) => {
+	const patches = capturePatches((patch) => {
 		const named = seriesRefs(patch.body);
 		return HttpResponse.json<NetworkSeriesWrite>({
 			version_id: "v-8",
@@ -249,7 +249,12 @@ test("a downloaded file with one column edited, imported back, names that column
 		}),
 	);
 	await waitFor(() => expect(downloads).toHaveLength(1));
-	const text = (await downloads[0]?.text) ?? "";
+	const [header, first, ...rest] = ((await downloads[0]?.text) ?? "").split(
+		"\r\n",
+	);
+	const cells = (first ?? "").split(",");
+	cells[1] = "0.75";
+	const text = [header, cells.join(","), ...rest].join("\r\n");
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Import a sheet" }));
@@ -269,6 +274,9 @@ test("a downloaded file with one column edited, imported back, names that column
 	expect(
 		await screen.findByText("Imported p_max_pu: 1 replaced, 18 unchanged."),
 	).toBeInTheDocument();
+	expect(patches[0]?.body).toEqual({
+		generators: { p_max_pu: { ...HELD, G01: [0.75, 0.5, 0.25] } },
+	});
 });
 
 test("a matched set past ten million values is refused with its count before any series is read", async () => {
