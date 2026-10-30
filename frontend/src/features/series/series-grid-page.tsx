@@ -105,7 +105,7 @@ export async function loadSeriesGridPage(
 			attributeSeriesQueryOptions(
 				{ project, network, type, attribute, version },
 				timesteps.length,
-				field.is_output,
+				true,
 			),
 		);
 	} catch (error) {

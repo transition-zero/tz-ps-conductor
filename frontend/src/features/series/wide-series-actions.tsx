@@ -154,7 +154,7 @@ export function DownloadAllButton({
 						version,
 					},
 					(network.timesteps ?? []).length,
-					field.is_output,
+					true,
 				),
 			);
 			saveCsv(

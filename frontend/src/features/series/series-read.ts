@@ -118,8 +118,7 @@ export interface AttributeAddress {
 	type: string;
 	attribute: string;
 	version?: string;
-	// Only these components' series; every component's when left out.
-	components?: readonly string[];
+	components: readonly string[];
 }
 
 export interface AttributeSeries {
@@ -178,15 +177,14 @@ export async function readAttributeSeries(
 	}: AttributeAddress,
 	steps: number,
 ): Promise<AttributeSeries> {
-	const read = (names: readonly string[] | undefined, version?: string) =>
+	const read = (names: readonly string[], version?: string) =>
 		getNetworkSeries(project, network, {
 			type: [type],
 			attribute: [attribute],
-			...(names === undefined ? {} : { component: [...names] }),
+			component: [...names],
 			...(version === undefined ? {} : { version }),
 		});
-	const [firstPart, ...rest] =
-		named === undefined ? [undefined] : seriesParts(named, () => steps);
+	const [firstPart = [], ...rest] = seriesParts(named, () => steps);
 	const first = await read(firstPart, pinned);
 	const series: Record<string, ExtendedFloat[]> = {
 		...first.series[type]?.[attribute],
@@ -198,52 +196,70 @@ export async function readAttributeSeries(
 	return { version_id: first.version_id, timesteps: first.timesteps, series };
 }
 
+// An output's series come from the results body, whole, so its address names no
+// components.
+export function attributeSeriesQueryOptions(
+	address: Omit<AttributeAddress, "components">,
+	steps: number,
+	output: true,
+): ReturnType<typeof outputSeriesQueryOptions>;
 export function attributeSeriesQueryOptions(
 	address: AttributeAddress,
 	steps: number,
+	output?: false,
+): ReturnType<typeof inputSeriesQueryOptions>;
+export function attributeSeriesQueryOptions(
+	address: Omit<AttributeAddress, "components"> &
+		Partial<Pick<AttributeAddress, "components">>,
+	steps: number,
 	output = false,
 ) {
-	const {
-		project,
-		network,
-		type,
-		attribute,
-		version,
-		components: named,
-	} = address;
-	if (output) {
-		return queryOptions({
-			queryKey: [
-				...getGetNetworkResultsQueryKey(
-					project,
-					network,
-					versionParams(version),
-				),
-				type,
-				attribute,
-			],
-			queryFn: async ({ client }): Promise<AttributeSeries> => {
-				const results = await client.fetchQuery(
-					resultsQueryOptions(project, network, version),
-				);
-				return {
-					version_id: results.version_id ?? version ?? "",
-					timesteps: results.snapshots,
-					series: Object.fromEntries(
-						Object.entries(results.outputs[type]?.[attribute] ?? {}).filter(
-							(entry): entry is [string, number[]] => Array.isArray(entry[1]),
-						),
+	return output
+		? outputSeriesQueryOptions(address)
+		: inputSeriesQueryOptions(
+				{ ...address, components: address.components ?? [] },
+				steps,
+			);
+}
+
+function outputSeriesQueryOptions({
+	project,
+	network,
+	type,
+	attribute,
+	version,
+}: Omit<AttributeAddress, "components">) {
+	return queryOptions({
+		queryKey: [
+			...getGetNetworkResultsQueryKey(project, network, versionParams(version)),
+			type,
+			attribute,
+		],
+		queryFn: async ({ client }): Promise<AttributeSeries> => {
+			const results = await client.fetchQuery(
+				resultsQueryOptions(project, network, version),
+			);
+			return {
+				version_id: results.version_id ?? version ?? "",
+				timesteps: results.snapshots,
+				series: Object.fromEntries(
+					Object.entries(results.outputs[type]?.[attribute] ?? {}).filter(
+						(entry): entry is [string, number[]] => Array.isArray(entry[1]),
 					),
-				};
-			},
-		});
-	}
+				),
+			};
+		},
+	});
+}
+
+function inputSeriesQueryOptions(address: AttributeAddress, steps: number) {
+	const { project, network, type, attribute, version, components } = address;
 	return queryOptions({
 		queryKey: [
 			...getGetNetworkSeriesQueryKey(project, network, {
 				type: [type],
 				attribute: [attribute],
-				...(named === undefined ? {} : { component: [...named] }),
+				component: [...components],
 				...versionParams(version),
 			}),
 			"parts",
