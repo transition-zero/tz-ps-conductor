@@ -8,6 +8,7 @@ from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, Wor
 from tz_ps_testing.workflow_runs import get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import save_another_version
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow.errors import InvalidOperandError
 from tz_ps_workflow.steps import Add, Scale, Set, check_predicate, load, save, update_component
 
 from tz_ps_composer.network import Network
@@ -269,5 +270,5 @@ def test_change_called_directly_refuses_an_operand_that_is_no_finite_number(
     network = Project.get("Demo").get_network("short-of-supply")
 
     # Act and assert
-    with pytest.raises(TypeError, match="holds no finite number"):
+    with pytest.raises(InvalidOperandError, match="holds no finite number"):
         update_component(network, "Generator", "gas", p_nom=changed)

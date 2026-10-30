@@ -17,6 +17,7 @@ from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
+    InvalidOperandError,
     MissingArgumentError,
     SaveTargetError,
     UnsetAttributeError,
@@ -129,7 +130,7 @@ def _get_operand(changed: AttributeChange) -> float:
         or not isinstance(operand, int | float)
         or not math.isfinite(operand)
     ):
-        raise TypeError(f"{changed!r} holds no finite number")
+        raise InvalidOperandError(f"{changed!r} holds no finite number")
     return float(operand)
 
 
