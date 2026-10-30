@@ -368,7 +368,8 @@ function readStartupFailedDetail(line: string): string | undefined {
 
 /** The detail of a `startup-failed` event, when the backend sent one, is the reason. An
  * older backend sends none, so otherwise the reason is read from stderr: it tracks as
- * stderr streams in, so that the exception line survives the tail's cap. After uvicorn's "Application startup failed", which says nothing, the reason is the
+ * stderr streams in, so that the exception line survives the tail's cap. After
+ * uvicorn's "Application startup failed", which says nothing, the reason is the
  * message of the last exception in a traceback before it, the innermost one of an
  * exception group. Otherwise it is the last line that is not DEBUG or INFO, and empty
  * when there is none. */

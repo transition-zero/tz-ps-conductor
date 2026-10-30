@@ -114,19 +114,19 @@ def _read_default_document(parser: argparse.ArgumentParser) -> dict[str, object]
 
 def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     configure_run(parser, root=args.root, port=args.port)
-    with _reporting_startup_failure():
+    with _record_startup_failure():
         # Taken here as well as in the app's lifespan, so a refusal is one line, not a
         # startup traceback, and comes before the port is bound.
         try:
             start_root_lock()
         except OSError as exc:
-            _print_startup_failed(exc)
+            _write_startup_failed(exc)
             parser.exit(
                 STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
             )
         http_server = get_config(HttpServerConfig)
     app = build_app(allowed_origins=http_server.allowed_origins)
-    _report_lifespan_startup_failure(app)
+    _set_lifespan_startup_reporting(app)
     server = _ReportingServer(
         uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
         open_browser=not args.no_open,
@@ -141,7 +141,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         sys.exit(STARTUP_FAILURE)
 
 
-def _print_startup_failed(exc: BaseException) -> None:
+def _write_startup_failed(exc: BaseException) -> None:
     while isinstance(exc, BaseExceptionGroup):
         exc = exc.exceptions[0]
     event = {"event": "startup-failed", "reason": type(exc).__name__, "detail": str(exc)}
@@ -149,21 +149,21 @@ def _print_startup_failed(exc: BaseException) -> None:
 
 
 @contextmanager
-def _reporting_startup_failure() -> Iterator[None]:
+def _record_startup_failure() -> Iterator[None]:
     try:
         yield
     except Exception as exc:
-        _print_startup_failed(exc)
+        _write_startup_failed(exc)
         raise
 
 
-def _report_lifespan_startup_failure(app: FastAPI) -> None:
+def _set_lifespan_startup_reporting(app: FastAPI) -> None:
     """uvicorn logs a lifespan failure and drops the exception, so it is caught here.
     A failure at shutdown is not a start-up failure."""
     inner = app.router.lifespan_context
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[Any]:
+    async def run_lifespan(app: FastAPI) -> AsyncIterator[Any]:
         started = False
         try:
             async with inner(app) as state:
@@ -171,10 +171,10 @@ def _report_lifespan_startup_failure(app: FastAPI) -> None:
                 yield state
         except Exception as exc:
             if not started:
-                _print_startup_failed(exc)
+                _write_startup_failed(exc)
             raise
 
-    app.router.lifespan_context = lifespan
+    app.router.lifespan_context = run_lifespan
 
 
 class _ReportingServer(uvicorn.Server):
