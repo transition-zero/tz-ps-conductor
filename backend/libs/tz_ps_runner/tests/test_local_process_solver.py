@@ -207,6 +207,40 @@ def test_a_solve_that_uses_more_than_its_limit_is_out_of_memory_against_the_limi
     )
 
 
+class _BusyOnTheFirstLine(_KeptLog):
+    """Holds the parent on the first line until the solve has sent its last, so that line is
+    still in the pipe when the memory watch next looks."""
+
+    def __init__(self, last_line_sent: Path) -> None:
+        super().__init__()
+        self._last_line_sent = last_line_sent
+
+    def write(self, lines: Sequence[LogLine]) -> None:
+        if not self.lines:
+            _wait_until(self._last_line_sent.exists)
+        super().write(lines)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_solve_stopped_for_its_memory_keeps_the_log_lines_still_in_the_pipe(
+    tmp_path: Path,
+) -> None:
+    last_line_sent = tmp_path / "last-line-sent"
+    log = _BusyOnTheFirstLine(last_line_sent)
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_solve_that_logs_its_last_line_over_its_limit,
+        3 * _SMALL_LIMIT_BYTES // 2,
+        last_line_sent,
+        _TIMEOUT_SECONDS / 4,
+    )
+
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request(log))
+
+    assert raised.value.reason is FailureReason.OUT_OF_MEMORY
+    assert [line.text for line in log.lines] == ["first", "last"]
+
+
 def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code(
     tmp_path: Path,
 ) -> None:

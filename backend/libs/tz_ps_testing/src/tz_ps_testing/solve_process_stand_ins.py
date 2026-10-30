@@ -190,6 +190,29 @@ def build_a_held_footprint(
     return build_prepared_solve_with(_solve, request, log)
 
 
+def build_a_solve_that_logs_its_last_line_over_its_limit(
+    touched_bytes: int,
+    last_line_sent: Path,
+    hold_seconds: float,
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedSolve:
+    """Writes a line, goes over its limit, writes ``last`` and creates ``last_line_sent``,
+    then holds."""
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        given.log.write([_build_line("first")])
+        held = [b"\x01" * _TOUCH_BLOCK_BYTES for _ in range(touched_bytes // _TOUCH_BLOCK_BYTES)]
+        given.log.write([_build_line("last")])
+        last_line_sent.touch()
+        time.sleep(hold_seconds)
+        del held
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
 def exit_without_a_response(
     exit_code: int, request: SolveRequestRecord, directory: Path, log: SolverLog
 ) -> PreparedSolve:
