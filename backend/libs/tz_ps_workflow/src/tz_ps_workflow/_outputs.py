@@ -44,8 +44,8 @@ class _OutputTypes:
         if origin in _UNION_ORIGINS:
             return all(self._is_plain_type(member) for member in get_args(annotation))
         if origin in _COLLECTION_ORIGINS:
-            items = [item for item in get_args(annotation) if item is not Ellipsis]
-            return bool(items) and all(self._is_plain_type(item) for item in items)
+            arguments = [argument for argument in get_args(annotation) if argument is not Ellipsis]
+            return bool(arguments) and all(self._is_plain_type(argument) for argument in arguments)
         if origin is Literal:
             return all(isinstance(value, _LITERAL_TYPES) for value in get_args(annotation))
         return isinstance(annotation, type) and self._is_plain_class(annotation)
