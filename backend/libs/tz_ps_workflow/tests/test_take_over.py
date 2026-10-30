@@ -188,11 +188,13 @@ def test_a_run_that_a_stopped_process_left_queued_is_taken_over_and_runs(
     assert get_workflow_run_store().get(run_id).executor_id not in (None, _STOPPED)
 
 
+@pytest.mark.parametrize("is_started", [False, True], ids=["queued", "running"])
 def test_a_run_whose_hand_off_fails_once_is_taken_over_again_and_runs(
     install_step_package: Callable[..., None],
     quick_take_over: None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    is_started: bool,
 ) -> None:
     # Arrange
     steps = _install(install_step_package, _STEPS.format(version=1))
@@ -207,6 +209,8 @@ def test_a_run_whose_hand_off_fails_once_is_taken_over_again_and_runs(
 
     monkeypatch.setattr(runtime, "submit_taken_over_run", fail_the_first_hand_off)
     run_id = _store_a_run_of_a_stopped_process(steps, tmp_path)
+    if is_started:
+        get_workflow_run_store().mark_running(run_id)
     get_runner()
 
     # Act

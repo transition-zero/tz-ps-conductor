@@ -79,8 +79,8 @@ class TakeOver:
         self._submit_run_workflow(run.run_id)
 
     def _submit_stranded_runs(self, live: set[str]) -> None:
-        """A run this process took over whose hand-off raised waits here, and the next cycle
-        hands it off again."""
+        """A run this process took over whose hand-off raised, queued or running, waits here,
+        and the next cycle hands it off again."""
         if self.workflow_runs is None:
             return
         for run in self._list_stranded_runs(live):
@@ -94,9 +94,7 @@ class TakeOver:
         return [
             run
             for run in own
-            if run.executor_id == self.executor_id
-            and run.status is WorkflowRunStatus.QUEUED
-            and not self.holds_run_workflow(run.run_id)
+            if run.executor_id == self.executor_id and not self.holds_run_workflow(run.run_id)
         ]
 
     def _submit_run_workflow(self, run_id: str) -> None:
