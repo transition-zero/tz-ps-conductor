@@ -236,11 +236,12 @@ export function useSeriesPatch(
 			fail(error);
 			return { outcome: "refused" };
 		}
-		if (!written.created) {
-			return { outcome: "unchanged", written };
+		// A write that changes nothing skips the If-Match check, so it can answer a newer
+		// version than the one sent.
+		if (written.version_id !== version) {
+			await settle(queryClient, network);
 		}
-		await settle(queryClient, network);
-		return { outcome: "saved", written };
+		return { outcome: written.created ? "saved" : "unchanged", written };
 	};
 
 	const reload = async () => {

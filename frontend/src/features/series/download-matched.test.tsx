@@ -191,6 +191,42 @@ test("a downloaded file imported through Import a sheet matches every column, wr
 	).toBeInTheDocument();
 });
 
+test("an import the server finds unchanged but answers at a newer version refreshes the series the page holds", async () => {
+	// Arrange
+	const reads = arrangeSet();
+	capturePatches(answerUnchanged("v-9"));
+	await renderSet();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Download CSV of the 20 matched",
+		}),
+	);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const text = (await downloads[0]?.text) ?? "";
+	await userEvent.click(screen.getByRole("button", { name: "Import a sheet" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	await userEvent.upload(
+		dialog.getByLabelText("File", { selector: "input" }),
+		new File([text], "generators-p_max_pu.csv", { type: "text/csv" }),
+	);
+	await dialog.findByRole("list", { name: "Columns" });
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	reads.length = 0;
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 19 series" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Nothing changed: 19 unchanged."),
+	).toBeInTheDocument();
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+});
+
 test("a downloaded file with one column edited, imported back, names that column replaced and the rest unchanged", async () => {
 	// Arrange
 	arrangeSet();
