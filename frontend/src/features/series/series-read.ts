@@ -131,7 +131,9 @@ export interface AttributeSeries {
 
 // A set read is cut into parts, one request each for whole series. A part's names stay
 // within READ_BUDGET characters of the query, under common proxy limits, and its values
-// within PART_VALUES, which keeps the server's DuckDB query far below its default 1 GiB.
+// within PART_VALUES. The server's DuckDB memory grows with a read's values, and its
+// default limit is 1 GiB: 2,000,000 values read within 192 MiB, 4.4 million failed at
+// 256 MiB, and 17 million in one read ran out at 1 GiB.
 const READ_BUDGET = 6000;
 export const PART_VALUES = 2_000_000;
 
