@@ -373,9 +373,31 @@ def _is_stored_without_compression(zlib_stream: bytes) -> bool:
     return zlib_stream[:2] == _ZLIB_LEVEL_0_HEADER and (zlib_stream[2] >> 1) & 0b11 == 0
 
 
+def _read_packed_zlib_stream(root: Path, blob: str) -> bytes:
+    for index in (root / ".git" / "objects" / "pack").glob("*.idx"):
+        verified = subprocess.run(
+            _git._build_git_command(["verify-pack", "-v", str(index)]),
+            cwd=root,
+            capture_output=True,
+            check=True,
+            text=True,
+        ).stdout
+        entries = [line.split() for line in verified.splitlines() if line.startswith(blob)]
+        if entries:
+            break
+    else:
+        raise AssertionError(f"{blob} is in no pack")
+    offset = int(entries[0][4])
+    pack = index.with_suffix(".pack").read_bytes()
+    # The entry's type and size come first, seven bits a byte while the top bit is set.
+    while pack[offset] & 0x80:
+        offset += 1
+    return pack[offset + 1 :]
+
+
 def _find_document_blob(root: Path, commit_sha: str) -> str:
     listed = subprocess.run(
-        ["git", "ls-tree", "-r", commit_sha],
+        _git._build_git_command(["ls-tree", "-r", commit_sha]),
         cwd=root,
         capture_output=True,
         check=True,
@@ -387,7 +409,9 @@ def _find_document_blob(root: Path, commit_sha: str) -> str:
 
 def _find_partition_blob(root: Path, commit_sha: str) -> str:
     listed = subprocess.run(
-        ["git", "ls-tree", "-r", "--object-only", commit_sha, _git.SERIES_DIRECTORY],
+        _git._build_git_command(
+            ["ls-tree", "-r", "--object-only", commit_sha, _git.SERIES_DIRECTORY]
+        ),
         cwd=root,
         capture_output=True,
         check=True,
@@ -399,7 +423,7 @@ def _find_partition_blob(root: Path, commit_sha: str) -> str:
 
 @pytest.fixture()
 def opened_over_an_existing_repository(tmp_path: Path) -> GitJsonNetworkWarehouse:
-    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    subprocess.run(_git._build_git_command(["init", "--quiet"]), cwd=tmp_path, check=True)
     networks = GitJsonNetworkWarehouse(tmp_path)
     GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=KEY.project))
     networks.add(_input_network(), "create network")
@@ -425,6 +449,26 @@ class TestStoringAPartition:
         blob = _find_partition_blob(tmp_path, info.version_id)
         loose = tmp_path / ".git" / "objects" / blob[:2] / blob[2:]
         assert _is_stored_without_compression(loose.read_bytes())
+
+    def test_a_partition_over_the_big_file_threshold_is_packed_uncompressed(
+        self,
+        opened_over_an_existing_repository: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+    ) -> None:
+        # Arrange
+        subprocess.run(
+            _git._build_git_command(["config", "core.bigFileThreshold", "1"]),
+            cwd=tmp_path,
+            check=True,
+        )
+
+        # Act
+        info = opened_over_an_existing_repository.update(KEY, _input_network(LONG), "a partition")
+
+        # Assert
+        blob = _find_partition_blob(tmp_path, info.version_id)
+        assert _is_stored_without_compression(_read_packed_zlib_stream(tmp_path, blob))
 
     def test_the_document_is_a_loose_object_git_compresses(
         self,

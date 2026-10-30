@@ -435,7 +435,8 @@ def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
     stores each file's own bytes whatever ``core.autocrlf`` says.
 
-    Each object is stored uncompressed: a series read extracts a whole partition, which
+    Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
+    streamed into a pack: a series read extracts a whole partition, which
     can be over 100 MB, and inflating it costs about three times what copying it does.
     Only a partition goes through here, so the network document and every other object
     keep git's default compression. Git packs and repacks at its own level, which
@@ -447,7 +448,16 @@ def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
-        ["-c", "core.loosecompression=0", "hash-object", "-w", "--no-filters", "--stdin-paths"],
+        [
+            "-c",
+            "core.loosecompression=0",
+            "-c",
+            "pack.compression=0",
+            "hash-object",
+            "-w",
+            "--no-filters",
+            "--stdin-paths",
+        ],
         cwd=root,
         input_bytes=listing.encode("utf-8"),
     )
