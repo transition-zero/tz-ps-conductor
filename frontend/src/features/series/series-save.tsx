@@ -146,10 +146,9 @@ export function useSeriesSave({
 		if (held !== undefined && sameValues(held.values, values)) {
 			return "unchanged";
 		}
-		const base = held?.version_id ?? network.version_id;
-		let written: string;
+		let written: NetworkSeriesWrite;
 		try {
-			({ version_id: written } = await write.mutateAsync({
+			written = await write.mutateAsync({
 				project,
 				name,
 				type,
@@ -160,7 +159,7 @@ export function useSeriesSave({
 					title: title.trim() || undefined,
 					description: description.trim() || undefined,
 				},
-			}));
+			});
 		} catch (error) {
 			if (isStale(error)) {
 				setStale(true);
@@ -169,8 +168,7 @@ export function useSeriesSave({
 			}
 			return "refused";
 		}
-		// The server answers the version it was sent at when the values are held already.
-		if (written === base) {
+		if (!written.created) {
 			return "unchanged";
 		}
 		await settle(queryClient, network);

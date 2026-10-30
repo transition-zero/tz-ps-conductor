@@ -51,6 +51,9 @@ function captureWrites(answer?: () => Response | undefined) {
 					authoring_run_id: null,
 					restored_from: null,
 					copied_from: null,
+					created: true,
+					changed: [],
+					unchanged: [],
 				})
 			);
 		}),
@@ -339,16 +342,21 @@ test("a file holding the series' values already writes nothing and says Nothing 
 	expect(writes).toEqual([]);
 });
 
-test("a load the server answers at the version it was sent says Nothing changed", async () => {
+test("a load the server reports as not created says Nothing changed", async () => {
 	// Arrange
 	arrangeSeries();
 	serveSeries([0.5, 0.6, 0.7], LABELS);
 	const writes = captureWrites(() =>
 		HttpResponse.json({
-			version_id: "v-7",
-			version_number: 7,
+			version_id: "v-9",
+			version_number: 9,
 			title: "update series",
 			created_at: "2026-10-11T08:00:00Z",
+			created: false,
+			changed: [],
+			unchanged: [
+				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
+			],
 		}),
 	);
 	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
