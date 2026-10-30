@@ -1,4 +1,5 @@
-"""The git adapter's handover operations and its read of the input series.
+"""The git adapter's handover operations, its read of the input series and how it stores
+a partition.
 
 A version's parquet is a set of blobs in a commit, not a directory, so this adapter
 unpacks a commit before any of these operations can read it. What that unpacking must
@@ -11,6 +12,7 @@ only thing the warehouse needs to tell a parent version's results from its input
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -360,6 +362,92 @@ class TestReadingTheInputSeries:
         assert _read_staged_lengths(target, tmp_path) == {
             SeriesIdentity("generator", "gas", "p_max_pu"): len(LONG)
         }
+
+
+_ZLIB_LEVEL_0_HEADER = b"\x78\x01"
+
+
+def _is_stored_without_compression(zlib_stream: bytes) -> bool:
+    """A zlib header naming the fastest level, then a deflate block of type 0, which
+    holds its bytes as they are."""
+    return zlib_stream[:2] == _ZLIB_LEVEL_0_HEADER and (zlib_stream[2] >> 1) & 0b11 == 0
+
+
+def _find_partition_blob(root: Path, commit_sha: str) -> str:
+    listed = subprocess.run(
+        ["git", "ls-tree", "-r", "--object-only", commit_sha, _git.SERIES_DIRECTORY],
+        cwd=root,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.split()
+    assert len(listed) == 1
+    return listed[0]
+
+
+def _read_packed_zlib_stream(root: Path, blob: str) -> bytes:
+    (index,) = (root / ".git" / "objects" / "pack").glob("*.idx")
+    verified = subprocess.run(
+        ["git", "verify-pack", "-v", str(index)],
+        cwd=root,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout
+    (entry,) = [line.split() for line in verified.splitlines() if line.startswith(blob)]
+    assert entry[1] == "blob"
+    offset = int(entry[4])
+    pack = index.with_suffix(".pack").read_bytes()
+    # The entry's type and size come first, seven bits a byte while the top bit is set.
+    while pack[offset] & 0x80:
+        offset += 1
+    return pack[offset + 1 :]
+
+
+@pytest.fixture()
+def opened_over_an_existing_repository(tmp_path: Path) -> GitJsonNetworkWarehouse:
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    networks = GitJsonNetworkWarehouse(tmp_path)
+    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=KEY.project))
+    networks.add(_input_network(), "create network")
+    return networks
+
+
+class TestStoringAPartition:
+    """A series read extracts a whole partition, and inflating one is most of its cost."""
+
+    def test_a_new_partition_is_a_loose_object_git_does_not_compress(
+        self,
+        opened_over_an_existing_repository: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+    ) -> None:
+        # Arrange
+        stored = opened_over_an_existing_repository
+
+        # Act
+        info = stored.update(KEY, _input_network(LONG), "a partition")
+
+        # Assert
+        blob = _find_partition_blob(tmp_path, info.version_id)
+        loose = tmp_path / ".git" / "objects" / blob[:2] / blob[2:]
+        assert _is_stored_without_compression(loose.read_bytes())
+
+    def test_a_partition_git_packs_stays_uncompressed(
+        self,
+        opened_over_an_existing_repository: GitJsonNetworkWarehouse,
+        framework: Framework,
+        tmp_path: Path,
+    ) -> None:
+        # Arrange
+        info = opened_over_an_existing_repository.update(KEY, _input_network(LONG), "a partition")
+
+        # Act
+        subprocess.run(["git", "repack", "-a", "-d", "-q"], cwd=tmp_path, check=True)
+
+        # Assert
+        blob = _find_partition_blob(tmp_path, info.version_id)
+        assert _is_stored_without_compression(_read_packed_zlib_stream(tmp_path, blob))
 
 
 class TestAParentThatKeepsItsNumbersInParquet:

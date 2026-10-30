@@ -7,7 +7,7 @@ like `git commit`/`git checkout`.
 
 Two narrow exceptions read/write repository setup rather than content:
  -`git init` (create_repository_if_absent, to create the repository)
- - `git config` (to read the committer identity, and to set `core.longpaths`).
+ - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -168,20 +169,43 @@ def create_repository_if_absent(
         logger.info("initializing git repository at %s", root)
         _run_git(["init", "--quiet"], cwd=root)
 
-    """A ref nests two encoded segments and a 40-character commit id, which
-    passes Windows' 260-character limit on names well short of the length
-    the models allow; git enforces that limit itself unless told not to."""
-    held = _run_git(
-        ["config", "--local", "--get", "core.longpaths"], cwd=root, on_error_raise=False
-    )
-    if held.strip() != b"true":
-        _run_git(["config", "--local", "core.longpaths", "true"], cwd=root)
+    _write_repository_settings(root)
 
     if before_the_scan is not None:
         before_the_scan(root)
     _migrate_if_needed(root)
 
     return not git_existed
+
+
+_REPOSITORY_SETTINGS = {
+    "core.longpaths": "true",
+    "core.loosecompression": "0",
+    "pack.compression": "0",
+}
+"""``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
+which passes Windows' 260-character limit on names well short of the length the models
+allow; git enforces that limit itself unless told not to.
+
+The compression levels: a series read extracts a whole partition, which can be over
+100 MB, and inflating it costs about three times what copying it does. An object written
+before these were set keeps its compression until git rewrites it.
+
+Each key is in lower case, as git answers it, or it is written again on every start."""
+
+
+def _write_repository_settings(root: Path) -> None:
+    pattern = "^(" + "|".join(re.escape(key) for key in _REPOSITORY_SETTINGS) + ")$"
+    output = _run_git(
+        ["config", "--local", "-z", "--get-regexp", pattern], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    held: dict[str, str] = {}
+    for entry in output.split("\0"):
+        key, _, value = entry.partition("\n")
+        held[key] = value
+    for key, value in _REPOSITORY_SETTINGS.items():
+        if held.get(key, "").strip() != value:
+            _run_git(["config", "--local", key, value], cwd=root)
 
 
 def commit_tree(
