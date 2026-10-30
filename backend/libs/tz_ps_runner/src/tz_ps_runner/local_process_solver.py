@@ -216,9 +216,12 @@ def _write_to_the_log(message: _LogLines | _LogRecordFields, log: SolverLog) -> 
 def _read_the_rest_of_the_log(
     receiver: multiprocessing.connection.Connection, log: SolverLog
 ) -> None:
-    """The child is dead, so the pipe ends once what it holds is read."""
+    """Reads only what the pipe already holds: a descendant the child forked may still hold
+    its end open, so waiting for the pipe's end could wait for that descendant."""
     while True:
         try:
+            if not receiver.poll():
+                return
             message = receiver.recv()
         except (EOFError, OSError):
             return
