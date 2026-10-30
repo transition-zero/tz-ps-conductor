@@ -1062,8 +1062,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> NetworkRecord:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
-        record = self._read_record_at_commit(name, commit_sha)
-        inputs = build_selected_inputs(self._read_document_at_commit(name, commit_sha), selection)
+        document = self._read_document_at_commit(name, commit_sha)
+        record = self._build_record_at_commit(name, commit_sha, document)
+        inputs = build_selected_inputs(document, selection)
         with TemporaryDirectory() as scratch:
             stored = _git.extract_series(
                 self._root,

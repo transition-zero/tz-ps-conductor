@@ -445,7 +445,9 @@ class Project:
         take.
         """
         key = NetworkKey(project=self.name, name=name)
-        staging = self._build_staging(key, staging_id)
+        staging = self._build_staging(
+            self._warehouse.networks.get_record(key).framework_name, staging_id
+        )
         try:
             if item is not None:
                 staging.spellings.get_component_type_by_url_token(item.url_token)
@@ -490,18 +492,20 @@ class Project:
         UnknownComponentTypeError for a url token the framework does not declare.
         """
         key = NetworkKey(project=self.name, name=name)
-        staging = self._build_staging(key, staging_id, version_id=version_id)
-        try:
-            selection = build_selection(staging.spellings, url_tokens, attributes, component_names)
-            record = self._warehouse.networks.write_input_series(
-                key, staging.staged_parquet, version_id=version_id, selection=selection
-            )
-        except BaseException:
-            staging.discard()
-            raise
-        stop = None if limit is None else offset + limit
-        start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
-        return NetworkSeriesRead(record, staging, start, max(start, stop))
+        framework_name = self._warehouse.networks.get_record(
+            key, version_id=version_id
+        ).framework_name
+        return self._read_series_through_staging(
+            key,
+            framework_name,
+            version_id,
+            url_tokens=url_tokens,
+            attributes=attributes,
+            component_names=component_names,
+            offset=offset,
+            limit=limit,
+            staging_id=staging_id,
+        )
 
     def read_series_item(
         self,
@@ -517,9 +521,10 @@ class Project:
         ComponentNotFoundError or SeriesNotFoundError when the version holds no such
         series."""
         index = self._get_item_index(name, item, version_id)
-        return self.read_series(
-            name,
-            version_id=index.record.version.version_id,
+        return self._read_series_through_staging(
+            NetworkKey(project=self.name, name=name),
+            index.record.framework_name,
+            index.record.version.version_id,
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
@@ -527,6 +532,32 @@ class Project:
             limit=limit,
             staging_id=staging_id,
         )
+
+    def _read_series_through_staging(
+        self,
+        key: NetworkKey,
+        framework_name: str,
+        version_id: VersionId | None,
+        *,
+        url_tokens: Collection[str],
+        attributes: Collection[str],
+        component_names: Collection[str],
+        offset: int,
+        limit: int | None,
+        staging_id: str | None,
+    ) -> NetworkSeriesRead:
+        staging = self._build_staging(framework_name, staging_id)
+        try:
+            selection = build_selection(staging.spellings, url_tokens, attributes, component_names)
+            record = self._warehouse.networks.write_input_series(
+                key, staging.staged_parquet, version_id=version_id, selection=selection
+            )
+        except BaseException:
+            staging.discard()
+            raise
+        stop = None if limit is None else offset + limit
+        start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
+        return NetworkSeriesRead(record, staging, start, max(start, stop))
 
     def delete_series_item(
         self,
@@ -731,13 +762,9 @@ class Project:
             expected_version_id=current,
         )
 
-    def _build_staging(
-        self, key: NetworkKey, staging_id: str | None, *, version_id: VersionId | None = None
-    ) -> SeriesChangeStaging:
-        record = self._warehouse.networks.get_record(key, version_id=version_id)
+    def _build_staging(self, framework_name: str, staging_id: str | None) -> SeriesChangeStaging:
         return self._projects.staging_space.build_staging(
-            staging_id or str(uuid4()),
-            ComponentTypeSpellings.build_for_framework(record.framework_name),
+            staging_id or str(uuid4()), ComponentTypeSpellings.build_for_framework(framework_name)
         )
 
     def save_network_version(self, network: Network, *, title: str) -> VersionInfo:
