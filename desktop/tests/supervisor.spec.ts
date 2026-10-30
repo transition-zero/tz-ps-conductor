@@ -490,6 +490,38 @@ test("gives the exception a refused start-up raised as its reason, not uvicorn's
 	);
 });
 
+test("gives the detail of a startup-failed event as a refused start-up's reason, ahead of the traceback", async () => {
+	// Arrange
+	const { supervisor } = supervise("startup-failed-event");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error).toBeInstanceOf(
+		BackendStartError,
+	);
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		'storage.git_path is "/nope", which is not an executable',
+	);
+});
+
+test("gives the detail of a startup-failed event as a held root's reason", async () => {
+	// Arrange
+	const { supervisor } = supervise("root-in-use-event");
+
+	// Act
+	const result = await supervisor.startTrial();
+
+	// Assert
+	expect(result.outcome === "refused" && result.error).toBeInstanceOf(
+		RootInUseError,
+	);
+	expect(result.outcome === "refused" && result.error.message).toBe(
+		'storage.git_path is "/nope", which is not an executable',
+	);
+});
+
 test("keeps the exception a refused start-up raised however much traceback surrounds it", async () => {
 	// Arrange
 	const { supervisor } = supervise("long-traceback");
