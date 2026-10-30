@@ -38,11 +38,20 @@ def parse_value(node: ast.expr, names: FunctionNames) -> object:
 
 
 def parse_condition(node: ast.expr, names: FunctionNames) -> Condition | Reference:
+    # A loop, not a recursion, because a hand edit can chain more `not` than the limit allows.
+    negations = 0
+    while isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        negations, node = negations + 1, node.operand
+    condition = _parse_unnegated_condition(node, names)
+    for _ in range(negations):
+        condition = Not(condition)
+    return condition
+
+
+def _parse_unnegated_condition(node: ast.expr, names: FunctionNames) -> Condition | Reference:
     if isinstance(node, ast.BoolOp):
         joined = [parse_condition(value, names) for value in node.values]
         return All(*joined) if isinstance(node.op, ast.And) else Any(*joined)
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        return Not(parse_condition(node.operand, names))
     if isinstance(node, ast.Compare):
         return _parse_comparison(node, names)
     return _parse_tested_reference(node, names)

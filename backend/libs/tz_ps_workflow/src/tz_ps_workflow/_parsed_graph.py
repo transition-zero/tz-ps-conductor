@@ -18,7 +18,7 @@ from tz_ps_workflow._parsed import (
     ParsedWorkflow,
 )
 from tz_ps_workflow._references import Reference
-from tz_ps_workflow._source import Positioned, Source
+from tz_ps_workflow._source import NESTED_TOO_DEEP, Positioned, Source
 from tz_ps_workflow._workflow_builder import WorkflowBuilder
 from tz_ps_workflow.errors import NotGeneratedCodeError, WorkflowError
 
@@ -55,6 +55,8 @@ def raise_builder_errors_as_refusals(source: Source, node: Positioned) -> Iterat
         raise
     except WorkflowError as error:
         raise source.build_refusal(node, str(error)) from error
+    except RecursionError as error:
+        raise source.build_refusal(node, NESTED_TOO_DEEP) from error
 
 
 def _build_workflow(build: _Build, workflow: ParsedWorkflow) -> WorkflowGraph:
