@@ -2,7 +2,6 @@ import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { typeLabel } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import { progressToast } from "#/lib/progress-toast";
@@ -17,6 +16,7 @@ import { ImportSheetDialog } from "./import-sheet-dialog";
 import { withEditedValues } from "./series-cells";
 import type { SeriesCells } from "./series-draft";
 import {
+	type AttributeSeries,
 	attributeSeriesQueryOptions,
 	readAttributeSeries,
 } from "./series-read";
@@ -29,7 +29,8 @@ export function saveCsv(fileName: string, text: string) {
 export const DOWNLOAD_CAP = 10_000_000;
 
 // Only the matched components that hold a series are columns, so the file reads
-// back through Upload for all as unchanged. Every page is read at the first's version.
+// back through Upload for all as unchanged. Every page is read at the first's version;
+// an output is read whole from the results.
 // The draft's cells go over the saved values, and a matched component the draft gives
 // a series is a column too, blank where the draft sets nothing.
 export function DownloadMatchedButton({
@@ -49,6 +50,7 @@ export function DownloadMatchedButton({
 	edits: Readonly<Record<string, SeriesCells>>;
 	version?: string;
 }) {
+	const queryClient = useQueryClient();
 	const [busy, setBusy] = useState(false);
 	const holders = matched.filter((name) => held[name] !== undefined);
 	const written = matched.filter(
@@ -66,30 +68,44 @@ export function DownloadMatchedButton({
 		setBusy(true);
 		const progress = progressToast();
 		try {
+			const address = {
+				project: network.project,
+				network: network.name,
+				type,
+				attribute: field.name,
+			};
 			const columns = new Map<string, ExtendedFloat[]>();
 			let timesteps = network.timesteps ?? [];
-			let pinned = version;
-			for (let first = 0; first < holders.length; first += PAGE_SIZE) {
-				progress.pending(
-					`Reading ${formatCount(first)} of ${plural(holders.length, "series", "series")}…`,
-					{ dismissible: false },
-				);
-				const names = holders.slice(first, first + PAGE_SIZE);
-				const read = await readAttributeSeries(
-					{
-						project: network.project,
-						network: network.name,
-						type,
-						attribute: field.name,
-						version: pinned,
-						components: names,
-					},
-					names.length,
-				);
-				pinned = read.version_id;
+			const keep = (read: AttributeSeries) => {
 				timesteps = read.timesteps;
 				for (const [name, values] of Object.entries(read.series)) {
 					columns.set(name, values);
+				}
+			};
+			if (field.is_output) {
+				keep(
+					await queryClient.fetchQuery(
+						attributeSeriesQueryOptions(
+							{ ...address, version },
+							holders.length,
+							true,
+						),
+					),
+				);
+			} else {
+				let pinned = version;
+				for (let first = 0; first < holders.length; first += PAGE_SIZE) {
+					progress.pending(
+						`Reading ${formatCount(first)} of ${plural(holders.length, "series", "series")}…`,
+						{ dismissible: false },
+					);
+					const names = holders.slice(first, first + PAGE_SIZE);
+					const read = await readAttributeSeries(
+						{ ...address, version: pinned, components: names },
+						names.length,
+					);
+					pinned = read.version_id;
+					keep(read);
 				}
 			}
 			saveCsv(
@@ -123,62 +139,6 @@ export function DownloadMatchedButton({
 		>
 			<DownloadSimpleIcon data-icon="inline-start" />
 			Download CSV of the {formatCount(matched.length)} matched
-		</Button>
-	);
-}
-
-export function DownloadAllButton({
-	network,
-	type,
-	field,
-	components,
-	version,
-}: {
-	network: Network;
-	type: string;
-	field: FieldDescription;
-	components: readonly string[] | undefined;
-	version?: string;
-}) {
-	const queryClient = useQueryClient();
-	const downloadAll = async (names: readonly string[]) => {
-		try {
-			const read = await queryClient.fetchQuery(
-				attributeSeriesQueryOptions(
-					{
-						project: network.project,
-						network: network.name,
-						type,
-						attribute: field.name,
-						version,
-					},
-					names.length,
-					field.is_output,
-				),
-			);
-			saveCsv(
-				`${type}-${field.name}.csv`,
-				writeWideCsv(
-					names.map((name) => seriesHeader(name, field.unit)),
-					read.timesteps,
-					names.map((name) => read.series[name]),
-				),
-			);
-		} catch (error) {
-			toast.error(readProblem(error)?.detail ?? "Could not read the series.");
-		}
-	};
-	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={
-				(network.timesteps ?? []).length === 0 || components === undefined
-			}
-			onClick={() => components && void downloadAll(components)}
-		>
-			<DownloadSimpleIcon data-icon="inline-start" />
-			Download all {typeLabel(type)}
 		</Button>
 	);
 }
