@@ -12,6 +12,7 @@ Positioned: TypeAlias = ast.stmt | ast.expr | ast.alias | ast.keyword | ast.arg 
 
 POSITIONED_NODES: Final = (ast.stmt, ast.expr, ast.alias, ast.keyword, ast.arg, ast.type_param)
 _LONGEST_QUOTE: Final = 60
+NESTED_TOO_DEEP: Final = "the module nests deeper than tz_ps_workflow can read"
 
 
 @dataclass(frozen=True)
@@ -45,8 +46,7 @@ class Source:
             message = f"the module is not Python: {error.msg}"
             raise NotGeneratedCodeError(error.lineno or 1, error.offset or 1, message) from error
         except (MemoryError, RecursionError) as error:
-            message = "the module nests deeper than the Python parser can read"
-            raise NotGeneratedCodeError(1, 1, message) from error
+            raise NotGeneratedCodeError(1, 1, NESTED_TOO_DEEP) from error
 
     def build_refusal(self, node: Positioned, message: str) -> NotGeneratedCodeError:
         return NotGeneratedCodeError(node.lineno, self._build_column(node), message)

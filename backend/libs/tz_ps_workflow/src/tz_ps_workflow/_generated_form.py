@@ -5,7 +5,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from tz_ps_workflow._module_parts import ModuleParts, parse_module_parts
-from tz_ps_workflow._source import POSITIONED_NODES, Positioned, Source
+from tz_ps_workflow._source import NESTED_TOO_DEEP, POSITIONED_NODES, Positioned, Source
+from tz_ps_workflow.errors import NotGeneratedCodeError
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,10 @@ def validate_generated_form(source: Source, parts: ModuleParts, generated: str) 
     generated_source = Source(generated)
     expected = parse_module_parts(generated_source.parse_tree())
     _validate_imports(source, parts, expected)
-    difference = _find_function_difference(parts.functions, expected.functions)
+    try:
+        difference = _find_function_difference(parts.functions, expected.functions)
+    except RecursionError as error:
+        raise NotGeneratedCodeError(1, 1, NESTED_TOO_DEEP) from error
     if difference is not None:
         raise source.build_refusal(difference.given, difference.build_reason(generated_source))
 
