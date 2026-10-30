@@ -180,16 +180,10 @@ def create_repository_if_absent(
 
 _REPOSITORY_SETTINGS = {
     "core.longpaths": "true",
-    "core.loosecompression": "0",
-    "pack.compression": "0",
 }
 """``core.longpaths``: a ref nests two encoded segments and a 40-character commit id,
 which passes Windows' 260-character limit on names well short of the length the models
 allow; git enforces that limit itself unless told not to.
-
-The compression levels: a series read extracts a whole partition, which can be over
-100 MB, and inflating it costs about three times what copying it does. An object written
-before these were set keeps its compression until git rewrites it.
 
 Each key is in lower case, as git answers it, or it is written again on every start."""
 
@@ -439,13 +433,21 @@ def write_object(root: Path, data: bytes) -> str:
 
 def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
-    stores each file's own bytes whatever ``core.autocrlf`` says."""
+    stores each file's own bytes whatever ``core.autocrlf`` says.
+
+    Each object is stored uncompressed: a series read extracts a whole partition, which
+    can be over 100 MB, and inflating it costs about three times what copying it does.
+    Only a partition goes through here, so the network document and every other object
+    keep git's default compression. Git packs and repacks at its own level, which
+    nothing in the warehouse sets or triggers."""
+    if not paths:
+        return []
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
-        ["hash-object", "-w", "--no-filters", "--stdin-paths"],
+        ["-c", "core.loosecompression=0", "hash-object", "-w", "--no-filters", "--stdin-paths"],
         cwd=root,
         input_bytes=listing.encode("utf-8"),
     )
@@ -492,15 +494,12 @@ def write_network_tree(
         ),
     )
     partitions = dataset.list_files()
-    with tempfile.TemporaryDirectory() as scratch:
-        document = Path(scratch) / f"{name_segment}.json"
-        document.write_bytes(_serialize_document(version_to_write.document))
-        names = [
-            f"{name_segment}.json",
-            *(f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions),
-        ]
-        blobs = write_objects_from_files(root, [document, *partitions])
-    return write_tree(root, dict(zip(names, blobs, strict=True)))
+    entries = {
+        f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
+    }
+    names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
+    entries.update(zip(names, write_objects_from_files(root, partitions), strict=True))
+    return write_tree(root, entries)
 
 
 def write_network_tree_over_partitions(

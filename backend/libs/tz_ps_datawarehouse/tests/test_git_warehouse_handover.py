@@ -373,6 +373,18 @@ def _is_stored_without_compression(zlib_stream: bytes) -> bool:
     return zlib_stream[:2] == _ZLIB_LEVEL_0_HEADER and (zlib_stream[2] >> 1) & 0b11 == 0
 
 
+def _find_document_blob(root: Path, commit_sha: str) -> str:
+    listed = subprocess.run(
+        ["git", "ls-tree", "-r", commit_sha],
+        cwd=root,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.splitlines()
+    (document,) = [line for line in listed if line.endswith(".json")]
+    return document.split()[2]
+
+
 def _find_partition_blob(root: Path, commit_sha: str) -> str:
     listed = subprocess.run(
         ["git", "ls-tree", "-r", "--object-only", commit_sha, _git.SERIES_DIRECTORY],
@@ -383,25 +395,6 @@ def _find_partition_blob(root: Path, commit_sha: str) -> str:
     ).stdout.split()
     assert len(listed) == 1
     return listed[0]
-
-
-def _read_packed_zlib_stream(root: Path, blob: str) -> bytes:
-    (index,) = (root / ".git" / "objects" / "pack").glob("*.idx")
-    verified = subprocess.run(
-        ["git", "verify-pack", "-v", str(index)],
-        cwd=root,
-        capture_output=True,
-        check=True,
-        text=True,
-    ).stdout
-    (entry,) = [line.split() for line in verified.splitlines() if line.startswith(blob)]
-    assert entry[1] == "blob"
-    offset = int(entry[4])
-    pack = index.with_suffix(".pack").read_bytes()
-    # The entry's type and size come first, seven bits a byte while the top bit is set.
-    while pack[offset] & 0x80:
-        offset += 1
-    return pack[offset + 1 :]
 
 
 @pytest.fixture()
@@ -433,21 +426,22 @@ class TestStoringAPartition:
         loose = tmp_path / ".git" / "objects" / blob[:2] / blob[2:]
         assert _is_stored_without_compression(loose.read_bytes())
 
-    def test_a_partition_git_packs_stays_uncompressed(
+    def test_the_document_is_a_loose_object_git_compresses(
         self,
         opened_over_an_existing_repository: GitJsonNetworkWarehouse,
         framework: Framework,
         tmp_path: Path,
     ) -> None:
         # Arrange
-        info = opened_over_an_existing_repository.update(KEY, _input_network(LONG), "a partition")
+        stored = opened_over_an_existing_repository
 
         # Act
-        subprocess.run(["git", "repack", "-a", "-d", "-q"], cwd=tmp_path, check=True)
+        info = stored.update(KEY, _input_network(LONG), "a document")
 
         # Assert
-        blob = _find_partition_blob(tmp_path, info.version_id)
-        assert _is_stored_without_compression(_read_packed_zlib_stream(tmp_path, blob))
+        blob = _find_document_blob(tmp_path, info.version_id)
+        loose = tmp_path / ".git" / "objects" / blob[:2] / blob[2:]
+        assert not _is_stored_without_compression(loose.read_bytes())
 
 
 class TestAParentThatKeepsItsNumbersInParquet:
