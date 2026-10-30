@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { screen, userEvent, waitFor, within } from "#/test/render";
 import {
+	answerUnchanged,
 	arrangeSeries,
 	capturePatches,
 	LABELS,
@@ -394,4 +395,37 @@ test("another series' cells in the draft raise no question", async () => {
 		await screen.findByRole("dialog", { name: /^Load / }),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a save of the sheet's draft the server finds unchanged says Nothing changed", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.1, 0.2, 0.3], LABELS);
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches(answerUnchanged());
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await cell(0);
+	await typeInto(1, "0.5");
+	await waitFor(() => expect(draftChanges()).toBeDefined());
+	await userEvent.click(
+		sheet.getByRole("button", { name: "Copy from another series" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("alertdialog")).getByRole("button", {
+			name: "Save draft…",
+		}),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: /^Save / })).getByRole(
+			"button",
+			{ name: "Save as a new version" },
+		),
+	);
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(patches).toHaveLength(1);
+	expect(draftChanges()).toBeUndefined();
 });

@@ -1,7 +1,9 @@
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -29,7 +31,13 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
-import { capturePatches, LABELS, serveTypeSeries } from "#/test/series";
+import {
+	answerUnchanged,
+	capturePatches,
+	LABELS,
+	seriesRefs,
+	serveTypeSeries,
+} from "#/test/series";
 import { server } from "#/test/server";
 
 const downloads = captureDownloads();
@@ -142,10 +150,10 @@ test("Download CSV writes every matched generator's series, not only the page's,
 	]);
 });
 
-test("a downloaded file imported through Import a sheet matches every column and writes the same values back, reading no series to plan", async () => {
+test("a downloaded file imported through Import a sheet matches every column, writes the same values back, reading no series to plan, and reports every column unchanged", async () => {
 	// Arrange
 	const reads = arrangeSet();
-	const patches = capturePatches();
+	const patches = capturePatches(answerUnchanged());
 	await renderSet();
 	await userEvent.click(
 		await screen.findByRole("button", {
@@ -178,6 +186,97 @@ test("a downloaded file imported through Import a sheet matches every column and
 	);
 	await waitFor(() => expect(patches).toHaveLength(1));
 	expect(patches[0]?.body).toEqual({ generators: { p_max_pu: HELD } });
+	expect(
+		await screen.findByText("Nothing changed: 19 unchanged."),
+	).toBeInTheDocument();
+});
+
+test("an import the server finds unchanged but answers at a newer version refreshes the series the page holds", async () => {
+	// Arrange
+	const reads = arrangeSet();
+	capturePatches(answerUnchanged("v-9"));
+	await renderSet();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Download CSV of the 20 matched",
+		}),
+	);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const text = (await downloads[0]?.text) ?? "";
+	await userEvent.click(screen.getByRole("button", { name: "Import a sheet" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	await userEvent.upload(
+		dialog.getByLabelText("File", { selector: "input" }),
+		new File([text], "generators-p_max_pu.csv", { type: "text/csv" }),
+	);
+	await dialog.findByRole("list", { name: "Columns" });
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	reads.length = 0;
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 19 series" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Nothing changed: 19 unchanged."),
+	).toBeInTheDocument();
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+});
+
+test("a downloaded file with one column edited, imported back, names that column replaced and the rest unchanged", async () => {
+	// Arrange
+	arrangeSet();
+	const patches = capturePatches((patch) => {
+		const named = seriesRefs(patch.body);
+		return HttpResponse.json<NetworkSeriesWrite>({
+			version_id: "v-8",
+			version_number: 8,
+			title: "Import p_max_pu for 19 generators",
+			created_at: "2026-10-11T09:00:00Z",
+			created: true,
+			changed: named.filter(({ component }) => component === "G01"),
+			unchanged: named.filter(({ component }) => component !== "G01"),
+		});
+	});
+	await renderSet();
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Download CSV of the 20 matched",
+		}),
+	);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const [header, first, ...rest] = ((await downloads[0]?.text) ?? "").split(
+		"\r\n",
+	);
+	const cells = (first ?? "").split(",");
+	cells[1] = "0.75";
+	const text = [header, cells.join(","), ...rest].join("\r\n");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Import a sheet" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	await userEvent.upload(
+		dialog.getByLabelText("File", { selector: "input" }),
+		new File([text], "generators-p_max_pu.csv", { type: "text/csv" }),
+	);
+	await dialog.findByRole("list", { name: "Columns" });
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 19 series" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Imported p_max_pu: 1 replaced, 18 unchanged."),
+	).toBeInTheDocument();
+	expect(patches[0]?.body).toEqual({
+		generators: { p_max_pu: { ...HELD, G01: [0.75, 0.5, 0.25] } },
+	});
 });
 
 test("a matched set past ten million values is refused with its count before any series is read", async () => {

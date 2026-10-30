@@ -231,9 +231,7 @@ function LoadSeries({
 					description: ready.description,
 				});
 				if (outcome === "unchanged") {
-					toast(
-						`Nothing to load: the file holds the ${attribute} series of ${component} already.`,
-					);
+					toast("Nothing changed.");
 				} else if (outcome === "saved") {
 					toast.success(`Loaded ${attribute} for ${component}.`);
 				}
