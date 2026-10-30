@@ -534,3 +534,63 @@ test("an output attribute here goes to its read-only grid page", async () => {
 	);
 	expect(shownSearch(router)).toEqual({ version: "v-7" });
 });
+
+test("a cold open starts the reads that need no earlier answer while the network and the type list are held", async () => {
+	// Arrange
+	arrangeSet();
+	const iberia = network("Iberia 2035", "iberia-base", {
+		version_id: "v-7",
+		timesteps: LABELS,
+		component_counts: { generators: GENERATORS.length },
+	});
+	const started: string[] = [];
+	let releaseNetwork = () => {};
+	let releaseTypes = () => {};
+	const networkHeld = new Promise<void>((resolve) => {
+		releaseNetwork = resolve;
+	});
+	const typesHeld = new Promise<void>((resolve) => {
+		releaseTypes = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			started.push("network");
+			await networkHeld;
+			return iberia;
+		}),
+		getListFrameworkComponentTypesMockHandler(async () => {
+			started.push("types");
+			await typesHeld;
+			return componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]);
+		}),
+		getGetFrameworkComponentTypeMockHandler(() => {
+			started.push("fields");
+			return GENERATOR;
+		}),
+		getListComponentsMockHandler(() => {
+			started.push("rows");
+			return componentPage(GENERATORS);
+		}),
+		getGetNetworkSeriesIndexMockHandler(() => {
+			started.push("index");
+			return { version_id: "v-7", series: {} };
+		}),
+	);
+
+	// Act
+	const rendered = renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu`,
+	});
+
+	// Assert
+	await waitFor(() => expect(started).toContain("rows"));
+	expect(started).toContain("index");
+	releaseNetwork();
+	await waitFor(() => expect(started).toContain("types"));
+	expect(started).toContain("fields");
+	releaseTypes();
+	await rendered;
+	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+});
