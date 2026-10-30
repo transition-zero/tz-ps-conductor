@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+from typing import cast
 
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import validate_condition
@@ -12,6 +13,7 @@ from tz_ps_workflow._references import Reference
 from tz_ps_workflow._values import validate_plain_value, validate_value_type
 from tz_ps_workflow.errors import (
     DuplicateStopConditionError,
+    InvalidPassLimitError,
     MissingArgumentError,
     MissingStopConditionError,
 )
@@ -67,3 +69,7 @@ def _validate_limit(loop_id: str, limit: LoopLimit) -> None:
         place = f"the max_passes of the loop {loop_id!r}"
         validate_plain_value(limit.max_passes, place)
         validate_value_type(limit.max_passes, int, place)
+        if cast(int, limit.max_passes) < 1:
+            raise InvalidPassLimitError(
+                f"{place} holds {limit.max_passes!r}, and a loop runs one pass or more"
+            )

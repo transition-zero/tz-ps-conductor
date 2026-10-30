@@ -23,6 +23,7 @@ from tz_ps_workflow import (
     Branch,
     DuplicateStepError,
     DuplicateStopConditionError,
+    InvalidPassLimitError,
     LoopBody,
     LoopInput,
     LoopInputOutsideLoopError,
@@ -251,6 +252,12 @@ def test_add_loop_until_refuses_a_pass_limit_that_is_not_an_int(
             body=_build_body(),
             max_passes=max_passes,  # type: ignore[arg-type]
         )
+
+
+@pytest.mark.parametrize("max_passes", [0, -1])
+def test_add_loop_until_refuses_a_pass_limit_below_one(max_passes: int) -> None:
+    with pytest.raises(InvalidPassLimitError, match="'raise-loop'"):
+        _start_workflow().add_loop_until("raise-loop", body=_build_body(), max_passes=max_passes)
 
 
 def test_add_loop_until_refuses_a_loop_with_no_step_before_it() -> None:
