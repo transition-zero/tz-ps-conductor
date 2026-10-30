@@ -59,7 +59,6 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Skeleton } from "#/ui/components/skeleton";
-import { readValue } from "./csv";
 import { LoadSeriesDialog } from "./load-series-dialog";
 import {
 	CELL_CLASSES,
@@ -74,8 +73,8 @@ import {
 } from "./series-cells";
 import {
 	badCells,
-	changedSeries,
 	fallbackOf,
+	invalidCells,
 	type SeriesCells,
 } from "./series-draft";
 import { SeriesDraftBar } from "./series-draft-bar";
@@ -626,14 +625,7 @@ function SeriesSetBoard({
 	const problems = badCells(edits).filter(({ component }) =>
 		shown.has(component),
 	);
-	const elsewhere =
-		changedSeries(draft).reduce(
-			(count, { cells }) =>
-				count +
-				Object.values(cells).filter((text) => readValue(text) === undefined)
-					.length,
-			0,
-		) - problems.length;
+	const elsewhere = invalidCells(draft) - problems.length;
 	const editedCount = Object.values(edits).reduce(
 		(count, cells) => count + Object.keys(cells).length,
 		0,
