@@ -109,9 +109,6 @@ class SaveTargetError(WorkflowError): ...
 class SolveFailedError(WorkflowError): ...
 
 
-class InvalidPassLimitError(WorkflowError): ...
-
-
 class NotGeneratedCodeError(WorkflowError):
     """``line`` and ``column`` count from 1, as an editor counts them."""
 
