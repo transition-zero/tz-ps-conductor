@@ -651,3 +651,21 @@ class TestASeriesChangeComparedWithWhatIsHeld:
             before,
             frozenset({GAS_NOM}),
         )
+
+    def test_removing_an_output_attribute_is_unchanged(
+        self, warehouse_with_solved_network: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        networks = warehouse_with_solved_network
+        before = _current_version(networks)
+        change = _build_series_change({}, removed_series=frozenset({GAS_P}))
+
+        # Act
+        written = networks.write_series(KEY, change, "remove a series")
+
+        # Assert
+        assert (written.created, written.version, written.unchanged) == (
+            False,
+            before,
+            frozenset({GAS_P}),
+        )

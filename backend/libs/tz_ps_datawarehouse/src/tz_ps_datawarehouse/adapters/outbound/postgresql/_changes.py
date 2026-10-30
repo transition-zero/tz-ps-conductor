@@ -236,9 +236,7 @@ async def build_series_change(
     document = _build_parent_skeleton(parent, in_parent)
     validate_series_lengths(request.key, document, staged.lengths, removed_series)
     unchanged = {
-        identity
-        for identity in removed_series
-        if not in_parent.list_row_ids(build_value_keys([identity]))
+        identity for identity in removed_series if not _holds_an_input_value(in_parent, identity)
     }
     unchanged |= await _read_unchanged_writes(connection, staged, in_parent)
     changed = frozenset((set(staged.lengths) | removed_series) - unchanged)
@@ -254,6 +252,13 @@ async def build_series_change(
     return SeriesChangeAgainstParent(
         change, _build_cleared_fields(parent, request), changed, frozenset(unchanged)
     )
+
+
+def _holds_an_input_value(in_parent: VersionKeys, identity: SeriesIdentity) -> bool:
+    """A removal is compared against inputs only: an output is never part of the change."""
+    (key,) = build_value_keys([identity])
+    held = in_parent.values.get(key)
+    return held is not None and not held.is_output
 
 
 _UNCHANGED_STAGED_SERIES = text("""
