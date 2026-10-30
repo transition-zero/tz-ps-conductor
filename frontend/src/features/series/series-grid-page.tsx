@@ -63,7 +63,7 @@ export async function loadSeriesGridPage(
 	version?: string,
 ): Promise<void> {
 	try {
-		const [{ framework }] = await Promise.all([
+		const [{ framework, timesteps = [] }] = await Promise.all([
 			queryClient.ensureQueryData(
 				getGetNetworkSuspenseQueryOptions(
 					project,
@@ -81,7 +81,7 @@ export async function loadSeriesGridPage(
 		if (!types.items.some((item) => item.url_token === type)) {
 			throw notFound();
 		}
-		const [description, rows] = await Promise.all([
+		const [description] = await Promise.all([
 			queryClient.ensureQueryData(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 			),
@@ -104,7 +104,7 @@ export async function loadSeriesGridPage(
 		void queryClient.prefetchQuery(
 			attributeSeriesQueryOptions(
 				{ project, network, type, attribute, version },
-				rows.items.length,
+				timesteps.length,
 				field.is_output,
 			),
 		);
@@ -145,7 +145,7 @@ export function SeriesGridPage({
 	const series = useQuery(
 		attributeSeriesQueryOptions(
 			{ project, network, type, attribute, version },
-			saved.items.length,
+			(networkRead.timesteps ?? []).length,
 			true,
 		),
 	);

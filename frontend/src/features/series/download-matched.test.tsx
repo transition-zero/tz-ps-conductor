@@ -39,6 +39,7 @@ import {
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
+import { PART_VALUES } from "./series-read";
 
 const downloads = captureDownloads();
 
@@ -119,7 +120,7 @@ async function renderSet(filter?: Record<string, string[]>) {
 
 const WIND = NAMES.filter((name) => carrierOf(name) === "wind");
 
-test("Download CSV writes every matched generator's series, not only the page's, reading eight at a time at one version", async () => {
+test("Download CSV writes every matched generator's series, not only the page's, read whole in one request", async () => {
 	// Arrange
 	const reads = arrangeSet();
 	await renderSet({ carrier: ["wind"] });
@@ -135,11 +136,9 @@ test("Download CSV writes every matched generator's series, not only the page's,
 
 	// Assert
 	const holders = WIND.filter((name) => !WITHOUT.has(name));
-	expect(reads.map(({ components }) => components)).toEqual([
-		holders.slice(0, 8),
-		holders.slice(8),
+	expect(reads).toEqual([
+		{ offset: null, limit: null, version: null, components: holders },
 	]);
-	expect(reads.map(({ version }) => version)).toEqual([null, "v-7"]);
 	expect(downloads[0]?.fileName).toBe("generators-p_max_pu.csv");
 	const lines = ((await downloads[0]?.text) ?? "").split("\r\n");
 	expect(lines).toEqual([
@@ -147,6 +146,38 @@ test("Download CSV writes every matched generator's series, not only the page's,
 		...LABELS.map((label, step) =>
 			[label, ...holders.map((name) => String(HELD[name]?.[step]))].join(","),
 		),
+	]);
+});
+
+test("a matched set past one part's values is read in parts of whole series, the later at the first's version", async () => {
+	// Arrange
+	const reads = arrangeSet(() => PART_VALUES / 5);
+	await renderSet({ carrier: ["wind"] });
+	const button = await screen.findByRole("button", {
+		name: "Download CSV of the 10 matched",
+	});
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+	reads.length = 0;
+
+	// Act
+	await userEvent.click(button);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	const holders = WIND.filter((name) => !WITHOUT.has(name));
+	expect(reads).toEqual([
+		{
+			offset: null,
+			limit: null,
+			version: null,
+			components: holders.slice(0, 5),
+		},
+		{
+			offset: null,
+			limit: null,
+			version: "v-7",
+			components: holders.slice(5),
+		},
 	]);
 });
 

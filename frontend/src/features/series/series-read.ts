@@ -129,8 +129,42 @@ export interface AttributeSeries {
 	series: Record<string, ExtendedFloat[]>;
 }
 
-// One attribute's series across a type, every window at the first's version. A
-// window holds SERIES_WINDOW values in all, shared between the type's components.
+// A set read is cut into parts, one request each for whole series. A part's names stay
+// within READ_BUDGET characters of the query, under common proxy limits, and its values
+// within PART_VALUES, which keeps the server's DuckDB query far below its default 1 GiB.
+const READ_BUDGET = 6000;
+export const PART_VALUES = 2_000_000;
+
+export function seriesParts(
+	names: readonly string[],
+	valuesOf: (name: string) => number,
+): string[][] {
+	const parts: string[][] = [];
+	let characters = 0;
+	let values = 0;
+	for (const name of names) {
+		const cost = encodeURIComponent(name).length + "&component=".length;
+		const held = valuesOf(name);
+		const part = parts.at(-1);
+		if (
+			part === undefined ||
+			characters + cost > READ_BUDGET ||
+			values + held > PART_VALUES
+		) {
+			parts.push([name]);
+			characters = cost;
+			values = held;
+		} else {
+			part.push(name);
+			characters += cost;
+			values += held;
+		}
+	}
+	return parts;
+}
+
+// One attribute's series across a type, every part at the first's version. `steps` is
+// the length of the network's time axis, which sizes the parts.
 export async function readAttributeSeries(
 	{
 		project,
@@ -140,46 +174,31 @@ export async function readAttributeSeries(
 		version: pinned,
 		components: named,
 	}: AttributeAddress,
-	components: number,
+	steps: number,
 ): Promise<AttributeSeries> {
-	const limit = Math.max(
-		1,
-		Math.floor(SERIES_WINDOW / Math.max(1, components)),
-	);
-	const read = (offset: number, version?: string) =>
+	const read = (names: readonly string[] | undefined, version?: string) =>
 		getNetworkSeries(project, network, {
 			type: [type],
 			attribute: [attribute],
-			...(named === undefined ? {} : { component: [...named] }),
-			offset,
-			limit,
+			...(names === undefined ? {} : { component: [...names] }),
 			...(version === undefined ? {} : { version }),
 		});
-	const first = await read(0, pinned);
-	const timesteps = [...first.timesteps];
-	const series: Record<string, ExtendedFloat[]> = {};
-	const add = (window: typeof first) => {
-		for (const [component, values] of Object.entries(
-			window.series[type]?.[attribute] ?? {},
-		)) {
-			const held = series[component] ?? [];
-			held.push(...values);
-			series[component] = held;
-		}
+	const [firstPart, ...rest] =
+		named === undefined ? [undefined] : seriesParts(named, () => steps);
+	const first = await read(firstPart, pinned);
+	const series: Record<string, ExtendedFloat[]> = {
+		...first.series[type]?.[attribute],
 	};
-	add(first);
-	let last = first;
-	while (last.timesteps.length === limit) {
-		last = await read(timesteps.length, first.version_id);
-		timesteps.push(...last.timesteps);
-		add(last);
+	for (const names of rest) {
+		const part = await read(names, first.version_id);
+		Object.assign(series, part.series[type]?.[attribute]);
 	}
-	return { version_id: first.version_id, timesteps, series };
+	return { version_id: first.version_id, timesteps: first.timesteps, series };
 }
 
 export function attributeSeriesQueryOptions(
 	address: AttributeAddress,
-	components: number,
+	steps: number,
 	output = false,
 ) {
 	const {
@@ -225,9 +244,9 @@ export function attributeSeriesQueryOptions(
 				...(named === undefined ? {} : { component: [...named] }),
 				...versionParams(version),
 			}),
-			"windows",
+			"parts",
 		],
-		queryFn: () => readAttributeSeries(address, components),
+		queryFn: () => readAttributeSeries(address, steps),
 	});
 }
 

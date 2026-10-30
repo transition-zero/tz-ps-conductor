@@ -19,8 +19,8 @@ import type { SeriesCells } from "./series-draft";
 import {
 	attributeSeriesQueryOptions,
 	readAttributeSeries,
+	seriesParts,
 } from "./series-read";
-import { PAGE_SIZE } from "./series-set";
 
 export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
@@ -29,7 +29,7 @@ export function saveCsv(fileName: string, text: string) {
 export const DOWNLOAD_CAP = 10_000_000;
 
 // Only the matched components that hold a series are columns, so the file reads
-// back through Upload for all as unchanged. Every page is read at the first's version.
+// back through Upload for all as unchanged. Every part is read at the first's version.
 // The draft's cells go over the saved values, and a matched component the draft gives
 // a series is a column too, blank where the draft sets nothing.
 export function DownloadMatchedButton({
@@ -69,12 +69,13 @@ export function DownloadMatchedButton({
 			const columns = new Map<string, ExtendedFloat[]>();
 			let timesteps = network.timesteps ?? [];
 			let pinned = version;
-			for (let first = 0; first < holders.length; first += PAGE_SIZE) {
+			let done = 0;
+			for (const names of seriesParts(holders, (name) => held[name] ?? 0)) {
 				progress.pending(
-					`Reading ${formatCount(first)} of ${plural(holders.length, "series", "series")}…`,
+					`Reading ${formatCount(done)} of ${plural(holders.length, "series", "series")}…`,
 					{ dismissible: false },
 				);
-				const names = holders.slice(first, first + PAGE_SIZE);
+				done += names.length;
 				const read = await readAttributeSeries(
 					{
 						project: network.project,
@@ -84,7 +85,7 @@ export function DownloadMatchedButton({
 						version: pinned,
 						components: names,
 					},
-					names.length,
+					timesteps.length,
 				);
 				pinned = read.version_id;
 				timesteps = read.timesteps;
@@ -152,7 +153,7 @@ export function DownloadAllButton({
 						attribute: field.name,
 						version,
 					},
-					names.length,
+					(network.timesteps ?? []).length,
 					field.is_output,
 				),
 			);

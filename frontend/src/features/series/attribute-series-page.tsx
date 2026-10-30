@@ -566,7 +566,7 @@ function SeriesSetBoard({
 	const series = useQuery({
 		...attributeSeriesQueryOptions(
 			{ project, network: name, type, attribute, version, components: holders },
-			holders.length,
+			(network.timesteps ?? []).length,
 		),
 		enabled: holders.length > 0,
 	});
