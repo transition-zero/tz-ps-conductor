@@ -240,7 +240,7 @@ def test_load_refuses_a_network_named_inline_at_no_version() -> None:
     run = get_finished_run(workflow.run())
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert run.get_status().status is WorkflowRunStatus.FAILED
     assert _read_failure(run, "load")[0] == "UnpinnedNetworkError"
 
 
@@ -254,7 +254,7 @@ def test_load_reads_a_network_named_inline_at_its_version() -> None:
     run = get_finished_run(workflow.run())
 
     # Assert
-    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
 
 
 @pytest.mark.parametrize(
