@@ -112,7 +112,10 @@ function timestepsOf(
 
 const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
 
-const chipLabel = (timesteps: number) => `Series · ${displayValue(timesteps)}`;
+const shownChip = (timesteps: number) => {
+	const label = seriesChip(timesteps);
+	return label.charAt(0).toUpperCase() + label.slice(1);
+};
 
 function SeriesCount({
 	field,
@@ -308,7 +311,7 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 		row.status !== "deleted" &&
 		timestepsOf(field, row.key, context.series) === undefined
 	) {
-		const unsaved = row.status === "created";
+		const isUnsaved = row.status === "created";
 		return (
 			<span className="flex w-full items-center gap-2">
 				<span className="min-w-0 flex-1">{value}</span>
@@ -316,8 +319,8 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 					variant="outline"
 					size="xs"
 					aria-label={`Add a ${field.name} series for ${row.key}`}
-					title={unsaved ? "Save the component first" : undefined}
-					disabled={unsaved}
+					title={isUnsaved ? "Save the component first" : undefined}
+					disabled={isUnsaved}
 					onClick={(event) => {
 						event.stopPropagation();
 						openSeries(field, row);
@@ -369,7 +372,7 @@ function FieldValue({
 		return openSeries === undefined ? (
 			<Badge variant="outline">
 				<ChartLineIcon data-icon="inline-start" />
-				{chipLabel(timesteps)}
+				{shownChip(timesteps)}
 			</Badge>
 		) : (
 			<Badge
@@ -387,7 +390,7 @@ function FieldValue({
 				}
 			>
 				<ChartLineIcon data-icon="inline-start" />
-				{chipLabel(timesteps)}
+				{shownChip(timesteps)}
 			</Badge>
 		);
 	}
@@ -532,10 +535,10 @@ function columnWidth(
 ): number {
 	const longest = Math.max(field.display_name.length, subtitle?.length ?? 0);
 	const header = Math.min(longest * 7 + 60, 240);
-	const held = series[field.name] !== undefined;
+	const hasSeries = series[field.name] !== undefined;
 	return Math.max(
-		held ? header + 110 : header,
-		!held && !isSeriesCapable(field) ? 110 : 190,
+		hasSeries ? header + 110 : header,
+		!hasSeries && !isSeriesCapable(field) ? 110 : 190,
 	);
 }
 

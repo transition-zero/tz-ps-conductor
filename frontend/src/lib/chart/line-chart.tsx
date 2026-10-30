@@ -5,7 +5,12 @@ import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { Button } from "#/ui/components/button";
-import { type ChartLines, chartLines, firstIndex } from "./chart-series";
+import {
+	type ChartLines,
+	chartLines,
+	firstIndexAbove,
+	firstIndexAtLeast,
+} from "./chart-series";
 import { reduceLines } from "./reduce";
 
 interface Hover {
@@ -37,7 +42,7 @@ type LineChartProps = {
 	height?: number;
 	points?: ChartPoints;
 	// Draws the x axis as positions even where the labels read as dates.
-	positions?: boolean;
+	isPositional?: boolean;
 	// Opens zoomed to this many leading steps.
 	initialSteps?: number;
 	// A bare line: no axes, hover or zoom.
@@ -73,7 +78,7 @@ export function LineChart({
 	label,
 	height = 160,
 	points,
-	positions,
+	isPositional,
 	initialSteps,
 	compact = false,
 	highlight,
@@ -87,9 +92,9 @@ export function LineChart({
 			chartLines(
 				lines === undefined ? labels.slice(0, values.length) : labels,
 				shownLines.map((line) => line.values),
-				positions,
+				isPositional,
 			),
-		[labels, lines, values, shownLines, positions],
+		[labels, lines, values, shownLines, isPositional],
 	);
 	const host = useRef<HTMLDivElement>(null);
 	const from = highlight?.from;
@@ -163,7 +168,7 @@ export function LineChart({
 		repaintBand.current();
 	}, [band]);
 	const spanLabel = (index: number) => {
-		return series.dated
+		return series.isDated
 			? formatDate(
 					new Date((series.xs[index] as number) * 1000).toISOString(),
 					"utc",
@@ -258,7 +263,7 @@ function shown(value: ExtendedFloat | undefined): string {
 
 function drawChart(
 	element: HTMLDivElement,
-	{ xs, ys: lines, dated }: ChartLines,
+	{ xs, ys: lines, isDated }: ChartLines,
 	colours: readonly string[],
 	height: number,
 	points: ChartPoints | undefined,
@@ -320,17 +325,17 @@ function drawChart(
 
 	const view = (buckets: number): uPlot.AlignedData => {
 		const from =
-			zoom === undefined ? 0 : Math.max(0, firstIndex(xs, zoom[0]) - 1);
+			zoom === undefined ? 0 : Math.max(0, firstIndexAtLeast(xs, zoom[0]) - 1);
 		const to =
-			zoom === undefined ? last : Math.min(last, firstIndex(xs, zoom[1], true));
+			zoom === undefined ? last : Math.min(last, firstIndexAbove(xs, zoom[1]));
 		kept = reduceLines(lines, from, to, buckets);
 		if (kept.length > 0) {
 			const first =
-				zoom === undefined ? 0 : Math.min(last, firstIndex(xs, zoom[0]));
+				zoom === undefined ? 0 : Math.min(last, firstIndexAtLeast(xs, zoom[0]));
 			const final =
 				zoom === undefined
 					? last
-					: Math.max(first, firstIndex(xs, zoom[1], true) - 1);
+					: Math.max(first, firstIndexAbove(xs, zoom[1]) - 1);
 			on.onView(first, final);
 		}
 		return [
@@ -353,7 +358,7 @@ function drawChart(
 			tzDate: (seconds) => uPlot.tzDate(new Date(seconds * 1000), "UTC"),
 			scales: {
 				x: {
-					time: dated,
+					time: isDated,
 					// A view that reaches the last step runs on to the end of the band, so
 					// the last step has room for its own band.
 					range: (_u, min, max) => {

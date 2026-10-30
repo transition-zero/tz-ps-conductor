@@ -61,7 +61,7 @@ import {
 } from "#/ui/components/sheet";
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
-import { readValue, seriesHeader, writeSeriesCsv } from "./csv";
+import { seriesHeader, writeSeriesCsv } from "./csv";
 import { LoadSeriesDialog } from "./load-series-dialog";
 import {
 	CELL_CLASSES,
@@ -76,8 +76,8 @@ import {
 } from "./series-cells";
 import {
 	badCells,
-	changedSeries,
 	fallbackOf,
+	invalidCells,
 	type SeriesCells,
 	type SeriesDraft,
 	withoutSeries,
@@ -601,14 +601,7 @@ function SeriesEditor({
 		[component, field, readOnly],
 	);
 	const problems = badCells({ [component]: cells });
-	const elsewhere =
-		changedSeries(draft).reduce(
-			(count, { cells: other }) =>
-				count +
-				Object.values(other).filter((text) => readValue(text) === undefined)
-					.length,
-			0,
-		) - problems.length;
+	const elsewhere = invalidCells(draft) - problems.length;
 
 	return (
 		<>
