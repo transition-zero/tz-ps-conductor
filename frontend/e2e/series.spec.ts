@@ -41,9 +41,11 @@ async function heldSeries(
 	const response = await request.get(
 		`${networkPath(project, network)}/series/generators/p_max_pu/${component}`,
 	);
-	return response.ok()
-		? ((await response.json()) as NetworkSeriesItem).values
-		: undefined;
+	if (response.status() === 404) {
+		return undefined;
+	}
+	expect(response.ok()).toBe(true);
+	return ((await response.json()) as NetworkSeriesItem).values;
 }
 
 async function seriesIndex(
@@ -240,8 +242,9 @@ test.describe("the series sheet", () => {
 			],
 			title: "Seed the half-day network",
 		});
+		const source = Array.from({ length: 12 }, (_, index) => (index + 1) / 20);
 		await patchSeries(request, project, other, {
-			generators: { p_max_pu: { "half-wind": Array(12).fill(0.6) } },
+			generators: { p_max_pu: { "half-wind": source } },
 		});
 		const before = await versionCount(request, project, network);
 		const sheet = await openSheet(page, project, network, "pt-wind");
@@ -276,8 +279,7 @@ test.describe("the series sheet", () => {
 		// Assert
 		await expect(dialog).toBeHidden();
 		const held = await heldSeries(request, project, network, "pt-wind");
-		expect(held).toHaveLength(24);
-		expect(held?.[0]).toBe(0.6);
+		expect(held).toEqual([...source, ...Array(12).fill(source[11])]);
 		expect(await versionCount(request, project, network)).toBe(before + 1);
 	});
 
