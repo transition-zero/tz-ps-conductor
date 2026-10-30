@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
+from enum import Enum
 from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
@@ -115,6 +116,8 @@ def _serialize_plain_value(value: object, prefix: str) -> JsonValue:
 
 
 def _validate_finite_numbers(value: object, prefix: str) -> None:
+    if isinstance(value, Enum):
+        _validate_finite_numbers(value.value, prefix)
     if isinstance(value, float) and not math.isfinite(value):
         raise UnsupportedValueError(
             f"the step output at {prefix!r} holds {value!r}, and a plain value holds only "

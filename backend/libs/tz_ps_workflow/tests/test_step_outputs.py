@@ -84,6 +84,16 @@ def estimate(value: float) -> Estimate:
     return Estimate(cost=float("nan"))
 
 
+class Level(Enum):
+    KNOWN = 1.0
+    UNKNOWN = float("nan")
+
+
+@step(name="kept.level", version=1)
+def level(value: float) -> Level:
+    return Level.UNKNOWN
+
+
 @step(name="kept.fail", version=1)
 def fail(value: float) -> float:
     raise RuntimeError("the cost table is missing")
@@ -167,7 +177,9 @@ def test_a_step_that_kept_no_output_has_no_recorded_output(
         run.get_step_output(step_key)
 
 
-@pytest.mark.parametrize("step_name", ["no_cost", "estimate"], ids=["float", "model-field"])
+@pytest.mark.parametrize(
+    "step_name", ["no_cost", "estimate", "level"], ids=["float", "model-field", "enum-member"]
+)
 def test_a_recorded_step_that_answers_a_number_that_is_not_finite_fails(
     kept: types.ModuleType, step_name: str
 ) -> None:
