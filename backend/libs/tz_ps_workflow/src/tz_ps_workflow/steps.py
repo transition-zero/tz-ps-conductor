@@ -124,8 +124,12 @@ def _build_changed_value(
 
 def _get_operand(changed: AttributeChange) -> float:
     operand = changed.value
-    if isinstance(operand, bool) or not isinstance(operand, int | float):
-        raise TypeError(f"{changed!r} holds no number")
+    if (
+        isinstance(operand, bool)
+        or not isinstance(operand, int | float)
+        or not math.isfinite(operand)
+    ):
+        raise TypeError(f"{changed!r} holds no finite number")
     return float(operand)
 
 

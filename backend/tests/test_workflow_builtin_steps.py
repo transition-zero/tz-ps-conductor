@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 import tz_ps_pypsa
 from tz_ps_models import AuthoringStep, NetworkRef, StepStatus, VersionInfo, WorkflowRunStatus
@@ -254,12 +256,18 @@ def test_load_reads_a_network_named_inline_at_its_version() -> None:
     assert run.get_status() is WorkflowRunStatus.SUCCEEDED
 
 
-@pytest.mark.parametrize("changed", [Add(True), Scale(False)], ids=["add", "scale"])
-def test_change_called_directly_refuses_a_bool_operand(changed: Add | Scale) -> None:
+@pytest.mark.parametrize(
+    "changed",
+    [Add(True), Scale(False), Add(math.nan), Scale(math.inf)],
+    ids=["add-bool", "scale-bool", "add-nan", "scale-infinity"],
+)
+def test_change_called_directly_refuses_an_operand_that_is_no_finite_number(
+    changed: Add | Scale,
+) -> None:
     # Arrange
     _save_short_of_supply()
     network = Project.get("Demo").get_network("short-of-supply")
 
     # Act and assert
-    with pytest.raises(TypeError, match="holds no number"):
+    with pytest.raises(TypeError, match="holds no finite number"):
         update_component(network, "Generator", "gas", p_nom=changed)
