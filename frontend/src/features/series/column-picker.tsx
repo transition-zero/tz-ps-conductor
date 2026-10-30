@@ -50,8 +50,8 @@ export function ColumnPicker({
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
 			<p className="text-muted-foreground text-xs">
-				The file has {columns} columns. Click a column's header to choose what
-				it is read as.
+				{columns > SHOWN_COLUMNS ? "" : `The file has ${columns} columns. `}
+				Click a column's header to choose what it is read as.
 			</p>
 			{children}
 			{columns > SHOWN_COLUMNS && (

@@ -66,6 +66,7 @@ test("A wide file shows its first 20 columns and says how many there are", () =>
 		20,
 	);
 	expect(screen.getByText("20 of 200 columns")).toBeInTheDocument();
+	expect(screen.getAllByText(/\b200\b/)).toHaveLength(1);
 });
 
 test("Picking a column the table does not show from the list picks it", async () => {
@@ -102,6 +103,7 @@ test("A narrow file shows every column and no list", () => {
 	expect(picker.getAllByRole("button", { name: /^Column \d+/ })).toHaveLength(
 		10,
 	);
+	expect(screen.getByText(/The file has 10 columns/)).toBeInTheDocument();
 	expect(screen.queryByText(/ of 10 columns/)).not.toBeInTheDocument();
 	expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 });
