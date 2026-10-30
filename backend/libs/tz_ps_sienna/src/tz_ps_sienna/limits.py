@@ -34,6 +34,9 @@ def _iterate_outside_limits(component: ComponentModel) -> Iterator[Inconsistency
     if low > high or low <= power <= high:
         # Unordered limits are reported as such, and no power lies within them.
         return
+    if power == 0 and component.metadata.get("status") == "OFFLINE":
+        # An OFFLINE unit produces nothing, so 0 MW below its minimum is its normal state.
+        return
     yield _build_inconsistency(
         component,
         "active_power",
