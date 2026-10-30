@@ -304,6 +304,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
         series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> None:
         """The same write, for a caller that holds a document and not a NetworkModel."""
         record = build_split_record(
@@ -316,7 +317,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             kept_timesteps,
             series_values,
         )
-        authors = _FirstVersionAuthors(authoring_import_id)
+        authors = _FirstVersionAuthors(authoring_import_id, authoring_step)
         self._write_record(path, authors.build_record_with_authors(record))
 
     def _write_document_onto_held_partitions(
@@ -341,12 +342,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         created_at: datetime,
         partitions: StoredSeries,
         authoring_import_id: str | None = None,
+        authoring_step: AuthoringStep | None = None,
     ) -> None:
         """``document`` is already split, and ``partitions`` holds every partition it
         names. The record takes a copy of those files, so it holds the same bytes."""
         fresh = build_fresh_series_name()
         partitions.write_copy(build_series_directory(path, fresh))
-        authors = _FirstVersionAuthors(authoring_import_id)
+        authors = _FirstVersionAuthors(authoring_import_id, authoring_step)
         record = authors.build_record_with_authors(build_unsplit_record(document, created_at))
         self._publish_series(path, record, fresh)
 

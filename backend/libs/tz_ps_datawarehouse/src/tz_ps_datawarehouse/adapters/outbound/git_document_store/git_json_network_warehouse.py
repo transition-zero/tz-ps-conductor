@@ -9,7 +9,8 @@ via git plumbing. Every write that moves current also publishes it through
 network is readable there with no separate step; a write that does not move current -
 a run's version a person's save overtook - publishes nothing. Version metadata (title,
 description, parent) still lives only in the commit message and commit graph - the
-mirror carries none of it but ``authoring_import_id``, which a replayed import reads
+mirror carries none of it but the ``authoring_import_id`` and the ``authoring_step`` of
+the version that created the network, which a replayed import or workflow step reads
 under NON_VERSIONED to find the network it saved.
 
 Construction reconciles the mirror in both directions:
@@ -337,12 +338,17 @@ def _find_replay_id(key: NetworkKey, content: VersionContent) -> str | None:
         return content.authored_by.attempt_id
     if isinstance(content, StepSave):
         step = content.authored_by
-        project_segment, name_segment = _build_segments(key)
-        # No attempt id holds a "/", so no step takes the replay ref of an attempt.
-        return (
-            f"workflow-step/{step.workflow_run_id}/{step.step_key}/{project_segment}/{name_segment}"
-        )
+        identity = (encode_segment(step.workflow_run_id), encode_segment(step.step_key))
+        # A run id or a step key can hold a "/", and no attempt id holds one.
+        return "/".join(("workflow-step", *identity, *_build_segments(key)))
     return None
+
+
+def _find_step_the_mirror_keeps(
+    step: AuthoringStep | None, parent_sha: str | None
+) -> AuthoringStep | None:
+    """JsonNetworkWarehouse keeps a step only on the version that created the network."""
+    return step if parent_sha is None else None
 
 
 def _build_version_info_from_commit(commit_sha: str, metadata: _git.CommitMetadata) -> VersionInfo:
@@ -477,6 +483,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """Call under ``self._mirror.hold(key)``. The commit's own document and its own
         parquet, copied across. Reading the version instead would put every stored number
         into Python to write a document the commit already holds."""
+        metadata = self._reads.read_commit_metadata(commit_sha)
         with TemporaryDirectory() as scratch:
             mtime_ns = self._mirror.save_network(
                 key,
@@ -485,9 +492,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 carried_from=_git.extract_series(
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
-                authoring_import_id=self._reads.read_commit_metadata(
-                    commit_sha
-                ).authoring_import_id,
+                authoring_import_id=metadata.authoring_import_id,
+                authoring_step=_find_step_the_mirror_keeps(
+                    metadata.authoring_step, metadata.parent_sha
+                ),
             )
         _git.record_mirror_publish(
             self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
@@ -561,6 +569,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             committed.partitions,
             created_at=self._reads.read_root_commit_date(committed.commit_sha),
             authoring_import_id=save.authoring_import_id,
+            authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
         )
         _git.record_mirror_publish(
             self._root, _git.build_network_mirror_ref(project, name), mtime_ns, committed.commit_sha

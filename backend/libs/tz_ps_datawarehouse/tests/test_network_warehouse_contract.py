@@ -2263,6 +2263,25 @@ class TestAStepSave:
         if keeps_every_version:
             assert second.authoring_step == other
 
+    def test_two_steps_whose_ids_join_to_one_text_write_two_versions(
+        self, stored: NetworkWarehouse, keeps_every_version: bool
+    ) -> None:
+        # Arrange
+        pinned = stored.get_version(KEY).version.version_id
+        first = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w/x", step_key="save")
+        )
+
+        # Act
+        second = _saved_by_a_step(
+            stored, pinned, step=AuthoringStep(workflow_run_id="w", step_key="x/save")
+        )
+
+        # Assert
+        assert second.version_id != first.version_id
+        if keeps_every_version:
+            assert second.authoring_step == AuthoringStep(workflow_run_id="w", step_key="x/save")
+
     def test_one_step_writes_a_version_of_each_network_it_saves(
         self, stored: NetworkWarehouse
     ) -> None:
