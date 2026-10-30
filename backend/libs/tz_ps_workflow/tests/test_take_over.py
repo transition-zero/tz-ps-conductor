@@ -136,7 +136,7 @@ def quick_take_over(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _store_a_run_of_a_stopped_process(
-    steps: types.ModuleType, tmp_path: Path, run_id: str | None = None
+    steps: types.ModuleType, tmp_path: Path, run_id: str | None = None, executor_id: str = _STOPPED
 ) -> str:
     workflow = Workflow("costs").add_variable("start", float)
     workflow.add_step("add", steps.add_cost, Var("start"))
@@ -150,7 +150,7 @@ def _store_a_run_of_a_stopped_process(
         steps=(required,),
     )
     run_id = run_id or uuid4().hex
-    get_workflow_run_store().create(run_id, request, executor_id=_STOPPED)
+    get_workflow_run_store().create(run_id, request, executor_id=executor_id)
     return run_id
 
 
@@ -219,6 +219,23 @@ def test_a_run_whose_hand_off_fails_once_is_taken_over_again_and_runs(
     # Assert
     assert status is WorkflowRunStatus.SUCCEEDED
     assert hand_offs[:2] == [run_id, run_id]
+
+
+def test_a_run_this_process_launches_is_left_to_its_launch(
+    install_step_package: Callable[..., None], quick_take_over: None, tmp_path: Path
+) -> None:
+    # Arrange
+    steps = _install(install_step_package, _STEPS.format(version=1))
+    assert steps is not None
+    get_runner()
+
+    # Act
+    run_id = _store_a_run_of_a_stopped_process(steps, tmp_path, executor_id=DBOS.executor_id)
+    time.sleep(_TAKEOVER_SECONDS * 2)
+
+    # Assert
+    assert get_workflow_run_store().get(run_id).status is WorkflowRunStatus.QUEUED
+    assert DBOS.get_workflow_status(build_run_workflow_id(run_id)) is None
 
 
 @DBOS.workflow()

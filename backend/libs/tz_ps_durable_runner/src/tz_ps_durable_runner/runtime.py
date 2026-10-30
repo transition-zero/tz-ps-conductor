@@ -208,7 +208,7 @@ def _stop_take_over() -> None:
     _take_over_loop = None
 
 
-def _build_take_over() -> TakeOver:
+def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
     runtime = _get_runtime()
     return TakeOver(
         executor_id=DBOS.executor_id,
@@ -218,6 +218,7 @@ def _build_take_over() -> TakeOver:
         takeover_seconds=runtime.config.takeover_seconds,
         submit_taken_over_run=submit_taken_over_run,
         holds_run_workflow=holds_run_workflow,
+        stranded_run_ids=stranded_run_ids,
     )
 
 

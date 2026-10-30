@@ -27,7 +27,9 @@ _ENDED_WITHOUT_ITS_END = "its durable workflow ended before the run recorded its
 class TakeOver:
     """``submit_taken_over_run`` puts a run's durable workflow on this process's run queue,
     and answers False when that workflow ended, so no workflow can run it again.
-    ``holds_run_workflow`` answers whether that workflow runs here or waits on that queue."""
+    ``holds_run_workflow`` answers whether that workflow runs here or waits on that queue.
+    ``stranded_run_ids`` holds each run whose hand-off raised in this process, which the next
+    cycle hands off again; a process that stops leaves its runs to another's take-over."""
 
     executor_id: str
     heartbeats: ExecutorHeartbeatStore
@@ -36,6 +38,7 @@ class TakeOver:
     takeover_seconds: float
     submit_taken_over_run: Callable[[str], bool]
     holds_run_workflow: Callable[[str], bool]
+    stranded_run_ids: set[str]
 
     def run_cycle(self) -> None:
         now = time.time()
@@ -44,7 +47,7 @@ class TakeOver:
         live = {*self.heartbeats.list_live_executor_ids(since), self.executor_id}
         self._submit_workflows_of_stopped_executors(live)
         self._submit_unowned_runs(live)
-        self._submit_stranded_runs(live)
+        self._submit_stranded_runs()
         self.heartbeats.discard_beats_before(since)
 
     def _submit_workflows_of_stopped_executors(self, live: set[str]) -> None:
@@ -76,26 +79,23 @@ class TakeOver:
             RecordResult.APPLIED
         ):
             return
-        self._submit_run_workflow(run.run_id)
+        try:
+            self._submit_run_workflow(run.run_id)
+        except Exception:
+            self.stranded_run_ids.add(run.run_id)
+            raise
 
-    def _submit_stranded_runs(self, live: set[str]) -> None:
-        """A run this process took over whose hand-off raised, queued or running, waits here,
-        and the next cycle hands it off again."""
-        if self.workflow_runs is None:
-            return
-        for run in self._list_stranded_runs(live):
+    def _submit_stranded_runs(self) -> None:
+        for run_id in sorted(self.stranded_run_ids):
             try:
-                self._submit_run_workflow(run.run_id)
+                self._submit_stranded_run(run_id)
             except Exception:
-                logger.exception("could not hand off workflow run %r", run.run_id)
+                logger.exception("could not hand off workflow run %r", run_id)
 
-    def _list_stranded_runs(self, live: set[str]) -> list[WorkflowRunRecord]:
-        own = self.workflow_run_store.list_unowned_runs(live - {self.executor_id})
-        return [
-            run
-            for run in own
-            if run.executor_id == self.executor_id and not self.holds_run_workflow(run.run_id)
-        ]
+    def _submit_stranded_run(self, run_id: str) -> None:
+        if not self.holds_run_workflow(run_id):
+            self._submit_run_workflow(run_id)
+        self.stranded_run_ids.discard(run_id)
 
     def _submit_run_workflow(self, run_id: str) -> None:
         if not self.submit_taken_over_run(run_id):
@@ -127,8 +127,11 @@ class TakeOverLoop:
     """Runs a cycle at once and then every ``interval_seconds``, on a daemon thread, until
     ``stop``. A cycle that raises is logged, and the next one runs."""
 
-    def __init__(self, build_take_over: Callable[[], TakeOver], interval_seconds: float) -> None:
+    def __init__(
+        self, build_take_over: Callable[[set[str]], TakeOver], interval_seconds: float
+    ) -> None:
         self._build_take_over = build_take_over
+        self._stranded_run_ids: set[str] = set()
         self._interval_seconds = interval_seconds
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._run, name="durable-take-over", daemon=True)
@@ -143,7 +146,7 @@ class TakeOverLoop:
     def _run(self) -> None:
         while not self._stopped.is_set():
             try:
-                self._build_take_over().run_cycle()
+                self._build_take_over(self._stranded_run_ids).run_cycle()
             except Exception:
                 logger.exception("a take-over cycle failed")
             self._stopped.wait(self._interval_seconds)
