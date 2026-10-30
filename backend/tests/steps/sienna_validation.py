@@ -87,6 +87,19 @@ def _(sienna_context: SiennaContext, power: float) -> None:
     _validate(sienna_context)
 
 
+@when(
+    parsers.parse(
+        "the modeller sets the generator's status to {status} and its active power to "
+        "{power:g} MW and validates"
+    )
+)
+def _(sienna_context: SiennaContext, status: str, power: float) -> None:
+    sienna_context.held.update_component(
+        "ThermalStandard", "gas-1", set={"status": status, "active_power": power}
+    )
+    _validate(sienna_context)
+
+
 @then(
     parsers.parse(
         'validate() reports the active power as outside its limits, "{value}" against "{limits}"'
