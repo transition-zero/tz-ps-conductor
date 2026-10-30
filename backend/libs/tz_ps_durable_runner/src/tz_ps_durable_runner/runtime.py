@@ -111,6 +111,10 @@ _ENDED_STATUSES: Final = frozenset(
     {WorkflowStatusString.SUCCESS.value, WorkflowStatusString.ERROR.value}
 )
 
+_WAITING_STATUSES: Final = frozenset(
+    {WorkflowStatusString.ENQUEUED.value, WorkflowStatusString.DELAYED.value}
+)
+
 
 def start_durable_runtime(runtime: DurableRuntime) -> None:
     """Rebinding on every call matters: rebuilding the composition root builds a fresh
@@ -213,6 +217,7 @@ def _build_take_over() -> TakeOver:
         workflow_runs=runtime.workflow_runs,
         takeover_seconds=runtime.config.takeover_seconds,
         submit_taken_over_run=submit_taken_over_run,
+        holds_run_workflow=holds_run_workflow,
     )
 
 
@@ -247,6 +252,15 @@ def submit_taken_over_run(run_id: str) -> bool:
     if status.status in _ENDED_STATUSES:
         return False
     DBOS.resume_workflow(workflow_id, queue_name=build_run_queue_name(DBOS.executor_id))
+    return True
+
+
+def holds_run_workflow(run_id: str) -> bool:
+    status = DBOS.get_workflow_status(build_run_workflow_id(run_id))
+    if status is None or status.status in _ENDED_STATUSES:
+        return False
+    if status.status in _WAITING_STATUSES:
+        return status.queue_name == build_run_queue_name(DBOS.executor_id)
     return True
 
 

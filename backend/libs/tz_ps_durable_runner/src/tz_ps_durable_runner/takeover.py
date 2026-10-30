@@ -26,7 +26,8 @@ _ENDED_WITHOUT_ITS_END = "its durable workflow ended before the run recorded its
 @dataclass(frozen=True)
 class TakeOver:
     """``submit_taken_over_run`` puts a run's durable workflow on this process's run queue,
-    and answers False when that workflow ended, so no workflow can run it again."""
+    and answers False when that workflow ended, so no workflow can run it again.
+    ``holds_run_workflow`` answers whether that workflow runs here or waits on that queue."""
 
     executor_id: str
     heartbeats: ExecutorHeartbeatStore
@@ -34,6 +35,7 @@ class TakeOver:
     workflow_runs: WorkflowRuns | None
     takeover_seconds: float
     submit_taken_over_run: Callable[[str], bool]
+    holds_run_workflow: Callable[[str], bool]
 
     def run_cycle(self) -> None:
         now = time.time()
@@ -42,6 +44,7 @@ class TakeOver:
         live = {*self.heartbeats.list_live_executor_ids(since), self.executor_id}
         self._submit_workflows_of_stopped_executors(live)
         self._submit_unowned_runs(live)
+        self._submit_stranded_runs(live)
         self.heartbeats.discard_beats_before(since)
 
     def _submit_workflows_of_stopped_executors(self, live: set[str]) -> None:
@@ -73,22 +76,35 @@ class TakeOver:
             RecordResult.APPLIED
         ):
             return
-        try:
-            is_submitted = self.submit_taken_over_run(run.run_id)
-        except Exception:
-            self._record_hand_back(run)
-            raise
-        if not is_submitted:
-            logger.error("workflow run %r failed: %s", run.run_id, _ENDED_WITHOUT_ITS_END)
-            store.record_outcome(
-                run.run_id, self.executor_id, WorkflowRunStatus.FAILED, note=_ENDED_WITHOUT_ITS_END
-            )
+        self._submit_run_workflow(run.run_id)
 
-    def _record_hand_back(self, run: WorkflowRunRecord) -> None:
-        """Hands the run back to the process that stopped, so the next cycle takes it over
-        again. A run that names no process stays with this one."""
-        if run.executor_id is not None:
-            self.workflow_run_store.record_takeover(run.run_id, self.executor_id, run.executor_id)
+    def _submit_stranded_runs(self, live: set[str]) -> None:
+        """A run this process took over whose hand-off raised waits here, and the next cycle
+        hands it off again."""
+        if self.workflow_runs is None:
+            return
+        for run in self._list_stranded_runs(live):
+            try:
+                self._submit_run_workflow(run.run_id)
+            except Exception:
+                logger.exception("could not hand off workflow run %r", run.run_id)
+
+    def _list_stranded_runs(self, live: set[str]) -> list[WorkflowRunRecord]:
+        own = self.workflow_run_store.list_unowned_runs(live - {self.executor_id})
+        return [
+            run
+            for run in own
+            if run.executor_id == self.executor_id
+            and run.status is WorkflowRunStatus.QUEUED
+            and not self.holds_run_workflow(run.run_id)
+        ]
+
+    def _submit_run_workflow(self, run_id: str) -> None:
+        if not self.submit_taken_over_run(run_id):
+            logger.error("workflow run %r failed: %s", run_id, _ENDED_WITHOUT_ITS_END)
+            self.workflow_run_store.record_outcome(
+                run_id, self.executor_id, WorkflowRunStatus.FAILED, note=_ENDED_WITHOUT_ITS_END
+            )
 
     def _record_missing_package(self, run: WorkflowRunRecord, package: str) -> None:
         note = f"waiting for a process with step package {package!r}"
