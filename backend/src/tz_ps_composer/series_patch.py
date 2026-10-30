@@ -12,8 +12,9 @@ numbers are Python floats before this module is reached at all.
 
 from __future__ import annotations
 
+import itertools
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,7 @@ from tz_ps_ports import ObjectStore, StoredObject
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.errors import MalformedSeriesChangeError
+from tz_ps_composer.series_patch_lines import iterate_series_lines
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -58,6 +60,25 @@ _PARQUET_OBJECT = "series.parquet"
 _TYPE_LOOKUP_TABLE = "type_lookup_table"
 
 _CHANGE_SERIES = "change_series"
+
+_CREATE_CHANGE_SERIES = f"""CREATE TABLE {_CHANGE_SERIES} (
+    component_type VARCHAR,
+    url_token VARCHAR,
+    component_name VARCHAR,
+    attribute VARCHAR,
+    is_a_removal BOOLEAN,
+    held DOUBLE[],
+    null_index BIGINT,
+    non_number_index BIGINT
+)"""
+
+_BATCH_BYTES = 1024 * 1024
+"""The JSON text one insert parses, whatever the body's size. The bridge reads a batch
+through Python, so a larger one adds its size to the Python peak, which
+``test_series_patch_memory.py`` bounds. 4 MiB staged 17 million values 0.8 s faster."""
+
+_DEFAULT_MAXIMUM_OBJECT_SIZE = 16 * 1024 * 1024
+"""DuckDB's own, kept as the floor so a batch of short lines reads with its usual buffer."""
 
 _NUMBER_OF_VALUE = """CASE
     WHEN json_type(x) IN ('UBIGINT', 'BIGINT', 'DOUBLE') THEN CAST(x AS DOUBLE)
@@ -149,10 +170,12 @@ def build_series_change(
     content: Iterable[bytes] | SeriesPatch,
     item: SeriesItem | None = None,
 ) -> SeriesChange:
-    """Write ``content`` as one JSON object, then stage its numbers to parquet.
+    """Stage the numbers of ``content`` to parquet.
 
-    Given ``item``, ``content`` is that one series' ``{"values": [...]}`` and is staged as
-    the patch naming it alone, so both are checked by the same statement. An item's
+    A patch is read a series at a time and inserted in batches of about
+    ``_BATCH_BYTES``, so DuckDB never holds the whole body. Given ``item``, ``content``
+    is that one series' ``{"values": [...]}``: it is written as one JSON object and staged
+    as the patch naming it alone, so both are checked by the same statement. An item's
     ``values`` must hold a value: a removal is a delete, never an empty put.
 
     Raises MalformedSeriesChangeError when ``content`` is not a series patch (or not one
@@ -162,16 +185,96 @@ def build_series_change(
     """
     import duckdb
 
-    size = _write_the_json(staging, content)
     with duckdb.connect() as connection:
         _apply_limits(connection, staging.limits)
+        _create_type_lookup_table(connection, staging.spellings)
+        connection.execute(_CREATE_CHANGE_SERIES)
         try:
-            _create_change_series(connection, key, staging, size, item)
+            if item is None:
+                _write_patch_series(connection, key, staging, content)
+            else:
+                _write_item_series(connection, key, staging, content, item)
         except (duckdb.ConversionException, duckdb.InvalidInputException) as malformed:
             raise MalformedSeriesChangeError(key, _build_reason(malformed)) from malformed
         _validate_the_change(key, connection, item is not None)
         _write_the_parquet(connection, staging.staged_parquet)
         return SeriesChange(staging.staged_parquet, _read_removed_series(connection))
+
+
+def _write_patch_series(
+    connection: DuckDBPyConnection,
+    key: NetworkKey,
+    staging: SeriesChangeStaging,
+    content: Iterable[bytes] | SeriesPatch,
+) -> None:
+    """Each batch overwrites the staged JSON object, which the insert then reads."""
+    lines = iterate_series_lines(key, _encode_as_json_chunks(content))
+    while batch := _write_the_batch(staging.staged_json, lines):
+        _write_rows_from_staged_json(connection, staging, _build_patch_source(batch.longest_line))
+
+
+@dataclass(frozen=True)
+class _Batch:
+    longest_line: int
+
+
+def _write_the_batch(staged: StoredObject, lines: Iterator[bytes]) -> _Batch | None:
+    """At least ``_BATCH_BYTES`` of ``lines``, or whatever is left of them; None, and
+    nothing written, when nothing is."""
+    first = next(lines, None)
+    if first is None:
+        return None
+    written = 0
+    longest = 0
+    with staged.open_for_write() as stream:
+        for line in itertools.chain((first,), lines):
+            stream.write(line)
+            written += len(line)
+            longest = max(longest, len(line))
+            if written >= _BATCH_BYTES:
+                break
+    return _Batch(longest)
+
+
+def _write_rows_from_staged_json(
+    connection: DuckDBPyConnection, staging: SeriesChangeStaging, source: str, *parameters: str
+) -> None:
+    """DuckDB keys a filesystem by its protocol and refuses a second registration under
+    that name, so the JSON's filesystem is unregistered before the next one is
+    registered."""
+    from tz_ps_duckdb_filesystem import PROTOCOL, StoredObjectFileSystem
+
+    connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_json))
+    try:
+        connection.execute(_build_insert_statement(source), list(parameters))
+    finally:
+        connection.unregister_filesystem(PROTOCOL)
+
+
+def _write_item_series(
+    connection: DuckDBPyConnection,
+    key: NetworkKey,
+    staging: SeriesChangeStaging,
+    content: Iterable[bytes] | SeriesPatch,
+    item: SeriesItem,
+) -> None:
+    from tz_ps_duckdb_filesystem import PROTOCOL, SERIES_URL, StoredObjectFileSystem
+
+    size = _write_the_json(staging, content)
+    connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_json))
+    try:
+        _validate_item_shape(key, connection, size)
+    finally:
+        connection.unregister_filesystem(PROTOCOL)
+    source = (
+        "SELECT $1::VARCHAR AS url_token, $2::VARCHAR AS attribute, "
+        "$3::VARCHAR AS component_name, NULL::DOUBLE[] AS numbers, "
+        "CAST(json -> '$.values' AS JSON[]) AS value "
+        f"FROM read_json_objects('{SERIES_URL}', maximum_object_size={size})"
+    )
+    _write_rows_from_staged_json(
+        connection, staging, source, item.url_token, item.attribute, item.component_name
+    )
 
 
 def _write_the_json(staging: SeriesChangeStaging, content: Iterable[bytes] | SeriesPatch) -> int:
@@ -198,31 +301,6 @@ def _apply_limits(connection: DuckDBPyConnection, limits: DuckdbLimits) -> None:
 def _build_reason(error: Exception) -> str:
     """DuckDB appends the failing SQL after the first line, which a caller must not see."""
     return str(error).splitlines()[0].strip()
-
-
-def _create_change_series(
-    connection: DuckDBPyConnection,
-    key: NetworkKey,
-    staging: SeriesChangeStaging,
-    size: int,
-    item: SeriesItem | None,
-) -> None:
-    """DuckDB keys a filesystem by its protocol and refuses a second registration under
-    that name, so the JSON's filesystem is unregistered before the parquet's is
-    registered."""
-    from tz_ps_duckdb_filesystem import PROTOCOL, StoredObjectFileSystem
-
-    _create_type_lookup_table(connection, staging.spellings)
-    connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_json))
-    if item is None:
-        connection.execute(_build_change_series_statement(_build_patch_document(size)))
-    else:
-        _validate_item_shape(key, connection, size)
-        connection.execute(
-            _build_change_series_statement(_build_item_document(size)),
-            [item.url_token, item.attribute, item.component_name],
-        )
-    connection.unregister_filesystem(PROTOCOL)
 
 
 def _validate_item_shape(key: NetworkKey, connection: DuckDBPyConnection, size: int) -> None:
@@ -362,6 +440,9 @@ def _write_the_parquet(connection: DuckDBPyConnection, parquet: StoredObject) ->
     )
 
     connection.register_filesystem(StoredObjectFileSystem(series=parquet))
+    # In insertion order the COPY held every value: 1.5 GB for ten million. Each row
+    # carries its timestep index, so no reader depends on the order.
+    connection.execute("SET preserve_insertion_order = false")
     columns = ", ".join(SERIES_COLUMNS)
     connection.execute(
         f"COPY (SELECT {columns} FROM ("
@@ -379,82 +460,56 @@ def _read_removed_series(connection: DuckDBPyConnection) -> frozenset[SeriesIden
     return frozenset(_build_identity(*row) for row in found)
 
 
-_DOCUMENT_TYPE = "MAP(VARCHAR, MAP(VARCHAR, MAP(VARCHAR, JSON[])))"
-
-
-def _build_patch_document(size: int) -> str:
+def _build_patch_source(longest_line: int) -> str:
+    """The lines ``iterate_series_lines`` wrote to the staged JSON object."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
+    columns = "{'t': 'VARCHAR', 'a': 'VARCHAR', 'c': 'VARCHAR', 'n': 'DOUBLE[]', 'v': 'JSON'}"
     return (
-        f"SELECT json::{_DOCUMENT_TYPE} AS body "
-        f"FROM read_json_objects('{SERIES_URL}', maximum_object_size={size})"
+        "SELECT t AS url_token, a AS attribute, c AS component_name, n AS numbers, "
+        "CAST(v AS JSON[]) AS value "
+        f"FROM read_json('{SERIES_URL}', format = 'newline_delimited', columns = {columns}, "
+        f"maximum_object_size = {max(longest_line + 1, _DEFAULT_MAXIMUM_OBJECT_SIZE)})"
     )
 
 
-def _build_item_document(size: int) -> str:
-    """The item's values as the patch naming that one series, from the parameters url
-    token, attribute and component name, in that order."""
-    from tz_ps_duckdb_filesystem import SERIES_URL
+def _build_insert_statement(source: str) -> str:
+    """Inserts a row into ``change_series`` for each series ``source`` names, under both
+    its url token and its component type, holding its numbers as one list.
 
-    return (
-        "SELECT map([$1::VARCHAR], [map([$2::VARCHAR], [map([$3::VARCHAR], "
-        f"[CAST(json -> '$.values' AS JSON[])])])])::{_DOCUMENT_TYPE} AS body "
-        f"FROM read_json_objects('{SERIES_URL}', maximum_object_size={size})"
-    )
-
-
-def _build_change_series_statement(document: str) -> str:
-    """One row for each series the change names, under both its url token and its
-    component type, holding its numbers as one list.
-
-    ``document`` answers the body as one nested MAP. Its ``maximum_object_size`` is the
-    body's own size, because the body is one JSON object and DuckDB refuses an object
-    above its 16 MiB default.
-
-    The document is cast to a nested MAP once and then unnested. Do not carry the raw
-    JSON value through the levels instead: it is one blob per row, so the cost grows
-    with the series count times the document size, and a year of hourly values for forty
-    generators exhausts the DuckDB memory limit.
+    ``source`` answers ``url_token``, ``attribute``, ``component_name`` and the series as
+    either ``numbers``, a ``DOUBLE[]`` read from text that holds numbers alone, or
+    ``value``, a ``JSON[]``. Both are NULL for a removal.
 
     A url token the framework does not declare answers a NULL component type, which
     ``_list_unknown_token_refusals`` refuses.
 
-    Each value is read as JSON and converted here, not cast to DOUBLE with the document:
-    that cast takes ``true``, ``"1.5"`` and ``"inf"`` as numbers. A value that is neither
-    a JSON number nor one of the three sentinels converts to NULL, and
+    Each value of ``value`` is read as JSON and converted here, not cast to DOUBLE with
+    the series: that cast takes ``true``, ``"1.5"`` and ``"inf"`` as numbers. A value that
+    is neither a JSON number nor one of the three sentinels converts to NULL, and
     ``non_number_index`` says where, apart from a null the body sent.
     """
     return f"""
-    CREATE TABLE {_CHANGE_SERIES} AS
-    WITH document AS ({document}),
-         tokens AS (SELECT unnest(map_entries(body)) AS token FROM document),
-         attributes AS (
-             SELECT token.key AS url_token, unnest(map_entries(token.value)) AS attribute
-             FROM tokens
-         ),
-         components AS (
-             SELECT url_token, attribute.key AS attribute,
-                    unnest(map_entries(attribute.value)) AS component
-             FROM attributes
-         )
-    SELECT {_TYPE_LOOKUP_TABLE}.component_type AS component_type,
-           components.url_token AS url_token,
-           components.component.key AS component_name,
-           components.attribute AS attribute,
-           components.component.value IS NULL
-               OR len(components.component.value) = 0 AS is_a_removal,
+    INSERT INTO {_CHANGE_SERIES}
+    WITH components AS ({source})
+    SELECT {_TYPE_LOOKUP_TABLE}.component_type,
+           components.url_token,
+           components.component_name,
+           components.attribute,
+           coalesce(len(components.numbers), len(components.value), 0) = 0,
            coalesce(
-               list_transform(components.component.value, lambda x: {_NUMBER_OF_VALUE}),
+               components.numbers,
+               list_transform(components.value, lambda x: {_NUMBER_OF_VALUE}),
                CAST([] AS DOUBLE[])
-           ) AS held,
-           list_position(components.component.value, NULL) - 1 AS null_index,
+           ),
+           list_position(components.value, NULL) - 1,
            list_position(
                list_transform(
-                   components.component.value,
+                   components.value,
                    lambda x: x IS NOT NULL AND ({_NUMBER_OF_VALUE}) IS NULL
                ),
                true
-           ) - 1 AS non_number_index
+           ) - 1
     FROM components
     LEFT JOIN {_TYPE_LOOKUP_TABLE} ON {_TYPE_LOOKUP_TABLE}.url_token = components.url_token
     """
