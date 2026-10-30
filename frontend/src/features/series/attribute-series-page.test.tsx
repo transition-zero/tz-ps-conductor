@@ -1,4 +1,4 @@
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
@@ -23,6 +23,7 @@ import {
 	network,
 	networkPage,
 } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import {
 	act,
 	renderWithRouter,
@@ -585,12 +586,38 @@ test("a cold open starts the reads that need no earlier answer while the network
 	});
 
 	// Assert
-	await waitFor(() => expect(started).toContain("rows"));
-	expect(started).toContain("index");
+	await waitFor(() =>
+		expect(started).toEqual(expect.arrayContaining(["rows", "index"])),
+	);
 	releaseNetwork();
-	await waitFor(() => expect(started).toContain("types"));
-	expect(started).toContain("fields");
+	await waitFor(() =>
+		expect(started).toEqual(expect.arrayContaining(["types", "fields"])),
+	);
 	releaseTypes();
 	await rendered;
 	await screen.findByRole("heading", { level: 1, name: /p_max_pu/ });
+});
+
+test("an unknown type whose own reads fail before the type list arrives still renders not-found", async () => {
+	// Arrange
+	arrangeSet();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await delay(100);
+			return componentTypeSummaryPage([
+				componentTypeSummary("Generator", "generators"),
+			]);
+		}),
+		http.get("*/frameworks/:framework/component-types/:type", () =>
+			problemResponse(500, "internal-error", "The type could not be read."),
+		),
+	);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: PAGE.replace("/generators/", "/widgets/"),
+	});
+
+	// Assert
+	expect(await screen.findByText("Page not found")).toBeInTheDocument();
 });

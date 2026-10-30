@@ -140,18 +140,18 @@ export async function loadSeriesSetPage(
 		// Keeps a failure here from going unhandled while the network read is awaited.
 		independent.catch(() => undefined);
 		const { framework } = await networkRead;
-		const [types, description] = await Promise.all([
-			queryClient.ensureQueryData(
-				getListFrameworkComponentTypesSuspenseQueryOptions(framework),
-			),
-			queryClient.ensureQueryData(
-				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-			),
-			independent,
-		]);
+		const typesRead = queryClient.ensureQueryData(
+			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+		);
+		const descriptionRead = queryClient.ensureQueryData(
+			getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+		);
+		descriptionRead.catch(() => undefined);
+		const types = await typesRead;
 		if (!types.items.some((item) => item.url_token === type)) {
 			throw notFound();
 		}
+		const [description] = await Promise.all([descriptionRead, independent]);
 		if (attribute === undefined) {
 			return;
 		}
