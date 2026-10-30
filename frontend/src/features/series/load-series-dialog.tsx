@@ -494,7 +494,7 @@ function LoadSeries({
 						labels={fitted.axis.labels}
 						values={good.values}
 						points={points}
-						positions={fitted.axis.kind === "labels"}
+						isPositional={fitted.axis.kind === "labels"}
 						label="The file's points and the fitted series"
 						height={150}
 						initialSteps={

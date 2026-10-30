@@ -132,6 +132,31 @@ test("Set selected cells writes one value into every selected cell, as draft cel
 	expect(writes).toEqual([]);
 });
 
+test("Set selected cells acts on the cell the arrow keys moved to, with no range selected, and Fill down waits for a second row", async () => {
+	// Arrange
+	const sheet = await openPanel();
+	const user = userEvent.setup();
+	await user.click(await cell(0));
+	await user.keyboard("{ArrowDown}");
+	expect(await sheet.findByText("1 cell selected")).toBeInTheDocument();
+	expect(sheet.getByRole("button", { name: "Fill down" })).toBeDisabled();
+
+	// Act
+	await user.click(sheet.getByRole("button", { name: "Set selected cells" }));
+	const box = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	await user.type(box.getByRole("textbox", { name: "Value" }), "0.9");
+	await user.click(box.getByRole("button", { name: "Set" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(draftChanges()).toEqual({
+			generators: { p_max_pu: { "ES1-solar": { "1": "0.9" } } },
+		}),
+	);
+});
+
 test("Fill down copies the first selected cell into the rest, as draft cells only", async () => {
 	// Arrange
 	const writes = writesSent();
@@ -428,4 +453,32 @@ test("a save of the sheet's draft the server finds unchanged says Nothing change
 	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
 	expect(patches).toHaveLength(1);
 	expect(draftChanges()).toBeUndefined();
+});
+
+function band() {
+	return document.querySelector("[data-chart]")?.getAttribute("data-band");
+}
+
+const seconds = (row: number) => Date.parse(`${LABELS[row]}Z`) / 1000;
+
+test("selected cells show their timesteps as a band on the chart, and a single focused cell shows one step", async () => {
+	// Arrange
+	const sheet = await openPanel();
+	const user = userEvent.setup();
+	await sheet.findByRole("img", { name: "p_max_pu of ES1-solar over time" });
+	expect(band()).toBeNull();
+
+	// Act
+	await selectRows(user, 1);
+
+	// Assert
+	await waitFor(() => expect(band()).toBe(`${seconds(0)},${seconds(2)}`));
+
+	// Act
+	await user.click(await cell(2));
+
+	// Assert
+	await waitFor(() =>
+		expect(band()).toBe(`${seconds(2)},${seconds(2) + 3600}`),
+	);
 });
