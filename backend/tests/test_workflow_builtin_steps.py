@@ -226,3 +226,40 @@ def test_save_takes_exactly_one_target(targets: dict[str, object]) -> None:
 
     # Assert
     assert _read_failure(run, "save")[0] == "SaveTargetError"
+
+
+def test_load_refuses_a_network_named_inline_at_no_version() -> None:
+    # Arrange
+    _save_short_of_supply()
+    workflow = Workflow("inline").add_step("load", load, _base())
+
+    # Act
+    run = get_finished_run(workflow.run())
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.FAILED
+    assert _read_failure(run, "load")[0] == "UnpinnedNetworkError"
+
+
+def test_load_reads_a_network_named_inline_at_its_version() -> None:
+    # Arrange
+    first = _save_short_of_supply()
+    pinned = _base().model_copy(update={"version_id": first.version_id})
+    workflow = Workflow("inline").add_step("load", load, pinned)
+
+    # Act
+    run = get_finished_run(workflow.run())
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+
+
+@pytest.mark.parametrize("changed", [Add(True), Scale(False)], ids=["add", "scale"])
+def test_change_called_directly_refuses_a_bool_operand(changed: Add | Scale) -> None:
+    # Arrange
+    _save_short_of_supply()
+    network = Project.get("Demo").get_network("short-of-supply")
+
+    # Act and assert
+    with pytest.raises(TypeError, match="holds no number"):
+        update_component(network, "Generator", "gas", p_nom=changed)

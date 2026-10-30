@@ -535,15 +535,6 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   when it failed. `await run` waits for the end whatever the outcome. The step key of a
   step is its id, and a run refuses a condition or a loop (`UnsupportedWorkflowError`).
   `InProcessStepRecorder` (`tz_ps_ports`) keeps nothing, so a run stops with its process.
-- **The built-in steps are `tz_ps_workflow.steps`**, announced by the package's own
-  `workflow` entry point: `load`, `check_predicate` (raises `CheckFailedError`),
-  `update_component` and `save`. `update_component` takes `Set`, `Add` or `Scale` for each
-  attribute it changes, changes static
-  values only (`AttributeHasSeriesError`), and reads no framework default, so `Add` or
-  `Scale` on an unset attribute is `UnsetAttributeError`; `Set` works on one. `save` takes
-  exactly one of `as_new_version_of` (through `Project.save_step_version`) and
-  `as_new_network` (through `Project.save_network_as`), else `SaveTargetError`, and answers
-  the `NetworkRef` of the version it saved.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**
   A change holds one plain value that is not a collection, or a reference, which the
   generated module writes as `Add(step_mw)`. `StepCall.list_values` gives a change's value

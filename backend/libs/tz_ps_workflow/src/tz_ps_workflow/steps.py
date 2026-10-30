@@ -48,6 +48,13 @@ _OPERATIONS: Final[dict[type[AttributeChange], Callable[[float, float], float]]]
 
 @step(name="workflow.load", version=1, label="Load", group="Storage")
 def load(version: NetworkRef) -> Network:
+    """A run pins a ``NetworkRef`` variable when it starts, so a reference with no version is
+    one written inline, which would read whatever is current when this step runs."""
+    if version.version_id is None:
+        raise UnpinnedNetworkError(
+            f"load names {version.name!r} with no version; give it a version, or pass it in a "
+            "NetworkRef variable, which a run pins when it starts"
+        )
     return Project.get(version.project).get_network(version.name, version_id=version.version_id)
 
 
@@ -117,7 +124,7 @@ def _build_changed_value(
 
 def _get_operand(changed: AttributeChange) -> float:
     operand = changed.value
-    if not isinstance(operand, int | float):
+    if isinstance(operand, bool) or not isinstance(operand, int | float):
         raise TypeError(f"{changed!r} holds no number")
     return float(operand)
 
