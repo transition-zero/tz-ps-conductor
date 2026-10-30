@@ -96,7 +96,6 @@ export function LineChart({
 	const to = highlight?.to;
 	const band = useMemo(() => bandOf(series.xs, from, to), [series, from, to]);
 	const bandNow = useRef(band);
-	bandNow.current = band;
 	const repaintBand = useRef<() => void>(() => {});
 	const reset = useRef<() => void>(() => {});
 	const theme = useColours();
@@ -159,8 +158,10 @@ export function LineChart({
 		compact,
 		theme,
 	]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `band` is read through `bandNow`.
-	useEffect(() => repaintBand.current(), [band]);
+	useEffect(() => {
+		bandNow.current = band;
+		repaintBand.current();
+	}, [band]);
 	const spanLabel = (index: number) => {
 		return series.dated
 			? formatDate(
