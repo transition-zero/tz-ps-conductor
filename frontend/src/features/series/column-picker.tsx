@@ -35,6 +35,7 @@ export function ColumnPicker({
 		{ length: Math.min(columns, SHOWN_COLUMNS) },
 		(_, index) => index,
 	);
+	const listed = [...roles.keys()].find((index) => index >= SHOWN_COLUMNS);
 	const preview = useMemo(() => {
 		const shown: CsvTable["rows"] = [];
 		for (const row of rows) {
@@ -62,7 +63,7 @@ export function ColumnPicker({
 					<Select
 						open={picking}
 						onOpenChange={setPicking}
-						value={null}
+						value={listed === undefined ? null : String(listed)}
 						onValueChange={(next) => {
 							if (next !== null) {
 								onPick(Number(next));
@@ -70,7 +71,11 @@ export function ColumnPicker({
 						}}
 					>
 						<SelectTrigger aria-label="Pick a column" size="sm">
-							<SelectValue>Pick a column</SelectValue>
+							<SelectValue>
+								{listed === undefined
+									? "Pick a column"
+									: columnName(listed, preview[0]?.cells[listed])}
+							</SelectValue>
 						</SelectTrigger>
 						<SelectContent>
 							{picking &&
