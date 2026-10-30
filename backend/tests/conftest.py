@@ -62,7 +62,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         PYPSA_COVERAGE_OPTION,
         action="store_true",
-        help="run the PyPSA coverage ports under docs/examples/pypsa/, which CI leaves out",
+        help="run the PyPSA coverage notebooks under docs/examples/pypsa/, which CI leaves out",
     )
 
 

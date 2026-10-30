@@ -41,7 +41,7 @@ test-bdd-postgresql:
 coverage:
 	uv run pytest --cov -n auto
 
-# The PyPSA coverage ports, which CI leaves out. Run on demand; update
+# The PyPSA coverage notebooks, which CI leaves out. Run on demand; update
 # docs/examples/pypsa/COVERAGE.md only when a gap closes or changes. Its "Run the
 # assessment" says how.
 pypsa-coverage:

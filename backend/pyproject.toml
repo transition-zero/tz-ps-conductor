@@ -108,7 +108,7 @@ addopts = ["--import-mode=importlib"]
 norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "mutants"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
-    "pypsa_coverage: runs a PyPSA coverage port; skipped unless --pypsa-coverage is given",
+    "pypsa_coverage: runs a PyPSA coverage notebook; skipped unless --pypsa-coverage is given",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
     "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
 ]
