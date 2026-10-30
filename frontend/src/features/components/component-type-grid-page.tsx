@@ -528,6 +528,12 @@ export function ComponentTypeGridPage({
 						seriesRow &&
 						series[seriesField.name]?.[seriesRow.key]
 					}
+					draftOnly={
+						seriesField &&
+						seriesRow &&
+						series[seriesField.name]?.[seriesRow.key] !== undefined &&
+						indexed[seriesField.name]?.[seriesRow.key] === undefined
+					}
 					onOpenChange={(open) => {
 						if (!open) {
 							setSeriesOf(undefined);

@@ -99,10 +99,9 @@ export function draftedSeries(
 	const drafted: Record<string, Record<string, number>> = {};
 	for (const series of changedSeries(draft)) {
 		if (series.type === type) {
-			drafted[series.attribute] = {
-				...drafted[series.attribute],
-				[series.component]: timesteps,
-			};
+			const components = drafted[series.attribute] ?? {};
+			components[series.component] = timesteps;
+			drafted[series.attribute] = components;
 		}
 	}
 	return drafted;

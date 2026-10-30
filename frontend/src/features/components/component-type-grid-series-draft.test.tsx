@@ -1,7 +1,9 @@
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { writeSeriesDraft } from "#/features/series/series-draft-store";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { renderComponentGrid } from "#/test/networks";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -9,7 +11,13 @@ import {
 	waitFor,
 	within,
 } from "#/test/render";
-import { arrangeSeries, capturePatches, serveTypeSeries } from "#/test/series";
+import {
+	arrangeSeries,
+	capturePatches,
+	openSheet,
+	serveTypeSeries,
+} from "#/test/series";
+import { server } from "#/test/server";
 
 const PROJECT = "Iberia 2035";
 const NETWORK = "iberia-base";
@@ -201,4 +209,69 @@ test("drawing the chips reads no series values", async () => {
 
 	// Assert
 	expect(reads).toEqual([]);
+});
+
+function draftOnlyCcgt() {
+	arrangeSeries();
+	const reads: string[] = [];
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-ccgt",
+			({ request }) => {
+				reads.push(request.url);
+				return problemResponse(404, "series-not-found", "No such series.");
+			},
+		),
+	);
+	writeSeriesDraft(PROJECT, NETWORK, {
+		baseVersion: "v-7",
+		changes: { generators: { p_max_pu: { "ES1-ccgt": { 1: "0.5" } } } },
+	});
+	return reads;
+}
+
+test("a series only the draft holds opens its draft cells in the sheet without reading a saved series", async () => {
+	// Arrange
+	const reads = draftOnlyCcgt();
+
+	// Act
+	const sheet = await openSheet("Open the p_max_pu series of ES1-ccgt");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("1", "ES1-ccgt")),
+	).toHaveTextContent("0.5");
+	expect(sheet.queryByText("Could not read the series.")).toBeNull();
+	expect(reads).toEqual([]);
+});
+
+test("Remove series on a series only the draft holds drops it from the draft without a DELETE", async () => {
+	// Arrange
+	draftOnlyCcgt();
+	const deletes: string[] = [];
+	server.use(
+		http.delete(
+			"*/projects/:project/networks/:name/series/*",
+			({ request }) => {
+				deletes.push(request.url);
+				return HttpResponse.json({}, { status: 500 });
+			},
+		),
+	);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-ccgt");
+	await screen.findByTestId(gridTestId.cell("1", "ES1-ccgt"));
+
+	// Act
+	await userEvent.click(sheet.getByRole("button", { name: "Remove series" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+	);
+	expect(
+		await within(await ccgtCell()).findByRole("button", {
+			name: "Add a p_max_pu series for ES1-ccgt",
+		}),
+	).toBeInTheDocument();
+	expect(deletes).toEqual([]);
 });
