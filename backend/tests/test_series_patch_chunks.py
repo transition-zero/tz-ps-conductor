@@ -112,3 +112,17 @@ def test_a_series_whose_text_is_not_json_is_malformed_without_naming_a_file(
 
     # Assert
     assert str(malformed.value).endswith("cannot be read: a series is not a JSON array")
+
+
+def test_an_attribute_that_is_not_an_object_is_named_as_the_body_spelled_it(
+    project: Project,
+) -> None:
+    # Arrange
+    body = b'{"generators": {"p_max_pu": [1.0, 2.0, 3.0]}}'
+
+    # Act
+    with pytest.raises(MalformedSeriesChangeError) as malformed:
+        project.write_series(_NETWORK, [body], title="update")
+
+    # Assert
+    assert str(malformed.value).endswith('the attribute "p_max_pu" is not a JSON object')

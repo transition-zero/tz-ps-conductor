@@ -53,9 +53,11 @@ def iterate_series_lines(key: NetworkKey, chunks: Iterable[bytes]) -> Iterator[b
     try:
         reader.validate_object_start("the body")
         for url_token in reader.iterate_keys():
-            reader.validate_object_start(f"the url token {url_token!r}")
+            reader.validate_object_start(f"the url token {url_token.decode('utf-8', 'replace')}")
             for attribute in reader.iterate_keys():
-                reader.validate_object_start(f"the attribute {attribute!r}")
+                reader.validate_object_start(
+                    f"the attribute {attribute.decode('utf-8', 'replace')}"
+                )
                 for component_name in reader.iterate_keys():
                     values, is_numbers_alone = reader.read_series_values()
                     yield _build_line(
