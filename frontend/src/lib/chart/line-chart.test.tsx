@@ -385,9 +385,9 @@ test("a highlight that ends on the last step is a band as wide as its steps", as
 	expect(element.dataset.band).toBe(`${seconds(98)},${seconds(99) + 3600}`);
 });
 
-test("a highlight of only the last step is a band inside the plot", async () => {
+test("a highlight that ends on the last step is drawn to the plot's right edge", async () => {
 	// Arrange
-	const { over, band } = await highlighted(100, { from: 99, to: 99 });
+	const { over, band } = await highlighted(100, { from: 98, to: 99 });
 	const plotWidth = Number.parseFloat(over.style.width);
 
 	// Act
@@ -396,9 +396,26 @@ test("a highlight of only the last step is a band inside the plot", async () => 
 	const width = Number.parseFloat(box.style.width);
 
 	// Assert
-	expect(width).toBeGreaterThan(1);
-	expect(left).toBeGreaterThanOrEqual(0);
-	expect(left + width).toBeLessThanOrEqual(plotWidth);
+	expect(left / plotWidth).toBeCloseTo(0.98, 2);
+	expect(left + width).toBeCloseTo(plotWidth, 0);
+});
+
+test("the band of only the last step starts a step after the band that also covers the step before it", async () => {
+	// Arrange
+	const { over, band, show } = await highlighted(100, { from: 98, to: 99 });
+	const plotWidth = Number.parseFloat(over.style.width);
+	const both = band() as HTMLElement;
+	const bothLeft = Number.parseFloat(both.style.left);
+
+	// Act
+	await show({ from: 99, to: 99 });
+	const box = band() as HTMLElement;
+	const left = Number.parseFloat(box.style.left);
+	const width = Number.parseFloat(box.style.width);
+
+	// Assert
+	expect(left - bothLeft).toBeCloseTo(plotWidth / 100, 0);
+	expect(left + width).toBeCloseTo(plotWidth, 0);
 });
 
 test("removing the highlight removes the band", async () => {

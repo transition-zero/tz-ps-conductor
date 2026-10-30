@@ -312,12 +312,7 @@ function drawChart(
 		}
 		const edge = u.bbox.width / uPlot.pxRatio;
 		const right = Math.min(u.valToPos(range[1], "x"), edge);
-		let left = u.valToPos(range[0], "x");
-		if (range[0] === xs[last] && last > 0) {
-			// The last step sits on the plot's right edge, so its band is drawn as the
-			// span back to the step before it.
-			left = Math.min(left, u.valToPos(xs[last - 1] as number, "x"));
-		}
+		const left = u.valToPos(range[0], "x");
 		bandBox.style.left = `${left}px`;
 		bandBox.style.width = `${Math.max(right - left, 1)}px`;
 	};
@@ -358,7 +353,15 @@ function drawChart(
 			scales: {
 				x: {
 					time: dated,
-					range: (_u, min, max) => zoom ?? [min, max],
+					// A view that reaches the last step runs on to the end of the band, so
+					// the last step has room for its own band.
+					range: (_u, min, max) => {
+						const [low, high] = zoom ?? [min, max];
+						const end = band()?.[1];
+						return end !== undefined && high >= (xs[last] as number)
+							? [low, Math.max(high, end)]
+							: [low, high];
+					},
 				},
 				...(points !== undefined && {
 					y: {
@@ -488,7 +491,7 @@ function drawChart(
 
 	return {
 		reset,
-		repaintBand: () => paintBand(plot),
+		repaintBand: redraw,
 		destroy() {
 			observer.disconnect();
 			document.removeEventListener("mouseup", endDrag);
