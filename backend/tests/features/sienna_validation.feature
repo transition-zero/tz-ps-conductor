@@ -13,6 +13,17 @@ Feature: Sienna validation
     Then validate() reports the active power as outside its limits, "450 MW" against "50 to 400 MW"
     And a run submitted for the network is refused, naming the generator
 
+  # An OFFLINE unit produces nothing, so 0 MW below its minimum is its normal state.
+  Scenario Outline: A unit at 0 MW below its minimum is reported only when it is not OFFLINE
+    Given a Sienna network with a generator whose active power limits are 50 to 400 MW in natural units
+    When the modeller sets the generator's status to <status> and its active power to 0 MW and validates
+    Then <outcome>
+
+    Examples:
+      | status  | outcome                                                                                 |
+      | OFFLINE | the Sienna network validates without a problem                                          |
+      | ONLINE  | validate() reports the active power as outside its limits, "0 MW" against "50 to 400 MW" |
+
   # Schema 0.2.0 has one power_units per component, governing both the value and its
   # limits, so the two are never in different conventions on one component. A per-unit
   # value is compared in MW, base_power times the stored number, which the report states.
