@@ -946,10 +946,9 @@ content, as a follow-up issue.
 - **PowerSystems.jl reads in tests.** They run in a CI job with Julia. A pytest marker
   `julia`, declared beside `slow`, selects them; its description names the CI job. The
   Python job runs `-m "not julia"`, and the Julia job runs `-m julia`.
-- **`provision sienna`.** It pins the juliaup and Julia versions and checks each download
-  against a SHA-256 in a committed pin file, for macOS on ARM, Linux on x86-64 and Windows
-  on x86-64. A mismatch refuses and removes the download, naming it. The Julia packages come
-  from the committed `Manifest.toml`.
+- **`provision sienna`.** It pulls the runtime image that `backend/runtimes/sienna/pins.toml`
+  names by digest, and builds nothing ("Decisions settled for the runtime image"). The
+  Julia packages in the image come from the committed `Manifest.toml`.
 - **The runtime's version.** The image tag `<wheel version>-sienna` ties the runtime to the
   wheel. There is no check of the runtime's `Project.toml` version.
 - **The release wheel.** The release manifest check also checks that the wheel depends on
@@ -1128,8 +1127,8 @@ Reasons:
 
 **What this replaces.** Decision 1's rejection of "an OCI launcher that runs `docker run`"
 was for Cloud Run, which gives a container no Docker socket. That reason still holds for the
-hosted service (decision 40), not for a laptop. These parts of the design change with
-the rebuild of rungs 8 and 9, and until then read as before:
+hosted service (decision 40), not for a laptop. The rebuild of rungs 8 and 9 changes
+these parts of the design:
 
 - decision 17, the image, and the Dockerfile stages it names;
 - decision 18 and "Decisions settled after #901": the runtime no longer inherits the solve
@@ -1237,8 +1236,8 @@ Decision 33 removed process records because the solve process's group ended the 
 That is no longer true on a laptop.
 
 **Ending one runtime.** Each container gets a name derived from the solve, such as
-`tz-ps-sienna-<solve id>-<attempt>`, `--rm`, and `--init`, so that Julia does not run as
-PID 1 and ignore SIGTERM. A cancel then needs an explicit stop:
+`tz-ps-sienna-<solve id>-<attempt>`, and `--init`, so that Julia does not run as PID 1 and
+ignore SIGTERM. A cancel then needs an explicit stop:
 
 - **Option A: the solve process stops it.** The solve process handles SIGTERM, runs
   `docker stop --time <grace> <name>`, and then exits. A SIGKILL at the end of the grace
@@ -1250,13 +1249,11 @@ PID 1 and ignore SIGTERM. A cancel then needs an explicit stop:
   so this works after a SIGKILL too.
 
 **Sweeping what is left.** Each container carries labels in place of decision 33's
-process records: `tz-ps-composer.runtime=sienna`, the owner's host, its PID and its process
-start time. At start-up, and on a timer, Composer lists the containers with that label
-(`docker ps --filter label=tz-ps-composer.runtime=sienna`). It stops each one whose owner
-is on this host and is dead, or whose owner PID now belongs to a process that started at
-another time. The daemon keeps the labels, so `discard_left_solve_directories` cannot
-delete them, which was decision 33's objection to process records. A container whose owner
-is on another host is never stopped.
+process records: `tz-ps-composer.runtime=sienna` and labels that name its owner. At
+start-up, Composer lists the containers with this owner's labels
+(`docker ps --filter label=...`) and stops each one. The daemon keeps the labels, so
+`discard_left_solve_directories` cannot delete them, which was decision 33's objection to
+process records. The details below say which labels name the owner.
 
 **Memory.** The runtime no longer inherits `RLIMIT_DATA` or the job object's limit. The
 container gets `--memory` and `--memory-swap` with the same value, which the kernel enforces
@@ -1280,10 +1277,33 @@ follow-up issue's accepted risk today. M2 keeps a Julia-specific minimum off eve
 
 Option B with the sweep, and M2. `LocalProcessSolver` stops a solve's container after it
 ends the solve process, through a role interface it forwards. Containers carry the owner
-labels, and Composer sweeps them at start-up and on a timer. The container's limit is
+labels, and Composer sweeps them at start-up. The container's limit is
 `sienna.runtime_memory_limit_bytes`, default 4 GiB, with the 3 GiB minimum.
 
 **Decided:** by @jed72, 2026-10-29.
+
+The owner settled the details on 30 October 2026, before rung 9 was rebuilt:
+
+- **The role interface is `DetachedRuntimeSolver`,** with `discard_solve_runtimes(solve_id)`
+  and `discard_left_runtimes()`. `LocalProcessSolver` calls the first after each solve
+  process ends, whether the solve succeeded or failed.
+- **The labels name the owner by its host and its storage root, not by PID and start
+  time:** `tz-ps-composer.runtime=sienna`, `tz-ps-composer.host`,
+  `tz-ps-composer.spill-directory` and `tz-ps-composer.solve-id`. The storage root lock
+  lets one Composer at a time use a spill directory. So at start-up, after `discover()`,
+  `build_solvers` ends every container with this host and spill directory: an earlier
+  Composer left it. There is no timer and no `psutil`. A container on another host, or on
+  another storage root, is never stopped.
+- **A container runs without `--rm`.** With `--rm` the daemon deletes the container when it
+  exits, and `State.OOMKilled` can no longer be read. After the container exits, the solve
+  reads `State.OOMKilled` with `inspect`, then removes the container with `rm --force`.
+- **A solver reads its own config section.** `SolverDependencies.config` holds the top-level
+  config section named for the framework, as written, and the Sienna solver checks it with
+  its own model: `sienna.container_cli` and `sienna.runtime_memory_limit_bytes`. The
+  composer knows no framework's settings.
+- **The container runs as the host user,** because the run directory is the host user's
+  alone (0700): `--user <uid>:<gid>` for Docker, `--userns=keep-id` for Podman, and nothing
+  on Windows.
 
 **Measured before rung 9 is rebuilt,** with Docker Desktop 29.7.2 on this Mac
 (`linux/arm64`), in a container from a runtime image without a sysimage:
