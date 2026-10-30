@@ -420,3 +420,31 @@ test("another series' cells in the draft raise no question", async () => {
 	).toBeInTheDocument();
 	expect(screen.queryByRole("alertdialog")).toBeNull();
 });
+
+function band() {
+	return document.querySelector("[data-chart]")?.getAttribute("data-band");
+}
+
+const seconds = (row: number) => Date.parse(`${LABELS[row]}Z`) / 1000;
+
+test("selected cells show their timesteps as a band on the chart, and a single focused cell shows one step", async () => {
+	// Arrange
+	const sheet = await openPanel();
+	const user = userEvent.setup();
+	await sheet.findByRole("img", { name: "p_max_pu of ES1-solar over time" });
+	expect(band()).toBeNull();
+
+	// Act
+	await selectRows(user, 1);
+
+	// Assert
+	await waitFor(() => expect(band()).toBe(`${seconds(0)},${seconds(2)}`));
+
+	// Act
+	await user.click(await cell(2));
+
+	// Assert
+	await waitFor(() =>
+		expect(band()).toBe(`${seconds(2)},${seconds(2) + 3600}`),
+	);
+});

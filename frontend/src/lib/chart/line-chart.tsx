@@ -5,7 +5,12 @@ import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import { Button } from "#/ui/components/button";
-import { type ChartLines, chartLines, firstIndex } from "./chart-series";
+import {
+	type ChartLines,
+	chartLines,
+	firstIndexAbove,
+	firstIndexAtLeast,
+} from "./chart-series";
 import { reduceLines } from "./reduce";
 
 interface Hover {
@@ -37,11 +42,14 @@ type LineChartProps = {
 	height?: number;
 	points?: ChartPoints;
 	// Draws the x axis as positions even where the labels read as dates.
-	positions?: boolean;
+	isPositional?: boolean;
 	// Opens zoomed to this many leading steps.
 	initialSteps?: number;
 	// A bare line: no axes, hover or zoom.
 	compact?: boolean;
+	// A translucent band over these steps, from `from` to `to` inclusive, behind the
+	// line. It moves with the x axis and changing it does not reset the zoom.
+	highlight?: { from: number; to: number };
 } & (
 	| { values: readonly ExtendedFloat[]; lines?: undefined }
 	// Several lines over `labels`, with a legend naming them and the span shown.
@@ -70,9 +78,10 @@ export function LineChart({
 	label,
 	height = 160,
 	points,
-	positions,
+	isPositional,
 	initialSteps,
 	compact = false,
+	highlight,
 }: LineChartProps) {
 	const shownLines = useMemo(
 		() => lines ?? [{ name: label, values }],
@@ -83,11 +92,16 @@ export function LineChart({
 			chartLines(
 				lines === undefined ? labels.slice(0, values.length) : labels,
 				shownLines.map((line) => line.values),
-				positions,
+				isPositional,
 			),
-		[labels, lines, values, shownLines, positions],
+		[labels, lines, values, shownLines, isPositional],
 	);
 	const host = useRef<HTMLDivElement>(null);
+	const from = highlight?.from;
+	const to = highlight?.to;
+	const band = useMemo(() => bandOf(series.xs, from, to), [series, from, to]);
+	const bandNow = useRef(band);
+	const repaintBand = useRef<() => void>(() => {});
 	const reset = useRef<() => void>(() => {});
 	const theme = useColours();
 	const [hover, setHover] = useState<Hover>();
@@ -119,6 +133,7 @@ export function LineChart({
 			points,
 			initialSteps,
 			compact,
+			() => bandNow.current,
 			{
 				onHover: (index, left) =>
 					setHover(
@@ -135,6 +150,7 @@ export function LineChart({
 			},
 		);
 		reset.current = chart.reset;
+		repaintBand.current = chart.repaintBand;
 		return chart.destroy;
 	}, [
 		series,
@@ -147,8 +163,12 @@ export function LineChart({
 		compact,
 		theme,
 	]);
+	useEffect(() => {
+		bandNow.current = band;
+		repaintBand.current();
+	}, [band]);
 	const spanLabel = (index: number) => {
-		return series.dated
+		return series.isDated
 			? formatDate(
 					new Date((series.xs[index] as number) * 1000).toISOString(),
 					"utc",
@@ -243,12 +263,13 @@ function shown(value: ExtendedFloat | undefined): string {
 
 function drawChart(
 	element: HTMLDivElement,
-	{ xs, ys: lines, dated }: ChartLines,
+	{ xs, ys: lines, isDated }: ChartLines,
 	colours: readonly string[],
 	height: number,
 	points: ChartPoints | undefined,
 	initialSteps: number | undefined,
 	compact: boolean,
+	band: () => [number, number] | undefined,
 	on: {
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
@@ -271,20 +292,50 @@ function drawChart(
 			: undefined;
 	let kept: number[] = [];
 	let dragging = false;
+	let bandBox: HTMLDivElement | undefined;
+
+	const paintBand = (u: uPlot) => {
+		const range = band();
+		if (range === undefined) {
+			bandBox?.remove();
+			bandBox = undefined;
+			delete element.dataset.band;
+			return;
+		}
+		element.dataset.band = range.join(",");
+		if (bandBox === undefined) {
+			bandBox = document.createElement("div");
+			bandBox.dataset.bandBox = "";
+			Object.assign(bandBox.style, {
+				position: "absolute",
+				top: "0",
+				height: "100%",
+				background: token("--muted-foreground"),
+				opacity: "0.12",
+				pointerEvents: "none",
+			});
+			u.under.append(bandBox);
+		}
+		const edge = u.bbox.width / uPlot.pxRatio;
+		const right = Math.min(u.valToPos(range[1], "x"), edge);
+		const left = u.valToPos(range[0], "x");
+		bandBox.style.left = `${left}px`;
+		bandBox.style.width = `${Math.max(right - left, 1)}px`;
+	};
 
 	const view = (buckets: number): uPlot.AlignedData => {
 		const from =
-			zoom === undefined ? 0 : Math.max(0, firstIndex(xs, zoom[0]) - 1);
+			zoom === undefined ? 0 : Math.max(0, firstIndexAtLeast(xs, zoom[0]) - 1);
 		const to =
-			zoom === undefined ? last : Math.min(last, firstIndex(xs, zoom[1], true));
+			zoom === undefined ? last : Math.min(last, firstIndexAbove(xs, zoom[1]));
 		kept = reduceLines(lines, from, to, buckets);
 		if (kept.length > 0) {
 			const first =
-				zoom === undefined ? 0 : Math.min(last, firstIndex(xs, zoom[0]));
+				zoom === undefined ? 0 : Math.min(last, firstIndexAtLeast(xs, zoom[0]));
 			const final =
 				zoom === undefined
 					? last
-					: Math.max(first, firstIndex(xs, zoom[1], true) - 1);
+					: Math.max(first, firstIndexAbove(xs, zoom[1]) - 1);
 			on.onView(first, final);
 		}
 		return [
@@ -307,8 +358,16 @@ function drawChart(
 			tzDate: (seconds) => uPlot.tzDate(new Date(seconds * 1000), "UTC"),
 			scales: {
 				x: {
-					time: dated,
-					range: (_u, min, max) => zoom ?? [min, max],
+					time: isDated,
+					// A view that reaches the last step runs on to the end of the band, so
+					// the last step has room for its own band.
+					range: (_u, min, max) => {
+						const [low, high] = zoom ?? [min, max];
+						const end = band()?.[1];
+						return end !== undefined && high >= (xs[last] as number)
+							? [low, Math.max(high, end)]
+							: [low, high];
+					},
 				},
 				...(points !== undefined && {
 					y: {
@@ -358,6 +417,7 @@ function drawChart(
 			hooks: {
 				draw: [
 					(u) => {
+						paintBand(u);
 						element.dataset.yRange = `${u.scales.y?.min},${u.scales.y?.max}`;
 						if (points !== undefined) {
 							element.dataset.markers = String(
@@ -437,12 +497,37 @@ function drawChart(
 
 	return {
 		reset,
+		repaintBand: redraw,
 		destroy() {
 			observer.disconnect();
 			document.removeEventListener("mouseup", endDrag);
 			plot.destroy();
 		},
 	};
+}
+
+// The band's x range: its first step to the step after its last, which for the last
+// step of the axis is one step on from it.
+function bandOf(
+	xs: ArrayLike<number>,
+	from: number | undefined,
+	to: number | undefined,
+): [number, number] | undefined {
+	if (from === undefined || to === undefined || xs.length === 0) {
+		return undefined;
+	}
+	const first = Math.max(0, from);
+	const last = Math.min(xs.length - 1, to);
+	if (first > last) {
+		return undefined;
+	}
+	const start = xs[first] as number;
+	const after =
+		last + 1 < xs.length
+			? (xs[last + 1] as number)
+			: (xs[last] as number) +
+				(xs.length > 1 ? (xs[last] as number) - (xs[last - 1] as number) : 1);
+	return [start, after];
 }
 
 // The y extent of the points inside the x window, as drawPoints shows them.
