@@ -87,10 +87,30 @@ def _parse_name(node: ast.Name, names: FunctionNames) -> Reference:
 
 
 def _parse_attribute(node: ast.Attribute, names: FunctionNames) -> object:
+    innermost, *outer = _list_attribute_chain(node)
+    value = _parse_innermost_attribute(innermost, names)
+    for part in outer:
+        value = _parse_output_field(part, value, names)
+    return value
+
+
+def _list_attribute_chain(node: ast.Attribute) -> list[ast.Attribute]:
+    """Walks the chain in a loop, because a hand edit can chain more fields than the recursion
+    limit allows."""
+    chain = [node]
+    while isinstance(chain[-1].value, ast.Attribute):
+        chain.append(chain[-1].value)
+    return chain[::-1]
+
+
+def _parse_innermost_attribute(node: ast.Attribute, names: FunctionNames) -> object:
     imported = names.find_import(node.value)
     if imported is not None and _is_enum(imported.value):
         return _parse_member(node, imported.value, names)
-    base = parse_value(node.value, names)
+    return _parse_output_field(node, parse_value(node.value, names), names)
+
+
+def _parse_output_field(node: ast.Attribute, base: object, names: FunctionNames) -> Output:
     if not isinstance(base, Output) or node.attr.startswith("_"):
         raise names.build_refusal(
             node,

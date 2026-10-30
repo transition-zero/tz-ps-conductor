@@ -446,6 +446,18 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     "a private field of an output": _Edit(
         _CHEAP_GAS, _SOLVE, '    solve(cheap_gas_output._model, id="solve")\n', "cheap_gas_output._"
     ),
+    "a private field after more fields than the recursion limit": _Edit(
+        _CHEAP_GAS,
+        _SOLVE,
+        f'    solve(cheap_gas_output{".x" * 5_000}._model, id="solve")\n',
+        "cheap_gas_output.x",
+    ),
+    "more attributes than the Python parser can nest": _Edit(
+        _CHEAP_GAS, _SOLVE, f'    solve(cheap_gas_output{".x" * 100_000}, id="solve")\n', _HEADER
+    ),
+    "more signs than the Python parser can nest": _Edit(
+        _CHEAP_GAS, "cost_per_mwh=35.0", f"cost_per_mwh={'-' * 100_000}35.0", _HEADER
+    ),
     "a NetworkRef with a positional argument": _Edit(
         _CHEAP_GAS, _LOAD, '    load_output = load(NetworkRef("Demo"), id="load")\n', 'NetworkRef("'
     ),

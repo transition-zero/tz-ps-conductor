@@ -718,7 +718,7 @@ but break a rule of the builder. For example, `cost_per_mwh="35"` where the step
 `float`, or one step id that is used two times. Options considered:
 
 - (A) `Workflow.load_module` raises the builder's own typed error, for example
-  `TypeMismatchError`, with no line and no column. #1091 builds this option.
+  `TypeMismatchError`, with no line and no column.
 - (B) `Workflow.load_module` raises `NotGeneratedCodeError` at the line and the column of
   the call, with the builder's error as its cause.
 

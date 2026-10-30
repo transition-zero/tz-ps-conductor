@@ -44,6 +44,9 @@ class Source:
         except SyntaxError as error:
             message = f"the module is not Python: {error.msg}"
             raise NotGeneratedCodeError(error.lineno or 1, error.offset or 1, message) from error
+        except (MemoryError, RecursionError) as error:
+            message = "the module nests deeper than the Python parser can read"
+            raise NotGeneratedCodeError(1, 1, message) from error
 
     def build_refusal(self, node: Positioned, message: str) -> NotGeneratedCodeError:
         return NotGeneratedCodeError(node.lineno, self._build_column(node), message)
