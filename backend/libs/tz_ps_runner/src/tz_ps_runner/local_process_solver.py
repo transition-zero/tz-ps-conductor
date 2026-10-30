@@ -169,7 +169,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
             except (EOFError, OSError):
                 return None
             if isinstance(message, _LogLines | _LogRecordFields):
-                _pass_on(message, request.log)
+                _write_to_the_log(message, request.log)
             elif isinstance(message, _FootprintCeiling):
                 watch.set_ceiling(message.ceiling_bytes)
             elif message is not None:
@@ -187,7 +187,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
     ) -> SolveErrorResponse:
         process.kill()
         process.join()
-        _drain_the_log(receiver, request.log)
+        _read_the_rest_of_the_log(receiver, request.log)
         logger.warning("solve %r ran out of memory", request.solve_id)
         return _build_out_of_memory(self._settings.memory_limit_bytes)
 
@@ -206,14 +206,16 @@ class _LogRecordFields:
         logging.getLogger(record.name).handle(record)
 
 
-def _pass_on(message: _LogLines | _LogRecordFields, log: SolverLog) -> None:
+def _write_to_the_log(message: _LogLines | _LogRecordFields, log: SolverLog) -> None:
     if isinstance(message, _LogLines):
         log.write(message.lines)
     else:
         message.write()
 
 
-def _drain_the_log(receiver: multiprocessing.connection.Connection, log: SolverLog) -> None:
+def _read_the_rest_of_the_log(
+    receiver: multiprocessing.connection.Connection, log: SolverLog
+) -> None:
     """The child is dead, so the pipe ends once what it holds is read."""
     while True:
         try:
@@ -221,7 +223,7 @@ def _drain_the_log(receiver: multiprocessing.connection.Connection, log: SolverL
         except (EOFError, OSError):
             return
         if isinstance(message, _LogLines | _LogRecordFields):
-            _pass_on(message, log)
+            _write_to_the_log(message, log)
 
 
 @dataclass(frozen=True)
