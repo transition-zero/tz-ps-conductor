@@ -77,6 +77,24 @@ def test_a_cancel_during_a_step_keeps_its_output_and_runs_no_later_step(
     assert not written.exists()
 
 
+def test_a_cancel_during_the_last_step_ends_the_run_as_cancelled(held: types.ModuleType) -> None:
+    # Arrange
+    workflow = (
+        Workflow("held").add_variable("start", float).add_step("hold", held.hold, Var("start"))
+    )
+    run = workflow.run(start=1.0)
+    assert held.started.wait(timeout=RUN_SECONDS)
+
+    # Act
+    get_workflow_run(run.run_id).cancel()
+    held.released.set()
+    get_finished_run(run)
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.CANCELLED
+    assert run.get_step_output("hold") == 2.0
+
+
 def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -> None:
     # Arrange
     body = (

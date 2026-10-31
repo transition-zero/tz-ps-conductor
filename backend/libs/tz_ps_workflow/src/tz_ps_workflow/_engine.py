@@ -283,6 +283,8 @@ async def _run_module(run: EngineRun) -> WorkflowRunStatus:
     try:
         await asyncio.to_thread(run.report.record_run_started)
         await asyncio.to_thread(run.entry, **run.values)
+        if await asyncio.to_thread(run.report.is_cancel_requested):
+            raise RunCancelledError("the run was cancelled before its end")
     except PassLimitReachedError as reached:
         logger.info("workflow run %s did not converge: %s", run.run_id, reached)
         return WorkflowRunStatus.NOT_CONVERGED
