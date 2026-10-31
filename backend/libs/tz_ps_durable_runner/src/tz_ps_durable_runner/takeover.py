@@ -93,7 +93,13 @@ class TakeOver:
                 logger.exception("could not hand off workflow run %r", run_id)
 
     def _submit_stranded_run(self, run_id: str) -> None:
-        if not self.holds_run_workflow(run_id):
+        # Another process takes the run over once this one's beat lapses, and a hand-off
+        # then would move that process's workflow here, so the retry is a guarded write first.
+        owner = self.executor_id
+        is_owned = self.workflow_run_store.record_takeover(run_id, owner, owner) is (
+            RecordResult.APPLIED
+        )
+        if is_owned and not self.holds_run_workflow(run_id):
             self._submit_run_workflow(run_id)
         self.stranded_run_ids.discard(run_id)
 
