@@ -449,6 +449,11 @@ _PYPSA_TOLERANCES = {
     "CAPACITY_TOLERANCE_MW": 1e-6,
     "DISPATCH_TOLERANCE_MW": 1e-6,
 }
+_PYPSA_COMPARISONS = (
+    frozenset({"objective_gap", "OBJECTIVE_TOLERANCE_EUR"}),
+    frozenset({"capacity_gaps", "CAPACITY_TOLERANCE_MW"}),
+    frozenset({"dispatch_gap", "DISPATCH_TOLERANCE_MW"}),
+)
 _WRONG_TOLERANCES = f"the notebook does not set the tolerances {_PYPSA_TOLERANCES}"
 _NO_COMPARISON = (
     "no cell from the plain PyPSA loop on asserts the objective, the gas p_nom and the "
@@ -471,6 +476,21 @@ def _parse_asserted_names(source: str) -> set[str]:
         for child in ast.walk(node.test)
         if isinstance(child, ast.Name)
     }
+
+
+def _parse_asserted_comparisons(source: str) -> list[set[str]]:
+    return [
+        {child.id for child in ast.walk(comparison) if isinstance(child, ast.Name)}
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Assert)
+        for comparison in ast.walk(node.test)
+        if isinstance(comparison, ast.Compare)
+    ]
+
+
+def _is_each_gap_compared_to_its_tolerance(cells: list[str]) -> bool:
+    comparisons = [names for source in cells for names in _parse_asserted_comparisons(source)]
+    return all(any(pair <= names for names in comparisons) for pair in _PYPSA_COMPARISONS)
 
 
 def _parse_assigned_tolerances(cells: list[str]) -> dict[str, object]:
@@ -499,9 +519,7 @@ def _list_plain_pypsa_problems(cells: list[str]) -> list[str]:
     ]
     if _parse_assigned_tolerances(cells) != _PYPSA_TOLERANCES:
         problems.append(_WRONG_TOLERANCES)
-    if not any(
-        set(_PYPSA_TOLERANCES) <= _parse_asserted_names(source) for source in cells[plain_loop:]
-    ):
+    if not _is_each_gap_compared_to_its_tolerance(cells[plain_loop:]):
         problems.append(_NO_COMPARISON)
     return problems
 
@@ -549,6 +567,21 @@ def test_the_plain_pypsa_check_flags_a_comparison_cell_that_asserts_nothing() ->
     ]
 
     assert _list_plain_pypsa_problems(without_asserts) == [_NO_COMPARISON]
+
+
+def test_the_plain_pypsa_check_flags_tolerances_compared_to_no_saved_result_gap() -> None:
+    cells = _read_code_cells(_RAISE_GAS)
+    comparison = _find_comparison_cell(cells)
+    unrelated = (
+        "assert OBJECTIVE_TOLERANCE_EUR <= 1 and CAPACITY_TOLERANCE_MW <= 1 "
+        "and DISPATCH_TOLERANCE_MW <= 1, 'the tolerances are small'"
+    )
+    with_unrelated_asserts = [
+        f"{_keep_tolerance_lines(source)}\n{unrelated}" if i == comparison else source
+        for i, source in enumerate(cells)
+    ]
+
+    assert _list_plain_pypsa_problems(with_unrelated_asserts) == [_NO_COMPARISON]
 
 
 def test_every_assertion_after_the_workflow_run_says_what_differs() -> None:
