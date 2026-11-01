@@ -1,7 +1,7 @@
 """the authoring step: the workflow step that saved a version
 
-Revision ID: 0012
-Revises: 0011
+Revision ID: 0003
+Revises: 0002
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0012"
-down_revision = "0011"
+revision = "0003"
+down_revision = "0002"
 branch_labels = None
 depends_on = None
 
