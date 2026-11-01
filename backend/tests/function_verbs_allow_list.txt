@@ -126,7 +126,6 @@ tz_ps_datawarehouse.adapters.outbound.postgresql._engine:_upgrade_to_head
 tz_ps_datawarehouse.adapters.outbound.postgresql._lineage:_bind_lineage
 tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.env:_apply_migrations
 tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.env:_apply_migrations_at_the_given_url
-tz_ps_datawarehouse.adapters.outbound.postgresql._migrations.versions.0002_the_lineage:_added_in
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_network_records
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:_select_project_id
 tz_ps_datawarehouse.adapters.outbound.postgresql._records:lock_project_row
@@ -150,8 +149,7 @@ tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_enable_wal
 tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_retry_on_io_error
 tz_ps_datawarehouse.adapters.outbound.sqlite._engine:_upgrade_to_head
 tz_ps_datawarehouse.adapters.outbound.sqlite._migrations.env:_apply_migrations
-tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_advance
-tz_ps_datawarehouse.adapters.outbound.sqlite.import_store:_report_refused_outcome
+tz_ps_datawarehouse.adapters.outbound._import_records:report_refused_outcome
 tz_ps_datawarehouse.adapters.outbound.sqlite.run_store:SqliteRunStore.exists
 tz_ps_datawarehouse.adapters.outbound._run_records:report_refused_dispatch
 tz_ps_datawarehouse.adapters.outbound._run_records:report_refused_outcome
@@ -199,7 +197,6 @@ tz_ps_http.multipart:_FilePartReader.on_part_end
 tz_ps_http.routes:_ComponentEdits.apply
 tz_ps_http.routes:_count_components_by_url_token
 tz_ps_http.routes:_describe_series_item
-tz_ps_http.routes:_fold_name
 tz_ps_http.routes:_index_components
 tz_ps_http.routes:_locate_network_values_problems
 tz_ps_http.routes:_locate_operation

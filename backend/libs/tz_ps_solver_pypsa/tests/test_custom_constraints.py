@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_validate can build components
 from tz_ps_models import (
+    OBJECTIVE,
     FailureReason,
     NetworkModel,
     ObjectKey,
@@ -247,6 +248,33 @@ def test_a_binding_constraint_reports_its_dual_and_that_it_binds() -> None:
     # Assert
     assert metadata[build_constraint_binding_key("wind_share")] is True
     assert metadata[build_constraint_dual_key("wind_share")] > 1.0
+
+
+@requires_pypsa
+def test_the_objective_and_duals_are_those_an_lp_file_solve_gives() -> None:
+    # Arrange
+    model = _three_node_network(("battery_ratio", _BATTERY_RATIO), ("wind_share", _WIND_SHARE))
+    network = build_pypsa_network(model)
+    compiled = compile_constraints(network, model.constraints)
+    network.optimize(
+        include_objective_constant=False,
+        io_api="lp",
+        extra_functionality=lambda solved, snapshots: add_compiled_constraints(
+            solved, snapshots, compiled
+        ),
+    )
+    expected = {
+        build_constraint_dual_key(constraint.name): float(
+            network.model.constraints[constraint.model_name].dual.item()
+        )
+        for constraint in compiled
+    } | {OBJECTIVE: network.objective}
+
+    # Act
+    metadata = _metadata(_solve(model))
+
+    # Assert
+    assert {key: metadata[key] for key in expected} == pytest.approx(expected, rel=1e-9)
 
 
 @requires_pypsa

@@ -38,7 +38,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 One JSON document, held by `TZ_PS_COMPOSER_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-composer/config.json`, then to each package's defaults.
 Individual environment variables do not override it, except `TZ_PS_COMPOSER_CHECK_RELEASES`; the Docker image ships its own
-(the repository's `deploy/config.json`). Each top-level key belongs to one package, which owns its schema
+(the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
 ```json
@@ -109,6 +109,39 @@ A git warehouse written before the mirror existed holds records it has never pub
 one for. Those are backfilled on the next construction, so `NON_VERSIONED` reads them
 too — there is no separate conversion step to run.
 
+### A PostgreSQL warehouse
+
+`POSTGRESQL` keeps every version of each network in one PostgreSQL database, with the runs,
+the jobs and DBOS's checkpoints. It needs:
+
+1. The driver. Install the `postgresql` extra: `tz-ps-composer[postgresql]` from a release,
+   or `DATABASE=postgresql` for `make serve` and the image. Without the driver, the service
+   stops at start with `PostgresqlDriverNotInstalledError`, which names the extra.
+2. An empty database, and a role that can create tables and a schema in it. The service
+   creates and migrates every table when it starts, so there is no migration step to run.
+3. The config. `warehouse_url` must start `postgresql+asyncpg://`, must name the
+   database and must hold no password. Give the password in `PGPASSWORD` or in a
+   `~/.pgpass` file.
+
+   ```json
+   {
+     "storage": {
+       "root_path": "/data",
+       "warehouse_kind": "POSTGRESQL",
+       "warehouse_url": "postgresql+asyncpg://composer@db-host:5432/composer"
+     }
+   }
+   ```
+4. A writable `root_path`. It still holds the object store, DuckDB's scratch folders and
+   the logs, so run one process only (see [Operating notes](#operating-notes)).
+
+DuckDB downloads its `postgres` extension the first time the service reaches the database,
+so the machine must reach the internet once. The image installs it when it is built.
+
+`storage.keyframe_interval`, 50 by default, is how many changed rows a read of an old
+version applies past its nearest keyframe. A lower value makes an old version faster to
+read, and each extra keyframe costs another copy of the network's rows.
+
 A package declares its own config by subclassing `Config` (`tz_ps_models`), naming the
 `key` it is read from, and asking for it by type:
 
@@ -130,7 +163,8 @@ under `logging` control it:
 
 - `console_level` is the lowest level the console shows. It is `WARNING` by default.
 - `file.path` and `file.level` name the log file and its lowest level. `level` is `INFO`
-  by default.
+  by default. With no `path`, the file is `logs/tz-ps-composer.log` under the storage
+  root, so `{"file": {"level": "DEBUG"}}` keeps that file and follows the storage root.
 - A level is `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any case. The service
   refuses to start with any other level or any other key under `logging`.
 
@@ -237,7 +271,7 @@ make serve
 ```
 
 This runs `scripts/serve.sh`, which syncs the workspace with
-`--package tz-ps-http --extra pypsa --extra calliope` and starts the API on
+`--package tz-ps-http --no-dev --extra pypsa --extra git` and starts the API on
 `http://127.0.0.1:8080`. The `pypsa` extra
 brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
@@ -249,6 +283,14 @@ Change the address under `http_server` in the config file (see
 
 ```bash
 TZ_PS_COMPOSER_CONFIG=/path/to/config.json make serve
+```
+
+`DATABASE` chooses the warehouse's database and installs only its driver: `git`, the
+default, or `postgresql`. With no `TZ_PS_COMPOSER_CONFIG`, `postgresql` needs the database
+in `WAREHOUSE_URL`; with one, the document names it:
+
+```bash
+make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@localhost/composer
 ```
 
 With no `TZ_PS_COMPOSER_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
@@ -369,8 +411,10 @@ process launches and cannot be changed without restarting it.
 Where stored state lives is a separate decision: `storage.root_path` (see
 [Configuration](#configuration)) holds a `state` directory with `dbos.sqlite` (DBOS's
 checkpoints) and `jobs.sqlite` (the run, job and import records), an `imports` directory
-holding each uploaded file until its import ends, and the object store at
-`objects`, which holds an attempt's input and output until the attempt is recorded,
+holding each uploaded file until its import ends, and the object store at `objects`. A
+`POSTGRESQL` warehouse keeps the run, job and import records in its own database instead,
+beside the networks, and DBOS's checkpoints in the `dbos` schema. The object store holds
+an attempt's input and output until the attempt is recorded,
 and a series upload until it is stored. Results are not kept there: a solve writes them
 as a version of the network it read, in the warehouse.
 
@@ -405,10 +449,11 @@ disk. Left out, it is a quarter of the solve limit, and never more than 1 GiB.
 | 16 GiB machine | 6.4 GiB | 1 GiB |
 | 32 GiB machine | 12.8 GiB | 1 GiB |
 
-A solve fails with reason `out_of_memory`, and is not retried, when an allocation fails in
-Python (a `MemoryError`) or in a query (DuckDB's out-of-memory error). It fails the same
-way when any other error occurs while the solve is within 64 MiB of its limit, because a
-library that cannot get memory often reports its own error. A solve limit must be above
+A solve fails with reason `out_of_memory`, and is not retried, when the memory it uses
+goes over its limit, when an allocation fails in Python (a `MemoryError`) or in a query
+(DuckDB's out-of-memory error). It fails the same way when any other error occurs while
+the solve is within 64 MiB of its hard limit, because a library that cannot get memory
+often reports its own error. A solve limit must be above
 `compute.memory_limit_bytes`, or the service does not start:
 
 ```json
@@ -419,9 +464,15 @@ A limit that you set wins over the fraction. Choose it so that it fits the machi
 container: `durable.worker_concurrency` times `solve_memory_limit_bytes`, plus the memory
 the API uses, must be less than the container's limit.
 
-The limit counts what the solve adds after it starts, on every platform. Linux counts
-the data address space, macOS the whole address space and Windows the committed memory,
-so what one solve can reach in resident memory depends on the platform.
+The limit counts what the solve adds after it starts, on every platform. On Linux and
+macOS it counts the memory the solve uses, not the memory it reserves: the service reads
+the solve process's footprint every 0.1 seconds and stops the solve when it goes over.
+macOS counts `phys_footprint`, which Activity Monitor shows as Memory, and Linux the
+resident anonymous and shared memory and the swap, without the files the process maps. The
+hard limit is set at twice the limit, and it stops a single allocation that would take the
+solve past twice the limit: Linux counts the data address space against it, and macOS the
+whole address space. On Windows the hard limit is the limit itself, and counts the
+committed memory.
 
 A solve process that ends with no response cannot report `out_of_memory`, so it fails
 with reason `solver_error`. This occurs when a native library stops the
@@ -481,7 +532,8 @@ reason `retries_exhausted`.
   waiting for traffic.
 - **Run a single process.** A SQLite system database is a file on one machine, so
   the process that owns it must be the only one launching DBOS — `--workers 1`.
-  Moving to Postgres is a connection-string change. This constrains DBOS only:
+  A `POSTGRESQL` warehouse does not lift this: every process recovers workflows as the
+  same DBOS executor, and the object store is a local folder. This constrains DBOS only:
   because completion travels the runner's inbound seam rather than `DBOS.recv`, a
   future webhook or queue consumer reporting outcomes need not share that database.
 - **Results are the network version the run wrote**, so a run that finished before a

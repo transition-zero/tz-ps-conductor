@@ -89,6 +89,7 @@ def test_a_record_survives_a_checkpoint() -> None:
     assert isinstance(restored.topology, ObjectKey)
 
 
+@pytest.mark.inspects_code
 def test_a_handover_gives_out_no_key() -> None:
     handover = _handover(_Store())
 

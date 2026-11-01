@@ -349,3 +349,28 @@ RUN_LOG_RESTARTS = Table(
     Column("attempt", Integer, primary_key=True),
     Column("restart", Integer, nullable=False),
 )
+
+IMPORTS = Table(
+    "imports",
+    METADATA,
+    Column("sequence", BigInteger, Identity(always=True), primary_key=True),
+    Column("import_id", Text, nullable=False, unique=True),
+    Column("project", Text, nullable=False),
+    Column("network_name", Text, nullable=False),
+    Column("framework", Text, nullable=False),
+    Column("file_name", Text, nullable=False),
+    Column("staged_file", Text, nullable=False),
+    Column("title", Text, nullable=True),
+    Column("description", Text, nullable=True),
+    Column("status", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("workflow_id", Text, nullable=True),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("version_id", Text, nullable=True),
+    Column("failure_reason", Text, nullable=True),
+    Column("failure_detail", Text, nullable=True),
+    Column("load_failure_reason", Text, nullable=True),
+    # JSON text, as on SQLite, so both read it with one codec.
+    Column("warnings", Text, nullable=True),
+)

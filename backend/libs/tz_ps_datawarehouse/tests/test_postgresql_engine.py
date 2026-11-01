@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from typing import Any
 
@@ -197,8 +197,15 @@ def _start_persistence(url: str, **limits: Any) -> Iterator[Persistence]:
         yield persistence
 
 
-def test_the_run_store_waits_for_the_one_connection_the_warehouse_holds(
-    postgresql_url: str,
+_STORE_READS: dict[str, Callable[[Persistence], object]] = {
+    "run-store": lambda persistence: persistence.run_store.exists("run-1"),
+    "import-store": lambda persistence: persistence.import_store.list_pending_dispatches(),
+}
+
+
+@pytest.mark.parametrize("read", _STORE_READS.values(), ids=_STORE_READS.keys())
+def test_each_store_waits_for_the_one_connection_the_warehouse_holds(
+    postgresql_url: str, read: Callable[[Persistence], object]
 ) -> None:
     # Arrange
     limits = {"pool_size": 1, "max_overflow": 0, "call_timeout_seconds": _CALL_SECONDS}
@@ -214,7 +221,7 @@ def test_the_run_store_waits_for_the_one_connection_the_warehouse_holds(
         started = time.monotonic()
 
         # Act
-        persistence.run_store.exists("run-1")
+        read(persistence)
         waited = time.monotonic() - started
 
         holder.join(timeout=10)
@@ -223,23 +230,26 @@ def test_the_run_store_waits_for_the_one_connection_the_warehouse_holds(
     assert waited > _CALL_SECONDS / 2
 
 
-def test_stopping_the_persistence_stops_the_run_store_too(postgresql_url: str) -> None:
+@pytest.mark.parametrize("read", _STORE_READS.values(), ids=_STORE_READS.keys())
+def test_stopping_the_persistence_stops_every_store(
+    postgresql_url: str, read: Callable[[Persistence], object]
+) -> None:
     # Arrange
     with _start_persistence(postgresql_url) as persistence:
-        persistence.run_store.exists("run-1")
+        read(persistence)
 
         # Act
         persistence.stop()
 
         # Assert
         with pytest.raises(RuntimeError, match="outside the loop's with block"):
-            persistence.run_store.exists("run-1")
+            read(persistence)
 
 
 @pytest.mark.parametrize(
     "failing_step",
     [
-        "tz_ps_datawarehouse.factories.build_import_store",
+        "tz_ps_datawarehouse.adapters.outbound.postgresql.import_store.build_postgresql_import_store",
         "tz_ps_datawarehouse.adapters.outbound.postgresql.run_store.build_postgresql_run_store",
     ],
 )

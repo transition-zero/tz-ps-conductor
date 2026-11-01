@@ -37,6 +37,7 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
+from tz_ps_models.component_selection import ComponentKeyPage
 from tz_ps_models.constraints import (
     ConstraintCheck,
     ConstraintProblem,
@@ -1219,6 +1220,30 @@ def list_component_keys(document: Mapping[str, Any]) -> set[tuple[str, str]]:
     }
 
 
+def build_component_page_document(
+    document: Mapping[str, Any], page: ComponentKeyPage
+) -> dict[str, Any]:
+    """The stored document with only the components ``page`` names, in its order, and
+    their parameter entries."""
+    held = set(page.keys)
+    stored = {
+        ComponentKey(str(component.get("name", "")), str(component.get("component_type", ""))): (
+            component
+        )
+        for component in document.get("components") or []
+    }
+    return {
+        **document,
+        "components": [stored[key] for key in page.keys],
+        "parameters": [
+            parameter
+            for parameter in _parameters_of(document)
+            if ComponentKey(str(parameter["component_name"]), str(parameter["component_type"]))
+            in held
+        ],
+    }
+
+
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
     """None when this deployment registers no such framework, which is what
     ``NetworkModel.find_component_type`` answers in the same case."""
@@ -1312,6 +1337,10 @@ class NetworkDocument:
 
     series: tuple[HeldSeries, ...]
     """The input series the version holds, as ``SeriesIndex.series`` lists them."""
+
+    component_total: int | None = None
+    """Read with a ``ComponentSelection``, the document holds the selection's components alone,
+    and this counts every component the selection matched before its offset and limit."""
 
 
 class NetworkDiff(BaseModel):

@@ -48,6 +48,14 @@ fetches a supported Python when the machine has none. Installing a later wheel t
 way replaces the earlier one. `pip install ./tz_ps_composer-X.Y.Z-py3-none-any.whl`
 into a virtualenv works too.
 
+The wheel keeps its data in git and SQLite. To keep it in PostgreSQL, install the
+`postgresql` extra, which adds the driver, and follow
+[A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse):
+
+```bash
+uv tool install './tz_ps_composer-X.Y.Z-py3-none-any.whl[postgresql]'
+```
+
 `tz-ps-composer serve` serves http://127.0.0.1:8080/ and opens it in the browser.
 `--no-open` leaves the browser alone, `--port N` takes another port (`--port 0` lets the
 OS pick a free one), and `--root PATH` keeps the data somewhere else for that run; neither
@@ -284,7 +292,7 @@ It builds the frontend, assembles the release wheel as `make -C backend release`
 (versioned `0.0.0+local` unless `--build-arg VERSION=…` says otherwise), and installs
 that wheel alone, with git, on a slim Python image. `TZ_PS_COMPOSER_SEED` set to
 anything non-empty runs `tz-ps-composer seed` before `serve`; seeding is safe to repeat
-on the same storage. The image ships its own config, `deploy/config.json`: storage under
+on the same storage. The image ships its own config, `deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
 console and to `/data/logs/tz-ps-composer.log`. The solver's output also reaches the
 console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
@@ -292,6 +300,20 @@ change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_COMPOSER_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_COMPOSER_CONFIG=/app/my-config.json`),
 or pass the JSON itself in that variable.
+
+**A PostgreSQL image:** `--build-arg DATABASE=postgresql` builds an image without git,
+with the PostgreSQL driver and DuckDB's `postgres` extension. Its config,
+`deploy/config.postgresql.json`, names no database, so the container stops at start until
+you pass a config that names `storage.warehouse_url`, and the password in `PGPASSWORD`
+(`-e PGPASSWORD=…`). [A PostgreSQL warehouse](backend/README.md#a-postgresql-warehouse)
+lists what the database needs. Any other value of `DATABASE` stops the build.
+
+To try that image on your machine, run `make docker-postgresql`. It starts PostgreSQL 18
+in a container named `composer-db`, builds the image and serves it on
+http://localhost:8080/. `POSTGRES_DATA` sets the host folder for the database's files
+(default `.context/postgres`), and `POSTGRES_PASSWORD` sets the password (default
+`composer`). Ctrl-C stops the app; the database keeps running.
+`make docker-postgresql-stop` removes the database container and keeps its folder.
 
 ### Import a network file
 
@@ -331,30 +353,6 @@ cannot read files is 422. A file that the framework cannot read does not fail th
 upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 `network-file-unreadable` with the reader's `error`. When the import succeeds,
 `network` holds the new network and `warnings` holds the reader's warnings.
-
-## Previews
-
-A member of the `software-team` team comments exactly `/preview` on a pull request to
-deploy it to its own Cloud Run service. The PR gets one comment with the preview's URL and
-the commit it was built from. A push does not redeploy it: comment `/preview` again.
-Comment `/preview stop` to delete the preview. Closing or merging the PR also deletes it
-while the PR carries the `preview` label, which the workflow sets when a deploy starts.
-The workflow reacts to the comment: eyes when it accepts the command, a rocket when it
-finishes, and a thumbs-down when it refuses, with the reason in the run's summary. If the
-PR closes before the deploy starts, nothing is deployed, the comment gets a confused
-reaction, and the workflow posts a comment saying so. If a run fails, the workflow posts a
-comment linking to it. A draft is deployed like any other open PR, and a PR from a fork is
-not.
-
-Open the URL in a browser and sign in with your TZ Google account. No other account can
-open a preview.
-
-A preview starts with the sample project and keeps nothing. When it has no requests for
-up to 15 minutes, the instance shuts down: its data is lost, and a solve still running
-stops. The next visit starts a fresh, seeded instance.
-
-The one-off Google Cloud setup and the repository variables are in the header of
-`.github/workflows/preview.yml`.
 
 ## Continuous integration
 

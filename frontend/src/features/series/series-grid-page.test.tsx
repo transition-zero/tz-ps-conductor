@@ -28,8 +28,6 @@ import {
 	arrangeSeries,
 	capturePatches,
 	LABELS,
-	openSheet,
-	serveSeries,
 	serveTypeSeries,
 } from "#/test/series";
 import { server } from "#/test/server";
@@ -39,7 +37,11 @@ import {
 } from "./series-draft-store";
 
 const PAGE =
-	"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu";
+	"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p_max_pu";
+
+const BOTH_HELD = {
+	series: { generators: { p_max_pu: { "ES1-solar": 3, "ES1-ccgt": 3 } } },
+};
 
 const downloads = captureDownloads();
 
@@ -60,6 +62,13 @@ async function editCell(row: number, component: string, text: string) {
 	});
 	await userEvent.clear(input);
 	await userEvent.type(input, `${text}{Enter}`);
+}
+
+function rangeUndo() {
+	return within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+		"button",
+		{ name: "Undo" },
+	);
 }
 
 function draftBar() {
@@ -87,10 +96,14 @@ test("the grid shows a column per generator by timestep, with the fallback where
 	expect(
 		screen.getByTestId(gridTestId.cell("2", "timestep")),
 	).toHaveTextContent("2030-01-01T02:00");
-	expect(screen.getByText("per unit · no series")).toBeInTheDocument();
+	expect(
+		await within(
+			screen.getByTestId(gridTestId.headerCell("ES1-ccgt")),
+		).findByText("ES1 · 1, no series"),
+	).toBeInTheDocument();
 });
 
-test("the page's heading names the attribute, by timestep, and the type's count", async () => {
+test("the page's heading names the attribute, and its subtitle the unit and the timesteps", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
@@ -100,11 +113,9 @@ test("the page's heading names the attribute, by timestep, and the type's count"
 
 	// Assert
 	expect(
-		await screen.findByRole("heading", {
-			level: 1,
-			name: "p_max_pu by timestep, 2 generators",
-		}),
+		await screen.findByRole("heading", { level: 1, name: "p_max_pu" }),
 	).toBeInTheDocument();
+	expect(screen.getByText("per unit · 3 timesteps")).toBeInTheDocument();
 });
 
 test("an edit is kept in the series draft and survives a reload", async () => {
@@ -430,7 +441,7 @@ test("a time axis longer than one window is read in windows at the first's versi
 	);
 	const solar = labels.map((_, index) => index / 10);
 	const ccgt = labels.map((_, index) => index + 1);
-	arrangeSeries({ timesteps: labels });
+	arrangeSeries({ ...BOTH_HELD, timesteps: labels });
 	const reads = serveTypeSeries(
 		{ "ES1-solar": solar, "ES1-ccgt": ccgt },
 		labels,
@@ -452,8 +463,18 @@ test("a time axis longer than one window is read in windows at the first's versi
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
 	expect(reads.slice(0, 2)).toEqual([
-		{ offset: "0", limit: "25000", version: null },
-		{ offset: "25000", limit: "25000", version: "v-7" },
+		{
+			offset: "0",
+			limit: "25000",
+			version: null,
+			components: ["ES1-solar", "ES1-ccgt"],
+		},
+		{
+			offset: "25000",
+			limit: "25000",
+			version: "v-7",
+			components: ["ES1-solar", "ES1-ccgt"],
+		},
 	]);
 	expect(patches[0]?.body).toEqual({
 		generators: {
@@ -467,6 +488,114 @@ test("a time axis longer than one window is read in windows at the first's versi
 		await screen.findByText("Saved 2 series to iberia-base."),
 	).toBeInTheDocument();
 }, 60_000);
+
+test("a draft over many long-named components reads the held series in parts whose URLs stay short, all at the first's version, then saves once", async () => {
+	// Arrange
+	const names = Array.from(
+		{ length: 200 },
+		(_, index) => `ES1-gen-${index}-${"x".repeat(90)}`,
+	);
+	arrangeSeries();
+	server.use(
+		getListComponentsMockHandler(
+			componentPage(
+				names.map((name) => component("Generator", name, { bus: "ES1" })),
+			),
+		),
+	);
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const reads: { names: string[]; version: string | null; url: string }[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			if (query.get("attribute") !== "p_set") {
+				return undefined;
+			}
+			const only = query.getAll("component");
+			reads.push({
+				names: only,
+				version: query.get("version"),
+				url: request.url,
+			});
+			return HttpResponse.json({
+				version_id: "v-7",
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_set: Object.fromEntries(only.map((name) => [name, [1, 2, 3]])),
+					},
+				},
+			});
+		}),
+	);
+	const patches = capturePatches();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: {
+			generators: {
+				p_set: Object.fromEntries(names.map((name) => [name, { 1: "9" }])),
+			},
+		},
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 30_000 });
+	expect(reads.length).toBeGreaterThan(1);
+	for (const read of reads) {
+		expect(new URL(read.url).search.length).toBeLessThan(6500);
+	}
+	expect(reads.filter((read) => read.version === null)).toHaveLength(1);
+	expect(reads.filter((read) => read.version === "v-7")).toHaveLength(
+		reads.length - 1,
+	);
+	expect(reads.flatMap((read) => read.names).sort()).toEqual([...names].sort());
+	const sent = patches[0]?.body as { generators: { p_set: object } };
+	expect(Object.keys(sent.generators.p_set)).toHaveLength(200);
+}, 60_000);
+
+test("a small draft reads the held series in one request", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const reads: string[][] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			if (query.get("attribute") !== "p_set") {
+				return undefined;
+			}
+			reads.push(query.getAll("component"));
+			return HttpResponse.json({
+				version_id: "v-7",
+				timesteps: LABELS,
+				series: { generators: { p_set: { "ES1-solar": [1, 2, 3] } } },
+			});
+		}),
+	);
+	const patches = capturePatches();
+	writeSeriesDraft("Iberia 2035", "iberia-base", {
+		baseVersion: "v-7",
+		changes: { generators: { p_set: { "ES1-solar": { 1: "9" } } } },
+	});
+	await renderPage();
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(reads).toEqual([["ES1-solar"]]);
+});
 
 test("a draft is not stale while the network reports no version", async () => {
 	// Arrange
@@ -554,23 +683,6 @@ test("a refusal names the column it concerns", async () => {
 	expect(
 		await dialog.findByText("ES1-solar p_max_pu: value 1 is out of range"),
 	).toBeInTheDocument();
-});
-
-test("the series sheet opens the grid for its attribute", async () => {
-	// Arrange
-	arrangeSeries();
-	serveSeries([0.1, 0.2, 0.3], ["2030-01-01T00:00"]);
-	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
-
-	// Act
-	await userEvent.click(sheet.getByRole("link", { name: "Edit in grid" }));
-
-	// Assert
-	expect(
-		await screen.findByRole("heading", { level: 1, name: /p_max_pu/ }),
-	).toBeInTheDocument();
-	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
 });
 
 test("a paste from Excel fills the cells from the focused one down and right", async () => {
@@ -672,7 +784,7 @@ async function setFromMenu(
 describe("the selected range", () => {
 	test("Fill down in the right-click menu copies the range's first row into the rows below it, in each selected column", async () => {
 		// Arrange
-		arrangeSeries();
+		arrangeSeries(BOTH_HELD);
 		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
 		await renderPage();
 		const user = userEvent.setup();
@@ -694,7 +806,7 @@ describe("the selected range", () => {
 		"%s+D fills the range down, as Fill down does",
 		async (modifier) => {
 			// Arrange
-			arrangeSeries();
+			arrangeSeries(BOTH_HELD);
 			serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
 			await renderPage();
 			const user = userEvent.setup();
@@ -712,19 +824,6 @@ describe("the selected range", () => {
 			]);
 		},
 	);
-
-	test("the toolbar holds no Fill down button", async () => {
-		// Arrange
-		arrangeSeries();
-		serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
-
-		// Act
-		await renderPage();
-		await cell(0, "ES1-solar");
-
-		// Assert
-		expect(screen.queryByRole("button", { name: "Fill down" })).toBeNull();
-	});
 
 	test("Set selected cells… in the right-click menu writes one value into every selected cell, past the timestep column", async () => {
 		// Arrange
@@ -835,7 +934,7 @@ describe("the selected range", () => {
 		"%s resets each selected cell to the value it takes without a series",
 		async (key) => {
 			// Arrange
-			arrangeSeries();
+			arrangeSeries(BOTH_HELD);
 			serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [4, 5, 6] });
 			await renderPage();
 			const user = userEvent.setup();
@@ -886,7 +985,7 @@ describe("the selected range", () => {
 		expect(await screen.findByText("5 cells edited")).toBeInTheDocument();
 
 		// Act
-		await user.click(screen.getByRole("button", { name: "Undo" }));
+		await user.click(rangeUndo());
 
 		// Assert
 		expect(await screen.findByText("1 cell edited")).toBeInTheDocument();
@@ -911,7 +1010,7 @@ test("Undo takes back the last action", async () => {
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+	await userEvent.click(rangeUndo());
 
 	// Assert
 	await waitFor(async () =>
@@ -953,27 +1052,25 @@ test("Undo forgets the actions taken on another network", async () => {
 	});
 	const { router } = await renderPage();
 	await editCell(2, "ES1-solar", "0.9");
-	await waitFor(() =>
-		expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled(),
-	);
+	await waitFor(() => expect(rangeUndo()).toBeEnabled());
 
 	// Act
 	await act(() =>
-		router.navigate({ to: PAGE.replace("iberia-base", "iberia-copy") }),
+		router.navigate({ href: PAGE.replace("iberia-base", "iberia-copy") }),
 	);
 
 	// Assert
 	await waitFor(async () =>
 		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.6"),
 	);
-	expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+	expect(rangeUndo()).toBeDisabled();
 });
 
 async function undoButton() {
-	return within(await draftBar()).getByRole("button", { name: "Undo" });
+	return rangeUndo();
 }
 
-test("Undo in the series draft bar takes back the last 20 actions, and no more", async () => {
+test("Undo above the grid takes back the last 20 actions, and no more", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });

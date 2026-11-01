@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from tz_ps_models.component import ComponentKey, ComponentModel
+from tz_ps_models.errors import PartialNetworkError
 from tz_ps_models.framework import Framework
 from tz_ps_models.network import (
     NetworkDocument,
@@ -26,6 +27,8 @@ class NetworkNoSeries:
     record: NetworkRecord
     series: tuple[HeldSeries, ...]
     _model: NetworkModel = field(repr=False, compare=False)
+    component_total: int | None = None
+    """As ``NetworkDocument.component_total``: set, this holds one page of components."""
 
     @property
     def name(self) -> str:
@@ -39,7 +42,8 @@ class NetworkNoSeries:
         return self._model.list_components(component_type)
 
     def list_referrers(self, component_type: str, name: str) -> list[Referrer]:
-        """As ``Network.list_referrers``."""
+        """As ``Network.list_referrers``. Raises PartialNetworkError on a page."""
+        self._validate_whole("what refers to a component")
         if not Framework.is_registered(self.record.framework_name):
             return []
         return list_referrers(
@@ -49,7 +53,8 @@ class NetworkNoSeries:
         )
 
     def list_dependents(self, component_type: str, name: str) -> list[ComponentKey]:
-        """As ``Network.list_dependents``."""
+        """As ``Network.list_dependents``. Raises PartialNetworkError on a page."""
+        self._validate_whole("what depends on a component")
         if not Framework.is_registered(self.record.framework_name):
             return []
         return list_dependents(
@@ -58,8 +63,17 @@ class NetworkNoSeries:
             ComponentKey(name=name, component_type=component_type),
         )
 
+    def _validate_whole(self, question: str) -> None:
+        if self.component_total is not None:
+            raise PartialNetworkError(
+                f"a page of the components of network {self.name!r} cannot answer {question}"
+            )
+
 
 def parse_network_no_series(stored: NetworkDocument) -> NetworkNoSeries:
     return NetworkNoSeries(
-        stored.record, stored.series, parse_network_without_series(stored.document)
+        stored.record,
+        stored.series,
+        parse_network_without_series(stored.document),
+        stored.component_total,
     )

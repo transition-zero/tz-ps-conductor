@@ -50,6 +50,7 @@ coverage.xml
 *.cover
 *.py.cover
 .hypothesis/
+mutants/
 .pytest_cache/
 cover/
 
@@ -354,3 +355,6 @@ maintainability_report.md
 
 # The built frontend `make bundle` copies into the app package
 /backend/libs/tz_ps_app/src/tz_ps_app/static/
+
+# Local scratch: make serve and make docker-postgresql keep their data here.
+.context/

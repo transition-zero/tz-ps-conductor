@@ -38,6 +38,7 @@ from tz_ps_datawarehouse.errors import (
     WorkflowRunNotFoundError,
 )
 from tz_ps_datawarehouse.factories import (
+    build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
     build_import_store,
@@ -47,7 +48,7 @@ from tz_ps_datawarehouse.factories import (
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
-from tz_ps_datawarehouse.import_store import ImportStore
+from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
@@ -91,6 +92,7 @@ __all__ = [
     # contracts
     "AsyncDurableRunStore",
     "AsyncExecutorHeartbeatStore",
+    "AsyncImportStore",
     "AsyncNetworkWarehouse",
     "AsyncProjectWarehouse",
     "AsyncRunStore",
@@ -140,6 +142,7 @@ __all__ = [
     "WorkflowRunAlreadyExistsError",
     "WorkflowRunNotFoundError",
     # factories
+    "build_async_import_store",
     "build_async_run_store",
     "build_async_warehouse",
     "build_import_store",

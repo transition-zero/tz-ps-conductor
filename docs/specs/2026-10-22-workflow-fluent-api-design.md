@@ -529,10 +529,10 @@ diagnostics and a single solve. The board's feature files are not used. By
 **Decided** with @thomaschristopherking on 2026-10-21. This refines decision 10. Each
 sub-issue's body holds the options that were considered.
 
-- The run store's database change `0011`, on SQLite and on PostgreSQL, deletes each old run
+- The run store's database change, `0011` on SQLite and `0002` on PostgreSQL, deletes each old run
   with no network, with its jobs and log lines. `Run.input` is required. Such a run had no readable result.
 - `RunStore.submit` keeps the check for a pinned version, and raises `UnpinnedNetworkError`.
-- #958 adds all four kinds of input and target, and every column, in the one change `0011`.
+- #958 adds all four kinds of input and target, and every column, in that one change on each database.
   Each field is its own column, not JSON, as the `runs` table already requires.
 - A solver writes its raw output to a scratch handover, as today. The worker then merges
   the input and that output into the `HandoverTarget`, so a target holds the whole solved
@@ -698,7 +698,7 @@ and the gas dispatch in each hour, matched by time label, within 1e-6 MW.
   `Executor.submit_solve` and `SolveTask` with the new request; the `StepRecorder` and
   `WorkflowRuns` ports.
 - `backend/libs/tz_ps_datawarehouse`: `RunRequest` with an input and a target; the run
-  store's change `0011`, which deletes old runs with no network; the public merge of a
+  store's change (`0011` on SQLite, `0002` on PostgreSQL), which deletes old runs with no network; the public merge of a
   solve's output into a handover; the public handover codec for a `NetworkModel`; a way for
   `NetworkWarehouse.update` to write a whole `NetworkModel` under the rule of a run's save,
   with the workflow run id and step key on the version (git: a new trailer); the

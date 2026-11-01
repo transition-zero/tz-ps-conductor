@@ -74,6 +74,16 @@ def test_a_database_url_naming_another_driver_is_refused(url: str) -> None:
         StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
 
 
+@pytest.mark.parametrize(
+    "url",
+    ["postgresql+asyncpg://composer@db.internal", "postgresql+asyncpg://composer@db.internal/"],
+)
+def test_a_database_url_naming_no_database_is_refused(url: str) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="must name its database"):
+        StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=url)
+
+
 def test_the_warehouse_location_of_a_postgresql_kind_is_its_database_url() -> None:
     # Arrange
     storage = StorageConfig(warehouse_kind=WarehouseKind.POSTGRESQL, warehouse_url=_DATABASE_URL)

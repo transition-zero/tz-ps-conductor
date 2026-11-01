@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
-from tz_ps_datawarehouse.import_store import ImportStore
+from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> Persistence:
-    """A ``POSTGRESQL`` warehouse and its run store share one engine, so one pool."""
+    """The stores of a ``POSTGRESQL`` warehouse share one engine, so one pool."""
     cap = log_cap if log_cap is not None else LogCap()
     if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
         return _build_postgresql_persistence(storage, cap)
@@ -33,6 +33,9 @@ def build_persistence(storage: StorageConfig, log_cap: LogCap | None = None) -> 
 
 
 def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Persistence:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_postgresql_import_store,
+    )
     from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import (
         build_postgresql_run_store,
     )
@@ -40,7 +43,6 @@ def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Pe
         build_postgresql_warehouse,
     )
 
-    import_store = build_import_store(storage)
     started = _start_postgresql_engine(storage)
     try:
         return Persistence(
@@ -48,7 +50,7 @@ def _build_postgresql_persistence(storage: StorageConfig, log_cap: LogCap) -> Pe
                 started, storage.duckdb_limits, storage.keyframe_interval
             ),
             run_store=build_postgresql_run_store(started, log_cap),
-            import_store=import_store,
+            import_store=build_postgresql_import_store(started),
             stop=started.stop,
         )
     except BaseException:
@@ -97,9 +99,20 @@ def build_run_store(storage: StorageConfig, log_cap: LogCap | None = None) -> Du
 
 
 def build_import_store(storage: StorageConfig) -> ImportStore:
+    """A ``POSTGRESQL`` warehouse keeps its imports in its own database, as it keeps its runs."""
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_postgresql_import_store(storage)
     from tz_ps_datawarehouse.adapters.outbound.sqlite.import_store import SqliteImportStore
 
     return SqliteImportStore(storage.jobs_url)
+
+
+def build_async_import_store(storage: StorageConfig) -> AsyncImportStore:
+    if storage.warehouse_kind is WarehouseKind.POSTGRESQL:
+        return _build_async_postgresql_import_store(storage)
+    from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import ThreadedImportStore
+
+    return ThreadedImportStore(build_import_store(storage))
 
 
 def build_async_run_store(
@@ -130,6 +143,24 @@ def _build_async_postgresql_run_store(
 
     return build_async_postgresql_run_store(
         _get_warehouse_url(storage), storage.postgresql_limits, log_cap
+    )
+
+
+def _build_postgresql_import_store(storage: StorageConfig) -> ImportStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_postgresql_import_store,
+    )
+
+    return build_postgresql_import_store(_start_postgresql_engine(storage))
+
+
+def _build_async_postgresql_import_store(storage: StorageConfig) -> AsyncImportStore:
+    from tz_ps_datawarehouse.adapters.outbound.postgresql.import_store import (
+        build_async_postgresql_import_store,
+    )
+
+    return build_async_postgresql_import_store(
+        _get_warehouse_url(storage), storage.postgresql_limits
     )
 
 

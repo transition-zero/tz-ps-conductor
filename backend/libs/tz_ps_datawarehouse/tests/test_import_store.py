@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import ImportNotFoundError, ImportStore, StorageConfig, build_import_store
+from tz_ps_datawarehouse import ImportNotFoundError, ImportStore
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
@@ -32,12 +31,7 @@ _UNREADABLE_WITH_WARNINGS = ImportOutcome.build_failure(
 )
 
 
-@pytest.fixture
-def store(tmp_path: Path) -> ImportStore:
-    return build_import_store(StorageConfig(root_path=str(tmp_path)))
-
-
-def _submit(store: ImportStore) -> str:
+def _submit(import_store: ImportStore) -> str:
     request = ImportRequest(
         project="acme",
         name="iberia",
@@ -45,20 +39,22 @@ def _submit(store: ImportStore) -> str:
         file_name="iberia.nc",
         staged_file="0123.nc",
     )
-    return store.submit(request).import_id
+    return import_store.submit(request).import_id
 
 
-def test_a_started_import_reads_running_from_when_it_first_started(store: ImportStore) -> None:
+def test_a_started_import_reads_running_from_when_it_first_started(
+    import_store: ImportStore,
+) -> None:
     # Arrange
-    import_id = _submit(store)
-    store.mark_running(import_id)
-    first = store.get(import_id).started_at
+    import_id = _submit(import_store)
+    import_store.mark_running(import_id)
+    first = import_store.get(import_id).started_at
 
     # Act
-    status = store.mark_running(import_id)
+    status = import_store.mark_running(import_id)
 
     # Assert
-    imported = store.get(import_id)
+    imported = import_store.get(import_id)
     assert (status, imported.status) == (ImportStatus.RUNNING, ImportStatus.RUNNING)
     assert first is not None and imported.started_at == first
     assert imported.finished_at is None and imported.outcome is None
@@ -69,19 +65,38 @@ def test_a_started_import_reads_running_from_when_it_first_started(store: Import
     [_SUCCEEDED, _UNREADABLE, _SUCCEEDED_WITH_WARNINGS, _UNREADABLE_WITH_WARNINGS],
     ids=["succeeded", "failed", "succeeded-with-warnings", "failed-with-warnings"],
 )
-def test_an_outcome_reads_back_as_recorded(store: ImportStore, outcome: ImportOutcome) -> None:
+def test_an_outcome_reads_back_as_recorded(
+    import_store: ImportStore, outcome: ImportOutcome
+) -> None:
     # Arrange
-    import_id = _submit(store)
-    store.mark_running(import_id)
+    import_id = _submit(import_store)
+    import_store.mark_running(import_id)
 
     # Act
-    result = store.record_outcome(import_id, outcome)
+    result = import_store.record_outcome(import_id, outcome)
 
     # Assert
-    imported = store.get(import_id)
+    imported = import_store.get(import_id)
     assert result is RecordResult.APPLIED
     assert (imported.status, imported.outcome) == (outcome.status, outcome)
     assert imported.finished_at is not None
+
+
+def test_a_failure_detail_holding_the_nul_character_keeps_its_other_characters(
+    import_store: ImportStore,
+) -> None:
+    # Arrange
+    import_id = _submit(import_store)
+    outcome = ImportOutcome.build_failure(
+        ImportFailureReason.INVALID_NETWORK_VALUES, "bus 'b\x000' is not valid"
+    )
+
+    # Act
+    import_store.record_outcome(import_id, outcome)
+
+    # Assert
+    recorded = import_store.get(import_id).outcome
+    assert recorded is not None and recorded.detail == "bus 'b\ufffd0' is not valid"
 
 
 @pytest.mark.parametrize(
@@ -90,100 +105,106 @@ def test_an_outcome_reads_back_as_recorded(store: ImportStore, outcome: ImportOu
     ids=["same-status", "other-status"],
 )
 def test_a_recorded_outcome_is_never_replaced(
-    store: ImportStore, second: ImportOutcome, expected: RecordResult
+    import_store: ImportStore, second: ImportOutcome, expected: RecordResult
 ) -> None:
     # Arrange
-    import_id = _submit(store)
-    store.record_outcome(import_id, _SUCCEEDED)
+    import_id = _submit(import_store)
+    import_store.record_outcome(import_id, _SUCCEEDED)
 
     # Act
-    result = store.record_outcome(import_id, second)
+    result = import_store.record_outcome(import_id, second)
 
     # Assert
     assert result is expected
-    assert store.get(import_id).outcome == _SUCCEEDED
+    assert import_store.get(import_id).outcome == _SUCCEEDED
 
 
-def test_a_late_start_does_not_reopen_a_finished_import(store: ImportStore) -> None:
+def test_a_late_start_does_not_reopen_a_finished_import(import_store: ImportStore) -> None:
     # Arrange
-    import_id = _submit(store)
-    store.record_outcome(import_id, _UNREADABLE)
+    import_id = _submit(import_store)
+    import_store.record_outcome(import_id, _UNREADABLE)
 
     # Act
-    status = store.mark_running(import_id)
+    status = import_store.mark_running(import_id)
 
     # Assert
     assert status is ImportStatus.FAILED
-    assert store.get(import_id).status is ImportStatus.FAILED
+    assert import_store.get(import_id).status is ImportStatus.FAILED
 
 
-def test_only_the_first_dispatch_claims_an_import(store: ImportStore) -> None:
+def test_only_the_first_dispatch_claims_an_import(import_store: ImportStore) -> None:
     # Arrange
-    import_id = _submit(store)
+    import_id = _submit(import_store)
 
     # Act
-    first = store.record_dispatch(import_id, "workflow-1")
-    second = store.record_dispatch(import_id, "workflow-2")
+    first = import_store.record_dispatch(import_id, "workflow-1")
+    second = import_store.record_dispatch(import_id, "workflow-2")
 
     # Assert
     assert (first, second) == (RecordResult.APPLIED, RecordResult.DUPLICATE)
 
 
 def test_a_redispatch_moves_the_claim_from_the_workflow_that_holds_it(
-    store: ImportStore,
+    import_store: ImportStore,
 ) -> None:
     # Arrange
-    import_id = _submit(store)
-    store.record_dispatch(import_id, "workflow-1")
+    import_id = _submit(import_store)
+    import_store.record_dispatch(import_id, "workflow-1")
 
     # Act
-    result = store.record_redispatch(import_id, "workflow-1", "workflow-2")
+    result = import_store.record_redispatch(import_id, "workflow-1", "workflow-2")
 
     # Assert
-    assert (result, store.get(import_id).workflow_id) == (RecordResult.APPLIED, "workflow-2")
+    assert (result, import_store.get(import_id).workflow_id) == (RecordResult.APPLIED, "workflow-2")
 
 
 def test_a_redispatch_from_a_workflow_that_no_longer_holds_the_claim_moves_nothing(
-    store: ImportStore,
+    import_store: ImportStore,
 ) -> None:
     # Arrange
-    import_id = _submit(store)
-    store.record_dispatch(import_id, "workflow-1")
-    store.record_redispatch(import_id, "workflow-1", "workflow-2")
+    import_id = _submit(import_store)
+    import_store.record_dispatch(import_id, "workflow-1")
+    import_store.record_redispatch(import_id, "workflow-1", "workflow-2")
 
     # Act
-    result = store.record_redispatch(import_id, "workflow-1", "workflow-3")
+    result = import_store.record_redispatch(import_id, "workflow-1", "workflow-3")
 
     # Assert
-    assert (result, store.get(import_id).workflow_id) == (RecordResult.DUPLICATE, "workflow-2")
+    assert (result, import_store.get(import_id).workflow_id) == (
+        RecordResult.DUPLICATE,
+        "workflow-2",
+    )
 
 
-def test_a_redispatch_of_a_finished_import_moves_nothing(store: ImportStore) -> None:
+def test_a_redispatch_of_a_finished_import_moves_nothing(import_store: ImportStore) -> None:
     # Arrange
-    import_id = _submit(store)
-    store.record_dispatch(import_id, "workflow-1")
-    store.record_outcome(import_id, _SUCCEEDED)
+    import_id = _submit(import_store)
+    import_store.record_dispatch(import_id, "workflow-1")
+    import_store.record_outcome(import_id, _SUCCEEDED)
 
     # Act
-    result = store.record_redispatch(import_id, "workflow-1", "workflow-2")
+    result = import_store.record_redispatch(import_id, "workflow-1", "workflow-2")
 
     # Assert
-    assert (result, store.get(import_id).workflow_id) == (RecordResult.DUPLICATE, "workflow-1")
+    assert (result, import_store.get(import_id).workflow_id) == (
+        RecordResult.DUPLICATE,
+        "workflow-1",
+    )
 
 
 @pytest.mark.parametrize(
     "write",
     [
-        lambda store: store.mark_running("nope"),
-        lambda store: store.record_outcome("nope", _SUCCEEDED),
-        lambda store: store.record_dispatch("nope", "workflow-1"),
-        lambda store: store.record_redispatch("nope", "workflow-1", "workflow-2"),
+        lambda import_store: import_store.mark_running("nope"),
+        lambda import_store: import_store.record_outcome("nope", _SUCCEEDED),
+        lambda import_store: import_store.record_dispatch("nope", "workflow-1"),
+        lambda import_store: import_store.record_redispatch("nope", "workflow-1", "workflow-2"),
     ],
     ids=["mark_running", "record_outcome", "record_dispatch", "record_redispatch"],
 )
 def test_a_write_to_an_import_nobody_submitted_is_refused(
-    store: ImportStore, write: Callable[[ImportStore], object]
+    import_store: ImportStore, write: Callable[[ImportStore], object]
 ) -> None:
     # Act / Assert
     with pytest.raises(ImportNotFoundError):
-        write(store)
+        write(import_store)

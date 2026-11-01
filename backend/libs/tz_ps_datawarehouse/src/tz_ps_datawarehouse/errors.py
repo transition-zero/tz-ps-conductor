@@ -266,6 +266,16 @@ class GitNotInstalledError(RuntimeError):
         )
 
 
+class PostgresqlDriverNotInstalledError(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__(
+            "asyncpg is not installed, and the POSTGRESQL warehouse needs it. Install the "
+            "postgresql extra: tz-ps-composer[postgresql] from a release, DATABASE=postgresql "
+            "for the image or `make serve`. To use the default instead, set "
+            "storage.warehouse_kind to GIT."
+        )
+
+
 class GitCommandError(RuntimeError):
     """Raised when a git subprocess invocation exits non-zero unexpectedly -
     i.e. not one of the specific, anticipated failure modes that map to a

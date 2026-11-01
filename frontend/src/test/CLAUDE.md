@@ -13,3 +13,7 @@
   folder imports. The folder imports are forgotten before the Import networks dialog
   closes, since the close would send a running import to a toast. A store left out
   leaks into the next test.
+- **`canvas.ts` stands in for the canvas jsdom lacks,** so uPlot paints; it paints in a
+  microtask, so a test settles with `act(async () => {})` before it reads `drawnLine()` or
+  the chart's `data-points`. A drag needs `movementX` on its `mousemove` and a `mouseup`
+  on `document`. `stubChartBox` gives the chart a width.

@@ -239,6 +239,7 @@ def _solve_in_a_solve_process(
     with set_log_context(request="the-parents-request"):
         LocalProcessSolver(_UnsolvedSolver(), settings).solve(request)
     assert log_config.file is not None
+    assert log_config.file.path is not None
     return Path(log_config.file.path).read_text(encoding="utf-8")
 
 

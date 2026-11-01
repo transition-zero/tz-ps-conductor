@@ -51,7 +51,6 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { PageLimitParameter } from './pageLimitParameter.ts';
 import type { PageOffsetParameter } from './pageOffsetParameter.ts';
 
 export type ListComponentsParams = {
@@ -60,11 +59,11 @@ export type ListComponentsParams = {
  */
 version?: string;
 /**
- * The most items one page holds. Outside its bounds is a 422.
+ * The most items one page holds. Without it, the page holds every component the list keeps, which is how a client reads a whole type in one request. Outside its bounds is a 422.
  * @minimum 1
  * @maximum 200
  */
-limit?: PageLimitParameter;
+limit?: number;
 /**
  * How many items to skip before the page starts. Past the end, the page holds no items and still reports `total`. Below zero is a 422.
  * @minimum 0

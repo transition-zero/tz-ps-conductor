@@ -185,21 +185,18 @@ async function buildQuickstart3(
 		.click();
 	await page
 		.getByRole("dialog", { name: "solar · p_max_pu" })
-		.getByRole("button", { name: "Upload CSV…" })
+		.getByRole("button", { name: "Load from CSV" })
 		.click();
 	const upload = page.getByRole("dialog", {
-		name: "Upload p_max_pu for solar",
+		name: "Load p_max_pu for solar",
 	});
 	const chooser = page.waitForEvent("filechooser");
-	await upload.getByRole("button", { name: "CSV file" }).click();
+	await upload.getByRole("button", { name: "Choose file" }).click();
 	await (await chooser).setFiles(solar.path);
 	await expect(
-		upload.getByRole("button", { name: "Column 2: Values" }),
-	).toBeVisible();
-	await expect(upload.getByRole("status")).toHaveText(
-		"8,760 rows matched by timestep · every timestep has a value",
-	);
-	await upload.getByRole("button", { name: "Save as a new version" }).click();
+		upload.getByRole("combobox", { name: "Value column" }),
+	).toContainText("solar");
+	await upload.getByRole("button", { name: "Load 8,760 values" }).click();
 	await expect(upload).toBeHidden({ timeout: 60_000 });
 	await page.keyboard.press("Escape");
 }

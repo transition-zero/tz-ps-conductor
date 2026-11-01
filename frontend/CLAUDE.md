@@ -67,6 +67,7 @@ at their locked versions during the add, so the lockfile changes only by it.
   it. Change a rule there and in this table together.
 - `ag-grid-*` and `ag-charts-*` are imported only under `src/lib/data-grid/`; tests
   import `gridTestId` from `#/lib/data-grid/testing`.
+- `uplot` is imported only under `src/lib/chart/`, and a chart elsewhere is a `LineChart`.
 
 ## The SDK
 
@@ -194,7 +195,7 @@ them is a review finding. Paths are under `src/`.
 | --- | --- | --- |
 | A field's error or warning on its control, as a coloured border and an icon's tooltip; a name input with it | `FieldControl`, `MessageInput` | `features/forms/field-message` |
 | A field's help text | `FieldMessage` | `features/forms/field-message` |
-| A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label | `FileDropZone` | `ui/components/file-drop-zone` |
+| A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label; `detail` replaces the chosen file's size | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
 | Whether focus inside an element came from the keyboard, not a click; `:focus-visible` cannot tell them apart in a text input | `useKeyboardFocusWithin` | `ui/hooks/use-keyboard-focus` |
 | A drop of files on the window | `useWindowDropHandler`, `WindowDrop` | `features/shell/window-drop` |
@@ -230,7 +231,6 @@ them is a review finding. Paths are under `src/`.
 | One attribute's series across a type | `attributeSeriesQueryOptions`, `readAttributeSeries` | `features/series/series-read` |
 | A series CSV, its template, and reading a CSV | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
-| An uploaded series file | `readSeriesCsv`, `defaultSeriesColumns` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
 | A component file read into rows | `readComponents` | `features/components/import/read-components` |
 | Many names from one value or one per name each, as the import and the Add sheet both mean it | `expandColumnar` | `features/components/import/read-components` |
@@ -243,22 +243,26 @@ them is a review finding. Paths are under `src/`.
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
-| Timestep and value pairs in axis order | `matchTimesteps` | `features/series/match` |
-| Filling a series' gaps | `fillGaps` | `features/series/fill` |
+| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; one series by its own labels, `fitSeries` | `features/series/fit` |
+| A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
+| Loading one series from a CSV, fitted to the network's timesteps, as one version | `LoadSeriesDialog` | `features/series/load-series-dialog` |
+| Importing a sheet of columns for one attribute: each column matched to a component by name or pointed elsewhere, fitted once, written as one `PATCH` of at most `IMPORT_CAP` values from `series:index` alone; the fit's choices and notes shared with the load dialog; the load dialog's file check and cap | `ImportSheetDialog`, `IMPORT_CAP`, `FitSection`, `fileProblem`, `MAX_BYTES` | `features/series/import-sheet-dialog`, `import-sheet`, `fit-section`, `load-series-dialog` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
-| One attribute across a type as a CSV | `writeWideCsv`, `readWideCsv`, `planWideUpload`, `WideUploadDialog` | `features/series/csv`, `wide-upload`, `wide-upload-dialog` |
-| The wide template, Download all and Upload for all | `WideTemplateButton`, `wideTemplate`, `DownloadAllButton`, `UploadAllButton`, `saveCsv` | `features/series/wide-series-actions` |
-| Whether another network's axis is the same, and its series to copy | `axisDifference`, `copySources` | `features/series/copy-source` |
-| A series' side sheet | `SeriesSheet` | `features/series/series-sheet` |
+| One attribute across a type as a CSV | `writeWideCsv` | `features/series/csv` |
+| Download CSV of the matched set (capped at `DOWNLOAD_CAP` values, read eight components at a time), Download all of an output page, and Import a sheet | `DownloadMatchedButton`, `DOWNLOAD_CAP`, `DownloadAllButton`, `ImportSheetButton`, `saveCsv` | `features/series/wide-series-actions` |
+| Whether another network's axis is the same, and its series to copy, the same attribute first | `axisDifference`, `copySources` | `features/series/copy-source` |
+| A series' side sheet, which edits one series in a grid of its timesteps | `SeriesSheet` | `features/series/series-sheet` |
+| Every series of one attribute, eight components at a time: its search in the URL, its filters and its page | `AttributeSeriesPage`, `SERIES_SET`, `readSeriesSetSearch`, `filterFields`, `matchRows`, `pageOf` | `features/series/attribute-series-page`, `series-set` |
+| A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo into the series draft; saved values with the draft's numbers over them | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing`, `withEditedValues` | `features/series/series-cells`, `use-series-cell-editing` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's series draft | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/series/series-draft-store` |
-| A series grid's cells that are not numbers | `CellProblems` | `features/series/series-grid-tools` |
+| A series grid's cells that are not numbers; its Set selected cells, Fill down, Undo and selected count above it | `CellProblems`, `RangeTools` | `features/series/series-grid-tools` |
 | The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
-| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem` | `lib/data-grid` |
+| A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it; the rectangle reported to a page's own toolbar | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem`, `onCellRangeChange` | `lib/data-grid` |
 | A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text | `DataGrid`'s `onPaste`, `PastedCell`, `cellsOf` | `lib/data-grid` |
 | Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
 | A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |

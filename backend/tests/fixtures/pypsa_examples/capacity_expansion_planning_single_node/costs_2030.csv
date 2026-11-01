@@ -1,0 +1,29 @@
+technology,parameter,value,unit
+OCGT,FOM,1.7795,%/year
+OCGT,VOM,6.0111,EUR/MWh
+OCGT,efficiency,0.41,per unit
+OCGT,investment,581.3949,EUR/kW
+OCGT,lifetime,25.0,years
+battery inverter,FOM,0.3375,%/year
+battery inverter,efficiency,0.96,per unit
+battery inverter,investment,213.9279,EUR/kW
+battery inverter,lifetime,10.0,years
+battery storage,investment,189.861,EUR/kWh
+battery storage,lifetime,25.0,years
+electrolysis,FOM,4.0,%/year
+electrolysis,efficiency,0.6217,per unit
+electrolysis,efficiency-heat,0.2228,per unit
+electrolysis,investment,1886.0019,EUR/kW_e
+electrolysis,lifetime,25.0,years
+hydrogen storage underground,FOM,0.0,%/year
+hydrogen storage underground,VOM,0.0,EUR/MWh
+hydrogen storage underground,investment,2.6741,EUR/kWh
+hydrogen storage underground,lifetime,100.0,years
+onwind,FOM,1.2167,%/year
+onwind,VOM,1.8033,EUR/MWh
+onwind,investment,1383.3059,EUR/kW
+onwind,lifetime,30.0,years
+solar,FOM,1.9495,%/year
+solar,VOM,0.0134,EUR/MWhel
+solar,investment,683.1462,EUR/kW_e
+solar,lifetime,40.0,years

@@ -103,6 +103,7 @@ export interface SeriesRead {
 	offset: string | null;
 	limit: string | null;
 	version: string | null;
+	components?: string[];
 }
 
 export function serveSeries(
@@ -167,7 +168,9 @@ export function serveTypeSeries(
 				offset: query.get("offset"),
 				limit: query.get("limit"),
 				version: query.get("version"),
+				components: query.getAll("component"),
 			});
+			const only = query.getAll("component");
 			const offset = Number(query.get("offset") ?? 0);
 			const end = offset + Number(query.get("limit") ?? labels.length);
 			return HttpResponse.json({
@@ -176,10 +179,9 @@ export function serveTypeSeries(
 				series: {
 					generators: {
 						p_max_pu: Object.fromEntries(
-							Object.entries(series).map(([name, values]) => [
-								name,
-								values.slice(offset, end),
-							]),
+							Object.entries(series)
+								.filter(([name]) => only.length === 0 || only.includes(name))
+								.map(([name, values]) => [name, values.slice(offset, end)]),
 						),
 					},
 				},

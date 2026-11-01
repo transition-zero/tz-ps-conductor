@@ -5,7 +5,11 @@ from collections.abc import Sequence
 from datetime import datetime
 
 from tz_ps_models import (
+    ComponentSelection,
     CopiedFrom,
+    ImportOutcome,
+    ImportRequest,
+    ImportStatus,
     Job,
     JobAttempt,
     JobStatus,
@@ -13,6 +17,7 @@ from tz_ps_models import (
     NetworkAlias,
     NetworkDiff,
     NetworkDocument,
+    NetworkImport,
     NetworkKey,
     NetworkModel,
     NetworkRecord,
@@ -34,6 +39,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
     ConstraintsChange,
@@ -164,9 +170,15 @@ class ThreadedNetworkWarehouse:
         return await to_thread(self._networks.get_series_index, key, version_id=version_id)
 
     async def get_document(
-        self, key: NetworkKey, *, version_id: VersionId | None = None
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
     ) -> NetworkDocument:
-        return await to_thread(self._networks.get_document, key, version_id=version_id)
+        return await to_thread(
+            self._networks.get_document, key, version_id=version_id, components=components
+        )
 
     async def get_version(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -316,3 +328,31 @@ class ThreadedDurableRunStore:
 
     async def read_count(self, filter: RunFilter | None = None) -> int:
         return await to_thread(self._store.read_count, filter)
+
+
+class ThreadedImportStore:
+    def __init__(self, store: ImportStore) -> None:
+        self._store = store
+
+    async def submit(self, request: ImportRequest) -> NetworkImport:
+        return await to_thread(self._store.submit, request)
+
+    async def get(self, import_id: str) -> NetworkImport:
+        return await to_thread(self._store.get, import_id)
+
+    async def record_dispatch(self, import_id: str, workflow_id: str) -> RecordResult:
+        return await to_thread(self._store.record_dispatch, import_id, workflow_id)
+
+    async def record_redispatch(
+        self, import_id: str, held_by: str, workflow_id: str
+    ) -> RecordResult:
+        return await to_thread(self._store.record_redispatch, import_id, held_by, workflow_id)
+
+    async def list_pending_dispatches(self) -> list[NetworkImport]:
+        return await to_thread(self._store.list_pending_dispatches)
+
+    async def mark_running(self, import_id: str) -> ImportStatus:
+        return await to_thread(self._store.mark_running, import_id)
+
+    async def record_outcome(self, import_id: str, outcome: ImportOutcome) -> RecordResult:
+        return await to_thread(self._store.record_outcome, import_id, outcome)

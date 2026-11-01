@@ -1,46 +1,19 @@
-import { CursorTextIcon } from "@phosphor-icons/react";
 import {
 	type QueryClient,
 	useQuery,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Link, notFound } from "@tanstack/react-router";
+import { Link, notFound, redirect } from "@tanstack/react-router";
 import { cn } from "cn";
-import {
-	createContext,
-	useCallback,
-	useContext,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
-import { TextEditor } from "#/features/components/grid/editors";
+import { useMemo } from "react";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
-import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import {
-	singular,
-	typeLabel,
-	typeMaps,
-} from "#/features/components/type-label";
-import { useUndoHistory } from "#/features/components/undo-history";
+import { singular, typeLabel } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { Mono } from "#/features/networks/time-axis-fields";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
-import {
-	type CellRange,
-	cellsOf,
-	DataGrid,
-	type DataGridCellProps,
-	type DataGridColumn,
-	type DataGridEditorProps,
-	type DataGridMenuItem,
-	type GridCell,
-	type PastedCell,
-} from "#/lib/data-grid";
+import { DataGrid, type DataGridColumn } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
-import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import { getGetNetworkSuspenseQueryOptions } from "#/sdk/generated/networks/networks";
 import {
@@ -57,31 +30,18 @@ import {
 	PageHeaderTitle,
 } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
-import { readValue } from "./csv";
 import {
-	badCells,
-	type CellEdit,
-	changedSeries,
-	fallbackOf,
-	type SeriesCells,
-	withEdits,
-} from "./series-draft";
-import { SeriesDraftBar } from "./series-draft-bar";
-import {
-	editSeriesDraft,
-	readSeriesDraft,
-	useSeriesDraft,
-	writeSeriesDraft,
-} from "./series-draft-store";
-import { CellProblems } from "./series-grid-tools";
+	CELL_CLASSES,
+	type Column,
+	rowId,
+	type TimestepRow,
+	timestepRows,
+	ValueCell,
+} from "./series-cells";
+import type { SeriesCells } from "./series-draft";
 import { attributeSeriesQueryOptions, versionParams } from "./series-read";
-import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
-import {
-	DownloadAllButton,
-	UploadAllButton,
-	WideTemplateButton,
-	wideTemplate,
-} from "./wide-series-actions";
+import { ReadOnlyBadge, ShownVersion } from "./shown-version";
+import { DownloadAllButton } from "./wide-series-actions";
 
 // Without `version`, the network's current version.
 export interface SeriesGridSearch {
@@ -130,10 +90,15 @@ export async function loadSeriesGridPage(
 			),
 		]);
 		const field = description.fields.find((item) => item.name === attribute);
-		if (
-			field === undefined ||
-			!(isSeriesCapable(field) || isOutputSeries(field))
-		) {
+		if (field !== undefined && isSeriesCapable(field)) {
+			throw redirect({
+				to: "/projects/$project/networks/$name/components/$type/series",
+				params: { project, name: network, type },
+				search: { attribute, ...(version === undefined ? {} : { version }) },
+				replace: true,
+			});
+		}
+		if (field === undefined || !isOutputSeries(field)) {
 			throw notFound();
 		}
 		void queryClient.prefetchQuery(
@@ -148,139 +113,11 @@ export async function loadSeriesGridPage(
 	}
 }
 
-type CellState = "held" | "fallback" | "empty" | "edited" | "invalid";
-
-interface Cell {
-	text: string;
-	state: CellState;
-}
-
-interface TimestepRow {
-	index: number;
-	label: string;
-	cells: Record<string, Cell>;
-}
-
-interface Column {
-	component: string;
-	held: readonly ExtendedFloat[] | undefined;
-	fallback: ExtendedFloat | undefined;
-}
-
-const CELL_CLASSES: Record<CellState, string | undefined> = {
-	held: undefined,
-	fallback: "text-muted-foreground",
-	empty: undefined,
-	edited: "bg-warning-accent/15! font-semibold",
-	invalid:
-		"bg-destructive/15! font-semibold text-destructive ring-1 ring-destructive ring-inset",
-};
-
-function cellOf(
-	{ held, fallback }: Column,
-	index: number,
-	edited: string | undefined,
-): Cell {
-	if (edited !== undefined) {
-		return {
-			text: edited,
-			state: readValue(edited) === undefined ? "invalid" : "edited",
-		};
-	}
-	const value = held?.[index];
-	if (value !== undefined) {
-		return { text: String(value), state: "held" };
-	}
-	return fallback === undefined
-		? { text: "", state: "empty" }
-		: { text: String(fallback), state: "fallback" };
-}
-
-function timestepRows(
-	labels: readonly string[],
-	columns: readonly Column[],
-	edits: Readonly<Record<string, SeriesCells>>,
-): TimestepRow[] {
-	return labels.map((label, index) => ({
-		index,
-		label,
-		cells: Object.fromEntries(
-			columns.map((column) => [
-				column.component,
-				cellOf(column, index, edits[column.component]?.[index]),
-			]),
-		),
-	}));
-}
-
-function ValueCell({ data, colDef }: DataGridCellProps<TimestepRow>) {
-	const cell =
-		colDef?.colId === undefined ? undefined : data?.cells[colDef.colId];
-	return (
-		<span aria-invalid={cell?.state === "invalid" || undefined}>
-			{cell?.text}
-		</span>
-	);
-}
-
-const rowId = (row: TimestepRow) => String(row.index);
-
-const SeriesEditContext = createContext<
-	| { write: (cells: readonly PastedCell[]) => void; names: readonly string[] }
-	| undefined
->(undefined);
-
-function SeriesCellEditor({
-	row,
-	colId,
-	close,
-	cell,
-	range,
-}: DataGridEditorProps<TimestepRow>) {
-	const scope = useContext(SeriesEditContext);
-	if (scope === undefined) {
-		throw new Error("A series cell editor renders inside SeriesEditContext.");
-	}
-	const { write, names } = scope;
-	const edit = (text: string) =>
-		write([{ rowId: String(row.index), colId, text }]);
-	return (
-		<TextEditor
-			label={`${colId} at ${row.label}`}
-			initial={row.cells[colId]?.text ?? ""}
-			numeric
-			cell={cell}
-			check={(text) => ({ value: text })}
-			onCommit={(text) => edit(String(text))}
-			onCommitAll={(text) => {
-				const values = valueColumns(range, names);
-				if (values === undefined) {
-					edit(text);
-				} else {
-					write(cellsOf(values, () => text));
-				}
-			}}
-			close={close}
-		/>
-	);
-}
-
-function valueColumns(
-	range: CellRange | undefined,
-	components: readonly string[],
-): CellRange | undefined {
-	const colIds =
-		range?.colIds.filter((colId) => components.includes(colId)) ?? [];
-	return range === undefined || colIds.length === 0
-		? undefined
-		: { rowIds: range.rowIds, colIds };
-}
-
 const isOutputSeries = (field: FieldDescription) =>
 	field.is_output && field.series_support !== "none";
 
-const NO_EDITS: Record<string, SeriesCells> = {};
-
+// An output's series for every component of the type, read-only: a solve's series are
+// read from the whole results body, so paging them saves no read.
 export function SeriesGridPage({
 	project,
 	network,
@@ -297,103 +134,39 @@ export function SeriesGridPage({
 	const { data: networkRead } = useSuspenseQuery(
 		getGetNetworkSuspenseQueryOptions(project, network, versionParams(version)),
 	);
-	const { data: current } = useSuspenseQuery(
-		getGetNetworkSuspenseQueryOptions(project, network),
-	);
 	const { framework } = networkRead;
 	const { data: description } = useSuspenseQuery(
 		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-	);
-	const { data: types } = useSuspenseQuery(
-		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 	);
 	const { data: saved } = useSuspenseQuery(
 		componentRowsQueryOptions(project, network, type, version),
 	);
 	const field = description.fields.find((item) => item.name === attribute);
-	const readOnly =
-		field === undefined ||
-		isReadOnly(field, networkRead.version_id, current.version_id);
 	const series = useQuery(
 		attributeSeriesQueryOptions(
 			{ project, network, type, attribute, version },
 			saved.items.length,
-			field?.is_output,
+			true,
 		),
 	);
-	const loaded = useSeriesDraft(project, network);
-	const draft = loaded?.draft;
-	const edits =
-		(readOnly ? undefined : draft?.changes[type]?.[attribute]) ?? NO_EDITS;
-	const typeNames = useMemo(() => typeMaps(types.items).names, [types]);
-
 	const held = series.data;
 	const sources = useMemo<Column[]>(
 		() =>
-			field === undefined
-				? []
-				: saved.items.map((body) => ({
-						component: body.name,
-						held: held?.series[body.name],
-						fallback: field.is_output
-							? undefined
-							: fallbackOf(field, body[attribute]),
-					})),
-		[field, saved, held, attribute],
+			saved.items.map((body) => ({
+				component: body.name,
+				held: held?.series[body.name],
+				fallback: undefined,
+			})),
+		[saved, held],
 	);
 	const rows = useMemo(
-		() => timestepRows(held?.timesteps ?? [], sources, edits),
-		[held, sources, edits],
-	);
-	const base = held?.version_id;
-	const history = useUndoHistory(
-		`${project}/${network}`,
-		draft,
-		() => readSeriesDraft(project, network)?.draft,
-		(before) => writeSeriesDraft(project, network, before),
-	);
-	const { undoable } = history;
-	const apply = useCallback(
-		(edits: readonly CellEdit[]) => {
-			if (base === undefined || edits.length === 0) {
-				return;
-			}
-			undoable(() =>
-				editSeriesDraft(project, network, (current) =>
-					withEdits(current, base, type, attribute, edits),
-				),
-			);
-		},
-		[undoable, base, project, network, type, attribute],
+		() => timestepRows(held?.timesteps ?? [], sources, NO_EDITS),
+		[held, sources],
 	);
 	const names = useMemo(
 		() => sources.map(({ component }) => component),
 		[sources],
 	);
-	// Read through a ref so a write does not rebuild the columns, which would close an
-	// open editor.
-	const latest = useRef({ rows });
-	useLayoutEffect(() => {
-		latest.current = { rows };
-	});
-	const write = useCallback(
-		(cells: readonly PastedCell[]) => {
-			const { rows } = latest.current;
-			apply(
-				cells.flatMap(({ rowId, colId, text }) => {
-					const row = rows[Number(rowId)];
-					const shown = row?.cells[colId];
-					return row === undefined ||
-						shown === undefined ||
-						text.trim() === shown.text
-						? []
-						: [{ component: colId, index: row.index, text }];
-				}),
-			);
-		},
-		[apply],
-	);
-	const editScope = useMemo(() => ({ write, names }), [write, names]);
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
 			{
@@ -419,226 +192,103 @@ export function SeriesGridPage({
 					numeric: true,
 					sortable: false,
 					width: 180,
-					editable: !readOnly,
-					...(readOnly ? {} : { editor: SeriesCellEditor }),
 					cellClass: (row) =>
 						cn(row && CELL_CLASSES[row.cells[component]?.state ?? "empty"]),
 				}),
 			),
 		],
-		[sources, field, readOnly],
-	);
-
-	const labelList = held?.timesteps ?? [];
-	const [goTo, setGoTo] = useState<GridCell>();
-	const clear = useCallback(
-		(cleared: CellRange) => {
-			const range = valueColumns(cleared, names);
-			if (range === undefined) {
-				return;
-			}
-			const fallbacks = new Map(
-				sources.map(({ component, fallback }) => [
-					component,
-					fallback === undefined ? "" : String(fallback),
-				]),
-			);
-			write(cellsOf(range, (colId) => fallbacks.get(colId) ?? ""));
-		},
-		[names, sources, write],
-	);
-	const fillDown = (range: CellRange) => {
-		const [first] = range.rowIds;
-		if (first === undefined) {
-			return;
-		}
-		write(
-			cellsOf(
-				{ rowIds: range.rowIds.slice(1), colIds: range.colIds },
-				(colId) => rows[Number(first)]?.cells[colId]?.text ?? "",
-			),
-		);
-	};
-	const [setting, setSetting] = useState<CellRange>();
-	const menuItems = (range: CellRange): DataGridMenuItem[] =>
-		readOnly
-			? []
-			: [
-					{
-						label: "Set selected cells…",
-						icon: <CursorTextIcon />,
-						onSelect: () => setSetting(range),
-					},
-				];
-	const problems = badCells(edits);
-	const elsewhere =
-		changedSeries(draft).reduce(
-			(count, { cells }) =>
-				count +
-				Object.values(cells).filter((text) => readValue(text) === undefined)
-					.length,
-			0,
-		) - problems.length;
-
-	const editedCount = Object.values(edits).reduce(
-		(count, cells) => count + Object.keys(cells).length,
-		0,
+		[sources, field],
 	);
 	const labels = held?.timesteps.length ?? networkRead.timesteps?.length ?? 0;
 
 	return (
-		<>
-			{draft !== undefined && !readOnly && (
-				<SeriesDraftBar
-					network={networkRead}
-					draft={draft}
-					typeNames={typeNames}
-					history={history}
-				/>
-			)}
-			<PageBody>
-				<PageHeader>
-					<PageHeaderHeading>
-						<PageHeaderTitle className="flex items-baseline gap-2">
-							<Mono>{attribute}</Mono>{" "}
-							<span className="font-normal text-base text-muted-foreground">
-								by timestep,{" "}
-								{plural(
-									saved.items.length,
-									singular(description.component_type),
-									typeLabel(type),
-								)}
-							</span>
-						</PageHeaderTitle>
-						<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
-							<Link
-								to="/projects/$project/networks/$name"
-								params={{ project, name: network }}
-								className="text-link"
-							>
-								{network}
-							</Link>
-							<Badge
-								variant="outline"
-								className="font-mono"
-								render={
-									<Link
-										to="/projects/$project/networks/$name/components/$type"
-										params={{ project, name: network, type }}
-									/>
-								}
-							>
-								{type}
-							</Badge>
-							<span>
-								{[field?.unit, `${formatCount(labels)} timesteps`]
-									.filter(Boolean)
-									.join(" · ")}
-							</span>
-							{readOnly && (
-								<>
-									<ReadOnlyBadge />
-									{networkRead.version_id != null && (
-										<ShownVersion
-											project={project}
-											network={network}
-											versionId={networkRead.version_id}
-										/>
-									)}
-								</>
+		<PageBody>
+			<PageHeader>
+				<PageHeaderHeading>
+					<PageHeaderTitle className="flex items-baseline gap-2">
+						<Mono>{attribute}</Mono>{" "}
+						<span className="font-normal text-base text-muted-foreground">
+							by timestep,{" "}
+							{plural(
+								saved.items.length,
+								singular(description.component_type),
+								typeLabel(type),
 							)}
-						</PageHeaderSubtitle>
-					</PageHeaderHeading>
-				</PageHeader>
-				{series.isError ? (
-					<Alert variant="destructive">
-						<AlertTitle>Could not read the series.</AlertTitle>
-						<AlertDescription>
-							{readProblem(series.error)?.detail ?? "Try again later."}
-						</AlertDescription>
-					</Alert>
-				) : held === undefined || (!readOnly && loaded === undefined) ? (
-					<Skeleton className="h-64 w-full" />
-				) : (
-					<SeriesEditContext value={editScope}>
-						{!readOnly && (
-							<CellProblems
-								cells={problems}
-								labels={labelList}
-								elsewhere={elsewhere}
-								onGoTo={({ component, index }) =>
-									setGoTo({ rowId: String(index), colId: component })
-								}
+						</span>
+					</PageHeaderTitle>
+					<PageHeaderSubtitle className="flex flex-wrap items-center gap-2">
+						<Link
+							to="/projects/$project/networks/$name"
+							params={{ project, name: network }}
+							className="text-link"
+						>
+							{network}
+						</Link>
+						<Badge
+							variant="outline"
+							className="font-mono"
+							render={
+								<Link
+									to="/projects/$project/networks/$name/components/$type"
+									params={{ project, name: network, type }}
+								/>
+							}
+						>
+							{type}
+						</Badge>
+						<span>
+							{[field?.unit, `${formatCount(labels)} timesteps`]
+								.filter(Boolean)
+								.join(" · ")}
+						</span>
+						<ReadOnlyBadge />
+						{networkRead.version_id != null && (
+							<ShownVersion
+								project={project}
+								network={network}
+								versionId={networkRead.version_id}
 							/>
 						)}
-						<DataGrid
-							key={`${project}/${network}/${type}/${attribute}`}
-							columns={columns}
-							rows={rows}
-							rowId={rowId}
-							focusCell={goTo}
-							cellRange
-							menuItems={menuItems}
-							{...(!readOnly && {
-								onPaste: write,
-								onCellRangeClear: clear,
-								onCellRangeFillDown: fillDown,
-								onUndo: history.undo,
-							})}
-							actions={
-								<>
-									{field !== undefined && (
-										<>
-											{!readOnly && (
-												<WideTemplateButton
-													template={wideTemplate(type, field, names)}
-													labels={networkRead.timesteps ?? []}
-												/>
-											)}
-											<DownloadAllButton
-												network={networkRead}
-												type={type}
-												field={field}
-												components={names}
-												version={version}
-											/>
-											{!readOnly && (
-												<UploadAllButton
-													network={networkRead}
-													type={type}
-													componentType={description.component_type}
-													field={field}
-													components={names}
-												/>
-											)}
-										</>
-									)}
-								</>
-							}
-							filterPlaceholder="Filter timesteps…"
-							summary={
-								editedCount === 0
-									? undefined
-									: `${plural(editedCount, "cell")} edited`
-							}
-							empty={
-								<p className="text-muted-foreground text-sm">
-									{network} has no time axis.
-								</p>
-							}
-						/>
-					</SeriesEditContext>
-				)}
-			</PageBody>
-			<SetCellsDialog
-				open={setting !== undefined}
-				onClose={() => setSetting(undefined)}
-				onSet={(text) => {
-					if (setting !== undefined) {
-						write(cellsOf(setting, () => text));
+					</PageHeaderSubtitle>
+				</PageHeaderHeading>
+			</PageHeader>
+			{series.isError ? (
+				<Alert variant="destructive">
+					<AlertTitle>Could not read the series.</AlertTitle>
+					<AlertDescription>
+						{readProblem(series.error)?.detail ?? "Try again later."}
+					</AlertDescription>
+				</Alert>
+			) : held === undefined ? (
+				<Skeleton className="h-64 w-full" />
+			) : (
+				<DataGrid
+					key={`${project}/${network}/${type}/${attribute}`}
+					columns={columns}
+					rows={rows}
+					rowId={rowId}
+					cellRange
+					actions={
+						field !== undefined && (
+							<DownloadAllButton
+								network={networkRead}
+								type={type}
+								field={field}
+								components={names}
+								version={version}
+							/>
+						)
 					}
-				}}
-			/>
-		</>
+					filterPlaceholder="Filter timesteps…"
+					empty={
+						<p className="text-muted-foreground text-sm">
+							{network} has no time axis.
+						</p>
+					}
+				/>
+			)}
+		</PageBody>
 	);
 }
+
+const NO_EDITS: Record<string, SeriesCells> = {};

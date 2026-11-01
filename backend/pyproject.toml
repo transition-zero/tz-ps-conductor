@@ -6,10 +6,8 @@ requires-python = ">=3.13,<3.15"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.7",
-    # The sqlite extra, not the bare package: this package calls build_run_store, which
-    # constructs the SQLite adapter unconditionally, so that driver is required rather
-    # than optional. duckdb needs no extra; it is a plain warehouse dependency.
-    "tz-ps-datawarehouse[sqlite]",
+    # The bare package: the database extra below decides which driver is installed.
+    "tz-ps-datawarehouse",
     # The composition root is the one package that may name an object store adapter.
     "tz-ps-local-objectstore",
     "tz-ps-ports",
@@ -39,6 +37,10 @@ pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 calliope = ["tz-ps-calliope", "tz-ps-reader-calliope[yaml]", "tz-ps-solver-calliope"]
 # Read a Calliope NetCDF file without Calliope itself, as pypsa-import does for PyPSA.
 calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
+# The database, named as `DATABASE` names it for the image and `make serve`. A
+# deployment installs exactly one; `git` is the default and keeps its runs in SQLite.
+git = ["tz-ps-datawarehouse[sqlite]"]
+postgresql = ["tz-ps-datawarehouse[postgresql]"]
 # No `http` extra: tz-ps-http depends on this package, so an extra here would make
 # the two depend on each other. Install the API with `uv sync --package tz-ps-http`.
 
@@ -66,6 +68,9 @@ dev = [
     "nbstripout>=0.8",
     "pre-commit>=4.6.2",
     "radon>=6",
+    # 3.8 is the first with process_isolation = "forkserver", which ci_scripts/mutation_kit
+    # needs: forked from the suite's own process, a worker hangs in Polars and in HiGHS.
+    "mutmut>=3.8.0",
     "pyyaml>=6",
     "types-pyyaml>=6.0.12.20260724",
     "pandas-stubs~=3.0.5",
@@ -99,9 +104,13 @@ packages = ["src/tz_ps_composer"]
 # is real.
 testpaths = ["tests", "libs"]
 addopts = ["--import-mode=importlib"]
+# pytest's own defaults, and mutmut's copy of a package (`make mutation-check`).
+norecursedirs = ["*.egg", ".*", "_darcs", "build", "CVS", "dist", "node_modules", "venv", "{arch}", "mutants"]
 markers = [
     "slow: spawns a subprocess and kills it; seconds rather than milliseconds",
+    "pypsa_coverage: runs a PyPSA coverage port; skipped unless --pypsa-coverage is given",
     "calliope: a Calliope test, run by CI's Calliope shard alone (see conftest.py)",
+    "inspects_code: reads names, signatures or stack frames, which mutmut changes, so mutation runs leave it out",
 ]
 
 [tool.ruff]
@@ -123,6 +132,8 @@ ignore = ["UP040", "UP046", "UP047"]
 
 [tool.mypy]
 strict = true
+# mutmut's copy of a package (`make mutation-check`), which git ignores and mypy does not.
+exclude = ["/mutants/"]
 # Each source root is a package base so files map to their real import names
 # (tz_ps_composer, tz_ps_pypsa, ...) rather than src.*/libs.*. Without this,
 # the app's tests/conftest.py and a member's libs/*/tests/conftest.py both

@@ -8,6 +8,7 @@ function; a test binds its leading arguments with ``functools.partial``.
 from __future__ import annotations
 
 import logging
+import mmap
 import os
 import pickle
 import signal
@@ -36,6 +37,7 @@ HEARTBEATS = "heartbeats"
 ATTEMPTS = "attempts"
 _WAIT_SECONDS = 10.0
 _BEAT_SECONDS = 0.02
+_TOUCH_BLOCK_BYTES = 16 * 1024**2
 
 # Named, not __name__: a test package is not one that configure_logging sets up.
 logger = logging.getLogger("stand-in-solve")
@@ -154,6 +156,35 @@ def leave_a_thread_running(
 
     def _solve(given: SolveRequest) -> NetworkHandover:
         threading.Thread(target=time.sleep, args=(seconds,), daemon=False).start()
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
+def build_an_untouched_reservation(
+    reserved_bytes: int, request: SolveRequestRecord, directory: Path, log: SolverLog
+) -> PreparedSolve:
+    """POSIX only. Private, so ``RLIMIT_DATA`` counts it on Linux too."""
+
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        reserved = mmap.mmap(-1, reserved_bytes, flags=mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS)
+        reserved.close()
+        return given.output_handover
+
+    return build_prepared_solve_with(_solve, request, log)
+
+
+def build_a_held_footprint(
+    touched_bytes: int,
+    hold_seconds: float,
+    request: SolveRequestRecord,
+    directory: Path,
+    log: SolverLog,
+) -> PreparedSolve:
+    def _solve(given: SolveRequest) -> NetworkHandover:
+        held = [b"\x01" * _TOUCH_BLOCK_BYTES for _ in range(touched_bytes // _TOUCH_BLOCK_BYTES)]
+        time.sleep(hold_seconds)
+        del held
         return given.output_handover
 
     return build_prepared_solve_with(_solve, request, log)

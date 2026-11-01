@@ -78,6 +78,9 @@ class _KeptLog:
     def write_log_record(self, record: logging.LogRecord) -> None:
         pass
 
+    def write_footprint_ceiling(self, ceiling_bytes: int) -> None:
+        pass
+
 
 def _solver(
     tmp_path: Path, build_prepared_solve: PreparedSolveFactory, inner: _Inner | None = None
@@ -158,6 +161,49 @@ def test_running_out_of_memory_in_the_process_is_raised_against_its_limit(tmp_pa
     assert (raised.value.reason, raised.value.detail) == (
         FailureReason.OUT_OF_MEMORY,
         "the solve went over its memory limit of 16.0 GiB",
+    )
+
+
+_SMALL_LIMIT_BYTES = 256 * 1024**2
+
+
+def _solver_under_a_small_limit(
+    tmp_path: Path, build_prepared_solve: PreparedSolveFactory
+) -> LocalProcessSolver:
+    settings = SolveProcessSettings(
+        build_prepared_solve, tmp_path / "work", _SMALL_LIMIT_BYTES, _POLL_SECONDS
+    )
+    return LocalProcessSolver(_Inner(), settings)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_memory_a_solve_reserves_and_never_touches_is_not_counted_against_its_limit(
+    tmp_path: Path,
+) -> None:
+    request = _request()
+    build_prepared_solve = functools.partial(
+        stand_ins.build_an_untouched_reservation, 3 * _SMALL_LIMIT_BYTES // 2
+    )
+
+    handover = _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(request)
+
+    assert handover is request.output_handover
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_solve_that_uses_more_than_its_limit_is_out_of_memory_against_the_limit(
+    tmp_path: Path,
+) -> None:
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_held_footprint, 3 * _SMALL_LIMIT_BYTES // 2, _TIMEOUT_SECONDS / 4
+    )
+
+    with pytest.raises(SolveError) as raised:
+        _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request())
+
+    assert (raised.value.reason, raised.value.detail) == (
+        FailureReason.OUT_OF_MEMORY,
+        "the solve went over its memory limit of 256.0 MiB",
     )
 
 

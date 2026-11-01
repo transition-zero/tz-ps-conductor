@@ -60,7 +60,9 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make test-bdd` | The acceptance scenarios only, printed as Given/When/Then. |
 | `make test-bdd-postgresql` | The acceptance scenarios with PostgreSQL as the default and the versioned warehouse. |
 | `make coverage` | pytest with coverage. |
+| `make pypsa-coverage` | Run the PyPSA coverage ports, which CI leaves out. `docs/examples/pypsa/COVERAGE.md` says how to run them and read the result. |
 | `make maintainability` | radon maintainability gate (fails below grade A). |
+| `make mutation-check` | Every test that fails only under mutmut, by package (`PACKAGE=<name>` for one). |
 | `make registry` | Regenerate the PyPSA component registry artifact from the pinned version. |
 | `make registry-check` | Verify the committed registry matches the pinned version (CI drift check). |
 | `make registry-narrowing-check` | Refuse a bump where an attribute accepts less than before (CI gate). |
@@ -73,7 +75,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA framework, solver and runtime) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -110,6 +112,18 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   a feature file the `@calliope` tag. One that misses its mark fails on every other
   shard. Do not guard one with a `skipif` on `find_spec("calliope")` in `tests/`: the
   mark skips it where Calliope is absent.
+- **The PyPSA coverage ports run on demand, not in CI** (owner, 2026-10-21). The notebooks
+  under `docs/examples/pypsa/`, except example-3, back `docs/examples/pypsa/COVERAGE.md`.
+  `tests/test_examples_notebooks.py` marks them `pypsa_coverage`, and `tests/conftest.py`
+  skips them unless `--pypsa-coverage` is given, which `make pypsa-coverage` passes. Update
+  `COVERAGE.md` only when a run shows that a gap closed or changed. Do not record the date
+  or commit of a run in it.
+- **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
+  never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
+  folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
+- **A test that reads names, signatures or stack frames takes
+  `@pytest.mark.inspects_code`,** because mutmut's wrappers change all three; a mutation
+  run leaves it out. `make mutation-check` lists a test that needs it.
 - **A fixture more than one workspace member needs goes in `libs/tz_ps_testing`,** never
   in another member's `conftest.py`. A suite's own shared fixtures go in its
   `tests/conftest.py`, not in a test module.
@@ -154,6 +168,16 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   contract does not carry it: `tz-ps-datawarehouse`'s `sqlite` and `postgresql`. A package
   whose own code builds such an adapter depends on the extra, as
   `tz-ps-composer-backend` does on `sqlite` for `build_run_store`.
+- **A deployment installs one database, the one `DATABASE` names.** The root package's
+  `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
+  names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
+  `scripts/serve.sh`. Only the `git` image installs git, and only the `postgresql` image
+  the driver and DuckDB's `postgres` extension. `serve.sh` syncs with `--no-dev`, because a
+  member's test packages install both databases. The published wheel installs `git` with
+  no extra, through `tz-ps-app`, and offers `postgresql` as its one extra:
+  `PUBLISHED_EXTRAS` in `generate_release_manifest.py` names it, and every other extra is
+  folded in. A `POSTGRESQL` warehouse built without its driver raises
+  `PostgresqlDriverNotInstalledError`, which names the extra.
 - **One distribution holds one object store backend, and names it.** An S3 or GCS adapter
   arrives as its own `tz_ps_s3_objectstore` or `tz_ps_gcs_objectstore`, never as an extra
   of `tz_ps_local_objectstore`.
@@ -215,7 +239,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **One `Persistence` holds the warehouse, the run store and the import store.**
   `get_persistence()` builds it once through `datawarehouse.build_persistence`;
   `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
-  it. For a `POSTGRESQL` warehouse the warehouse and the run store share one engine, so
+  it. For a `POSTGRESQL` warehouse all three share one engine, so
   `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
@@ -302,7 +326,8 @@ section keeps only what none of them states.
   the run's `NetworkRef` names the version it loaded. A project or network `DELETE` takes
   no `If-Match`, because its storage takes no guard.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
-  and `offset` beside `items`.** `RunLogLimit` is not `PageLimit`: its 10,000 is the
+  and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
+  instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
   default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
   `NetworkRef`, `SolveOption`), so a change to that model is a contract change.
@@ -341,9 +366,11 @@ section keeps only what none of them states.
   DBOS checkpoint, and a one-field dataclass would write `{"value": "a/b"}`.
 - **No stored text holds the NUL character.** `StorableText` / `validate_storable_text`
   is the one check. Apply it to every new stored text, in a model, an HTTP schema or a
-  warehouse argument; do not write a second check. A solver log line is the one exception:
-  `LogLine` replaces each NUL with U+FFFD, because a solver may write any character and a
-  refused line would cost its whole batch.
+  warehouse argument; do not write a second check. Two texts replace each NUL with U+FFFD
+  through `normalise_storable_text` instead, because a refusal would lose more than the
+  text: a solver log line (`LogLine`), whose refusal would cost its whole batch, and an
+  import's failure detail (`ImportOutcome.detail`), which can quote the file and whose
+  refusal would cost the import its outcome.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,
@@ -459,6 +486,11 @@ The run and job contracts are the `RunStore` docstrings
   `if __name__ == "__main__":`,** because each solve runs in a child started with
   `spawn`, which imports the parent's `__main__`. `tz-ps-composer serve` and `uvicorn`
   do.
+- **On a `POSTGRESQL` warehouse, DBOS keeps its checkpoints in the warehouse's database,**
+  in its own `dbos` schema, so a deployment has one database and no `state` directory.
+  `build_workflows_url` answers `StorageConfig.warehouse_libpq_url`, the warehouse URL
+  without `+asyncpg`, because DBOS connects through psycopg. DBOS creates and migrates
+  that schema itself at launch, so the database role needs `CREATE` on the database.
 - **The solve process reads its config through the inherited `TZ_PS_COMPOSER_CONFIG`.**
   Only `StorageConfig` is passed to it; anything else the API holds in memory and not in
   that variable, the child never sees.

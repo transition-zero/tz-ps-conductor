@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import itertools
 import math
-import unicodedata
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from typing import Annotated, Any, TypeVar
@@ -30,6 +29,7 @@ from tz_ps_models import (
     UNASSIGNED_PROJECT_TOKEN,
     AttributeFailure,
     ComponentModel,
+    ComponentSelection,
     ComponentType,
     ConstraintCheck,
     CopiedFrom,
@@ -230,6 +230,7 @@ SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(valid
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
+ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
 RunFilterQuery = Annotated[str | None, Query(min_length=1)]
 RunLogAfter = Annotated[int | None, Query(ge=0)]
@@ -1909,7 +1910,8 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
     description=(
         "One page of the components of one type, by name. `name_prefix` keeps the "
         "components whose name starts with it, ignoring case and full- or half-width "
-        "forms (NFKC, then casefold), before paging."
+        "forms (NFKC, then casefold), before paging. Without `limit`, the page holds every "
+        "component it keeps."
     ),
 )
 def list_components(
@@ -1919,29 +1921,27 @@ def list_components(
     projects: ProjectsDep,
     response: Response,
     version: VersionQuery = None,
-    limit: PageLimit = 50,
+    limit: ComponentPageLimit = None,
     offset: PageOffset = 0,
     name_prefix: str = "",
 ) -> schemas.ComponentPage:
-    no_series = _get_network_no_series(project, name, projects, version)
-    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
-    prefix = _fold_name(name_prefix)
-    components = [
-        component
-        for component in no_series.list_components(
-            _get_path_component_type(spellings, component_type).name
-        )
-        if _fold_name(component.name).startswith(prefix)
-    ]
-    version_id = no_series.record.version.version_id
+    holder = projects.get(project)
+    # The framework names the declared type, which the warehouse needs before it reads.
+    framework_name = holder.get_network_record(name, version_id=version).framework_name
+    spellings = ComponentTypeSpellings.build_for_framework(framework_name)
+    declared = _get_path_component_type(spellings, component_type)
+    page = holder.get_network_no_series(
+        name,
+        version_id=version,
+        components=ComponentSelection(declared.name, name_prefix, limit, offset),
+    )
+    assert page.component_total is not None  # a selected read always counts its matches
+    version_id = page.record.version.version_id
     _set_etag(response, version_id)
     return schemas.ComponentPage(
         version_id=version_id,
-        items=[
-            _build_component_body(component, spellings)
-            for component in components[offset : offset + limit]
-        ],
-        total=len(components),
+        items=[_build_component_body(component, spellings) for component in page.components],
+        total=page.component_total,
         limit=limit,
         offset=offset,
     )
@@ -2486,10 +2486,6 @@ def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> No
     see that refusal after re-reading."""
     if if_match is not None and if_match != _get_version_id(network):
         raise PreconditionFailedError(if_match, _get_version_id(network))
-
-
-def _fold_name(name: str) -> str:
-    return unicodedata.normalize("NFKC", name).casefold()
 
 
 def _get_version_id(network: Network) -> str:

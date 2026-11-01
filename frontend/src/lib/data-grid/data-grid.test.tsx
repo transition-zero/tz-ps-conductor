@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { captureDownloads } from "#/test/download";
@@ -769,5 +770,57 @@ describe("selection", () => {
 		expect(
 			screen.queryByTestId(gridTestId.selectionColumnCheckbox("p2")),
 		).not.toBeInTheDocument();
+	});
+});
+
+describe("a header's end content", () => {
+	const withEnd = (end: ReactNode): DataGridColumn<Plant>[] => [
+		{ field: "name", headerName: "Name" },
+		{ field: "technology", headerName: "Technology", headerEnd: end },
+		{ field: "capacity", headerName: "Capacity" },
+	];
+
+	test("Tab from a header whose end holds no control moves to the next header", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={withEnd(<span>2 series</span>)}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+		const user = userEvent.setup();
+		const technology = await screen.findByTestId(
+			gridTestId.headerCell("technology"),
+		);
+		technology.focus();
+
+		// Act
+		await user.tab();
+
+		// Assert
+		expect(screen.getByTestId(gridTestId.headerCell("capacity"))).toHaveFocus();
+	});
+
+	test("Shift+Tab from the control in a header's end returns to that header", async () => {
+		// Arrange
+		renderWithQuery(
+			<DataGrid
+				columns={withEnd(<a href="/series">2 series</a>)}
+				rows={PLANTS}
+				rowId={plantId}
+			/>,
+		);
+		const user = userEvent.setup();
+		const technology = await screen.findByTestId(
+			gridTestId.headerCell("technology"),
+		);
+		(await screen.findByRole("link", { name: "2 series" })).focus();
+
+		// Act
+		await user.tab({ shift: true });
+
+		// Assert
+		expect(technology).toHaveFocus();
 	});
 });

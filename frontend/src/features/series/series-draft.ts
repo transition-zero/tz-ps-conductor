@@ -57,6 +57,29 @@ export function withEdits(
 	return { baseVersion: draft?.baseVersion ?? baseVersion, changes };
 }
 
+export function withoutSeries(
+	draft: SeriesDraft | undefined,
+	type: string,
+	attribute: string,
+	component: string,
+): SeriesDraft | undefined {
+	if (draft === undefined) {
+		return undefined;
+	}
+	const changes = structuredClone(draft.changes);
+	const attributes = changes[type];
+	if (attributes?.[attribute] !== undefined) {
+		delete attributes[attribute][component];
+		if (Object.keys(attributes[attribute]).length === 0) {
+			delete attributes[attribute];
+		}
+		if (Object.keys(attributes).length === 0) {
+			delete changes[type];
+		}
+	}
+	return { ...draft, changes };
+}
+
 export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 	return Object.entries(draft?.changes ?? {}).flatMap(([type, attributes]) =>
 		Object.entries(attributes).flatMap(([attribute, components]) =>

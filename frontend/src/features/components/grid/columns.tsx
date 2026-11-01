@@ -1,6 +1,7 @@
 import {
 	ArrowCounterClockwiseIcon,
 	CaretDownIcon,
+	ChartLineIcon,
 	CopyIcon,
 	PencilSimpleIcon,
 	PlusIcon,
@@ -14,6 +15,7 @@ import {
 	type DataGridColumn,
 	startEditing,
 } from "#/lib/data-grid";
+import { plural } from "#/lib/format-number";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "#/sdk/generated/model/fieldReference";
 import { Badge } from "#/ui/components/badge";
@@ -44,8 +46,8 @@ import {
 import { isEditing, useGridScope } from "./grid-scope";
 
 // What a read-only grid needs: links and series chips, no editing. With `openSeries`
-// a chip opens its series, and in an editing grid a saved row's empty
-// series-capable cell offers one.
+// a chip opens its series, and in an editing grid a row's empty series-capable cell
+// offers one, disabled until the component is saved.
 export interface ViewContext {
 	project: string;
 	network: string;
@@ -107,6 +109,46 @@ function timestepsOf(
 }
 
 const seriesChip = (timesteps: number) => `series · ${displayValue(timesteps)}`;
+
+const chipLabel = (timesteps: number) => `Series · ${displayValue(timesteps)}`;
+
+function SeriesCount({
+	field,
+	held,
+	context,
+}: {
+	field: FieldDescription;
+	held: number;
+	context: ViewContext | GridContext;
+}) {
+	const label = (
+		<>
+			<ChartLineIcon data-icon="inline-start" />
+			{plural(held, "series", "series")}
+		</>
+	);
+	return isEditing(context) ? (
+		<Badge
+			variant="outline"
+			className="hover:bg-muted"
+			render={
+				<Link
+					to="/projects/$project/networks/$name/components/$type/series"
+					params={{
+						project: context.project,
+						name: context.network,
+						type: context.type,
+					}}
+					search={{ attribute: field.name }}
+				/>
+			}
+		>
+			{label}
+		</Badge>
+	) : (
+		<Badge variant="outline">{label}</Badge>
+	);
+}
 
 // What the import reads back as the component holds it: an unset field is empty, not
 // its default, and a series or a curve is the label the import skips.
@@ -261,26 +303,27 @@ function FieldCell(props: DataGridCellProps<DraftRow>) {
 		openSeries !== undefined &&
 		isEditing(context) &&
 		isSeriesCapable(field) &&
-		row.status !== "created" &&
 		row.status !== "deleted" &&
 		timestepsOf(field, row.key, context.series) === undefined
 	) {
+		const unsaved = row.status === "created";
 		return (
-			<span className="group/series flex w-full items-center gap-2">
+			<span className="flex w-full items-center gap-2">
 				<span className="min-w-0 flex-1">{value}</span>
-				<button
-					type="button"
+				<Button
+					variant="outline"
+					size="xs"
 					aria-label={`Add a ${field.name} series for ${row.key}`}
-					title="Give this a series"
+					title={unsaved ? "Save the component first" : undefined}
+					disabled={unsaved}
 					onClick={(event) => {
 						event.stopPropagation();
 						openSeries(field, row);
 					}}
-					className="flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground text-xs opacity-0 outline-none hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover/series:opacity-100"
 				>
-					<PlusIcon className="size-3" />
-					Series
-				</button>
+					<PlusIcon data-icon="inline-start" />
+					Add series
+				</Button>
 			</span>
 		);
 	}
@@ -322,13 +365,14 @@ function FieldValue({
 	if (timesteps !== undefined) {
 		const { openSeries } = context;
 		return openSeries === undefined ? (
-			<Badge variant="outline" className="font-mono">
-				{seriesChip(timesteps)}
+			<Badge variant="outline">
+				<ChartLineIcon data-icon="inline-start" />
+				{chipLabel(timesteps)}
 			</Badge>
 		) : (
 			<Badge
 				variant="outline"
-				className="cursor-pointer font-mono hover:bg-muted"
+				className="cursor-pointer hover:bg-muted"
 				render={
 					<button
 						type="button"
@@ -340,7 +384,8 @@ function FieldValue({
 					/>
 				}
 			>
-				{seriesChip(timesteps)}
+				<ChartLineIcon data-icon="inline-start" />
+				{chipLabel(timesteps)}
 			</Badge>
 		);
 	}
@@ -476,7 +521,8 @@ export function editableIn(
 }
 
 // About 7px a character at the header's 12px, plus the cell padding and the filter
-// button; a series chip, or a value beside "+ Series", needs 160.
+// button; a series chip, or a value beside "Add series", needs 190, and a header
+// holding a series count another 110.
 function columnWidth(
 	field: FieldDescription,
 	subtitle: string | undefined,
@@ -484,9 +530,10 @@ function columnWidth(
 ): number {
 	const longest = Math.max(field.display_name.length, subtitle?.length ?? 0);
 	const header = Math.min(longest * 7 + 60, 240);
+	const held = series[field.name] !== undefined;
 	return Math.max(
-		header,
-		series[field.name] === undefined && !isSeriesCapable(field) ? 110 : 160,
+		held ? header + 110 : header,
+		!held && !isSeriesCapable(field) ? 110 : 190,
 	);
 }
 
@@ -647,10 +694,18 @@ export function componentColumns(
 		nameColumn(context),
 		...fields.map((field): DataGridColumn<DraftRow> => {
 			const subtitle = headerSubtitle(field, context.tokens);
+			const held = Object.keys(context.series[field.name] ?? {}).length;
 			return {
 				colId: field.name,
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
+				...(held === 0
+					? {}
+					: {
+							headerEnd: (
+								<SeriesCount field={field} held={held} context={context} />
+							),
+						}),
 				exportHeader: field.name,
 				exportValue: (row) => exportValue(field, row, context.series),
 				valueGetter: ({ data }) =>

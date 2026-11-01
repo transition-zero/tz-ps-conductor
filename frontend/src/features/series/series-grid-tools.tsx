@@ -1,5 +1,10 @@
 import { WarningCircleIcon } from "@phosphor-icons/react";
+import {
+	UndoButton,
+	type UndoHistory,
+} from "#/features/components/undo-history";
 import { Mono } from "#/features/networks/time-axis-fields";
+import type { CellRange } from "#/lib/data-grid";
 import { plural } from "#/lib/format-number";
 import {
 	Alert,
@@ -54,5 +59,48 @@ export function CellProblems({
 				</AlertAction>
 			)}
 		</Alert>
+	);
+}
+
+export function RangeTools({
+	range,
+	history,
+	onSet,
+	onFillDown,
+}: {
+	range: CellRange | undefined;
+	history: UndoHistory;
+	onSet: (range: CellRange) => void;
+	onFillDown: (range: CellRange) => void;
+}) {
+	const selected =
+		range === undefined ? 0 : range.rowIds.length * range.colIds.length;
+	return (
+		<div
+			role="toolbar"
+			aria-label="Range tools"
+			className="flex flex-wrap items-center gap-2"
+		>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={range === undefined}
+				onClick={() => range && onSet(range)}
+			>
+				Set selected cells
+			</Button>
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={range === undefined || range.rowIds.length < 2}
+				onClick={() => range && onFillDown(range)}
+			>
+				Fill down
+			</Button>
+			<UndoButton history={history} />
+			<span className="ms-auto text-muted-foreground text-xs">
+				{selected > 0 && `${plural(selected, "cell")} selected`}
+			</span>
+		</div>
 	);
 }
