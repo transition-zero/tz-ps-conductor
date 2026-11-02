@@ -24,6 +24,7 @@ from tz_ps_datawarehouse.renames import find_current_key
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
+    HandoverKeys,
     HandoverTarget,
     JobStatus,
     LogLine,
@@ -31,6 +32,7 @@ from tz_ps_models import (
     NetworkRecord,
     NetworkRef,
     NewVersionTarget,
+    ObjectKey,
     Outcome,
     RecordResult,
     Run,
@@ -121,6 +123,18 @@ def _build_failed_publish(attempt: SolveAttempt, failure: Exception) -> Publishe
     return Published(_build_storage_failure(failure), None)
 
 
+def _build_failed_target_write(attempt: SolveAttempt, failure: Exception) -> Published:
+    """A failed solve keeps its own reason, and the detail says the target is missing: a
+    handover run has no output version whose absence would say so."""
+    outcome = attempt.outcome
+    if outcome.is_success or outcome.failure_reason is None:
+        return _build_failed_publish(attempt, failure)
+    detail = f"the target was not written: {type(failure).__name__}: {failure}"
+    if outcome.detail:
+        detail = f"{outcome.detail}; {detail}"
+    return Published(Outcome.build_failure(outcome.failure_reason, detail), None)
+
+
 class _StorageFailed(Exception):
     """Raised where storage fails before any solver runs, so the guard in ``solve``
     cannot mistake it for the solver's own failure."""
@@ -181,6 +195,13 @@ def _build_no_network_outcome(network: NetworkRef) -> Outcome:
             f"version {network.version_id} of network {network.name!r} "
             f"in project {network.project!r} is no longer stored"
         ),
+    )
+
+
+def _build_no_handover_outcome(missing: ObjectKey) -> Outcome:
+    """Not ``SOLVER_ERROR``: the step that wrote the input is what failed."""
+    return Outcome.build_failure(
+        FailureReason.UNKNOWN, detail=f"the input handover {missing!r} is not stored"
     )
 
 
@@ -349,12 +370,20 @@ class LocalSolveWorker:
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
     def _solve_in_place(self, task: SolveTask, run_id: str, input: HandoverInput) -> SolveAttempt:
+        missing = self._find_missing_input_key(input.keys)
+        if missing is not None:
+            logger.warning("job %r reads a handover that is not stored", task.job_id)
+            return SolveAttempt(_build_no_handover_outcome(missing))
         solver = self._get_solver(input.framework)
         if self._mark_running(task, input.framework) is JobStatus.CANCELLED:
             return self._discard_the_cancelled_attempt(task.job_id)
         input_handover = self._handover.build_handover_from_record(input.keys)
         request = self._build_solve_request(task, run_id, input_handover)
         return self._solve_unless_cancelled(task.job_id, solver, request)
+
+    def _find_missing_input_key(self, keys: HandoverKeys) -> ObjectKey | None:
+        with _report_a_storage_failure():
+            return self._handover.find_missing_key(keys)
 
     def _mark_running(self, task: SolveTask, framework: str) -> JobStatus:
         with _report_a_storage_failure():
@@ -446,7 +475,7 @@ class LocalSolveWorker:
             self._write_the_solve_into_the_target(handovers, attempt)
         except Exception as failure:
             logger.exception("could not write the target of job %r", job_id)
-            return _build_failed_publish(attempt, failure)
+            return _build_failed_target_write(attempt, failure)
         return Published(attempt.outcome, None)
 
     def _write_the_solve_into_the_target(
