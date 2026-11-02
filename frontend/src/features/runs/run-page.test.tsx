@@ -905,10 +905,24 @@ describe("Solved series", () => {
 		return within(await screen.findByRole("dialog"));
 	}
 
-	test("a generator's p chip opens a read-only panel with its statistics, naming the run's version, and Download CSV writes the series", async () => {
+	test("a generator's p chip opens a read-only panel with its statistics read from the output series at the run's version, and Download CSV writes the series", async () => {
 		// Arrange
 		arrangeNetwork();
 		arrangeRun(SUCCEEDED);
+		const reads: (string | null)[] = [];
+		server.use(
+			http.get(
+				"*/projects/:project/networks/:name/results/series/generators/p/ES1-solar",
+				({ request }) => {
+					reads.push(new URL(request.url).searchParams.get("version"));
+					return HttpResponse.json({
+						version_id: "v-10",
+						timesteps: ["t1", "t2", "t3"],
+						values: [5, 7, 9],
+					});
+				},
+			),
+		);
 		await renderRun(`${PAGE}?type=generators`);
 
 		// Act
@@ -931,9 +945,10 @@ describe("Solved series", () => {
 			"href",
 			`/runs/${ID}`,
 		);
-		expect(stat(sheet, "Min")).toHaveTextContent("1");
-		expect(stat(sheet, "Max")).toHaveTextContent("3");
-		expect(stat(sheet, "Mean")).toHaveTextContent("2");
+		expect(stat(sheet, "Min")).toHaveTextContent("5");
+		expect(stat(sheet, "Max")).toHaveTextContent("9");
+		expect(stat(sheet, "Mean")).toHaveTextContent("7");
+		expect(new Set(reads)).toEqual(new Set(["v-10"]));
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
 			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p&version=v-10",
@@ -952,7 +967,7 @@ describe("Solved series", () => {
 			"ES1-solar-p.csv",
 		]);
 		expect(await downloads[0]?.text).toBe(
-			["timestep,p [MW]", "t1,1", "t2,2", "t3,3"].join("\r\n"),
+			["timestep,p [MW]", "t1,5", "t2,7", "t3,9"].join("\r\n"),
 		);
 	});
 

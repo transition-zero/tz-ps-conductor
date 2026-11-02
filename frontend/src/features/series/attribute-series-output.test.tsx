@@ -2,13 +2,18 @@ import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
+import type { NetworkSeries } from "#/sdk/generated/model/networkSeries";
+import type { NetworkSeriesIndex } from "#/sdk/generated/model/networkSeriesIndex";
+import type { SeriesCsvSelection } from "#/sdk/generated/model/seriesCsvSelection";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResultsMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 } from "#/sdk/generated/networks/networks.msw";
 import { captureDownloads } from "#/test/download";
 import { component, componentPage, network, version } from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
 import { renderWithRouter, screen, userEvent, waitFor } from "#/test/render";
 import { arrangeSeries, LABELS, serveTypeSeries } from "#/test/series";
 import { server } from "#/test/server";
@@ -36,23 +41,48 @@ async function renderOutput(initialLocation = OUTPUT) {
 	return rendered;
 }
 
-// v-10 is a solve's output version; the network has moved on to v-11. An output is
-// never in the series reads, so one there fails the test.
-function arrangeSolvedVersion() {
-	arrangeSeries({ version: "v-11" });
+// v-10 is a solve's output version; the network has moved on to v-11, which no solve
+// wrote, so an output read of it answers 409. An output is never in the series reads
+// nor read from the results, so one there fails the test.
+function arrangeSolvedVersion({
+	current = "v-11",
+	held = { "ES1-solar": 3, "ES1-ccgt": 3 } as Record<string, number>,
+}: {
+	current?: string;
+	held?: Record<string, number>;
+} = {}) {
+	arrangeSeries({ version: current });
 	const reads = {
 		results: [] as (string | null)[],
 		components: [] as (string | null)[],
 		series: 0,
+		index: [] as (string | null)[],
+		pages: [] as { version: string | null; components: string[] }[],
+		csv: [] as SeriesCsvSelection[],
+	};
+	const solved = (version: string | null) => version === "v-10";
+	const notSolved = () =>
+		problemResponse(
+			409,
+			"network-not-solved",
+			"Version v-11 of iberia-base holds no solve's results.",
+		);
+	const outputs: Record<string, number[]> = {
+		"ES1-solar": [10, 20, 30],
+		"ES1-ccgt": [1, 2, 3],
 	};
 	server.use(
 		getGetNetworkMockHandler(({ request }) =>
 			network("Iberia 2035", "iberia-base", {
-				version_id: new URL(request.url).searchParams.get("version") ?? "v-11",
+				version_id: new URL(request.url).searchParams.get("version") ?? current,
 				timesteps: LABELS,
 				component_counts: { generators: 3 },
 			}),
 		),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? current,
+			series: { generators: { p_max_pu: { "ES1-solar": 3 } } },
+		})),
 		getListComponentsMockHandler(({ request }) => {
 			reads.components.push(new URL(request.url).searchParams.get("version"));
 			return componentPage([
@@ -68,13 +98,58 @@ function arrangeSolvedVersion() {
 				authoring_run_id: RUN,
 				objective: 1,
 				snapshots: LABELS,
-				outputs: {
-					generators: {
-						p: { "ES1-solar": [10, 20, 30], "ES1-ccgt": [1, 2, 3] },
-					},
-				},
+				outputs: { generators: { p: { "ES1-solar": [-1, -1, -1] } } },
 			};
 		}),
+		http.get(
+			"*/projects/:project/networks/:name/results/series\\:index",
+			({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				reads.index.push(version);
+				return solved(version)
+					? HttpResponse.json<NetworkSeriesIndex>({
+							version_id: "v-10",
+							series: { generators: { p: held } },
+						})
+					: notSolved();
+			},
+		),
+		http.get(
+			"*/projects/:project/networks/:name/results/series",
+			({ request }) => {
+				const query = new URL(request.url).searchParams;
+				const version = query.get("version");
+				const names = query.getAll("component");
+				reads.pages.push({ version, components: names });
+				return solved(version)
+					? HttpResponse.json<NetworkSeries>({
+							version_id: "v-10",
+							timesteps: LABELS,
+							series: {
+								generators: {
+									p: Object.fromEntries(
+										Object.entries(outputs).filter(([name]) =>
+											names.includes(name),
+										),
+									),
+								},
+							},
+						})
+					: notSolved();
+			},
+		),
+		http.post(
+			"*/projects/:project/networks/:name/results/series\\:csv",
+			async ({ request }) => {
+				const body = (await request.json()) as SeriesCsvSelection;
+				reads.csv.push(body);
+				return solved(body.version)
+					? new HttpResponse(SERVER_CSV, {
+							headers: { "Content-Type": "text/csv" },
+						})
+					: notSolved();
+			},
+		),
 		getGetNetworkVersionMockHandler(
 			version(10, "Results of run 3f2a91c4", {
 				version_id: "v-10",
@@ -96,7 +171,12 @@ function arrangeSolvedVersion() {
 	return reads;
 }
 
-test("an output opens in the set view with every generator's output from the results, names the run, and offers no editing control", async () => {
+const SERVER_CSV = [
+	"timestep,ES1-solar [MW],ES1-ccgt [MW]",
+	"2030-01-01T00:00,10,1",
+].join("\r\n");
+
+test("an output opens in the set view with its holders' page read from the server at its version, names the run, and offers no editing control", async () => {
 	// Arrange
 	const reads = arrangeSolvedVersion();
 
@@ -111,7 +191,6 @@ test("an output opens in the set view with every generator's output from the res
 	expect(await screen.findByText(/^Output of run/)).toHaveTextContent(
 		"Output of run 3f2a91c4, version 10",
 	);
-	expect(screen.getByText(/2 hold a series$/)).toBeInTheDocument();
 	expect(screen.getByRole("button", { name: /^Download CSV/ })).toBeEnabled();
 	for (const name of [
 		"Fill down",
@@ -122,7 +201,10 @@ test("an output opens in the set view with every generator's output from the res
 	]) {
 		expect(screen.queryByRole("button", { name })).toBeNull();
 	}
-	expect(new Set(reads.results)).toEqual(new Set(["v-10"]));
+	expect(reads.results).toEqual([]);
+	expect(reads.pages).toEqual([
+		{ version: "v-10", components: ["ES1-solar", "ES1-ccgt"] },
+	]);
 	expect(new Set(reads.components)).toEqual(new Set(["v-10"]));
 	expect(reads.series).toBe(0);
 	await userEvent.dblClick(await cell(1, "ES1-solar"));
@@ -130,6 +212,60 @@ test("an output opens in the set view with every generator's output from the res
 	await userEvent.keyboard("7");
 	expect(screen.queryByRole("textbox", { name: /^ES1-solar at/ })).toBeNull();
 	expect(await cell(1, "ES1-solar")).toHaveTextContent("20");
+});
+
+test("an output's holder counts are the output index's, and only its holders are read", async () => {
+	// Arrange
+	const reads = arrangeSolvedVersion({ held: { "ES1-ccgt": 3 } });
+
+	// Act
+	await renderOutput();
+
+	// Assert
+	expect(await cell(2, "ES1-ccgt")).toHaveTextContent("3");
+	expect(screen.getByText(/1 holds a series$/)).toBeInTheDocument();
+	expect(screen.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
+		"p · 1 series",
+	);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("");
+	expect(reads.index).toEqual(["v-10"]);
+	expect(reads.pages).toEqual([{ version: "v-10", components: ["ES1-ccgt"] }]);
+});
+
+test("an output with no version in the address is read at the version the page shows, as is its download", async () => {
+	// Arrange
+	const reads = arrangeSolvedVersion({ current: "v-10" });
+	await renderOutput(`${SET}?attribute=p`);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("20");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Download CSV of the 3 matched" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(new Set(reads.index)).toEqual(new Set(["v-10"]));
+	expect(new Set(reads.pages.map((read) => read.version))).toEqual(
+		new Set(["v-10"]),
+	);
+	expect(reads.csv.map((body) => body.version)).toEqual(["v-10"]);
+	expect(reads.results).toEqual([]);
+});
+
+test("an output of a version no solve wrote says so, rather than reading an older solve", async () => {
+	// Arrange
+	const reads = arrangeSolvedVersion();
+
+	// Act
+	await renderOutput(`${SET}?attribute=p`);
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Version v-11 of iberia-base holds no solve's results.",
+	);
+	expect(new Set(reads.index)).toEqual(new Set(["v-11"]));
+	expect(reads.results).toEqual([]);
 });
 
 test("a paste into an output does nothing, and leaves no series draft behind", async () => {
@@ -156,7 +292,7 @@ test("a paste into an output does nothing, and leaves no series draft behind", a
 	expect(screen.queryByRole("region", { name: "Series draft" })).toBeNull();
 });
 
-test("Without a series narrows an output to the generators its results leave out", async () => {
+test("Without a series narrows an output to the generators its output index leaves out", async () => {
 	// Arrange
 	arrangeSolvedVersion();
 
@@ -171,7 +307,7 @@ test("Without a series narrows an output to the generators its results leave out
 	expect(screen.getByText("1 of 3 generators matches")).toBeInTheDocument();
 });
 
-test("Download CSV on an output writes the matched generators' output, read from the results", async () => {
+test("Download CSV on an output saves the server's file of the matched generators at the shown version", async () => {
 	// Arrange
 	const reads = arrangeSolvedVersion();
 	await renderOutput();
@@ -185,16 +321,35 @@ test("Download CSV on an output writes the matched generators' output, read from
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect(downloads[0]?.fileName).toBe("generators-p.csv");
-	expect(await downloads[0]?.text).toBe(
-		[
-			"timestep,ES1-solar [MW],ES1-ccgt [MW]",
-			"2030-01-01T00:00,10,1",
-			"2030-01-01T01:00,20,2",
-			"2030-01-01T02:00,30,3",
-		].join("\r\n"),
-	);
-	expect(new Set(reads.results)).toEqual(new Set(["v-10"]));
+	expect(await downloads[0]?.text).toBe(SERVER_CSV);
+	expect(reads.csv).toEqual([
+		{
+			type: "generators",
+			attribute: "p",
+			components: ["ES1-solar", "ES1-ccgt", "ES1-wind"],
+			version: "v-10",
+		},
+	]);
+	expect(reads.results).toEqual([]);
 	expect(reads.series).toBe(0);
+});
+
+test("Download CSV on an output has no browser cap on its values", async () => {
+	// Arrange
+	const reads = arrangeSolvedVersion({
+		held: { "ES1-solar": 6_000_000, "ES1-ccgt": 6_000_000 },
+	});
+	await renderOutput();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Download CSV of the 3 matched" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(reads.csv).toHaveLength(1);
 });
 
 test("the old series grid URL of an output lands on the set view with the attribute and version kept", async () => {
