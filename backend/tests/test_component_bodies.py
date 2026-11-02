@@ -4,6 +4,8 @@ import json
 import math
 from typing import Any
 
+import pytest
+from tz_ps_models import NetworkNoSeries, network_no_series
 from tz_ps_models.component_selection import ComponentSelection
 from tz_ps_pypsa.models import Generator
 
@@ -39,47 +41,60 @@ def _dump(bodies: list[dict[str, Any]]) -> list[str]:
     return [json.dumps(body, sort_keys=True) for body in bodies]
 
 
-def _dump_model_bodies(project: Project, name: str, **read: Any) -> list[str]:
-    no_series = project.get_network_no_series(name, **read)
+def _dump_model_bodies(no_series: NetworkNoSeries) -> list[str]:
     return _dump([component.serialize_write_body() for component in no_series.components])
 
 
 def test_each_body_is_the_write_body_of_the_component_it_names() -> None:
     # Arrange
-    project = _save_varied_network()
+    no_series = _save_varied_network().get_network_no_series("varied")
 
     # Act
-    bodies = project.get_component_bodies("varied")
+    bodies = no_series.bodies
 
     # Assert
-    assert _dump(list(bodies.bodies)) == _dump_model_bodies(project, "varied")
+    assert _dump(list(bodies)) == _dump_model_bodies(no_series)
 
 
 def test_a_page_holds_the_write_bodies_of_its_components_and_counts_every_match() -> None:
     # Arrange
-    project = _save_varied_network()
     page = ComponentSelection("Generator", limit=1, offset=1)
+    no_series = _save_varied_network().get_network_no_series("varied", components=page)
 
     # Act
-    bodies = project.get_component_bodies("varied", components=page)
+    bodies = no_series.bodies
 
     # Assert
-    assert _dump(list(bodies.bodies)) == _dump_model_bodies(project, "varied", components=page)
-    assert bodies.component_total == 2
+    assert _dump(list(bodies)) == _dump_model_bodies(no_series)
+    assert no_series.component_total == 2
 
 
 def test_a_solved_version_keeps_the_outputs_its_model_keeps(
     solved_generators: SolvedGenerators,
 ) -> None:
     # Arrange
-    project = solved_generators()
+    no_series = solved_generators().get_network_no_series("baseline")
 
     # Act
-    bodies = project.get_component_bodies("baseline")
+    bodies = no_series.bodies
 
     # Assert
-    assert _dump(list(bodies.bodies)) == _dump_model_bodies(project, "baseline")
-    assert (
-        bodies.record.version.version_id
-        == project.get_network_record("baseline").version.version_id
-    )
+    assert _dump(list(bodies)) == _dump_model_bodies(no_series)
+
+
+def test_the_bodies_are_read_with_no_model_of_a_component(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    project = _save_varied_network()
+
+    def refuse(document: Any) -> None:
+        raise AssertionError("a model was built")
+
+    monkeypatch.setattr(network_no_series, "parse_network_without_series", refuse)
+
+    # Act
+    bodies = project.get_network_no_series("varied").bodies
+
+    # Assert
+    assert [body["name"] for body in bodies] == ["b0", "gas", "wind"]

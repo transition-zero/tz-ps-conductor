@@ -1948,7 +1948,7 @@ def list_components(
     framework_name = holder.get_network_record(name, version_id=version).framework_name
     spellings = ComponentTypeSpellings.build_for_framework(framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    page = holder.get_component_bodies(
+    page = holder.get_network_no_series(
         name,
         version_id=version,
         components=ComponentSelection(declared.name, name_prefix, limit, offset),
@@ -1980,7 +1980,7 @@ def list_all_components(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkComponents:
-    page = projects.get(project).get_component_bodies(name, version_id=version)
+    page = _get_network_no_series(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(page.record.framework_name)
     grouped: schemas.ComponentsByType = {}
     for body in page.bodies:

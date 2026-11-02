@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models.component import serialize_curve
 from tz_ps_models.float_array import normalise_metadata_value, serialize_json_number
 from tz_ps_models.network import (
     STORAGE_TAGS,
-    NetworkDocument,
-    NetworkRecord,
     document_without_results,
 )
 from tz_ps_models.parameter import Parameter, ValueKind
@@ -22,26 +19,10 @@ _NOT_PARAMETER_KEYS = ("component_type", "component_name", *STORAGE_TAGS)
 CurvesByComponent = dict[tuple[str, str], dict[str, dict[float, float]]]
 
 
-@dataclass(frozen=True)
-class ComponentBodies:
-    """One stored version's components as ``ComponentModel.serialize_write_body`` writes
-    them, read without a model of each. A change to that body changes this read too, and
-    ``tests/test_component_bodies.py`` holds the two equal."""
-
-    record: NetworkRecord
-    bodies: tuple[dict[str, Any], ...]
-    component_total: int | None = None
-    """As ``NetworkDocument.component_total``."""
-
-
-def parse_component_bodies(stored: NetworkDocument) -> ComponentBodies:
-    return ComponentBodies(
-        stored.record, serialize_write_bodies(stored.document), stored.component_total
-    )
-
-
 def serialize_write_bodies(document: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
-    """``document`` as stored, as ``NetworkDocument.document`` holds it."""
+    """``document`` as stored, as ``NetworkDocument.document`` holds it. A change to
+    ``ComponentModel.serialize_write_body`` changes this too, and
+    ``tests/test_component_bodies.py`` holds the two equal."""
     document = _build_document_as_loaded(document)
     curves = _build_curves_by_component(document.get("parameters", ()))
     return tuple(
