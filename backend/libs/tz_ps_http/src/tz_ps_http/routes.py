@@ -2020,7 +2020,7 @@ def list_components(
     _set_etag(response, version_id)
     return schemas.ComponentPage(
         version_id=version_id,
-        items=[_build_component_body(component, spellings) for component in page.components],
+        items=[_build_declared_body(body, declared) for body in page.bodies],
         total=page.component_total,
         limit=limit,
         offset=offset,
@@ -2042,17 +2042,15 @@ def list_all_components(
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.NetworkComponents:
-    no_series = _get_network_no_series(project, name, projects, version)
-    spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
+    page = _get_network_no_series(project, name, projects, version)
+    spellings = ComponentTypeSpellings.build_for_framework(page.record.framework_name)
     grouped: schemas.ComponentsByType = {}
-    for component in no_series.components:
-        declared = spellings.find_declared_type(component.component_type)
+    for body in page.bodies:
+        declared = spellings.find_declared_type(body["component_type"])
         if declared is None:
             continue
-        grouped.setdefault(declared.url_token, []).append(
-            _build_component_body(component, spellings)
-        )
-    version_id = no_series.record.version.version_id
+        grouped.setdefault(declared.url_token, []).append(_build_declared_body(body, declared))
+    version_id = page.record.version.version_id
     _set_etag(response, version_id)
     return schemas.NetworkComponents(version_id=version_id, components=grouped)
 
@@ -2581,7 +2579,11 @@ def _build_component_body(
     declared spelling (`Bus`), because the write path compares the discriminator
     exactly."""
     declared = spellings.get_declared_type(component.component_type)
-    return {**component.serialize_write_body(), "component_type": declared.name}
+    return _build_declared_body(component.serialize_write_body(), declared)
+
+
+def _build_declared_body(body: dict[str, Any], declared: ComponentType) -> schemas.ComponentBody:
+    return {**body, "component_type": declared.name}
 
 
 # -- imports -----------------------------------------------------------------

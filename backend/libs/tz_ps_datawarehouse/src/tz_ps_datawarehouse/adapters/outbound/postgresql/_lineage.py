@@ -24,7 +24,7 @@ from sqlalchemy import (
     select,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import TableValuedAlias
 from tz_ps_models import ComponentKey
@@ -45,7 +45,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     VALUE_REMOVAL,
     VERSION,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql._values import SERIES
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import SCALAR, SERIES
 
 
 class Lineage(NamedTuple):
@@ -186,6 +186,70 @@ def build_component_values_without_series_query(
             requested.c.component_name == in_version.c.component_name,
         ),
     )
+
+
+class ValueSelection(NamedTuple):
+    """The value rows of the components of ``component_types``, of ``components`` among them,
+    or of every component when either is None."""
+
+    component_types: Set[str] | None = None
+    components: Sequence[ComponentKey] | None = None
+
+
+SCALAR_COLUMNS = (
+    "attribute",
+    "is_unmapped",
+    "number_value",
+    "integer_value",
+    "text_value",
+    "boolean_value",
+)
+
+
+def build_scalars_by_component_query(lineage: Lineage, selection: ValueSelection) -> Select[Any]:
+    """One row per component, each of ``SCALAR_COLUMNS`` an array holding one entry per
+    scalar value of the component."""
+    values = _build_selected_values(lineage, selection)
+    # Ordered by one unique key, because PostgreSQL does not promise that two unordered
+    # aggregates of one group see its rows in the same order.
+    return (
+        select(
+            values.c.component_type,
+            values.c.component_name,
+            *(
+                func.array_agg(aggregate_order_by(values.c[name], values.c.row_id)).label(name)
+                for name in SCALAR_COLUMNS
+            ),
+        )
+        .where(values.c.value_kind == SCALAR)
+        .group_by(values.c.component_type, values.c.component_name)
+    )
+
+
+def build_parameter_values_query(lineage: Lineage, selection: ValueSelection) -> Select[Any]:
+    """As ``build_values_in_version_without_series_query``, for the selection's rows that are
+    not a scalar."""
+    values = _build_selected_values(lineage, selection)
+    return _build_values_without_series_query(values).where(values.c.value_kind != SCALAR)
+
+
+def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subquery:
+    in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
+    selected = select(in_version)
+    if selection.component_types is not None:
+        selected = selected.where(
+            in_version.c.component_type == any_(_build_text_array(selection.component_types))
+        )
+    if selection.components is not None:
+        requested = _build_component_table(selection.components)
+        selected = selected.join(
+            requested,
+            and_(
+                requested.c.component_type == in_version.c.component_type,
+                requested.c.component_name == in_version.c.component_name,
+            ),
+        )
+    return selected.subquery("selected_values")
 
 
 def _build_component_table(components: Sequence[ComponentKey]) -> TableValuedAlias:

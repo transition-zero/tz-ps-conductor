@@ -9,6 +9,7 @@ from typing import Any, Literal
 import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, PortFamily
+from tz_ps_models.component_bodies import serialize_write_bodies
 from tz_ps_models.errors import Inconsistency, MalformedParameterError
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
@@ -17,6 +18,7 @@ from tz_ps_models.network import (
     NetworkModel,
     document_without_results,
     list_output_parameters,
+    parse_network_without_series,
 )
 from tz_ps_models.parameter import (
     FieldReference,
@@ -1208,6 +1210,21 @@ class TestDocumentWithoutResults:
         document_without_results(given)
 
         assert given == before
+
+
+class TestSerializeWriteBodies:
+    @pytest.mark.parametrize("representation", ["series", "constant", "extra"])
+    def test_a_never_run_document_reads_as_its_model_writes_it(
+        self, representation: str, solving_framework: Framework
+    ) -> None:
+        document = _network_holding(representation).model_dump(mode="json")
+        model = parse_network_without_series(document)
+
+        bodies = serialize_write_bodies(document)
+
+        assert [list(body.items()) for body in bodies] == [
+            list(component.serialize_write_body().items()) for component in model.components
+        ]
 
 
 # ---------------------------------------------------------------------------
