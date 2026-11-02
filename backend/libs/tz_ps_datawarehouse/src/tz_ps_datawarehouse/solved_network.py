@@ -26,24 +26,27 @@ _STATUS = "status"
 _METADATA = "metadata"
 
 
-def write_solved_network(
-    parent: NetworkHandover, solved: NetworkHandover, target: NetworkHandover, limits: DuckdbLimits
-) -> None:
-    """``parent`` carrying what the solve wrote to ``solved``, into ``target``."""
-    document = build_solved_document(read_topology(parent), read_topology(solved))
-    version = build_version_with_incoming_series(
-        build_version_to_write(document, HANDOVER_INLINE_LIMIT),
-        ParquetSeriesReader(solved.series, limits, HANDOVER_INLINE_LIMIT),
-    )
-    write_version_into_handover(parent, version, target, limits)
+class SolvedNetworkWriter:
+    def __init__(self, limits: DuckdbLimits) -> None:
+        self._limits = limits
 
+    def write_solved_network(
+        self, parent: NetworkHandover, solved: NetworkHandover, target: NetworkHandover
+    ) -> None:
+        """``parent`` carrying what the solve wrote to ``solved``, into ``target``."""
+        document = build_solved_document(read_topology(parent), read_topology(solved))
+        version = build_version_with_incoming_series(
+            build_version_to_write(document, HANDOVER_INLINE_LIMIT),
+            ParquetSeriesReader(solved.series, self._limits, HANDOVER_INLINE_LIMIT),
+        )
+        write_version_into_handover(parent, version, target, self._limits)
 
-def write_network_without_results(
-    parent: NetworkHandover, target: NetworkHandover, status: NetworkStatus, limits: DuckdbLimits
-) -> None:
-    document = {**document_without_results(read_topology(parent)), _STATUS: status.value}
-    version = build_version_to_write(document, HANDOVER_INLINE_LIMIT)
-    write_version_into_handover(parent, version, target, limits)
+    def write_network_without_results(
+        self, parent: NetworkHandover, target: NetworkHandover, status: NetworkStatus
+    ) -> None:
+        document = {**document_without_results(read_topology(parent)), _STATUS: status.value}
+        version = build_version_to_write(document, HANDOVER_INLINE_LIMIT)
+        write_version_into_handover(parent, version, target, self._limits)
 
 
 def read_handover_metadata(handover: NetworkHandover) -> dict[str, MetadataValue]:

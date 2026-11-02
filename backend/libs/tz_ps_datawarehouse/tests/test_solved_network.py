@@ -16,11 +16,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.solved_network import (
-    read_handover_metadata,
-    write_network_without_results,
-    write_solved_network,
-)
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter, read_handover_metadata
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,
@@ -106,8 +102,8 @@ def store() -> InMemoryObjectStore:
 
 
 @pytest.fixture()
-def limits(tmp_path: Path) -> DuckdbLimits:
-    return DuckdbLimits.build_default(tmp_path)
+def writer(tmp_path: Path) -> SolvedNetworkWriter:
+    return SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path))
 
 
 @pytest.fixture()
@@ -200,9 +196,9 @@ class TestWritingASolvedNetwork:
         parent: NetworkHandover,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
-        write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target, limits)
+        writer.write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
 
         assert _read_rows(target) == {_GAS_P: [30.0, 40.0], _GAS_P_MAX_PU: [0.1, 0.2]}
 
@@ -211,9 +207,9 @@ class TestWritingASolvedNetwork:
         parent: NetworkHandover,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
-        write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target, limits)
+        writer.write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
 
         assert [component["name"] for component in read_topology(target)["components"]] == ["gas"]
 
@@ -222,9 +218,9 @@ class TestWritingASolvedNetwork:
         parent: NetworkHandover,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
-        write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target, limits)
+        writer.write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
 
         document = read_topology(target)
         assert (document["status"], document["metadata"]) == ("succeeded", {OBJECTIVE: 1500.0})
@@ -234,9 +230,9 @@ class TestWritingASolvedNetwork:
         parent: NetworkHandover,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
-        write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target, limits)
+        writer.write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
 
         tags = {
             attribute: (parameter.get("form"), parameter.get("length"), "values" in parameter)
@@ -249,11 +245,11 @@ class TestWritingASolvedNetwork:
         parent: NetworkHandover,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
         solved = _solved(store, {_GAS_P: (30.0, 40.0), _GHOST_P: (1.0, 2.0)})
 
-        write_solved_network(parent, solved, target, limits)
+        writer.write_solved_network(parent, solved, target)
 
         assert _GHOST_P not in _read_rows(target)
 
@@ -262,13 +258,13 @@ class TestWritingASolvedNetwork:
         networks: JsonNetworkWarehouse,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
         _solve_the_stored_network(networks, store, (5.0, 6.0))
         solved_parent = _handover(store, "workflow-run/run-7/load")
         networks.write_handover(KEY, solved_parent, VersionId.LATEST)
 
-        write_solved_network(solved_parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target, limits)
+        writer.write_solved_network(solved_parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
 
         assert _read_rows(target)[_GAS_P] == [30.0, 40.0]
 
@@ -277,12 +273,12 @@ class TestWritingASolvedNetwork:
         parent: NetworkHandover,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
-        write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target, limits)
+        writer.write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
         later = _handover(store, "workflow-run/run-7/solve-again")
 
-        write_solved_network(target, _solved(store, {_GAS_P: (50.0, 60.0)}), later, limits)
+        writer.write_solved_network(target, _solved(store, {_GAS_P: (50.0, 60.0)}), later)
 
         assert _read_rows(later) == {_GAS_P: [50.0, 60.0], _GAS_P_MAX_PU: [0.1, 0.2]}
 
@@ -291,14 +287,14 @@ class TestWritingASolvedNetwork:
         parent: NetworkHandover,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
         # The parent's series go missing after its topology was read, so the series copy
         # fails once the target's topology is already written.
         parent.series.discard()
 
         with pytest.raises(duckdb.IOException):
-            write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target, limits)
+            writer.write_solved_network(parent, _solved(store, {_GAS_P: (30.0, 40.0)}), target)
 
         assert not store.exists(ObjectKey("workflow-run/run-7/solve/topology.json"))
         assert not store.exists(ObjectKey("workflow-run/run-7/solve/series.parquet"))
@@ -306,16 +302,16 @@ class TestWritingASolvedNetwork:
 
 class TestWritingANetworkWithoutResults:
     def test_the_target_holds_the_parent_s_inputs(
-        self, parent: NetworkHandover, target: NetworkHandover, limits: DuckdbLimits
+        self, parent: NetworkHandover, target: NetworkHandover, writer: SolvedNetworkWriter
     ) -> None:
-        write_network_without_results(parent, target, NetworkStatus.INFEASIBLE, limits)
+        writer.write_network_without_results(parent, target, NetworkStatus.INFEASIBLE)
 
         assert _read_rows(target) == {_GAS_P_MAX_PU: [0.1, 0.2]}
 
     def test_the_target_reports_the_status_it_is_given(
-        self, parent: NetworkHandover, target: NetworkHandover, limits: DuckdbLimits
+        self, parent: NetworkHandover, target: NetworkHandover, writer: SolvedNetworkWriter
     ) -> None:
-        write_network_without_results(parent, target, NetworkStatus.INFEASIBLE, limits)
+        writer.write_network_without_results(parent, target, NetworkStatus.INFEASIBLE)
 
         assert read_topology(target)["status"] == "infeasible"
 
@@ -324,13 +320,13 @@ class TestWritingANetworkWithoutResults:
         networks: JsonNetworkWarehouse,
         target: NetworkHandover,
         store: InMemoryObjectStore,
-        limits: DuckdbLimits,
+        writer: SolvedNetworkWriter,
     ) -> None:
         _solve_the_stored_network(networks, store, (5.0, 6.0))
         solved_parent = _handover(store, "workflow-run/run-7/load")
         networks.write_handover(KEY, solved_parent, VersionId.LATEST)
 
-        write_network_without_results(solved_parent, target, NetworkStatus.INFEASIBLE, limits)
+        writer.write_network_without_results(solved_parent, target, NetworkStatus.INFEASIBLE)
 
         assert (set(_read_rows(target)), read_topology(target)["metadata"]) == (
             {_GAS_P_MAX_PU},
