@@ -8,12 +8,12 @@ import threading
 from collections.abc import Mapping
 
 from tz_ps_datawarehouse import (
-    DuckdbLimits,
     NetworkWarehouse,
     ProjectWarehouse,
     RunRequest,
     RunStore,
 )
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
     JobStatus,
@@ -94,7 +94,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
     projects: ProjectWarehouse,
     stored_network: NetworkRef,
     handover_store: ObjectStore,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
 ) -> None:
     executor = _ThreadedExecutor()
     runner = Runner(
@@ -102,7 +102,7 @@ def test_await_wakes_on_the_completion_event_without_polling(
         networks=networks,
         projects=projects,
         executor=executor,
-        handover=HandoverSpace(handover_store, handover_limits),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
     executor.worker = runner.worker
     runner.solvers.add_solver(_Solver())
@@ -132,7 +132,7 @@ def test_await_survives_the_completion_landing_on_another_replica(
     projects: ProjectWarehouse,
     stored_network: NetworkRef,
     handover_store: ObjectStore,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
 ) -> None:
     # Two runners on one pair of stores stand in for two copies of the service
     # sharing a database. One copy submits the solve and awaits it; the "job done"
@@ -143,14 +143,14 @@ def test_await_survives_the_completion_landing_on_another_replica(
         networks=networks,
         projects=projects,
         executor=_RemoteQueueExecutor(),
-        handover=HandoverSpace(handover_store, handover_limits),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
     notified = Runner(
         run_store=run_store,
         networks=networks,
         projects=projects,
         executor=_RemoteQueueExecutor(),
-        handover=HandoverSpace(handover_store, handover_limits),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
 
     async def await_while_the_other_replica_is_notified() -> SolveRun:

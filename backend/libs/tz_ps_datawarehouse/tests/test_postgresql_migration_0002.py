@@ -6,13 +6,23 @@ import asyncio
 from collections.abc import Callable
 from typing import Any
 
+import pytest
 from alembic import command
 from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
-from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_run_store
+from tz_ps_datawarehouse import RunRequest, StorageConfig, WarehouseKind, build_run_store
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
-from tz_ps_models import NetworkRef, NewVersionTarget, StoredVersionInput, VersionId
+from tz_ps_models import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    StoredVersionInput,
+    VersionId,
+)
 
 _REVISION_BEFORE_INPUTS = "0001"
 
@@ -21,6 +31,10 @@ _BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1
 _PINNED = "run-pinned"
 
 _UNSAVED = "run-unsaved"
+
+_KEYS = HandoverKeys(
+    topology=ObjectKey("load/topology.json"), series=ObjectKey("load/series.parquet")
+)
 
 _INSERT_RUN = (
     "INSERT INTO runs (run_id, network_project, network_name, network_version_id, "
@@ -58,6 +72,12 @@ def _upgrade_to_the_revision_before_inputs(connection: Connection) -> None:
     configuration = build_migration_config()
     configuration.attributes["connection"] = connection
     command.upgrade(configuration, _REVISION_BEFORE_INPUTS)
+
+
+def _downgrade_to_the_revision_before_inputs(connection: Connection) -> None:
+    configuration = build_migration_config()
+    configuration.attributes["connection"] = connection
+    command.downgrade(configuration, _REVISION_BEFORE_INPUTS)
 
 
 def _insert_runs_at_0001(url: str, runs: dict[str, NetworkRef | None]) -> None:
@@ -116,3 +136,34 @@ def test_a_run_with_no_network_is_deleted_with_its_jobs_and_its_log_lines(
     assert read_postgresql(postgresql_url, "SELECT job_id FROM run_log_restarts") == [
         (f"job-{_PINNED}",)
     ]
+
+
+@pytest.mark.parametrize(
+    "request_with_a_handover",
+    [
+        RunRequest(
+            input=HandoverInput(framework="pypsa", keys=_KEYS), target=HandoverTarget(keys=_KEYS)
+        ),
+        RunRequest(input=StoredVersionInput(network=_BASELINE), target=HandoverTarget(keys=_KEYS)),
+    ],
+    ids=["handover-into-handover", "stored-version-into-handover"],
+)
+def test_the_downgrade_refuses_before_it_loses_a_run_with_a_handover(
+    postgresql_url: str, request_with_a_handover: RunRequest
+) -> None:
+    # Arrange
+    submission = build_run_store(_build_storage(postgresql_url)).submit(request_with_a_handover)
+
+    # Act
+    with pytest.raises(NotImplementedError):
+        _run_on_a_connection(
+            postgresql_url,
+            lambda connection: connection.run_sync(_downgrade_to_the_revision_before_inputs),
+        )
+
+    # Assert
+    run = build_run_store(_build_storage(postgresql_url)).get(submission.run_id)
+    assert (run.input, run.target) == (
+        request_with_a_handover.input,
+        request_with_a_handover.target,
+    )
