@@ -431,9 +431,9 @@ section keeps only what none of them states.
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
 - **`update` takes its content as one union** (`NetworkModel | SolveResult |
-  SeriesChange | TimestepsChange | ConstraintsChange | None`), so each form carries its
-  own facts and no call can pass a wrong combination. The `NetworkWarehouse.update`
-  docstring is the contract.
+  TimestepsChange | ConstraintsChange | ComponentsChange | None`), so each form carries
+  its own facts and no call can pass a wrong combination. A series change goes through
+  `write_series` instead. The `NetworkWarehouse.update` docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
   written once, on the sync form.
   - **A sync PostgreSQL call past its limit raises `StorageTimeoutError`; the async form

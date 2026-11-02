@@ -42,6 +42,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
+    ComponentsChange,
     ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -118,7 +119,12 @@ class ThreadedNetworkWarehouse:
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | TimestepsChange | ConstraintsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | TimestepsChange
+        | ConstraintsChange
+        | ComponentsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,

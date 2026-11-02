@@ -49,6 +49,7 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    ComponentsChange,
     ConstraintsChange,
     SeriesChange,
     SeriesWriteResult,
@@ -128,7 +129,12 @@ class SyncNetworkWarehouse:
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | TimestepsChange | ConstraintsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | TimestepsChange
+        | ConstraintsChange
+        | ComponentsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,

@@ -1,8 +1,8 @@
 """Write or read one network through a ``NetworkWarehouse`` and print how far the RSS rose.
 
 Usage: ``warehouse_memory_child.py <root> <warehouse kind> <series count> <timestep count>
-<measured call> [<warehouse url>]``, where the measured call is ``add``, ``get_version`` or
-``update``. A ``get_version`` or an ``update`` reads what an ``add`` wrote to the same root,
+<measured call> [<warehouse url>]``, where the measured call is ``add``, ``get_version``,
+``update`` or ``change``. Each call but ``add`` reads what an ``add`` wrote to the same root,
 and ignores the two counts. A ``POSTGRESQL`` kind needs the url.
 Prints one JSON object: ``rss_before``, ``rss_peak`` and ``values_held``.
 """
@@ -15,7 +15,14 @@ import sys
 from enum import StrEnum
 
 import numpy as np
-from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse import (
+    ComponentsChange,
+    PutComponent,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    build_warehouse,
+)
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, Parameter, ProjectModel
 from tz_ps_testing.rss_growth import PeakRssSampler
 
@@ -32,6 +39,7 @@ class MeasuredCall(StrEnum):
     ADD = "add"
     GET_VERSION = "get_version"
     UPDATE = "update"
+    CHANGE = "change"
 
 
 def _build_network(name: str, series_count: int, timestep_count: int) -> NetworkModel:
@@ -104,13 +112,34 @@ class _MeasuredUpdate:
         return sum(series.length for series in self._networks.get_series_index(_MEASURED).series)
 
 
+class _MeasuredChange:
+    """Adds one component as a change of components, as an edit route saves it."""
+
+    def __init__(self, warehouse: Warehouse) -> None:
+        self._networks = warehouse.networks
+        self._networks.update(_WARM_UP, self._build_change(), "warm up change")
+
+    @staticmethod
+    def _build_change() -> ComponentsChange:
+        added = PutComponent(ComponentModel(component_type="Bus", name="edited"))
+        return ComponentsChange(put_components=(added,))
+
+    def run(self) -> None:
+        self._networks.update(_MEASURED, self._build_change(), "change one component")
+
+    def count_values_held(self) -> int:
+        return sum(series.length for series in self._networks.get_series_index(_MEASURED).series)
+
+
 def _build_measured_call(
     warehouse: Warehouse, series_count: int, timestep_count: int, call: MeasuredCall
-) -> _MeasuredAdd | _MeasuredRead | _MeasuredUpdate:
+) -> _MeasuredAdd | _MeasuredRead | _MeasuredUpdate | _MeasuredChange:
     if call is MeasuredCall.ADD:
         return _MeasuredAdd(warehouse, series_count, timestep_count)
     if call is MeasuredCall.UPDATE:
         return _MeasuredUpdate(warehouse)
+    if call is MeasuredCall.CHANGE:
+        return _MeasuredChange(warehouse)
     return _MeasuredRead(warehouse)
 
 

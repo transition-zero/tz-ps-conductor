@@ -16,9 +16,10 @@ from tz_ps_ports import StoredObject
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _WANTED_FROM_THE_PREVIOUS_VERSION,
+    SeriesToCopy,
     StoredSeries,
     _build_previous_version_rows_query,
-    _create_wanted_table,
+    _create_wanted_sources_table,
     build_version_to_write,
     is_a_series,
     open_series_connection,
@@ -50,7 +51,8 @@ def write_input_series(
             kept = version_to_write.series_to_copy_from_previous_version
             query = f"SELECT * FROM {SERIES_VIEW}"
             if kept and stored.list_files():
-                _create_wanted_table(connection, kept, _WANTED_FROM_THE_PREVIOUS_VERSION)
+                copy = SeriesToCopy(stored, list(kept))
+                _create_wanted_sources_table(connection, copy, _WANTED_FROM_THE_PREVIOUS_VERSION)
                 query += " UNION ALL BY NAME " + _build_previous_version_rows_query(
                     stored, _WANTED_FROM_THE_PREVIOUS_VERSION
                 )

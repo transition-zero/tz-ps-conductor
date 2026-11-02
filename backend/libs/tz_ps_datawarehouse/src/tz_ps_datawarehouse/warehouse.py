@@ -28,6 +28,8 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
     ComponentSelection,
     CopiedFrom,
     CustomConstraint,
@@ -134,8 +136,36 @@ class ConstraintsChange:
     constraints: tuple[CustomConstraint, ...]
 
 
+@dataclass(frozen=True)
+class PutComponent:
+    """A component a person's version holds under its key, in place of any component the
+    parent holds there."""
+
+    component: ComponentModel
+    """Holds no series value."""
+
+    kept_series: frozenset[SeriesIdentity] = frozenset()
+    """Input series of the parent that the component holds under its own key, each with the
+    same attribute: its own series, or those of a component it renames."""
+
+
+@dataclass(frozen=True)
+class ComponentsChange:
+    """The content of a version a person authored by removing and putting components."""
+
+    removed_components: frozenset[ComponentKey] = frozenset()
+    put_components: tuple[PutComponent, ...] = ()
+    network_description: str | None = None
+    """None keeps the parent's."""
+
+
 def validate_update_arguments(
-    content: NetworkModel | SolveResult | TimestepsChange | ConstraintsChange | None,
+    content: NetworkModel
+    | SolveResult
+    | TimestepsChange
+    | ConstraintsChange
+    | ComponentsChange
+    | None,
     status: NetworkStatus | None,
     parent_version_id: VersionId,
     expected_version_id: VersionId | None = None,
@@ -392,7 +422,12 @@ class NetworkWarehouse(Protocol):
     def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | TimestepsChange | ConstraintsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | TimestepsChange
+        | ConstraintsChange
+        | ComponentsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,
@@ -403,7 +438,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of four
+        ``content`` says where the new version's content comes from, in one of five
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``SolveResult`` is a run's version: its handover names two objects in
         an object store, and the version is the parent carrying that handover's outputs
@@ -418,9 +453,17 @@ class NetworkWarehouse(Protocol):
         ValueError before anything is written. A ``ConstraintsChange`` is the parent's
         document with its constraints replaced and its outputs dropped; the parent's input
         partitions are carried as they are, neither read nor written again, and a name
-        held twice raises ValueError before anything is written. None is the parent with
-        its outputs dropped. A call giving neither numbers nor ``status`` asks for nothing
-        and raises ValueError.
+        held twice raises ValueError before anything is written. A ``ComponentsChange`` is
+        the parent's document with its outputs dropped, each component it removes taken out
+        with its series, each component it puts written in place of any the parent holds
+        under that key, and the network description it names; a put component holds the
+        input series ``kept_series`` names, renamed to its key, and no other. No series
+        number is read or written: the kept series are copied inside storage. The change is
+        built against ``parent_version_id``, so a backend that keeps one version raises
+        VersionConflictError when the stored version is not that one. A change that does
+        not fit its parent raises ComponentsChangeRefusedError, naming every reason, before
+        anything is written. None is the parent with its outputs dropped. A call giving
+        neither numbers nor ``status`` asks for nothing and raises ValueError.
 
         A solve's handover is filtered rather than refused, because a solve that
         reported one bad series still produced results.
@@ -809,7 +852,12 @@ class AsyncNetworkWarehouse(Protocol):
     async def update(
         self,
         key: NetworkKey,
-        content: NetworkModel | SolveResult | TimestepsChange | ConstraintsChange | None,
+        content: NetworkModel
+        | SolveResult
+        | TimestepsChange
+        | ConstraintsChange
+        | ComponentsChange
+        | None,
         title: str,
         *,
         status: NetworkStatus | None = None,

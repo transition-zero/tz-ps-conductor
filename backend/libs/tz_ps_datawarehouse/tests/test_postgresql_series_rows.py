@@ -20,6 +20,8 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.expression import ClauseElement, Executable
 from tz_ps_datawarehouse import (
+    ComponentsChange,
+    PutComponent,
     SolveResult,
     StorageConfig,
     TimestepsChange,
@@ -379,6 +381,61 @@ def _slice(warehouse: Warehouse) -> None:
     warehouse.networks.update(KEY, TimestepsChange((0, 2)), "slice timesteps")
 
 
+def _build_gas(**body: Any) -> ComponentModel:
+    return ComponentModel(name=GAS.name, component_type=GAS.component_type, **body)
+
+
+def _gas_series() -> frozenset[SeriesIdentity]:
+    return frozenset({SeriesIdentity(GAS.component_type, GAS.name, "p_max_pu")})
+
+
+def _change_one_scalar(warehouse: Warehouse) -> None:
+    put = PutComponent(_build_gas(marginal_cost=10.0), _gas_series())
+    warehouse.networks.update(KEY, ComponentsChange(put_components=(put,)), "change gas")
+
+
+def _rename_gas(warehouse: Warehouse) -> None:
+    renamed = PutComponent(
+        ComponentModel(name="gas2", component_type=GAS.component_type), _gas_series()
+    )
+    change = ComponentsChange(removed_components=frozenset({GAS}), put_components=(renamed,))
+    warehouse.networks.update(KEY, change, "rename gas")
+
+
+def test_a_change_that_adds_one_scalar_writes_one_value_row_and_no_series(
+    warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    written = _count_written(read_postgresql, postgresql_url, lambda: _change_one_scalar(warehouse))
+
+    # Assert
+    assert written == {
+        "version": 1,
+        "component": 0,
+        "component_removal": 0,
+        "value": 1,
+        "value_removal": 0,
+    }
+
+
+def test_a_renamed_component_copies_its_series_row_under_its_new_name(
+    warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    written = _count_written(read_postgresql, postgresql_url, lambda: _rename_gas(warehouse))
+
+    # Assert
+    assert (written["component"], written["value"], written["component_removal"]) == (1, 1, 1)
+    renamed = ComponentKey(name="gas2", component_type=GAS.component_type)
+    assert _series_of(warehouse, renamed, "p_max_pu") == (0.5, -1.0, 2.0)
+
+
 _ROWS_IN_THE_CURRENT_VERSION = """
 SELECT x.row_id FROM {table} x
 JOIN network n ON n.network_id = x.network_id
@@ -521,7 +578,9 @@ def _list_the_input_series(warehouse: Warehouse) -> None:
     warehouse.networks.get_series_index(KEY)
 
 
-@pytest.mark.parametrize("save", [_slice, _save_no_content, _list_the_input_series])
+@pytest.mark.parametrize(
+    "save", [_slice, _save_no_content, _list_the_input_series, _change_one_scalar, _rename_gas]
+)
 def test_no_number_becomes_a_python_object(
     warehouse: Warehouse, answered_numbers: list[str], save: Callable[[Warehouse], None]
 ) -> None:

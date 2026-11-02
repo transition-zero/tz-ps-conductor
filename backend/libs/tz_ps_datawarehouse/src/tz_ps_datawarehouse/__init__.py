@@ -11,6 +11,7 @@ import logging
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
+    ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
     EmptyIdempotencyKeyError,
@@ -66,9 +67,11 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWarehouse,
+    ComponentsChange,
     ConstraintsChange,
     NetworkWarehouse,
     ProjectWarehouse,
+    PutComponent,
     SeriesChange,
     SeriesWriteResult,
     SolveResult,
@@ -112,7 +115,9 @@ __all__ = [
     "SeriesChange",
     "SeriesWriteResult",
     "TimestepsChange",
+    "ComponentsChange",
     "ConstraintsChange",
+    "PutComponent",
     "SolveResult",
     "Persistence",
     "Warehouse",
@@ -129,6 +134,7 @@ __all__ = [
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
     "RefusedSeries",
+    "ComponentsChangeRefusedError",
     "SeriesChangeRefusedError",
     "StorageTimeoutError",
     "StorageUnwritableError",
