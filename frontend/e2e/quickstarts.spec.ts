@@ -181,7 +181,7 @@ async function buildQuickstart3(
 		.click();
 	const chip = await revealCell(page, "solar", "p_max_pu");
 	await chip
-		.getByRole("button", { name: "Add a p_max_pu series for solar" })
+		.getByRole("button", { name: "Add series for p_max_pu of solar" })
 		.click();
 	await page
 		.getByRole("dialog", { name: "solar · p_max_pu" })

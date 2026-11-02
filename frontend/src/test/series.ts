@@ -151,7 +151,7 @@ export async function openSheet(name: string) {
 
 function cellOf(name: string): [string, string] {
 	const [, attribute, row] =
-		/(?:Open the|Add a) (\S+) series (?:of|for) (\S+)/.exec(name) ?? [];
+		/(?:Open the|Add series for) (\S+) (?:series )?of (\S+)/.exec(name) ?? [];
 	return [row ?? "", attribute ?? ""];
 }
 

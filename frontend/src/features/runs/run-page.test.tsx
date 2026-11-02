@@ -1100,9 +1100,7 @@ describe("Solved series", () => {
 		await screen.findByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu"));
 
 		// Assert
-		expect(
-			screen.queryByRole("button", { name: /^Add a .* series for/ }),
-		).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
 	});
 });
 

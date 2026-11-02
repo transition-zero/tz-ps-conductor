@@ -307,7 +307,7 @@ test.describe("the series sheet", () => {
 		).toBeVisible();
 		await expect(sheet).toBeHidden();
 		await expect(
-			page.getByRole("button", { name: "Add a p_max_pu series for es-wind" }),
+			page.getByRole("button", { name: "Add series for p_max_pu of es-wind" }),
 		).toBeVisible();
 		expect(await heldSeries(request, project, network, "es-wind")).toBe(
 			undefined,
@@ -318,7 +318,7 @@ test.describe("the series sheet", () => {
 
 		// Act
 		await page
-			.getByRole("button", { name: "Add a p_max_pu series for es-wind" })
+			.getByRole("button", { name: "Add series for p_max_pu of es-wind" })
 			.click();
 
 		// Assert

@@ -407,7 +407,7 @@ test("another series' cells in the draft raise no question", async () => {
 	await userEvent.click(sheet.getByRole("button", { name: "Done" }));
 	await userEvent.click(
 		await screen.findByRole("button", {
-			name: "Add a p_max_pu series for ES1-ccgt",
+			name: "Add series for p_max_pu of ES1-ccgt",
 		}),
 	);
 	const other = within(await screen.findByRole("dialog"));
