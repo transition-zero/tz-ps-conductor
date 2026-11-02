@@ -119,7 +119,6 @@ export * from './importNetworkBody.ts';
 export * from './importNetworkParams.ts';
 export * from './importStatus.ts';
 export * from './incomingReference.ts';
-export * from './listAllComponentsParams.ts';
 export * from './listComponentsParams.ts';
 export * from './listNetworkVersionsParams.ts';
 export * from './listNetworkVersionsStatus.ts';

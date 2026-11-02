@@ -60,15 +60,9 @@ import type {
   ComponentBody,
   ComponentPage,
   ComponentReferrers,
-  ComponentWrite,
-  NetworkComponents,
-  VersionedComponent
+  ComponentWrite
 } from '../model';
 
-
-export const getListAllComponentsResponseMock = (overrideResponse: Partial<Extract<NetworkComponents, object>> = {}): NetworkComponents => ({version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), components: {
-        [faker.string.alphanumeric(5)]: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({}))
-      }, ...overrideResponse})
 
 export const getGetComponentReferrersResponseMock = (overrideResponse: Partial<Extract<ComponentReferrers, object>> = {}): ComponentReferrers => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), required: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), attribute: faker.string.alpha({length: {min: 10, max: 20}})})), cascade: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}})})), advisory: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), attribute: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 
@@ -87,16 +81,6 @@ export const getCreateComponentResponseComponentBodyMock = (overrideResponse: Pa
       }, undefined])}, ...overrideResponse});
 
 export const getCreateComponentResponseMock = (overrideResponse: Partial<Extract<ComponentWrite, object>> = {}): ComponentWrite => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), component: faker.helpers.arrayElement([{...getCreateComponentResponseComponentBodyMock()},null,]), warnings: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), location: faker.string.alpha({length: {min: 10, max: 20}}), message: faker.string.alpha({length: {min: 10, max: 20}})})), removed: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
-
-export const getGetComponentResponseMock = (overrideResponse: Partial<Extract<VersionedComponent, object>> = {}): VersionedComponent => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), component: {component_type: faker.string.alpha({length: {min: 1, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 20}}), unmapped: faker.helpers.arrayElement([{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])
-      }, undefined])}, ...overrideResponse})
-
-export const getUpdateComponentResponseComponentBodyMock = (overrideResponse: Partial<ComponentBody> = {}): ComponentBody => ({...{component_type: faker.string.alpha({length: {min: 1, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 20}}), unmapped: faker.helpers.arrayElement([{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])
-      }, undefined])}, ...overrideResponse});
-
-export const getUpdateComponentResponseMock = (overrideResponse: Partial<Extract<ComponentWrite, object>> = {}): ComponentWrite => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), component: faker.helpers.arrayElement([{...getUpdateComponentResponseComponentBodyMock()},null,]), warnings: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), location: faker.string.alpha({length: {min: 10, max: 20}}), message: faker.string.alpha({length: {min: 10, max: 20}})})), removed: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 
 export const getDeleteComponentResponseComponentBodyMock = (overrideResponse: Partial<ComponentBody> = {}): ComponentBody => ({...{component_type: faker.string.alpha({length: {min: 1, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 20}}), unmapped: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])
