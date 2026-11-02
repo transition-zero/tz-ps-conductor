@@ -7,7 +7,7 @@ import importlib
 import math
 import random
 import threading
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +60,7 @@ KEY = NetworkKey(project="acme", name="baseline")
 RUN = "run-1"
 GAS = ComponentKey(name="gas", component_type="Generator")
 WIND = ComponentKey(name="wind", component_type="Generator")
+GAS_OUTPUT = SeriesIdentity(GAS.component_type, GAS.name, "p")
 CAPABLE = frozenset({"p", "p_max_pu"})
 LINEAGE_TABLES = ("version", "component", "component_removal", "value", "value_removal")
 
@@ -145,12 +146,14 @@ def _network(
     return network
 
 
-def _solved_network(gas: tuple[float, ...] = (0.5, -1.0, 2.0)) -> NetworkModel:
+def _solved_network(
+    gas: tuple[float, ...] = (0.5, -1.0, 2.0), output: tuple[float, ...] = (1.0, 2.0, 3.0)
+) -> NetworkModel:
     """The status goes on last: adding a component clears the results."""
     network = _network(gas)
     held = network.find_component(GAS)
     assert held is not None
-    held.set_parameter(Parameter(attribute="p", values=(1.0, 2.0, 3.0)), capable=CAPABLE)
+    held.set_parameter(Parameter(attribute="p", values=output), capable=CAPABLE)
     network.status = NetworkStatus.SUCCEEDED
     return network
 
@@ -165,12 +168,18 @@ def _solve(
     warehouse: Warehouse, attempt: str, solved: tuple[ComponentKey, ...] = (GAS, WIND)
 ) -> VersionId:
     """Each component in ``solved`` gets an output series ``p``."""
+    outputs = {SeriesIdentity(key.component_type, key.name, "p"): (1.0, 2.0, 3.0) for key in solved}
+    return _record_solve(warehouse, attempt, outputs)
+
+
+def _record_solve(
+    warehouse: Warehouse, attempt: str, outputs: Mapping[SeriesIdentity, Sequence[float | None]]
+) -> VersionId:
     handover = NetworkHandover(
         InMemoryObjectStore(),
         topology=ObjectKey(f"handover/{attempt}/0/output/topology.json"),
         series=ObjectKey(f"handover/{attempt}/0/output/series.parquet"),
     )
-    outputs = {SeriesIdentity(key.component_type, key.name, "p"): (1.0, 2.0, 3.0) for key in solved}
     write_solved_handover(handover, series=outputs)
     parent = warehouse.networks.get_record(KEY).version.version_id
     return warehouse.networks.update(
@@ -283,6 +292,24 @@ class TestAVersionWritesOnlyWhatChanged:
         # Assert
         assert (written["value"], written["value_removal"]) == (0, 0)
 
+    def test_a_nan_saved_over_a_stored_null_writes_no_value_row(
+        self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
+    ) -> None:
+        # Arrange
+        warehouse.networks.add(_network(), "create network")
+        _record_solve(warehouse, "job-1", {GAS_OUTPUT: (1.0, None, 3.0)})
+        incoming = _solved_network(output=(1.0, math.nan, 3.0))
+
+        # Act
+        written = _count_written(
+            read_postgresql,
+            postgresql_url,
+            lambda: warehouse.networks.update(KEY, incoming, "copy"),
+        )
+
+        # Assert
+        assert (written["value"], written["value_removal"]) == (0, 0)
+
     def test_a_changed_series_writes_one_row_and_removes_its_old_one(
         self, warehouse: Warehouse, postgresql_url: str, read_postgresql: Callable[..., list[Any]]
     ) -> None:
@@ -334,6 +361,18 @@ def test_a_version_that_never_ran_reads_without_the_outputs_it_was_saved_with(
     assert warehouse.networks.get_record(KEY).version.status is NetworkStatus.NOT_RUN
     assert _series_of(warehouse, GAS, "p") is None
     assert _series_of(warehouse, GAS, "p_max_pu") == (0.5, -1.0, 2.0)
+
+
+def test_a_stored_null_reads_as_nan(warehouse: Warehouse) -> None:
+    # Arrange
+    warehouse.networks.add(_network(), "create network")
+
+    # Act
+    _record_solve(warehouse, "job-1", {GAS_OUTPUT: (1.0, None, 3.0)})
+
+    # Assert
+    first, middle, last = _series_of(warehouse, GAS, "p")
+    assert (first, math.isnan(middle), last) == (1.0, True, 3.0)
 
 
 def _slice(warehouse: Warehouse) -> None:

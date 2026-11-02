@@ -5,13 +5,25 @@ work on the bytes runs in a worker thread, off the warehouse's event loop."""
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import AsyncIterator, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
-from sqlalchemy import BigInteger, LargeBinary, Row, Select, any_, func, literal, select
+from sqlalchemy import (
+    BigInteger,
+    Float,
+    LargeBinary,
+    Row,
+    Select,
+    any_,
+    func,
+    literal,
+    null,
+    select,
+)
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import FloatArray, SeriesIdentity
@@ -115,7 +127,9 @@ def parse_series_part(found: SeriesBytes) -> dict[SeriesIdentity, npt.NDArray[np
 
 
 def _build_series_bytes_query(row_ids: list[int]) -> Select[Any]:
-    series_bytes = func.array_send(VALUE.c["values"], type_=LargeBinary)
+    # A parquet from another writer can store a NULL, and the parse refuses an array that holds one.
+    without_nulls = func.array_replace(VALUE.c["values"], null(), literal(math.nan, Float(53)))
+    series_bytes = func.array_send(without_nulls, type_=LargeBinary)
     return select(VALUE.c.row_id, series_bytes.label(SERIES_BYTES)).where(
         VALUE.c.row_id == any_(literal(row_ids, ARRAY(BigInteger)))
     )
