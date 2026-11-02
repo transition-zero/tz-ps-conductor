@@ -797,6 +797,68 @@ def get_network_series_index(
     )
 
 
+CSV_MEDIA_TYPE = "text/csv"
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/series:csv",
+    operation_id="get_network_series_csv",
+    responses={
+        200: {"content": {CSV_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}}},
+        **schemas.build_problem_responses(404, 422, 500, 503),
+    },
+    response_class=StreamingResponse,
+    tags=["networks"],
+    description=(
+        "One attribute's input series across the components named, at the version named, "
+        "as a CSV attachment: a time column, then a column for each component that holds "
+        "that series, in the order named. A POST because a set of names does not fit in a "
+        "URL; nothing is written."
+    ),
+)
+def get_network_series_csv(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.SeriesCsvSelection,
+    request: Request,
+    projects: ProjectsDep,
+) -> StreamingResponse:
+    """Streamed: DuckDB writes the values as text, a block of rows at a time."""
+    written = projects.get(project).read_series_csv(
+        name,
+        url_token=body.type,
+        attribute=body.attribute,
+        component_names=body.components,
+        version_id=VersionId(body.version),
+        staging_id=get_correlation_id(request),
+    )
+    chunks = written.iterate_csv()
+    # Taken here, while a failing query can still answer its problem status: once the
+    # StreamingResponse starts, it has sent 200.
+    first_chunk = next(chunks)
+    return StreamingResponse(
+        itertools.chain((first_chunk,), chunks),
+        media_type=CSV_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": _build_attachment_disposition(
+                f"{body.type}-{body.attribute}.csv"
+            ),
+            "ETag": f'"{written.version_id}"',
+        },
+        # A response that never starts never runs the iterator's own discard.
+        background=BackgroundTask(written.discard),
+    )
+
+
+def _build_attachment_disposition(file_name: str) -> str:
+    """As Starlette's ``FileResponse`` writes it: a name a header cannot carry as it is
+    goes percent-encoded under ``filename*``."""
+    quoted = quote(file_name)
+    if quoted != file_name:
+        return f"attachment; filename*=utf-8''{quoted}"
+    return f'attachment; filename="{file_name}"'
+
+
 def _build_lengths_by_token(
     held: Iterable[HeldSeries], spellings: ComponentTypeSpellings
 ) -> schemas.SeriesLengthsByType:

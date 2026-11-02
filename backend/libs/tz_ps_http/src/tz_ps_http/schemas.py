@@ -330,6 +330,15 @@ class NetworkSeriesWrite(NetworkVersion):
     unchanged: list[SeriesRef]
 
 
+class SeriesCsvSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Annotated[str, Field(min_length=1)]
+    attribute: Annotated[str, Field(min_length=1)]
+    components: list[str]
+    version: Annotated[str, Field(min_length=1)]
+
+
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
 

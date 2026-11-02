@@ -852,7 +852,11 @@ function SeriesSetBoard({
 											matched={matchedNames}
 											held={held}
 											edits={edits}
-											version={version}
+											draft={readOnly ? undefined : draft}
+											typeNames={typeNames}
+											version={
+												isOutput ? (version ?? indexVersion) : indexVersion
+											}
 										/>
 										{!readOnly && (
 											<ImportSheetButton

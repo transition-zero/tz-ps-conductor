@@ -50,6 +50,7 @@ from tz_ps_composer.errors import (
 )
 from tz_ps_composer.network import Network
 from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_composer.series_csv import WideSeriesCsv
 from tz_ps_composer.series_patch import (
     SeriesChangeStaging,
     SeriesItem,
@@ -544,6 +545,34 @@ class Project:
         stop = None if limit is None else offset + limit
         start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
         return NetworkSeriesRead(record, staging, start, max(start, stop))
+
+    def read_series_csv(
+        self,
+        name: str,
+        *,
+        url_token: str,
+        attribute: str,
+        component_names: Sequence[str],
+        version_id: VersionId,
+        staging_id: str | None = None,
+    ) -> WideSeriesCsv:
+        """One attribute's series across ``component_names`` as a wide CSV, a column for
+        each name that holds a series there, in the order given. Raises what
+        ``read_series`` raises."""
+        read = self.read_series(
+            name,
+            version_id=version_id,
+            url_tokens=(url_token,),
+            attributes=(attribute,),
+            component_names=component_names,
+            staging_id=staging_id,
+        )
+        parameter = read.staging.spellings.get_component_type_by_url_token(
+            url_token
+        ).find_parameter_type(attribute)
+        return WideSeriesCsv(
+            read, tuple(component_names), None if parameter is None else parameter.unit
+        )
 
     def read_series_item(
         self,

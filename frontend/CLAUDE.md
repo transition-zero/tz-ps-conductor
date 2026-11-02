@@ -251,7 +251,7 @@ them is a review finding. Paths are under `src/`.
 | Importing a sheet of columns for one attribute: each column matched to a component by name or pointed elsewhere, fitted once, written as one `PATCH` of at most `IMPORT_CAP` values from `series:index` alone; the fit's choices and notes shared with the load dialog; the load dialog's file check and cap | `ImportSheetDialog`, `IMPORT_CAP`, `FitSection`, `fileProblem`, `MAX_BYTES` | `features/series/import-sheet-dialog`, `import-sheet`, `fit-section`, `load-series-dialog` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
 | One attribute across a type as a CSV | `writeWideCsv` | `features/series/csv` |
-| Download CSV of the matched set (capped at `DOWNLOAD_CAP` values, read eight components at a time, an output whole from the results), and Import a sheet | `DownloadMatchedButton`, `DOWNLOAD_CAP`, `ImportSheetButton`, `saveCsv` | `features/series/wide-series-actions` |
+| Download CSV of the matched set: an input's written by the server at the shown version after saving the draft, an output's read whole from the results (capped at `DOWNLOAD_CAP` values); and Import a sheet | `DownloadMatchedButton`, `DOWNLOAD_CAP`, `ImportSheetButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and its series to copy, the same attribute first | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, which edits one series in a grid of its timesteps | `SeriesSheet` | `features/series/series-sheet` |
 | Every series of one attribute, eight components at a time, an output's read-only: its search in the URL, its filters and its page | `AttributeSeriesPage`, `SERIES_SET`, `readSeriesSetSearch`, `filterFields`, `matchRows`, `pageOf` | `features/series/attribute-series-page`, `series-set` |
@@ -259,7 +259,7 @@ them is a review finding. Paths are under `src/`.
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's series draft | `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/series/series-draft-store` |
 | A series grid's cells that are not numbers; its Set selected cells, Fill down, Undo and selected count above it | `CellProblems`, `RangeTools` | `features/series/series-grid-tools` |
-| The series draft's bar and its save | `SeriesDraftBar`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
+| The series draft's bar and its save, and its save dialog for another caller | `SeriesDraftBar`, `SaveSeriesDraftDialog`, `draftPatch` | `features/series/series-draft-bar`, `series-draft-save` |
 | The series draft saved after a component save | `saveSeriesDraftAfter` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
 | A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it; the rectangle reported to a page's own toolbar | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem`, `onCellRangeChange` | `lib/data-grid` |
