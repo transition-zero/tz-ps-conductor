@@ -17,9 +17,21 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tz_ps_datawarehouse import RefusedSeries, SeriesChange, SeriesChangeRefusedError
+from tz_ps_datawarehouse import (
+    RefusedSeries,
+    SeriesChange,
+    SeriesChangeRefusedError,
+    SeriesWriteResult,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_models import SERIES_COLUMNS, ExtendedFloat, NetworkKey, ObjectKey, SeriesIdentity
+from tz_ps_models import (
+    SERIES_COLUMNS,
+    ExtendedFloat,
+    NetworkKey,
+    ObjectKey,
+    SeriesIdentity,
+    VersionInfo,
+)
 from tz_ps_ports import ObjectStore, StoredObject
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
@@ -64,6 +76,37 @@ class SeriesItem:
     url_token: str
     attribute: str
     component_name: str
+
+
+@dataclass(frozen=True)
+class SeriesWriteSummary:
+    """A series write as its caller addressed it: each series by url token, attribute
+    and component name. ``version`` is the current one when ``created`` is False."""
+
+    version: VersionInfo
+    created: bool
+    changed: tuple[SeriesItem, ...]
+    unchanged: tuple[SeriesItem, ...]
+
+    @classmethod
+    def build_from_result(
+        cls, result: SeriesWriteResult, spellings: ComponentTypeSpellings
+    ) -> SeriesWriteSummary:
+        return cls(
+            result.version,
+            result.created,
+            _build_items(result.changed, spellings),
+            _build_items(result.unchanged, spellings),
+        )
+
+
+def _build_items(
+    identities: Iterable[SeriesIdentity], spellings: ComponentTypeSpellings
+) -> tuple[SeriesItem, ...]:
+    return tuple(
+        SeriesItem(spellings.get_declared_type(component_type).url_token, attribute, name)
+        for component_type, name, attribute in sorted(identities)
+    )
 
 
 @dataclass(frozen=True)
