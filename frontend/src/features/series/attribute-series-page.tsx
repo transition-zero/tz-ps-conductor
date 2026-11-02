@@ -125,33 +125,37 @@ export async function loadSeriesSetPage(
 	{ attribute, version }: Pick<SeriesSetSearch, "attribute" | "version">,
 ): Promise<void> {
 	try {
-		const [{ framework }] = await Promise.all([
-			queryClient.ensureQueryData(
-				getGetNetworkSuspenseQueryOptions(
-					project,
-					network,
-					versionParams(version),
-				),
+		const networkRead = queryClient.ensureQueryData(
+			getGetNetworkSuspenseQueryOptions(
+				project,
+				network,
+				versionParams(version),
 			),
+		);
+		const independent = Promise.all([
 			queryClient.ensureQueryData(
 				getGetNetworkSuspenseQueryOptions(project, network),
 			),
+			queryClient.ensureQueryData(indexQueryOptions(project, network, version)),
 		]);
-		const types = await queryClient.ensureQueryData(
-			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
-		);
-		if (!types.items.some((item) => item.url_token === type)) {
-			throw notFound();
-		}
 		void queryClient.prefetchQuery(
 			componentRowsQueryOptions(project, network, type, version),
 		);
-		const [description] = await Promise.all([
-			queryClient.ensureQueryData(
-				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-			),
-			queryClient.ensureQueryData(indexQueryOptions(project, network, version)),
-		]);
+		// Keeps a failure here from going unhandled while the network read is awaited.
+		independent.catch(() => undefined);
+		const { framework } = await networkRead;
+		const typesRead = queryClient.ensureQueryData(
+			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
+		);
+		const descriptionRead = queryClient.ensureQueryData(
+			getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+		);
+		descriptionRead.catch(() => undefined);
+		const types = await typesRead;
+		if (!types.items.some((item) => item.url_token === type)) {
+			throw notFound();
+		}
+		const [description] = await Promise.all([descriptionRead, independent]);
 		if (attribute === undefined) {
 			return;
 		}
