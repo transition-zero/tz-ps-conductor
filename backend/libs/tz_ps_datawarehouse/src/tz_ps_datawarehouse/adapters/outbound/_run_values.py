@@ -151,7 +151,7 @@ def _build_group_query(
     group_columns = "".join(f", {column}" for column in grouped)
     statement = (
         f"WITH joined AS (SELECT held.name, held.timestep_index, held.value{selected} "
-        f"FROM read_parquet({_encode_sql_literal(path.as_posix())}) AS held "
+        f"FROM read_parquet({encode_sql_literal(path.as_posix())}) AS held "
         f"LEFT JOIN {_COMPONENTS} ON {_COMPONENTS}.component_type = held.component_type "
         f"AND {_COMPONENTS}.component_name = held.component_name "
         f"WHERE {' AND '.join(conditions)}), "
