@@ -620,21 +620,3 @@ test("the old series grid URL of an input lands here with the attribute and vers
 	});
 	expect(await screen.findByLabelText("Filter generators")).toBeInTheDocument();
 });
-
-test("an output attribute here goes to its read-only grid page", async () => {
-	// Arrange
-	arrangeSet();
-
-	// Act
-	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}?attribute=p&version=v-7`,
-	});
-
-	// Assert
-	await waitFor(() =>
-		expect(decodeURI(router.state.location.pathname)).toBe(
-			"/projects/Iberia 2035/networks/iberia-base/components/generators/series/p",
-		),
-	);
-	expect(shownSearch(router)).toEqual({ version: "v-7" });
-});
