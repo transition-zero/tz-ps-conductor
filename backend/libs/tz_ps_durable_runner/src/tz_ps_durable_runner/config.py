@@ -32,6 +32,7 @@ class DurableConfig(Config):
     key: ClassVar[str] = "durable"
 
     worker_concurrency: int = Field(default=2, ge=1)
+    import_concurrency: int = Field(default=2, ge=1)
     max_attempts: int = Field(default=3, ge=1)
     backoff_seconds: float = Field(default=2.0, ge=0.0)
     backoff_rate: float = Field(default=2.0, ge=1.0)

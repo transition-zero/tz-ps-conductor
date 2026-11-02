@@ -22,6 +22,7 @@ WriteConfig = Callable[[Path, dict[str, object]], Path]
 GIB = 1024**3
 MIB = 1024**2
 _SOLVES_AT_ONCE = 2
+_ONE_SOLVE_AT_A_TIME = 1
 _A_32_GIB_MACHINE = 32 * GIB
 
 
@@ -213,3 +214,74 @@ def test_a_solve_limit_just_above_the_query_limit_is_accepted() -> None:
 def test_a_solve_limit_too_small_for_a_query_limit_is_refused(solve_limit: int) -> None:
     with pytest.raises(ValueError, match="solve_memory_limit_bytes"):
         ComputeConfig(solve_memory_limit_bytes=solve_limit)
+
+
+@pytest.mark.parametrize(
+    ("visible_memory", "query_limit"),
+    [
+        pytest.param(32 * GIB, GIB, id="32 GiB machine"),
+        pytest.param(2 * GIB, 512 * MIB, id="2 GiB container"),
+    ],
+)
+def test_with_no_solve_limit_the_query_limit_is_a_quarter_of_the_visible_memory_up_to_1_gib(
+    visible_memory: int, query_limit: int
+) -> None:
+    config = ComputeConfig(solve_memory_unlimited=True)
+
+    limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, visible_memory)
+
+    assert limits.solve_memory_limit_bytes is None
+    assert limits.memory_limit_bytes == query_limit
+
+
+def test_with_no_solve_limit_a_set_query_limit_is_kept() -> None:
+    config = ComputeConfig(solve_memory_unlimited=True, memory_limit_bytes=2 * GIB)
+
+    limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
+
+    assert limits.memory_limit_bytes == 2 * GIB
+
+
+def test_no_solve_limit_is_refused_beside_a_set_solve_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    compute = {"solve_memory_unlimited": True, "solve_memory_limit_bytes": 8 * GIB}
+    _use_config(monkeypatch, write_config, tmp_path, {"compute": compute})
+
+    with pytest.raises(InvalidConfigError, match="solve_memory_unlimited") as raised:
+        get_config(ComputeConfig)
+
+    assert "solve_memory_limit_bytes" in str(raised.value)
+
+
+@pytest.mark.parametrize("value", ["true", 1, "yes"])
+def test_no_solve_limit_that_is_not_a_boolean_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig, value: object
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {"compute": {"solve_memory_unlimited": value}})
+
+    # Act
+    with pytest.raises(InvalidConfigError, match="solve_memory_unlimited"):
+        get_config(ComputeConfig)
+
+
+def test_no_solve_limit_is_refused_beside_more_than_one_solve_at_a_time() -> None:
+    # Arrange
+    config = ComputeConfig(solve_memory_unlimited=True)
+
+    # Act
+    with pytest.raises(InvalidConfigError, match="solve_memory_unlimited") as raised:
+        config.calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+
+    # Assert
+    assert "durable.worker_concurrency (2)" in str(raised.value)
+
+
+@pytest.mark.parametrize("unlimited", [False, True])
+def test_the_solve_limits_carry_the_visible_memory(tmp_path: Path, unlimited: bool) -> None:
+    config = ComputeConfig(solve_memory_unlimited=unlimited)
+
+    limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
+
+    assert limits.build_limits(tmp_path).visible_memory_bytes == _A_32_GIB_MACHINE

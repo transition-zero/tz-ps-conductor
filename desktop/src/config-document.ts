@@ -52,6 +52,7 @@ export interface OwnedSettings {
 	readonly "storage.git_path": string | undefined;
 	readonly "compute.solve_memory_fraction": number;
 	readonly "compute.solve_memory_limit_bytes": number | undefined;
+	readonly "compute.solve_memory_unlimited": boolean;
 	readonly "durable.worker_concurrency": number;
 	readonly "durable.max_attempts": number;
 	readonly "durable.backoff_seconds": number;
@@ -72,6 +73,7 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"storage.git_path": undefined,
 	"compute.solve_memory_fraction": 0.8,
 	"compute.solve_memory_limit_bytes": undefined,
+	"compute.solve_memory_unlimited": false,
 	"durable.worker_concurrency": 2,
 	"durable.max_attempts": 3,
 	"durable.backoff_seconds": 2,
@@ -270,11 +272,23 @@ export function validateSettings(
 	) {
 		errors["compute.solve_memory_limit_bytes"] = "Use a whole number of bytes";
 	}
+	const unlimited = settings["compute.solve_memory_unlimited"] === true;
+	if (typeof settings["compute.solve_memory_unlimited"] !== "boolean") {
+		errors["compute.solve_memory_unlimited"] = "Use true or false";
+	} else if (unlimited && limit !== undefined) {
+		errors["compute.solve_memory_unlimited"] =
+			"The config file also sets a limit per solve";
+	}
 	const solves = settings["durable.worker_concurrency"];
+	if (unlimited && limit === undefined && isIntegerFrom(solves, 2)) {
+		errors["compute.solve_memory_unlimited"] =
+			"No limit needs one solve at a time";
+	}
 	if (!isIntegerFrom(solves, 1)) {
 		errors["durable.worker_concurrency"] = describeSolvesRange(machine);
 	} else if (
 		limit === undefined &&
+		!unlimited &&
 		errors["compute.solve_memory_fraction"] === undefined &&
 		calculateSolveMemory(machine.memoryBytes, fraction, solves).solveBytes <
 			SMALLEST_SOLVE_LIMIT_BYTES

@@ -984,6 +984,77 @@ test("a hand-set limit shows as fixed, and Use a share of memory brings the shar
 	await app.close();
 });
 
+test("No limit warns that a solve may use swap, runs one solve at a time, and saves the choice", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+
+	// Act
+	await settings.getByRole("button", { name: "No limit" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toBeHidden();
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"A large solve may use swap and take a long time.",
+	);
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeHidden();
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await expect.poll(readSettingsFile).toEqual({
+		compute: { solve_memory_unlimited: true },
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file whose no limit is not a boolean shows the refusal, and Use a share of memory removes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: "true" },
+		durable: { worker_concurrency: 1 },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"Use true or false",
+	);
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
+test("a file with no limit shows it, and Use a share of memory brings the share back", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: true },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+
+	// Assert
+	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("80");
+	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeEnabled();
+	await app.close();
+});
+
 test("Save is disabled until something changes, and a share out of range is refused on its control", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});

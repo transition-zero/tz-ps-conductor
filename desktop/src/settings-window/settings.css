@@ -217,7 +217,8 @@ select {
 }
 
 .control[data-state="warning"] input,
-.control[data-state="warning"] select {
+.control[data-state="warning"] select,
+.control[data-state="warning"] .fixed {
 	border-color: var(--warning-accent);
 	padding-right: 28px;
 }

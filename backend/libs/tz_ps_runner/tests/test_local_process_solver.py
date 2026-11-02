@@ -557,12 +557,12 @@ class _Steps:
         )
 
     def answer(
-        self, solve: stand_ins.StandInSolve, limit_bytes: int = _LIMIT_BYTES
+        self, solve: stand_ins.StandInSolve, limit_bytes: int | None = _LIMIT_BYTES
     ) -> SolveResponse:
         return self.answer_built_by(self._build_factory_for(solve), limit_bytes)
 
     def answer_built_by(
-        self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int = _LIMIT_BYTES
+        self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int | None = _LIMIT_BYTES
     ) -> SolveResponse:
         settings = SolveProcessSettings(
             build_prepared_solve, Path("unused"), limit_bytes, _POLL_SECONDS
@@ -617,6 +617,25 @@ class TestOneSolveInTheProcess:
         assert response == SolveErrorResponse(
             reason=FailureReason.OUT_OF_MEMORY,
             detail="the solve went over its memory limit of 4.0 GiB",
+        )
+
+    def test_with_no_limit_none_applies_before_the_solve(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        steps = _Steps(monkeypatch)
+
+        steps.answer(_answer_the_output, limit_bytes=None)
+
+        assert steps.events == ["build", "solve"]
+
+    def test_running_out_of_memory_with_no_limit_names_no_limit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        response = _Steps(monkeypatch).answer(_raise(MemoryError()), limit_bytes=None)
+
+        assert response == SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve ran out of memory, with no memory limit set",
         )
 
     def test_a_limit_below_a_gibibyte_is_described_in_mebibytes(

@@ -26,7 +26,12 @@ class SolveLimits:
     memory_limit_bytes: int
     spill_directory: Path
     solve_memory_limit_bytes: int | None = None
-    """What the whole solve process may use. A solver compares its size estimate with it."""
+    """What the whole solve process may use, ``None`` for no limit. A solver compares its
+    size estimate with it."""
+
+    visible_memory_bytes: int | None = None
+    """The memory of the machine, or of its container. A solver with no limit compares its
+    size estimate with it."""
 
 
 DEFAULT_LOG_POLL_SECONDS = 1.0
