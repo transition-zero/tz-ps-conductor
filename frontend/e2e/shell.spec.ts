@@ -117,26 +117,28 @@ test("a collapsed rail stays collapsed on reload, and expanding restores its las
 	).toBeVisible();
 });
 
-test("an unknown path shows Page not found in the shell, with a way back", async ({
-	page,
-}) => {
-	// Arrange
-	await page.goto("/nowhere/at-all");
-	const main = page.getByRole("main");
-	await expect(main.getByText("Page not found")).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Projects" }),
-	).toBeVisible();
+for (const path of ["/nowhere/at-all", "/frameworks/pypsa"]) {
+	test(`${path} shows Page not found in the shell, with a way back`, async ({
+		page,
+	}) => {
+		// Arrange
+		await page.goto(path);
+		const main = page.getByRole("main");
+		await expect(main.getByText("Page not found")).toBeVisible();
+		await expect(
+			page.getByRole("navigation", { name: "Projects" }),
+		).toBeVisible();
 
-	// Act
-	await main.getByRole("link", { name: "Go to Projects" }).click();
+		// Act
+		await main.getByRole("link", { name: "Go to Projects" }).click();
 
-	// Assert
-	await expect(page).toHaveURL(/\/projects$/);
-	await expect(
-		main.getByRole("heading", { name: "Projects", level: 1 }),
-	).toBeVisible();
-});
+		// Assert
+		await expect(page).toHaveURL(/\/projects$/);
+		await expect(
+			main.getByRole("heading", { name: "Projects", level: 1 }),
+		).toBeVisible();
+	});
+}
 
 test("the root crumb is a link to Projects, and nothing leads to Frameworks", async ({
 	page,
