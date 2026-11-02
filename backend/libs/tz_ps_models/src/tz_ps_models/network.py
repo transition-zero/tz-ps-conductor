@@ -1171,6 +1171,16 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     return cleared
 
 
+def build_results_only_document(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored network document whose parameters are only the last solve's outputs.
+
+    Its components are kept whole, so every output still names a component it holds. On a
+    framework this deployment does not register it holds no parameter, as
+    ``document_without_results`` then keeps every one.
+    """
+    return {**document, "parameters": list_output_parameters(document)}
+
+
 def build_document_with_constraints(
     document: Mapping[str, Any], constraints: Sequence[CustomConstraint]
 ) -> dict[str, Any]:

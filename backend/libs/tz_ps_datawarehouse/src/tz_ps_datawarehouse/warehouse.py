@@ -637,6 +637,39 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        """``write_input_series`` for the series a solve wrote: every output series the
+        selection keeps, and no input. A series is an output exactly when
+        ``write_input_series`` leaves it out as one, so the two reads never share a series.
+
+        A non-finite number is copied as it is stored. An implementer that keeps a version's
+        series in partitions reads only the partitions of the series the selection keeps,
+        and none of an input. A version with no results writes an object with no rows.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        """``get_series_index`` for the output series a solve wrote: it lists the series
+        ``write_output_series`` would copy, and no other. A version with no results lists
+        none.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
     def get_document(
         self,
         key: NetworkKey,
@@ -891,6 +924,19 @@ class AsyncNetworkWarehouse(Protocol):
     ) -> NetworkRecord: ...
 
     async def get_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex: ...
+
+    async def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord: ...
+
+    async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex: ...
 
