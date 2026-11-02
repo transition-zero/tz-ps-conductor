@@ -1222,7 +1222,9 @@ class TestSerializeWriteBodies:
 
         bodies = serialize_write_bodies(document)
 
-        assert list(bodies) == [component.serialize_write_body() for component in model.components]
+        assert [list(body.items()) for body in bodies] == [
+            list(component.serialize_write_body().items()) for component in model.components
+        ]
 
 
 # ---------------------------------------------------------------------------

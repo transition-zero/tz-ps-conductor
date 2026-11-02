@@ -351,7 +351,7 @@ class NetworkModel(NamedModel):
             if isinstance(c, ComponentModel):
                 components.append(c)
             elif isinstance(c, dict):
-                built = _load_component(fw, c)
+                built = load_component(fw, c)
                 if not isinstance(built, ComponentModel):
                     raise TypeError(
                         f"component factory must return ComponentModel, got {type(built)}"
@@ -1218,7 +1218,7 @@ def _parameters_without_outputs(
     ]
 
 
-def _load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
+def load_component(framework: Framework, raw: dict[str, Any]) -> ComponentModel:
     """Loading is lenient where building is strict: a part the framework does not declare
     loads as a generic component, so the rest of the network stays typed and the part is
     kept on the next save."""

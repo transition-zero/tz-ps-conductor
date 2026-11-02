@@ -37,8 +37,9 @@ def _save_varied_network() -> Project:
 
 
 def _dump(bodies: list[dict[str, Any]]) -> list[str]:
-    """As text, so an integer read back where the model writes a float is a difference."""
-    return [json.dumps(body, sort_keys=True) for body in bodies]
+    """As text in the order given, so a float read back as an integer, or a key in another
+    place, is a difference."""
+    return [json.dumps(body) for body in bodies]
 
 
 def _dump_model_bodies(no_series: NetworkNoSeries) -> list[str]:
