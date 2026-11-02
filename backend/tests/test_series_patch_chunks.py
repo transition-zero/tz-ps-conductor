@@ -13,6 +13,7 @@ from tz_ps_models import ComponentKey, ComponentModel, NetworkKey, NetworkModel,
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.errors import MalformedSeriesChangeError
+from tz_ps_composer.series_patch_lines import iterate_series_lines
 
 _PROJECT = "acme"
 
@@ -111,7 +112,9 @@ def test_a_series_whose_text_is_not_json_is_malformed_without_naming_a_file(
         project.write_series(_NETWORK, [body], title="update")
 
     # Assert
-    assert str(malformed.value).endswith("cannot be read: a series is not a JSON array")
+    assert str(malformed.value).endswith(
+        "the series generators/p_max_pu/gas cannot be read: unexpected character"
+    )
 
 
 def test_an_attribute_that_is_not_an_object_is_named_as_the_body_spelled_it(
@@ -126,3 +129,76 @@ def test_an_attribute_that_is_not_an_object_is_named_as_the_body_spelled_it(
 
     # Assert
     assert str(malformed.value).endswith('the attribute "p_max_pu" is not a JSON object')
+
+
+def test_a_body_that_starts_with_a_byte_order_mark_is_written(project: Project) -> None:
+    # Arrange
+    body = b'\xef\xbb\xbf{"generators": {"p_max_pu": {"gas": [1, 2, 3]}}}'
+
+    # Act
+    project.write_series(_NETWORK, [body], title="update")
+
+    # Assert
+    assert _read_held("gas") == [1.0, 2.0, 3.0]
+
+
+@pytest.mark.parametrize(
+    ("series", "reason"),
+    [
+        pytest.param(
+            b'"\\ud800": [1, 2, 3]',
+            "the series generators/p_max_pu/\\ud800 cannot be read: no low surrogate in string",
+            id="lone surrogate in a name",
+        ),
+        pytest.param(
+            b'"gas": [1..5, 2, 3]',
+            "the series generators/p_max_pu/gas cannot be read: no digit after decimal point",
+            id="malformed number",
+        ),
+        pytest.param(
+            b'"gas": [1..5, "NaN", 3]',
+            "the series generators/p_max_pu/gas cannot be read: "
+            "Could not convert string '1..5' to DOUBLE",
+            id="malformed number beside a sentinel",
+        ),
+    ],
+)
+def test_a_series_duckdb_cannot_read_is_named_with_duckdbs_reason(
+    project: Project, series: bytes, reason: str
+) -> None:
+    # Arrange
+    body = b'{"generators": {"p_max_pu": {"wind": [1, 2, 3], ' + series + b"}}}"
+
+    # Act
+    with pytest.raises(MalformedSeriesChangeError) as malformed:
+        project.write_series(_NETWORK, [body], title="update")
+
+    # Assert
+    assert str(malformed.value).endswith(reason)
+
+
+@pytest.mark.parametrize("second", [b"2", b'"NaN"'])
+def test_a_number_past_the_double_range_reads_as_infinity_beside_any_values(
+    project: Project, second: bytes
+) -> None:
+    # Arrange
+    body = b'{"generators": {"p_max_pu": {"gas": [1e400, ' + second + b", 3]}}}"
+
+    # Act
+    project.write_series(_NETWORK, [body], title="update")
+
+    # Assert
+    assert _read_held("gas")[0] == math.inf
+
+
+def test_a_series_of_numbers_and_sentinels_is_staged_as_one_list_for_duckdb_to_cast() -> None:
+    # Arrange
+    body = b'{"generators": {"p_max_pu": {"wind": [\n"NaN",\t"Infinity", "-Infinity", 0.25]}}}'
+
+    # Act
+    lines = list(iterate_series_lines(NetworkKey(project=_PROJECT, name=_NETWORK), [body]))
+
+    # Assert
+    assert [b"".join(line) for line in lines] == [
+        b'{"t":"generators","a":"p_max_pu","c":"wind","s":"[ NaN, Infinity, -Infinity, 0.25]"}\n'
+    ]

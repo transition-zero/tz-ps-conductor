@@ -8,6 +8,7 @@ DuckDB parses them from the line.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Iterator
 
@@ -15,14 +16,35 @@ from tz_ps_models import NetworkKey
 
 from tz_ps_composer.errors import MalformedSeriesChangeError
 
+SeriesLine = tuple[bytes, bytes, bytes]
+"""One line in three parts, written one after another, so a series is never copied into
+a joined line."""
+
+NUMBERS = b"n"
+
+NUMBERS_AND_SENTINELS = b"s"
+
+VALUES = b"v"
+
 _WHITESPACE = frozenset(b" \t\n\r")
+
+_BYTE_ORDER_MARK = b"\xef\xbb\xbf"
 
 _STRING = re.compile(rb'"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"')
 
 _NESTING_OR_QUOTE = re.compile(rb'[\[\]{}"]')
 
-_NUMBER_TEXT = b"0123456789eE+-., \t\n\r"
+_NUMBER_TEXT = rb"[0-9eE+\-., \t\n\r]"
 """Every byte a JSON number, a comma or whitespace can hold."""
+
+_NUMBERS_ALONE = re.compile(_NUMBER_TEXT + rb"*")
+
+_NUMBERS_AND_SENTINELS = re.compile(rb"(?:" + _NUMBER_TEXT + rb'+|"(?:NaN|-?Infinity)")*')
+"""Numbers and the three strings that stand for one, which DuckDB reads unquoted."""
+
+_LINE_BREAKS_TO_SPACES = bytes.maketrans(b"\n\r", b"  ")
+
+_WHITESPACE_TO_SPACES = bytes.maketrans(b"\t\n\r", b"   ")
 
 _OPENERS = frozenset(b"[{")
 
@@ -36,21 +58,24 @@ class _MalformedBodyError(Exception):
     pass
 
 
-def iterate_series_lines(key: NetworkKey, chunks: Iterable[bytes]) -> Iterator[bytes]:
-    """``{"t": url token, "a": attribute, "c": component name, "n": values}``, ending in a
-    newline, for each series of a ``{url token: {attribute: {component name: values}}}``
+def iterate_series_lines(key: NetworkKey, chunks: Iterable[bytes]) -> Iterator[SeriesLine]:
+    """``{"t": url token, "a": attribute, "c": component name, <form>: values}``, ending in
+    a newline, for each series of a ``{url token: {attribute: {component name: values}}}``
     body, in body order. A series the body names twice gives two lines.
 
-    The values are under ``"n"`` when their text holds nothing but numbers, so DuckDB can
-    read them straight into ``DOUBLE[]``, and under ``"v"`` otherwise: ``null``, a string
-    or a nested value, which DuckDB checks one value at a time. A line break between values
-    becomes a space, so each line holds one series.
+    The form is ``NUMBERS`` when the values' text holds nothing but numbers, so DuckDB can
+    read them straight into ``DOUBLE[]``; ``NUMBERS_AND_SENTINELS`` when it also holds
+    ``"NaN"``, ``"Infinity"`` or ``"-Infinity"``, given as one string of the list's text
+    with those unquoted, which DuckDB casts to ``DOUBLE[]``; and ``VALUES`` otherwise:
+    ``null``, another string or a nested value, which DuckDB checks one value at a time.
+    Whitespace between values becomes a space, so each line holds one series.
 
     Raises MalformedSeriesChangeError when the body is not an object of that shape, or a
     series is neither an array nor null. Whether the values are numbers is left to DuckDB.
     """
     reader = _BodyReader(chunks)
     try:
+        reader.discard_byte_order_mark()
         reader.validate_object_start("the body")
         for url_token in reader.iterate_keys():
             reader.validate_object_start(f"the url token {url_token.decode('utf-8', 'replace')}")
@@ -59,13 +84,46 @@ def iterate_series_lines(key: NetworkKey, chunks: Iterable[bytes]) -> Iterator[b
                     f"the attribute {attribute.decode('utf-8', 'replace')}"
                 )
                 for component_name in reader.iterate_keys():
-                    values, is_numbers_alone = reader.read_series_values()
-                    yield _build_line(
-                        url_token, attribute, component_name, values, is_numbers_alone
-                    )
+                    values, form = reader.read_series_values()
+                    yield _build_line(url_token, attribute, component_name, values, form)
         reader.validate_end()
     except _MalformedBodyError as malformed:
         raise MalformedSeriesChangeError(key, str(malformed)) from None
+
+
+def iterate_item_lines(
+    key: NetworkKey,
+    url_token: str,
+    attribute: str,
+    component_name: str,
+    chunks: Iterable[bytes],
+) -> Iterator[SeriesLine]:
+    """The one line of a ``{"values": [...]}`` body, as ``iterate_series_lines`` writes it
+    for the series named.
+
+    Raises MalformedSeriesChangeError when the body is not an object holding ``values``
+    alone, or ``values`` is not an array: an item never stages a removal.
+    """
+    reader = _BodyReader(chunks)
+    try:
+        reader.discard_byte_order_mark()
+        reader.validate_object_start("the body")
+        keys = reader.iterate_keys()
+        if next(keys, None) != b'"values"':
+            raise _MalformedBodyError
+        values, form = reader.read_series_values()
+        if values == _NULL or next(keys, None) is not None:
+            raise _MalformedBodyError
+        reader.validate_end()
+    except _MalformedBodyError:
+        raise MalformedSeriesChangeError(key, 'the body is not {"values": [...]}') from None
+    yield _build_line(
+        _encode_name(url_token), _encode_name(attribute), _encode_name(component_name), values, form
+    )
+
+
+def _encode_name(name: str) -> bytes:
+    return json.dumps(name).encode("utf-8")
 
 
 def _build_line(
@@ -73,21 +131,24 @@ def _build_line(
     attribute: bytes,
     component_name: bytes,
     values: bytes,
-    is_numbers_alone: bool,
-) -> bytes:
-    """A string's raw line break is refused before this, so each one left is whitespace."""
-    values_key = b',"n":' if is_numbers_alone else b',"v":'
-    one_line = values
-    if b"\n" in one_line or b"\r" in one_line:
-        one_line = one_line.replace(b"\n", b" ").replace(b"\r", b" ")
-    line = b"".join(
-        (b'{"t":', url_token, b',"a":', attribute, b',"c":', component_name, values_key)
+    form: bytes,
+) -> SeriesLine:
+    """A string's raw control character is refused before this, so each one left is
+    whitespace."""
+    prefix = b"".join(
+        (b'{"t":', url_token, b',"a":', attribute, b',"c":', component_name, b',"', form, b'":')
     )
     try:
-        (line if is_numbers_alone else line + one_line).decode("utf-8")
+        prefix.decode("utf-8")
+        if form == VALUES:
+            values.decode("utf-8")
     except UnicodeDecodeError:
         raise _MalformedBodyError("the body is not UTF-8") from None
-    return line + one_line + b"}\n"
+    if form == NUMBERS_AND_SENTINELS:
+        return prefix + b'"', values.translate(_WHITESPACE_TO_SPACES, b'"'), b'"}\n'
+    if b"\n" in values or b"\r" in values:
+        values = values.translate(_LINE_BREAKS_TO_SPACES)
+    return prefix, values, b"}\n"
 
 
 class _BodyReader:
@@ -98,6 +159,12 @@ class _BodyReader:
         self._chunks = iter(chunks)
         self._buffer = bytearray()
         self._position = 0
+
+    def discard_byte_order_mark(self) -> None:
+        """A client that sends a UTF-8 file as it is saved can send one."""
+        self._read_ahead(len(_BYTE_ORDER_MARK))
+        if self._buffer.startswith(_BYTE_ORDER_MARK):
+            self._position = len(_BYTE_ORDER_MARK)
 
     def validate_object_start(self, holder: str) -> None:
         if self._find_next_byte() != ord("{"):
@@ -121,35 +188,36 @@ class _BodyReader:
             if following != ord(","):
                 raise _MalformedBodyError("an object's entries are not separated by commas")
 
-    def read_series_values(self) -> tuple[bytes, bool]:
-        """The array's text as the body spelled it, or ``null``, and whether it holds
-        numbers alone."""
+    def read_series_values(self) -> tuple[bytes, bytes]:
+        """The array's text as the body spelled it, or ``null``, and its form."""
         self._discard_read_text()
         first = self._find_next_byte()
         if first == ord("n"):
             self._read_ahead(len(_NULL))
             if self._buffer[self._position : self._position + len(_NULL)] == _NULL:
                 self._position += len(_NULL)
-                return _NULL, False
+                return _NULL, VALUES
         if first != ord("["):
             raise _MalformedBodyError("a series is not an array of values or null")
         start = self._position
-        end = self._find_numbers_end(start)
-        is_numbers_alone = end is not None
+        end, form = self._find_typed_end(start)
         self._position = end if end is not None else self._read_nesting_end(start)
-        return bytes(self._buffer[start : self._position]), is_numbers_alone
+        with memoryview(self._buffer) as view:
+            return bytes(view[start : self._position]), form
 
-    def _find_numbers_end(self, start: int) -> int | None:
-        """The offset after the array at ``start`` when it holds numbers alone, which is
-        when nothing but number text comes before its first closing bracket."""
+    def _find_typed_end(self, start: int) -> tuple[int | None, bytes]:
+        """The offset after the array at ``start`` and its form, when nothing but numbers
+        and sentinels come before its first closing bracket, which then closes it."""
         scan = start + 1
         while (close := self._buffer.find(b"]", scan)) < 0:
             scan = len(self._buffer)
             if not self._read_next_chunk():
                 raise _MalformedBodyError("a series is not closed")
-        if self._buffer[start + 1 : close].translate(None, _NUMBER_TEXT):
-            return None
-        return close + 1
+        if _NUMBERS_ALONE.fullmatch(self._buffer, start + 1, close):
+            return close + 1, NUMBERS
+        if _NUMBERS_AND_SENTINELS.fullmatch(self._buffer, start + 1, close):
+            return close + 1, NUMBERS_AND_SENTINELS
+        return None, VALUES
 
     def validate_end(self) -> None:
         if self._find_next_byte() is not None:

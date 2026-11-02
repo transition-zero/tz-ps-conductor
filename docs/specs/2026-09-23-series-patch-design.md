@@ -87,17 +87,20 @@ memory for each value, so 9.8 million values failed at the default 1 GiB
 chunks it arrives in and writes one line of JSON for each series, the values copied as the
 body spelled them. The lines go to a scratch file under DuckDB's temp directory in batches
 of 8 MiB, and DuckDB inserts each batch into one table of the change's series. A series of
-numbers alone is read straight into `DOUBLE[]`; any other keeps the value-by-value checks.
-The one series of an item route's body is still staged as `series.json` and parsed whole.
+numbers alone is read straight into `DOUBLE[]`, and one of numbers and the strings `"NaN"`,
+`"Infinity"` and `"-Infinity"` is cast to it from the list's text; any other keeps the
+value-by-value checks. An item route's `{"values": [...]}` becomes one line of the same form
+and takes the same path. A leading UTF-8 byte order mark is skipped. A series DuckDB cannot
+read is named in the refusal, with DuckDB's own reason.
 
 ## 5. The key space
 
-One change stages `upload/<staging_id>/series.parquet`, and an item route's change also
-`upload/<staging_id>/series.json`, and never anything under `handover/<job_id>`:
+One change stages `upload/<staging_id>/series.parquet`, and never anything under
+`handover/<job_id>`:
 `discard_orphan_handovers` deletes each key under that prefix whose job is gone, and a
 change names no job.
 
-**Neither object outlives the call that made it.** `Project.write_series` discards both
+**The object does not outlive the call that made it.** `Project.write_series` discards it
 in a `finally`, so a body
 that arrived whole, a warehouse that refused it and a client that went away all leave the
 store as they found it. There is no sweep, because there is nothing for a sweep to find:
