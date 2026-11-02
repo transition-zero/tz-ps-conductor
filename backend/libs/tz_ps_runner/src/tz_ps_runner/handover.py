@@ -72,6 +72,12 @@ class HandoverSpace:
             self.build_handover_from_record(input), self.build_handover_from_record(target), status
         )
 
+    def find_missing_key(self, keys: HandoverKeys) -> ObjectKey | None:
+        return next((key for key in (keys.topology, keys.series) if not self._is_stored(key)), None)
+
+    def _is_stored(self, key: ObjectKey) -> bool:
+        return self.object_store.exists(key)
+
     def read_metadata(self, keys: HandoverKeys) -> dict[str, MetadataValue]:
         return read_handover_metadata(self.build_handover_from_record(keys))
 
