@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models.component import ComponentModel, serialize_curve
@@ -19,7 +20,30 @@ _UNMAPPED = "unmapped"
 _NOT_PARAMETER_KEYS = ("component_type", "component_name", *STORAGE_TAGS)
 
 CurvesByComponent = dict[tuple[str, str], dict[str, dict[float, float]]]
-ClassesByType = dict[str, type[ComponentModel]]
+
+
+@dataclass(frozen=True)
+class _KeyOrder:
+    """The key order pydantic dumps a model in: the declared fields in class order, then the
+    extras as held."""
+
+    ranks: Mapping[str, int]
+    is_strict: bool
+    """The class refuses an extra, so a key it does not declare makes the load generic."""
+
+    @classmethod
+    def build_for(cls, model_class: type[ComponentModel]) -> _KeyOrder:
+        ranks = {name: rank for rank, name in enumerate(model_class.model_fields)}
+        return cls(ranks, model_class.model_config.get("extra") == "forbid")
+
+    def build_ordered(self, body: Mapping[str, Any]) -> dict[str, Any]:
+        is_generic = self.is_strict and not body.keys() <= self.ranks.keys()
+        ranks = _GENERIC_ORDER.ranks if is_generic else self.ranks
+        extra_rank = len(ranks)
+        return {key: body[key] for key in sorted(body, key=lambda key: ranks.get(key, extra_rank))}
+
+
+_GENERIC_ORDER = _KeyOrder.build_for(ComponentModel)
 
 
 def serialize_write_bodies(document: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
@@ -28,12 +52,12 @@ def serialize_write_bodies(document: Mapping[str, Any]) -> tuple[dict[str, Any],
     ``tests/test_component_bodies.py`` holds the two equal."""
     document = _build_document_as_loaded(document)
     components = list(document.get("components", ()))
-    classes = _build_classes_by_type(document["framework_name"], components)
+    orders = _build_key_orders_by_type(document["framework_name"], components)
     curves = _build_curves_by_component(document.get("parameters", ()))
     return tuple(
         _serialize_write_body(
             component,
-            classes[component["component_type"]],
+            orders[component["component_type"]],
             curves.get(_build_component_key(component), {}),
         )
         for component in components
@@ -48,19 +72,18 @@ def _build_document_as_loaded(document: Mapping[str, Any]) -> Mapping[str, Any]:
     return document
 
 
-def _build_classes_by_type(
+def _build_key_orders_by_type(
     framework_name: str, components: Sequence[Mapping[str, Any]]
-) -> ClassesByType:
-    """The class a load gives each stored type, from as few of its components as tell it: one,
-    unless that one loads as a generic component."""
+) -> dict[str, _KeyOrder]:
+    """From the class a load gives each stored type, read from as few of its components as tell
+    it: one, unless that one loads as a generic component."""
     framework = get_framework_or_fallback(framework_name)
-    classes: ClassesByType = {}
+    classes: dict[str, type[ComponentModel]] = {}
     for component in components:
         found = classes.get(component["component_type"])
         if found is None or found is ComponentModel:
-            built = type(load_component(framework, dict(component)))
-            classes[component["component_type"]] = built
-    return classes
+            classes[component["component_type"]] = type(load_component(framework, dict(component)))
+    return {component_type: _KeyOrder.build_for(found) for component_type, found in classes.items()}
 
 
 def _build_curves_by_component(parameters: Iterable[Mapping[str, Any]]) -> CurvesByComponent:
@@ -81,7 +104,7 @@ def _build_component_key(component: Mapping[str, Any]) -> tuple[str, str]:
 
 def _serialize_write_body(
     component: Mapping[str, Any],
-    model_class: type[ComponentModel],
+    order: _KeyOrder,
     curves: dict[str, dict[float, float]],
 ) -> dict[str, Any]:
     body = {
@@ -96,22 +119,8 @@ def _serialize_write_body(
     }
     if unmapped:
         body[_UNMAPPED] = unmapped
-    ordered = _build_body_in_model_order(body, model_class)
+    ordered = order.build_ordered(body)
     ordered.update(curves)
-    return ordered
-
-
-def _build_body_in_model_order(
-    body: Mapping[str, Any], model_class: type[ComponentModel]
-) -> dict[str, Any]:
-    """As pydantic dumps a model: the declared fields in class order, then the extras as held.
-    A key that a class refusing extras does not declare makes the load a generic model."""
-    is_generic = model_class.model_config.get("extra") == "forbid" and any(
-        key not in model_class.model_fields for key in body
-    )
-    fields = ComponentModel.model_fields if is_generic else model_class.model_fields
-    ordered = {name: body[name] for name in fields if name in body}
-    ordered.update((key, value) for key, value in body.items() if key not in ordered)
     return ordered
 
 

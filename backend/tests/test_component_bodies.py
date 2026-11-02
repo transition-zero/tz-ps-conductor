@@ -6,7 +6,10 @@ from typing import Any
 
 import pytest
 from tz_ps_models import NetworkNoSeries, network_no_series
+from tz_ps_models.component_bodies import serialize_write_bodies
 from tz_ps_models.component_selection import ComponentSelection
+from tz_ps_models.errors import UndeclaredComponentWarning
+from tz_ps_models.network import parse_network_without_series
 from tz_ps_pypsa.models import Generator
 
 from tests.conftest import SolvedGenerators
@@ -99,3 +102,31 @@ def test_the_bodies_are_read_with_no_model_of_a_component(
 
     # Assert
     assert [body["name"] for body in bodies] == ["b0", "gas", "wind"]
+
+
+def test_a_component_holding_an_undeclared_attribute_keeps_its_generic_key_order() -> None:
+    # Arrange
+    document = {
+        "name": "varied",
+        "project_name": "acme",
+        "framework_name": "pypsa",
+        "status": "not_run",
+        "metadata": {},
+        "timesteps": [],
+        "components": [
+            {"name": "gas", "component_type": "Generator", "p_nom": 1.0, "bus": "b0", "x_new": 2.0},
+            {"name": "wind", "component_type": "Generator", "p_nom": 1.0, "bus": "b0"},
+        ],
+        "parameters": [],
+    }
+    with pytest.warns(UndeclaredComponentWarning):
+        model = parse_network_without_series(document)
+
+    # Act
+    with pytest.warns(UndeclaredComponentWarning):
+        bodies = serialize_write_bodies(document)
+
+    # Assert
+    assert _dump(list(bodies)) == _dump(
+        [component.serialize_write_body() for component in model.components]
+    )
