@@ -60,7 +60,8 @@ export interface NetworkSeriesItem {
   timesteps: string[];
   /**
      * One value per entry of `timesteps`. A non-finite value is its
-     * `ExtendedFloat` string. Sent back as the `values` of a `PUT`.
+     * `ExtendedFloat` string. An input series is sent back as the `values` of
+     * a `PUT`; an output series cannot be written.
      */
   values: ExtendedFloat[];
 }

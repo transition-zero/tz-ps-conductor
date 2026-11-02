@@ -170,3 +170,23 @@ export const getGetNetworkResultsResponseMock = (overrideResponse: Partial<Extra
       }
       }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), binding: faker.datatype.boolean()})), undefined]), ...overrideResponse})
 
+export const getGetNetworkOutputSeriesResponseMock = (overrideResponse: Partial<Extract<NetworkSeries, object>> = {}): NetworkSeries => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), series: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),])))
+      }
+      }
+      }, ...overrideResponse})
+
+export const getGetNetworkOutputSeriesIndexResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesIndex, object>> = {}): NetworkSeriesIndex => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), series: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: faker.number.int({min: 1})
+      }
+      }
+      }, ...overrideResponse})
+
+export const getGetNetworkOutputSeriesCsvResponseMock = (): Blob => (new Blob([new Uint8Array(faker.number.int({ min: 1, max: 64 }))]))
+
+export const getGetNetworkOutputSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesItem, object>> = {}): NetworkSeriesItem => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]))), ...overrideResponse})
+

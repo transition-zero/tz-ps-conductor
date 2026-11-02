@@ -53,8 +53,9 @@
  */
 
 /**
- * The network's input series, keyed as `NetworkSeries` keys them: url
- * token, then attribute, then component name, then the count of values
- * the series holds, which is the network's timestep count.
+ * The series listed, keyed as `NetworkSeries` keys them: url token, then
+ * attribute, then component name, then the count of values the series
+ * holds, which is the network's timestep count. `…/series:index` lists the
+ * input series, and `…/results/series:index` the output series.
  */
 export type NetworkSeriesIndexSeries = {[key: string]: {[key: string]: {[key: string]: number}}};
