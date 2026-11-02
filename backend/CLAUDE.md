@@ -236,10 +236,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   each call. `clear_dependencies()` is the only way to start over, and exists for tests.
 - **A dependency that starts something process-wide also gets a `stop_x()`,** called from
   the transport's shutdown path and from `clear_dependencies()`.
-- **One `Persistence` holds the warehouse, the run store and the import store.**
-  `get_persistence()` builds it once through `datawarehouse.build_persistence`;
-  `get_warehouse()`, `get_import_store()` and the runner's run store read their part of
-  it. For a `POSTGRESQL` warehouse all three share one engine, so
+- **One `Persistence` holds the warehouse and every store: runs, imports, workflow runs and
+  heartbeats.** `get_persistence()` builds it once through `datawarehouse.build_persistence`;
+  `get_warehouse()`, `get_import_store()`, `get_workflow_run_store()` and the runner's run
+  store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
   `storage.postgresql_limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
 - **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
@@ -547,13 +547,15 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   when the last batch cannot be written, and `await run` then raises the store's error. The
   code hash is the SHA-256 of the generated text, in hex, with no `sha256:` prefix, so it
   can name an object.
-- **A workflow run's record is in `jobs.sqlite` on every warehouse kind,** in the
-  `workflow_runs`, `workflow_steps` and `executor_heartbeats` tables (SQLite revisions 0012
-  to 0015), behind
-  `WorkflowRunStore`, built by `build_workflow_run_store(storage)` and reached through
-  `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged and left out
-  of `list_steps`. `record_steps` writes 100 rows in one statement, because a row binds 8
-  values and an old SQLite takes 999.
+- **A workflow run's record is where the warehouse kind keeps its runs:** in a `POSTGRESQL`
+  warehouse's database (PostgreSQL revision 0004), and in `jobs.sqlite` for every other kind
+  (SQLite revisions 0012 to 0015). The `workflow_runs`, `workflow_steps` and
+  `executor_heartbeats` tables are behind `WorkflowRunStore` and `ExecutorHeartbeatStore`,
+  built by `build_workflow_run_store(storage)` and `build_heartbeat_store(storage)`, and
+  reached through `get_workflow_run_store()`. A step that a newer vocabulary wrote is logged
+  and left out of `list_steps`. `record_steps` writes 100 rows in one statement on SQLite,
+  because a row binds 8 values and an old SQLite takes 999, and 4,000 on PostgreSQL, because
+  asyncpg takes 32,767.
 - **`loop_until` runs the passes in the module's own thread, and a loop has a row of its
   own:** `succeeded`, `not_converged` at its limit, or `failed`. At its limit an
   `OnLimit.STOP` loop raises the private `PassLimitReachedError`, which ends every loop

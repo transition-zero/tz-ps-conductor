@@ -502,7 +502,8 @@ Options considered: a workflow run store beside the run store; inside the `RunSt
 files in the object store.
 
 **Decided:** a `WorkflowRunStore` port in `tz_ps_datawarehouse`, with a SQLite adapter in
-`jobs.sqlite` and an Alembic revision. It holds the run id, the code hash, the values of the
+`jobs.sqlite` and an Alembic revision. A `POSTGRESQL` warehouse keeps the same tables in its
+own database, as it keeps its runs (owner, 2026-11-02). It holds the run id, the code hash, the values of the
 variables, the run's status and the status of each step and each pass. Step statuses are
 written in batches. By @thomaschristopherking on 2026-10-19.
 
@@ -746,7 +747,8 @@ By @thomaschristopherking on 2026-10-23, in the build session.
   solve's output into a handover; the public handover codec for a `NetworkModel`; a way for
   `NetworkWarehouse.update` to write a whole `NetworkModel` under the rule of a run's save,
   with the workflow run id and step key on the version (git: a new trailer); the
-  `WorkflowRunStore` port with its SQLite adapter and revision; the heartbeat table.
+  `WorkflowRunStore` port with its SQLite and PostgreSQL adapters and revisions; the
+  heartbeat table on both.
 - `backend/libs/tz_ps_runner`: `Runner.solve` takes a `RunRequest` and refuses keys under
   `handover/`; the worker reads a `HandoverInput` in place, merges into a `HandoverTarget`
   and publishes no version for it; `ResultNotStoredError`.

@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from sqlalchemy import delete, select
-from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
 from tz_ps_models import validate_storable_text
 
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_engine, migrate
-from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import EXECUTOR_HEARTBEATS
+from tz_ps_datawarehouse.adapters.outbound.sqlite.workflow_run_store import STATEMENTS
 from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
 
 
@@ -16,27 +14,13 @@ class SqliteExecutorHeartbeatStore(ExecutorHeartbeatStore):
 
     def record_beat(self, executor_id: str, beat_at: float) -> None:
         validate_storable_text(executor_id)
-        statement = build_sqlite_insert(EXECUTOR_HEARTBEATS).values(
-            executor_id=executor_id, beat_at=beat_at
-        )
-        upsert = statement.on_conflict_do_update(
-            index_elements=[EXECUTOR_HEARTBEATS.c.executor_id],
-            set_={"beat_at": statement.excluded.beat_at},
-        )
         with self._engine.begin() as connection:
-            connection.execute(upsert)
+            connection.execute(STATEMENTS.build_beat_upsert(executor_id, beat_at))
 
     def list_live_executor_ids(self, since: float) -> list[str]:
-        query = (
-            select(EXECUTOR_HEARTBEATS.c.executor_id)
-            .where(EXECUTOR_HEARTBEATS.c.beat_at >= since)
-            .order_by(EXECUTOR_HEARTBEATS.c.executor_id)
-        )
         with self._engine.connect() as connection:
-            return list(connection.execute(query).scalars())
+            return list(connection.execute(STATEMENTS.build_live_executors_query(since)).scalars())
 
     def discard_beats_before(self, before: float) -> None:
         with self._engine.begin() as connection:
-            connection.execute(
-                delete(EXECUTOR_HEARTBEATS).where(EXECUTOR_HEARTBEATS.c.beat_at < before)
-            )
+            connection.execute(STATEMENTS.build_beats_delete(before))

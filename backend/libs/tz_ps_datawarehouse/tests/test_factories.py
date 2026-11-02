@@ -19,9 +19,11 @@ from tz_ps_datawarehouse import (
     build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_heartbeat_store,
     build_import_store,
     build_run_store,
     build_warehouse,
+    build_workflow_run_store,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
@@ -34,6 +36,7 @@ from tz_ps_models import (
     ProjectModel,
     StoredVersionInput,
     VersionId,
+    WorkflowRunRequest,
 )
 
 
@@ -212,6 +215,32 @@ def test_the_postgresql_kind_keeps_its_runs_in_the_warehouse_database(
 
 
 _RUN_IDS = "SELECT run_id FROM runs"
+
+
+def test_the_postgresql_kind_keeps_its_workflow_runs_and_heartbeats_in_the_warehouse_database(
+    postgresql_url: str, tmp_path: Path, read_postgresql: Callable[..., list[Any]]
+) -> None:
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_url=postgresql_url,
+        root_path=str(tmp_path),
+    )
+    request = WorkflowRunRequest(code_hash="abc", values={})
+
+    # Act
+    build_workflow_run_store(storage).create("run-1", request, executor_id="executor-1")
+    build_heartbeat_store(storage).record_beat("executor-1", 1.0)
+
+    # Assert
+    assert read_postgresql(postgresql_url, _WORKFLOW_RUN_IDS) == [("run-1",)]
+    assert read_postgresql(postgresql_url, _BEATING_EXECUTOR_IDS) == [("executor-1",)]
+    assert not (tmp_path / "state" / "jobs.sqlite").exists()
+
+
+_WORKFLOW_RUN_IDS = "SELECT run_id FROM workflow_runs"
+
+_BEATING_EXECUTOR_IDS = "SELECT executor_id FROM executor_heartbeats"
 
 
 @pytest.fixture

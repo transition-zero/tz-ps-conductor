@@ -3,15 +3,10 @@ that gives each run to one process alone."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from tz_ps_datawarehouse import (
     ExecutorHeartbeatStore,
-    StorageConfig,
     WorkflowRunStore,
-    build_heartbeat_store,
-    build_workflow_run_store,
 )
 from tz_ps_models import (
     NulCharacterError,
@@ -27,18 +22,13 @@ _REQUEST = WorkflowRunRequest(code_hash="abc", values={"step_mw": 20.0}, steps=(
 
 
 @pytest.fixture
-def storage(tmp_path: Path) -> StorageConfig:
-    return StorageConfig(root_path=str(tmp_path))
+def store(workflow_run_store: WorkflowRunStore) -> WorkflowRunStore:
+    return workflow_run_store
 
 
 @pytest.fixture
-def store(storage: StorageConfig) -> WorkflowRunStore:
-    return build_workflow_run_store(storage)
-
-
-@pytest.fixture
-def heartbeats(storage: StorageConfig) -> ExecutorHeartbeatStore:
-    return build_heartbeat_store(storage)
+def heartbeats(heartbeat_store: ExecutorHeartbeatStore) -> ExecutorHeartbeatStore:
+    return heartbeat_store
 
 
 def test_a_run_keeps_its_executor_and_the_version_of_each_step(store: WorkflowRunStore) -> None:

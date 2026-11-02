@@ -2,16 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from typing import Any
 
 import pytest
-from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import (
-    StorageConfig,
     WorkflowRunAlreadyExistsError,
     WorkflowRunNotFoundError,
     WorkflowRunStore,
-    build_workflow_run_store,
 )
 from tz_ps_models import (
     NulCharacterError,
@@ -39,8 +36,8 @@ _ENDED = _STARTED + timedelta(seconds=5)
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> WorkflowRunStore:
-    return build_workflow_run_store(StorageConfig(root_path=str(tmp_path)))
+def store(workflow_run_store: WorkflowRunStore) -> WorkflowRunStore:
+    return workflow_run_store
 
 
 def _build_running(step_key: str, started_at: datetime = _STARTED) -> StepRecord:
@@ -299,19 +296,14 @@ def test_the_steps_of_one_run_are_not_the_steps_of_another(store: WorkflowRunSto
 
 
 def test_a_step_that_a_newer_vocabulary_wrote_is_left_out_of_the_listing(
-    store: WorkflowRunStore, tmp_path: Path
+    store: WorkflowRunStore, write_workflow_step_row: Callable[[dict[str, Any]], None]
 ) -> None:
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.record_steps(_RUN, [_build_running("load")])
-    with create_engine(StorageConfig(root_path=str(tmp_path)).jobs_url).begin() as connection:
-        connection.execute(
-            text(
-                "INSERT INTO workflow_steps (run_id, step_key, status, started_at) "
-                "VALUES (:run_id, 'check', 'paused', :started_at)"
-            ),
-            {"run_id": _RUN, "started_at": _STARTED.isoformat()},
-        )
+    write_workflow_step_row(
+        {"run_id": _RUN, "step_key": "check", "status": "paused", "started_at": _STARTED}
+    )
 
     # Act
     steps = store.list_steps(_RUN)
@@ -323,7 +315,8 @@ def test_a_step_that_a_newer_vocabulary_wrote_is_left_out_of_the_listing(
 def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
     store: WorkflowRunStore,
 ) -> None:
-    """SQLite takes 32766 bound values in one statement, and a step row binds 8."""
+    """SQLite takes 32766 bound values in one statement, asyncpg 32767, and a step row binds
+    8."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
     steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]
