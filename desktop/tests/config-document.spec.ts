@@ -421,6 +421,23 @@ test("refuses no limit beside more than one solve at a time, as the backend does
 	});
 });
 
+test("refuses no limit that is not a boolean, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": "true" as unknown as boolean,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "Use true or false",
+	});
+});
+
 test("accepts a new folder under one that can be written to", () => {
 	// Act
 	const error = checkStorageFolder(

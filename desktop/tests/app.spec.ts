@@ -1010,6 +1010,28 @@ test("No limit warns that a solve may use swap, runs one solve at a time, and sa
 	await app.close();
 });
 
+test("a file whose no limit is not a boolean shows the refusal, and Use a share of memory removes it", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		compute: { solve_memory_unlimited: "true" },
+		durable: { worker_concurrency: 1 },
+	});
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"Use true or false",
+	);
+
+	// Act
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(readSettingsFile).toEqual({
+		durable: { worker_concurrency: 1 },
+	});
+	await app.close();
+});
+
 test("a file with no limit shows it, and Use a share of memory brings the share back", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({

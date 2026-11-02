@@ -80,9 +80,10 @@ function formatGigabytes(bytes: number): string {
 	return `${(bytes / GB).toFixed(1)} GB`;
 }
 
-/** A hand-set limit beside no limit shows as no limit, with the backend's refusal on it. */
+/** A hand-set limit beside no limit, or a no limit that is not a boolean, shows as no
+ * limit, with the backend's refusal on it. */
 function shownMemory(): "share" | "fixed" | "unlimited" {
-	if (view.settings["compute.solve_memory_unlimited"] === true) {
+	if (view.settings["compute.solve_memory_unlimited"] !== false) {
 		return "unlimited";
 	}
 	return view.settings["compute.solve_memory_limit_bytes"] === undefined
@@ -130,10 +131,7 @@ function changes(): Partial<OwnedSettings> {
 			changed["compute.solve_memory_limit_bytes"] = undefined;
 		}
 		const unlimited = chosenMemory === "unlimited";
-		if (
-			unlimited !==
-			(view.settings["compute.solve_memory_unlimited"] === true)
-		) {
+		if (unlimited !== view.settings["compute.solve_memory_unlimited"]) {
 			changed["compute.solve_memory_unlimited"] = unlimited;
 		}
 	}

@@ -254,6 +254,18 @@ def test_no_solve_limit_is_refused_beside_a_set_solve_limit(
     assert "solve_memory_limit_bytes" in str(raised.value)
 
 
+@pytest.mark.parametrize("value", ["true", 1, "yes"])
+def test_no_solve_limit_that_is_not_a_boolean_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig, value: object
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {"compute": {"solve_memory_unlimited": value}})
+
+    # Act
+    with pytest.raises(InvalidConfigError, match="solve_memory_unlimited"):
+        get_config(ComputeConfig)
+
+
 def test_no_solve_limit_is_refused_beside_more_than_one_solve_at_a_time() -> None:
     # Arrange
     config = ComputeConfig(solve_memory_unlimited=True)

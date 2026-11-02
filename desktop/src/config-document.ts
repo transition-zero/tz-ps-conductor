@@ -273,7 +273,9 @@ export function validateSettings(
 		errors["compute.solve_memory_limit_bytes"] = "Use a whole number of bytes";
 	}
 	const unlimited = settings["compute.solve_memory_unlimited"] === true;
-	if (unlimited && limit !== undefined) {
+	if (typeof settings["compute.solve_memory_unlimited"] !== "boolean") {
+		errors["compute.solve_memory_unlimited"] = "Use true or false";
+	} else if (unlimited && limit !== undefined) {
 		errors["compute.solve_memory_unlimited"] =
 			"The config file also sets a limit per solve";
 	}

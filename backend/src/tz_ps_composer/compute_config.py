@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StrictBool, model_validator
 from tz_ps_models import Config
 from tz_ps_ports import SolveLimits
 
@@ -71,7 +71,7 @@ class ComputeConfig(Config):
     ``solve_memory_limit_bytes`` is unset. A solve gets at least 4 GiB, within 80% of the
     visible memory, so all the solves together may use more than this."""
 
-    solve_memory_unlimited: bool = False
+    solve_memory_unlimited: StrictBool = False
     """No limit on what a solve process may use: a solve larger than the machine uses swap.
     The queries still spill, at a limit worked out from the visible memory, and
     ``solve_memory_fraction`` is ignored."""
