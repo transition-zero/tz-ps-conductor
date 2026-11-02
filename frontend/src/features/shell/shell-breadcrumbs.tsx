@@ -47,7 +47,9 @@ export function ShellBreadcrumbs() {
 			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
 					{id !== undefined ? (
-						<CrumbPage>Runs</CrumbPage>
+						<span className="px-2 py-1 font-semibold text-foreground">
+							Runs
+						</span>
 					) : pathname === "/projects" ? (
 						<CrumbPage>Projects</CrumbPage>
 					) : (

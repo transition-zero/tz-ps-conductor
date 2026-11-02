@@ -278,6 +278,21 @@ test("a queued run names itself, its status, the network and version it solves, 
 	expect(screen.queryByRole("button", { name: /Run again/ })).toBeNull();
 });
 
+test("the breadcrumbs mark only the run's id as the current page, under a plain Runs", async () => {
+	// Arrange
+	arrangeNetwork();
+	arrangeRun(QUEUED);
+
+	// Act
+	await renderRun();
+
+	// Assert
+	const trail = screen.getByRole("navigation", { name: "breadcrumb" });
+	const current = trail.querySelectorAll('[aria-current="page"]');
+	expect([...current].map((crumb) => crumb.textContent)).toEqual([ID]);
+	expect(within(trail).getByText("Runs")).not.toHaveAttribute("role");
+});
+
 function solveOptions() {
 	const list = header().queryByRole("list", { name: "Solve options" });
 	return list === null
