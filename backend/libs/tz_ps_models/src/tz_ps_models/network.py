@@ -1187,7 +1187,7 @@ def _serialize_constraint_list(constraints: Sequence[CustomConstraint]) -> list[
 
 _LENGTH = "length"
 
-_STORAGE_TAGS = ("form", _LENGTH)
+STORAGE_TAGS = ("form", _LENGTH)
 """What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
 ``Parameter`` refuses as an extra field."""
 
@@ -1199,7 +1199,7 @@ def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:
         {
             **document,
             "parameters": [
-                {key: value for key, value in parameter.items() if key not in _STORAGE_TAGS}
+                {key: value for key, value in parameter.items() if key not in STORAGE_TAGS}
                 for parameter in _parameters_of(document)
                 if parameter.get("value_kind") in (ValueKind.CONSTANT, ValueKind.CURVE)
             ],

@@ -728,9 +728,7 @@ class ComponentModel(NamedModel):
         sent again.
         """
         return {
-            attribute: dict(
-                zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True)
-            )
+            attribute: serialize_curve(parameter)
             for attribute, parameter in self._explicit_parameters.items()
             if parameter.value_kind is ValueKind.CURVE
         }
@@ -893,6 +891,10 @@ class ComponentModel(NamedModel):
                 extra = {}
                 object.__setattr__(self, "__pydantic_extra__", extra)
             extra[attribute] = value
+
+
+def serialize_curve(parameter: Parameter) -> dict[float, float]:
+    return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
 
 
 class PortFamily(BaseModel):

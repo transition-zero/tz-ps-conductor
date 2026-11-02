@@ -9,6 +9,7 @@ from tz_ps_models.component import (
     PortFamily,
     StandardType,
 )
+from tz_ps_models.component_bodies import ComponentBodies, parse_component_bodies
 from tz_ps_models.component_selection import (
     ComponentKeyPage,
     ComponentSelection,
@@ -185,6 +186,8 @@ __all__ = [
     "parse_network_without_series",
     "NetworkNoSeries",
     "parse_network_no_series",
+    "ComponentBodies",
+    "parse_component_bodies",
     "NetworkAlias",
     "ProjectAlias",
     "ProjectModel",

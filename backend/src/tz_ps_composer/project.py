@@ -20,6 +20,7 @@ from tz_ps_datawarehouse import (
     Warehouse,
 )
 from tz_ps_models import (
+    ComponentBodies,
     ComponentSelection,
     ConstraintCheck,
     CopiedFrom,
@@ -34,6 +35,7 @@ from tz_ps_models import (
     SeriesIndex,
     VersionId,
     VersionInfo,
+    parse_component_bodies,
     parse_network_no_series,
     parse_network_without_series,
 )
@@ -313,6 +315,20 @@ class Project:
         ``NetworkWarehouse.get_document`` reads them. Raises what ``get_network`` raises."""
         key = NetworkKey(project=self.name, name=name)
         return parse_network_no_series(
+            self._warehouse.networks.get_document(key, version_id=version_id, components=components)
+        )
+
+    def get_component_bodies(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        components: ComponentSelection | None = None,
+    ) -> ComponentBodies:
+        """As ``get_network_no_series``, for a caller that answers each component's write
+        body and needs no model of it. Raises what ``get_network`` raises."""
+        key = NetworkKey(project=self.name, name=name)
+        return parse_component_bodies(
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
 
