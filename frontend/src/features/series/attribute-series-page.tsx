@@ -13,7 +13,10 @@ import { Link, notFound, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { displayValue } from "#/features/components/format-value";
-import { isSeriesCapable } from "#/features/components/grid/grid-fields";
+import {
+	familyMember,
+	isSeriesCapable,
+} from "#/features/components/grid/grid-fields";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import { typeLabel, typeMaps } from "#/features/components/type-label";
@@ -161,19 +164,20 @@ export async function loadSeriesSetPage(
 		if (attribute === undefined) {
 			return;
 		}
-		const field = description.fields.find((item) => item.name === attribute);
-		if (field !== undefined && isOutputSeries(field)) {
+		const output = findOutput(description, attribute);
+		if (output !== undefined) {
 			void queryClient.prefetchQuery(
 				outputIndexQueryOptions(
 					project,
 					network,
 					type,
-					attribute,
+					output.name,
 					index.version_id,
 				),
 			);
 			return;
 		}
+		const field = description.fields.find((item) => item.name === attribute);
 		if (field === undefined || !isSeriesCapable(field)) {
 			throw notFound();
 		}
@@ -184,6 +188,18 @@ export async function loadSeriesSetPage(
 
 const isOutputSeries = (field: FieldDescription) =>
 	field.is_output && field.series_support !== "none";
+
+function findOutput(
+	description: ComponentTypeDescription,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	const field =
+		description.fields.find((item) => item.name === attribute) ??
+		(attribute === undefined
+			? undefined
+			: familyMember(description, attribute)?.field);
+	return field !== undefined && isOutputSeries(field) ? field : undefined;
+}
 
 const outputIndexQueryOptions = (
 	project: string,
@@ -227,9 +243,7 @@ export function AttributeSeriesPage({
 		indexQueryOptions(project, network, version),
 	);
 	const inputs = useMemo(() => seriesFields(description), [description]);
-	const output = description.fields.find(
-		(item) => item.name === search.attribute && isOutputSeries(item),
-	);
+	const output = findOutput(description, search.attribute);
 	const outputIndex = useQuery({
 		...outputIndexQueryOptions(
 			project,
