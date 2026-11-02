@@ -317,6 +317,18 @@ class Project:
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
 
+    def get_results_no_series(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> NetworkNoSeries:
+        """As ``get_results``, or the version named, without a series' number. Raises
+        what ``get_results`` raises, except that a version named is not checked for
+        results: its status says whether it holds any."""
+        if version_id is None:
+            version_id = self._find_results_info(
+                name, run_id=None, parent_version_id=None
+            ).version_id
+        return self.get_network_no_series(name, version_id=version_id)
+
     def copy_network(
         self,
         name: str,

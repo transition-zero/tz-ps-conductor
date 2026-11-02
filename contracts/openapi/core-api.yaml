@@ -4199,6 +4199,15 @@ paths:
           description: >-
             Read this version rather than the latest. A version a run authored is
             named by that run's output_version_id, and by the version history.
+        - name: series
+          in: query
+          required: false
+          schema: {type: boolean, default: true}
+          description: |
+            `false` leaves out each output that holds a value for each snapshot and reads
+            none: `outputs` then holds the constants and the curves, and the rest of the
+            body is as it is whole. The output series are read from
+            `GET …/results/series`, and counted by `GET …/results/series:index`.
       responses:
         '200':
           description: The version's results.
