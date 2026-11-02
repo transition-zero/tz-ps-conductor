@@ -95,7 +95,7 @@ const DRAFTED = [
 ];
 
 const SERIES_PAGE =
-	"/projects/Iberia%202035/networks/iberia-central/components/generators/series/p_max_pu";
+	"/projects/Iberia%202035/networks/iberia-central/components/generators/series?attribute=p_max_pu";
 
 function storeSeriesDraft(name: string, baseVersion: string) {
 	writeSeriesDraft("Iberia 2035", name, {

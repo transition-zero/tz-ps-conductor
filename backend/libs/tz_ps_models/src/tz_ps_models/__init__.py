@@ -59,6 +59,7 @@ from tz_ps_models.job import (
     RecordResult,
 )
 from tz_ps_models.network import (
+    NetworkAwaitingSeries,
     NetworkDiff,
     NetworkDocument,
     NetworkKey,
@@ -170,6 +171,7 @@ __all__ = [
     "NetworkKey",
     "NetworkStatus",
     "NetworkDiff",
+    "NetworkAwaitingSeries",
     "NetworkMetadata",
     "NetworkRecord",
     "NetworkDocument",

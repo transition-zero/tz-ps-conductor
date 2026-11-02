@@ -357,6 +357,93 @@ test("while a page's series are read, the page says so", async () => {
 	expect(screen.queryByText("Loading 7 series…")).toBeNull();
 });
 
+function holdComponentRows() {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListComponentsMockHandler(async () => {
+			await held;
+			return componentPage(GENERATORS);
+		}),
+	);
+	return () => act(async () => release());
+}
+
+test("on a cold open the page shows its header, the attribute picker and a loading status while the component rows are held, then fills in", async () => {
+	// Arrange
+	arrangeSet();
+	const release = holdComponentRows();
+
+	// Act
+	await renderSet();
+
+	// Assert
+	expect(screen.getByRole("combobox", { name: "Attribute" })).toBeVisible();
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Loading generators…",
+	);
+	expect(screen.queryByText(/generators? match$/)).toBeNull();
+	expect(
+		screen.queryByRole("navigation", { name: "Pages of generators" }),
+	).toBeNull();
+	await release();
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.01");
+	expect(matched()).toHaveTextContent("10 of 10 generators match");
+	expect(pager().getByText("Page 1 of 2")).toBeInTheDocument();
+	expect(screen.queryByText("Loading generators…")).toBeNull();
+});
+
+test("the route does not wait for the component rows before it renders the page", async () => {
+	// Arrange
+	arrangeSet();
+	const release = holdComponentRows();
+
+	// Act
+	const { router } = await renderSet();
+
+	// Assert
+	expect(router.state.status).toBe("idle");
+	expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+	await release();
+	expect(await cell(1, "ES1-solar")).toBeInTheDocument();
+});
+
+test("the component rows are requested while the type's description and the series index are still being read", async () => {
+	// Arrange
+	arrangeSet();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let rowsRequested = false;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async () => {
+			await held;
+			return GENERATOR;
+		}),
+		getGetNetworkSeriesIndexMockHandler(async () => {
+			await held;
+			return { version_id: "v-7", series: {} };
+		}),
+		getListComponentsMockHandler(() => {
+			rowsRequested = true;
+			return componentPage(GENERATORS);
+		}),
+	);
+
+	// Act
+	const rendering = renderWithRouter({
+		initialLocation: `${PAGE}?attribute=p_max_pu`,
+	});
+
+	// Assert
+	await waitFor(() => expect(rowsRequested).toBe(true));
+	release();
+	await rendering;
+});
+
 test("the attribute picker counts each attribute's series, and choosing one keeps the filters and returns to the first page", async () => {
 	// Arrange
 	arrangeSet();
@@ -416,6 +503,23 @@ test("Add series on a generator without one opens the load dialog for it", async
 	expect(
 		await screen.findByRole("dialog", { name: "Load p_max_pu for ES2-wind" }),
 	).toBeInTheDocument();
+});
+
+test("the toolbar counts the cell the arrow keys moved to, with no range selected, and Set selected cells is enabled for it", async () => {
+	// Arrange
+	arrangeSet();
+	await renderSet();
+	const user = userEvent.setup();
+	await user.click(await cell(0, "ES1-solar"));
+
+	// Act
+	await user.keyboard("{ArrowDown}{ArrowRight}");
+
+	// Assert
+	expect(await screen.findByText("1 cell selected")).toBeInTheDocument();
+	expect(
+		screen.getByRole("button", { name: "Set selected cells" }),
+	).toBeEnabled();
 });
 
 test("Fill down above the grid writes the selected range into the series draft, and Undo takes it back", async () => {
@@ -516,24 +620,6 @@ test("the old series grid URL of an input lands here with the attribute and vers
 		version: "v-7",
 	});
 	expect(await screen.findByLabelText("Filter generators")).toBeInTheDocument();
-});
-
-test("an output attribute here goes to its read-only grid page", async () => {
-	// Arrange
-	arrangeSet();
-
-	// Act
-	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}?attribute=p&version=v-7`,
-	});
-
-	// Assert
-	await waitFor(() =>
-		expect(decodeURI(router.state.location.pathname)).toBe(
-			"/projects/Iberia 2035/networks/iberia-base/components/generators/series/p",
-		),
-	);
-	expect(shownSearch(router)).toEqual({ version: "v-7" });
 });
 
 test("a cold open starts the reads that need no earlier answer while the network and the type list are held", async () => {

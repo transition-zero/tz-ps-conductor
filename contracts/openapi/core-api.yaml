@@ -430,6 +430,49 @@ components:
             alone; null on every other version. A file-backed warehouse keeps no
             genealogy and reports null.
 
+    NetworkSeriesWrite:
+      type: object
+      required: [version_id, version_number, title, created_at, created, changed, unchanged]
+      description: A `NetworkVersion`, with what the series write changed.
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id: {type: [string, 'null']}
+        authoring_run_id: {type: [string, 'null']}
+        restored_from: {type: [string, 'null']}
+        status:
+          type: string
+          enum: [not_run, succeeded, failed, invalid, infeasible]
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/CopiedFrom'
+            - type: 'null'
+        created:
+          type: boolean
+          description: >-
+            False when nothing changed, so no version was saved and this is the
+            current version.
+        changed:
+          type: array
+          items: {$ref: '#/components/schemas/SeriesRef'}
+        unchanged:
+          type: array
+          items: {$ref: '#/components/schemas/SeriesRef'}
+
+    SeriesRef:
+      type: object
+      required: [type, attribute, component]
+      description: One series, named as the body named it.
+      properties:
+        type:
+          type: string
+          description: The url token of the component's type.
+        attribute: {type: string}
+        component: {type: string}
+
     CopiedFrom:
       type: object
       required: [project, network, version_id]
@@ -849,6 +892,31 @@ components:
                 type: array
                 items: {$ref: '#/components/schemas/ExtendedFloat'}
 
+    SeriesCsvSelection:
+      type: object
+      additionalProperties: false
+      required: [type, attribute, components, version]
+      properties:
+        type:
+          type: string
+          minLength: 1
+          description: The url token of the components' type, as `generators`.
+        attribute:
+          type: string
+          minLength: 1
+          description: The attribute whose series are written.
+        components:
+          type: array
+          items: {type: string}
+          description: >-
+            The components whose series are written, in the order of their columns.
+            A name given twice gets one column, where it is first named.
+        version:
+          type: string
+          minLength: 1
+          description: >-
+            The version to read, so the file holds what a page showing that version
+            shows, whatever was saved since.
     NetworkSeriesIndex:
       type: object
       required: [version_id, series]
@@ -3183,6 +3251,15 @@ paths:
         The results of the previous version are dropped, as they are for any
         other edit, and the network reports `not_run` again.
 
+        Each series in the body is compared with what the current version holds,
+        and the answer lists it under `changed` or `unchanged`. A written series is
+        unchanged when every value equals the held one exactly as a float64, `NaN`
+        matching `NaN`; a removal is unchanged when the component holds no value
+        for that attribute. The new version holds only the changed series. When
+        nothing changed, no version is saved: the answer is the current version,
+        with its `ETag`, its results kept, and `created` false, whatever version
+        `If-Match` names, as an unchanged component edit answers.
+
         Every series in the body must name a url token the framework declares,
         name a component the network holds, name an attribute the framework lets
         carry a series and that a solve does not write, hold one value per
@@ -3206,12 +3283,14 @@ paths:
             schema: {$ref: '#/components/schemas/SeriesPatch'}
       responses:
         '200':
-          description: The version the change wrote.
+          description: >-
+            The version the change wrote, or the current version when nothing
+            changed.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkVersion'}
+              schema: {$ref: '#/components/schemas/NetworkSeriesWrite'}
         '404':
           description: Project or network not found.
           content:
@@ -3340,6 +3419,78 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/series:csv:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: get_network_series_csv
+      summary: Download one attribute's series across a set of components as a CSV.
+      description: |
+        Writes the input series of one attribute, across the components the body
+        names, at the version it names, as a CSV attachment. Nothing is written to
+        the network; it is a `POST` because a large set of names does not fit in a
+        URL.
+
+        The first column is the time axis, headed `timestep`. Then each named
+        component that holds a series of the attribute at that version gets a
+        column, in the order named, headed by its name and, where the attribute has
+        one, its unit in brackets (`gas [per unit]`). A component holding no such
+        series, or one the network does not hold, gets no column. A name or time
+        label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
+        feed, after any leading `'`, takes one more leading `'`, so a spreadsheet
+        does not run it as a formula. Numbers are written as JavaScript writes
+        them, and a non-finite one as `NaN`, `Infinity` or `-Infinity`; a timestep
+        a series holds no value for is an empty cell. Cells are separated by
+        commas, and one holding a comma, a quote, a line break or a byte order mark,
+        or a space at either end, is quoted with its quotes doubled. Rows end in
+        CRLF, and the last row has no line ending. So the file reads back through
+        the series import as all unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SeriesCsvSelection'}
+      responses:
+        '200':
+          description: The series, at the version the body and the `ETag` name.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Content-Disposition:
+              description: '`attachment`, named `<type>-<attribute>.csv`.'
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`). On a server that keeps no
+            history, any version but the current one is not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `type` names no component type the framework declares
+            (`unknown-component-type`). Or a validation error (`validation-failed`):
+            a field is missing, empty or of the wrong kind, or the body names another
+            field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/series/{type}/{attribute}/{component_name}:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -3432,8 +3583,10 @@ paths:
         removes a series. A body that is not `{"values": [...]}` is refused with
         422 `malformed-series-change`.
 
-        A write of the values already held still saves a version. The results of
-        the previous version are dropped, as they are for any other edit.
+        A write of the values already held saves no version, answers the
+        current one and reports `created` false, with the series under
+        `unchanged`. The results of the previous version are dropped, as they
+        are for any other edit.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/SeriesWriteTitle'
@@ -3445,12 +3598,14 @@ paths:
             schema: {$ref: '#/components/schemas/SeriesValues'}
       responses:
         '200':
-          description: The version the write saved.
+          description: |
+            The version the write saved, or the current version when the values
+            were already held.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkVersion'}
+              schema: {$ref: '#/components/schemas/NetworkSeriesWrite'}
         '404':
           description: |
             Project, network, component type or component not found
