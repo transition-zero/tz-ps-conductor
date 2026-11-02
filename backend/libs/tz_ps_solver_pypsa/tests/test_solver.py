@@ -1062,11 +1062,15 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     )
 
 
-def _solve_under_a_memory_limit(solve_memory_limit_bytes: int, scratch: Path) -> _KeptLog:
+def _solve_under_a_memory_limit(
+    solve_memory_limit_bytes: int, scratch: Path, params: dict[str, Any] | None = None
+) -> _KeptLog:
     log = _KeptLog()
     limits = SolveLimits(536_870_912, scratch, solve_memory_limit_bytes)
     solver = PyPSASolver(SolverDependencies(InMemoryObjectStore(), limits, log_poll_seconds=1.0))
-    request = replace(_request_for(_single_bus_network(generator_capacity=2000)), log=log)
+    request = replace(
+        _request_for(_single_bus_network(generator_capacity=2000)), params=params or {}, log=log
+    )
     solver.solve(request)
     return log
 
@@ -1090,6 +1094,16 @@ def test_a_solve_estimated_under_its_memory_limit_logs_no_warning(tmp_path: Path
     log = _solve_under_a_memory_limit(28 * 1024**3, tmp_path)
 
     # Assert
+    assert log.count(LogSource.COMPOSER, "This solve may need") == 0
+
+
+@requires_pypsa
+def test_a_solve_with_limits_as_bounds_logs_no_warning(tmp_path: Path) -> None:
+    # Act
+    log = _solve_under_a_memory_limit(1024**2, tmp_path, {"limits_as_bounds": True})
+
+    # Assert
+    assert log.count(LogSource.SOLVER, "Model status") == 1
     assert log.count(LogSource.COMPOSER, "This solve may need") == 0
 
 
