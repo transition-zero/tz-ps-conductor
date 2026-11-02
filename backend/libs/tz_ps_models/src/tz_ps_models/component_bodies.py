@@ -42,15 +42,15 @@ def parse_component_bodies(stored: NetworkDocument) -> ComponentBodies:
 
 def serialize_write_bodies(document: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
     """``document`` as stored, as ``NetworkDocument.document`` holds it."""
-    document = _drop_outputs_if_never_run(document)
-    curves = _group_curves(document.get("parameters", ()))
+    document = _build_document_as_loaded(document)
+    curves = _build_curves_by_component(document.get("parameters", ()))
     return tuple(
-        _serialize_write_body(component, curves.get(_key_of(component), {}))
+        _serialize_write_body(component, curves.get(_build_component_key(component), {}))
         for component in document.get("components", ())
     )
 
 
-def _drop_outputs_if_never_run(document: Mapping[str, Any]) -> Mapping[str, Any]:
+def _build_document_as_loaded(document: Mapping[str, Any]) -> Mapping[str, Any]:
     """As ``NetworkModel``'s validator does on a load."""
     status = document.get("status", NetworkStatus.NOT_RUN.value)
     if status == NetworkStatus.NOT_RUN.value and not document.get("metadata"):
@@ -58,7 +58,7 @@ def _drop_outputs_if_never_run(document: Mapping[str, Any]) -> Mapping[str, Any]
     return document
 
 
-def _group_curves(parameters: Iterable[Mapping[str, Any]]) -> CurvesByComponent:
+def _build_curves_by_component(parameters: Iterable[Mapping[str, Any]]) -> CurvesByComponent:
     curves: CurvesByComponent = {}
     for stored in parameters:
         if stored.get("value_kind") != ValueKind.CURVE.value:
@@ -70,7 +70,7 @@ def _group_curves(parameters: Iterable[Mapping[str, Any]]) -> CurvesByComponent:
     return curves
 
 
-def _key_of(component: Mapping[str, Any]) -> tuple[str, str]:
+def _build_component_key(component: Mapping[str, Any]) -> tuple[str, str]:
     return (component["component_type"], component["name"])
 
 

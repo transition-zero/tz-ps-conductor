@@ -233,9 +233,11 @@ def build_document_from_scalar_groups(
             group.boolean_value,
             strict=True,
         ):
-            _set_scalar(body, attribute, is_unmapped, _pick_scalar(boolean, integer, text, number))
+            _set_scalar(
+                body, attribute, is_unmapped, _as_scalar_value(boolean, integer, text, number)
+            )
     parameters = [_build_parameter_without_series(row) for row in rows.values]
-    return _build_network_document(rows, _sort_bodies(bodies), parameters)
+    return _build_network_document(rows, _list_sorted_bodies(bodies), parameters)
 
 
 def _build_document(rows: _Rows) -> dict[str, Any]:
@@ -247,7 +249,7 @@ def _build_document(rows: _Rows) -> dict[str, Any]:
             _set_scalar(body, row.attribute, row.is_unmapped, _as_scalar(row))
         else:
             parameters.append(_build_parameter_without_series(row))
-    return _build_network_document(rows, _sort_bodies(bodies), parameters)
+    return _build_network_document(rows, _list_sorted_bodies(bodies), parameters)
 
 
 def _build_bodies(component_rows: Iterable[Row[Any]]) -> dict[ComponentKey, dict[str, Any]]:
@@ -265,7 +267,7 @@ def _set_scalar(body: dict[str, Any], attribute: str, is_unmapped: bool, value: 
     target[attribute] = value
 
 
-def _sort_bodies(bodies: Mapping[ComponentKey, dict[str, Any]]) -> list[dict[str, Any]]:
+def _list_sorted_bodies(bodies: Mapping[ComponentKey, dict[str, Any]]) -> list[dict[str, Any]]:
     """So a list of one type answers in the same order on every backend."""
     return [bodies[key] for key in sorted(bodies)]
 
@@ -288,10 +290,12 @@ def _build_network_document(
 
 
 def _as_scalar(row: Row[Any]) -> Any:
-    return _pick_scalar(row.boolean_value, row.integer_value, row.text_value, row.number_value)
+    return _as_scalar_value(row.boolean_value, row.integer_value, row.text_value, row.number_value)
 
 
-def _pick_scalar(boolean: bool | None, integer: int | None, text: str | None, number: Any) -> Any:
+def _as_scalar_value(
+    boolean: bool | None, integer: int | None, text: str | None, number: Any
+) -> Any:
     if boolean is not None:
         return boolean
     if integer is not None:

@@ -209,7 +209,7 @@ SCALAR_COLUMNS = (
 def build_scalars_by_component_query(lineage: Lineage, selection: ValueSelection) -> Select[Any]:
     """One row per component, each of ``SCALAR_COLUMNS`` an array holding one entry per
     scalar value of the component."""
-    values = _select_values(lineage, selection)
+    values = _build_selected_values(lineage, selection)
     # Ordered by one unique key, because PostgreSQL does not promise that two unordered
     # aggregates of one group see its rows in the same order.
     return (
@@ -229,11 +229,11 @@ def build_scalars_by_component_query(lineage: Lineage, selection: ValueSelection
 def build_parameter_values_query(lineage: Lineage, selection: ValueSelection) -> Select[Any]:
     """As ``build_values_in_version_without_series_query``, for the selection's rows that are
     not a scalar."""
-    values = _select_values(lineage, selection)
+    values = _build_selected_values(lineage, selection)
     return _build_values_without_series_query(values).where(values.c.value_kind != SCALAR)
 
 
-def _select_values(lineage: Lineage, selection: ValueSelection) -> Subquery:
+def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subquery:
     in_version = build_rows_in_version_query(VALUES, lineage).subquery("values_in_version")
     selected = select(in_version)
     if selection.component_types is not None:

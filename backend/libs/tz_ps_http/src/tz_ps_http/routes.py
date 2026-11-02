@@ -1958,7 +1958,7 @@ def list_components(
     _set_etag(response, version_id)
     return schemas.ComponentPage(
         version_id=version_id,
-        items=[_spell_declared_type(body, declared) for body in page.bodies],
+        items=[_build_declared_body(body, declared) for body in page.bodies],
         total=page.component_total,
         limit=limit,
         offset=offset,
@@ -1987,7 +1987,7 @@ def list_all_components(
         declared = spellings.find_declared_type(body["component_type"])
         if declared is None:
             continue
-        grouped.setdefault(declared.url_token, []).append(_spell_declared_type(body, declared))
+        grouped.setdefault(declared.url_token, []).append(_build_declared_body(body, declared))
     version_id = page.record.version.version_id
     _set_etag(response, version_id)
     return schemas.NetworkComponents(version_id=version_id, components=grouped)
@@ -2517,10 +2517,10 @@ def _build_component_body(
     declared spelling (`Bus`), because the write path compares the discriminator
     exactly."""
     declared = spellings.get_declared_type(component.component_type)
-    return _spell_declared_type(component.serialize_write_body(), declared)
+    return _build_declared_body(component.serialize_write_body(), declared)
 
 
-def _spell_declared_type(body: dict[str, Any], declared: ComponentType) -> schemas.ComponentBody:
+def _build_declared_body(body: dict[str, Any], declared: ComponentType) -> schemas.ComponentBody:
     return {**body, "component_type": declared.name}
 
 
