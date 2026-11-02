@@ -151,7 +151,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "cycle only. The rows are the same, and a meshed AC network takes much less "
             "memory to build. A model with investment periods or an optimised phase shift "
             "is built as before.",
-            default=False,
+            default=True,
         ),
         _build_flag(
             INCLUDE_OBJECTIVE_CONSTANT,

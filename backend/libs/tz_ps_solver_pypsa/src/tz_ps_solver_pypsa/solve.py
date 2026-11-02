@@ -60,9 +60,10 @@ def solve_handover(
     # Both are declared for HiGHS only, which validate_params holds at submission.
     is_highs = arguments["solver_name"] == HIGHS
     limits_as_bounds = is_highs and request.params.get(LIMITS_AS_BOUNDS) is True
-    sparse_kirchhoff = is_highs and request.params.get(SPARSE_KIRCHHOFF) is True
-    # The estimate is fitted to the plain build only, so it overstates either option's peak.
-    if not (limits_as_bounds or sparse_kirchhoff):
+    sparse_kirchhoff = is_highs and request.params.get(SPARSE_KIRCHHOFF) is not False
+    # The estimate is fitted to PyPSA's own build. It overstates limits_as_bounds' peak, so
+    # that run is not warned; with sparse_kirchhoff it overstates only a meshed AC network's.
+    if not limits_as_bounds:
         warning = build_memory_warning(
             read.network, limits.solve_memory_limit_bytes if limits is not None else None
         )

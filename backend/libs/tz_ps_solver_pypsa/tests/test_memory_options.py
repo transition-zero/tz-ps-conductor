@@ -147,7 +147,7 @@ def _moved_and_kept(log: _KeptLog) -> tuple[int, int]:
     return int(found[1].replace(",", "")), int(found[2].replace(",", ""))
 
 
-def test_both_options_are_highs_only_and_off_unless_chosen() -> None:
+def test_both_options_are_highs_only_and_only_sparse_kirchhoff_is_on_unless_chosen() -> None:
     # Arrange
     offered = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -157,7 +157,7 @@ def test_both_options_are_highs_only_and_off_unless_chosen() -> None:
         offered.validate_params({"solver": "gurobi", **_LIMITS_AS_BOUNDS, **_SPARSE_KIRCHHOFF})
 
     # Assert
-    assert defaults == [False, False]
+    assert defaults == [False, True]
     assert sorted(failure.param for failure in raised.value.failures) == [
         "limits_as_bounds",
         "sparse_kirchhoff",
@@ -371,7 +371,7 @@ def test_pypsa_builds_its_own_kirchhoff_rows_after_a_sparse_solve() -> None:
 
 
 @requires_pypsa
-def test_a_run_with_sparse_kirchhoff_never_builds_pypsa_s_rows(
+def test_a_run_that_leaves_sparse_kirchhoff_out_never_builds_pypsa_s_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tz_ps_solver_pypsa import _sparse_kirchhoff
@@ -383,7 +383,30 @@ def test_a_run_with_sparse_kirchhoff_never_builds_pypsa_s_rows(
     monkeypatch.setattr(_sparse_kirchhoff, "_pypsa_builder", refuse)
 
     # Act
-    written = _solve(_meshed_network(), _SPARSE_KIRCHHOFF)
+    written = _solve(_meshed_network(), {})
 
     # Assert
     assert _objective(written) > 0
+
+
+@requires_pypsa
+def test_a_run_with_sparse_kirchhoff_off_builds_pypsa_s_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tz_ps_solver_pypsa import _sparse_kirchhoff
+
+    # Arrange
+    built: list[object] = []
+    pypsa_builder = _sparse_kirchhoff._pypsa_builder
+
+    def record(*arguments: Any) -> None:
+        built.append(arguments)
+        pypsa_builder(*arguments)
+
+    monkeypatch.setattr(_sparse_kirchhoff, "_pypsa_builder", record)
+
+    # Act
+    _solve(_meshed_network(), {"sparse_kirchhoff": False})
+
+    # Assert
+    assert built

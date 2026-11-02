@@ -1098,10 +1098,9 @@ def test_a_solve_estimated_under_its_memory_limit_logs_no_warning(tmp_path: Path
 
 
 @requires_pypsa
-@pytest.mark.parametrize("option", ["limits_as_bounds", "sparse_kirchhoff"])
-def test_a_solve_with_a_memory_option_logs_no_warning(option: str, tmp_path: Path) -> None:
+def test_a_solve_with_limits_as_bounds_logs_no_warning(tmp_path: Path) -> None:
     # Act
-    log = _solve_under_a_memory_limit(1024**2, tmp_path, {option: True})
+    log = _solve_under_a_memory_limit(1024**2, tmp_path, {"limits_as_bounds": True})
 
     # Assert
     assert log.count(LogSource.SOLVER, "Model status") == 1

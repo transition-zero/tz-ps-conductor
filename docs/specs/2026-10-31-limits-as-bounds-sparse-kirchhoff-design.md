@@ -15,8 +15,9 @@ The report covers 49 PyPSA example notebooks, PyPSA-GB, the PyPSA-Eur tutorials 
 
 ## Decisions (owner, 2026-10-31)
 
-1. **Two options, not one.** `sparse_kirchhoff` changes no result. It could later be on by
-   default, and `limits_as_bounds` stays a choice.
+1. **Two options, not one.** `sparse_kirchhoff` changes no result, so it is on by default
+   (owner, 2026-11-02): a HiGHS run that leaves it out builds the sparse rows, and only
+   `false` builds PyPSA's own. `limits_as_bounds` stays a choice, off by default.
 2. **The names** are `limits_as_bounds` and `sparse_kirchhoff`.
 3. **`sparse_kirchhoff` replaces a PyPSA function.** PyPSA 1.4 has no setting for it, and
    the saving is gone once the dense rows exist. So `_sparse_kirchhoff` replaces the name
@@ -29,6 +30,11 @@ The report covers 49 PyPSA example notebooks, PyPSA-GB, the PyPSA-Eur tutorials 
 5. **`assign_all_duals` is allowed with `limits_as_bounds`.** The duals of the limit rows
    are lost, so the `mu_lower` and `mu_upper` of fixed components are missing. The
    option's description says so.
+6. **The memory warning is left out only with `limits_as_bounds`** (owner, 2026-11-02).
+   The estimate is fitted to PyPSA's own build, so it overstates both options' peaks. With
+   `sparse_kirchhoff` on by default, leaving it out for that option too would leave out
+   every HiGHS run's warning; it overstates only a meshed AC network's peak. An estimate of
+   the sparse build is a follow-up.
 
 ## Rules the code keeps
 
