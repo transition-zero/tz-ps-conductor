@@ -23,7 +23,7 @@ const PROJECT = "Iberia 2035";
 const NETWORK = "iberia-base";
 const GRID =
 	"/projects/Iberia%202035/networks/iberia-base/components/generators";
-const SERIES_PAGE = `${GRID}/series/p_max_pu`;
+const SERIES_PAGE = `${GRID}/series?attribute=p_max_pu`;
 
 function draftBar() {
 	return screen.findByRole("region", { name: "Series draft" });
@@ -81,7 +81,7 @@ test("saving the series draft from the type grid page reads only the edited comp
 	});
 });
 
-test("a series edited on the series grid page shows on the type grid page and saves as one PATCH", async () => {
+test("a series edited in the set view shows on the type grid page and saves as one PATCH", async () => {
 	// Arrange
 	arrangeSeries();
 	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3], "ES1-ccgt": [1, 1, 1] });

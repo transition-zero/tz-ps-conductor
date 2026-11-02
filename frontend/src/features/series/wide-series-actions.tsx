@@ -2,7 +2,7 @@ import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { type TypeNames, typeLabel } from "#/features/components/type-label";
+import type { TypeNames } from "#/features/components/type-label";
 import { readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import { progressToast } from "#/lib/progress-toast";
@@ -22,9 +22,12 @@ export function saveCsv(fileName: string, text: string) {
 	saveFile(fileName, new Blob([text], { type: "text/csv" }));
 }
 
-// The server writes the file from the version the board shows, so it holds only saved
-// values: with unsaved edits in the draft, the draft is saved first and the file is
-// written from the version that save leaves current.
+export const DOWNLOAD_CAP = 10_000_000;
+
+// The server writes an input's file from the version the board shows, so it holds only
+// saved values: with unsaved edits in the draft, the draft is saved first and the file is
+// written from the version that save leaves current. An output is read whole from the
+// results and written here, its holders only.
 export function DownloadMatchedButton({
 	network,
 	type,
@@ -46,12 +49,50 @@ export function DownloadMatchedButton({
 	typeNames: TypeNames;
 	version: string;
 }) {
+	const queryClient = useQueryClient();
 	const [busy, setBusy] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const unsaved = Object.values(edits).some(
 		(cells) => Object.keys(cells).length > 0,
 	);
 	const holders = matched.filter((name) => held[name] !== undefined);
+	const downloadOutput = async () => {
+		const values = holders.reduce((sum, name) => sum + (held[name] ?? 0), 0);
+		if (values > DOWNLOAD_CAP) {
+			toast.error(
+				`The ${plural(holders.length, "series", "series")} hold ${formatCount(values)} values, over the limit of ${formatCount(DOWNLOAD_CAP)}. Filter to fewer.`,
+			);
+			return;
+		}
+		setBusy(true);
+		try {
+			const read = await queryClient.fetchQuery(
+				attributeSeriesQueryOptions(
+					{
+						project: network.project,
+						network: network.name,
+						type,
+						attribute: field.name,
+						version,
+					},
+					holders.length,
+					true,
+				),
+			);
+			saveCsv(
+				`${type}-${field.name}.csv`,
+				writeWideCsv(
+					holders.map((name) => seriesHeader(name, field.unit)),
+					read.timesteps,
+					holders.map((name) => read.series[name]),
+				),
+			);
+		} catch (error) {
+			toast.error(readProblem(error)?.detail ?? "Could not read the series.");
+		} finally {
+			setBusy(false);
+		}
+	};
 	const download = async (at: string) => {
 		setBusy(true);
 		const progress = progressToast();
@@ -83,9 +124,11 @@ export function DownloadMatchedButton({
 				size="sm"
 				disabled={busy || (holders.length === 0 && !unsaved)}
 				onClick={() =>
-					unsaved && draft !== undefined
-						? setSaving(true)
-						: void download(version)
+					field.is_output
+						? void downloadOutput()
+						: unsaved && draft !== undefined
+							? setSaving(true)
+							: void download(version)
 				}
 			>
 				<DownloadSimpleIcon data-icon="inline-start" />
@@ -103,62 +146,6 @@ export function DownloadMatchedButton({
 				/>
 			)}
 		</>
-	);
-}
-
-export function DownloadAllButton({
-	network,
-	type,
-	field,
-	components,
-	version,
-}: {
-	network: Network;
-	type: string;
-	field: FieldDescription;
-	components: readonly string[] | undefined;
-	version?: string;
-}) {
-	const queryClient = useQueryClient();
-	const downloadAll = async (names: readonly string[]) => {
-		try {
-			const read = await queryClient.fetchQuery(
-				attributeSeriesQueryOptions(
-					{
-						project: network.project,
-						network: network.name,
-						type,
-						attribute: field.name,
-						version,
-					},
-					names.length,
-					field.is_output,
-				),
-			);
-			saveCsv(
-				`${type}-${field.name}.csv`,
-				writeWideCsv(
-					names.map((name) => seriesHeader(name, field.unit)),
-					read.timesteps,
-					names.map((name) => read.series[name]),
-				),
-			);
-		} catch (error) {
-			toast.error(readProblem(error)?.detail ?? "Could not read the series.");
-		}
-	};
-	return (
-		<Button
-			variant="outline"
-			size="sm"
-			disabled={
-				(network.timesteps ?? []).length === 0 || components === undefined
-			}
-			onClick={() => components && void downloadAll(components)}
-		>
-			<DownloadSimpleIcon data-icon="inline-start" />
-			Download all {typeLabel(type)}
-		</Button>
 	);
 }
 

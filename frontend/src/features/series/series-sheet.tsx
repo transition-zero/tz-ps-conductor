@@ -337,14 +337,16 @@ function SeriesBoard({
 					network.version_id != null &&
 					field.series_support !== "none" && (
 						<Link
-							to="/projects/$project/networks/$name/components/$type/series/$attribute"
+							to="/projects/$project/networks/$name/components/$type/series"
 							params={{
 								project: network.project,
 								name: network.name,
 								type,
-								attribute: field.name,
 							}}
-							search={{ version: network.version_id }}
+							search={{
+								attribute: field.name,
+								version: network.version_id,
+							}}
 							className={buttonVariants({ variant: "outline" })}
 						>
 							<TableIcon data-icon="inline-start" />
