@@ -118,8 +118,7 @@ export interface AttributeAddress {
 	type: string;
 	attribute: string;
 	version?: string;
-	// Only these components' series; every component's when left out.
-	components?: readonly string[];
+	components: readonly string[];
 }
 
 export interface AttributeSeries {
@@ -129,8 +128,54 @@ export interface AttributeSeries {
 	series: Record<string, ExtendedFloat[]>;
 }
 
-// One attribute's series across a type, every window at the first's version. A
-// window holds SERIES_WINDOW values in all, shared between the type's components.
+// A set read is cut into parts, one request each for whole series. A part's names stay
+// within READ_BUDGET characters of the query, under common proxy limits, and its values
+// within PART_VALUES. The server's DuckDB memory grows with a read's values, and its
+// default limit is 1 GiB: 2,000,000 values read within 192 MiB, 4.4 million failed at
+// 256 MiB, and 17 million in one read ran out at 1 GiB.
+const READ_BUDGET = 6000;
+export const PART_VALUES = 2_000_000;
+
+export function seriesParts(
+	names: readonly string[],
+	valuesOf: (name: string) => number,
+): string[][] {
+	const parts: string[][] = [];
+	let characters = 0;
+	let values = 0;
+	for (const name of names) {
+		const cost = encodeURIComponent(name).length + "&component=".length;
+		const held = valuesOf(name);
+		const part = parts.at(-1);
+		if (
+			part === undefined ||
+			characters + cost > READ_BUDGET ||
+			values + held > PART_VALUES
+		) {
+			parts.push([name]);
+			characters = cost;
+			values = held;
+		} else {
+			part.push(name);
+			characters += cost;
+			values += held;
+		}
+	}
+	return parts;
+}
+
+export interface SetReadSize {
+	// The length of the network's time axis, which sizes the parts.
+	steps: number;
+}
+
+type SeriesWindow = Pick<AttributeSeries, "version_id" | "timesteps"> & {
+	series: Record<string, ExtendedFloat[]>;
+};
+
+// One attribute's series across a type, every part at the first's version. A part that
+// holds one series longer than PART_VALUES is read in windows of PART_VALUES steps, since
+// no move of whole components can make it smaller.
 export async function readAttributeSeries(
 	{
 		project,
@@ -140,94 +185,132 @@ export async function readAttributeSeries(
 		version: pinned,
 		components: named,
 	}: AttributeAddress,
-	components: number,
+	{ steps }: SetReadSize,
 ): Promise<AttributeSeries> {
-	const limit = Math.max(
-		1,
-		Math.floor(SERIES_WINDOW / Math.max(1, components)),
-	);
-	const read = (offset: number, version?: string) =>
-		getNetworkSeries(project, network, {
+	if (named.length === 0) {
+		throw new Error("An input series read names no component.");
+	}
+	const read = async (
+		names: readonly string[],
+		version?: string,
+		window?: { offset: number; limit: number },
+	): Promise<SeriesWindow> => {
+		const answer = await getNetworkSeries(project, network, {
 			type: [type],
 			attribute: [attribute],
-			...(named === undefined ? {} : { component: [...named] }),
-			offset,
-			limit,
+			component: [...names],
+			...window,
 			...(version === undefined ? {} : { version }),
 		});
-	const first = await read(0, pinned);
-	const timesteps = [...first.timesteps];
-	const series: Record<string, ExtendedFloat[]> = {};
-	const add = (window: typeof first) => {
-		for (const [component, values] of Object.entries(
-			window.series[type]?.[attribute] ?? {},
-		)) {
-			const held = series[component] ?? [];
-			held.push(...values);
-			series[component] = held;
-		}
+		return {
+			version_id: answer.version_id,
+			timesteps: answer.timesteps,
+			series: { ...answer.series[type]?.[attribute] },
+		};
 	};
-	add(first);
-	let last = first;
-	while (last.timesteps.length === limit) {
-		last = await read(timesteps.length, first.version_id);
-		timesteps.push(...last.timesteps);
-		add(last);
+	const readPart = async (
+		names: readonly string[],
+		version?: string,
+	): Promise<SeriesWindow> => {
+		if (names.length > 1 || steps <= PART_VALUES) {
+			return read(names, version);
+		}
+		const first = await read(names, version, { offset: 0, limit: PART_VALUES });
+		const timesteps = [...first.timesteps];
+		const values = [...(first.series[names[0] ?? ""] ?? [])];
+		let last = first;
+		while (last.timesteps.length === PART_VALUES) {
+			last = await read(names, first.version_id, {
+				offset: timesteps.length,
+				limit: PART_VALUES,
+			});
+			timesteps.push(...last.timesteps);
+			values.push(...(last.series[names[0] ?? ""] ?? []));
+		}
+		return {
+			version_id: first.version_id,
+			timesteps,
+			series: values.length > 0 ? { [names[0] ?? ""]: values } : {},
+		};
+	};
+	const [firstPart = [], ...rest] = seriesParts(named, () => steps);
+	const first = await readPart(firstPart, pinned);
+	const series = first.series;
+	for (const names of rest) {
+		Object.assign(series, (await readPart(names, first.version_id)).series);
 	}
-	return { version_id: first.version_id, timesteps, series };
+	return { version_id: first.version_id, timesteps: first.timesteps, series };
 }
 
+// An output's series come from the results body, whole, so its address names no
+// components.
+export function attributeSeriesQueryOptions(
+	address: Omit<AttributeAddress, "components">,
+	size: SetReadSize,
+	output: true,
+): ReturnType<typeof outputSeriesQueryOptions>;
 export function attributeSeriesQueryOptions(
 	address: AttributeAddress,
-	components: number,
+	size: SetReadSize,
+	output?: false,
+): ReturnType<typeof inputSeriesQueryOptions>;
+export function attributeSeriesQueryOptions(
+	address: Omit<AttributeAddress, "components"> &
+		Partial<Pick<AttributeAddress, "components">>,
+	size: SetReadSize,
 	output = false,
 ) {
-	const {
-		project,
-		network,
-		type,
-		attribute,
-		version,
-		components: named,
-	} = address;
-	if (output) {
-		return queryOptions({
-			queryKey: [
-				...getGetNetworkResultsQueryKey(
-					project,
-					network,
-					versionParams(version),
-				),
-				type,
-				attribute,
-			],
-			queryFn: async ({ client }): Promise<AttributeSeries> => {
-				const results = await client.fetchQuery(
-					resultsQueryOptions(project, network, version),
-				);
-				return {
-					version_id: results.version_id ?? version ?? "",
-					timesteps: results.snapshots,
-					series: Object.fromEntries(
-						Object.entries(results.outputs[type]?.[attribute] ?? {}).filter(
-							(entry): entry is [string, number[]] => Array.isArray(entry[1]),
-						),
+	return output
+		? outputSeriesQueryOptions(address)
+		: inputSeriesQueryOptions(
+				{ ...address, components: address.components ?? [] },
+				size,
+			);
+}
+
+function outputSeriesQueryOptions({
+	project,
+	network,
+	type,
+	attribute,
+	version,
+}: Omit<AttributeAddress, "components">) {
+	return queryOptions({
+		queryKey: [
+			...getGetNetworkResultsQueryKey(project, network, versionParams(version)),
+			type,
+			attribute,
+		],
+		queryFn: async ({ client }): Promise<AttributeSeries> => {
+			const results = await client.fetchQuery(
+				resultsQueryOptions(project, network, version),
+			);
+			return {
+				version_id: results.version_id ?? version ?? "",
+				timesteps: results.snapshots,
+				series: Object.fromEntries(
+					Object.entries(results.outputs[type]?.[attribute] ?? {}).filter(
+						(entry): entry is [string, number[]] => Array.isArray(entry[1]),
 					),
-				};
-			},
-		});
-	}
+				),
+			};
+		},
+	});
+}
+
+function inputSeriesQueryOptions(address: AttributeAddress, size: SetReadSize) {
+	const { project, network, type, attribute, version, components } = address;
 	return queryOptions({
 		queryKey: [
 			...getGetNetworkSeriesQueryKey(project, network, {
 				type: [type],
 				attribute: [attribute],
-				...(named === undefined ? {} : { component: [...named] }),
+				component: [...components],
 				...versionParams(version),
 			}),
-			"windows",
+			"parts",
 		],
-		queryFn: () => readAttributeSeries(address, components),
+		queryFn: () => readAttributeSeries(address, size),
 	});
 }
 

@@ -84,6 +84,7 @@ import { CellProblems, RangeTools } from "./series-grid-tools";
 import {
 	type AttributeAddress,
 	attributeSeriesQueryOptions,
+	type SetReadSize,
 	versionParams,
 } from "./series-read";
 import {
@@ -143,7 +144,8 @@ export async function loadSeriesSetPage(
 		);
 		// Keeps a failure here from going unhandled while the network read is awaited.
 		independent.catch(() => undefined);
-		const { framework } = await networkRead;
+		const shown = await networkRead;
+		const { framework } = shown;
 		const typesRead = queryClient.ensureQueryData(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 		);
@@ -161,13 +163,10 @@ export async function loadSeriesSetPage(
 		}
 		const field = description.fields.find((item) => item.name === attribute);
 		if (field !== undefined && isOutputSeries(field)) {
-			const rows = await queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, network, type, version),
-			);
 			void queryClient.prefetchQuery(
 				outputQueryOptions(
 					{ project, network, type, attribute, version },
-					rows.items.length,
+					{ steps: (shown.timesteps ?? []).length },
 				),
 			);
 			return;
@@ -185,8 +184,8 @@ const isOutputSeries = (field: FieldDescription) =>
 
 const outputQueryOptions = (
 	address: Omit<AttributeAddress, "components">,
-	components: number,
-) => attributeSeriesQueryOptions(address, components, true);
+	size: SetReadSize,
+) => attributeSeriesQueryOptions(address, size, true);
 
 const NO_HELD: Record<string, number> = {};
 
@@ -226,7 +225,7 @@ export function AttributeSeriesPage({
 	const outputRead = useQuery({
 		...outputQueryOptions(
 			{ project, network, type, attribute: output?.name ?? "", version },
-			rowsRead?.items.length ?? 0,
+			{ steps: (networkRead.timesteps ?? []).length },
 		),
 		enabled: output !== undefined && rowsRead !== undefined,
 	});
@@ -624,7 +623,7 @@ function SeriesSetBoard({
 		...(isOutput
 			? outputQueryOptions(
 					{ project, network: name, type, attribute, version },
-					everyRow.length,
+					{ steps: (network.timesteps ?? []).length },
 				)
 			: attributeSeriesQueryOptions(
 					{
@@ -635,7 +634,7 @@ function SeriesSetBoard({
 						version,
 						components: holders,
 					},
-					holders.length,
+					{ steps: (network.timesteps ?? []).length },
 				)),
 		enabled: isOutput || holders.length > 0,
 	});
