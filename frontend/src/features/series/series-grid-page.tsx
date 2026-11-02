@@ -104,7 +104,7 @@ export async function loadSeriesGridPage(
 		void queryClient.prefetchQuery(
 			attributeSeriesQueryOptions(
 				{ project, network, type, attribute, version },
-				timesteps.length,
+				{ steps: timesteps.length },
 				true,
 			),
 		);
@@ -145,7 +145,7 @@ export function SeriesGridPage({
 	const series = useQuery(
 		attributeSeriesQueryOptions(
 			{ project, network, type, attribute, version },
-			(networkRead.timesteps ?? []).length,
+			{ steps: (networkRead.timesteps ?? []).length },
 			true,
 		),
 	);

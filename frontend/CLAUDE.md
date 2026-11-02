@@ -228,7 +228,7 @@ them is a review finding. Paths are under `src/`.
 | The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
 | A write's `If-Match`, and the refresh after it | `ifMatch`, `settle` | `features/series/series-write` |
 | A whole series and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
-| One attribute's series across a type, read whole in parts of at most `PART_VALUES` values and a short URL each; the parts of a set of names | `attributeSeriesQueryOptions`, `readAttributeSeries`, `PART_VALUES`, `seriesParts` | `features/series/series-read` |
+| One attribute's series across a type, read whole in parts of at most `PART_VALUES` values and a short URL each, a longer single series in windows of `PART_VALUES` steps, sized by `{ steps }`; the parts of a set of names | `attributeSeriesQueryOptions`, `readAttributeSeries`, `PART_VALUES`, `seriesParts` | `features/series/series-read` |
 | A series CSV, its template, and reading a CSV | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |

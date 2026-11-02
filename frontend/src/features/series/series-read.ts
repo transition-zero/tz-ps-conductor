@@ -164,8 +164,18 @@ export function seriesParts(
 	return parts;
 }
 
-// One attribute's series across a type, every part at the first's version. `steps` is
-// the length of the network's time axis, which sizes the parts.
+export interface SetReadSize {
+	// The length of the network's time axis, which sizes the parts.
+	steps: number;
+}
+
+type SeriesWindow = Pick<AttributeSeries, "version_id" | "timesteps"> & {
+	series: Record<string, ExtendedFloat[]>;
+};
+
+// One attribute's series across a type, every part at the first's version. A part that
+// holds one series longer than PART_VALUES is read in windows of PART_VALUES steps, since
+// no move of whole components can make it smaller.
 export async function readAttributeSeries(
 	{
 		project,
@@ -175,23 +185,59 @@ export async function readAttributeSeries(
 		version: pinned,
 		components: named,
 	}: AttributeAddress,
-	steps: number,
+	{ steps }: SetReadSize,
 ): Promise<AttributeSeries> {
-	const read = (names: readonly string[], version?: string) =>
-		getNetworkSeries(project, network, {
+	if (named.length === 0) {
+		throw new Error("An input series read names no component.");
+	}
+	const read = async (
+		names: readonly string[],
+		version?: string,
+		window?: { offset: number; limit: number },
+	): Promise<SeriesWindow> => {
+		const answer = await getNetworkSeries(project, network, {
 			type: [type],
 			attribute: [attribute],
 			component: [...names],
+			...window,
 			...(version === undefined ? {} : { version }),
 		});
-	const [firstPart = [], ...rest] = seriesParts(named, () => steps);
-	const first = await read(firstPart, pinned);
-	const series: Record<string, ExtendedFloat[]> = {
-		...first.series[type]?.[attribute],
+		return {
+			version_id: answer.version_id,
+			timesteps: answer.timesteps,
+			series: { ...answer.series[type]?.[attribute] },
+		};
 	};
+	const readPart = async (
+		names: readonly string[],
+		version?: string,
+	): Promise<SeriesWindow> => {
+		if (names.length > 1 || steps <= PART_VALUES) {
+			return read(names, version);
+		}
+		const first = await read(names, version, { offset: 0, limit: PART_VALUES });
+		const timesteps = [...first.timesteps];
+		const values = [...(first.series[names[0] ?? ""] ?? [])];
+		let last = first;
+		while (last.timesteps.length === PART_VALUES) {
+			last = await read(names, first.version_id, {
+				offset: timesteps.length,
+				limit: PART_VALUES,
+			});
+			timesteps.push(...last.timesteps);
+			values.push(...(last.series[names[0] ?? ""] ?? []));
+		}
+		return {
+			version_id: first.version_id,
+			timesteps,
+			series: values.length > 0 ? { [names[0] ?? ""]: values } : {},
+		};
+	};
+	const [firstPart = [], ...rest] = seriesParts(named, () => steps);
+	const first = await readPart(firstPart, pinned);
+	const series = first.series;
 	for (const names of rest) {
-		const part = await read(names, first.version_id);
-		Object.assign(series, part.series[type]?.[attribute]);
+		Object.assign(series, (await readPart(names, first.version_id)).series);
 	}
 	return { version_id: first.version_id, timesteps: first.timesteps, series };
 }
@@ -200,25 +246,25 @@ export async function readAttributeSeries(
 // components.
 export function attributeSeriesQueryOptions(
 	address: Omit<AttributeAddress, "components">,
-	steps: number,
+	size: SetReadSize,
 	output: true,
 ): ReturnType<typeof outputSeriesQueryOptions>;
 export function attributeSeriesQueryOptions(
 	address: AttributeAddress,
-	steps: number,
+	size: SetReadSize,
 	output?: false,
 ): ReturnType<typeof inputSeriesQueryOptions>;
 export function attributeSeriesQueryOptions(
 	address: Omit<AttributeAddress, "components"> &
 		Partial<Pick<AttributeAddress, "components">>,
-	steps: number,
+	size: SetReadSize,
 	output = false,
 ) {
 	return output
 		? outputSeriesQueryOptions(address)
 		: inputSeriesQueryOptions(
 				{ ...address, components: address.components ?? [] },
-				steps,
+				size,
 			);
 }
 
@@ -252,7 +298,7 @@ function outputSeriesQueryOptions({
 	});
 }
 
-function inputSeriesQueryOptions(address: AttributeAddress, steps: number) {
+function inputSeriesQueryOptions(address: AttributeAddress, size: SetReadSize) {
 	const { project, network, type, attribute, version, components } = address;
 	return queryOptions({
 		queryKey: [
@@ -264,7 +310,7 @@ function inputSeriesQueryOptions(address: AttributeAddress, steps: number) {
 			}),
 			"parts",
 		],
-		queryFn: () => readAttributeSeries(address, steps),
+		queryFn: () => readAttributeSeries(address, size),
 	});
 }
 

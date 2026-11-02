@@ -85,7 +85,7 @@ export function DownloadMatchedButton({
 						version: pinned,
 						components: names,
 					},
-					timesteps.length,
+					{ steps: timesteps.length },
 				);
 				pinned = read.version_id;
 				timesteps = read.timesteps;
@@ -153,7 +153,7 @@ export function DownloadAllButton({
 						attribute: field.name,
 						version,
 					},
-					(network.timesteps ?? []).length,
+					{ steps: (network.timesteps ?? []).length },
 					true,
 				),
 			);

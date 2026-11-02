@@ -72,7 +72,7 @@ export async function draftPatch(
 						attribute,
 						components: Object.keys(components),
 					},
-					timesteps.length,
+					{ steps: timesteps.length },
 				),
 				staleTime: 0,
 			});
