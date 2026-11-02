@@ -3651,7 +3651,7 @@ requires-dist = [
     { name = "alembic", marker = "extra == 'postgresql'", specifier = ">=1.19.1" },
     { name = "alembic", marker = "extra == 'sqlite'", specifier = ">=1.19.1" },
     { name = "asyncpg", marker = "extra == 'postgresql'", specifier = ">=0.30" },
-    { name = "duckdb", specifier = ">=1.1" },
+    { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "filelock", specifier = ">=3.13" },
     { name = "numpy", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2.7" },
@@ -4037,7 +4037,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "duckdb", specifier = ">=1.1" },
+    { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "numpy", specifier = ">=2" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
@@ -4064,7 +4064,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "duckdb", specifier = ">=1.1" },
+    { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "psutil", specifier = ">=7" },
     { name = "pytest", specifier = ">=8" },

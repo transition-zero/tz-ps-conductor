@@ -83,6 +83,10 @@ function rangeOf(api: GridApi, store: CellRangeStore): CellRange | undefined {
 		: { rowIds, colIds: shown.colIds };
 }
 
+function reported(api: GridApi, store: CellRangeStore): CellRange | undefined {
+	return rangeOf(api, store) ?? focusedRange(api);
+}
+
 function shownFrom(api: GridApi, rowIndex: number): string[] {
 	const ids: string[] = [];
 	for (let index = rowIndex; index < api.getDisplayedRowCount(); index++) {
@@ -193,7 +197,7 @@ export function useCellRange<TRow>({
 				const grid = api();
 				if (grid !== undefined && !grid.isDestroyed()) {
 					grid.refreshCells({ force: true });
-					latest.current.onChange?.(rangeOf(grid, store));
+					latest.current.onChange?.(reported(grid, store));
 				}
 			});
 		}
@@ -249,7 +253,7 @@ export function useCellRange<TRow>({
 		}
 
 		function copyRange(grid: GridApi<TRow>, headers: boolean) {
-			const range = rangeOf(grid, store) ?? focusedRange(grid);
+			const range = reported(grid, store);
 			if (range !== undefined) {
 				copy(grid, range, latest.current.columns, headers);
 			}
@@ -298,8 +302,7 @@ export function useCellRange<TRow>({
 			}
 			const shown = store.rectangle();
 			const inside =
-				shown !== undefined &&
-				shown.rowIndices.includes(coord.rowIndex) &&
+				shown?.rowIndices.includes(coord.rowIndex) &&
 				shown.colIds.includes(coord.colId);
 			if (!inside) {
 				grid.setFocusedCell(coord.rowIndex, coord.colId);
@@ -345,7 +348,7 @@ export function useCellRange<TRow>({
 				!command &&
 				(event.key === "Delete" || event.key === "Backspace")
 			) {
-				const range = rangeOf(grid, store) ?? focusedRange(grid);
+				const range = reported(grid, store);
 				if (range !== undefined) {
 					clear(range);
 				}
@@ -379,6 +382,11 @@ export function useCellRange<TRow>({
 					changed(store.clear());
 				} else if (store.current() !== undefined) {
 					repaint();
+				} else {
+					const grid = api();
+					if (grid !== undefined) {
+						latest.current.onChange?.(reported(grid, store));
+					}
 				}
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
@@ -396,6 +404,9 @@ export function useCellRange<TRow>({
 				) {
 					changed(store.clear());
 				}
+				if (grid !== undefined) {
+					latest.current.onChange?.(reported(grid, store));
+				}
 			},
 			copy(headers: boolean) {
 				const grid = api();
@@ -405,9 +416,7 @@ export function useCellRange<TRow>({
 			},
 			current(): CellRange | undefined {
 				const grid = api();
-				return grid === undefined
-					? undefined
-					: (rangeOf(grid, store) ?? focusedRange(grid));
+				return grid === undefined ? undefined : reported(grid, store);
 			},
 			// The selected rectangle alone, without the focused cell standing in for it.
 			shown(): CellRange | undefined {

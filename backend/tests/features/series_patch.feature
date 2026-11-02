@@ -307,3 +307,131 @@ Feature: Changing per-timestep series with a JSON body
     When the series change {"loads": is sent
     Then the API answers 422
     And the problem is a "malformed-series-change"
+
+  Scenario: A change that writes the values held makes no version and names each series unchanged
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}, "generators": {"p_max_pu": {"gas": [1.0, 0.5]}}} is sent
+    Then the API answers 200
+    When the network's current version is remembered
+    And the network's versions are counted
+    And the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}, "generators": {"p_max_pu": {"gas": [1.0, 0.5]}}} is sent
+    Then the API answers 200
+    And the change answers the remembered version, not created, with its ETag
+    And the change names as changed: nothing
+    And the change names as unchanged: generators.gas.p_max_pu, loads.demand.p_set
+    And the network holds as many versions as were counted
+
+  Scenario: A change where one of several series differs writes one version holding that series
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}, "generators": {"p_max_pu": {"gas": [1.0, 0.5]}}} is sent
+    Then the API answers 200
+    When the network's current version is remembered
+    And the network's versions are counted
+    And the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}, "generators": {"p_max_pu": {"gas": [1.0, 0.25]}}} is sent
+    Then the API answers 200
+    And the change answers a version the network did not hold before
+    And the change answers a created version whose parent is the remembered one
+    And the change names as changed: generators.gas.p_max_pu
+    And the change names as unchanged: loads.demand.p_set
+    And the network holds one version more than were counted
+    And the generators series p_max_pu of "gas" reads 1.0 then 0.25
+    And the loads series p_set of "demand" reads 30.0 then 20.0
+
+  Scenario: Removing a series the component does not hold changes nothing
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When the p_max_pu series of generator "gas" is removed with null
+    Then the API answers 200
+    And the change answers the remembered version, not created, with its ETag
+    And the change names as unchanged: generators.gas.p_max_pu
+
+  Scenario: Removing a static value changes the network, though no series was held
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When the p_set series of load "demand" is removed with null
+    Then the API answers 200
+    And the change answers a version the network did not hold before
+    And the change names as changed: loads.demand.p_set
+
+  Scenario: Writing a series equal to the static value it replaces is a change
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When a p_set of 30.0 then 30.0 is uploaded for load "demand"
+    Then the API answers 200
+    And the change answers a version the network did not hold before
+    And the change names as changed: loads.demand.p_set
+
+  Scenario Outline: A series written again unchanged is unchanged: <series>
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": <series>}}} is sent
+    Then the API answers 200
+    When the network's current version is remembered
+    And the series change {"loads": {"p_set": {"demand": <series>}}} is sent
+    Then the API answers 200
+    And the change answers the remembered version, not created, with its ETag
+    And the change names as unchanged: loads.demand.p_set
+
+    Examples:
+      | series                    |
+      | ["NaN", 1.0]              |
+      | ["Infinity", "-Infinity"] |
+      | [0.1, 0.30000000000000004] |
+
+  Scenario Outline: A series that differs in any value is changed: <first> then <second>
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series change {"loads": {"p_set": {"demand": <first>}}} is sent
+    Then the API answers 200
+    When the network's current version is remembered
+    And the series change {"loads": {"p_set": {"demand": <second>}}} is sent
+    Then the API answers 200
+    And the change answers a version the network did not hold before
+    And the change names as changed: loads.demand.p_set
+
+    Examples:
+      | first          | second                     |
+      | [0.1, 0.3]     | [0.1, 0.30000000000000004] |
+      | ["NaN", 1.0]   | [0.0, 1.0]                 |
+      | ["Infinity", 1.0] | ["-Infinity", 1.0]      |
+
+  Scenario: A change that changes nothing answers the current version, even at a stale If-Match
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    Then the API answers 200
+    When the series change {"loads": {"p_set": {"demand": [30.0, 20.0]}}} is sent at the remembered version
+    Then the API answers 200
+    And the change names as unchanged: loads.demand.p_set
+    And the change answers the network's current version, not created
+
+  Scenario: A change that changes something is refused at a stale If-Match
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the network's current version is remembered
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    Then the API answers 200
+    When the series change {"loads": {"p_set": {"demand": [30.0, 25.0]}}} is sent at the remembered version
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+  Scenario: A change that changes nothing keeps the results of the solve before it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    Then the API answers 200
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    Then the run succeeded
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    Then the API answers 200
+    And the change names as unchanged: loads.demand.p_set
+    When network "baseline" of "acme" is fetched
+    Then the API answers 200
+    And the network reports status "succeeded"

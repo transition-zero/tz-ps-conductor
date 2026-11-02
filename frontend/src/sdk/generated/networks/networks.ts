@@ -94,6 +94,7 @@ import type {
   NetworkSeries,
   NetworkSeriesIndex,
   NetworkSeriesItem,
+  NetworkSeriesWrite,
   NetworkTimesteps,
   NetworkUpdate,
   NetworkVersion,
@@ -1477,6 +1478,15 @@ export const getUpdateNetworkSeriesUrl = (project: string,
  * The results of the previous version are dropped, as they are for any
  * other edit, and the network reports `not_run` again.
  *
+ * Each series in the body is compared with what the current version holds,
+ * and the answer lists it under `changed` or `unchanged`. A written series is
+ * unchanged when every value equals the held one exactly as a float64, `NaN`
+ * matching `NaN`; a removal is unchanged when the component holds no value
+ * for that attribute. The new version holds only the changed series. When
+ * nothing changed, no version is saved: the answer is the current version,
+ * with its `ETag`, its results kept, and `created` false, whatever version
+ * `If-Match` names, as an unchanged component edit answers.
+ *
  * Every series in the body must name a url token the framework declares,
  * name a component the network holds, name an attribute the framework lets
  * carry a series and that a solve does not write, hold one value per
@@ -1494,7 +1504,7 @@ export const getUpdateNetworkSeriesUrl = (project: string,
 export const updateNetworkSeries = async (project: string,
     name: string,
     seriesPatch: SeriesPatch,
-    params?: UpdateNetworkSeriesParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+    params?: UpdateNetworkSeriesParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSeriesWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -1510,7 +1520,7 @@ export const updateNetworkSeries = async (project: string,
     }
     return headers;
   };
-return customFetch<NetworkVersion>(getUpdateNetworkSeriesUrl(project,name,params),
+return customFetch<NetworkSeriesWrite>(getUpdateNetworkSeriesUrl(project,name,params),
   {
     ...options,
     method: 'PATCH',
@@ -2038,8 +2048,10 @@ export const getWriteNetworkSeriesItemUrl = (project: string,
  * removes a series. A body that is not `{"values": [...]}` is refused with
  * 422 `malformed-series-change`.
  *
- * A write of the values already held still saves a version. The results of
- * the previous version are dropped, as they are for any other edit.
+ * A write of the values already held saves no version, answers the
+ * current one and reports `created` false, with the series under
+ * `unchanged`. The results of the previous version are dropped, as they
+ * are for any other edit.
  * @summary Replace one series of a network.
  */
 export const writeNetworkSeriesItem = async (project: string,
@@ -2048,7 +2060,7 @@ export const writeNetworkSeriesItem = async (project: string,
     attribute: string,
     componentName: string,
     seriesValues: SeriesValues,
-    params?: WriteNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+    params?: WriteNetworkSeriesItemParams, options?: Parameters<typeof customFetch>[1]): Promise<NetworkSeriesWrite> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2064,7 +2076,7 @@ export const writeNetworkSeriesItem = async (project: string,
     }
     return headers;
   };
-return customFetch<NetworkVersion>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
+return customFetch<NetworkSeriesWrite>(getWriteNetworkSeriesItemUrl(project,name,type,attribute,componentName,params),
   {
     ...options,
     method: 'PUT',

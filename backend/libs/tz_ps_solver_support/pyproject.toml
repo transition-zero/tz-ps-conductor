@@ -11,7 +11,7 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-duckdb-filesystem",
-    "duckdb>=1.1",
+    "duckdb>=1.1,<2",
     "numpy>=2",
     "pandas>=3.0.5",
 ]

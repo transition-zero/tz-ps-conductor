@@ -1,6 +1,7 @@
 import { WarningIcon } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { useAppForm } from "#/features/forms/app-form";
@@ -18,12 +19,14 @@ import {
 	getListFrameworkComponentTypesQueryOptions,
 } from "#/sdk/generated/registry/registry";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
+import { Checkbox } from "#/ui/components/checkbox";
 import {
 	DialogDescription,
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
+import { Label } from "#/ui/components/label";
 import { SectionLabel } from "#/ui/components/page-header";
 import {
 	Select,
@@ -34,6 +37,14 @@ import {
 } from "#/ui/components/select";
 import { Skeleton } from "#/ui/components/skeleton";
 import { axisDifference, copySources, pick } from "./copy-source";
+import {
+	type Between,
+	fitSeries,
+	fitSummary,
+	readAxis,
+	type YearMatch,
+} from "./fit";
+import { FitSection } from "./fit-section";
 import {
 	readSeries,
 	type SeriesAddress,
@@ -80,14 +91,15 @@ interface CopyValues {
 	type: string;
 	component: string;
 	attribute: string;
+	anyAttribute: boolean;
 	version: VersionText;
 }
 
 interface NetworkOption {
 	value: string;
 	label: string;
-	// Why it cannot be copied from, or undefined where it can.
-	reason: string | undefined;
+	// How its axis differs, so that its series are fitted; undefined where it is the same.
+	difference: string | undefined;
 }
 
 function networkOptions(
@@ -100,12 +112,12 @@ function networkOptions(
 		{
 			value: current.name,
 			label: `${current.name} (this network)`,
-			reason: undefined,
+			difference: undefined,
 		},
 		...others.map(({ name, timesteps }) => ({
 			value: name,
 			label: name,
-			reason: axisDifference(axis, timesteps ?? []),
+			difference: axisDifference(axis, timesteps ?? []),
 		})),
 	];
 }
@@ -140,6 +152,7 @@ function CopySeries({
 		type,
 		component: "",
 		attribute,
+		anyAttribute: false,
 		version: { title: "", description: "" },
 	};
 	const form = useAppForm({
@@ -152,9 +165,7 @@ function CopySeries({
 			try {
 				const outcome = await save(values, value.version);
 				if (outcome === "unchanged") {
-					toast(
-						`Nothing to save: ${attribute} of ${component} holds these values already.`,
-					);
+					toast("Nothing changed.");
 				} else if (outcome === "saved") {
 					toast.success(
 						`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component}.`,
@@ -183,6 +194,7 @@ function CopySeries({
 			: copySources(
 					index.data.series,
 					chosen.network === name ? { type, attribute, component } : undefined,
+					chosen.anyAttribute ? undefined : attribute,
 				);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(
@@ -233,8 +245,40 @@ function CopySeries({
 	const sourceField = description.data?.fields.find(
 		(field) => field.name === sourceAttribute,
 	);
-	const values =
-		series.data !== undefined && series.data.values.length === labels.length
+	const [years, setYears] = useState<YearMatch>("calendar");
+	const [between, setBetween] = useState<Between>("line");
+	const sourceLabels = series.data?.timesteps;
+	const differs =
+		sourceLabels !== undefined &&
+		axisDifference(labels, sourceLabels) !== undefined;
+	const fit = useMemo(
+		() =>
+			series.data === undefined || !differs
+				? undefined
+				: fitSeries(
+						series.data.timesteps,
+						series.data.values,
+						readAxis(labels),
+						{ years, between },
+						chosen.network,
+					),
+		[series.data, differs, labels, years, between, chosen.network],
+	);
+	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
+	const fittedColumn = fitted?.columns[0];
+	const fitProblem =
+		fit === undefined
+			? undefined
+			: "problem" in fit
+				? fit.problem
+				: fittedColumn !== undefined && "problem" in fittedColumn
+					? fittedColumn.problem
+					: undefined;
+	const values = differs
+		? fittedColumn !== undefined && "values" in fittedColumn
+			? fittedColumn.values
+			: undefined
+		: series.data !== undefined && series.data.values.length === labels.length
 			? series.data.values
 			: undefined;
 
@@ -246,7 +290,14 @@ function CopySeries({
 					description:
 						series.data === undefined
 							? ""
-							: `Copied from ${source.attribute} of ${source.component} in ${source.network}, version ${shortId(series.data.version_id)}.`,
+							: [
+									`Copied from ${source.attribute} of ${source.component} in ${source.network}, version ${shortId(series.data.version_id)}.`,
+									...(fitted !== undefined &&
+									fittedColumn !== undefined &&
+									"values" in fittedColumn
+										? fitSummary(fitted, fittedColumn)
+										: []),
+								].join(" "),
 				};
 
 	const select = (
@@ -294,7 +345,7 @@ function CopySeries({
 				<DialogTitle>Copy from another series</DialogTitle>
 				<DialogDescription>
 					Into <Mono>{attribute}</Mono> of <Mono>{component}</Mono>, as a new
-					version of {name}. The source must share this network's time axis.
+					version of {name}.
 				</DialogDescription>
 			</DialogHeader>
 			<SaveProblems
@@ -319,15 +370,11 @@ function CopySeries({
 					</SelectTrigger>
 					<SelectContent>
 						{options.map((option) => (
-							<SelectItem
-								key={option.value}
-								value={option.value}
-								disabled={option.reason !== undefined}
-							>
+							<SelectItem key={option.value} value={option.value}>
 								{option.label}
-								{option.reason !== undefined && (
+								{option.difference !== undefined && (
 									<span className="ms-auto ps-4 text-muted-foreground text-xs">
-										{option.reason}
+										{option.difference}
 									</span>
 								)}
 							</SelectItem>
@@ -335,15 +382,31 @@ function CopySeries({
 					</SelectContent>
 				</Select>
 			</Field>
+			<div className="flex items-center gap-2">
+				<Checkbox
+					id="copy-series-any"
+					checked={chosen.anyAttribute}
+					onCheckedChange={(next) =>
+						form.setFieldValue("anyAttribute", next === true)
+					}
+				/>
+				<Label htmlFor="copy-series-any" className="font-normal">
+					Any attribute
+				</Label>
+			</div>
 			{sources !== undefined && sources.size === 0 ? (
 				<p className="text-muted-foreground text-sm">
-					{chosen.network === name
-						? `${name} holds no other series to copy.`
-						: `${chosen.network} holds no series to copy.`}
+					{chosen.anyAttribute
+						? chosen.network === name
+							? `${name} holds no other series to copy.`
+							: `${chosen.network} holds no series to copy.`
+						: chosen.network === name
+							? `${name} holds no other ${attribute} series.`
+							: `${chosen.network} holds no ${attribute} series.`}
 				</p>
 			) : (
 				<div className="grid gap-2">
-					<div className="grid gap-3 sm:grid-cols-3">
+					<div className="grid gap-3 sm:grid-cols-2 sm:[&:has(>:nth-child(3))]:grid-cols-3">
 						{select(
 							"type",
 							"Component type",
@@ -362,20 +425,23 @@ function CopySeries({
 								label: option,
 							})),
 						)}
-						{select(
-							"attribute",
-							"Attribute",
-							sourceAttribute,
-							attributeOptions.map((option) => ({
-								value: option,
-								label: option,
-							})),
-						)}
+						{chosen.anyAttribute &&
+							select(
+								"attribute",
+								"Attribute",
+								sourceAttribute,
+								attributeOptions.map((option) => ({
+									value: option,
+									label: option,
+								})),
+							)}
 					</div>
-					<p className="text-muted-foreground text-xs">
-						Only attributes that hold a series on the chosen component are
-						listed.
-					</p>
+					{chosen.anyAttribute && (
+						<p className="text-muted-foreground text-xs">
+							Only attributes that hold a series on the chosen component are
+							listed.
+						</p>
+					)}
 				</div>
 			)}
 			{source !== undefined &&
@@ -409,9 +475,29 @@ function CopySeries({
 					) : series.data === undefined ? (
 						<Skeleton className="h-14 w-full" />
 					) : (
-						<Statistics values={series.data.values} />
+						<Statistics values={values ?? series.data.values} />
 					)}
 				</div>
+			)}
+			{fitProblem !== undefined && (
+				<Alert variant="destructive">
+					<AlertTitle>Could not fit the series.</AlertTitle>
+					<AlertDescription>{fitProblem}</AlertDescription>
+				</Alert>
+			)}
+			{fitted !== undefined && (
+				<FitSection
+					idPrefix="copy-series"
+					fit={fitted}
+					notes={fitSummary(
+						fitted,
+						fittedColumn !== undefined && "values" in fittedColumn
+							? fittedColumn
+							: undefined,
+					)}
+					onYearsChange={setYears}
+					onBetweenChange={setBetween}
+				/>
 			)}
 			<VersionTextFields
 				form={form}

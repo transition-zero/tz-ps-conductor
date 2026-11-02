@@ -318,6 +318,18 @@ class NetworkVersion(BaseModel):
     copied_from: CopiedFrom | None = None
 
 
+class SeriesRef(BaseModel):
+    type: str
+    attribute: str
+    component: str
+
+
+class NetworkSeriesWrite(NetworkVersion):
+    created: bool
+    changed: list[SeriesRef]
+    unchanged: list[SeriesRef]
+
+
 class NetworkVersionPage(BaseModel):
     items: list[NetworkVersion]
 

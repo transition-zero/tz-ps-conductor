@@ -191,7 +191,7 @@ export const TimeAxisFields = withFieldGroup({
 		const values = () => group.state.values;
 
 		return (
-			<FieldSet className="gap-3">
+			<FieldSet className="min-w-0 gap-3">
 				<FieldLegend variant="label" className="mb-0">
 					Time axis
 				</FieldLegend>

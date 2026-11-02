@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { Link, notFound, redirect, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, Suspense, useMemo, useState } from "react";
 import { displayValue } from "#/features/components/format-value";
 import { isSeriesCapable } from "#/features/components/grid/grid-fields";
 import { SetCellsDialog } from "#/features/components/grid/set-cells-dialog";
@@ -30,6 +30,7 @@ import {
 } from "#/lib/data-grid";
 import { formatCount, plural } from "#/lib/format-number";
 import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "#/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "#/sdk/generated/model/fieldDescription";
 import type { Network } from "#/sdk/generated/model/network";
 import {
@@ -59,7 +60,6 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Skeleton } from "#/ui/components/skeleton";
-import { readValue } from "./csv";
 import { LoadSeriesDialog } from "./load-series-dialog";
 import {
 	CELL_CLASSES,
@@ -74,8 +74,8 @@ import {
 } from "./series-cells";
 import {
 	badCells,
-	changedSeries,
 	fallbackOf,
+	invalidCells,
 	type SeriesCells,
 } from "./series-draft";
 import { SeriesDraftBar } from "./series-draft-bar";
@@ -94,7 +94,10 @@ import {
 import { SeriesSetFilters } from "./series-set-filters";
 import { isReadOnly, ReadOnlyBadge, ShownVersion } from "./shown-version";
 import { useSeriesCellEditing } from "./use-series-cell-editing";
-import { DownloadMatchedButton, UploadAllButton } from "./wide-series-actions";
+import {
+	DownloadMatchedButton,
+	ImportSheetButton,
+} from "./wide-series-actions";
 
 export const SERIES_SET =
 	"/projects/$project/networks/$name/components/$type/series";
@@ -136,12 +139,12 @@ export async function loadSeriesSetPage(
 		if (!types.items.some((item) => item.url_token === type)) {
 			throw notFound();
 		}
+		void queryClient.prefetchQuery(
+			componentRowsQueryOptions(project, network, type, version),
+		);
 		const [description] = await Promise.all([
 			queryClient.ensureQueryData(
 				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-			),
-			queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, network, type, version),
 			),
 			queryClient.ensureQueryData(indexQueryOptions(project, network, version)),
 		]);
@@ -190,9 +193,6 @@ export function AttributeSeriesPage({
 	const { data: description } = useSuspenseQuery(
 		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
 	);
-	const { data: saved } = useSuspenseQuery(
-		componentRowsQueryOptions(project, network, type, version),
-	);
 	const { data: index } = useSuspenseQuery(
 		indexQueryOptions(project, network, version),
 	);
@@ -202,17 +202,6 @@ export function AttributeSeriesPage({
 		search.attribute ?? defaultAttribute(fields, typeHeld ?? {});
 	const field = fields.find((item) => item.name === attribute);
 	const held = (attribute && typeHeld?.[attribute]) || NO_HELD;
-	const filters = useMemo(
-		() => filterFields(description, saved.items),
-		[description, saved],
-	);
-	const matched = useMemo(
-		() => matchRows(saved.items, search, filters, held),
-		[saved, search, filters, held],
-	);
-	const page = pageOf(matched, search.page);
-	const everyName = useMemo(() => saved.items.map((row) => row.name), [saved]);
-	const matchedNames = useMemo(() => matched.map((row) => row.name), [matched]);
 	const noun = typeLabel(type);
 
 	const go = (next: SeriesSetSearch, replace = false) =>
@@ -298,6 +287,87 @@ export function AttributeSeriesPage({
 		);
 	}
 	return (
+		<Suspense
+			fallback={
+				<PageBody>
+					{header}
+					<div role="status" className="flex flex-col gap-3">
+						<p className="flex items-center gap-2 font-medium text-sm">
+							<SpinnerGapIcon
+								aria-hidden="true"
+								className="size-4 animate-spin"
+							/>
+							Loading {noun}…
+						</p>
+						<Skeleton className="h-10 w-full border bg-foreground/8" />
+						<Skeleton className="min-h-72 w-full border bg-foreground/8" />
+					</div>
+				</PageBody>
+			}
+		>
+			<SeriesSetRows
+				project={project}
+				network={network}
+				type={type}
+				search={search}
+				description={description}
+				networkRead={networkRead}
+				current={current}
+				field={field}
+				held={held}
+				indexVersion={index.version_id}
+				header={header}
+				refine={refine}
+				go={go}
+			/>
+		</Suspense>
+	);
+}
+
+function SeriesSetRows({
+	project,
+	network,
+	type,
+	search,
+	description,
+	networkRead,
+	current,
+	field,
+	held,
+	indexVersion,
+	header,
+	refine,
+	go,
+}: {
+	project: string;
+	network: string;
+	type: string;
+	search: SeriesSetSearch;
+	description: ComponentTypeDescription;
+	networkRead: Network;
+	current: Network;
+	field: FieldDescription;
+	held: Readonly<Record<string, number>>;
+	indexVersion: string;
+	header: ReactNode;
+	refine: (change: Partial<SeriesSetSearch>) => void;
+	go: (next: SeriesSetSearch) => void;
+}) {
+	const { data: saved } = useSuspenseQuery(
+		componentRowsQueryOptions(project, network, type, search.version),
+	);
+	const filters = useMemo(
+		() => filterFields(description, saved.items),
+		[description, saved],
+	);
+	const matched = useMemo(
+		() => matchRows(saved.items, search, filters, held),
+		[saved, search, filters, held],
+	);
+	const page = pageOf(matched, search.page);
+	const matchedNames = useMemo(() => matched.map((row) => row.name), [matched]);
+	const noun = typeLabel(type);
+	return (
 		<SeriesSetBoard
 			key={`${type}/${field.name}`}
 			project={project}
@@ -305,11 +375,12 @@ export function AttributeSeriesPage({
 			network={networkRead}
 			type={type}
 			field={field}
-			version={version}
+			version={search.version}
 			readOnly={isReadOnly(field, networkRead.version_id, current.version_id)}
 			rows={page.rows}
 			held={held}
-			everyName={everyName}
+			everyRow={saved.items}
+			indexVersion={indexVersion}
 			matchedNames={matchedNames}
 			componentType={description.component_type}
 			header={header}
@@ -459,7 +530,8 @@ function SeriesSetBoard({
 	readOnly,
 	rows: components,
 	held,
-	everyName,
+	everyRow,
+	indexVersion,
 	matchedNames,
 	componentType,
 	header,
@@ -468,7 +540,8 @@ function SeriesSetBoard({
 }: {
 	project: string;
 	name: string;
-	everyName: readonly string[];
+	everyRow: readonly ComponentBody[];
+	indexVersion: string;
 	matchedNames: readonly string[];
 	componentType: string;
 	header: ReactNode;
@@ -621,14 +694,7 @@ function SeriesSetBoard({
 	const problems = badCells(edits).filter(({ component }) =>
 		shown.has(component),
 	);
-	const elsewhere =
-		changedSeries(draft).reduce(
-			(count, { cells }) =>
-				count +
-				Object.values(cells).filter((text) => readValue(text) === undefined)
-					.length,
-			0,
-		) - problems.length;
+	const elsewhere = invalidCells(draft) - problems.length;
 	const editedCount = Object.values(edits).reduce(
 		(count, cells) => count + Object.keys(cells).length,
 		0,
@@ -722,12 +788,14 @@ function SeriesSetBoard({
 											version={version}
 										/>
 										{!readOnly && (
-											<UploadAllButton
+											<ImportSheetButton
 												network={network}
 												type={type}
 												componentType={componentType}
 												field={field}
-												components={everyName}
+												components={everyRow}
+												held={held}
+												version={indexVersion}
 											/>
 										)}
 									</>

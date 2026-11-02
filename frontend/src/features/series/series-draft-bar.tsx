@@ -26,8 +26,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
-import { readValue } from "./csv";
-import { changedSeries, type SeriesDraft } from "./series-draft";
+import { changedSeries, invalidCells, type SeriesDraft } from "./series-draft";
 import {
 	draftPatch,
 	draftVersionText,
@@ -60,9 +59,7 @@ export function SeriesDraftBar({
 	const count = changedSeries(draft).length;
 	const stale =
 		network.version_id != null && draft.baseVersion !== network.version_id;
-	const invalid = changedSeries(draft).some(({ cells }) =>
-		Object.values(cells).some((text) => readValue(text) === undefined),
-	);
+	const invalid = invalidCells(draft) > 0;
 	const byGroup = seriesGroups(draft)
 		.map(
 			(group) =>
@@ -233,15 +230,13 @@ function SaveDraft({
 					setStale(true);
 					return;
 				}
-				const outcome = await save(built.patch, version);
+				const { outcome } = await save(built.patch, version);
 				if (outcome === "refused") {
 					return;
 				}
 				writeSeriesDraft(project, name, undefined);
 				if (outcome === "unchanged") {
-					toast(
-						"Nothing to save: the edited series hold these values already.",
-					);
+					toast("Nothing changed.");
 				} else {
 					toast.success(`Saved ${seriesCount(built.count)} to ${name}.`);
 				}
