@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+from urllib.parse import unquote
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -252,10 +253,15 @@ def _validate_kept_timesteps(kept: Sequence[int], count: int) -> None:
 
 def parse_partition_pair(relative: str) -> tuple[str, str]:
     """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
-    that stops being hive-partitioned answers empty strings and so matches nothing."""
-    held = dict(
-        segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
-    )
+    that stops being hive-partitioned answers empty strings and so matches nothing.
+    DuckDB's ``PARTITION_BY`` percent-encodes each value, so ``p max/pu`` is held as
+    ``p%20max%2Fpu``."""
+    held = {
+        key: unquote(value)
+        for key, value in (
+            segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
+        )
+    }
     return held.get("component_type", ""), held.get("attribute", "")
 
 

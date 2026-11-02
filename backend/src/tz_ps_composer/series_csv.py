@@ -70,7 +70,7 @@ CREATE MACRO js_layout(digits, point) AS
 CREATE MACRO js_unsigned_exponent_text(text) AS js_layout(js_digits(text), js_point(text));
 CREATE MACRO js_number_text(text) AS
     CASE
-        WHEN text = 'nan' THEN 'NaN'
+        WHEN text IN ('nan', '-nan') THEN 'NaN'
         WHEN text = 'inf' THEN 'Infinity'
         WHEN text = '-inf' THEN '-Infinity'
         WHEN text = '0.0' OR text = '-0.0' THEN '0'
