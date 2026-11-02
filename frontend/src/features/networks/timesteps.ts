@@ -46,25 +46,27 @@ export function stepChoiceOf(every: string, unit: Unit): StepChoice {
 export const MAX_TIMESTEPS = 100_000;
 
 const LOCAL_MINUTE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+const LOCAL_SECOND = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 
 // A label is a wall-clock time with no zone. Reading and writing it as UTC keeps a
 // daylight-saving change in the browser's zone from moving an hour or a day.
-function parseLabel(value: string): number | undefined {
-	const match = LOCAL_MINUTE.exec(value);
+function parseLabel(value: string, pattern = LOCAL_MINUTE): number | undefined {
+	const match = pattern.exec(value);
 	if (match === null) {
 		return undefined;
 	}
-	const [year, month, day, hour, minute] = match.slice(1).map(Number) as [
+	const [year, month, day, hour, minute] = match.slice(1, 6).map(Number) as [
 		number,
 		number,
 		number,
 		number,
 		number,
 	];
+	const second = Number(match[6] ?? 0);
 	// Not Date.UTC, which reads a year from 0 to 99 as 1900 to 1999.
 	const at = new Date(0);
 	at.setUTCFullYear(year, month - 1, day);
-	at.setUTCHours(hour, minute, 0, 0);
+	at.setUTCHours(hour, minute, second, 0);
 	return at.getTime();
 }
 
@@ -244,11 +246,14 @@ function stepsBetween(
 /** The span that generates exactly these labels, if one does. */
 export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 	const [first, second] = labels;
-	const start = first === undefined ? undefined : parseLabel(first);
-	if (first === undefined || start === undefined) {
+	const start =
+		first === undefined ? undefined : parseLabel(first, LOCAL_SECOND);
+	// The span is written in minutes, so a start with seconds has no span.
+	if (start === undefined || start % MINUTE !== 0) {
 		return undefined;
 	}
-	const next = second === undefined ? start + HOUR : parseLabel(second);
+	const next =
+		second === undefined ? start + HOUR : parseLabel(second, LOCAL_SECOND);
 	if (next === undefined) {
 		return undefined;
 	}
@@ -256,12 +261,17 @@ export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 		const at = stepper(start, candidate.every, candidate.unit)?.at;
 		return (
 			at !== undefined &&
-			labels.every((value, index) => value === label(at(index)))
+			labels.every((value, index) => {
+				const expected = label(at(index));
+				return value === expected || value === `${expected}:00`;
+			})
 		);
 	});
-	return step === undefined
-		? undefined
-		: { start: first, end: labels[labels.length - 1] ?? first, ...step };
+	if (step === undefined) {
+		return undefined;
+	}
+	const last = stepper(start, step.every, step.unit)?.at(labels.length - 1);
+	return { start: label(start), end: label(last ?? start), ...step };
 }
 
 export function labelsProblem(labels: readonly string[]): string | undefined {
