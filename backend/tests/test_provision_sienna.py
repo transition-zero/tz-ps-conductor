@@ -120,6 +120,22 @@ def test_provisioning_reports_a_pull_that_fails(
     assert _is_provisioned() is False
 
 
+def test_a_pull_that_fails_names_the_login_remedy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Arrange
+    _use_a_machine_with_docker(monkeypatch, tmp_path, served=None)
+
+    # Act
+    with pytest.raises(SystemExit):
+        main(["provision", "sienna"])
+
+    # Assert
+    error = capsys.readouterr().err
+    assert "docker login ghcr.io" in error
+    assert "read:packages" in error
+
+
 def test_provisioning_with_no_container_cli_names_the_remedy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
