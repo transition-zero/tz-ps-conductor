@@ -1229,6 +1229,15 @@ the search.
 
 **Decided:** by @jed72, 2026-10-29.
 
+**Who can pull the image.** Decided by @jed72, 2026-11-02. The runtime image on GHCR is
+private while `tz-ps-composer` is a private repository, so the image pull needs a login.
+Before `tz-ps-composer provision sienna`, a modeller runs `docker login ghcr.io` or
+`podman login ghcr.io` once, with a GitHub token that has the `read:packages` scope. A
+refused pull names that remedy. The `sienna-runtime` workflow logs in with `GITHUB_TOKEN`
+and `packages: read` before it builds the `-sienna` image. Whether to make the package
+public is decided at Composer's release. GitHub does not let a public package be made
+private again.
+
 ### 40. The hosted mode - **Decided**
 
 Cloud Run gives a container no Docker socket, so the hosted service cannot start a
