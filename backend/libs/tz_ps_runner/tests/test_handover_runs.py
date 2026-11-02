@@ -350,6 +350,61 @@ class TestAFailedSolveFromAHandover:
         assert outcome.failure_reason is FailureReason.INFEASIBLE
 
 
+def _fail_the_write(*_: object) -> None:
+    raise OSError("disk full")
+
+
+class TestAFailedSolveWhoseTargetIsNotWritten:
+    @pytest.fixture(autouse=True)
+    def _failed_write(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(HandoverSpace, "write_network_without_results", _fail_the_write)
+
+    def test_the_run_fails_for_the_solver_s_reason(self, failing: _Solving) -> None:
+        run_id = failing.runner.solve(HANDOVER_REQUEST)
+
+        outcome = failing.runner.find_outcome(run_id)
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.INFEASIBLE
+
+    def test_the_detail_says_the_target_was_not_written(self, failing: _Solving) -> None:
+        run_id = failing.runner.solve(HANDOVER_REQUEST)
+
+        outcome = failing.runner.find_outcome(run_id)
+        assert outcome is not None
+        assert outcome.detail == (
+            "no feasible dispatch; the target was not written: OSError: disk full"
+        )
+
+
+@pytest.fixture
+def missing_input(
+    run_store: RunStore,
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    space: HandoverSpace,
+    stored_version: VersionId,
+) -> _Solving:
+    return _solving(run_store, networks, projects, space, _DispatchingSolver())
+
+
+class TestASolveFromAHandoverThatIsNotStored:
+    def test_the_run_fails_naming_the_missing_input(self, missing_input: _Solving) -> None:
+        run_id = missing_input.runner.solve(HANDOVER_REQUEST)
+
+        outcome = missing_input.runner.find_outcome(run_id)
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.UNKNOWN
+        assert outcome.detail is not None
+        assert outcome.detail.startswith(
+            "the input handover 'workflow-run/run-7/load/topology.json' is not stored"
+        )
+
+    def test_the_solver_is_not_called(self, missing_input: _Solving) -> None:
+        missing_input.runner.solve(HANDOVER_REQUEST)
+
+        assert missing_input.solver.requests == []
+
+
 def _with_key(keys: HandoverKeys, field: str, key: str) -> HandoverKeys:
     return keys.model_copy(update={field: ObjectKey(key)})
 
