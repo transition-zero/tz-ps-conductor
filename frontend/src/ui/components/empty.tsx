@@ -1,5 +1,6 @@
-// shadcn CLI output with one hand edit: EmptyTitle defaults to text-2xl, the app's
-// empty-state title size, not the CLI's text-sm. `--overwrite` discards it.
+// shadcn CLI output with two hand edits: EmptyTitle defaults to text-2xl, the app's
+// empty-state title size, not the CLI's text-sm; a link's hover colour is `text-link`.
+// `--overwrite` discards them.
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
@@ -74,7 +75,7 @@ function EmptyDescription({ className, ...props }: React.ComponentProps<"p">) {
 		<div
 			data-slot="empty-description"
 			className={cn(
-				"text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+				"text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-link",
 				className,
 			)}
 			{...props}

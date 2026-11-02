@@ -181,6 +181,11 @@ Route loaders prefetch; components read from the cache.
   `warning-accent`,** as are the tints behind text (`bg-warning-accent/10`). `warning` is
   the darker colour that meets 4.5:1 on those tints; the accent meets 3:1 on white only,
   not on a highlighted rail row.
+- **In light, the main action is navy and selection and links are blue; in dark, both
+  are TZ yellow.** The main action is `primary`; a link, a link button and a selected
+  tab's underline are `link` (`text-link`, `bg-link`), never `primary`, which in light
+  is navy. `docs/specs/2026-11-02-theme-and-shell-design.md` maps every token to its
+  Figma value.
 - A newly added CLI component that trips a Biome rule joins the `overrides` entry in
   `biome.json`, for that rule only.
 - The shell's sections are `SECTIONS` in `src/features/shell/section.ts`; a new one

@@ -1,3 +1,5 @@
+// shadcn CLI output with one hand edit: the link variant is `text-link`. `--overwrite`
+// discards it.
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -17,7 +19,7 @@ const badgeVariants = cva(
 					"border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground",
 				ghost:
 					"hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50",
-				link: "text-primary underline-offset-4 hover:underline",
+				link: "text-link underline-offset-4",
 			},
 		},
 		defaultVariants: {
