@@ -62,6 +62,30 @@ test.each([
 	},
 );
 
+test.each(["/projects", "/projects/Iberia%202035", "/frameworks/PyPSA"])(
+	"on %s the breadcrumbs offer no way to a Frameworks section",
+	async (location) => {
+		// Arrange
+		server.use(getGetFrameworkMockHandler(framework("PyPSA")));
+
+		// Act
+		await renderWithRouter({ initialLocation: location });
+
+		// Assert
+		const trail = within(
+			await screen.findByRole("navigation", { name: "breadcrumb" }),
+		);
+		expect(await trail.findByText("Projects")).toBeInTheDocument();
+		expect(trail.queryByText("Frameworks")).not.toBeInTheDocument();
+		expect(
+			trail.queryByRole("button", { name: "Switch section" }),
+		).not.toBeInTheDocument();
+		expect(
+			trail.queryByRole("button", { name: "Projects" }),
+		).not.toBeInTheDocument();
+	},
+);
+
 test("the reserved project is shown as <No Project>, never by its token", async () => {
 	// Arrange
 	const location = "/projects/_unassigned";

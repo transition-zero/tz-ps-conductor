@@ -22,6 +22,31 @@ import {
 } from "#/test/render";
 import { server } from "#/test/server";
 
+test.each([
+	"/projects",
+	"/frameworks",
+	"/frameworks/PyPSA/component-types/generators",
+])(
+	"on %s the rail is the projects tree, and no frameworks tree",
+	async (location) => {
+		// Arrange
+		server.use(
+			getListProjectsMockHandler(projectPage([project("Iberia 2035")])),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: location });
+
+		// Assert
+		expect(
+			await tree().findByRole("link", { name: "Iberia 2035" }),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("navigation", { name: "Frameworks" }),
+		).not.toBeInTheDocument();
+	},
+);
+
 async function projectItem(name: string) {
 	const item = (await tree().findByRole("link", { name })).closest("li");
 	if (item === null) {

@@ -19,7 +19,7 @@ function trail() {
 	return within(screen.getByRole("navigation", { name: "breadcrumb" }));
 }
 
-test("the breadcrumbs on a type page read Frameworks, the framework, then the type", async () => {
+test("the breadcrumbs on a type page read Projects, the framework, then the type", async () => {
 	// Arrange
 	server.use(
 		getListFrameworksMockHandler(frameworkPage([framework("PyPSA")])),
@@ -41,9 +41,9 @@ test("the breadcrumbs on a type page read Frameworks, the framework, then the ty
 
 	// Assert
 	await screen.findByRole("heading", { name: "Generator" });
-	expect(trail().getByRole("link", { name: "Frameworks" })).toHaveAttribute(
+	expect(trail().getByRole("link", { name: "Projects" })).toHaveAttribute(
 		"href",
-		"/frameworks",
+		"/projects",
 	);
 	expect(trail().getByRole("link", { name: "PyPSA" })).toHaveAttribute(
 		"href",
@@ -53,9 +53,6 @@ test("the breadcrumbs on a type page read Frameworks, the framework, then the ty
 		"aria-current",
 		"page",
 	);
-	expect(
-		trail().queryByRole("link", { name: "Projects" }),
-	).not.toBeInTheDocument();
 });
 
 test("with one framework installed the framework crumb has no picker", async () => {

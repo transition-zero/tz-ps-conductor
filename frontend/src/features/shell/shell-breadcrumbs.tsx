@@ -24,15 +24,12 @@ import {
 } from "#/ui/components/breadcrumb";
 import { NetworkPicker, TypePicker } from "./network-picker";
 import { ProjectPicker } from "./project-picker";
-import { SECTIONS, sectionOf } from "./section";
-import { SectionSwitcher } from "./section-switcher";
 
 export function ShellBreadcrumbs() {
 	const { project, name, framework, type, id, version } = useParams({
 		strict: false,
 	});
 	const pathname = useLocation({ select: (l) => l.pathname });
-	const section = sectionOf(pathname);
 	const matchRoute = useMatchRoute();
 	const versions = matchRoute({
 		to: "/projects/$project/networks/$name/versions",
@@ -44,26 +41,19 @@ export function ShellBreadcrumbs() {
 	const seriesSet = matchRoute({
 		to: "/projects/$project/networks/$name/components/$type/series",
 	});
-	const root =
-		SECTIONS.find((entry) => entry.section === section) ?? SECTIONS[0];
 
 	return (
 		<Breadcrumb>
 			<BreadcrumbList className="gap-1 font-medium text-base text-foreground/80">
 				<BreadcrumbItem>
 					{id !== undefined ? (
-						<>
-							<CrumbPage>Runs</CrumbPage>
-							<SectionSwitcher current={section} />
-						</>
+						<CrumbPage>Runs</CrumbPage>
+					) : pathname === "/projects" ? (
+						<CrumbPage>Projects</CrumbPage>
 					) : (
-						<PickerCrumb
-							label={root.label}
-							link={pathname === root.to ? undefined : <Link to={root.to} />}
-							picker={(label) => (
-								<SectionSwitcher current={section} label={label} />
-							)}
-						/>
+						<BreadcrumbLink render={<Link to="/projects" />}>
+							Projects
+						</BreadcrumbLink>
 					)}
 				</BreadcrumbItem>
 				{id !== undefined && (

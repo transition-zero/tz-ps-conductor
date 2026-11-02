@@ -183,8 +183,6 @@ Route loaders prefetch; components read from the cache.
   not on a highlighted rail row.
 - A newly added CLI component that trips a Biome rule joins the `overrides` entry in
   `biome.json`, for that rule only.
-- The shell's sections are `SECTIONS` in `src/features/shell/section.ts`; a new one
-  joins it there.
 
 ### Shared pieces
 

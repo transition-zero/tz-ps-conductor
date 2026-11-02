@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { iberia, uniqueName } from "./support/seed";
+import { createProject, iberia, uniqueName } from "./support/seed";
 import { expectScreen } from "./support/visual";
 
 test.describe("an empty warehouse", () => {
@@ -138,43 +138,33 @@ test("an unknown path shows Page not found in the shell, with a way back", async
 	).toBeVisible();
 });
 
-test("the section switcher moves between Projects and Frameworks", async ({
+test("the root crumb is a link to Projects, and nothing leads to Frameworks", async ({
 	page,
-}) => {
+	request,
+}, testInfo) => {
 	// Arrange
+	const project = uniqueName(testInfo, "Crumbs");
+	await createProject(request, { name: project });
 	await page.goto("/projects");
 	const trail = page.getByRole("navigation", { name: "breadcrumb" });
+	await expect(trail.getByText("Projects")).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	await expect(trail.getByRole("button")).toHaveCount(0);
+	await expect(page.getByText("Frameworks")).toHaveCount(0);
 
 	// Act
-	await trail.getByRole("button", { name: "Projects" }).click();
-	await page.getByRole("option", { name: "Frameworks" }).click();
-
-	// Assert
-	await expect(page).toHaveURL(/\/frameworks$/);
-	await expect(
-		page
-			.getByRole("main")
-			.getByRole("heading", { name: "Frameworks", level: 1 }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Frameworks" }),
-	).toBeVisible();
-	await expect(page.getByRole("navigation", { name: "Projects" })).toBeHidden();
-
-	// Act
-	await trail.getByRole("button", { name: "Frameworks" }).click();
-	await expect(
-		page.getByRole("option", { name: "Frameworks (current)" }),
-	).toBeVisible();
-	await page.getByRole("option", { name: "Projects", exact: true }).click();
+	await page
+		.getByRole("navigation", { name: "Projects" })
+		.getByRole("link", { name: project })
+		.click();
+	await trail.getByRole("link", { name: "Projects" }).click();
 
 	// Assert
 	await expect(page).toHaveURL(/\/projects$/);
 	await expect(
 		page.getByRole("main").getByRole("heading", { name: "Projects", level: 1 }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("navigation", { name: "Projects" }),
 	).toBeVisible();
 });
 
