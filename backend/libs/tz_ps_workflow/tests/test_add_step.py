@@ -118,6 +118,26 @@ def describe(net: Network, label: object) -> Network:
 """
 
 
+_CONSTRAINED_STEPS = """\
+from typing import Annotated
+
+from pydantic import Field
+
+from tz_ps_composer import Network
+from tz_ps_workflow import step
+
+
+@step(name="constrained.set_positive", version=1)
+def set_positive(net: Network, cost: Annotated[float, Field(gt=0)]) -> Network:
+    return net
+
+
+@step(name="constrained.find_cost", version=1)
+def find_cost(net: Network) -> Annotated[float, Field(gt=0)]:
+    return 1.0
+"""
+
+
 class _CallableStep:
     def __call__(self, net: Network) -> Network:
         return net
@@ -235,6 +255,29 @@ def test_add_step_refuses_a_value_for_an_annotation_pydantic_cannot_check(
 
     with pytest.raises(TypeMismatchError, match="'price'.*Priced"):
         _start_workflow().add_step("price", priced.set_price, price=3.0)
+
+
+def test_add_step_refuses_a_value_outside_the_constraint_of_its_annotation(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    constrained = build_step_module("constrained_steps", _CONSTRAINED_STEPS)
+
+    with pytest.raises(TypeMismatchError, match="'positive'.*'cost'.*-5.0"):
+        _start_workflow().add_step("positive", constrained.set_positive, cost=-5.0)
+
+
+def test_add_step_accepts_a_value_and_a_reference_for_a_constrained_annotation(
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    constrained = build_step_module("constrained_steps", _CONSTRAINED_STEPS)
+
+    (
+        _start_workflow()
+        .add_step("positive", constrained.set_positive, cost=5.0)
+        .add_step("again", constrained.set_positive, cost=Var("cost"))
+        .add_step("find", constrained.find_cost, Output("load"))
+        .add_step("cost", set_marginal_cost, Output("load"), "gas", cost_per_mwh=Output("find"))
+    )
 
 
 def test_add_step_refuses_a_value_only_a_lax_check_would_take() -> None:
