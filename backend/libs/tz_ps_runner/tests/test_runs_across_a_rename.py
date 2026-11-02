@@ -18,6 +18,7 @@ from tz_ps_datawarehouse import (
     UnknownResultError,
     Warehouse,
     WarehouseKind,
+    build_solved_network_writer,
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
@@ -30,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rena
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_record_paths,
 )
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
@@ -106,9 +108,9 @@ def runner(
     backend: _Backend,
     run_store: DurableRunStore,
     runner_executor: Executor,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
 ) -> Runner:
-    space = HandoverSpace(InMemoryObjectStore(), handover_limits)
+    space = HandoverSpace(InMemoryObjectStore(), handover_writer)
     return _build_runner(backend.warehouse, run_store, runner_executor, space)
 
 
@@ -596,7 +598,7 @@ class TestARunSubmittedWhileAGitNetworkRenameIsUnderWay:
         # Arrange
         config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
         warehouse = build_warehouse(config)
-        space = HandoverSpace(InMemoryObjectStore(), config.duckdb_limits)
+        space = HandoverSpace(InMemoryObjectStore(), build_solved_network_writer(config))
         runner = _build_runner(warehouse, run_store, runner_executor, space)
         network = _store_the_baseline(warehouse)
         write_intent = _json_network_rename.write_intent
@@ -641,7 +643,9 @@ class TestAGitRenameStoppedBeforeItsRestamp:
         config = StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.GIT)
         warehouse = build_warehouse(config)
         network = _store_the_baseline(warehouse)
-        handovers = HandoverSpace(InMemoryObjectStore(), DuckdbLimits.build_default(tmp_path))
+        handovers = HandoverSpace(
+            InMemoryObjectStore(), SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path))
+        )
         monkeypatch.setattr(_json_rename, "replace_alias", _refuse)
         with (
             ThreadPoolExecutor(max_workers=1) as pool,
