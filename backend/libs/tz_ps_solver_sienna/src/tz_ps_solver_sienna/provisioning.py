@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final, Protocol
 
 from tz_ps_ports import ProvisioningError
@@ -90,7 +91,16 @@ def provision_runtime(provisioning: Provisioning) -> None:
     if cli is None:
         raise ProvisioningError(_NO_CONTAINER_CLI)
     pins = provisioning.pins
-    provisioning.runner.run([cli, "pull", pins.reference])
+    try:
+        provisioning.runner.run([cli, "pull", pins.reference])
+    except ProvisioningError as error:
+        # The pull's own output, on the console, says why; a refusal is the usual cause
+        # while the image is private (design decision 39).
+        raise ProvisioningError(
+            f"{error}. If the registry refused the pull, log in with "
+            f"`{Path(cli).stem} login ghcr.io` and a GitHub token with the read:packages "
+            "scope, then provision again"
+        ) from error
     found = _read_repo_digests(cli, pins, provisioning.runner)
     # A pull by digest already refuses other content; this also catches a CLI that answered
     # a pull without honouring the digest.

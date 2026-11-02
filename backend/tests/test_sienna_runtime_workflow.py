@@ -91,6 +91,19 @@ def test_the_image_leg_builds_the_sienna_image_and_runs_the_image_tests() -> Non
     assert "TZ_PS_IMAGE=" in str(image) and "TZ_PS_SIENNA_IMAGE=" in str(image)
 
 
+def test_the_image_leg_logs_in_to_ghcr_before_it_pulls_the_runtime() -> None:
+    # Arrange
+    image = _load()["jobs"]["image"]
+
+    # Act
+    login = _index_of(image, "docker login ghcr.io")
+    build = _index_of(image, "docker build")
+
+    # Assert
+    assert image["permissions"] == {"contents": "read", "packages": "read"}
+    assert login < build
+
+
 def test_the_runtime_image_uses_the_manifest_julia_and_builds_no_sysimage() -> None:
     # Arrange
     with (PROJECT / "Manifest.toml").open("rb") as file:

@@ -5,5 +5,4 @@
 
 [image]
 name = "ghcr.io/transition-zero/tz-ps-composer/sienna-runtime"
-# Not yet published: the first dispatch of the sienna-runtime workflow gives the digest.
-digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+digest = "sha256:5c22951c4d13d1c6cf3eeba85a846879e4944973e14d628ffd03a6dcef23d950"
