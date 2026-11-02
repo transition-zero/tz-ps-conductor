@@ -269,11 +269,15 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
   `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
-  down: `DuckdbLimits` to each warehouse adapter and to `HandoverSpace`, `SolveLimits`
-  inside `SolverDependencies`. The solver log's settings in `durable` reach the run store as one
-  `LogCap` and the solver as `SolverDependencies.log_poll_seconds`, never through
-  `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds` reaches the
-  solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+  down: `DuckdbLimits` to each warehouse adapter and to `SolvedNetworkWriter`,
+  `SolveLimits` inside `SolverDependencies`. The solver log's settings in `durable` reach
+  the run store as one `LogCap` and the solver as `SolverDependencies.log_poll_seconds`,
+  never through `StorageConfig`, `SolveRequest` or the sink. `durable.cancel_poll_seconds`
+  reaches the solve process as `SolveProcessSettings.poll_seconds`, apart from the log poll.
+- **A config value stays inside the package whose code reads it.** A caller in another
+  package holds an object built at the root with the value inside, never the value
+  itself: `HandoverSpace` takes a `SolvedNetworkWriter`, not `DuckdbLimits` (owner,
+  2026-11-02).
 - **The frontend's `MAX_IMPORT_BYTES` repeats the default of
   `http_server.max_import_bytes`,** so a raised limit reaches only an API client. Change
   both together.
