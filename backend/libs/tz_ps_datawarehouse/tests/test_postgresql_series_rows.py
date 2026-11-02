@@ -551,6 +551,7 @@ def _save_an_edit(warehouse: Warehouse) -> None:
         (
             _load,
             [
+                "network_warehouse.build_document_without_series",
                 "network_warehouse.parse_stored_network_awaiting_series",
                 "network_warehouse._add_series_part",
             ],

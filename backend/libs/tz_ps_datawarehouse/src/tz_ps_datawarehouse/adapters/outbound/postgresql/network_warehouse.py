@@ -510,8 +510,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             for row in rows.values
             if row.value_kind == SERIES and row.length
         ]
-        document = build_document_without_series(key, rows.found.row, rows.components, rows.values)
-        awaiting = await asyncio.to_thread(parse_stored_network_awaiting_series, document)
+        awaiting = await asyncio.to_thread(_parse_rows_awaiting_series, key, rows)
         async with self._engine.connect() as connection:
             for part in list_parts(held):
                 found = await read_series_part(connection, part)
@@ -639,6 +638,11 @@ async def _read_rows_without_series(
     components = await connection.execute(build_rows_in_version_query(COMPONENTS, found.lineage))
     values = await connection.execute(build_values_in_version_without_series_query(found.lineage))
     return _RowsWithoutSeries(found, list(components), list(values))
+
+
+def _parse_rows_awaiting_series(key: NetworkKey, rows: _RowsWithoutSeries) -> NetworkAwaitingSeries:
+    document = build_document_without_series(key, rows.found.row, rows.components, rows.values)
+    return parse_stored_network_awaiting_series(document)
 
 
 def _add_series_part(awaiting: NetworkAwaitingSeries, found: SeriesBytes) -> None:
