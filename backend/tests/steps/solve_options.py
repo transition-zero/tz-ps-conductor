@@ -102,10 +102,10 @@ def _(
     assert option["applies_when"] == [{"option": condition, "values": [value]}], option
 
 
-@then(parsers.parse('option "{name}" is a boolean defaulting to false'))
-def _(lifecycle_context: LifecycleContext, name: str) -> None:
+@then(parsers.parse('option "{name}" is a boolean defaulting to {default}'))
+def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
     option = _find_option(lifecycle_context, name)
-    assert (option["value_type"], option["default"]) == ("boolean", False), option
+    assert (option["value_type"], option["default"]) == ("boolean", default == "true"), option
 
 
 @then("the options are listed in this order")
