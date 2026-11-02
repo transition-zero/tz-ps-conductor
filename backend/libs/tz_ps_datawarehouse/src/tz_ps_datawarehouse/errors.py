@@ -311,3 +311,16 @@ class SeriesChangeRefusedError(ValueError):
         )
         self.key = key
         self.refused = tuple(refused)
+
+
+class ComponentsChangeRefusedError(ValueError):
+    """A ``ComponentsChange`` that does not fit the version it is written onto. Each reason
+    is carried, not only the first."""
+
+    def __init__(self, key: NetworkKey, reasons: Sequence[str]) -> None:
+        super().__init__(
+            f"the change of components of project {key.project!r}, name {key.name!r} "
+            f"does not fit its parent: {'; '.join(reasons)}"
+        )
+        self.key = key
+        self.reasons = tuple(reasons)

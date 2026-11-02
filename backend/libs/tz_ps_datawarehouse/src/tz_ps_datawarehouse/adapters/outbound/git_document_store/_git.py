@@ -44,6 +44,7 @@ from tz_ps_models import (
     NetworkModel,
     ProjectModel,
     ProjectRecord,
+    SeriesIdentity,
     VersionId,
 )
 
@@ -482,6 +483,7 @@ def write_network_tree(
     dataset: StoredSeries,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
+    sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree. The partitions
     are written to ``dataset`` and left there for the caller.
@@ -501,6 +503,7 @@ def write_network_tree(
             carried_from,
             version_to_write.series_to_copy_from_previous_version,
             kept_timesteps,
+            sources,
         ),
     )
     partitions = dataset.list_files()

@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
+import { WIDE_SERIES } from "#/test/series";
 import {
 	parseCsv,
 	readLabels,
 	readSeriesHeader,
 	readValue,
 	readValueColumn,
+	seriesHeader,
 	writeSeriesCsv,
 	writeWideCsv,
 } from "./csv";
@@ -419,4 +421,21 @@ test("component names and labels written to a wide file read back as they were",
 	// Assert
 	expect(headers?.slice(1)).toEqual(names);
 	expect(labels).toMatchObject({ labels: FORMULA_LABELS });
+});
+
+test("writeWideCsv writes the wide series contract fixture byte for byte, as the server's series CSV must", () => {
+	// Arrange
+	const held = WIDE_SERIES.components.filter(
+		(name) => WIDE_SERIES.series[name] !== undefined,
+	);
+
+	// Act
+	const text = writeWideCsv(
+		held.map((name) => seriesHeader(name, WIDE_SERIES.unit)),
+		WIDE_SERIES.timesteps,
+		held.map((name) => WIDE_SERIES.series[name]),
+	);
+
+	// Assert
+	expect(text).toBe(WIDE_SERIES.csv);
 });

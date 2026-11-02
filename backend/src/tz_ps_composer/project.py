@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
+    ComponentsChange,
     ConstraintsChange,
     NetworkNotFoundError,
     SeriesChangeRefusedError,
@@ -44,14 +45,18 @@ from tz_ps_composer.errors import (
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
+    SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
 from tz_ps_composer.network import Network
+from tz_ps_composer.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_composer.series_csv import WideSeriesCsv
 from tz_ps_composer.series_patch import (
     SeriesChangeStaging,
     SeriesItem,
     SeriesPatch,
     SeriesStagingSpace,
+    SeriesWriteSummary,
     build_series_change,
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
@@ -261,6 +266,41 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         return self._build_network(self._warehouse.networks.get_version(key, version_id=version_id))
 
+    def get_network_without_series_values(
+        self, name: str, *, version_id: VersionId | None = None
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks, read from its stored document, for a caller that
+        edits or solves its components and reads none of their series' values. Raises what
+        ``get_network`` raises."""
+        key = NetworkKey(project=self.name, name=name)
+        network = NetworkWithoutSeriesValues.build_from_document(
+            self._warehouse.networks.get_document(key, version_id=version_id)
+        )
+        network._set_projects(self._projects)
+        return network
+
+    def update_components(
+        self,
+        name: str,
+        change: ComponentsChange,
+        *,
+        title: str,
+        description: str = "",
+        parent_version_id: VersionId,
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Write ``change``, built against ``parent_version_id``, as a new version of one of
+        this project's networks. No series value is read or written. Raises what
+        ``NetworkWarehouse.update`` raises for a ``ComponentsChange``."""
+        return self._warehouse.networks.update(
+            NetworkKey(project=self.name, name=name),
+            change,
+            title,
+            description=description,
+            parent_version_id=parent_version_id,
+            expected_version_id=expected_version_id,
+        )
+
     def get_network_no_series(
         self,
         name: str,
@@ -418,7 +458,7 @@ class Project:
         description: str = "",
         staging_id: str | None = None,
         expected_version_id: VersionId | None = None,
-    ) -> VersionInfo:
+    ) -> SeriesWriteSummary:
         """Change the per-timestep series of one of this project's networks.
 
         ``content`` is either the bytes of the JSON body, in as many chunks as the caller
@@ -428,7 +468,9 @@ class Project:
 
         A series ``content`` does not name is carried forward. ``None`` or an empty
         sequence against a name removes that series. No ``NetworkModel`` is built on
-        either side.
+        either side. A series equal to the one held is unchanged, as
+        ``NetworkWarehouse.write_series`` compares them, and a write that changes nothing
+        makes no version.
 
         Given ``item``, ``content`` is the bytes of that one series' ``{"values": [...]}``,
         which replace the series whole, and an absent component raises
@@ -452,13 +494,14 @@ class Project:
             if item is not None:
                 staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
-            return self._warehouse.networks.update(
+            written = self._warehouse.networks.write_series(
                 key,
                 change,
                 title,
                 description=description,
                 expected_version_id=expected_version_id,
             )
+            return SeriesWriteSummary.build_from_result(written, staging.spellings)
         except SeriesChangeRefusedError:
             if item is not None:
                 self._validate_component_held(name, item)
@@ -505,6 +548,34 @@ class Project:
             offset=offset,
             limit=limit,
             staging_id=staging_id,
+        )
+
+    def read_series_csv(
+        self,
+        name: str,
+        *,
+        url_token: str,
+        attribute: str,
+        component_names: Sequence[str],
+        version_id: VersionId,
+        staging_id: str | None = None,
+    ) -> WideSeriesCsv:
+        """One attribute's series across ``component_names`` as a wide CSV, a column for
+        each name that holds a series there, in the order given. Raises what
+        ``read_series`` raises."""
+        read = self.read_series(
+            name,
+            version_id=version_id,
+            url_tokens=(url_token,),
+            attributes=(attribute,),
+            component_names=component_names,
+            staging_id=staging_id,
+        )
+        parameter = read.staging.spellings.get_component_type_by_url_token(
+            url_token
+        ).find_parameter_type(attribute)
+        return WideSeriesCsv(
+            read, tuple(component_names), None if parameter is None else parameter.unit
         )
 
     def read_series_item(
@@ -581,7 +652,7 @@ class Project:
             description=description,
             staging_id=staging_id,
             expected_version_id=expected_version_id,
-        )
+        ).version
 
     def _get_item_index(
         self, name: str, item: SeriesItem, version_id: VersionId | None
@@ -828,6 +899,12 @@ class Project:
         parent_version_id: VersionId | None,
         expected_version_id: VersionId | None = None,
     ) -> VersionInfo:
+        if isinstance(network, NetworkWithoutSeriesValues):
+            # A whole save of it would write each stand-in over its stored series.
+            raise SeriesValuesNotReadError(
+                f"network {network.name!r} was read without its series' values, so only its "
+                "own save can write it"
+            )
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"

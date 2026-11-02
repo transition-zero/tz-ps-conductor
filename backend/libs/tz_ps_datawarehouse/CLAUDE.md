@@ -31,6 +31,10 @@ storage rules other packages can break.
 
 - **A version's parquet stays on local disk** (`StoredSeries.location: Path`). The
   object store is the wire between warehouse and solver, not where a version lives.
+- **A write that keeps the parent's partitions must leave no row in them that its
+  document does not name,** because `write_handover` copies every row of every partition
+  file. A change of components keeps them only when `is_kept_in_place` says so: it
+  renames no series held in parquet, and drops none from a partition it still names.
 - **Do not add an `ORDER BY` to make stored parquet byte-stable:** it costs the write its
   parallel speed.
 - **The record lock guards one call, never two.** `_paths.record_lock` makes one call's
@@ -70,9 +74,11 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   query for the rows in a version, or the counts and the rows can disagree.
 - **An integer is stored in `integer_value` as well as `number_value`,** because a float
   rounds past 2**53.
-- **Only a whole `NetworkModel` save reads a series' numbers out of `values`.** Any other
-  read takes `build_values_in_version_without_series_query` or `read_version_keys`, and
-  the `answered_numbers` fixture fails a test whose statement answers `values`.
+- **Only `get_version` and a whole `NetworkModel` save read a series' numbers,** as the
+  bytes `array_send` gives (`postgresql._array_series`), and never as `values`, which
+  asyncpg would answer as a Python float for each number. Any other read takes
+  `build_values_in_version_without_series_query` or `read_version_keys`, and the
+  `answered_numbers` fixture fails a test whose statement answers either form.
 - **A handover crosses through DuckDB, never through Python** (design section 8).
   `postgresql._crossings` opens one DuckDB session that holds the parquet object and the
   database, attached through DuckDB's `postgres` extension. That session writes through a

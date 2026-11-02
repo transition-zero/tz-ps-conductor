@@ -936,7 +936,7 @@ describe("Solved series", () => {
 		expect(stat(sheet, "Mean")).toHaveTextContent("2");
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
-			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p?version=v-10",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p&version=v-10",
 		);
 		for (const name of [
 			"Load from CSV",
@@ -1008,7 +1008,7 @@ describe("Solved series", () => {
 		}
 		expect(sheet.getByRole("link", { name: "Open in grid" })).toHaveAttribute(
 			"href",
-			"/projects/Iberia%202035/networks/iberia-base/components/generators/series/p_max_pu?version=v-10",
+			"/projects/Iberia%202035/networks/iberia-base/components/generators/series?attribute=p_max_pu&version=v-10",
 		);
 	});
 

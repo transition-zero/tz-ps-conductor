@@ -1,8 +1,9 @@
 """Write or read one network through a ``NetworkWarehouse`` and print how far the RSS rose.
 
 Usage: ``warehouse_memory_child.py <root> <warehouse kind> <series count> <timestep count>
-<measured call>``, where the measured call is ``add`` or ``get_version``. A ``get_version``
-reads what an ``add`` wrote to the same root, and ignores the two counts.
+<measured call> [<warehouse url>]``, where the measured call is ``add``, ``get_version``,
+``update`` or ``change``. Each call but ``add`` reads what an ``add`` wrote to the same root,
+and ignores the two counts. A ``POSTGRESQL`` kind needs the url.
 Prints one JSON object: ``rss_before``, ``rss_peak`` and ``values_held``.
 """
 
@@ -12,10 +13,16 @@ import gc
 import json
 import sys
 from enum import StrEnum
-from pathlib import Path
 
 import numpy as np
-from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse import (
+    ComponentsChange,
+    PutComponent,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    build_warehouse,
+)
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, Parameter, ProjectModel
 from tz_ps_testing.rss_growth import PeakRssSampler
 
@@ -31,6 +38,8 @@ measurement, so a cost the process pays once is not counted."""
 class MeasuredCall(StrEnum):
     ADD = "add"
     GET_VERSION = "get_version"
+    UPDATE = "update"
+    CHANGE = "change"
 
 
 def _build_network(name: str, series_count: int, timestep_count: int) -> NetworkModel:
@@ -83,15 +92,62 @@ class _MeasuredRead:
         return sum(values.size for _, values in network.iterate_series_values())
 
 
+class _MeasuredUpdate:
+    """Saves the whole network with one component added, as an edit of one cell does."""
+
+    def __init__(self, warehouse: Warehouse) -> None:
+        self._networks = warehouse.networks
+        self._networks.update(_WARM_UP, self._build_edited(_WARM_UP), "warm up edit")
+        self._network = self._build_edited(_MEASURED)
+
+    def _build_edited(self, key: NetworkKey) -> NetworkModel:
+        network = self._networks.get_version(key).network
+        network.add_or_replace(ComponentModel(component_type="Bus", name="edited"))
+        return network
+
+    def run(self) -> None:
+        self._networks.update(_MEASURED, self._network, "edit one component")
+
+    def count_values_held(self) -> int:
+        return sum(series.length for series in self._networks.get_series_index(_MEASURED).series)
+
+
+class _MeasuredChange:
+    """Adds one component as a change of components, as an edit route saves it."""
+
+    def __init__(self, warehouse: Warehouse) -> None:
+        self._networks = warehouse.networks
+        self._networks.update(_WARM_UP, self._build_change(), "warm up change")
+
+    @staticmethod
+    def _build_change() -> ComponentsChange:
+        added = PutComponent(ComponentModel(component_type="Bus", name="edited"))
+        return ComponentsChange(put_components=(added,))
+
+    def run(self) -> None:
+        self._networks.update(_MEASURED, self._build_change(), "change one component")
+
+    def count_values_held(self) -> int:
+        return sum(series.length for series in self._networks.get_series_index(_MEASURED).series)
+
+
+def _build_measured_call(
+    warehouse: Warehouse, series_count: int, timestep_count: int, call: MeasuredCall
+) -> _MeasuredAdd | _MeasuredRead | _MeasuredUpdate | _MeasuredChange:
+    if call is MeasuredCall.ADD:
+        return _MeasuredAdd(warehouse, series_count, timestep_count)
+    if call is MeasuredCall.UPDATE:
+        return _MeasuredUpdate(warehouse)
+    if call is MeasuredCall.CHANGE:
+        return _MeasuredChange(warehouse)
+    return _MeasuredRead(warehouse)
+
+
 def main(
-    root: Path, kind: WarehouseKind, series_count: int, timestep_count: int, call: MeasuredCall
+    storage: StorageConfig, series_count: int, timestep_count: int, call: MeasuredCall
 ) -> None:
-    warehouse = build_warehouse(StorageConfig(root_path=str(root), warehouse_kind=kind))
-    measured = (
-        _MeasuredAdd(warehouse, series_count, timestep_count)
-        if call is MeasuredCall.ADD
-        else _MeasuredRead(warehouse)
-    )
+    warehouse = build_warehouse(storage)
+    measured = _build_measured_call(warehouse, series_count, timestep_count, call)
     gc.collect()
     sampler = PeakRssSampler()
     rss_before = sampler.read_rss()
@@ -104,8 +160,11 @@ def main(
 
 if __name__ == "__main__":
     main(
-        Path(sys.argv[1]),
-        WarehouseKind(sys.argv[2]),
+        StorageConfig(
+            root_path=sys.argv[1],
+            warehouse_kind=WarehouseKind(sys.argv[2]),
+            warehouse_url=sys.argv[6] if len(sys.argv) > 6 else None,
+        ),
         int(sys.argv[3]),
         int(sys.argv[4]),
         MeasuredCall(sys.argv[5]),

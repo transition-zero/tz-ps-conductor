@@ -428,17 +428,19 @@ WHERE x.network_id = :network
 
 The same query, on `component` and `keyframe_component`, gives the components in the version. For a version that owns its keyframe the segment is empty, so the two conditions on it match nothing, and the rows visited are the rows in the version and nothing else. For any other version, the current one included, the rows visited are the keyframe's rows plus at most N changes. Nothing walks up the history: the segment is a constant array, and PostgreSQL tests `= ANY` against a hash set. `is_output` plays no part in the read; a caller that wants inputs only adds `AND NOT x.is_output`.
 
-`get_version` reads the components and values this way and rebuilds the document that `NetworkModel` parses. That rebuild must produce the same document the model serialises, and the contract suite's save-then-load tests hold it to that. `get_record`, `list_versions` and `list_records` read `version` and `network` only. `get_document` reads the rows in the version as `get_version` does, but it answers each series by its length and never reads `values`.
+`get_version` reads the components and values this way, with each series named by its length and not by its numbers, and rebuilds the document that `NetworkModel` parses. That rebuild must produce the same document the model serialises, and the contract suite's save-then-load tests hold it to that. Then it reads the numbers of each series by row id, in parts of about one million numbers, after the network lock is released. Each number comes as the bytes that `array_send` gives, and numpy parses them. The model copies each part before the next part is read. So no number becomes a Python object, and the read holds one part beside the model's own copy. A version's rows do not change while the version exists, so only a delete of the version can remove a row during the read. A read that finds a row missing therefore checks that the version is still there. `get_record`, `list_versions` and `list_records` read `version` and `network` only. `get_document` reads the rows in the version as `get_version` does, but it answers each series by its length and never reads `values`.
 
 ## 6. Writing
 
 ### 6.1 A person's save (`add`, or `update` with a `NetworkModel`)
 
-1. Lock the network row with `SELECT ... FOR UPDATE`, so two saves on one network take their version numbers in turn. The same statement reads `current_version_number`.
-2. Read the components and values in the parent version, as in section 5.
-3. Diff the submitted model against them, value by value. `_diffing.py` diffs components today; the value-level diff is new code.
+Steps 2 and 3 come first, with no lock on the network row, so that no read and no other save waits for them. Before them, a short transaction reads the parent and refuses a save whose `expected_version_id` is no longer the current version.
+
+1. Lock the network row with `SELECT ... FOR UPDATE`, so two saves on one network take their version numbers in turn. The same statement reads `current_version_number`. Then read the parent again. If the parent is not the version that steps 2 and 3 read, do steps 2 and 3 again, under the lock. This occurs only when the caller names no parent and another save changed the current version meanwhile.
+2. Read the components and values in the parent version, as in section 5, with each series named by its length. A version's rows do not change while it exists, so this read needs no lock.
+3. Diff the submitted model against them, value by value. A scalar, a constant and a curve are compared in Python. A series of the same length is compared as numbers: its parent's numbers come in parts as section 5 reads them, and numpy compares them, with NaN equal to NaN and -0.0 equal to 0.0.
 4. Insert the version row: `version_number` = the network's highest plus one, `ancestors` = the new number in front of the parent's list, `keyframe_id` and `changes_since_keyframe` carried from the parent plus the count of changes the diff found, `last_accessed_at` = `created_at`, `constraints` = the custom constraints of the submitted model. It goes in before the rows of steps 5 and 6, because their foreign keys on `added_in` and `removed_in` name it.
-5. For each added or changed value, insert one value row with `added_in` = the new version number. For each added component, one component row.
+5. For each added or changed value, insert one value row with `added_in` = the new version number. A series goes through one binary `COPY` from the model's own arrays, so no number becomes a Python object. For each added component, one component row.
 6. For each removed or changed value, insert one removal row. For each removed component, one component removal row and one removal row for each of its values.
 7. Run the guard: `UPDATE network SET current_version_number = :new WHERE network_id = :id AND current_version_number = :expected`. `:expected` is the version number that `expected_version_id` names, when the caller gives one. An id that is not the exact text of a version number, such as `01` or `v1`, names no version, so `:expected` is 0, which no version holds, and the guard raises `VersionConflictError`. When the caller gives none, `:expected` is the current version that step 1 read under the lock, so the guard passes. Zero rows raises `VersionConflictError`, and the rollback removes everything above.
 8. If the count reached N, insert a `keyframe` row for the new version, insert into it the row ids of the section 5 read of the new version, and set the version row's `keyframe_id` to it and `changes_since_keyframe` to zero. This holds whether or not step 7 made the version current.
@@ -483,7 +485,19 @@ ARRAY(SELECT x.values[k.i + 1]
 
 A PostgreSQL array counts from 1 and `keep_indices` counts from 0, so the expression adds 1.
 
-### 6.5 Deletes
+### 6.5 A change of components (`update` with a `ComponentsChange`)
+
+A change of components is the parent with its outputs dropped, the components it removes taken out, and each component it puts written in place of any the parent holds under that key. No number of a series is read.
+
+1. Lock the network row and read the keys of the parent's rows, as `read_version_keys` reads them. Then read the value rows of the put components, each series named by its length.
+2. Refuse, with `ComponentsChangeRefusedError` and before anything is written, a change that does not fit the parent. The error names each reason: for example, a change that removes a component the parent does not hold, or keeps a series that the parent does not hold as an input.
+3. Insert the version row, as step 4 of 6.1 does. `status` is the caller's, or not run, and `metadata` is empty, because a change of components is an edit.
+4. For each put component that the parent does not hold, insert one component row. For each value of a put component that differs from the parent's, insert one value row and one removal row for the old one.
+5. Insert one removal row for each output row in the parent, for each row of a removed component, and for each input series of a put component's key that the put component does not keep.
+6. For each kept series of another component, which is a renamed component's, copy its row under the put component's name. The copy runs inside the database.
+7. Steps 7 and 8 of 6.1.
+
+### 6.6 Deletes
 
 - `delete_version(V)`: `V` has no children, because `ON DELETE RESTRICT` on the parent column refuses otherwise, and `V` is not current, because the contract refuses that while other versions exist. `ON DELETE CASCADE` from `version` removes the rows `V` added and the removals `V` made. The cascade also deletes the keyframe that is exact for `V`, if there is one: no other version points at it, because `V` has no children. There is no garbage job.
 - `delete(network)`, and a project delete with `cascade`: `ON DELETE CASCADE` from `network`, in one transaction. The keyframes reference `network` with `ON DELETE CASCADE`, so the delete clears them.

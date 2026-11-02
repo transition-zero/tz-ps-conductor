@@ -81,6 +81,7 @@ from tz_ps_composer import (
     ProjectFactory,
     SeriesItem,
     SeriesStagingSpace,
+    SeriesWriteSummary,
     get_config,
     get_import_executor,
     get_import_staging_space,
@@ -480,7 +481,7 @@ def _update_network_description(
 ) -> None:
     if holder.get_network_record(name).description == description:
         return
-    network = holder.get_network(name)
+    network = holder.get_network_without_series_values(name)
     # Another write may have set this description since the record was read.
     if network.description == description:
         return
@@ -796,6 +797,68 @@ def get_network_series_index(
     )
 
 
+CSV_MEDIA_TYPE = "text/csv"
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/series:csv",
+    operation_id="get_network_series_csv",
+    responses={
+        200: {"content": {CSV_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}}},
+        **schemas.build_problem_responses(404, 422, 500, 503),
+    },
+    response_class=StreamingResponse,
+    tags=["networks"],
+    description=(
+        "One attribute's input series across the components named, at the version named, "
+        "as a CSV attachment: a time column, then a column for each component that holds "
+        "that series, in the order named. A POST because a set of names does not fit in a "
+        "URL; nothing is written."
+    ),
+)
+def get_network_series_csv(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.SeriesCsvSelection,
+    request: Request,
+    projects: ProjectsDep,
+) -> StreamingResponse:
+    """Streamed: DuckDB writes the values as text, a block of rows at a time."""
+    written = projects.get(project).read_series_csv(
+        name,
+        url_token=body.type,
+        attribute=body.attribute,
+        component_names=body.components,
+        version_id=VersionId(body.version),
+        staging_id=get_correlation_id(request),
+    )
+    chunks = written.iterate_csv()
+    # Taken here, while a failing query can still answer its problem status: once the
+    # StreamingResponse starts, it has sent 200.
+    first_chunk = next(chunks)
+    return StreamingResponse(
+        itertools.chain((first_chunk,), chunks),
+        media_type=CSV_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": _build_attachment_disposition(
+                f"{body.type}-{body.attribute}.csv"
+            ),
+            "ETag": f'"{written.version_id}"',
+        },
+        # A response that never starts never runs the iterator's own discard.
+        background=BackgroundTask(written.discard),
+    )
+
+
+def _build_attachment_disposition(file_name: str) -> str:
+    """As Starlette's ``FileResponse`` writes it: a name a header cannot carry as it is
+    goes percent-encoded under ``filename*``."""
+    quoted = quote(file_name)
+    if quoted != file_name:
+        return f"attachment; filename*=utf-8''{quoted}"
+    return f'attachment; filename="{file_name}"'
+
+
 def _build_lengths_by_token(
     held: Iterable[HeldSeries], spellings: ComponentTypeSpellings
 ) -> schemas.SeriesLengthsByType:
@@ -814,7 +877,7 @@ def _build_lengths_by_token(
 @router.patch(
     "/projects/{project}/networks/{name}/series",
     operation_id="update_network_series",
-    response_model=schemas.NetworkVersion,
+    response_model=schemas.NetworkSeriesWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 500, 503),
     tags=["networks"],
     description=(
@@ -822,7 +885,9 @@ def _build_lengths_by_token(
         "carried forward unchanged, which is why this is PATCH and not PUT. An empty "
         "array or null removes that attribute's series from that component, and "
         "nothing else removes one. The results of the previous version are dropped, "
-        "as they are for any other edit."
+        "as they are for any other edit. Each named series is reported as changed or "
+        "unchanged against the values held; a change where nothing changed saves no "
+        "version and answers the current one with `created` false."
     ),
     # Stated here because the route reads the body as bytes rather than as a model, so
     # FastAPI has nothing to describe it from.
@@ -842,7 +907,7 @@ async def update_network_series(
     if_match: IfMatch = None,
     title: VersionTitleQuery = None,
     description: VersionDescriptionQuery = None,
-) -> schemas.NetworkVersion:
+) -> schemas.NetworkSeriesWrite:
     """The body is streamed as bytes and never parsed here: DuckDB is what reads it, so
     no number in it becomes a Python float on the way to storage, and the body is never
     held whole.
@@ -851,7 +916,7 @@ async def update_network_series(
     """
     _validate_media_type(request)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
-    info = await asyncio.to_thread(
+    written = await asyncio.to_thread(
         _write_the_version,
         projects,
         project,
@@ -862,8 +927,23 @@ async def update_network_series(
         title or "update series",
         _build_version_description(description, request),
     )
-    _set_etag(response, info.version_id)
-    return _build_version_resource(info)
+    _set_etag(response, written.version.version_id)
+    return _build_series_write(written)
+
+
+def _build_series_write(written: SeriesWriteSummary) -> schemas.NetworkSeriesWrite:
+    return schemas.NetworkSeriesWrite(
+        **_build_version_resource(written.version).model_dump(),
+        created=written.created,
+        changed=[_build_series_ref(item) for item in written.changed],
+        unchanged=[_build_series_ref(item) for item in written.unchanged],
+    )
+
+
+def _build_series_ref(item: SeriesItem) -> schemas.SeriesRef:
+    return schemas.SeriesRef(
+        type=item.url_token, attribute=item.attribute, component=item.component_name
+    )
 
 
 SERIES_ITEM_PATH = (
@@ -919,13 +999,15 @@ def get_network_series_item(
 @router.put(
     SERIES_ITEM_PATH,
     operation_id="write_network_series_item",
-    response_model=schemas.NetworkVersion,
+    response_model=schemas.NetworkSeriesWrite,
     responses=schemas.build_problem_responses(404, 409, 412, 415, 422, 500, 503),
     tags=["networks"],
     description=(
         "Replace one input series whole, or set it where the component holds none, saving "
-        "a new version. A write of the values already held still saves one. The results "
-        "of the previous version are dropped, as they are for any other edit."
+        "a new version. A write of the values already held saves none, answers the "
+        "current version and reports `created` false, with the series under `unchanged`. "
+        "The results of the previous version are dropped, as they are "
+        "for any other edit."
     ),
     openapi_extra={
         "requestBody": {
@@ -946,13 +1028,13 @@ async def write_network_series_item(
     if_match: IfMatch = None,
     title: VersionTitleQuery = None,
     description: VersionDescriptionQuery = None,
-) -> schemas.NetworkVersion:
+) -> schemas.NetworkSeriesWrite:
     """Read as bytes, as ``update_network_series`` reads its body."""
     _validate_media_type(request)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
     item = SeriesItem(component_type, attribute, component_name)
     with _name_a_missing_path_type():
-        info = await asyncio.to_thread(
+        written = await asyncio.to_thread(
             _write_the_version,
             projects,
             project,
@@ -964,8 +1046,8 @@ async def write_network_series_item(
             _build_version_description(description, request),
             item,
         )
-    _set_etag(response, info.version_id)
-    return _build_version_resource(info)
+    _set_etag(response, written.version.version_id)
+    return _build_series_write(written)
 
 
 @router.delete(
@@ -1048,7 +1130,7 @@ def _write_the_version(
     title: str,
     description: str,
     item: SeriesItem | None = None,
-) -> VersionInfo:
+) -> SeriesWriteSummary:
     holder = projects.get(project)
     with _validate_if_match(if_match):
         return holder.write_series(
@@ -1413,7 +1495,7 @@ def create_component(
 ) -> schemas.ComponentWrite:
     _validate_component_name(body.name)
     _validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
@@ -1502,7 +1584,7 @@ def update_component(
     if patch.name is not None:
         _validate_component_name(patch.name)
     _validate_no_series(patch.attributes, f"{component_type} {component_name!r}")
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     if "component_type" in patch.model_fields_set:
@@ -1558,7 +1640,7 @@ def delete_component(
     if_match: IfMatch = None,
     cascade: bool = False,
 ) -> schemas.ComponentWrite:
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     held = _get_component(
         network, _get_path_component_type(spellings, component_type), component_name
@@ -1699,7 +1781,7 @@ def edit_components(
     for index, operation in enumerate(batch.operations):
         with _locate_operation(index):
             _validate_operation_body(operation)
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     edits = _ComponentEdits(network)
     with _refuse_a_stale_read_before_a_refusal(network, if_match):
         for index, operation in enumerate(batch.operations):
@@ -2669,7 +2751,7 @@ def create_run(
     idempotency_key: IdempotencyKey = None,
     if_match: IfMatch = None,
 ) -> schemas.Run:
-    network = _get_network(project, name, projects)
+    network = _get_network_without_series_values(project, name, projects)
     _refuse_a_stale_if_match(network, if_match)
     submitted = network.solve(
         params=(body or schemas.RunCreate()).solve_params,
@@ -2864,10 +2946,10 @@ def _build_failure_reason(outcome: Outcome) -> str:
 # -- shared ------------------------------------------------------------------
 
 
-def _get_network(
-    project: str, name: str, projects: ProjectFactory, version_id: VersionId | None = None
+def _get_network_without_series_values(
+    project: str, name: str, projects: ProjectFactory
 ) -> Network:
-    return projects.get(project).get_network(name, version_id=version_id)
+    return projects.get(project).get_network_without_series_values(name)
 
 
 def _get_network_no_series(

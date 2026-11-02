@@ -165,9 +165,7 @@ function CopySeries({
 			try {
 				const outcome = await save(values, value.version);
 				if (outcome === "unchanged") {
-					toast(
-						`Nothing to save: ${attribute} of ${component} holds these values already.`,
-					);
+					toast("Nothing changed.");
 				} else if (outcome === "saved") {
 					toast.success(
 						`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component}.`,
