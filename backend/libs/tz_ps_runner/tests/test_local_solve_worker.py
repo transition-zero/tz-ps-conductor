@@ -8,7 +8,6 @@ from typing import NamedTuple, override
 
 import pytest
 from tz_ps_datawarehouse import (
-    DuckdbLimits,
     DurableRunStore,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -18,6 +17,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
     ComponentModel,
@@ -215,7 +215,7 @@ def run_against_an_unwritable_warehouse(
     run_store: RunStore,
     runner_executor: Executor,
     handover_store: ObjectStore,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
     tmp_path: Path,
 ) -> tuple[Runner, str, NetworkRef]:
     """A runner reading a stored network it can never write back, the id of a run
@@ -235,7 +235,7 @@ def run_against_an_unwritable_warehouse(
         networks=_UnwritableWarehouse(tmp_path),
         projects=projects,
         executor=runner_executor,
-        handover=HandoverSpace(handover_store, handover_limits),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
     reference = NetworkRef(project="acme", name="baseline", version_id=version.version_id)
     return (
@@ -267,14 +267,14 @@ def test_a_store_that_cannot_record_does_not_kill_the_caller(
     runner_executor: Executor,
     stored_network: NetworkRef,
     handover_store: ObjectStore,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
 ) -> None:
     runner = Runner(
         run_store=unreachable_run_store,
         networks=networks,
         projects=projects,
         executor=runner_executor,
-        handover=HandoverSpace(handover_store, handover_limits),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
     run_id = unreachable_run_store.submit(
         RunRequest(input=StoredVersionInput(network=stored_network), target=NewVersionTarget())
@@ -590,7 +590,7 @@ def _solving_runner(
     networks: NetworkWarehouse,
     projects: ProjectWarehouse,
     handover_store: ObjectStore,
-    handover_limits: DuckdbLimits,
+    handover_writer: SolvedNetworkWriter,
 ) -> Runner:
     solvers = SolverRegistry(SolverDependencies(object_store=handover_store))
     solvers.add_solver(_EmptySolver())
@@ -601,7 +601,7 @@ def _solving_runner(
         projects=projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(handover_store, handover_limits),
+        handover=HandoverSpace(handover_store, handover_writer),
     )
     executor.bind(runner.worker)
     return runner
@@ -642,9 +642,9 @@ class TestTheRunAuthorsAVersion:
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
         handover_store: ObjectStore,
-        handover_limits: DuckdbLimits,
+        handover_writer: SolvedNetworkWriter,
     ) -> None:
-        runner = _solving_runner(run_store, networks, projects, handover_store, handover_limits)
+        runner = _solving_runner(run_store, networks, projects, handover_store, handover_writer)
         reference = NetworkRef(project="acme", name="ghost", version_id=VersionId("v1"))
 
         run_id = runner.solve(
@@ -692,7 +692,7 @@ class TestARecordedRunWhoseTargetDoesNotMatchItsInputFails:
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
         handover_store: ObjectStore,
-        handover_limits: DuckdbLimits,
+        handover_writer: SolvedNetworkWriter,
     ) -> _RefusedRun:
         projects.create(ProjectModel(name="acme"))
         first = networks.add(
@@ -700,7 +700,7 @@ class TestARecordedRunWhoseTargetDoesNotMatchItsInputFails:
             "create network",
         )
         stored = NetworkRef(project="acme", name="baseline", version_id=first.version_id)
-        runner = _solving_runner(run_store, networks, projects, handover_store, handover_limits)
+        runner = _solving_runner(run_store, networks, projects, handover_store, handover_writer)
         request = _build_mismatched_request(kinds, stored)
         submission = run_store.submit(request)
         runner.executor.submit_solve(

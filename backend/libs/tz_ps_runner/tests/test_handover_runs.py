@@ -16,6 +16,7 @@ from tz_ps_datawarehouse import (
     RunRequest,
     RunStore,
 )
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     OBJECTIVE,
@@ -171,7 +172,7 @@ def _input_network() -> NetworkModel:
 
 @pytest.fixture
 def space(handover_store: ObjectStore, tmp_path: Path) -> HandoverSpace:
-    return HandoverSpace(handover_store, DuckdbLimits.build_default(tmp_path))
+    return HandoverSpace(handover_store, SolvedNetworkWriter(DuckdbLimits.build_default(tmp_path)))
 
 
 @pytest.fixture
