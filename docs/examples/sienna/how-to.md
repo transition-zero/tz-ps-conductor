@@ -25,7 +25,13 @@ The Sienna packages are not in the release wheel, so you install them from a che
 
    The command installs the packages first. It then serves the API at `http://localhost:8080`. Leave it running, or stop it with Ctrl-C, because the next step needs only the installed packages.
 
-3. Start Docker Desktop, or run `podman machine start`. Then, in a second terminal, in `backend`, pull the solver runtime image.
+3. Start Docker Desktop, or run `podman machine start`. The image is private for now, so log in to GHCR once, with a GitHub token that has the `read:packages` scope:
+
+   ```text
+   docker login ghcr.io
+   ```
+
+   Use `podman login ghcr.io` with Podman. Then, in a second terminal, in `backend`, pull the solver runtime image.
 
    ```text
    uv run --no-sync tz-ps-composer provision sienna

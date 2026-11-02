@@ -356,7 +356,7 @@ The runtime is a Julia project in `backend/runtimes/sienna/`. The `sienna-runtim
 
 On a laptop, each solve runs the runtime as a container of the pinned image, through Docker or Podman. The run directory is mounted into the container, and the container runs as your user. Composer names each container for its solve, and labels it with the host and the spill directory. When a solve ends, Composer stops and removes its container. When Composer starts, it stops and removes every container with its labels that an earlier Composer left.
 
-`tz-ps-composer provision sienna` pulls the pinned image. It builds nothing. It exits with status 2 when the framework has no runtime to install, and with status 1 when the pull fails.
+`tz-ps-composer provision sienna` pulls the pinned image. It builds nothing. It exits with status 2 when the framework has no runtime to install, and with status 1 when the pull fails. The image is private for now, so a pull without a login is refused. The error then says to run `docker login ghcr.io` or `podman login ghcr.io` with a GitHub token that has the `read:packages` scope, and to provision again.
 
 A run never provisions. A run on a machine without the runtime fails with `solver_not_provisioned`, and its detail names what is missing:
 
