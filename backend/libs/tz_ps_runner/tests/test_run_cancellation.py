@@ -7,7 +7,8 @@ import time
 from collections.abc import Callable, Mapping
 
 import pytest
-from tz_ps_datawarehouse import DuckdbLimits, NetworkWarehouse, RunNotFoundError, RunStore
+from tz_ps_datawarehouse import NetworkWarehouse, RunNotFoundError, RunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
     OBJECTIVE,
     NetworkKey,
@@ -149,11 +150,11 @@ class TestRunnerCancel:
         runner: Runner,
         run_id: str,
         handover_store: ObjectStore,
-        handover_limits: DuckdbLimits,
+        handover_writer: SolvedNetworkWriter,
     ) -> None:
         # Arrange
         job_id = _latest_job_id(runner, run_id)
-        space = HandoverSpace(handover_store, handover_limits)
+        space = HandoverSpace(handover_store, handover_writer)
         write_solved_handover(space.build_input_handover(job_id, 1), metadata={})
 
         # Act
@@ -230,7 +231,7 @@ class TestTheWorkerAndACancel:
         run_id: str,
         stored_network: NetworkRef,
         handover_store: ObjectStore,
-        handover_limits: DuckdbLimits,
+        handover_writer: SolvedNetworkWriter,
     ) -> None:
         def stop_part_way(request: SolveRequest) -> None:
             write_solved_handover(request.output_handover, metadata={OBJECTIVE: 1.0})
@@ -249,7 +250,7 @@ class TestTheWorkerAndACancel:
         )
 
         assert attempt.outcome == Outcome.build_cancelled()
-        assert HandoverSpace(handover_store, handover_limits).list_job_ids() == []
+        assert HandoverSpace(handover_store, handover_writer).list_job_ids() == []
 
     def test_a_solve_that_answers_after_a_cancel_ends_cancelled_and_leaves_no_handover(
         self,
@@ -257,7 +258,7 @@ class TestTheWorkerAndACancel:
         run_id: str,
         stored_network: NetworkRef,
         handover_store: ObjectStore,
-        handover_limits: DuckdbLimits,
+        handover_writer: SolvedNetworkWriter,
     ) -> None:
         runner.solvers.add_solver(_Solver(lambda request: runner.cancel(run_id)))
 
@@ -272,7 +273,7 @@ class TestTheWorkerAndACancel:
         )
 
         assert attempt.outcome == Outcome.build_cancelled()
-        assert HandoverSpace(handover_store, handover_limits).list_job_ids() == []
+        assert HandoverSpace(handover_store, handover_writer).list_job_ids() == []
 
     def test_a_solve_that_fails_after_a_cancel_ends_cancelled_and_leaves_no_handover(
         self,
@@ -280,7 +281,7 @@ class TestTheWorkerAndACancel:
         run_id: str,
         stored_network: NetworkRef,
         handover_store: ObjectStore,
-        handover_limits: DuckdbLimits,
+        handover_writer: SolvedNetworkWriter,
     ) -> None:
         def fail_after_the_cancel(request: SolveRequest) -> None:
             runner.cancel(run_id)
@@ -300,7 +301,7 @@ class TestTheWorkerAndACancel:
         )
 
         assert attempt.outcome == Outcome.build_cancelled()
-        assert HandoverSpace(handover_store, handover_limits).list_job_ids() == []
+        assert HandoverSpace(handover_store, handover_writer).list_job_ids() == []
 
     def test_an_attempt_cancelled_before_it_starts_discards_the_earlier_handovers(
         self,
@@ -308,12 +309,12 @@ class TestTheWorkerAndACancel:
         run_id: str,
         stored_network: NetworkRef,
         handover_store: ObjectStore,
-        handover_limits: DuckdbLimits,
+        handover_writer: SolvedNetworkWriter,
     ) -> None:
         # Arrange
         runner.solvers.add_solver(_Solver())
         job_id = _latest_job_id(runner, run_id)
-        space = HandoverSpace(handover_store, handover_limits)
+        space = HandoverSpace(handover_store, handover_writer)
         write_solved_handover(space.build_output_handover(job_id, 1), metadata={})
         runner.cancel(run_id)
 
