@@ -3,13 +3,23 @@ version into a new version, or named no network and had no readable result."""
 
 from __future__ import annotations
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
 from tz_ps_datawarehouse import RunRequest
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_models import NetworkRef, NewVersionTarget, StoredVersionInput, VersionId
+from tz_ps_models import (
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    StoredVersionInput,
+    VersionId,
+)
 
 _REVISION_BEFORE_INPUTS = "0010"
 
@@ -20,6 +30,18 @@ _BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1
 _PINNED = "run-pinned"
 
 _UNSAVED = "run-unsaved"
+
+_KEYS = HandoverKeys(
+    topology=ObjectKey("load/topology.json"), series=ObjectKey("load/series.parquet")
+)
+
+_HANDOVER_INTO_HANDOVER = RunRequest(
+    input=HandoverInput(framework="pypsa", keys=_KEYS), target=HandoverTarget(keys=_KEYS)
+)
+
+_STORED_VERSION_INTO_HANDOVER = RunRequest(
+    input=StoredVersionInput(network=_BASELINE), target=HandoverTarget(keys=_KEYS)
+)
 
 
 def _configuration(database_url: str) -> Config:
@@ -126,3 +148,43 @@ def test_a_run_with_a_network_keeps_its_jobs_and_its_log_lines(database_url: str
     assert [line.text for line in log.lines] == ["solving"]
     assert log.attempt is not None
     assert log.attempt.restart == 1
+
+
+@pytest.mark.parametrize(
+    "request_with_a_handover",
+    [_HANDOVER_INTO_HANDOVER, _STORED_VERSION_INTO_HANDOVER],
+    ids=["handover-into-handover", "stored-version-into-handover"],
+)
+def test_the_downgrade_refuses_before_it_loses_a_run_with_a_handover(
+    database_url: str, request_with_a_handover: RunRequest
+) -> None:
+    # Arrange
+    store = SqliteRunStore(database_url)
+    submission = store.submit(request_with_a_handover)
+
+    # Act
+    with pytest.raises(NotImplementedError):
+        command.downgrade(_configuration(database_url), _REVISION_BEFORE_INPUTS)
+
+    # Assert
+    run = SqliteRunStore(database_url).get(submission.run_id)
+    assert (run.input, run.target) == (
+        request_with_a_handover.input,
+        request_with_a_handover.target,
+    )
+
+
+def test_the_downgrade_keeps_a_stored_version_into_a_new_version(database_url: str) -> None:
+    # Arrange
+    store = SqliteRunStore(database_url)
+    submission = store.submit(
+        RunRequest(input=StoredVersionInput(network=_BASELINE), target=NewVersionTarget())
+    )
+
+    # Act
+    command.downgrade(_configuration(database_url), _REVISION_BEFORE_INPUTS)
+
+    # Assert
+    assert SqliteRunStore(database_url).get(submission.run_id).input == StoredVersionInput(
+        network=_BASELINE
+    )
