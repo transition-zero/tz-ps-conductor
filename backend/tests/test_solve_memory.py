@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -180,7 +180,9 @@ def runner(tmp_path: Path, object_store: ObjectStore) -> Runner:
         projects=get_warehouse().projects,
         solvers=solvers,
         executor=executor,
-        handover=HandoverSpace(object_store, StorageConfig(root_path=str(tmp_path)).duckdb_limits),
+        handover=HandoverSpace(
+            object_store, build_solved_network_writer(StorageConfig(root_path=str(tmp_path)))
+        ),
     )
     executor.bind(built.worker)
     return built
