@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import types
 from collections.abc import Callable
-from typing import Any, Final, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Final, Union, get_args, get_origin, get_type_hints
 
 from tz_ps_models import NetworkRef
 
@@ -25,6 +25,7 @@ def validate_variable_type(name: str, value_type: type) -> None:
 def is_assignable(source: object, target: object) -> bool:
     """Whether a value of the type ``source`` may go where ``target`` is declared, with
     ``int`` accepted for ``float`` as type checkers accept it."""
+    target = _remove_metadata(target)
     if Any in (source, target) or target is object or source == target:
         return True
     if get_origin(target) in _UNION_ORIGINS:
@@ -35,17 +36,22 @@ def is_assignable(source: object, target: object) -> bool:
 
 
 def get_return_type(function: Callable[..., object]) -> object:
-    return get_annotations(function)["return"]
+    return _remove_metadata(get_annotations(function)["return"])
 
 
 def get_annotations(function: Callable[..., object]) -> dict[str, Any]:
     try:
-        return get_type_hints(function)
+        # The extras keep an ``Annotated`` constraint, so the value check can enforce it.
+        return get_type_hints(function, include_extras=True)
     # An annotation is evaluated as an expression, so any error can come out of it.
     except Exception as error:
         raise UnresolvedAnnotationError(
             f"the step {function.__name__!r} has an annotation that Python cannot resolve: {error}"
         ) from error
+
+
+def _remove_metadata(annotation: object) -> object:
+    return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
 
 
 def build_type_text(annotation: object) -> str:
