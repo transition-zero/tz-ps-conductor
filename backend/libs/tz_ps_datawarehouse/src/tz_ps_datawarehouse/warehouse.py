@@ -108,6 +108,17 @@ class SeriesChange:
 
 
 @dataclass(frozen=True)
+class SeriesWriteResult:
+    """``version`` is the version the write made, or the current one when ``created`` is
+    False. ``changed`` and ``unchanged`` split every series the change named."""
+
+    version: VersionInfo
+    created: bool
+    changed: frozenset[SeriesIdentity]
+    unchanged: frozenset[SeriesIdentity]
+
+
+@dataclass(frozen=True)
 class TimestepsChange:
     """The content of a version a person authored by slicing the time axis.
 
@@ -151,7 +162,6 @@ class ComponentsChange:
 def validate_update_arguments(
     content: NetworkModel
     | SolveResult
-    | SeriesChange
     | TimestepsChange
     | ConstraintsChange
     | ComponentsChange
@@ -414,7 +424,6 @@ class NetworkWarehouse(Protocol):
         key: NetworkKey,
         content: NetworkModel
         | SolveResult
-        | SeriesChange
         | TimestepsChange
         | ConstraintsChange
         | ComponentsChange
@@ -429,7 +438,7 @@ class NetworkWarehouse(Protocol):
     ) -> VersionInfo:
         """Append a new version to an existing network record.
 
-        ``content`` says where the new version's content comes from, in one of six
+        ``content`` says where the new version's content comes from, in one of five
         forms. A ``NetworkModel`` is stored as it stands, replacing the parent's
         document. A ``SolveResult`` is a run's version: its handover names two objects in
         an object store, and the version is the parent carrying that handover's outputs
@@ -437,11 +446,7 @@ class NetworkWarehouse(Protocol):
         solve's numbers as this one's; none of those numbers becomes a Python object,
         because an implementer copies parquet to parquet. A ``SolveResult`` with no
         handover is the parent with its outputs dropped and nothing added, which is how a
-        solve that produced no results reaches the network. A ``SeriesChange`` names one
-        parquet object holding input series and the series to remove, and the version is
-        the parent carrying that change, again with the parent's outputs dropped: a change
-        is an edit, so it clears the last solve the way every other edit does. A series
-        the change does not name is carried forward unchanged. A ``TimestepsChange`` is
+        solve that produced no results reaches the network. A ``TimestepsChange`` is
         the parent cut to the timesteps it keeps, every series with it, again with the
         outputs dropped; parquet is filtered and renumbered parquet to parquet, and
         indexes that are empty, not strictly increasing or past the parent's axis raise
@@ -460,13 +465,8 @@ class NetworkWarehouse(Protocol):
         anything is written. None is the parent with its outputs dropped. A call giving
         neither numbers nor ``status`` asks for nothing and raises ValueError.
 
-        A series change is checked against the parent document and refused as a whole
-        when any of its series names a component the network has not got, names an
-        attribute the framework does not let carry a series, is not as long as the
-        network's timesteps, or does not index those timesteps 0 to n-1. The refusal is
-        ``SeriesChangeRefusedError``, which names every refused series. A solve's
-        handover is filtered instead of refused, because a solve that reported one bad
-        series still produced results.
+        A solve's handover is filtered rather than refused, because a solve that
+        reported one bad series still produced results.
 
         ``key`` is the caller's and never the content's. A model handed to a solve carries
         whatever names its caller held it under, so an implementer stamps ``key`` into the
@@ -544,6 +544,39 @@ class NetworkWarehouse(Protocol):
         version and leaves the current one where the other writer put it. An adapter that
         keeps its runs in the database that holds its versions raises RunNotFoundError, and
         writes nothing, when a ``SolveResult`` names a run its run store does not hold.
+        """
+        ...
+
+    def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        """Append the version ``change`` makes of the current one, unless it changes nothing.
+
+        Each series the change names is compared with what the current version holds,
+        reading only those series and never through a full load. A write is unchanged
+        when the held series has the same length and every value is equal as a float64,
+        a NaN matching a NaN; a removal is unchanged when the component holds no value for
+        that attribute. The new version carries only the changed series, with the
+        parent's outputs dropped, as every edit drops them. A change where nothing changed
+        writes no version and answers the current one, its outputs kept.
+
+        The change is checked against the current document first, and refused as a whole
+        with ``SeriesChangeRefusedError``, which names every refused series, when any
+        series names a component the network has not got, names an attribute the
+        framework does not let carry a series, is not as long as the network's timesteps,
+        or does not index those timesteps 0 to n-1.
+
+        ``expected_version_id`` guards the tip as ``update``'s does when a version is
+        written. A change that changes nothing against the current version writes
+        nothing to guard, so it answers the current version whatever the guard names, as
+        an unchanged component edit does. Raises what ``update`` raises for a person's
+        save.
         """
         ...
 
@@ -821,7 +854,6 @@ class AsyncNetworkWarehouse(Protocol):
         key: NetworkKey,
         content: NetworkModel
         | SolveResult
-        | SeriesChange
         | TimestepsChange
         | ConstraintsChange
         | ComponentsChange
@@ -834,6 +866,16 @@ class AsyncNetworkWarehouse(Protocol):
         expected_version_id: VersionId | None = None,
         restored_from: VersionId | None = None,
     ) -> VersionInfo: ...
+
+    async def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult: ...
 
     async def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId

@@ -20,10 +20,10 @@ are ported here. 10 need a workflow of dependent solves and are listed under
 ## Run the assessment
 
 1. Install the backend environment: `make -C backend install`.
-2. Run every port: `make -C backend pypsa-coverage`. It needs no network access.
+2. Run every notebook: `make -C backend pypsa-coverage`. It needs no network access.
    Each notebook takes between 30 seconds and 5 minutes, and may take up to 900 seconds
    before it times out. Run it on a quiet machine: under heavy load, solves time out.
-3. To run one port, name its notebook:
+3. To run one notebook, name it:
    `cd backend && uv run pytest tests/test_examples_notebooks.py --pypsa-coverage -k <notebook_stem>`.
 
 ### Read the result
@@ -32,7 +32,7 @@ are ported here. 10 need a workflow of dependent solves and are listed under
 - **A failure in a gap section that says "the gap has closed"** means the composer now does
   what the section says it cannot. Turn that section into a comparison with PyPSA, and remove or
   narrow the gap in this report.
-- **Any other failure** means the port broke or the composer regressed. Fix that before you
+- **Any other failure** means the notebook broke or the composer regressed. Fix that before you
   update the report.
 
 ### Update the report
@@ -48,16 +48,22 @@ date or commit of a run.
 
 Rebuild the fixtures before the run with the builders under `backend/ci_scripts/`
 (`build_pypsa_example_networks.py` and each `build_*_fixture.py`), from `backend/`, with
-`uv run python ci_scripts/<builder>.py`. Then compare the ports with the new upstream
+`uv run python ci_scripts/<builder>.py`. Then compare the notebooks with the new upstream
 examples.
 
-## How each port works
+## How each notebook works
 
 Each notebook builds the upstream model through `tz_ps_composer` alone, with no PyPSA
 import, then solves it. It then builds the same model directly in PyPSA and compares the
 objective, the capacities and the time series the example is about. Data comes from
 committed fixtures under `backend/tests/fixtures/pypsa_examples/`, so the notebooks run
 offline. Each fixture has a builder under `backend/ci_scripts/`.
+
+The PyPSA reference solves with `io_api='direct'` and `set_names=False`, as the composer
+does, so HiGHS gets the model by the same route. Where several solutions reach the same
+cost, HiGHS can still return a different one for each, because the composer builds the
+model in a different order. A notebook then compares what every optimal solution shares,
+such as a total or a final value, and not the time series.
 
 A gap is one of four kinds:
 
@@ -218,7 +224,7 @@ Each of these raises `InvalidSolveParamsError`:
 | `solver_options={'output_flag': False}` | cfd-ppa-settlement | The HiGHS log cannot be silenced. It is not on the allow list in `tz_ps_pypsa/solve_options.py`. |
 
 `solver='gurobi'` is refused on this machine because Gurobi is not installed or licensed, which
-is correct. Several upstream examples name Gurobi, and the ports use HiGHS.
+is correct. Several upstream examples name Gurobi, and the notebooks use HiGHS.
 
 ### 11. Diagnosis of an infeasible model
 

@@ -25,6 +25,7 @@ import {
 	within,
 } from "#/test/render";
 import {
+	answerUnchanged,
 	arrangeSeries,
 	capturePatches,
 	LABELS,
@@ -217,6 +218,30 @@ test("Save writes one PATCH with If-Match, each edited series in full, and a tit
 			},
 		},
 	});
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Series draft" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("a draft the server finds holds its values already saves no version and says Nothing changed", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const patches = capturePatches(answerUnchanged());
+	await renderPage();
+	await editCell(1, "ES1-solar", "0.5");
+
+	// Act
+	const dialog = await openSave();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Save as a new version" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
+	expect(patches).toHaveLength(1);
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("region", { name: "Series draft" }),

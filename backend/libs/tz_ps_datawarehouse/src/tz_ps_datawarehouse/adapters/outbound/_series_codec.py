@@ -194,6 +194,14 @@ def build_held_apart_parameter(identity: dict[str, Any], length: int) -> dict[st
     return {**identity, _FORM: _PARQUET, _LENGTH: length}
 
 
+def is_held_apart(parameter: dict[str, Any]) -> bool:
+    return parameter.get(_FORM) == _PARQUET
+
+
+def build_parameter_identity(parameter: dict[str, Any]) -> SeriesIdentity:
+    return _build_identity(parameter)
+
+
 def read_series_length(parameter: dict[str, Any]) -> int:
     if parameter.get(_FORM) == _PARQUET:
         return int(parameter[_LENGTH])
@@ -597,6 +605,32 @@ class ParquetSeriesReader:
         with _open_connection(self.limits, self.parquet) as connection:
             _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
             return read_series_arrays(connection, SERIES_URL, _WANTED_FROM_THE_UPDATE)
+
+
+def read_unchanged_series(
+    held_apart: StoredSeries,
+    incoming: StoredObject,
+    identities: Sequence[SeriesIdentity],
+    limits: DuckdbLimits,
+) -> set[SeriesIdentity]:
+    """Those of ``identities`` whose every value in ``incoming`` equals the held one as a
+    float64. DuckDB's ``=`` takes a NaN as equal to a NaN. Only the named series are read,
+    and no number leaves DuckDB."""
+    if not identities or not held_apart.list_files():
+        return set()
+    with _open_connection(limits, incoming) as connection:
+        _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
+        _create_wanted_table(connection, identities, _WANTED_FROM_THE_PREVIOUS_VERSION)
+        held = _build_previous_version_rows_query(held_apart, _WANTED_FROM_THE_PREVIOUS_VERSION)
+        identity = ", ".join(_IDENTITY_COLUMNS)
+        found = connection.execute(
+            f"SELECT {identity} "
+            f"FROM ({_build_update_rows_query(_WANTED_FROM_THE_UPDATE)}) AS incoming "
+            f"LEFT JOIN ({held}) AS held USING ({identity}, timestep_index) "
+            "GROUP BY ALL "
+            "HAVING bool_and(coalesce(incoming.value = held.value, false))"
+        ).fetchall()
+    return {SeriesIdentity(*(str(column) for column in row)) for row in found}
 
 
 @dataclass(frozen=True)

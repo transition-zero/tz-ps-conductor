@@ -58,7 +58,6 @@ ignore_tests = [
     "tests/test_nightly_slack_message.py",
     "tests/test_nightly_tests_issue.py",
     "tests/test_notebook_e2e.py",
-    "tests/test_preview_plan.py",
     "tests/test_python_versions.py",
     "tests/test_release_manifest.py",
     "tests/test_release_workflow.py",

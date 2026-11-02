@@ -47,6 +47,7 @@ from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
+    SeriesWriteResult,
     SolveResult,
     TimestepsChange,
 )
@@ -120,7 +121,6 @@ class ThreadedNetworkWarehouse:
         key: NetworkKey,
         content: NetworkModel
         | SolveResult
-        | SeriesChange
         | TimestepsChange
         | ConstraintsChange
         | ComponentsChange
@@ -143,6 +143,24 @@ class ThreadedNetworkWarehouse:
             parent_version_id=parent_version_id,
             expected_version_id=expected_version_id,
             restored_from=restored_from,
+        )
+
+    async def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        return await to_thread(
+            self._networks.write_series,
+            key,
+            change,
+            title,
+            description=description,
+            expected_version_id=expected_version_id,
         )
 
     async def write_handover(

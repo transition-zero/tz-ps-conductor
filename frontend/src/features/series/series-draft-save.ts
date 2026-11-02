@@ -248,6 +248,9 @@ export async function saveSeriesDraftAfter(
 			{ headers: ifMatch(version) },
 		);
 		writeSeriesDraft(project, name, undefined);
+		if (!written.created) {
+			return { kind: "unchanged" };
+		}
 		await settle(queryClient, network);
 		return { kind: "saved", version: written.version_id, count: built.count };
 	} catch (error) {

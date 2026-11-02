@@ -11,7 +11,7 @@ requires-python = ">=3.13,<3.15"
 # network. It reads and writes parquet on its own, so there is no pyarrow here.
 # numpy: a write gives DuckDB the model's own float64 arrays, in parts.
 dependencies = [
-    "duckdb>=1.1",
+    "duckdb>=1.1,<2",
     "filelock>=3.13",
     "numpy>=2",
     "pydantic>=2.7",

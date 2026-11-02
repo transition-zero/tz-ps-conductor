@@ -52,6 +52,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     SeriesChange,
+    SeriesWriteResult,
     SolveResult,
     TimestepsChange,
 )
@@ -130,7 +131,6 @@ class SyncNetworkWarehouse:
         key: NetworkKey,
         content: NetworkModel
         | SolveResult
-        | SeriesChange
         | TimestepsChange
         | ConstraintsChange
         | ComponentsChange
@@ -153,6 +153,25 @@ class SyncNetworkWarehouse:
                 parent_version_id=parent_version_id,
                 expected_version_id=expected_version_id,
                 restored_from=restored_from,
+            )
+        )
+
+    def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        return self._loop_thread.run_until_complete(
+            self._networks.write_series(
+                key,
+                change,
+                title,
+                description=description,
+                expected_version_id=expected_version_id,
             )
         )
 

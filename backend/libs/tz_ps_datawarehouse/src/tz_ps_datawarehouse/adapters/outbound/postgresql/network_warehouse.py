@@ -138,6 +138,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     SeriesChange,
+    SeriesWriteResult,
     SolveResult,
     TimestepsChange,
     list_selected_versions,
@@ -256,7 +257,6 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         key: NetworkKey,
         content: NetworkModel
         | SolveResult
-        | SeriesChange
         | TimestepsChange
         | ConstraintsChange
         | ComponentsChange
@@ -287,6 +287,57 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key.project,
         )
         return build_version_info(written)
+
+    async def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        validate_version_text(title, description)
+        request = UpdateRequest(key, change, title, None, description, expected_version_id, None)
+        staged = await asyncio.to_thread(write_staged_content, self._attachment, key, change)
+        try:
+            written = await self._write_series_in_one_transaction(request, staged)
+        finally:
+            await self._discard_staged(staged)
+        logger.info(
+            "%s version %d of network %r (project %r)",
+            "saved" if written.created else "a series change changed nothing; kept",
+            written.version.version_number,
+            key.name,
+            key.project,
+        )
+        return written
+
+    async def _write_series_in_one_transaction(
+        self, request: UpdateRequest, staged: Staged | None
+    ) -> SeriesWriteResult:
+        assert staged is not None
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, request.key)
+            parent = await _get_version_at(connection, request.key, network, VersionId.LATEST)
+            against = await build_series_change(connection, parent, request, staged)
+            if not against.changed:
+                return SeriesWriteResult(
+                    build_version_info(parent.row), False, against.changed, against.unchanged
+                )
+            _validate_expected_version(request, network)
+            written = await create_version(connection, parent, against.fields, against.change)
+            if not await update_current_version(
+                connection, network, written, network.current_version_number
+            ):
+                _raise_version_conflict(request, network)
+            if self._is_keyframe_due(_Written(written, is_new=True)):
+                await write_keyframe(
+                    connection, written, build_child_lineage(parent.lineage, written)
+                )
+            return SeriesWriteResult(
+                build_version_info(written), True, against.changed, against.unchanged
+            )
 
     @asynccontextmanager
     async def _build_attempt_lock(self, request: UpdateRequest) -> AsyncIterator[None]:
@@ -699,9 +750,6 @@ async def _build_person_change(
             # A version takes the time of its save, not of the read its change was built from.
             return prepared.change, replace(prepared.fields, created_at=datetime.now(UTC))
         return await build_model_change(connection, parent, request, content)
-    if isinstance(content, SeriesChange):
-        assert staged is not None
-        return await build_series_change(connection, parent, request, staged)
     if isinstance(content, TimestepsChange):
         return await build_sliced_change(connection, parent, request, content)
     if isinstance(content, ConstraintsChange):
