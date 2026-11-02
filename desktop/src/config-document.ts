@@ -278,6 +278,10 @@ export function validateSettings(
 			"The config file also sets a limit per solve";
 	}
 	const solves = settings["durable.worker_concurrency"];
+	if (unlimited && limit === undefined && isIntegerFrom(solves, 2)) {
+		errors["compute.solve_memory_unlimited"] =
+			"No limit needs one solve at a time";
+	}
 	if (!isIntegerFrom(solves, 1)) {
 		errors["durable.worker_concurrency"] = describeSolvesRange(machine);
 	} else if (

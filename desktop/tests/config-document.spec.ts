@@ -393,6 +393,7 @@ test("refuses no limit beside a hand-set solve limit, as the backend does", () =
 	const errors = validateSettings(
 		{
 			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
 			"compute.solve_memory_unlimited": true,
 			"compute.solve_memory_limit_bytes": 6 * GIB,
 		},
@@ -401,6 +402,23 @@ test("refuses no limit beside a hand-set solve limit, as the backend does", () =
 
 	// Assert
 	expect(Object.keys(errors)).toEqual(["compute.solve_memory_unlimited"]);
+});
+
+test("refuses no limit beside more than one solve at a time, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 2,
+			"compute.solve_memory_unlimited": true,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "No limit needs one solve at a time",
+	});
 });
 
 test("accepts a new folder under one that can be written to", () => {

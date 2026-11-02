@@ -169,9 +169,11 @@ and after the number of parallel solves changes.
      button that removes the key.
    - **No limit** (#1315), a button beside the share, writes
      `compute.solve_memory_unlimited: true` and removes a hand-set
-     `solve_memory_limit_bytes`, which the backend refuses beside it. The control then
-     shows "No limit", warns that a large solve may use swap and take a long time, and
-     offers **Use a share of memory**; the "Each solve may use up to" line is hidden.
+     `solve_memory_limit_bytes`, which the backend refuses beside it. It also sets
+     **Solves at once** to 1 and disables it, since the backend refuses no limit beside
+     more than one solve. The control then shows "No limit", warns that a large solve may
+     use swap and take a long time, and offers **Use a share of memory**; the "Each solve
+     may use up to" line is hidden.
    - The builder reads `logging.file`'s sub-keys (`path`, `level`) from
      `FileLoggingConfig`.
    - Two keys mean something different missing and set:

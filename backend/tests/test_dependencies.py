@@ -942,8 +942,11 @@ class TestTheSolveProcesses:
     ) -> None:
         # Arrange
         monkeypatch.setattr(dependencies, "read_visible_memory_bytes", lambda: 32 * 1024**3)
-        compute = {"solve_memory_unlimited": True}
-        _use_config(monkeypatch, write_config, tmp_path, {"compute": compute})
+        sections = {
+            "compute": {"solve_memory_unlimited": True},
+            "durable": {"worker_concurrency": 1},
+        }
+        _use_config(monkeypatch, write_config, tmp_path, sections)
         storage = StorageConfig(root_path=str(tmp_path))
 
         # Act

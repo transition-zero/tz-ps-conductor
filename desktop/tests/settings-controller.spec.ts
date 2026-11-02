@@ -196,7 +196,7 @@ test("gives a hand-set limit as the memory each solve may use", () => {
 
 test("gives no memory each solve may use when a solve has no limit", () => {
 	// Arrange
-	writeConfig({ durable: { worker_concurrency: 8 } });
+	writeConfig({ durable: { worker_concurrency: 1 } });
 	const { controller } = control();
 
 	// Act

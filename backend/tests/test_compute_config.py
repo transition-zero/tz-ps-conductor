@@ -22,6 +22,7 @@ WriteConfig = Callable[[Path, dict[str, object]], Path]
 GIB = 1024**3
 MIB = 1024**2
 _SOLVES_AT_ONCE = 2
+_ONE_SOLVE_AT_A_TIME = 1
 _A_32_GIB_MACHINE = 32 * GIB
 
 
@@ -227,7 +228,7 @@ def test_with_no_solve_limit_the_query_limit_is_a_quarter_of_the_visible_memory_
 ) -> None:
     config = ComputeConfig(solve_memory_unlimited=True)
 
-    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, visible_memory)
+    limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, visible_memory)
 
     assert limits.solve_memory_limit_bytes is None
     assert limits.memory_limit_bytes == query_limit
@@ -236,7 +237,7 @@ def test_with_no_solve_limit_the_query_limit_is_a_quarter_of_the_visible_memory_
 def test_with_no_solve_limit_a_set_query_limit_is_kept() -> None:
     config = ComputeConfig(solve_memory_unlimited=True, memory_limit_bytes=2 * GIB)
 
-    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+    limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
 
     assert limits.memory_limit_bytes == 2 * GIB
 
@@ -253,10 +254,22 @@ def test_no_solve_limit_is_refused_beside_a_set_solve_limit(
     assert "solve_memory_limit_bytes" in str(raised.value)
 
 
+def test_no_solve_limit_is_refused_beside_more_than_one_solve_at_a_time() -> None:
+    # Arrange
+    config = ComputeConfig(solve_memory_unlimited=True)
+
+    # Act
+    with pytest.raises(InvalidConfigError, match="solve_memory_unlimited") as raised:
+        config.calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+
+    # Assert
+    assert "durable.worker_concurrency (2)" in str(raised.value)
+
+
 @pytest.mark.parametrize("unlimited", [False, True])
 def test_the_solve_limits_carry_the_visible_memory(tmp_path: Path, unlimited: bool) -> None:
     config = ComputeConfig(solve_memory_unlimited=unlimited)
 
-    limits = config.calculate_memory_limits(_SOLVES_AT_ONCE, _A_32_GIB_MACHINE)
+    limits = config.calculate_memory_limits(_ONE_SOLVE_AT_A_TIME, _A_32_GIB_MACHINE)
 
     assert limits.build_limits(tmp_path).visible_memory_bytes == _A_32_GIB_MACHINE

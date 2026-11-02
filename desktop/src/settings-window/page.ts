@@ -39,11 +39,14 @@ const each = element("each");
 const shareRow = element("share-row");
 const fixedRow = element("fixed-row");
 const unlimitedRow = element("unlimited-row");
-const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
+const solvesControls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	solves,
-	share,
 	element<HTMLButtonElement>("solves-down"),
 	element<HTMLButtonElement>("solves-up"),
+];
+const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
+	...solvesControls,
+	share,
 	element<HTMLButtonElement>("use-share"),
 	element<HTMLButtonElement>("use-no-limit"),
 	element<HTMLButtonElement>("use-share-not-unlimited"),
@@ -222,6 +225,9 @@ function render(): void {
 	unlimitedRow.hidden = memory !== "unlimited";
 	for (const control of controls) {
 		control.disabled = readOnly || saving;
+	}
+	for (const control of solvesControls) {
+		control.disabled ||= memory === "unlimited";
 	}
 	renderStorage(readOnly);
 	renderDiagnostics(readOnly);
@@ -564,6 +570,9 @@ element("solves-down").addEventListener("click", () => step(-1));
 element("solves-up").addEventListener("click", () => step(1));
 function chooseMemory(memory: "share" | "unlimited", focus: HTMLElement): void {
 	chosenMemory = memory;
+	if (memory === "unlimited") {
+		solves.value = "1";
+	}
 	render();
 	focus.focus();
 	void recheck();

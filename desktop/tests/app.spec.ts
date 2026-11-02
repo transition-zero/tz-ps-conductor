@@ -984,7 +984,7 @@ test("a hand-set limit shows as fixed, and Use a share of memory brings the shar
 	await app.close();
 });
 
-test("No limit warns that a solve may use swap, hides what each solve may use, and saves the choice", async () => {
+test("No limit warns that a solve may use swap, runs one solve at a time, and saves the choice", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({});
 	const settings = await openSettings(app, "Solving");
@@ -1000,10 +1000,13 @@ test("No limit warns that a solve may use swap, hides what each solve may use, a
 		"A large solve may use swap and take a long time.",
 	);
 	await expect(settings.getByText(/^Each solve may use up to/)).toBeHidden();
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
 	await settings.getByRole("button", { name: "Save and apply" }).click();
-	await expect
-		.poll(readSettingsFile)
-		.toEqual({ compute: { solve_memory_unlimited: true } });
+	await expect.poll(readSettingsFile).toEqual({
+		compute: { solve_memory_unlimited: true },
+		durable: { worker_concurrency: 1 },
+	});
 	await app.close();
 });
 

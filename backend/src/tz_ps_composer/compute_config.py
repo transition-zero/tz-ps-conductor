@@ -96,6 +96,11 @@ class ComputeConfig(Config):
         self, worker_concurrency: int, visible_memory_bytes: int
     ) -> MemoryLimits:
         if self.solve_memory_unlimited:
+            if worker_concurrency > 1:
+                raise InvalidConfigError(
+                    "compute.solve_memory_unlimited needs one solve at a time, not "
+                    f"durable.worker_concurrency ({worker_concurrency})"
+                )
             query_limit = self.memory_limit_bytes
             if query_limit is None:
                 # Derived as from a solve limit, with the visible memory in its place.
