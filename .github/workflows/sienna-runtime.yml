@@ -117,6 +117,15 @@ jobs:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
 
+      # The hosted runner starts with about 13 GB free and the build takes about 12 GB, which
+      # leaves too little for the test environment. These toolchains free about 20 GB, and
+      # no step here uses them.
+      - name: Free disk space
+        working-directory: .
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h /
+
       # The runtime image is private for now (design decision 39), so the -sienna build's
       # FROM cannot pull it anonymously.
       - name: Log in to GHCR
@@ -139,6 +148,14 @@ jobs:
           docker build --build-arg VERSION="$version" "${runtime[@]}" --target sienna -t "tz-ps-composer:$version-sienna" .
           echo "TZ_PS_COMPOSER_IMAGE=tz-ps-composer:$version" >> "$GITHUB_ENV"
           echo "TZ_PS_COMPOSER_SIENNA_IMAGE=tz-ps-composer:$version-sienna" >> "$GITHUB_ENV"
+
+      # The image tests only run the two tagged images, which the prune keeps; it frees
+      # about 6 GB of build stages and cache.
+      - name: Free the build cache
+        working-directory: .
+        run: |
+          docker builder prune -af
+          df -h /
 
       - name: Sync dependencies
         run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --extra pypsa --extra sienna
