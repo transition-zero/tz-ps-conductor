@@ -620,7 +620,11 @@ def read_unchanged_series(
         return set()
     with _open_connection(limits, incoming) as connection:
         _create_wanted_table(connection, identities, _WANTED_FROM_THE_UPDATE)
-        _create_wanted_table(connection, identities, _WANTED_FROM_THE_PREVIOUS_VERSION)
+        _create_wanted_sources_table(
+            connection,
+            SeriesToCopy(held_apart, list(identities)),
+            _WANTED_FROM_THE_PREVIOUS_VERSION,
+        )
         held = _build_previous_version_rows_query(held_apart, _WANTED_FROM_THE_PREVIOUS_VERSION)
         identity = ", ".join(_IDENTITY_COLUMNS)
         found = connection.execute(
