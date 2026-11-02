@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
 import { NetworkButtons } from "#/features/networks/network-buttons";
+import { draftedSeries } from "#/features/series/series-draft";
 import { SeriesDraftBar } from "#/features/series/series-draft-bar";
 import { useSeriesDraft } from "#/features/series/series-draft-store";
 import { SeriesSheet } from "#/features/series/series-sheet";
@@ -181,7 +182,22 @@ export function ComponentTypeGridPage({
 	const seriesIndex = useQuery(
 		getGetNetworkSeriesIndexQueryOptions(project, network),
 	);
-	const series = seriesIndex.data?.series[type] ?? NO_SERIES;
+	const indexed = seriesIndex.data?.series[type] ?? NO_SERIES;
+	const timesteps = networkRead.timesteps?.length ?? 0;
+	const unsaved = useMemo(
+		() => draftedSeries(seriesDraft, type, timesteps),
+		[seriesDraft, type, timesteps],
+	);
+	const series = useMemo(() => {
+		const merged: Record<string, Record<string, number>> = {};
+		for (const attribute of new Set([
+			...Object.keys(indexed),
+			...Object.keys(unsaved),
+		])) {
+			merged[attribute] = { ...unsaved[attribute], ...indexed[attribute] };
+		}
+		return merged;
+	}, [indexed, unsaved]);
 
 	const fields = useMemo(
 		() => gridFields(description, bodies, { series }),
@@ -325,6 +341,7 @@ export function ComponentTypeGridPage({
 			helpers: HELPERS,
 			tokens,
 			series,
+			unsaved,
 			openSeries,
 			...edits,
 			writeCells,
@@ -340,6 +357,7 @@ export function ComponentTypeGridPage({
 			description,
 			tokens,
 			series,
+			unsaved,
 			openSeries,
 			edits,
 			writeCells,
@@ -509,6 +527,12 @@ export function ComponentTypeGridPage({
 						seriesField &&
 						seriesRow &&
 						series[seriesField.name]?.[seriesRow.key]
+					}
+					draftOnly={
+						seriesField &&
+						seriesRow &&
+						series[seriesField.name]?.[seriesRow.key] !== undefined &&
+						indexed[seriesField.name]?.[seriesRow.key] === undefined
 					}
 					onOpenChange={(open) => {
 						if (!open) {

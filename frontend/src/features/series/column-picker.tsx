@@ -1,9 +1,22 @@
 import { cn } from "cn";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Badge } from "#/ui/components/badge";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "#/ui/components/select";
 import type { CsvTable } from "./csv";
 
 const PREVIEW_ROWS = 8;
+const SHOWN_COLUMNS = 20;
+
+function columnName(index: number, header: string | undefined) {
+	const name = header?.trim();
+	return name ? `Column ${index + 1}: ${name}` : `Column ${index + 1}`;
+}
 
 export function ColumnPicker({
 	table: { columns, rows },
@@ -17,21 +30,69 @@ export function ColumnPicker({
 	onPick: (column: number) => void;
 	children?: ReactNode;
 }) {
-	const indexes = Array.from({ length: columns }, (_, index) => index);
-	const preview = useMemo(
-		() =>
-			rows
-				.filter(({ cells }) => cells.some((cell) => cell.trim() !== ""))
-				.slice(0, PREVIEW_ROWS),
-		[rows],
+	const [picking, setPicking] = useState(false);
+	const indexes = Array.from(
+		{ length: Math.min(columns, SHOWN_COLUMNS) },
+		(_, index) => index,
 	);
+	const listed = [...roles.keys()].find((index) => index >= SHOWN_COLUMNS);
+	const preview = useMemo(() => {
+		const shown: CsvTable["rows"] = [];
+		for (const row of rows) {
+			if (row.cells.some((cell) => cell.trim() !== "")) {
+				shown.push(row);
+				if (shown.length === PREVIEW_ROWS) {
+					break;
+				}
+			}
+		}
+		return shown;
+	}, [rows]);
 	return (
 		<div className="flex min-w-0 flex-col gap-2">
 			<p className="text-muted-foreground text-xs">
-				The file has {columns} columns. Click a column's header to choose what
-				it is read as.
+				{columns > SHOWN_COLUMNS ? "" : `The file has ${columns} columns. `}
+				Click a column's header to choose what it is read as.
 			</p>
 			{children}
+			{columns > SHOWN_COLUMNS && (
+				<div className="flex items-center gap-2 text-muted-foreground text-xs">
+					<span>
+						{SHOWN_COLUMNS} of {columns} columns
+					</span>
+					<Select
+						open={picking}
+						onOpenChange={setPicking}
+						value={listed === undefined ? null : String(listed)}
+						onValueChange={(next) => {
+							if (next !== null) {
+								onPick(Number(next));
+							}
+						}}
+					>
+						<SelectTrigger aria-label="Pick a column" size="sm">
+							<SelectValue>
+								{listed === undefined
+									? "Pick a column"
+									: columnName(listed, preview[0]?.cells[listed])}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							{picking &&
+								Array.from({ length: columns }, (_, index) =>
+									String(index),
+								).map((value) => (
+									<SelectItem key={value} value={value}>
+										{columnName(
+											Number(value),
+											preview[0]?.cells[Number(value)],
+										)}
+									</SelectItem>
+								))}
+						</SelectContent>
+					</Select>
+				</div>
+			)}
 			<div className="max-w-full overflow-x-auto rounded-lg border">
 				<table aria-label="File columns" className="w-full text-[0.8rem]">
 					<thead>

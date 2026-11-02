@@ -95,14 +95,16 @@ def postgresql_url(postgresql_server: URL) -> Iterator[str]:
 
 @pytest.fixture()
 def answered_numbers() -> Iterator[list[str]]:
-    """Every statement whose answer held the column of series numbers, ``values``."""
+    """Every statement whose answer held series numbers: the column ``values``, or its binary
+    form, which the PostgreSQL warehouse labels ``series_bytes``."""
     from sqlalchemy import event
     from sqlalchemy.engine import Engine
 
     statements: list[str] = []
+    watched = {"values", "series_bytes"}
 
     def record(connection: Any, cursor: Any, statement: str, *args: Any) -> None:
-        if "values" in [column[0] for column in cursor.description or ()]:
+        if watched.intersection(column[0] for column in cursor.description or ()):
             statements.append(statement)
 
     event.listen(Engine, "after_cursor_execute", record)

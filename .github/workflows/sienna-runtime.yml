@@ -1,0 +1,19 @@
+name: Sienna runtime
+
+# Builds the Sienna solver runtime image. GitHub dispatches only a workflow whose file is on
+# main, so this file holds the manual trigger alone; the build itself comes with #996, and a
+# dispatch against that branch runs the branch's version of this file.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Report that the build is not on this branch
+        run: |
+          echo "The Sienna runtime image build comes with #996. Dispatch it against that branch."

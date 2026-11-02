@@ -373,6 +373,14 @@ def test_series_extracted_to_leaves_out_a_partition_no_caller_wants(tmp_path: Pa
     assert parse_partition_pair("part-0.parquet") == ("", "")
 
 
+def test_a_partition_pair_reads_a_percent_encoded_value_as_its_name() -> None:
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import parse_partition_pair
+
+    assert parse_partition_pair(
+        "component_type=generator/attribute=p%20max%2Fpu/data_0.parquet"
+    ) == ("generator", "p max/pu")
+
+
 class TestCachedDocumentsStayWithinTheirByteBudget:
     @pytest.fixture()
     def small_budget(self, monkeypatch: pytest.MonkeyPatch) -> None:

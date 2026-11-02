@@ -431,9 +431,9 @@ section keeps only what none of them states.
   the model alone uses a private helper. Versions are listed through `list_versions` and
   its filters, on `NetworkWarehouse`, `Project` and `Network`; there is no `list_solves`.
 - **`update` takes its content as one union** (`NetworkModel | SolveResult |
-  SeriesChange | TimestepsChange | ConstraintsChange | None`), so each form carries its
-  own facts and no call can pass a wrong combination. The `NetworkWarehouse.update`
-  docstring is the contract.
+  TimestepsChange | ConstraintsChange | ComponentsChange | None`), so each form carries
+  its own facts and no call can pass a wrong combination. A series change goes through
+  `write_series` instead. The `NetworkWarehouse.update` docstring is the contract.
 - **Each port has an async form with the same methods as coroutines,** and a rule is
   written once, on the sync form.
   - **A sync PostgreSQL call past its limit raises `StorageTimeoutError`; the async form
@@ -617,12 +617,13 @@ DuckDB binds that solver alone.
 - **An inline series spells a non-finite number as a string** of `NON_FINITE_BY_SPELLING`,
   whatever spelling the stored document held: a bare `NaN` token and `null` read back, and
   the next write spells them as strings.
-- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write and a read to a
-  cost for each value.** A child process writes about one million and about ten million
-  values through `NetworkWarehouse.add`, and the test limits the growth of its RSS for each
-  added value. RSS, because `tracemalloc` does not see what numpy and DuckDB hold. A read is
-  measured in a child of its own, after the write's child, because a read in the writing
-  process reuses the memory the write released and measures too low.
+- **`libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` holds a write, a read and an
+  edit to a cost for each value, on every warehouse kind.** A child process writes about one
+  million and about ten million values through `NetworkWarehouse.add`, and the test limits
+  the growth of its RSS for each added value. RSS, because `tracemalloc` does not see what
+  numpy and DuckDB hold. A read, and an edit that saves the whole network, are each measured
+  in a child of their own, after the write's child, because a call in the writing process
+  reuses the memory the write released and measures too low.
 
 #### The warehouse read
 
@@ -630,7 +631,8 @@ DuckDB binds that solver alone.
   `ParquetSeriesReader.read_values` give one read-only array for each series, through
   `_series_arrays.read_series_arrays`. `_series_codec.parse_stored_network` gives the arrays
   and the stored document to `NetworkModel.parse_with_series_values`, which copies each array
-  into the model.
+  into the model. The PostgreSQL warehouse gives each part of the series to
+  `NetworkAwaitingSeries` instead, so it holds one part beside the model's copy.
 - **The values come back in parts of `PART_VALUE_COUNT` rows of one file.** Each part goes
   straight to its place in one array, at the series' start plus its timestep index, so DuckDB
   neither sorts the values nor holds them all. The filters on `filename` and
