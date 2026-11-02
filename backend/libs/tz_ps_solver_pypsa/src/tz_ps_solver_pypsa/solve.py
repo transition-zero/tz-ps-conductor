@@ -57,21 +57,25 @@ def solve_handover(
             if text is not None
         ]
     )
-    warning = build_memory_warning(
-        read.network, limits.solve_memory_limit_bytes if limits is not None else None
-    )
-    if warning is not None:
-        request.log.write([warning])
     # Both are declared for HiGHS only, which validate_params holds at submission.
     is_highs = arguments["solver_name"] == HIGHS
-    limits_log = request.log if is_highs and request.params.get(LIMITS_AS_BOUNDS) is True else None
+    limits_as_bounds = is_highs and request.params.get(LIMITS_AS_BOUNDS) is True
+    sparse_kirchhoff = is_highs and request.params.get(SPARSE_KIRCHHOFF) is True
+    # The estimate is fitted to the plain build only, so it overstates either option's peak.
+    if not (limits_as_bounds or sparse_kirchhoff):
+        warning = build_memory_warning(
+            read.network, limits.solve_memory_limit_bytes if limits is not None else None
+        )
+        if warning is not None:
+            request.log.write([warning])
+    limits_log = request.log if limits_as_bounds else None
     scratch = limits.spill_directory if limits is not None else None
     with collect_solve_output(request.log, scratch, log_poll_seconds) as log_file:
         seconds = _optimize(
             read.network,
             log_file,
             {**arguments, **_build_extra_functionality(compiled, limits_log)},
-            sparse_kirchhoff=is_highs and request.params.get(SPARSE_KIRCHHOFF) is True,
+            sparse_kirchhoff=sparse_kirchhoff,
         )
     outcome = SolveMeasurements(
         _get_objective(read.network),
