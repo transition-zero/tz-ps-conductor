@@ -593,6 +593,31 @@ test("the time axis card calls labels with non-zero seconds irregular", async ()
 	expect(step.nextElementSibling).toHaveTextContent("Irregular");
 });
 
+test("the time axis card calls labels with out-of-range seconds irregular", async () => {
+	// Arrange
+	arrange([]);
+	server.use(
+		getGetNetworkMockHandler(
+			network("Iberia 2035", "iberia-base", {
+				version_id: "v-2",
+				timesteps: [
+					"2011-01-01T00:59:60",
+					"2011-01-01T01:59:60",
+					"2011-01-01T02:59:60",
+				],
+			}),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("region", { name: "Time axis" });
+	const step = region("Time axis").getByText("Step");
+	expect(step.nextElementSibling).toHaveTextContent("Irregular");
+});
+
 test("on storage that keeps one version, the history names the current version and offers no compare", async () => {
 	// Arrange
 	arrange([], "one version");

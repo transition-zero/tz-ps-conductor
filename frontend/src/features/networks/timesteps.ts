@@ -261,9 +261,10 @@ export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 		const at = stepper(start, candidate.every, candidate.unit)?.at;
 		return (
 			at !== undefined &&
-			labels.every(
-				(value, index) => parseLabel(value, LOCAL_SECOND) === at(index),
-			)
+			labels.every((value, index) => {
+				const expected = label(at(index));
+				return value === expected || value === `${expected}:00`;
+			})
 		);
 	});
 	if (step === undefined) {
