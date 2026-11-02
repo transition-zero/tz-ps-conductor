@@ -438,7 +438,7 @@ def _build_durable_runner_dependencies(
         import_store=get_import_store(),
         workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
         workflow_run_store=get_workflow_run_store(),
-        heartbeats=datawarehouse.build_heartbeat_store(storage),
+        heartbeats=get_persistence().heartbeat_store,
     )
 
 
