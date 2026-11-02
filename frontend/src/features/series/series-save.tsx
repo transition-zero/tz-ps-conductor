@@ -133,8 +133,9 @@ export function useSeriesSave({
 	const queryClient = useQueryClient();
 	const [stale, setStale] = useState(false);
 	const { refusal, reset, refuse, clear } = useRefusal<TextField>();
+	const version = held?.version_id ?? network.version_id;
 	const write = useWriteNetworkSeriesItem({
-		request: { headers: ifMatch(held?.version_id ?? network.version_id) },
+		request: { headers: ifMatch(version) },
 	});
 
 	const save = async (
@@ -168,11 +169,10 @@ export function useSeriesSave({
 			}
 			return "refused";
 		}
-		if (!written.created) {
-			return "unchanged";
+		if (written.created || written.version_id !== version) {
+			await settle(queryClient, network);
 		}
-		await settle(queryClient, network);
-		return "saved";
+		return written.created ? "saved" : "unchanged";
 	};
 
 	const reload = async () => {
