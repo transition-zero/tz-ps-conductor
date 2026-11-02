@@ -6,10 +6,14 @@ import json
 import math
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
+from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
+    build_document_from_scalar_groups,
+)
 from tz_ps_models import (
     ComponentModel,
     ComponentSelection,
@@ -137,3 +141,28 @@ def test_a_selected_read_holds_each_value_as_git_holds_it(
     expected = git.networks.get_document(KEY, components=components)
     assert _dump(read.document) == _dump(expected.document)
     assert read.series == expected.series
+
+
+def test_a_value_of_a_component_the_version_does_not_hold_is_refused() -> None:
+    # Arrange
+    version = SimpleNamespace(
+        framework_name="pypsa",
+        network_description="",
+        status="not_run",
+        metadata={},
+        timesteps=[],
+        constraints=[],
+    )
+    efficiency = SimpleNamespace(
+        component_type="Generator",
+        component_name="gone",
+        attribute="efficiency",
+        value_kind=ValueKind.CONSTANT.value,
+        number_value=0.4,
+        curve_values=None,
+        length=None,
+    )
+
+    # Act / Assert
+    with pytest.raises(KeyError):
+        build_document_from_scalar_groups(KEY, cast(Any, version), [], [], [cast(Any, efficiency)])

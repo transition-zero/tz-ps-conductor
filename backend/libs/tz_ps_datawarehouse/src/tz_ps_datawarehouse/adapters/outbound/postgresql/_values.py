@@ -236,8 +236,18 @@ def build_document_from_scalar_groups(
             _set_scalar(
                 body, attribute, is_unmapped, _as_scalar_value(boolean, integer, text, number)
             )
-    parameters = [_build_parameter_without_series(row) for row in rows.values]
+    parameters = [_build_parameter_of_held_component(bodies, row) for row in rows.values]
     return _build_network_document(rows, _list_sorted_bodies(bodies), parameters)
+
+
+def _build_parameter_of_held_component(
+    bodies: Mapping[ComponentKey, dict[str, Any]], row: Row[Any]
+) -> dict[str, Any]:
+    """Raises KeyError when ``row`` names a component the version does not hold."""
+    key = ComponentKey(row.component_name, row.component_type)
+    if key not in bodies:
+        raise KeyError(key)
+    return _build_parameter_without_series(row)
 
 
 def _build_document(rows: _Rows) -> dict[str, Any]:
