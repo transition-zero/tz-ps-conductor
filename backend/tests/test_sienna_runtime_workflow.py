@@ -104,6 +104,31 @@ def test_the_image_leg_logs_in_to_ghcr_before_it_pulls_the_runtime() -> None:
     assert login < build
 
 
+def test_the_image_leg_frees_disk_space_before_it_builds() -> None:
+    # Arrange
+    image = _load()["jobs"]["image"]
+
+    # Act
+    free = _index_of(image, "sudo rm -rf /usr/local/lib/android")
+    build = _index_of(image, "docker build")
+
+    # Assert
+    assert free < build
+
+
+def test_the_image_leg_frees_the_build_cache_before_it_installs_the_test_environment() -> None:
+    # Arrange
+    image = _load()["jobs"]["image"]
+
+    # Act
+    build = _index_of(image, "docker build")
+    prune = _index_of(image, "docker builder prune")
+    sync = _index_of(image, "uv sync")
+
+    # Assert
+    assert build < prune < sync
+
+
 def test_the_runtime_image_uses_the_manifest_julia_and_builds_no_sysimage() -> None:
     # Arrange
     with (PROJECT / "Manifest.toml").open("rb") as file:
