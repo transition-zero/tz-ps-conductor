@@ -181,6 +181,7 @@ export * from './runResultsOutputs.ts';
 export * from './runSolveParams.ts';
 export * from './runStatus.ts';
 export * from './seriesComparison.ts';
+export * from './seriesCsvSelection.ts';
 export * from './seriesPatch.ts';
 export * from './seriesRef.ts';
 export * from './seriesSupport.ts';

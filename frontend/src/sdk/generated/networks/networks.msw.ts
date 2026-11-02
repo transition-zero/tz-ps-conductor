@@ -81,6 +81,7 @@ import {
   getDeleteNetworkSeriesItemResponseMock,
   getGetNetworkResponseMock,
   getGetNetworkResultsResponseMock,
+  getGetNetworkSeriesCsvResponseMock,
   getGetNetworkSeriesIndexResponseMock,
   getGetNetworkSeriesItemResponseMock,
   getGetNetworkSeriesResponseMock,
@@ -96,7 +97,7 @@ import {
   getWriteNetworkTimestepsResponseMock
 } from './networks.faker.ts';
 
-export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getCopyNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getWriteNetworkConstraintsResponseMock, getCheckNetworkConstraintsResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getCompareNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getRestoreNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
+export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getCopyNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getWriteNetworkConstraintsResponseMock, getCheckNetworkConstraintsResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesCsvResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getCompareNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getRestoreNetworkVersionResponseMock, getGetNetworkResultsResponseMock } from './networks.faker.ts';
 
 
 export const getListNetworksMockHandler = (overrideResponse?: NetworkPage | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkPage> | NetworkPage), options?: RequestHandlerOptions) => {
@@ -253,6 +254,19 @@ export const getGetNetworkSeriesIndexMockHandler = (overrideResponse?: NetworkSe
   }, options)
 }
 
+export const getGetNetworkSeriesCsvMockHandler = (overrideResponse?: Blob | ((info: Parameters<Parameters<typeof http.post>[1]>[0]) => Promise<Blob> | Blob), options?: RequestHandlerOptions) => {
+  return http.post('*/projects/:project/networks/:name/series\\:csv', async (info: Parameters<Parameters<typeof http.post>[1]>[0]) => {
+
+  const binaryBody = overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetNetworkSeriesCsvResponseMock();
+    return new HttpResponse(binaryBody,
+      { status: 200,
+        headers: { 'Content-Type': 'application/octet-stream' }
+      })
+  }, options)
+}
+
 export const getGetNetworkSeriesItemMockHandler = (overrideResponse?: NetworkSeriesItem | ((info: Parameters<Parameters<typeof http.get>[1]>[0]) => Promise<NetworkSeriesItem> | NetworkSeriesItem), options?: RequestHandlerOptions) => {
   return http.get('*/projects/:project/networks/:name/series/:type/:attribute/:componentName', async (info: Parameters<Parameters<typeof http.get>[1]>[0]) => {
 
@@ -372,6 +386,7 @@ export const getNetworksMock = () => [
   getGetNetworkSeriesMockHandler(),
   getUpdateNetworkSeriesMockHandler(),
   getGetNetworkSeriesIndexMockHandler(),
+  getGetNetworkSeriesCsvMockHandler(),
   getGetNetworkSeriesItemMockHandler(),
   getWriteNetworkSeriesItemMockHandler(),
   getDeleteNetworkSeriesItemMockHandler(),

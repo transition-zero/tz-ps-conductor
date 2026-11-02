@@ -87,6 +87,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._input_series import (
+    build_selected_inputs,
     write_input_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
@@ -662,10 +663,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             payload = StoredNetwork.payload_in(path)
             write_input_series(
                 target,
-                self._build_document(payload, path),
+                build_selected_inputs(self._build_document(payload, path), selection),
                 self._build_stored_series(payload, path),
                 self._limits,
-                selection,
             )
         logger.debug("wrote the input series of network %r (project %r)", key.name, key.project)
         return record if record.key == key else record.model_copy(update={"key": key})

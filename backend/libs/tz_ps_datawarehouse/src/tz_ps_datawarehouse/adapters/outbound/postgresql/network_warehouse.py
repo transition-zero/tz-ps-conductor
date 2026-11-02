@@ -85,11 +85,13 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._keyframes import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAME
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
+    ValueSelection,
     VersionAt,
     build_child_lineage,
-    build_component_values_without_series_query,
     build_components_of_types_query,
+    build_parameter_values_query,
     build_rows_in_version_query,
+    build_scalars_by_component_query,
     build_values_in_version_without_series_query,
     find_version,
 )
@@ -119,6 +121,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._series import discard_staged_rows
 from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     SERIES,
+    build_document_from_scalar_groups,
     build_document_without_series,
     build_incoming_model,
 )
@@ -175,19 +178,27 @@ class _RowsWithoutSeries(NamedTuple):
 
 
 class _VersionRows(NamedTuple):
-    """The rows in one version, with no series number among them."""
+    """The rows in one version, with no series number among them: each component's scalars
+    as one row, and each other value as a row of its own."""
 
     found: VersionAt
     components: list[Row[Any]]
-    values: list[Row[Any]]
+    scalar_groups: list[Row[Any]]
+    parameters: list[Row[Any]]
     record: Row[Any]
     component_total: int | None = None
 
     def build_record(self, key: NetworkKey) -> NetworkRecord:
         return build_network_record(key, self.record)
 
+    def build_document(self, key: NetworkKey) -> dict[str, Any]:
+        """Raises KeyError as ``build_document_without_series`` does."""
+        return build_document_from_scalar_groups(
+            key, self.found.row, self.components, self.scalar_groups, self.parameters
+        )
+
     def list_input_series(self) -> list[Row[Any]]:
-        return [row for row in self.values if row.value_kind == SERIES and not row.is_output]
+        return [row for row in self.parameters if row.value_kind == SERIES and not row.is_output]
 
     def list_held_series(self) -> tuple[HeldSeries, ...]:
         return tuple(
@@ -424,9 +435,8 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
         rows = await self._read_version_without_series(key, version_id)
-        document = build_document_without_series(key, rows.found.row, rows.components, rows.values)
-        topology = build_version_to_write(document, HANDOVER_INLINE_LIMIT).document
-        series = [row.row_id for row in rows.values if row.value_kind == SERIES]
+        topology = build_version_to_write(rows.build_document(key), HANDOVER_INLINE_LIMIT).document
+        series = [row.row_id for row in rows.parameters if row.value_kind == SERIES]
         try:
             await asyncio.to_thread(
                 write_handover_objects, self._attachment, handover, topology, series
@@ -484,9 +494,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
-            rows = await _read_rows_without_series(connection, found)
+            components = await connection.execute(
+                build_rows_in_version_query(COMPONENTS, found.lineage)
+            )
+            scalars, parameters = await _read_values(connection, found, ValueSelection())
             record = await _get_record_row(connection, key, network, version_id)
-            return _VersionRows(found, rows.components, rows.values, record)
+            return _VersionRows(found, list(components), scalars, parameters, record)
 
     async def _read_page_without_series(
         self, key: NetworkKey, version_id: VersionId | None, components: ComponentSelection
@@ -505,13 +518,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             )
             by_key = {ComponentKey(row.name, row.component_type): row for row in held}
             page = components.build_page(by_key)
-            values = await connection.execute(
-                build_component_values_without_series_query(found.lineage, page.keys)
-            )
+            # Every component of the types is on the page, so the types alone select them.
+            is_whole = len(page.keys) == len(by_key)
+            selection = ValueSelection(stored_types, None if is_whole else page.keys)
+            scalars, parameters = await _read_values(connection, found, selection)
         return _VersionRows(
             found,
             [by_key[component] for component in page.keys],
-            list(values),
+            scalars,
+            parameters,
             record,
             page.total,
         )
@@ -529,9 +544,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             else self._read_page_without_series(key, version_id, components)
         )
         try:
-            document = build_document_without_series(
-                key, rows.found.row, rows.components, rows.values
-            )
+            document = rows.build_document(key)
         except KeyError as unreadable:
             raise_logged(
                 logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
@@ -684,6 +697,14 @@ def _build_record_identity(key: NetworkKey, found: VersionAt) -> str:
 
 def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
     return SeriesIdentity(row.component_type, row.component_name, row.attribute)
+
+
+async def _read_values(
+    connection: AsyncConnection, found: VersionAt, selection: ValueSelection
+) -> tuple[list[Row[Any]], list[Row[Any]]]:
+    scalars = await connection.execute(build_scalars_by_component_query(found.lineage, selection))
+    parameters = await connection.execute(build_parameter_values_query(found.lineage, selection))
+    return list(scalars), list(parameters)
 
 
 async def _read_rows_without_series(

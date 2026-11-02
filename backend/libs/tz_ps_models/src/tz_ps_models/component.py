@@ -316,6 +316,9 @@ class ComponentModel(NamedModel):
         # Everything else here is bookkeeping, and all of it happens *after* the
         # write: pydantic validates during the write, so doing it first would let
         # a rejected assignment take the attribute's previous value with it.
+        if name.startswith("_"):
+            super().__setattr__(name, value)
+            return
         if (
             is_curve_value(value)
             and self._is_an_attribute_name(name)
@@ -432,7 +435,7 @@ class ComponentModel(NamedModel):
         # an empty series means "no series", so it clears the field.
         if info.field_name is not None:
             return self
-        for attribute in type(self).model_fields:
+        for attribute in self._list_set_fields():
             value = getattr(self, attribute, None)
             if is_series_value(value):
                 self._store_series(
@@ -725,9 +728,7 @@ class ComponentModel(NamedModel):
         sent again.
         """
         return {
-            attribute: dict(
-                zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True)
-            )
+            attribute: serialize_curve(parameter)
             for attribute, parameter in self._explicit_parameters.items()
             if parameter.value_kind is ValueKind.CURVE
         }
@@ -842,10 +843,14 @@ class ComponentModel(NamedModel):
 
     def _series_field_names(self) -> list[str]:
         """The attributes whose current value is a series."""
-        names = [f for f in type(self).model_fields if is_series_value(getattr(self, f, None))]
+        names = [f for f in self._list_set_fields() if is_series_value(getattr(self, f, None))]
         extra = self.__pydantic_extra__ or {}
         names += [k for k, v in extra.items() if is_series_value(v)]
         return names
+
+    def _list_set_fields(self) -> list[str]:
+        # An unset field holds its default, which is never a series.
+        return [f for f in self.__pydantic_fields_set__ if f in type(self).model_fields]
 
     def _store_series(self, attribute: str, values: FloatArray) -> None:
         # An empty series means "no series": clear the field.
@@ -886,6 +891,10 @@ class ComponentModel(NamedModel):
                 extra = {}
                 object.__setattr__(self, "__pydantic_extra__", extra)
             extra[attribute] = value
+
+
+def serialize_curve(parameter: Parameter) -> dict[float, float]:
+    return dict(zip(parameter.x_values.tolist(), parameter.values.tolist(), strict=True))
 
 
 class PortFamily(BaseModel):

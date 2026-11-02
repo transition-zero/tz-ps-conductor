@@ -210,25 +210,76 @@ class _Rows(NamedTuple):
     values: Iterable[Row[Any]]
 
 
+def build_document_from_scalar_groups(
+    key: NetworkKey,
+    version: Row[Any],
+    component_rows: Iterable[Row[Any]],
+    scalar_groups: Iterable[Row[Any]],
+    parameter_rows: Iterable[Row[Any]],
+) -> dict[str, Any]:
+    """As ``build_document_without_series``, from the rows of
+    ``build_scalars_by_component_query`` and ``build_parameter_values_query``. Raises
+    KeyError as it does."""
+    rows = _Rows(key, version, component_rows, parameter_rows)
+    bodies = _build_bodies(rows.components)
+    for group in scalar_groups:
+        body = bodies[ComponentKey(group.component_name, group.component_type)]
+        for attribute, is_unmapped, number, integer, text, boolean in zip(
+            group.attribute,
+            group.is_unmapped,
+            group.number_value,
+            group.integer_value,
+            group.text_value,
+            group.boolean_value,
+            strict=True,
+        ):
+            _set_scalar(
+                body, attribute, is_unmapped, _as_scalar_value(boolean, integer, text, number)
+            )
+    parameters = [_build_parameter_of_held_component(bodies, row) for row in rows.values]
+    return _build_network_document(rows, _list_sorted_bodies(bodies), parameters)
+
+
+def _build_parameter_of_held_component(
+    bodies: Mapping[ComponentKey, dict[str, Any]], row: Row[Any]
+) -> dict[str, Any]:
+    """Raises KeyError when ``row`` names a component the version does not hold."""
+    key = ComponentKey(row.component_name, row.component_type)
+    if key not in bodies:
+        raise KeyError(key)
+    return _build_parameter_without_series(row)
+
+
 def _build_document(rows: _Rows) -> dict[str, Any]:
-    bodies = {
-        ComponentKey(row.name, row.component_type): {
-            "component_type": row.component_type,
-            "name": row.name,
-        }
-        for row in rows.components
-    }
+    bodies = _build_bodies(rows.components)
     parameters: list[dict[str, Any]] = []
     for row in rows.values:
         body = bodies[ComponentKey(row.component_name, row.component_type)]
         if row.value_kind == SCALAR:
-            target = body.setdefault(UNMAPPED, {}) if row.is_unmapped else body
-            target[row.attribute] = _as_scalar(row)
+            _set_scalar(body, row.attribute, row.is_unmapped, _as_scalar(row))
         else:
             parameters.append(_build_parameter_without_series(row))
-    # Sorted, so a list of one type answers in the same order on every backend.
-    components = [bodies[key] for key in sorted(bodies)]
-    return _build_network_document(rows, components, parameters)
+    return _build_network_document(rows, _list_sorted_bodies(bodies), parameters)
+
+
+def _build_bodies(component_rows: Iterable[Row[Any]]) -> dict[ComponentKey, dict[str, Any]]:
+    return {
+        ComponentKey(row.name, row.component_type): {
+            "component_type": row.component_type,
+            "name": row.name,
+        }
+        for row in component_rows
+    }
+
+
+def _set_scalar(body: dict[str, Any], attribute: str, is_unmapped: bool, value: Any) -> None:
+    target = body.setdefault(UNMAPPED, {}) if is_unmapped else body
+    target[attribute] = value
+
+
+def _list_sorted_bodies(bodies: Mapping[ComponentKey, dict[str, Any]]) -> list[dict[str, Any]]:
+    """So a list of one type answers in the same order on every backend."""
+    return [bodies[key] for key in sorted(bodies)]
 
 
 def _build_network_document(
@@ -249,13 +300,19 @@ def _build_network_document(
 
 
 def _as_scalar(row: Row[Any]) -> Any:
-    if row.boolean_value is not None:
-        return row.boolean_value
-    if row.integer_value is not None:
-        return row.integer_value
-    if row.text_value is not None:
-        return row.text_value
-    return None if row.number_value is None else float(row.number_value)
+    return _as_scalar_value(row.boolean_value, row.integer_value, row.text_value, row.number_value)
+
+
+def _as_scalar_value(
+    boolean: bool | None, integer: int | None, text: str | None, number: Any
+) -> Any:
+    if boolean is not None:
+        return boolean
+    if integer is not None:
+        return integer
+    if text is not None:
+        return text
+    return None if number is None else float(number)
 
 
 def _build_parameter_without_series(row: Row[Any]) -> dict[str, Any]:

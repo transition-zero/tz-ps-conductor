@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import copy
 import math
+import pickle
 from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ComponentKey, ComponentModel, Framework, NetworkModel
+from tz_ps_models import ComponentKey, ComponentModel, FloatArray, Framework, NetworkModel
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import InvalidNetworkValuesError, ValueShapeError
 from tz_ps_models.parameter import (
@@ -269,6 +271,68 @@ class TestComponentParameters:
         gen.set_parameter(_param(values=(0.1, 0.2)))
         assert "p_max_pu" not in gen.metadata
         assert gen.metadata["p_nom"] == 100.0
+
+
+class _DeclaredGen(ComponentModel):
+    series_fields = frozenset({"p_max_pu"})
+    p_max_pu: float | list[float] | FloatArray | None = None
+    p_nom: float | None = None
+
+
+class TestDeclaredSeriesField:
+    """Every way a series reaches a declared field must leave it found as a parameter."""
+
+    def test_a_constructed_series_is_found(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator", p_max_pu=[0.1, 0.2])
+        assert [parameter.attribute for parameter in gen.parameters] == ["p_max_pu"]
+
+    def test_an_assigned_series_is_found(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator")
+        gen.p_max_pu = [0.1, 0.2]
+        assert [parameter.attribute for parameter in gen.parameters] == ["p_max_pu"]
+
+    def test_a_set_parameter_series_is_found(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator")
+        gen.set_parameter(_param(values=(0.1, 0.2)))
+        assert [parameter.attribute for parameter in gen.parameters] == ["p_max_pu"]
+
+    def test_a_series_given_to_model_copy_is_found(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator")
+        copied = gen.model_copy(update={"p_max_pu": [0.1, 0.2]})
+        assert [parameter.attribute for parameter in copied.parameters] == ["p_max_pu"]
+
+    def test_a_deep_copied_series_is_found(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator", p_max_pu=[0.1, 0.2])
+        copied = copy.deepcopy(gen)
+        assert [parameter.attribute for parameter in copied.parameters] == ["p_max_pu"]
+
+    def test_a_pickled_series_is_found(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator", p_max_pu=[0.1, 0.2])
+        restored = pickle.loads(pickle.dumps(gen))
+        assert [parameter.attribute for parameter in restored.parameters] == ["p_max_pu"]
+
+    def test_a_scalar_written_over_a_series_is_not_a_series(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator", p_max_pu=[0.1, 0.2])
+        gen.p_max_pu = 0.9
+        assert gen.parameters == ()
+
+    def test_a_series_is_left_out_of_the_write_body(self) -> None:
+        gen = _DeclaredGen(name="solar", component_type="Generator", p_max_pu=[0.1, 0.2])
+        assert gen.serialize_write_body() == {"name": "solar", "component_type": "Generator"}
+
+
+class TestAttaching:
+    def test_attaching_runs_no_attribute_check(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Attaching sets a private attribute, which no attribute check concerns.
+        def refuse(component: ComponentModel, attribute: str) -> None:
+            raise AssertionError(f"an attribute check ran for {attribute!r}")
+
+        monkeypatch.setattr(ComponentModel, "_validate_attribute_spelling", refuse)
+        gen = _DeclaredGen(name="solar", component_type="Generator")
+
+        NetworkModel.model_validate({"name": "n", "framework_name": "none", "components": [gen]})
+
+        assert gen.name == "solar"
 
 
 class TestEffectiveValue:

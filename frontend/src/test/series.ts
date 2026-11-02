@@ -1,9 +1,11 @@
+import { readFileSync } from "node:fs";
 import { HttpResponse, http } from "msw";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "#/sdk/generated/model/extendedFloat";
 import type { NetworkSeriesIndexSeries } from "#/sdk/generated/model/networkSeriesIndexSeries";
 import type { NetworkSeriesWrite } from "#/sdk/generated/model/networkSeriesWrite";
+import type { SeriesCsvSelection } from "#/sdk/generated/model/seriesCsvSelection";
 import type { SeriesPatch } from "#/sdk/generated/model/seriesPatch";
 import type { SeriesRef } from "#/sdk/generated/model/seriesRef";
 import {
@@ -263,4 +265,48 @@ export function answerUnchanged(version = "v-7") {
 			changed: [],
 			unchanged: seriesRefs(patch.body),
 		});
+}
+
+export interface WideSeriesFixture {
+	type: string;
+	attribute: string;
+	unit: string;
+	timesteps: string[];
+	components: string[];
+	series: Record<string, ExtendedFloat[]>;
+	csv: string;
+}
+
+// The backend checks its series CSV against the same file, so the server's CSV and
+// `writeWideCsv`'s stay byte for byte the same.
+// Vitest runs from frontend/, and Vite serves nothing outside it.
+export const WIDE_SERIES: WideSeriesFixture = JSON.parse(
+	readFileSync("../contracts/fixtures/wide-series.json", "utf8"),
+);
+
+export interface SeriesCsvRequest {
+	body: SeriesCsvSelection;
+}
+
+// Answers `POST …/series:csv` with `answer`'s text as the CSV, or with its response.
+export function serveSeriesCsv(
+	answer: (request: SeriesCsvRequest) => string | Response,
+) {
+	const requests: SeriesCsvRequest[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/series\\:csv",
+			async ({ request }) => {
+				const sent = { body: (await request.json()) as SeriesCsvSelection };
+				requests.push(sent);
+				const answered = answer(sent);
+				return typeof answered === "string"
+					? new HttpResponse(answered, {
+							headers: { "Content-Type": "text/csv" },
+						})
+					: answered;
+			},
+		),
+	);
+	return requests;
 }

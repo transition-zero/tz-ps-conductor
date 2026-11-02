@@ -12,6 +12,8 @@ TIME_LIMIT = "time_limit"
 MIP_GAP = "mip_gap"
 SOLVER_OPTIONS = "solver_options"
 PASS_NAMES_TO_SOLVER = "pass_names_to_solver"
+LIMITS_AS_BOUNDS = "limits_as_bounds"
+SPARSE_KIRCHHOFF = "sparse_kirchhoff"
 INCLUDE_OBJECTIVE_CONSTANT = "include_objective_constant"
 
 PYPSA_KEYWORD_OPTIONS = (
@@ -130,6 +132,26 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "Whether HiGHS is given the name of every row and column, so that its log and "
             "messages show names, not indices. Names cost memory.",
             default=False,
+        ),
+        _build_highs_option(
+            LIMITS_AS_BOUNDS,
+            SolveOptionType.BOOLEAN,
+            "Whether the dispatch limits of fixed-capacity components reach HiGHS as "
+            "variable bounds, not as constraint rows, which takes much less memory. The "
+            "objective is the same, but where several solutions cost the same the dispatch "
+            "and prices may differ, as with another HiGHS version. The duals of those "
+            "limits are lost, so assign_all_duals leaves out their mu_lower and mu_upper. A "
+            "model with a quadratic cost is left unchanged.",
+            default=False,
+        ),
+        _build_highs_option(
+            SPARSE_KIRCHHOFF,
+            SolveOptionType.BOOLEAN,
+            "Whether each Kirchhoff voltage law row is built from the branches of its own "
+            "cycle only. The rows are the same, and a meshed AC network takes much less "
+            "memory to build. A model with investment periods or an optimised phase shift "
+            "is built as before.",
+            default=True,
         ),
         _build_flag(
             INCLUDE_OBJECTIVE_CONSTANT,
