@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { renderWithQuery, screen } from "#/test/render";
 import { Badge } from "./badge";
 import { Button } from "./button";
+import { Checkbox } from "./checkbox";
 import { Tabs, TabsList, TabsTrigger } from "./tabs";
 
 test("a link button and a link badge take the link colour, not the main action's", () => {
@@ -20,7 +21,7 @@ test("a link button and a link badge take the link colour, not the main action's
 	}
 });
 
-test("a line tab underlines the selected tab in the link colour", () => {
+test("a line tab underlines the selected tab in the text colour, not the link colour", () => {
 	// Arrange
 	renderWithQuery(
 		<Tabs defaultValue="overview">
@@ -31,5 +32,16 @@ test("a line tab underlines the selected tab in the link colour", () => {
 	);
 
 	// Assert
-	expect(screen.getByRole("tab")).toHaveClass("after:bg-link");
+	expect(screen.getByRole("tab")).toHaveClass("after:bg-foreground");
+	expect(screen.getByRole("tab")).not.toHaveClass("after:bg-link");
+});
+
+test("a checked check box fills with the link colour, not the main action's", () => {
+	// Arrange
+	renderWithQuery(<Checkbox defaultChecked aria-label="Include" />);
+
+	// Assert
+	const box = screen.getByRole("checkbox");
+	expect(box).toHaveClass("data-checked:bg-link");
+	expect(box).not.toHaveClass("data-checked:bg-primary");
 });
