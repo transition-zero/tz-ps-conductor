@@ -118,6 +118,12 @@ def _(lifecycle_context: LifecycleContext, name: str) -> None:
     assert _get_only_row(lifecycle_context, name, [])["total"] is None
 
 
+@then(parsers.parse('derived value "{name}" has a total that is not a number'))
+def _(lifecycle_context: LifecycleContext, name: str) -> None:
+    rows = _get_cells(lifecycle_context, name)["rows"]
+    assert [row["total"] for row in rows] == ["NaN"], rows
+
+
 @then(parsers.parse('the derived values name the timesteps "{labels}"'))
 def _(lifecycle_context: LifecycleContext, labels: str) -> None:
     assert _body(lifecycle_context)["timesteps"] == _parse_names(labels)

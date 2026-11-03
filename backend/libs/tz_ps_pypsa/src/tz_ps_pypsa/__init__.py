@@ -70,7 +70,7 @@ class PyPSAFramework(Framework):
     ) -> list[ConstraintProblem]:
         return list_derived_problems(network, derived_values)
 
-    def build_value_lookup(self, network: NetworkModel) -> ValueLookup:
+    def find_value_lookup(self, network: NetworkModel) -> ValueLookup:
         return NetworkLookup(network)
 
     def count_constraint_matches(

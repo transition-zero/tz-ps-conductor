@@ -93,3 +93,20 @@ Feature: Calculate a network's derived values from a solve's results
     When the derived values of run "no-such-run" are calculated
     Then the API answers 404
     And the problem is a "run-not-found"
+
+  Scenario: A total that sums opposite infinities is not a number, and costs no other value
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network with the series change {"generators": {"p_max_pu": {"swing": [1.0, 0.0]}}} and the extra components [{"component_type": "Generator", "name": "swing", "bus": "north", "p_nom": 1.0, "marginal_cost": 500.0, "p_nom_max": "Infinity", "p_max_pu": 1.0}] in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "swing", "expression": "Generator[\"swing\"].p_nom_max * (Generator[\"swing\"].p_max_pu - 0.5)"}, {"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And derived value "swing" has a total that is not a number
+    And derived value "total" is the number 80
+
+  Scenario: Components of different types that share a name stay separate rows
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network with the extra components [{"component_type": "Generator", "name": "north_south", "bus": "north", "p_nom": 7.0, "marginal_cost": 500.0}] in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "capacity", "expression": "sum(optimal_capacity())"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And derived value "capacity" is the number 327

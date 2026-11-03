@@ -3,8 +3,7 @@ answer them."""
 
 from __future__ import annotations
 
-import math
-
+import numpy as np
 from tz_ps_expressions import Cells
 from tz_ps_models import (
     DerivedValueResult,
@@ -13,6 +12,7 @@ from tz_ps_models import (
     ExtendedFloat,
     ProblemSeverity,
 )
+from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_http.schemas import (
     ConstraintCheckProblem,
@@ -64,10 +64,13 @@ def _build_cells(cells: Cells) -> DerivedValueCells:
         values = cells.values[row]
         is_held = cells.is_held[row]
         listed: list[ExtendedFloat | None] = [
-            float(value) if held else None
+            normalise_extended_float(float(value)) if held else None
             for value, held in zip(values.tolist(), is_held.tolist(), strict=True)
         ]
-        total = math.fsum(float(value) for value in values[is_held]) if is_held.any() else None
+        with np.errstate(all="ignore"):
+            total = (
+                normalise_extended_float(float(np.sum(values[is_held]))) if is_held.any() else None
+            )
         rows.append(
             DerivedValueCellRow(
                 component_type=component_type,

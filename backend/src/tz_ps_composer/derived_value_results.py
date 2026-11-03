@@ -131,23 +131,23 @@ class VersionValues:
                 is_over_time=measure.is_over_time,
             )
         )
-        by_name = {str(group.group[1]): group for group in table.groups}
+        by_key = {(str(group.group[0]), str(group.group[1])): group for group in table.groups}
         if names is None:
-            names = list(by_name)
-            types = tuple(str(by_name[name].group[0]) for name in names)
+            types = [kind for kind, _ in by_key]
+            names = [name for _, name in by_key]
         else:
             assert selection is not None
-            types = (selection.component_type,) * len(names)
+            types = [selection.component_type] * len(names)
         width = self._timestep_count if measure.is_over_time else 1
         values = np.zeros((len(names), width))
         is_held = np.zeros((len(names), width), dtype=np.bool_)
-        for row, name in enumerate(names):
-            group = by_name.get(name)
+        for row, key in enumerate(zip(types, names, strict=True)):
+            group = by_key.get(key)
             if group is None:
                 continue
             values[row] = group.total if group.values is None else group.values
             is_held[row] = True
-        return Cells(values, is_held, tuple(names), types, measure.is_over_time)
+        return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 
 def build_derived_value_results(

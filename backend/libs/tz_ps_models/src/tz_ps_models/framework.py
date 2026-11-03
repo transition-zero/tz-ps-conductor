@@ -249,7 +249,7 @@ class Framework(Protocol):
         """
         return list_derived_syntax_problems(derived_values, self.name)
 
-    def build_value_lookup(self, network: NetworkModel) -> ValueLookup | None:
+    def find_value_lookup(self, network: NetworkModel) -> ValueLookup | None:
         """What a derived value's calculation reads of the framework and of ``network``, a
         model that may hold none of its series. None for a framework whose derived values
         cannot be calculated yet."""
