@@ -582,7 +582,7 @@ test.describe("series", () => {
 		await page.goto(componentsUrl(project, network, "generators"));
 		await cell(page, "es-coal", "name").click();
 		await page
-			.getByRole("button", { name: "Add a marginal_cost series for es-coal" })
+			.getByRole("button", { name: "Add series for marginal_cost of es-coal" })
 			.click();
 		await page
 			.getByRole("dialog", { name: "es-coal · marginal_cost" })

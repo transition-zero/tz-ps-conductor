@@ -4,12 +4,8 @@ import logging
 import unicodedata
 from dataclasses import dataclass
 
-from tz_ps_datawarehouse import DuckdbLimits, RunStore
-from tz_ps_datawarehouse.solved_network import (
-    read_handover_metadata,
-    write_network_without_results,
-    write_solved_network,
-)
+from tz_ps_datawarehouse import RunStore
+from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter, read_handover_metadata
 from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
@@ -39,8 +35,8 @@ _SERIES = "series.parquet"
 
 @dataclass(frozen=True)
 class HandoverSpace:
-    """One key prefix per job attempt, under the object store, and the DuckDB limits a
-    write into a run's target runs under.
+    """One key prefix per job attempt, under the object store, and the writer that puts a
+    solve into a run's target.
 
     Every key is derived from the job id and the attempt number and from nothing else.
     A uuid or a timestamp would make a replayed publish read an object the solve never
@@ -49,7 +45,7 @@ class HandoverSpace:
     """
 
     object_store: ObjectStore
-    limits: DuckdbLimits
+    writer: SolvedNetworkWriter
 
     def build_input_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
@@ -63,22 +59,24 @@ class HandoverSpace:
     def write_solved_network(
         self, input: HandoverKeys, solved: HandoverKeys, target: HandoverKeys
     ) -> None:
-        write_solved_network(
+        self.writer.write_solved_network(
             self.build_handover_from_record(input),
             self.build_handover_from_record(solved),
             self.build_handover_from_record(target),
-            self.limits,
         )
 
     def write_network_without_results(
         self, input: HandoverKeys, target: HandoverKeys, status: NetworkStatus
     ) -> None:
-        write_network_without_results(
-            self.build_handover_from_record(input),
-            self.build_handover_from_record(target),
-            status,
-            self.limits,
+        self.writer.write_network_without_results(
+            self.build_handover_from_record(input), self.build_handover_from_record(target), status
         )
+
+    def find_missing_key(self, keys: HandoverKeys) -> ObjectKey | None:
+        return next((key for key in (keys.topology, keys.series) if not self._is_stored(key)), None)
+
+    def _is_stored(self, key: ObjectKey) -> bool:
+        return self.object_store.exists(key)
 
     def read_metadata(self, keys: HandoverKeys) -> dict[str, MetadataValue]:
         return read_handover_metadata(self.build_handover_from_record(keys))

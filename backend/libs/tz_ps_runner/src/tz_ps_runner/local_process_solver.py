@@ -90,8 +90,8 @@ class SolveProcessSettings:
     work_directory: Path
     """Holds one directory for each solve that runs now, and nothing else."""
 
-    memory_limit_bytes: int
-    """Applies to the solve process once the solve is prepared."""
+    memory_limit_bytes: int | None
+    """Applies to the solve process once the solve is prepared. ``None`` applies none."""
 
     poll_seconds: float
     """How often a running solve asks ``SolveRequest.cancellation``."""
@@ -168,23 +168,26 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder):
                 message = receiver.recv() if is_ready else None
             except (EOFError, OSError):
                 return None
-            if isinstance(message, _LogLines):
-                request.log.write(message.lines)
-            elif isinstance(message, _LogRecordFields):
-                message.write()
+            if isinstance(message, _LogLines | _LogRecordFields):
+                _write_to_the_log(message, request.log)
             elif isinstance(message, _FootprintCeiling):
                 watch.set_ceiling(message.ceiling_bytes)
             elif message is not None:
                 response: SolveResponse = message
                 return response
             if watch.is_over_the_ceiling():
-                return self._stop_over_the_ceiling(process, request)
+                return self._stop_over_the_ceiling(process, receiver, request)
             checks.validate_not_cancelled()
 
     def _stop_over_the_ceiling(
-        self, process: multiprocessing.process.BaseProcess, request: SolveRequest
+        self,
+        process: multiprocessing.process.BaseProcess,
+        receiver: multiprocessing.connection.Connection,
+        request: SolveRequest,
     ) -> SolveErrorResponse:
         process.kill()
+        process.join()
+        _read_the_rest_of_the_log(receiver, request.log)
         logger.warning("solve %r ran out of memory", request.solve_id)
         return _build_out_of_memory(self._settings.memory_limit_bytes)
 
@@ -201,6 +204,29 @@ class _LogRecordFields:
     def write(self) -> None:
         record = logging.makeLogRecord(self.fields)
         logging.getLogger(record.name).handle(record)
+
+
+def _write_to_the_log(message: _LogLines | _LogRecordFields, log: SolverLog) -> None:
+    if isinstance(message, _LogLines):
+        log.write(message.lines)
+    else:
+        message.write()
+
+
+def _read_the_rest_of_the_log(
+    receiver: multiprocessing.connection.Connection, log: SolverLog
+) -> None:
+    """Reads only what the pipe already holds: a descendant the child forked may still hold
+    its end open, so waiting for the pipe's end could wait for that descendant."""
+    while True:
+        try:
+            if not receiver.poll():
+                return
+            message = receiver.recv()
+        except (EOFError, OSError):
+            return
+        if isinstance(message, _LogLines | _LogRecordFields):
+            _write_to_the_log(message, log)
 
 
 @dataclass(frozen=True)
@@ -335,11 +361,12 @@ def _answer_one_solve(
 
 
 def _solve_under_the_limit(
-    prepared: PreparedSolve, limit_bytes: int, channel: _SolveProcessChannel
+    prepared: PreparedSolve, limit_bytes: int | None, channel: _SolveProcessChannel
 ) -> SolveResponse:
-    footprint_ceiling = limit_memory(limit_bytes)
-    if footprint_ceiling is not None:
-        channel.write_footprint_ceiling(footprint_ceiling)
+    if limit_bytes is not None:
+        footprint_ceiling = limit_memory(limit_bytes)
+        if footprint_ceiling is not None:
+            channel.write_footprint_ceiling(footprint_ceiling)
     try:
         prepared.solver.solve(prepared.request)
     except Exception as failure:
@@ -360,7 +387,12 @@ def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     return is_near_the_memory_limit()
 
 
-def _build_out_of_memory(limit_bytes: int) -> SolveErrorResponse:
+def _build_out_of_memory(limit_bytes: int | None) -> SolveErrorResponse:
+    if limit_bytes is None:
+        return SolveErrorResponse(
+            reason=FailureReason.OUT_OF_MEMORY,
+            detail="the solve ran out of memory, with no memory limit set",
+        )
     return SolveErrorResponse(
         reason=FailureReason.OUT_OF_MEMORY,
         detail=f"the solve went over its memory limit of {_describe_bytes(limit_bytes)}",

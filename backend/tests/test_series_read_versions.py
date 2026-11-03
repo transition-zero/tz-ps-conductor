@@ -65,7 +65,7 @@ def test_a_read_at_an_earlier_version_keys_its_series_by_that_versions_framework
     warehouse.projects.create(ProjectModel(name="acme"))
     warehouse.networks.add(_build_network(tz_ps_pypsa.FRAMEWORK_NAME), "create network")
     body = json.dumps({"loads": {"p_set": {"demand": [1.0, 2.0]}}}).encode("utf-8")
-    written = Project.get("acme").write_series("baseline", [body], title="update series")
+    written = Project.get("acme").write_series("baseline", [body], title="update series").version
     warehouse.networks.update(
         NetworkKey(project="acme", name="baseline"),
         _build_network(_RENAMING_FRAMEWORK),
@@ -90,7 +90,7 @@ def test_the_index_at_an_earlier_version_keys_its_series_by_that_versions_framew
     warehouse.projects.create(ProjectModel(name="acme"))
     warehouse.networks.add(_build_network(tz_ps_pypsa.FRAMEWORK_NAME), "create network")
     body = json.dumps({"loads": {"p_set": {"demand": [1.0, 2.0]}}}).encode("utf-8")
-    written = Project.get("acme").write_series("baseline", [body], title="update series")
+    written = Project.get("acme").write_series("baseline", [body], title="update series").version
     warehouse.networks.update(
         NetworkKey(project="acme", name="baseline"),
         _build_network(_RENAMING_FRAMEWORK),
@@ -116,7 +116,7 @@ def test_the_index_is_filtered_by_the_framework_of_the_version_it_lists(
     warehouse.projects.create(ProjectModel(name="acme"))
     warehouse.networks.add(_build_network(tz_ps_pypsa.FRAMEWORK_NAME), "create network")
     body = json.dumps({"loads": {"p_set": {"demand": [1.0, 2.0]}}}).encode("utf-8")
-    written = Project.get("acme").write_series("baseline", [body], title="update series")
+    written = Project.get("acme").write_series("baseline", [body], title="update series").version
     key = NetworkKey(project="acme", name="baseline")
     reads = {name: getattr(warehouse.networks, name) for name in ("get_record", "get_series_index")}
 

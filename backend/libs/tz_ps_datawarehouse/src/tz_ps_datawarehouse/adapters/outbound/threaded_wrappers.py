@@ -45,6 +45,8 @@ from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest
 from tz_ps_datawarehouse.warehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
+    SeriesChange,
+    SeriesWriteResult,
     VersionContent,
 )
 
@@ -138,6 +140,24 @@ class ThreadedNetworkWarehouse:
             restored_from=restored_from,
         )
 
+    async def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        return await to_thread(
+            self._networks.write_series,
+            key,
+            change,
+            title,
+            description=description,
+            expected_version_id=expected_version_id,
+        )
+
     async def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
@@ -163,6 +183,27 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
         return await to_thread(self._networks.get_series_index, key, version_id=version_id)
+
+    async def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        return await to_thread(
+            self._networks.write_output_series,
+            key,
+            target,
+            version_id=version_id,
+            selection=selection,
+        )
+
+    async def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        return await to_thread(self._networks.get_output_series_index, key, version_id=version_id)
 
     async def get_document(
         self,

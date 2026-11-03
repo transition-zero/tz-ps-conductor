@@ -10,6 +10,7 @@ sent the wrong file, and writing part of it would leave them guessing which part
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
@@ -84,6 +85,13 @@ class ValidatedSeriesReader:
 
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         return self.lengths
+
+    def build_narrowed(self, kept: AbstractSet[SeriesIdentity]) -> ValidatedSeriesReader:
+        """The series outside ``kept`` stay in the parquet, and no write copies them."""
+        return ValidatedSeriesReader(
+            self.reader,
+            {identity: length for identity, length in self.lengths.items() if identity in kept},
+        )
 
     def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
         return self.reader.read_values(identities)

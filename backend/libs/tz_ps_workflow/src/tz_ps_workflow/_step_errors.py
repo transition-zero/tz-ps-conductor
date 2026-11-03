@@ -24,7 +24,7 @@ def build_recordable_error(error: Exception) -> Exception:
     return error
 
 
-def find_error_type(error: Exception) -> str:
+def find_error_type(error: BaseException) -> str:
     if isinstance(error, RecordedStepError):
         return error.error_type
     return type(error).__name__
