@@ -1305,6 +1305,10 @@ class TestListOutputParameters:
 # ---------------------------------------------------------------------------
 
 
+def _build_parameter_entry(component_name: str, attribute: str) -> dict[str, Any]:
+    return {"component_type": "generator", "component_name": component_name, "attribute": attribute}
+
+
 class TestListInputParameters:
     def test_it_answers_what_document_without_results_keeps(
         self, solving_framework: Framework
@@ -1316,11 +1320,18 @@ class TestListInputParameters:
         assert found == document_without_results(document)["parameters"]
 
     def test_each_entry_is_the_document_s_own(self, solving_framework: Framework) -> None:
-        document = _solved_network().model_dump(mode="json")
+        gas_input = _build_parameter_entry("gas", "p_max_pu")
+        wind_input = _build_parameter_entry("wind", "p_max_pu")
+        document = {
+            "framework_name": "solving_fw",
+            "parameters": [gas_input, _build_parameter_entry("gas", "p"), wind_input],
+        }
 
         found = list_input_parameters(document)
 
-        assert any(parameter is entry for entry in document["parameters"] for parameter in found)
+        assert len(found) == 2
+        assert found[0] is gas_input
+        assert found[1] is wind_input
 
 
 @pytest.mark.parametrize("value", ["hello", True])

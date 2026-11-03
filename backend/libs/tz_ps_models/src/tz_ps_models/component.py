@@ -975,11 +975,11 @@ class ComponentType(NamedModel):
 
     def is_output_attribute(self, attribute: str) -> bool:
         answers = self._output_answers
-        answer = answers.get(attribute)
-        if answer is None:
+        is_output = answers.get(attribute)
+        if is_output is None:
             found = self.find_parameter_type(attribute)
-            answer = answers[attribute] = found is not None and found.is_output_field
-        return answer
+            is_output = answers[attribute] = found is not None and found.is_output_field
+        return is_output
 
     def _find_family(self, attribute: str) -> PortFamily | None:
         return next(
