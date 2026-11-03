@@ -138,8 +138,7 @@ export function CellsTable({
 			>
 				<thead
 					className={cn(
-						!compact &&
-							"sticky top-0 bg-card text-muted-foreground text-xs uppercase tracking-wide",
+						!compact && "sticky top-0 bg-card text-muted-foreground text-xs",
 					)}
 				>
 					<tr>
@@ -147,7 +146,9 @@ export function CellsTable({
 							className={cn(
 								cell,
 								"text-start",
-								compact ? "font-medium" : "py-2 font-normal",
+								compact
+									? "font-medium"
+									: "py-2 font-normal uppercase tracking-wide",
 							)}
 						>
 							{corner}

@@ -108,45 +108,49 @@ function MeasuresTable({
 
 	return (
 		<div className="flex flex-col gap-3">
-			<search aria-label="Measures" className="flex flex-wrap items-end gap-3">
-				<Select
-					value={grouping}
-					items={groupings.map((value) => ({
-						value,
-						label: value === BY_COMPONENT ? "Component" : keyLabel(value),
-					}))}
-					onValueChange={(value) => value !== null && setGrouping(value)}
+			<div className="flex items-start gap-3">
+				<search
+					aria-label="Measures"
+					className="flex flex-1 flex-wrap items-end gap-3"
 				>
-					<SelectTrigger aria-label="Group by" className="min-w-40">
-						<span className="text-muted-foreground">Group by</span>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{groupings.map((value) => (
-							<SelectItem key={value} value={value}>
-								{value === BY_COMPONENT ? "Component" : keyLabel(value)}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-				{[TYPE, ...keys].map((key) => (
-					<FilterSelect
-						key={key}
-						id={id}
-						filterKey={key}
-						chosen={filters[key] ?? []}
-						onChange={(values) => {
-							const { [key]: _left, ...others } = filters;
-							setFilters(
-								values.length === 0 ? others : { ...others, [key]: values },
-							);
-						}}
-					/>
-				))}
+					<Select
+						value={grouping}
+						items={groupings.map((value) => ({
+							value,
+							label: value === BY_COMPONENT ? "Component" : keyLabel(value),
+						}))}
+						onValueChange={(value) => value !== null && setGrouping(value)}
+					>
+						<SelectTrigger aria-label="Group by" className="min-w-40">
+							<span className="text-muted-foreground">Group by</span>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{groupings.map((value) => (
+								<SelectItem key={value} value={value}>
+									{value === BY_COMPONENT ? "Component" : keyLabel(value)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					{[TYPE, ...keys].map((key) => (
+						<FilterSelect
+							key={key}
+							id={id}
+							filterKey={key}
+							chosen={filters[key] ?? []}
+							onChange={(values) => {
+								const { [key]: _left, ...others } = filters;
+								setFilters(
+									values.length === 0 ? others : { ...others, [key]: values },
+								);
+							}}
+						/>
+					))}
+				</search>
 				{measures.data !== undefined && (
 					<Button
 						variant="outline"
-						className="ms-auto"
 						onClick={() =>
 							saveFile(
 								`run-${id}-measures.csv`,
@@ -158,7 +162,7 @@ function MeasuresTable({
 						Download CSV
 					</Button>
 				)}
-			</search>
+			</div>
 			{measures.error !== null ? (
 				<Alert variant="destructive">
 					<AlertDescription>
