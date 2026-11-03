@@ -873,10 +873,11 @@ components:
         series:
           type: object
           description: |
-            The network's input series, keyed as `SeriesPatch` keys them: url
-            token, then attribute, then component name, then one value per entry of
-            `timesteps`. No series a solve wrote is included. A non-finite value is
-            its `ExtendedFloat` string.
+            The series read, keyed as `SeriesPatch` keys them: url token, then
+            attribute, then component name, then one value per entry of
+            `timesteps`. A read of `…/series` holds the network's input series and no
+            series a solve wrote; a read of `…/results/series` holds only those. A
+            non-finite value is its `ExtendedFloat` string.
           additionalProperties:
             type: object
             additionalProperties:
@@ -920,9 +921,10 @@ components:
         series:
           type: object
           description: |
-            The network's input series, keyed as `NetworkSeries` keys them: url
-            token, then attribute, then component name, then the count of values
-            the series holds, which is the network's timestep count.
+            The series listed, keyed as `NetworkSeries` keys them: url token, then
+            attribute, then component name, then the count of values the series
+            holds, which is the network's timestep count. `…/series:index` lists the
+            input series, and `…/results/series:index` the output series.
           additionalProperties:
             type: object
             additionalProperties:
@@ -946,7 +948,8 @@ components:
           type: array
           description: |
             One value per entry of `timesteps`. A non-finite value is its
-            `ExtendedFloat` string. Sent back as the `values` of a `PUT`.
+            `ExtendedFloat` string. An input series is sent back as the `values` of
+            a `PUT`; an output series cannot be written.
           items: {$ref: '#/components/schemas/ExtendedFloat'}
 
     SeriesValues:
@@ -4136,6 +4139,15 @@ paths:
           description: >-
             Read this version rather than the latest. A version a run authored is
             named by that run's output_version_id, and by the version history.
+        - name: series
+          in: query
+          required: false
+          schema: {type: boolean, default: true}
+          description: |
+            `false` leaves out each output series of more than one value and reads none:
+            `outputs` then holds the constants, the curves and each series of one value as
+            a constant, and the rest of the body is as it is whole. The output series are
+            read from `GET …/results/series`, and counted by `GET …/results/series:index`.
       responses:
         '200':
           description: The version's results.
@@ -4154,6 +4166,386 @@ paths:
             changed since it, as a slice changes it, or once a restore lies between it
             and the current version, so a sliced or restored network answers this
             until it is solved again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_output_series
+      summary: Read the output series a solve wrote.
+      description: |
+        The output series of one version, in the shape and with the narrowing,
+        window and streaming of `GET /projects/{project}/networks/{name}/series`,
+        which reads the input series. No input series is included, and no output
+        a solve reported as one number: those are read from
+        `GET /projects/{project}/networks/{name}/results`.
+
+        A non-finite value is kept, as its `ExtendedFloat` string, where `…/results`
+        leaves the whole series out.
+
+        With no `version` this reads the current version, as the input reads do,
+        not the most recent solve as `…/results` does. The current version holds no
+        results once an edit follows the solve, so a client that shows a solve's
+        outputs names its version.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: The index of the first timestep to read. Below zero is a 422.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+          description: >-
+            The most timesteps to read. Left out, the window runs to the last one.
+            Below one is a 422.
+      responses:
+        '200':
+          description: The output series, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeries'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`), or `offset` or `limit` is out of range
+            (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series:index:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_output_series_index
+      summary: List which output series a solve wrote, and how long each is.
+      description: |
+        Every output series `GET /projects/{project}/networks/{name}/results/series`
+        would answer, keyed the same way, with the count of values it holds in
+        place of the values. No value is read. A component that holds no value of
+        an output is not listed under it, so this says which components hold each.
+
+        `version`, `type`, `attribute` and `component` read and narrow it as they
+        do the output read.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: List this version's output series rather than the latest's.
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            Keep the series of the component types this url token addresses. A token
+            the framework does not declare is refused with 422
+            `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of these attributes.
+        - name: component
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: Keep the series of the components with these names.
+      responses:
+        '200':
+          description: The output series held, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A `type` names no component type the framework declares
+            (`unknown-component-type`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series:csv:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: get_network_output_series_csv
+      summary: Download one attribute's output series across a set of components as a CSV.
+      description: |
+        Writes the output series of one attribute, across the components the body
+        names, at the version it names, as a CSV attachment laid out and spelled
+        exactly as `POST /projects/{project}/networks/{name}/series:csv` writes the
+        input series. A non-finite value is written as `NaN`, `Infinity` or
+        `-Infinity`. The series import takes no output, so the file is for reading,
+        not for sending back. Nothing is written to the network.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SeriesCsvSelection'}
+      responses:
+        '200':
+          description: The output series, at the version the body and the `ETag` name.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Content-Disposition:
+              description: '`attachment`, named `<type>-<attribute>.csv`.'
+              schema: {type: string}
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`). On a server that keeps no
+            history, any version but the current one is not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `type` names no component type the framework declares
+            (`unknown-component-type`). Or a validation error (`validation-failed`):
+            a field is missing, empty or of the wrong kind, or the body names another
+            field.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/results/series/{type}/{attribute}/{component_name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/ComponentType'
+      - name: attribute
+        in: path
+        required: true
+        schema: {type: string, minLength: 1}
+        description: |
+          The output attribute, as the framework names it. A name holding brackets,
+          such as `flow_out[carriers=power]`, is sent percent-encoded.
+      - $ref: '#/components/parameters/ComponentName'
+    get:
+      tags: [networks]
+      operationId: get_network_output_series_item
+      summary: Read one output series a solve wrote.
+      description: |
+        One output series, with the timesteps it is aligned to and the version it
+        was read at, read as
+        `GET /projects/{project}/networks/{name}/results/series` reads it. A
+        version that holds no successful solve's results answers 409
+        `network-not-solved`. Otherwise a component that holds no such output
+        answers 404 `series-not-found`, and a component the version does not hold
+        answers 404 `component-not-found`; neither check reads the network's
+        series.
+
+        `version`, `offset` and `limit` read as they do on the output read.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: The index of the first timestep to read. Below zero is a 422.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1}
+          description: >-
+            The most timesteps to read. Left out, the window runs to the last one.
+            Below one is a 422.
+      responses:
+        '200':
+          description: The output series, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
+        '404':
+          description: |
+            Project, network, version, component type, component or series not
+            found (`project-not-found`, `network-not-found`, `version-not-found`,
+            `component-type-not-found`, `component-not-found`,
+            `series-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The version holds no successful solve's results
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `offset` or `limit` is out of range (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
