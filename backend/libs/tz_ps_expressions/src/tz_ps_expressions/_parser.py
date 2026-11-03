@@ -37,6 +37,7 @@ _SENSE_REFUSALS = {
 }
 _ESCAPE = re.compile(r"""\\(["'\\])""")
 NAME_KEY = "name"
+_AFTER_A_VALUE = frozenset({END_TOKEN, "PLUS", "MINUS", "STAR", "SLASH"})
 
 
 @dataclass(frozen=True)
@@ -77,13 +78,7 @@ thread pool."""
 
 def parse_constraint(text: str) -> ParsedConstraint:
     with _ANTLR_LOCK:
-        tokens = CommonTokenStream(ExpressionLexer(InputStream(text)))
-        tokens.fill()
-        _validate_tokens(tokens.tokens)
-        parser = ExpressionParser(tokens)
-        parser.removeErrorListeners()
-        listener = _FirstErrorListener()
-        parser.addErrorListener(listener)
+        tokens, parser, listener = _start_parse(text)
         try:
             tree = parser.constraint()
         except _StopParseError:
@@ -91,6 +86,34 @@ def parse_constraint(text: str) -> ParsedConstraint:
             raise _build_first_refusal(tokens, listener.error) from None
     _raise_first_refusal(list(_iterate_refusals(tree)))
     return _build_constraint(tree)
+
+
+def parse_derived_value(text: str) -> Expression:
+    """A derived value is one expression, so a comparison after it is refused where it
+    starts, with the message a constraint's parse gives for text after its end."""
+    with _ANTLR_LOCK:
+        tokens, parser, listener = _start_parse(text)
+        try:
+            tree = parser.expression()
+        except _StopParseError:
+            assert listener.error is not None
+            raise _build_first_refusal(tokens, listener.error) from None
+    _raise_first_refusal(list(_iterate_refusals(tree)))
+    following = tokens.LT(1)
+    if following.type != Token.EOF:
+        raise _build_syntax_refusal(tokens, _SyntaxError(following, _AFTER_A_VALUE, tree))
+    return _build_expression(tree)
+
+
+def _start_parse(text: str) -> tuple[CommonTokenStream, Any, _FirstErrorListener]:
+    tokens = CommonTokenStream(ExpressionLexer(InputStream(text)))
+    tokens.fill()
+    _validate_tokens(tokens.tokens)
+    parser = ExpressionParser(tokens)
+    parser.removeErrorListeners()
+    listener = _FirstErrorListener()
+    parser.addErrorListener(listener)
+    return tokens, parser, listener
 
 
 def _validate_tokens(tokens: list[Any]) -> None:

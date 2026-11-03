@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._messages import build_check_message, list_functions
 from tz_ps_expressions._tree import (
     Call,
@@ -19,9 +20,8 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.errors import ConstraintCheckError
 from tz_ps_expressions.kinds import AttributeKind
+from tz_ps_expressions.measures import find_measure
 
-COMPONENTS = "components"
-TIME = "time"
 _NAME_KEY = "name"
 _RESULT_SUFFIX = "_opt"
 
@@ -43,7 +43,7 @@ class ConstraintLookup(Protocol):
         """False where no network is at hand, which skips the alignment check."""
         ...
 
-    def list_matches(self, quantity: Quantity) -> list[str]:
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
         """The sorted names of the components ``quantity``'s selection admits."""
         ...
 
@@ -66,39 +66,56 @@ class _Checked:
 _SCALAR = _Checked(Shape(has_components=False, has_time=False), None, None)
 
 
+@dataclass(frozen=True)
+class _Rules:
+    lookup: ConstraintLookup
+    derived_on: str | None = None
+    """The framework a derived value is read on, or None for a constraint."""
+
+
 def build_constraint_shape(parsed: ParsedConstraint, lookup: ConstraintLookup) -> Shape:
     """The shape of the constraint's rows, by decision 20: ``sum`` and ``mean`` collapse
     what ``over=`` names, or both; sides align by component name and broadcast a
     dimension only one holds; one name written alone drops the component dimension.
     Raises ``ConstraintCheckError`` at the first construct a constraint refuses."""
-    left = _build_checked(parsed.left, lookup)
-    right = _build_checked(parsed.right, lookup)
+    rules = _Rules(lookup)
+    left = _build_checked(parsed.left, rules)
+    right = _build_checked(parsed.right, rules)
     return _build_combined(left, right, parsed.sense_position).shape
 
 
-def _build_checked(node: Expression, lookup: ConstraintLookup) -> _Checked:
+def build_derived_shape(expression: Expression, lookup: ConstraintLookup, framework: str) -> Shape:
+    """The shape of a derived value on ``framework``, by the rules of a constraint's shape.
+    It reads results and the measures ``framework`` provides, and multiplies or divides
+    anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
+    first construct it refuses."""
+    return _build_checked(expression, _Rules(lookup, framework)).shape
+
+
+def _build_checked(node: Expression, rules: _Rules) -> _Checked:
     match node:
         case Number():
             return _SCALAR
         case Negation(operand=operand):
-            return _build_checked(operand, lookup)
+            return _build_checked(operand, rules)
         case Operation():
-            return _build_checked_operation(node, lookup)
+            return _build_checked_operation(node, rules)
         case Call():
-            return _build_checked_call(node, lookup)
+            return _build_checked_call(node, rules)
         case Quantity():
-            return _build_checked_quantity(node, lookup)
+            return _build_checked_quantity(node, rules)
         case Selection(component_type=component_type, position=position):
             raise _build_error("selection", position, type=component_type)
 
 
-def _build_checked_operation(node: Operation, lookup: ConstraintLookup) -> _Checked:
-    left = _build_checked(node.left, lookup)
-    right = _build_checked(node.right, lookup)
-    if node.operator is Operator.MULTIPLY and left.variable and right.variable:
-        raise _build_error("product", node.position)
-    if node.operator is Operator.DIVIDE and right.variable:
-        raise _build_error("divisor", node.position, name=right.variable)
+def _build_checked_operation(node: Operation, rules: _Rules) -> _Checked:
+    left = _build_checked(node.left, rules)
+    right = _build_checked(node.right, rules)
+    if rules.derived_on is None:
+        if node.operator is Operator.MULTIPLY and left.variable and right.variable:
+            raise _build_error("product", node.position)
+        if node.operator is Operator.DIVIDE and right.variable:
+            raise _build_error("divisor", node.position, name=right.variable)
     return _build_combined(left, right, node.position)
 
 
@@ -115,12 +132,14 @@ def _build_combined(left: _Checked, right: _Checked, position: int) -> _Checked:
     return _Checked(shape, left.variable or right.variable, names)
 
 
-def _build_checked_call(node: Call, lookup: ConstraintLookup) -> _Checked:
+def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     function = node.function
     collapsing = list_functions("collapsing")
     inputs_only = list_functions("inputs_only")
     if function in list_functions("results"):
-        raise _build_error("measure", node.position, function=function)
+        if rules.derived_on is None:
+            raise _build_error("measure", node.position, function=function)
+        return _build_checked_measure(node, rules, rules.derived_on)
     if function not in collapsing | inputs_only:
         raise _build_error("unknown_function", node.position, function=function)
     if len(node.arguments) != 1:
@@ -130,8 +149,8 @@ def _build_checked_call(node: Call, lookup: ConstraintLookup) -> _Checked:
             raise _build_error("over_function", node.over_position, function=function)
         if node.over not in (COMPONENTS, TIME):
             raise _build_error("over", node.over_position)
-    argument = _build_checked(node.arguments[0], lookup)
-    if function in inputs_only and argument.variable:
+    argument = _build_checked(node.arguments[0], rules)
+    if rules.derived_on is None and function in inputs_only and argument.variable:
         raise _build_error("inputs_only", node.position, function=function, name=argument.variable)
     if function in list_functions("elementwise"):
         return argument
@@ -143,7 +162,36 @@ def _build_checked_call(node: Call, lookup: ConstraintLookup) -> _Checked:
     return _Checked(Shape(False, False), argument.variable, None)
 
 
-def _build_checked_quantity(node: Quantity, lookup: ConstraintLookup) -> _Checked:
+def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checked:
+    """A measure is stored per component, so it takes a selection of components, or none
+    for every component that holds it."""
+    function = node.function
+    measure = find_measure(function)
+    if measure is None:
+        raise _build_error("not_yet", node.position, function=function)
+    if framework.strip().lower() not in measure.frameworks:
+        raise _build_error("unavailable", node.position, function=function, framework=framework)
+    if node.over is not None and node.over_position is not None:
+        raise _build_error("over_function", node.over_position, function=function)
+    if len(node.arguments) > 1:
+        raise _build_error("arguments", node.position, function=function)
+    if not node.arguments:
+        return _Checked(Shape(True, measure.is_over_time), None, None)
+    selection = node.arguments[0]
+    if not isinstance(selection, Selection):
+        raise _build_error("measure_selection", node.position, function=function)
+    has_components = not is_one_name(selection.filters)
+    lookup = rules.lookup
+    names = (
+        frozenset(lookup.list_matches(selection))
+        if has_components and lookup.has_network()
+        else None
+    )
+    return _Checked(Shape(has_components, measure.is_over_time), None, names)
+
+
+def _build_checked_quantity(node: Quantity, rules: _Rules) -> _Checked:
+    lookup = rules.lookup
     for found in node.filters:
         if found.step is not None:
             target = _get_step_target(lookup, node.component_type, found.key, found.position)
@@ -160,7 +208,7 @@ def _build_checked_quantity(node: Quantity, lookup: ConstraintLookup) -> _Checke
         owner = _get_step_target(lookup, owner, node.step, node.step_position)
     facts = _get_facts(lookup, owner, node.attribute, node.attribute_position)
     name = f"{owner}.{node.attribute}"
-    if facts.kind is AttributeKind.RESULT:
+    if facts.kind is AttributeKind.RESULT and rules.derived_on is None:
         raise _build_result_error(lookup, owner, node.attribute, node.attribute_position)
     has_components = not is_one_name(node.filters)
     names = (

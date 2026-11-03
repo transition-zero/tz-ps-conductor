@@ -92,7 +92,7 @@ class NetworkLookup:
     def has_network(self) -> bool:
         return True
 
-    def list_matches(self, quantity: Quantity) -> list[str]:
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
         return sorted(self.build_selection(quantity.component_type, quantity.filters).names)
 
     def build_selection(self, component_type: str, filters: tuple[Filter, ...]) -> _Matches:

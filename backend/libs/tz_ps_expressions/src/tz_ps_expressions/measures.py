@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tz_ps_expressions._checks import COMPONENTS, TIME
+from tz_ps_expressions._dimensions import COMPONENTS, TIME
 
 PYPSA = "pypsa"
 

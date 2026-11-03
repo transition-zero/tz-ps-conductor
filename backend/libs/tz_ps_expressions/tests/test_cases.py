@@ -10,6 +10,7 @@ from tz_ps_expressions import (
     ConstraintCheckError,
     ConstraintSyntaxError,
     Quantity,
+    Selection,
     build_constraint_shape,
     parse_constraint,
 )
@@ -44,7 +45,7 @@ class _CaseLookup:
     def has_network(self) -> bool:
         return False
 
-    def list_matches(self, quantity: Quantity) -> list[str]:
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
         return []
 
 
@@ -96,7 +97,7 @@ class _NetworkCaseLookup(_CaseLookup):
     def has_network(self) -> bool:
         return True
 
-    def list_matches(self, quantity: Quantity) -> list[str]:
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
         return list(quantity.filters[0].values)
 
 

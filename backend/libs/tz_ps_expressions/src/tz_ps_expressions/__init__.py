@@ -3,15 +3,15 @@ from __future__ import annotations
 import logging
 
 from tz_ps_expressions._checks import (
-    COMPONENTS,
-    TIME,
     AttributeFacts,
     ConstraintLookup,
     Shape,
     build_constraint_shape,
+    build_derived_shape,
     is_one_name,
 )
-from tz_ps_expressions._parser import parse_constraint
+from tz_ps_expressions._dimensions import COMPONENTS, TIME
+from tz_ps_expressions._parser import parse_constraint, parse_derived_value
 from tz_ps_expressions._tree import (
     Call,
     Constant,
@@ -78,8 +78,10 @@ __all__ = [
     "Term",
     "as_linear_constraint",
     "build_constraint_shape",
+    "build_derived_shape",
     "find_new_form_position",
     "is_one_name",
     "iterate_references",
     "parse_constraint",
+    "parse_derived_value",
 ]
