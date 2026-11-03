@@ -494,7 +494,7 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
-        lookup = get_framework_or_fallback(record.framework_name).build_value_lookup(
+        lookup = get_framework_or_fallback(record.framework_name).find_value_lookup(
             parse_network_without_series(stored.document)
         )
         if lookup is None:
