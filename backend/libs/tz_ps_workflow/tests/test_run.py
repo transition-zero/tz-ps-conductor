@@ -346,6 +346,25 @@ def test_a_step_name_that_two_packages_announce_is_refused_naming_both(
     assert "'other-arithmetic-steps'" in str(refused.value)
 
 
+def test_a_step_of_a_module_that_two_entry_points_announce_runs(
+    install_step_package: Callable[..., None],
+) -> None:
+    # Arrange
+    install_step_package(
+        "arithmetic-steps",
+        {"arithmetic_steps.steps": _ARITHMETIC_STEPS},
+        {"arithmetic": "arithmetic_steps.steps", "arithmetic_alias": "arithmetic_steps.steps"},
+    )
+    steps = importlib.import_module("arithmetic_steps.steps")
+    workflow = _start_workflow().add_step("add", steps.add_one, Var("start"))
+
+    # Act
+    run = get_finished_run(workflow.run(start=1.0, path=""))
+
+    # Assert
+    assert run.get_status() is WorkflowRunStatus.SUCCEEDED
+
+
 def test_a_step_that_no_entry_point_announces_is_refused(
     steps: types.ModuleType, build_step_module: Callable[[str, str], types.ModuleType]
 ) -> None:
