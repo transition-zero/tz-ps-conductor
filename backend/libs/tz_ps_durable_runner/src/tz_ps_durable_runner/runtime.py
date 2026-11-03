@@ -109,7 +109,7 @@ def start_durable_runtime(runtime: DurableRuntime) -> None:
                 _remove_the_dbos_console_handler()
                 # register_queue refuses to run on a thread with a running event loop.
                 with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                    pool.submit(_register_queues, runtime.config.worker_concurrency).result()
+                    pool.submit(_register_queues, runtime.config).result()
             except BaseException:
                 _runtime = None
                 DBOS.destroy()
@@ -165,9 +165,9 @@ def stop_durable_runtime() -> None:
         _runtime = None
 
 
-def _register_queues(worker_concurrency: int) -> None:
-    for name in (QUEUE_NAME, IMPORT_QUEUE_NAME):
-        DBOS.register_queue(name, worker_concurrency=worker_concurrency)
+def _register_queues(config: DurableConfig) -> None:
+    DBOS.register_queue(QUEUE_NAME, worker_concurrency=config.worker_concurrency)
+    DBOS.register_queue(IMPORT_QUEUE_NAME, worker_concurrency=config.import_concurrency)
 
 
 def find_solve_queue() -> Queue | None:

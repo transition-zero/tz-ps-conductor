@@ -429,6 +429,12 @@ the cap is hit.
 
 **Decided:** A, the matched set in the browser, capped at about 10 M values. By @jdunkerley in chat (2026-10-28).
 
+**Followed by C** (#1287, decided by @jdunkerley 2026-10-29): `POST …/series:csv` takes the type,
+the attribute, the components and the version, and streams the file `writeWideCsv` would write,
+a block of timesteps at a time. D downloads it through the generated client, so a refusal is a
+toast, and with unsaved draft edits it saves the draft first. The browser's cap and its merge of
+the draft into the file are gone.
+
 ### 14. How Copy from another series picks its source — **Decided**
 
 - **Option A: any component and attribute, in any network of the project with an identical axis,**

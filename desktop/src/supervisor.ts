@@ -97,7 +97,9 @@ type Backend = ChildProcessByStdio<Writable, Readable, Readable>;
 
 /** Runs `tz-ps-composer serve --stop-on-stdin-close`, or anything that keeps its
  * contract: listening on the port its launch asked for; one stdout line
- * `{"event": "listening", "url": …}` once it serves; a clean exit when standard input
+ * `{"event": "listening", "url": …}` once it serves, or, when start-up fails, one
+ * `{"event": "startup-failed", "reason": <error type>, "detail": <message>}` before the
+ * exit; a clean exit when standard input
  * closes; exit code 2 when its configuration or flags are refused, which the same
  * start would repeat; exit code 4 when the storage root is held; and, when the port is taken, exit
  * code 3 after uvicorn's bind error on stderr, which retries once on any port. */
@@ -205,6 +207,11 @@ export class BackendSupervisor {
 		createInterface({ input: backend.stdout }).on("line", (line) => {
 			output?.("stdout", `${line}\n`);
 			if (readyAt !== undefined || !line.startsWith("{")) {
+				return;
+			}
+			const detail = readStartupFailedDetail(line);
+			if (detail !== undefined) {
+				errors.report(detail);
 				return;
 			}
 			const url = readListeningUrl(line);
@@ -339,8 +346,30 @@ function readListeningUrl(line: string): string | undefined {
 	return undefined;
 }
 
-/** Tracks as stderr streams in, so that the exception line survives the tail's cap.
- * After uvicorn's "Application startup failed", which says nothing, the reason is the
+function readStartupFailedDetail(line: string): string | undefined {
+	let event: unknown;
+	try {
+		event = JSON.parse(line);
+	} catch {
+		return undefined;
+	}
+	if (
+		typeof event === "object" &&
+		event !== null &&
+		"event" in event &&
+		event.event === "startup-failed" &&
+		"detail" in event &&
+		typeof event.detail === "string"
+	) {
+		return event.detail;
+	}
+	return undefined;
+}
+
+/** The detail of a `startup-failed` event, when the backend sent one, is the reason. An
+ * older backend sends none, so otherwise the reason is read from stderr: it tracks as
+ * stderr streams in, so that the exception line survives the tail's cap. After
+ * uvicorn's "Application startup failed", which says nothing, the reason is the
  * message of the last exception in a traceback before it, the innermost one of an
  * exception group. Otherwise it is the last line that is not DEBUG or INFO, and empty
  * when there is none. */
@@ -349,6 +378,11 @@ class ErrorLineTracker {
 	#last = "";
 	#inTraceback = false;
 	#raised: string | undefined;
+	#reported: string | undefined;
+
+	report(detail: string): void {
+		this.#reported = detail;
+	}
 
 	feed(text: string): void {
 		const lines = (this.#partial + text).split(/\r?\n/);
@@ -359,6 +393,9 @@ class ErrorLineTracker {
 	}
 
 	reason(): string {
+		if (this.#reported !== undefined) {
+			return this.#reported;
+		}
 		const last =
 			this.#partial.trim() === "" || QUIET_LINE.test(this.#partial)
 				? this.#last

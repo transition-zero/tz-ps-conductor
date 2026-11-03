@@ -15,7 +15,9 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._imports import list_imports
 from tz_ps_workflow._layout import (
+    Assignment,
     Bracketed,
+    Code,
     ValueCode,
     build_import_lines,
     build_lines,
@@ -79,14 +81,16 @@ def _build_step_lines(step: Step, depth: int, read: set[str]) -> list[str]:
     return build_lines(_build_call_code(step, target), depth)
 
 
-def _build_call_code(call: StepCall, target: str | None) -> Bracketed:
-    assignment = "" if target is None else f"{target} = "
+def _build_call_code(call: StepCall, target: str | None) -> Code:
     items = (
         *(build_value_code(value) for value in call.arguments),
         *(build_value_code(value, f"{name}=") for name, value in call.keywords),
         f"id={build_string_literal(call.step_id)}",
     )
-    return Bracketed(f"{assignment}{call.function.__name__}(", items, ")")
+    code = Bracketed(f"{call.function.__name__}(", items, ")")
+    if target is None:
+        return code
+    return Assignment(target, code)
 
 
 def _build_condition_lines(step: ConditionStep, depth: int, read: set[str]) -> list[str]:

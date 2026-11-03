@@ -81,7 +81,7 @@ export function report(
 		[...failures.values()].flatMap((f) => [...f.pages.keys()]),
 	);
 	const lines = [
-		`Lighthouse audited ${pages.length - 1} pages found from \`/projects\` and \`/frameworks\`, and \`${HOVER_PATH}\` with a rail row hovered, each in the light and dark themes, against project \`${PROJECT}\` with network \`${NETWORK}\`.`,
+		`Lighthouse audited ${pages.length - 1} pages found from \`/projects\`, and \`${HOVER_PATH}\` with a rail row hovered, each in the light and dark themes, against project \`${PROJECT}\` with network \`${NETWORK}\`.`,
 		"",
 		failures.size === 0
 			? "**No accessibility audit fails.**"
