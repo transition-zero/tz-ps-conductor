@@ -39,6 +39,7 @@ from tests.steps.network_copies import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
 from tests.steps.network_file_uploads import *  # noqa: F401, F403
 from tests.steps.network_renames import *  # noqa: F401, F403
+from tests.steps.network_results_without_series import *  # noqa: F401, F403
 from tests.steps.network_timestep_slices import *  # noqa: F401, F403
 from tests.steps.network_timesteps import *  # noqa: F401, F403
 from tests.steps.network_validation import *  # noqa: F401, F403

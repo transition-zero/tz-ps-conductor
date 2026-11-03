@@ -1941,34 +1941,51 @@ def list_components(
     response_model=schemas.NetworkResults,
     responses=schemas.build_problem_responses(404, 409),
     tags=["networks"],
-    description="What the solve that wrote this version produced.",
+    description=(
+        "What the solve that wrote this version produced. With `series=false` an output "
+        "series of more than one value is left out and none is read: the outputs are the "
+        "constants, the curves and each series of one value as a constant."
+    ),
 )
 def get_network_results(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
     version: VersionQuery = None,
+    series: Annotated[bool, Query()] = True,
 ) -> schemas.NetworkResults:
     """With no ``version`` this reports the most recently solved version, which is the
     current one when nothing was saved after the solve, and nothing once the axis has
     changed since it (``Project.get_results``).
     """
     holder = projects.get(project)
-    if version is None:
-        network = holder.get_results(name)
+    if series:
+        network = (
+            holder.get_results(name)
+            if version is None
+            else holder.get_network(name, version_id=version)
+        )
+        info, model = network.version_info, network.model
+        assert info is not None  # loaded from storage, so it was read at a version
     else:
-        network = holder.get_network(name, version_id=version)
-    info = network.version_info
-    assert info is not None  # loaded from storage, so it was read at a version
+        slim = holder.get_results_no_series(name, version_id=version)
+        info, model = slim.record.version, slim.results_model
     if info.status is not NetworkStatus.SUCCEEDED:
         raise NetworkNotSolvedError(holder.name, name, info.status.value)
-    result = build_run_result(network.model)
+    result = build_run_result(model)
+    outputs = build_outputs(result)
+    if not series:
+        for token, by_attribute in holder.read_single_value_outputs(
+            name, version_id=info.version_id
+        ).items():
+            for attribute, by_component in by_attribute.items():
+                outputs.setdefault(token, {}).setdefault(attribute, {}).update(by_component)
     return schemas.NetworkResults(
         version_id=info.version_id,
         authoring_run_id=info.authoring_run_id,
         objective=get_objective(result, f"network {name!r} in project {holder.name!r}"),
         snapshots=list(result.timesteps),
-        outputs=build_outputs(result),
+        outputs=outputs,
         constraints=build_constraint_results(result),
     )
 
