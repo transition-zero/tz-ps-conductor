@@ -9,19 +9,18 @@ import {
 	useState,
 } from "react";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
-import type { ComponentBody } from "#/sdk/generated/model/componentBody";
-import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
-import type { Network } from "#/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
-import { Textarea } from "#/ui/components/textarea";
 import {
 	accept,
 	type Completion,
 	completionAt,
 	offersFor,
-	underlined,
-	utf16Offset,
-} from "./constraint-expression";
+} from "#/lib/expressions/completion";
+import { underlined } from "#/lib/expressions/position";
+import type { ComponentBody } from "#/sdk/generated/model/componentBody";
+import type { ConstraintQuantity } from "#/sdk/generated/model/constraintQuantity";
+import type { Network } from "#/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "#/sdk/generated/registry/registry";
+import { Textarea } from "#/ui/components/textarea";
 
 interface Offer {
 	text: string;
@@ -62,7 +61,10 @@ export function ConstraintEditor({
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
 	const [selected, setSelected] = useState(0);
-	const completion = open ? completionAt(value, cursor) : undefined;
+	const completion = useMemo(
+		() => (open ? completionAt(value, cursor) : undefined),
+		[open, value, cursor],
+	);
 	const values = useValues(network, completion);
 	const offers = useMemo(
 		() => offersOf(completion, vocabulary, values),
@@ -117,10 +119,10 @@ export function ConstraintEditor({
 		}
 	};
 
-	const mark =
-		problemAt === undefined
-			? undefined
-			: underlined(value, utf16Offset(value, problemAt));
+	const mark = useMemo(
+		() => (problemAt === undefined ? undefined : underlined(value, problemAt)),
+		[value, problemAt],
+	);
 
 	return (
 		<div className="relative">
@@ -213,32 +215,37 @@ function offersOf(
 	if (completion === undefined) {
 		return [];
 	}
-	if (completion.kind === "quantity") {
-		const kinds = new Map(vocabulary.map(({ name, kind }) => [name, kind]));
+	const quantities = vocabulary.map((quantity) => {
+		const [type = "", attribute = ""] = quantity.name.split(".");
+		return { ...quantity, type, attribute };
+	});
+	if (completion.kind === "type") {
+		const types = [...new Set(quantities.map(({ type }) => type))];
+		return offersFor(completion, types).map((text) => ({ text }));
+	}
+	const held = quantities.filter(({ type }) => type === completion.type);
+	if (completion.kind === "attribute") {
+		const kinds = new Map(held.map(({ attribute, kind }) => [attribute, kind]));
 		return offersFor(completion, [...kinds.keys()]).map((text) => ({
 			text,
 			hint: kinds.get(text),
 		}));
 	}
 	if (completion.kind === "key") {
-		const quantity = vocabulary.find(
-			({ name }) => name === completion.quantity,
-		);
-		return offersFor(completion, quantity?.filter_keys ?? []).map((text) => ({
-			text,
-		}));
+		const keys = [...new Set(held.flatMap(({ filter_keys }) => filter_keys))];
+		return offersFor(completion, keys).map((text) => ({ text }));
 	}
 	return offersFor(completion, values).map((text) => ({ text }));
 }
 
-// The values the quantity's components hold for the filter key being completed, read
-// from the type's rows at the network's version.
+// The values the type's components hold for the filter key being completed, read from
+// the type's rows at the network's version.
 function useValues(
 	network: Network,
 	completion: Completion | undefined,
 ): string[] {
 	const wanted = completion?.kind === "value" ? completion : undefined;
-	const typeName = wanted?.quantity.split(".")[0];
+	const typeName = wanted?.type;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(network.framework),
 		enabled: wanted !== undefined,
