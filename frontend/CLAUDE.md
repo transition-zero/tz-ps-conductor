@@ -225,8 +225,8 @@ them is a review finding. Paths are under `src/`.
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
 | The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
 | A write's `If-Match`, and the refresh after it | `ifMatch`, `settle` | `features/series/series-write` |
-| A whole series and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
-| One attribute's series across a type, read whole in parts of at most `PART_VALUES` values and a short URL each, a longer single series in windows of `PART_VALUES` steps, sized by `{ steps }`; the parts of a set of names | `attributeSeriesQueryOptions`, `readAttributeSeries`, `PART_VALUES`, `seriesParts` | `features/series/series-read` |
+| A whole series, an input's or (at a named version) an output's, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
+| One attribute's series across a type, an input's or (at a named version, its holders from `…/results/series:index`) an output's, read whole in parts of at most `PART_VALUES` values and a short URL each, a longer single series in windows of `PART_VALUES` steps, sized by `{ steps }`; the parts of a set of names | `attributeSeriesQueryOptions`, `readAttributeSeries`, `PART_VALUES`, `seriesParts` | `features/series/series-read` |
 | A series CSV, its template, and reading a CSV | `seriesHeader`, `writeSeriesCsv`, `parseCsv`, `readLabels` | `features/series/csv` |
 | A column of values from a CSV | `readValueColumn`, `readValue`, `readSeriesHeader` | `features/series/csv` |
 | A CSV text cell guarded against formulas; every CSV writer and reader uses it | `guardFormula`, `unguardFormula` | `lib/formula-guard` |
@@ -249,7 +249,7 @@ them is a review finding. Paths are under `src/`.
 | Importing a sheet of columns for one attribute: each column matched to a component by name or pointed elsewhere, fitted once, written as one `PATCH` of at most `IMPORT_CAP` values from `series:index` alone; the fit's choices and notes shared with the load dialog; the load dialog's file check and cap | `ImportSheetDialog`, `IMPORT_CAP`, `FitSection`, `fileProblem`, `MAX_BYTES` | `features/series/import-sheet-dialog`, `import-sheet`, `fit-section`, `load-series-dialog` |
 | Writing many whole series as one `PATCH …/series` | `useSeriesPatch`, `SaveProblems` | `features/series/series-save` |
 | One attribute across a type as a CSV | `writeWideCsv` | `features/series/csv` |
-| Download CSV of the matched set: an input's written by the server at the shown version after saving the draft, an output's read whole from the results (capped at `DOWNLOAD_CAP` values); and Import a sheet | `DownloadMatchedButton`, `DOWNLOAD_CAP`, `ImportSheetButton`, `saveCsv` | `features/series/wide-series-actions` |
+| Download CSV of the matched set, written by the server at the shown version: an input's after saving the draft, an output's from `…/results/series:csv`; and Import a sheet | `DownloadMatchedButton`, `ImportSheetButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and its series to copy, the same attribute first | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, which edits one series in a grid of its timesteps | `SeriesSheet` | `features/series/series-sheet` |
 | Every series of one attribute, eight components at a time, an output's read-only: its search in the URL, its filters and its page | `AttributeSeriesPage`, `SERIES_SET`, `readSeriesSetSearch`, `filterFields`, `matchRows`, `pageOf` | `features/series/attribute-series-page`, `series-set` |

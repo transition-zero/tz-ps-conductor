@@ -407,6 +407,13 @@ class NetworkWarehouse(Protocol):
         one version and no genealogy (``NON_VERSIONED``)."""
         ...
 
+    @property
+    def has_unique_version_ids(self) -> bool:
+        """Whether a version id, once given, never names other content. False where a
+        network deleted and added again under its name gives its earlier ids again
+        (``POSTGRESQL`` numbers each network's versions)."""
+        ...
+
     def add(
         self,
         network: NetworkModel,
@@ -890,6 +897,9 @@ class AsyncNetworkWarehouse(Protocol):
 
     @property
     def keeps_history(self) -> bool: ...
+
+    @property
+    def has_unique_version_ids(self) -> bool: ...
 
     async def add(
         self,
