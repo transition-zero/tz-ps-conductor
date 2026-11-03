@@ -1,0 +1,95 @@
+# Bound to tests/steps/derived_value_results.py, with wordings from run_measures.py,
+# network_derived_values.py, component_updates.py, component_deletes.py, series_patch.py and
+# api_lifecycle.py, and run by tests/test_features.py.
+#
+# The two-bus network of run_measures.feature, over "t0" and "t1": wind at north runs at
+# its 20 MW, the cheaper gas at north at 20 MW of its 100 MW, and the dearer gas at south
+# stays off. Each bus's price is the gas at north's 50.
+
+Feature: Calculate a network's derived values from a solve's results
+
+  Scenario: A per-generator capacity factor comes back by component
+    Given a running API against an empty versioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "cf", "expression": "mean(Generator.p, over=time) / Generator.p_nom", "unit": "p.u."}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And derived value "cf" is in "p.u." over "components"
+    And derived value "cf" holds "gas_north: 0.2, gas_south: 0, wind_north: 1"
+
+  Scenario: A derived value takes the shape its expression gives
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}, {"name": "hourly", "expression": "sum(Generator.p, over=components)"}, {"name": "dispatch", "expression": "Generator[carrier=\"gas\"].p"}, {"name": "gas_north", "expression": "Generator[\"gas_north\"].p"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And the derived values name the timesteps "t0, t1"
+    And derived value "total" is the number 80
+    And derived value "hourly" is 40 then 40 over time
+    And derived value "dispatch" holds "gas_north: 20 then 20, gas_south: 0 then 0" over "components, time"
+    And derived value "gas_north" is 20 then 20 over time
+
+  Scenario: A derived value reads measures, and a reference one step away
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "wind_value", "expression": "sum(supply(Generator[carrier=\"wind\"]) * Generator.bus.marginal_price) / sum(supply(Generator[carrier=\"wind\"]))", "unit": "currency/MWh"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And derived value "wind_value" is the number 50
+
+  Scenario: A division by zero leaves a gap in that cell alone
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "per_mw", "expression": "Generator.p_nom / mean(Generator.p, over=time)"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And derived value "per_mw" holds "gas_north: 5, wind_north: 1" over "components"
+    And derived value "per_mw" has a gap for "gas_south"
+
+  Scenario: A run's results are read with the network's latest derived values
+    Given a running API against an empty versioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And "generators/gas_south" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 65.0}
+    And the derived values of the network are replaced with [{"name": "wind", "expression": "sum(Generator[carrier=\"wind\"].p)"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And the derived values are "wind"
+    And derived value "wind" is the number 40
+
+  Scenario: A derived value naming a component the run's version lacks is a gap
+    Given a running API against an empty versioned warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When {"component_type": "Generator", "name": "coal", "bus": "north", "p_nom": 10.0} is posted to "generators" of "acme"/"baseline"
+    And the derived values of the network are replaced with [{"name": "coal", "expression": "Generator[\"coal\"].p_nom"}, {"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values of the run are calculated
+    Then the API answers 200
+    And derived value "coal" is a gap
+    And derived value "total" is the number 80
+
+  Scenario Outline: A network's results are read with that version's derived values on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the derived values of the network are replaced with [{"name": "total", "expression": "sum(Generator.p)"}]
+    And the derived values of the network's results are calculated
+    Then the API answers 200
+    And the derived values name the version the network is at
+    And derived value "total" is the number 80
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A network that was never solved has no derived values to calculate
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the derived values of the network's results are calculated
+    Then the API answers 409
+    And the problem is a "network-not-solved"
+
+  Scenario: The derived values of a run that does not exist are not found
+    Given a running API against an empty warehouse
+    When the derived values of run "no-such-run" are calculated
+    Then the API answers 404
+    And the problem is a "run-not-found"

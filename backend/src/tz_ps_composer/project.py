@@ -29,6 +29,8 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
+    DerivedValueResults,
+    FloatArray,
     NetworkDocument,
     NetworkKey,
     NetworkModel,
@@ -40,14 +42,23 @@ from tz_ps_models import (
     ProjectRecord,
     RunValuesQuery,
     RunValueTable,
+    SeriesIdentity,
     SeriesIndex,
+    SeriesSelection,
     VersionId,
     VersionInfo,
     parse_network_no_series,
+    parse_network_without_series,
 )
+from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
 from tz_ps_composer.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_composer.derived_value_results import (
+    VersionValues,
+    build_derived_value_results,
+    read_staged_series,
+)
 from tz_ps_composer.errors import (
     ComponentNotFoundError,
     NetworkNotSolvedError,
@@ -422,6 +433,65 @@ class Project:
         return self._warehouse.networks.read_run_values(
             NetworkKey(project=self.name, name=name), query, version_id=version_id
         )
+
+    def calculate_derived_values(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        derived_values: Sequence[DerivedValue] | None = None,
+    ) -> DerivedValueResults:
+        """``derived_values``, by default the version's own, worked out from the results
+        of ``version_id``, by default the version ``get_results`` answers. Only the series
+        and measures each expression names are read.
+
+        A derived value the version cannot resolve, such as one naming an attribute its
+        framework lacks, answers its problem instead of cells. Raises
+        NetworkNotSolvedError for a version that holds no successful solve, and what
+        ``get_network`` raises.
+        """
+        if version_id is None:
+            version_id = self._find_results_info(
+                name, run_id=None, parent_version_id=None
+            ).version_id
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key, version_id=version_id)
+        record = stored.record
+        if record.version.status is not NetworkStatus.SUCCEEDED:
+            raise NetworkNotSolvedError(self.name, name, record.version.status.value)
+        read_at = record.version.version_id
+        lookup = get_framework_or_fallback(record.framework_name).build_value_lookup(
+            parse_network_without_series(stored.document)
+        )
+        values = (
+            None
+            if lookup is None
+            else VersionValues(
+                lookup,
+                len(record.timesteps),
+                lambda selection: self._read_result_series(record, selection),
+                lambda query: self.read_run_values(name, query, version_id=read_at),
+            )
+        )
+        held = record.derived_values if derived_values is None else tuple(derived_values)
+        return DerivedValueResults(
+            record, build_derived_value_results(held, record.framework_name, values)
+        )
+
+    def _read_result_series(
+        self, record: NetworkRecord, selection: SeriesSelection
+    ) -> dict[SeriesIdentity, FloatArray]:
+        staging = self._build_staging(record.framework_name, None)
+        try:
+            self._warehouse.networks.write_input_series(
+                record.key,
+                staging.staged_parquet,
+                version_id=record.version.version_id,
+                selection=selection,
+            )
+            return read_staged_series(staging, len(record.timesteps))
+        finally:
+            staging.discard()
 
     def has_results(
         self,

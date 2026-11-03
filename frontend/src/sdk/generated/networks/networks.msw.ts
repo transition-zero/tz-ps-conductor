@@ -63,6 +63,7 @@ import type {
 
 import type {
   ConstraintCheck,
+  DerivedValueResults,
   Network,
   NetworkConstraints,
   NetworkCopy,
@@ -92,6 +93,7 @@ import {
   getCopyNetworkResponseMock,
   getCreateNetworkResponseMock,
   getDeleteNetworkSeriesItemResponseMock,
+  getGetNetworkDerivedValueResultsResponseMock,
   getGetNetworkOutputSeriesCsvResponseMock,
   getGetNetworkOutputSeriesIndexResponseMock,
   getGetNetworkOutputSeriesItemResponseMock,
@@ -115,7 +117,7 @@ import {
   getWriteNetworkTimestepsResponseMock
 } from './networks.faker.ts';
 
-export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getCopyNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getWriteNetworkConstraintsResponseMock, getWriteNetworkDerivedValuesResponseMock, getCheckNetworkConstraintsResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesCsvResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getCompareNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getRestoreNetworkVersionResponseMock, getGetNetworkResultsResponseMock, getGetNetworkOutputSeriesResponseMock, getGetNetworkOutputSeriesIndexResponseMock, getGetNetworkOutputSeriesCsvResponseMock, getGetNetworkOutputSeriesItemResponseMock } from './networks.faker.ts';
+export { getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getCopyNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getWriteNetworkConstraintsResponseMock, getWriteNetworkDerivedValuesResponseMock, getCheckNetworkConstraintsResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesCsvResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getCompareNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getRestoreNetworkVersionResponseMock, getGetNetworkResultsResponseMock, getGetNetworkDerivedValueResultsResponseMock, getGetNetworkOutputSeriesResponseMock, getGetNetworkOutputSeriesIndexResponseMock, getGetNetworkOutputSeriesCsvResponseMock, getGetNetworkOutputSeriesItemResponseMock } from './networks.faker.ts';
 
 
 export const getListNetworksMockHandler = (overrideResponse?: NetworkPage | ((info: Parameters<HttpResponseResolver<{ project: string }>>[0]) => Promise<NetworkPage> | NetworkPage), options?: RequestHandlerOptions) => {
@@ -393,6 +395,18 @@ export const getGetNetworkResultsMockHandler = (overrideResponse?: NetworkResult
   }, options)
 }
 
+export const getGetNetworkDerivedValueResultsMockHandler = (overrideResponse?: DerivedValueResults | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => Promise<DerivedValueResults> | DerivedValueResults), options?: RequestHandlerOptions) => {
+  return http.get<{ project: string; name: string }>('*/projects/:project/networks/:name/results/derived-values', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetNetworkDerivedValueResultsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
 export const getGetNetworkOutputSeriesMockHandler = (overrideResponse?: NetworkSeries | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => Promise<NetworkSeries> | NetworkSeries), options?: RequestHandlerOptions) => {
   return http.get<{ project: string; name: string }>('*/projects/:project/networks/:name/results/series', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => {
 
@@ -465,6 +479,7 @@ export const getNetworksMock = () => [
   getGetNetworkVersionMockHandler(),
   getRestoreNetworkVersionMockHandler(),
   getGetNetworkResultsMockHandler(),
+  getGetNetworkDerivedValueResultsMockHandler(),
   getGetNetworkOutputSeriesMockHandler(),
   getGetNetworkOutputSeriesIndexMockHandler(),
   getGetNetworkOutputSeriesCsvMockHandler(),

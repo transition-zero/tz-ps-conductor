@@ -3,6 +3,7 @@ from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
+from tz_ps_expressions import ValueLookup
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -24,6 +25,7 @@ from tz_ps_pypsa.constraint_check import (
     list_derived_problems,
     list_quantity_match_counts,
 )
+from tz_ps_pypsa.constraint_forms import NetworkLookup
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.parameters import list_parameter_types
@@ -67,6 +69,9 @@ class PyPSAFramework(Framework):
         self, network: NetworkModel, derived_values: Sequence[DerivedValue]
     ) -> list[ConstraintProblem]:
         return list_derived_problems(network, derived_values)
+
+    def build_value_lookup(self, network: NetworkModel) -> ValueLookup:
+        return NetworkLookup(network)
 
     def count_constraint_matches(
         self, network: NetworkModel, constraints: Sequence[CustomConstraint]

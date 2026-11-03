@@ -75,7 +75,8 @@ def _find_target(parameter_type: ParameterType | None) -> str | None:
 
 
 class NetworkLookup:
-    """What the checker reads of PyPSA's registry and of one network."""
+    """What the checker and a derived value's calculation read of PyPSA's registry and of
+    one network."""
 
     def __init__(self, network: NetworkModel) -> None:
         self._network = network
@@ -123,6 +124,18 @@ class NetworkLookup:
         declared = _find_type(component.component_type)
         found = None if declared is None else declared.find_parameter_type(attribute)
         return None if found is None else found.default
+
+    def read_value(self, component_type: str, name: str, attribute: str) -> object:
+        component = self.find_component(component_type, name)
+        if component is None:
+            return None
+        declared = _find_type(component_type)
+        if declared is not None:
+            attribute = build_filter_attributes(declared).get(attribute, attribute)
+        held = component.find_value(attribute)
+        if isinstance(held, float):
+            return held
+        return self.read(component, attribute)
 
     def _list_components(self, component_type: str) -> dict[str, ComponentModel]:
         if component_type not in self._by_type:

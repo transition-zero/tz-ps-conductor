@@ -62,7 +62,10 @@ import {
 import type {
   CellValues,
   ConstraintCheck,
+  ConstraintCheckProblem,
   CopiedFrom,
+  DerivedValueCells,
+  DerivedValueResults,
   Network,
   NetworkPage,
   NetworkResults,
@@ -177,6 +180,12 @@ export const getGetNetworkResultsResponseMock = (overrideResponse: Partial<Extra
       }
       }
       }, constraints: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), dual: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),{...getGetNetworkResultsResponseCellValuesMock()},null,]), binding: faker.helpers.arrayElement([faker.datatype.boolean(),{...getGetNetworkResultsResponseCellValuesMock()},])})), undefined]), ...overrideResponse})
+
+export const getGetNetworkDerivedValueResultsResponseDerivedValueCellsMock = (overrideResponse: Partial<DerivedValueCells> = {}): DerivedValueCells => ({...{dimensions: faker.helpers.arrayElements(['components','time'] as const), rows: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), component: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), total: faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]), values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]))),null,])}))}, ...overrideResponse});
+
+export const getGetNetworkDerivedValueResultsResponseConstraintCheckProblemMock = (overrideResponse: Partial<ConstraintCheckProblem> = {}): ConstraintCheckProblem => ({...{severity: faker.helpers.arrayElement(Object.values(ProblemSeverity)), message: faker.string.alpha({length: {min: 10, max: 20}}), position: faker.helpers.arrayElement([faker.number.int(), null])}, ...overrideResponse});
+
+export const getGetNetworkDerivedValueResultsResponseMock = (overrideResponse: Partial<Extract<DerivedValueResults, object>> = {}): DerivedValueResults => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), derived_values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), expression: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.string.alpha({length: {min: 10, max: 20}}), value: faker.helpers.arrayElement([{...getGetNetworkDerivedValueResultsResponseDerivedValueCellsMock()},null,]), problem: faker.helpers.arrayElement([{...getGetNetworkDerivedValueResultsResponseConstraintCheckProblemMock()},null,])})), ...overrideResponse})
 
 export const getGetNetworkOutputSeriesResponseMock = (overrideResponse: Partial<Extract<NetworkSeries, object>> = {}): NetworkSeries => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), series: {
         [faker.string.alphanumeric(5)]: {

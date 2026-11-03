@@ -1,0 +1,217 @@
+"""Derived values worked out from one solved version: its document for the static values
+and the filters, and DuckDB reads of only the series and measures an expression names."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING
+
+import numpy as np
+from tz_ps_datawarehouse import RunValuesNotKeptError
+from tz_ps_expressions import (
+    AttributeFacts,
+    Cells,
+    ConstraintCheckError,
+    ConstraintSyntaxError,
+    Measure,
+    Quantity,
+    Selection,
+    ValueLookup,
+    calculate_derived_value,
+    parse_derived_value,
+)
+from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
+    ConstraintProblem,
+    DerivedValue,
+    DerivedValueResult,
+    RunValuesQuery,
+    RunValueTable,
+    SeriesIdentity,
+    SeriesSelection,
+)
+
+from tz_ps_composer.series_patch import SeriesChangeStaging, _apply_limits
+
+if TYPE_CHECKING:
+    import numpy.typing as npt
+
+SeriesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
+RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
+
+_NO_MEASURES = "This server keeps no measures, so this can't be calculated."
+
+
+class VersionValues:
+    """What a calculation reads of one solved version."""
+
+    def __init__(
+        self,
+        lookup: ValueLookup,
+        timestep_count: int,
+        read_series: SeriesReader,
+        read_run_values: RunValuesReader,
+    ) -> None:
+        self._lookup = lookup
+        self._timestep_count = timestep_count
+        self._read_series = read_series
+        self._read_run_values = read_run_values
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return self._lookup.find_attribute(component_type, attribute)
+
+    def has_network(self) -> bool:
+        return self._lookup.has_network()
+
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        return self._lookup.list_matches(quantity)
+
+    @property
+    def timestep_weights(self) -> npt.NDArray[np.float64]:
+        """Every timestep stands for one hour until a network stores its weightings."""
+        return np.ones(self._timestep_count)
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        width = self._timestep_count if is_over_time else 1
+        values = np.zeros((len(names), width))
+        is_held = np.zeros((len(names), width), dtype=np.bool_)
+        held = {name for name in names if name is not None}
+        series = (
+            self._read_series(
+                SeriesSelection(
+                    component_types=frozenset({component_type}),
+                    attributes=frozenset({attribute}),
+                    component_names=frozenset(held),
+                    includes_results=True,
+                )
+            )
+            if is_over_time and held
+            else {}
+        )
+        for row, name in enumerate(names):
+            if name is None:
+                continue
+            found: npt.NDArray[np.float64] | float | None = series.get(
+                SeriesIdentity(component_type, name, attribute)
+            )
+            if found is None:
+                found = _as_number(self._lookup.read_value(component_type, name, attribute))
+            if found is not None:
+                values[row] = found
+                is_held[row] = ~np.isnan(values[row])
+        return values, is_held
+
+    def read_references(
+        self, component_type: str, attribute: str, names: Sequence[str]
+    ) -> list[str | None]:
+        held = (self._lookup.read_value(component_type, name, attribute) for name in names)
+        return [None if target is None else str(target) for target in held]
+
+    def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
+        filters: dict[str, frozenset[str]] = {}
+        names: list[str] | None = None
+        if selection is not None:
+            names = self._lookup.list_matches(selection)
+            filters = {
+                COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
+                COMPONENT_KEY: frozenset(names),
+            }
+        table = self._read_run_values(
+            RunValuesQuery(
+                names=frozenset({measure.name}),
+                filters=filters,
+                group_by=(COMPONENT_TYPE_KEY, COMPONENT_KEY),
+                is_over_time=measure.is_over_time,
+            )
+        )
+        by_name = {str(group.group[1]): group for group in table.groups}
+        if names is None:
+            names = list(by_name)
+            types = tuple(str(by_name[name].group[0]) for name in names)
+        else:
+            assert selection is not None
+            types = (selection.component_type,) * len(names)
+        width = self._timestep_count if measure.is_over_time else 1
+        values = np.zeros((len(names), width))
+        is_held = np.zeros((len(names), width), dtype=np.bool_)
+        for row, name in enumerate(names):
+            group = by_name.get(name)
+            if group is None:
+                continue
+            values[row] = group.total if group.values is None else group.values
+            is_held[row] = True
+        return Cells(values, is_held, tuple(names), types, measure.is_over_time)
+
+
+def build_derived_value_results(
+    derived_values: Sequence[DerivedValue],
+    framework_name: str,
+    values: VersionValues | None,
+) -> tuple[DerivedValueResult, ...]:
+    """Each derived value's cells, or the problem that leaves it with none; one problem
+    never costs another derived value its cells. ``values`` None is a framework whose
+    derived values cannot be calculated yet."""
+    return tuple(
+        _build_result(index, held, framework_name, values)
+        for index, held in enumerate(derived_values)
+    )
+
+
+def _build_result(
+    index: int, held: DerivedValue, framework_name: str, values: VersionValues | None
+) -> DerivedValueResult:
+    if values is None:
+        message = f"Derived values can't be calculated on {framework_name} yet."
+        return DerivedValueResult(held, None, ConstraintProblem(index, held.name, message))
+    try:
+        expression = parse_derived_value(held.expression)
+        return DerivedValueResult(held, calculate_derived_value(expression, values, framework_name))
+    except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
+        problem = ConstraintProblem(index, held.name, refusal.message, refusal.position)
+    except RunValuesNotKeptError:
+        problem = ConstraintProblem(index, held.name, _NO_MEASURES)
+    return DerivedValueResult(held, None, problem)
+
+
+def read_staged_series(
+    staging: SeriesChangeStaging, timestep_count: int
+) -> dict[SeriesIdentity, npt.NDArray[np.float64]]:
+    """Each series the staged parquet holds, as one array of the time axis's length, with
+    no number becoming a Python float. A timestep a series holds no value at is NaN."""
+    import duckdb
+    from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
+
+    ordering = "component_type, component_name, attribute"
+    with duckdb.connect() as connection:
+        _apply_limits(connection, staging.limits)
+        connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_parquet))
+        identities = connection.execute(
+            f"SELECT {ordering} FROM read_parquet('{SERIES_URL}') GROUP BY ALL ORDER BY ALL"
+        ).fetchall()
+        found = connection.execute(
+            f"SELECT dense_rank() OVER (ORDER BY {ordering}) - 1 AS series, timestep_index, value "
+            f"FROM read_parquet('{SERIES_URL}')"
+        ).fetchnumpy()
+    arrays = np.full((len(identities), timestep_count), np.nan)
+    indexes = np.asarray(found["timestep_index"], dtype=np.int64)
+    kept = indexes < timestep_count
+    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = np.asarray(
+        found["value"], dtype=np.float64
+    )[kept]
+    return {
+        SeriesIdentity(str(component_type), str(name), str(attribute)): arrays[row]
+        for row, (component_type, name, attribute) in enumerate(identities)
+    }
+
+
+def _as_number(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)

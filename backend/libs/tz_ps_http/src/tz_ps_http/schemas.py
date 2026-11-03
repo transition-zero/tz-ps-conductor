@@ -943,6 +943,39 @@ class RunResults(BaseModel):
     constraints: list[ConstraintResult] = []
 
 
+class DerivedValueCellRow(BaseModel):
+    """As a constraint's ``CellRow``, where a cell holding no value, such as a division by
+    zero, is null."""
+
+    component_type: str | None
+    component: str | None
+    total: ExtendedFloat | None
+    values: list[ExtendedFloat | None] | None
+
+
+class DerivedValueCells(BaseModel):
+    dimensions: list[Dimension]
+    rows: list[DerivedValueCellRow]
+
+
+class DerivedValueResult(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    description: str
+    value: DerivedValueCells | None
+    """Null where ``problem`` says why the value could not be worked out."""
+    problem: ConstraintCheckProblem | None
+
+
+class DerivedValueResults(BaseModel):
+    version_id: str
+    """The version whose results were read."""
+    authoring_run_id: str | None
+    timesteps: list[str]
+    derived_values: list[DerivedValueResult]
+
+
 class MeasureQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

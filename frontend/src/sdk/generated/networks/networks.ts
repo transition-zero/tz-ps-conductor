@@ -79,7 +79,9 @@ import type {
   CompareNetworkVersionsParams,
   ConstraintCheck,
   DeleteNetworkSeriesItemParams,
+  DerivedValueResults,
   Error,
+  GetNetworkDerivedValueResultsParams,
   GetNetworkOutputSeriesIndexParams,
   GetNetworkOutputSeriesItemParams,
   GetNetworkOutputSeriesParams,
@@ -3302,6 +3304,198 @@ export function useGetNetworkResultsSuspense<TData = Awaited<ReturnType<typeof g
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetNetworkResultsSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkDerivedValueResultsUrl = (project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results/derived-values?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/results/derived-values`
+}
+
+/**
+ * The version's own derived values, worked out from the results of the solve
+ * that wrote it. With no `version`, the version `GET …/results` answers. A
+ * derived value that cannot be worked out answers its problem in place of a
+ * value. Only the series and measures each expression names are read.
+ * @summary The version's derived values, worked out from its results.
+ */
+export const getNetworkDerivedValueResults = async (project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
+
+  return customFetch<DerivedValueResults>(getGetNetworkDerivedValueResultsUrl(project,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetNetworkDerivedValueResultsQueryKey = (project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams,) => {
+    return [
+    `/projects/${project}/networks/${name}/results/derived-values`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetNetworkDerivedValueResultsQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkDerivedValueResultsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>> = ({ signal }) => getNetworkDerivedValueResults(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetNetworkDerivedValueResultsQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>>
+export type GetNetworkDerivedValueResultsQueryError = ErrorType<Error>
+
+
+export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkDerivedValueResultsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkDerivedValueResults>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkDerivedValueResults>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getNetworkDerivedValueResults>>,
+          TError,
+          Awaited<ReturnType<typeof getNetworkDerivedValueResults>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary The version's derived values, worked out from its results.
+ */
+
+export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkDerivedValueResultsQueryOptions(project,name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetNetworkDerivedValueResultsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetNetworkDerivedValueResultsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>> = ({ signal }) => getNetworkDerivedValueResults(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetNetworkDerivedValueResultsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>>
+export type GetNetworkDerivedValueResultsSuspenseQueryError = ErrorType<Error>
+
+
+export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params: undefined |  GetNetworkDerivedValueResultsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary The version's derived values, worked out from its results.
+ */
+
+export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
+ project: string,
+    name: string,
+    params?: GetNetworkDerivedValueResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetNetworkDerivedValueResultsSuspenseQueryOptions(project,name,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

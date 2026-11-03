@@ -38,6 +38,12 @@ from tz_ps_expressions.errors import (
     ConstraintError,
     ConstraintSyntaxError,
 )
+from tz_ps_expressions.evaluation import (
+    Cells,
+    ValueLookup,
+    ValueSource,
+    calculate_derived_value,
+)
 from tz_ps_expressions.kinds import AttributeKind
 from tz_ps_expressions.measures import (
     MEASURES,
@@ -56,6 +62,7 @@ __all__ = [
     "AttributeFacts",
     "AttributeKind",
     "COMPONENTS",
+    "Cells",
     "Call",
     "Constant",
     "ConstraintCheckError",
@@ -77,9 +84,12 @@ __all__ = [
     "Shape",
     "TIME",
     "Term",
+    "ValueLookup",
+    "ValueSource",
     "as_linear_constraint",
     "build_constraint_shape",
     "build_derived_shape",
+    "calculate_derived_value",
     "find_new_form_position",
     "is_one_name",
     "iterate_references",

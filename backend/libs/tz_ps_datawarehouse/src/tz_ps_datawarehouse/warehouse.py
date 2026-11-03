@@ -660,7 +660,8 @@ class NetworkWarehouse(Protocol):
         object in ``SERIES_COLUMNS``, and answer that version's record.
 
         Every input series the selection keeps is written, whether the version holds it
-        in its document or apart from it; no output a solve wrote is. An implementer
+        in its document or apart from it; an output a solve wrote is written only where
+        the selection ``includes_results``. An implementer
         copies parquet to parquet, so none of a stored series' numbers becomes a Python
         object, and reads the record and the series in one step, so the record names the
         version the series came from. A version holding no such series writes an object

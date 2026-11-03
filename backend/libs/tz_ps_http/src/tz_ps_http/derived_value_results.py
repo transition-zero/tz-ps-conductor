@@ -1,0 +1,79 @@
+"""Derived values as ``GET …/results/derived-values`` and ``GET /runs/{id}/derived-values``
+answer them."""
+
+from __future__ import annotations
+
+import math
+
+from tz_ps_expressions import Cells
+from tz_ps_models import (
+    DerivedValueResult,
+    DerivedValueResults,
+    Dimension,
+    ExtendedFloat,
+    ProblemSeverity,
+)
+
+from tz_ps_http.schemas import (
+    ConstraintCheckProblem,
+    DerivedValueCellRow,
+    DerivedValueCells,
+)
+from tz_ps_http.schemas import DerivedValueResult as DerivedValueResultBody
+from tz_ps_http.schemas import DerivedValueResults as DerivedValueResultsBody
+
+
+def build_derived_value_results(results: DerivedValueResults) -> DerivedValueResultsBody:
+    record = results.record
+    return DerivedValueResultsBody(
+        version_id=record.version.version_id,
+        authoring_run_id=record.version.authoring_run_id,
+        timesteps=list(record.timesteps),
+        derived_values=[_build_result(result) for result in results.results],
+    )
+
+
+def _build_result(result: DerivedValueResult) -> DerivedValueResultBody:
+    held = result.derived_value
+    problem = result.problem
+    return DerivedValueResultBody(
+        name=held.name,
+        expression=held.expression,
+        unit=held.unit,
+        description=held.description,
+        value=None if result.cells is None else _build_cells(result.cells),
+        problem=None
+        if problem is None
+        else ConstraintCheckProblem(
+            severity=ProblemSeverity.ERROR, message=problem.message, position=problem.position
+        ),
+    )
+
+
+def _build_cells(cells: Cells) -> DerivedValueCells:
+    """A row's total is the sum of its held cells over time, or the cell itself where the
+    value does not vary over time; a row holding no cell has none."""
+    dimensions = [
+        *([Dimension.COMPONENTS] if cells.components is not None else []),
+        *([Dimension.TIME] if cells.has_time else []),
+    ]
+    names = cells.components if cells.components is not None else (None,)
+    types = cells.component_types or (None,) * len(names)
+    rows = []
+    for row, (component_type, name) in enumerate(zip(types, names, strict=True)):
+        values = cells.values[row]
+        is_held = cells.is_held[row]
+        listed: list[ExtendedFloat | None] = [
+            float(value) if held else None
+            for value, held in zip(values.tolist(), is_held.tolist(), strict=True)
+        ]
+        total = math.fsum(float(value) for value in values[is_held]) if is_held.any() else None
+        rows.append(
+            DerivedValueCellRow(
+                component_type=component_type,
+                component=name,
+                total=total,
+                values=listed if cells.has_time else None,
+            )
+        )
+    return DerivedValueCells(dimensions=dimensions, rows=rows)
