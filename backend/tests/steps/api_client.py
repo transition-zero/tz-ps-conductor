@@ -111,14 +111,21 @@ def build_client(
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
 
+def use_storage(monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]) -> None:
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
+    clear_dependencies()
+
+
 # Through the config, not a dependency override, so the app's runner shares the routes'
 # backend.
 def build_client_on(
-    stack: ExitStack, monkeypatch: pytest.MonkeyPatch, storage: Mapping[str, str]
+    stack: ExitStack,
+    monkeypatch: pytest.MonkeyPatch,
+    storage: Mapping[str, str],
+    overrides: Mapping[Callable[..., Any], Callable[[], Any]] | None = None,
 ) -> TestClient:
-    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": dict(storage)}))
-    clear_dependencies()
-    return build_client(stack)
+    use_storage(monkeypatch, storage)
+    return build_client(stack, overrides)
 
 
 def build_config(
