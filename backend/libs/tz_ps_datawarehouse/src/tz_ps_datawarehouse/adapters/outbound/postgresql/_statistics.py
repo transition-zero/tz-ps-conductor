@@ -55,5 +55,5 @@ async def update_statistics(engine: AsyncEngine, tables: Sequence[Table]) -> Non
         async with engine.connect() as connection:
             autocommit = await connection.execution_options(isolation_level="AUTOCOMMIT")
             await autocommit.exec_driver_sql(_ANALYZE.format(tables=names))
-    except (SQLAlchemyError, TimeoutError) as failure:
+    except (SQLAlchemyError, OSError) as failure:
         logger.warning("did not analyze %s after a save: %s", names, failure)
