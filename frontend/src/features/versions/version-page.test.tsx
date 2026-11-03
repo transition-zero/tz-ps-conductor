@@ -1,4 +1,4 @@
-import { http } from "msw";
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { getListComponentsMockHandler } from "#/sdk/generated/components/components.msw";
@@ -7,7 +7,7 @@ import type { NetworkVersion } from "#/sdk/generated/model/networkVersion";
 import {
 	getCopyNetworkMockHandler,
 	getGetNetworkMockHandler,
-	getGetNetworkResultsMockHandler,
+	getGetNetworkOutputSeriesIndexMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkVersionMockHandler,
 	getListNetworksMockHandler,
@@ -76,6 +76,8 @@ function atVersion(versionId: string | null): Network {
 
 function serveVersions(items: NetworkVersion[] = [V4, V3]) {
 	const componentReads: URL[] = [];
+	const resultReads: URL[] = [];
+	const outputSeriesReads: URL[] = [];
 	server.use(
 		getGetNetworkMockHandler(({ request }) =>
 			atVersion(new URL(request.url).searchParams.get("version")),
@@ -110,16 +112,30 @@ function serveVersions(items: NetworkVersion[] = [V4, V3]) {
 			);
 		}),
 		getGetNetworkSeriesIndexMockHandler({ version_id: "v-3", series: {} }),
-		getGetNetworkResultsMockHandler({
+		getGetNetworkOutputSeriesIndexMockHandler({
 			version_id: "v-3",
-			authoring_run_id: RUN_ID,
-			objective: 1,
-			snapshots: ["t1", "t2", "t3"],
-			outputs: {},
+			series: {},
 		}),
+		http.get("*/projects/:project/networks/:name/results", ({ request }) => {
+			resultReads.push(new URL(request.url));
+			return HttpResponse.json({
+				version_id: "v-3",
+				authoring_run_id: RUN_ID,
+				objective: 1,
+				snapshots: ["t1", "t2", "t3"],
+				outputs: {},
+			});
+		}),
+		http.get(
+			"*/projects/:project/networks/:name/results/series",
+			({ request }) => {
+				outputSeriesReads.push(new URL(request.url));
+				return HttpResponse.json({});
+			},
+		),
 		getGetRunMockHandler(run(RUN_ID, { status: "succeeded", objective: 1 })),
 	);
-	return componentReads;
+	return { componentReads, resultReads, outputSeriesReads };
 }
 
 test("a version's page names its number, title, description, time, status and authoring run", async () => {
@@ -153,7 +169,7 @@ test("a version's page names its number, title, description, time, status and au
 
 test("a version's component counts link to each type's grid, read-only at that version", async () => {
 	// Arrange
-	const componentReads = serveVersions();
+	const { componentReads } = serveVersions();
 	await renderWithRouter({ initialLocation: VERSION_PAGE });
 	const rail = within(
 		await screen.findByRole("navigation", { name: "Components" }),
@@ -172,6 +188,26 @@ test("a version's component counts link to each type's grid, read-only at that v
 	expect(screen.queryByRole("textbox", { name: "V Nom" })).toBeNull();
 	expect(componentReads.at(-1)?.pathname).toMatch(/\/components\/buses$/);
 	expect(componentReads.at(-1)?.searchParams.get("version")).toBe("v-3");
+});
+
+test("a version's grid reads the results without series and no output series", async () => {
+	// Arrange
+	const { resultReads, outputSeriesReads } = serveVersions();
+	await renderWithRouter({ initialLocation: VERSION_PAGE });
+	const rail = within(
+		await screen.findByRole("navigation", { name: "Components" }),
+	);
+
+	// Act
+	await userEvent.click(await rail.findByRole("link", { name: /^Bus\s*1$/ }));
+	await screen.findByTestId(gridTestId.cell("ES1", "v_nom"));
+
+	// Assert
+	expect(resultReads.length).toBeGreaterThan(0);
+	for (const read of resultReads) {
+		expect(read.searchParams.get("series")).toBe("false");
+	}
+	expect(outputSeriesReads).toEqual([]);
 });
 
 test("an older version offers compare with current, which compares it with the current version", async () => {

@@ -1711,6 +1711,19 @@ class TestDelete:
         assert info.version_number == 1
         assert [version.version_id for version in stored.list_versions(KEY)] == [info.version_id]
 
+    def test_a_recreated_network_gives_an_earlier_version_id_again_only_where_the_warehouse_says(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        earlier = stored.get_record(KEY).version.version_id
+        stored.delete(KEY)
+
+        # Act
+        info = stored.add(_network(), "create network")
+
+        # Assert
+        assert (info.version_id != earlier) is stored.has_unique_version_ids
+
     def test_the_emptied_project_can_be_deleted(
         self, stored: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:

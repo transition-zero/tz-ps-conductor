@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import json
 import tracemalloc
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import ComponentModel, NetworkModel, ProjectModel
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
 
+from tests.support.solved_versions import write_solved_version
 from tz_ps_composer import Project
 from tz_ps_composer.dependencies import get_warehouse
 from tz_ps_composer.series_csv import ROW_BLOCK
@@ -44,7 +46,7 @@ _PROJECT = "acme"
 _NAMES = tuple(f"gen_{index}" for index in range(GENERATORS))
 
 
-def _create_network(name: str, timesteps: int) -> None:
+def _build_network(name: str, timesteps: int) -> NetworkModel:
     network = NetworkModel(
         project_name=_PROJECT,
         name=name,
@@ -60,10 +62,25 @@ def _create_network(name: str, timesteps: int) -> None:
             "bus": _BUS,
         }
         network.add_or_replace(ComponentModel(**attributes))
-    get_warehouse().networks.add(network, "create network")
+    return network
+
+
+def _create_network(name: str, timesteps: int) -> None:
+    get_warehouse().networks.add(_build_network(name, timesteps), "create network")
     values = [_EIGHTEEN_CHARACTER_VALUE] * timesteps
     body = json.dumps({"generators": {"p_max_pu": dict.fromkeys(_NAMES, values)}})
     Project.get(_PROJECT).write_series(name, [body.encode("utf-8")], title="update series")
+
+
+def _create_solved_network(name: str, timesteps: int) -> None:
+    """Each generator holds an output ``p`` and no input series."""
+    get_warehouse().networks.add(_build_network(name, timesteps), "create network")
+    write_solved_version(
+        NetworkKey(project=_PROJECT, name=name),
+        _NAMES,
+        [f"t{index}" for index in range(timesteps)],
+        _EIGHTEEN_CHARACTER_VALUE,
+    )
 
 
 def _iterate_chunks(name: str) -> Any:
@@ -77,12 +94,23 @@ def _iterate_chunks(name: str) -> Any:
     ).iterate_csv()
 
 
-def _measure_the_chunks(name: str) -> int:
+def _iterate_output_chunks(name: str) -> Any:
+    project = Project.get(_PROJECT)
+    return project.read_output_series_csv(
+        name,
+        url_token="generators",
+        attribute="p",
+        component_names=_NAMES,
+        version_id=project.get_network_record(name).version.version_id,
+    ).iterate_csv()
+
+
+def _measure_the_chunks(name: str, iterate: Callable[[str], Any] = _iterate_chunks) -> int:
     """The peak after the header, so the first query's own cost is not counted. The lower
     of two reads is kept, so a cost the process pays once counts in at most one."""
     peaks = []
     for _ in range(2):
-        chunks = _iterate_chunks(name)
+        chunks = iterate(name)
         next(chunks)
         tracemalloc.start()
         try:
@@ -99,6 +127,13 @@ def stored_networks() -> None:
     get_warehouse().projects.create(ProjectModel(name=_PROJECT))
     _create_network("short", SHORT_TIMESTEP_COUNT)
     _create_network("long", LONG_TIMESTEP_COUNT)
+
+
+@pytest.fixture
+def solved_networks() -> None:
+    get_warehouse().projects.create(ProjectModel(name=_PROJECT))
+    _create_solved_network("short", SHORT_TIMESTEP_COUNT)
+    _create_solved_network("long", LONG_TIMESTEP_COUNT)
 
 
 def test_the_peak_does_not_grow_with_the_length_of_the_time_axis(stored_networks: None) -> None:
@@ -126,3 +161,28 @@ def test_the_long_file_really_carries_every_value(stored_networks: None) -> None
 
 def test_the_long_file_takes_many_blocks() -> None:
     assert LONG_TIMESTEP_COUNT > 10 * ROW_BLOCK
+
+
+def test_the_output_file_peak_does_not_grow_with_the_length_of_the_time_axis(
+    solved_networks: None,
+) -> None:
+    # Act
+    short = _measure_the_chunks("short", _iterate_output_chunks)
+    long = _measure_the_chunks("long", _iterate_output_chunks)
+
+    # Assert
+    assert long - short < _GROWTH_ALLOWANCE, (
+        f"{SHORT_TIMESTEP_COUNT} timesteps of outputs peaked at {short} bytes and "
+        f"{LONG_TIMESTEP_COUNT} at {long}, a growth of {long - short}"
+    )
+
+
+def test_the_long_output_file_really_carries_every_value(solved_networks: None) -> None:
+    """Guards the test above, which an empty file would also satisfy."""
+    # Act
+    text = b"".join(_iterate_output_chunks("long")).decode("utf-8")
+
+    # Assert
+    rows = text.split("\r\n")
+    assert len(rows) == 1 + LONG_TIMESTEP_COUNT
+    assert rows[-1] == ",".join([f"t{LONG_TIMESTEP_COUNT - 1}", *["0.3333333333333333"] * 20])
