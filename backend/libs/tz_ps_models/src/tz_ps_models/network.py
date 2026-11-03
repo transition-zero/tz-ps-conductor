@@ -49,6 +49,11 @@ from tz_ps_models.constraints import (
     list_syntax_problems,
     normalise_constraints,
 )
+from tz_ps_models.derived_values import (
+    DerivedValue,
+    normalise_derived_values,
+    serialize_derived_values,
+)
 from tz_ps_models.errors import (
     ConstraintsNotSupportedError,
     Inconsistency,
@@ -266,6 +271,20 @@ class NetworkModel(NamedModel):
     def _serialize_constraints(self, data: tuple[CustomConstraint, ...]) -> list[dict[str, Any]]:
         return _serialize_constraint_list(data)
 
+    derived_values: tuple[DerivedValue, ...] = Field(
+        default=(),
+        description="Formulas over a solved run's results, in the modeller's order.",
+    )
+
+    @field_validator("derived_values", mode="before")
+    @classmethod
+    def _normalise_derived_values(cls, value: Any) -> tuple[DerivedValue, ...]:
+        return normalise_derived_values(value)
+
+    @field_serializer("derived_values")
+    def _serialize_derived_values(self, data: tuple[DerivedValue, ...]) -> list[dict[str, Any]]:
+        return serialize_derived_values(data)
+
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
 
     def __eq__(self, other: object) -> bool:
@@ -281,6 +300,8 @@ class NetworkModel(NamedModel):
             if self.timesteps != other.timesteps:
                 return False
             if self.constraints != other.constraints:
+                return False
+            if self.derived_values != other.derived_values:
                 return False
             if len(self._components) != len(other._components):
                 return False
@@ -309,6 +330,11 @@ class NetworkModel(NamedModel):
             update = {**update, "timesteps": normalise_timesteps(update["timesteps"])}
         if update is not None and "constraints" in update:
             update = {**update, "constraints": normalise_constraints(update["constraints"])}
+        if update is not None and "derived_values" in update:
+            update = {
+                **update,
+                "derived_values": normalise_derived_values(update["derived_values"]),
+            }
         return super().model_copy(update=update, deep=deep)
 
     def __deepcopy__(self, memo: dict[int, Any] | None = None) -> Any:
@@ -1452,6 +1478,8 @@ class NetworkRecord(BaseModel):
     description: str = ""
 
     constraints: tuple[CustomConstraint, ...] = ()
+
+    derived_values: tuple[DerivedValue, ...] = ()
 
     component_counts: dict[str, int] = Field(default_factory=dict)
     """Keyed by ``component_type`` as stored, whose casing an importer chooses, so two

@@ -239,9 +239,10 @@ _INSERT_KEYFRAME = text(
 _INSERT_VERSION = text(
     "INSERT INTO version (network_id, version_number, parent_version_number, ancestors,"
     " keyframe_id, changes_since_keyframe, title, created_at, last_accessed_at,"
-    " status, framework_name, network_description, metadata, timesteps, constraints)"
+    " status, framework_name, network_description, metadata, timesteps, constraints,"
+    " derived_values)"
     " VALUES (:network_id, :number, :parent, :ancestors, :keyframe_id, 0, 'save', now(),"
-    " now(), 'not_run', 'pypsa', '', '{}', '{}', '[]')"
+    " now(), 'not_run', 'pypsa', '', '{}', '{}', '[]', '[]')"
 )
 
 

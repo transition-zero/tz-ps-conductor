@@ -24,6 +24,10 @@ from tz_ps_models.constraints import (
     ProblemSeverity,
     QuantityMatchCount,
 )
+from tz_ps_models.derived_values import (
+    DerivedValue,
+    build_document_with_derived_values,
+)
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
@@ -207,6 +211,7 @@ __all__ = [
     "NetworkVersion",
     "normalise_timesteps",
     "build_document_with_constraints",
+    "build_document_with_derived_values",
     "build_component_page_document",
     "build_results_only_document",
     "document_without_results",
@@ -235,6 +240,7 @@ __all__ = [
     "ConstraintVocabulary",
     "ConstraintsNotSupportedError",
     "CustomConstraint",
+    "DerivedValue",
     "ProblemSeverity",
     "QuantityMatchCount",
     "ComponentType",

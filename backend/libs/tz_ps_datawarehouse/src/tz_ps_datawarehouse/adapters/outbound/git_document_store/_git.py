@@ -535,16 +535,28 @@ def write_network_tree(
 
 
 def write_network_tree_over_partitions(
-    root: Path, name_segment: str, document: dict[str, Any], partitions_from: str
+    root: Path,
+    name_segment: str,
+    document: dict[str, Any],
+    partitions_from: str,
+    *,
+    keeps_run_values: bool = False,
 ) -> str:
     """A version's document and the partitions of commit ``partitions_from`` it still
     names, each carried by its blob sha, so no partition is read or written. ``document``
-    must name no partition that commit does not hold."""
+    must name no partition that commit does not hold. ``keeps_run_values`` carries that
+    commit's run values file the same way."""
     wanted = parse_partition_pairs(document)
     entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
     for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
+    if keeps_run_values:
+        entries.update(
+            (entry.name, entry.sha)
+            for entry in list_tree_entries(root, partitions_from)
+            if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
+        )
     return write_tree(root, entries)
 
 
