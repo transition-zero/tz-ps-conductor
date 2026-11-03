@@ -6,9 +6,10 @@
  * power system modelling lifecycle:
  *
  *   * **Networks** — create and inspect modelling networks.
- *   * **Components** — create, list, read, update, rename and delete
- *     network components, one at a time or as a batch saved in one
- *     version, with one generic body for every component type.
+ *   * **Components** — list network components by type, create and
+ *     delete them one at a time, or create, update, rename and delete
+ *     them as a batch saved in one version, with one generic body for
+ *     every component type.
  *   * **Component types** — discover at runtime which component types
  *     a deployment accepts.
  *   * **Runs** — submit asynchronous optimisation runs, track their
@@ -67,6 +68,7 @@ import type {
   NetworkSeries,
   NetworkSeriesIndex,
   NetworkSeriesItem,
+  NetworkSeriesWrite,
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage
@@ -121,7 +123,7 @@ export const getGetNetworkSeriesResponseMock = (overrideResponse: Partial<Extrac
 
 export const getUpdateNetworkSeriesResponseCopiedFromMock = (overrideResponse: Partial<CopiedFrom> = {}): CopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), network: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 
-export const getUpdateNetworkSeriesResponseMock = (overrideResponse: Partial<Extract<NetworkVersion, object>> = {}): NetworkVersion => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), restored_from: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), copied_from: faker.helpers.arrayElement([{...getUpdateNetworkSeriesResponseCopiedFromMock()},null,]), ...overrideResponse})
+export const getUpdateNetworkSeriesResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesWrite, object>> = {}): NetworkSeriesWrite => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), restored_from: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), copied_from: faker.helpers.arrayElement([{...getUpdateNetworkSeriesResponseCopiedFromMock()},null,]), created: faker.datatype.boolean(), changed: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), attribute: faker.string.alpha({length: {min: 10, max: 20}}), component: faker.string.alpha({length: {min: 10, max: 20}})})), unchanged: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), attribute: faker.string.alpha({length: {min: 10, max: 20}}), component: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 
 export const getGetNetworkSeriesIndexResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesIndex, object>> = {}): NetworkSeriesIndex => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), series: {
         [faker.string.alphanumeric(5)]: {
@@ -131,11 +133,13 @@ export const getGetNetworkSeriesIndexResponseMock = (overrideResponse: Partial<E
       }
       }, ...overrideResponse})
 
+export const getGetNetworkSeriesCsvResponseMock = (): Blob => (new Blob([new Uint8Array(faker.number.int({ min: 1, max: 64 }))]))
+
 export const getGetNetworkSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesItem, object>> = {}): NetworkSeriesItem => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), values: [1.5, 'Infinity', 'NaN'], ...overrideResponse})
 
 export const getWriteNetworkSeriesItemResponseCopiedFromMock = (overrideResponse: Partial<CopiedFrom> = {}): CopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), network: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 
-export const getWriteNetworkSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkVersion, object>> = {}): NetworkVersion => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), restored_from: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), copied_from: faker.helpers.arrayElement([{...getWriteNetworkSeriesItemResponseCopiedFromMock()},null,]), ...overrideResponse})
+export const getWriteNetworkSeriesItemResponseMock = (overrideResponse: Partial<Extract<NetworkSeriesWrite, object>> = {}): NetworkSeriesWrite => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), version_number: faker.number.int(), title: faker.string.alpha({length: {min: 10, max: 20}}), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), created_at: faker.date.past().toISOString().slice(0, 19) + 'Z', parent_version_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), authoring_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), restored_from: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['not_run','succeeded','failed','invalid','infeasible'] as const), undefined]), copied_from: faker.helpers.arrayElement([{...getWriteNetworkSeriesItemResponseCopiedFromMock()},null,]), created: faker.datatype.boolean(), changed: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), attribute: faker.string.alpha({length: {min: 10, max: 20}}), component: faker.string.alpha({length: {min: 10, max: 20}})})), unchanged: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), attribute: faker.string.alpha({length: {min: 10, max: 20}}), component: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 
 export const getDeleteNetworkSeriesItemResponseCopiedFromMock = (overrideResponse: Partial<CopiedFrom> = {}): CopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), network: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 

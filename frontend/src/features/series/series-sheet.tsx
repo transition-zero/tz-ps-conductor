@@ -61,7 +61,7 @@ import {
 } from "#/ui/components/sheet";
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
-import { readValue, seriesHeader, writeSeriesCsv } from "./csv";
+import { seriesHeader, writeSeriesCsv } from "./csv";
 import { LoadSeriesDialog } from "./load-series-dialog";
 import {
 	CELL_CLASSES,
@@ -76,8 +76,8 @@ import {
 } from "./series-cells";
 import {
 	badCells,
-	changedSeries,
 	fallbackOf,
+	invalidCells,
 	type SeriesCells,
 	type SeriesDraft,
 	withoutSeries,
@@ -110,6 +110,8 @@ interface SeriesSheetProps {
 	target: SeriesTarget | undefined;
 	// The series' length from the series index, or undefined where none is held.
 	held: number | undefined;
+	// True where only the series draft holds the series, so none is saved to read.
+	draftOnly?: boolean;
 	onOpenChange: (open: boolean) => void;
 }
 
@@ -189,9 +191,11 @@ function SeriesBoard({
 	type,
 	target: { field, component, value },
 	held,
+	draftOnly: draftHeld = false,
 	readOnly,
 	onClose,
 }: PanelProps & { readOnly: boolean }) {
+	const draftOnly = draftHeld && !readOnly;
 	const address: SeriesAddress = {
 		project: network.project,
 		network: network.name,
@@ -204,21 +208,34 @@ function SeriesBoard({
 	};
 	const series = useQuery({
 		...seriesQueryOptions(address, field.is_output),
-		enabled: held !== undefined,
+		enabled: held !== undefined && !draftOnly,
 	});
 	const loaded = useSeriesDraft(network.project, network.name);
 	const draft = loaded?.draft;
 	const cells = readOnly
 		? NO_CELLS
 		: (draft?.changes[type]?.[field.name]?.[component] ?? NO_CELLS);
-	const saved = series.data;
+	const stored = series.data;
+	const labels = network.timesteps ?? [];
+	const saved = useMemo<NetworkSeriesItem | undefined>(
+		() =>
+			stored ??
+			(draftOnly && draft !== undefined
+				? {
+						version_id: draft.baseVersion,
+						timesteps: labels,
+						values: labels.map((): ExtendedFloat => "NaN"),
+					}
+				: undefined),
+		[stored, draftOnly, draft, labels],
+	);
 	const column = useMemo<Column>(
 		() => ({
 			component,
-			held: saved?.values,
+			held: stored?.values,
 			fallback: field.is_output ? undefined : fallbackOf(field, value),
 		}),
-		[component, saved, field, value],
+		[component, stored, field, value],
 	);
 	const sources = useMemo(() => [column], [column]);
 	const edits = useMemo(() => ({ [component]: cells }), [component, cells]);
@@ -267,7 +284,6 @@ function SeriesBoard({
 	const cellCount = Object.keys(cells).length;
 	const begin = (action: Action) =>
 		cellCount > 0 ? setUnsaved({ action, step: "ask" }) : proceed(action);
-	const labels = network.timesteps ?? [];
 	const writable =
 		!readOnly &&
 		labels.length > 0 &&
@@ -321,14 +337,16 @@ function SeriesBoard({
 					network.version_id != null &&
 					field.series_support !== "none" && (
 						<Link
-							to="/projects/$project/networks/$name/components/$type/series/$attribute"
+							to="/projects/$project/networks/$name/components/$type/series"
 							params={{
 								project: network.project,
 								name: network.name,
 								type,
-								attribute: field.name,
 							}}
-							search={{ version: network.version_id }}
+							search={{
+								attribute: field.name,
+								version: network.version_id,
+							}}
 							className={buttonVariants({ variant: "outline" })}
 						>
 							<TableIcon data-icon="inline-start" />
@@ -353,20 +371,36 @@ function SeriesBoard({
 							<CopyIcon data-icon="inline-start" />
 							Copy from another series
 						</Button>
-						{held !== undefined && (
-							<RemoveSeries
-								address={address}
-								version={saved?.version_id}
-								asking={removing}
-								onAskingChange={setRemoving}
-								onRequest={() => begin("remove")}
-								onRemoved={onClose}
-							/>
+						{draftOnly ? (
+							<Button
+								variant="ghost"
+								className="text-destructive hover:text-destructive"
+								onClick={() => {
+									editSeriesDraft(network.project, network.name, (current) =>
+										withoutSeries(current, type, field.name, component),
+									);
+									onClose();
+								}}
+							>
+								<TrashIcon data-icon="inline-start" />
+								Remove series
+							</Button>
+						) : (
+							held !== undefined && (
+								<RemoveSeries
+									address={address}
+									version={stored?.version_id}
+									asking={removing}
+									onAskingChange={setRemoving}
+									onRequest={() => begin("remove")}
+									onRemoved={onClose}
+								/>
+							)
 						)}
 					</>
 				)}
 				<div className="ms-auto flex items-center gap-2">
-					{held !== undefined && (
+					{held !== undefined && !draftOnly && (
 						<DownloadMenu component={component} field={field} series={saved} />
 					)}
 					<Button onClick={onClose}>Done</Button>
@@ -530,6 +564,16 @@ function SeriesEditor({
 	const { history, write, clear, fillDown, editScope } = editing;
 	const [range, setRange] = useState<CellRange>();
 	const [setting, setSetting] = useState<CellRange>();
+	const steps = range?.rowIds.map(Number);
+	const first = steps?.reduce((low, step) => Math.min(low, step));
+	const last = steps?.reduce((high, step) => Math.max(high, step));
+	const highlight = useMemo(
+		() =>
+			first === undefined || last === undefined
+				? undefined
+				: { from: first, to: last },
+		[first, last],
+	);
 	const [goTo, setGoTo] = useState<GridCell>();
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
@@ -559,14 +603,7 @@ function SeriesEditor({
 		[component, field, readOnly],
 	);
 	const problems = badCells({ [component]: cells });
-	const elsewhere =
-		changedSeries(draft).reduce(
-			(count, { cells: other }) =>
-				count +
-				Object.values(other).filter((text) => readValue(text) === undefined)
-					.length,
-			0,
-		) - problems.length;
+	const elsewhere = invalidCells(draft) - problems.length;
 
 	return (
 		<>
@@ -575,6 +612,7 @@ function SeriesEditor({
 				labels={saved.timesteps}
 				values={shown}
 				label={`${field.name} of ${component} over time`}
+				highlight={highlight}
 			/>
 			{!readOnly && (
 				<RangeTools
@@ -696,7 +734,6 @@ function PanelHeader({
 			</div>
 			<SheetDescription>
 				{[
-					field.description,
 					field.unit === null ? undefined : `Unit: ${field.unit}.`,
 					`One value per timestep of ${network.name}.`,
 				]

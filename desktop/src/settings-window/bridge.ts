@@ -41,7 +41,8 @@ export interface SettingsView {
 
 export interface SettingsCheck {
 	readonly errors: SettingsErrors;
-	readonly solveBytes: number;
+	/** `undefined` when a solve has no limit. */
+	readonly solveBytes: number | undefined;
 	/** The solves together may use more than 80% of the memory. */
 	readonly overcommitted: boolean;
 }

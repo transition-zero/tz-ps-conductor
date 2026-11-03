@@ -1,7 +1,7 @@
 name: Accessibility audit
 
-# Lighthouse's accessibility audit of the pages a crawl from /projects and /frameworks
-# finds, in the light and dark themes, against the built frontend the backend serves,
+# Lighthouse's accessibility audit of the pages a crawl from /projects finds, in the
+# light and dark themes, against the built frontend the backend serves,
 # as the end-to-end job does.
 # A failing audit fails the run and opens or updates its tracking issue, which is
 # labelled a11y-audit and carries a hidden marker; frontend/scripts/a11y-findings.ts

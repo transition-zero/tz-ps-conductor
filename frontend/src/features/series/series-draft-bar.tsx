@@ -26,8 +26,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
-import { readValue } from "./csv";
-import { changedSeries, type SeriesDraft } from "./series-draft";
+import { changedSeries, invalidCells, type SeriesDraft } from "./series-draft";
 import {
 	draftPatch,
 	draftVersionText,
@@ -60,9 +59,7 @@ export function SeriesDraftBar({
 	const count = changedSeries(draft).length;
 	const stale =
 		network.version_id != null && draft.baseVersion !== network.version_id;
-	const invalid = changedSeries(draft).some(({ cells }) =>
-		Object.values(cells).some((text) => readValue(text) === undefined),
-	);
+	const invalid = invalidCells(draft) > 0;
 	const byGroup = seriesGroups(draft)
 		.map(
 			(group) =>
@@ -158,18 +155,24 @@ export function SeriesDraftBar({
 	);
 }
 
+// `title` names what the save is for, and `onSaved` takes the version the save leaves
+// current.
 export function SaveSeriesDraftDialog({
 	network,
 	draft,
 	typeNames,
 	open,
 	onOpenChange,
+	title,
+	onSaved,
 }: {
 	network: Network;
 	draft: SeriesDraft;
 	typeNames: TypeNames;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	title?: string;
+	onSaved?: (version: string) => void;
 }) {
 	return (
 		<SeriesWriteDialog
@@ -182,6 +185,8 @@ export function SaveSeriesDraftDialog({
 					network={network}
 					draft={draft}
 					typeNames={typeNames}
+					title={title}
+					onSaved={onSaved}
 					{...body}
 				/>
 			)}
@@ -193,12 +198,16 @@ function SaveDraft({
 	network,
 	draft,
 	typeNames,
+	title = "Save the series draft",
+	onSaved,
 	onSubmittingChange,
 	onDone,
 }: {
 	network: Network;
 	draft: SeriesDraft;
 	typeNames: TypeNames;
+	title?: string;
+	onSaved?: (version: string) => void;
 	onSubmittingChange: (submitting: boolean) => void;
 	onDone: () => void;
 }) {
@@ -233,19 +242,18 @@ function SaveDraft({
 					setStale(true);
 					return;
 				}
-				const outcome = await save(built.patch, version);
+				const { outcome, written } = await save(built.patch, version);
 				if (outcome === "refused") {
 					return;
 				}
 				writeSeriesDraft(project, name, undefined);
 				if (outcome === "unchanged") {
-					toast(
-						"Nothing to save: the edited series hold these values already.",
-					);
+					toast("Nothing changed.");
 				} else {
 					toast.success(`Saved ${seriesCount(built.count)} to ${name}.`);
 				}
 				onDone();
+				onSaved?.(written?.version_id ?? draft.baseVersion);
 			} catch (error) {
 				fail(error);
 			} finally {
@@ -264,7 +272,7 @@ function SaveDraft({
 			className="grid gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>Save the series draft</DialogTitle>
+				<DialogTitle>{title}</DialogTitle>
 				<DialogDescription>
 					Saves {seriesCount(changedSeries(draft).length)} as one new version of{" "}
 					{name}.
