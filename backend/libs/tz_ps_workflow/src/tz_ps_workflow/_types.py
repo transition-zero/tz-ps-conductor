@@ -53,9 +53,20 @@ def _list_field_types(origin: object) -> dict[str, object]:
     if issubclass(origin, BaseModel):
         return {name: field.annotation for name, field in origin.model_fields.items()}
     if dataclasses.is_dataclass(origin):
-        hints = get_type_hints(origin)
+        hints = _get_field_hints(origin)
         return {field.name: hints[field.name] for field in dataclasses.fields(origin)}
     return {}
+
+
+def _get_field_hints(origin: type) -> dict[str, Any]:
+    try:
+        return get_type_hints(origin)
+    # An annotation is evaluated as an expression, so any error can come out of it.
+    except Exception as error:
+        raise UnresolvedAnnotationError(
+            f"the output type {origin.__name__!r} has a field annotation that Python cannot "
+            f"resolve: {error}"
+        ) from error
 
 
 def get_return_type(function: Callable[..., object]) -> object:

@@ -50,6 +50,8 @@ from tz_ps_datawarehouse.run_store import (
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    SeriesChange,
+    SeriesWriteResult,
     VersionContent,
 )
 
@@ -149,6 +151,25 @@ class SyncNetworkWarehouse:
             )
         )
 
+    def write_series(
+        self,
+        key: NetworkKey,
+        change: SeriesChange,
+        title: str,
+        *,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> SeriesWriteResult:
+        return self._loop_thread.run_until_complete(
+            self._networks.write_series(
+                key,
+                change,
+                title,
+                description=description,
+                expected_version_id=expected_version_id,
+            )
+        )
+
     def write_handover(
         self, key: NetworkKey, handover: NetworkHandover, version_id: VersionId
     ) -> None:
@@ -175,6 +196,27 @@ class SyncNetworkWarehouse:
     ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.get_series_index(key, version_id=version_id)
+        )
+
+    def write_output_series(
+        self,
+        key: NetworkKey,
+        target: StoredObject,
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> NetworkRecord:
+        return self._loop_thread.run_until_complete(
+            self._networks.write_output_series(
+                key, target, version_id=version_id, selection=selection
+            )
+        )
+
+    def get_output_series_index(
+        self, key: NetworkKey, *, version_id: VersionId | None = None
+    ) -> SeriesIndex:
+        return self._loop_thread.run_until_complete(
+            self._networks.get_output_series_index(key, version_id=version_id)
         )
 
     def get_document(

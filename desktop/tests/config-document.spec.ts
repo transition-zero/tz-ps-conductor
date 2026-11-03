@@ -135,6 +135,19 @@ test("removes a hand-set solve limit when asked to use a share of memory", () =>
 	expect(written).toEqual({ compute: { memory_limit_bytes: GIB } });
 });
 
+test("writes no limit, and removes the key when a limit comes back", () => {
+	// Act
+	const unlimited = saved({}, { "compute.solve_memory_unlimited": true });
+	const limited = saved(
+		{ compute: { solve_memory_unlimited: true } },
+		{ "compute.solve_memory_unlimited": false },
+	);
+
+	// Assert
+	expect(unlimited).toEqual({ compute: { solve_memory_unlimited: true } });
+	expect(limited).toEqual({});
+});
+
 test("turns file logging off with null, and back on by removing the key", () => {
 	// Arrange
 	const off = saved({}, { "logging.file": null });
@@ -358,6 +371,71 @@ test("refuses solves at once that leave a solve less than 256 MiB", () => {
 
 	// Assert
 	expect(errors["durable.worker_concurrency"]).toBeDefined();
+});
+
+test("does not refuse solves at once for memory when a solve has no limit", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": true,
+		},
+		{ cpus: 8, memoryBytes: 256 * MIB },
+	);
+
+	// Assert
+	expect(errors).toEqual({});
+});
+
+test("refuses no limit beside a hand-set solve limit, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": true,
+			"compute.solve_memory_limit_bytes": 6 * GIB,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(errors)).toEqual(["compute.solve_memory_unlimited"]);
+});
+
+test("refuses no limit beside more than one solve at a time, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 2,
+			"compute.solve_memory_unlimited": true,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "No limit needs one solve at a time",
+	});
+});
+
+test("refuses no limit that is not a boolean, as the backend does", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": "true" as unknown as boolean,
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(errors).toEqual({
+		"compute.solve_memory_unlimited": "Use true or false",
+	});
 });
 
 test("accepts a new folder under one that can be written to", () => {

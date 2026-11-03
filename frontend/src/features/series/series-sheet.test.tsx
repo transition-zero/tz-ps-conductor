@@ -70,6 +70,20 @@ test("the series chip opens a sheet with the series' statistics, read in windows
 	]);
 });
 
+test("the sheet's description reads the unit and the timestep sentence only", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+
+	// Act
+	await openSheet("Open the p_max_pu series of ES1-solar");
+
+	// Assert
+	expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+		/^Unit: per unit\. One value per timestep of [^.]+\.$/,
+	);
+});
+
 test("an input series on the current version opens the editable panel, read at the latest version and not marked read-only", async () => {
 	// Arrange
 	arrangeSeries();
@@ -119,7 +133,7 @@ test("an optional field with no series opens the sheet from + Series, saying non
 	arrangeSeries();
 
 	// Act
-	const sheet = await openSheet("Add a p_max_pu series for ES1-ccgt");
+	const sheet = await openSheet("Add series for p_max_pu of ES1-ccgt");
 
 	// Assert
 	expect(sheet.getByText("No series held.")).toBeInTheDocument();
@@ -141,7 +155,7 @@ test("the static value a component sets is the one its series falls back to", as
 	arrangeSeries();
 
 	// Act
-	const sheet = await openSheet("Add a p_set series for ES1-ccgt");
+	const sheet = await openSheet("Add series for p_set of ES1-ccgt");
 
 	// Assert
 	expect(
@@ -161,7 +175,7 @@ test("a field that takes no series offers no way into the sheet", async () => {
 	expect(
 		within(
 			screen.getByTestId(gridTestId.cell("ES1-ccgt", "p_max_pu")),
-		).getByRole("button", { name: "Add a p_max_pu series for ES1-ccgt" }),
+		).getByRole("button", { name: "Add series for p_max_pu of ES1-ccgt" }),
 	).toBeInTheDocument();
 	expect(
 		within(screen.getByTestId(gridTestId.cell("ES1-ccgt", "bus"))).queryByRole(
@@ -203,7 +217,7 @@ test("a component the draft deletes offers no way into the sheet", async () => {
 	expect(
 		within(screen.getByTestId(gridTestId.cell("ES1-solar", "p_set"))).getByRole(
 			"button",
-			{ name: "Add a p_set series for ES1-solar" },
+			{ name: "Add series for p_set of ES1-solar" },
 		),
 	).toBeInTheDocument();
 	expect(

@@ -4,7 +4,7 @@
 # components, one request each, so it holds four versions in a line: the first, the bus,
 # the generator and the load. An unversioned warehouse keeps only the last of them.
 
-Feature: Addressing and deleting a network's versions
+Feature: Addressing a network's versions
 
   Scenario Outline: A version is read by its id on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
@@ -40,65 +40,6 @@ Feature: Addressing and deleting a network's versions
       | versioned   |
       | unversioned |
 
-  Scenario Outline: The only version is refused as the last one on a <backend> warehouse
-    Given a running API against an empty <backend> warehouse
-    When project "acme" is created
-    And network "baseline" is created in "acme" on the "pypsa" framework
-    And the current version of network "baseline" of "acme" is remembered as "only"
-    And version "only" of network "baseline" of "acme" is deleted
-    Then the API answers 409
-    And the problem is a "last-version"
-    When version "only" of network "baseline" of "acme" is read
-    Then the API answers 200
-
-    Examples:
-      | backend     |
-      | versioned   |
-      | unversioned |
-
-  # An unversioned warehouse keeps one version, so its current version is always its last.
-  Scenario: An unversioned warehouse refuses its current version as the last one
-    Given a running API against an empty unversioned warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When the current version of network "baseline" of "acme" is remembered as "current"
-    And version "current" of network "baseline" of "acme" is deleted
-    Then the API answers 409
-    And the problem is a "last-version"
-
-  Scenario: The current version is refused
-    Given a running API against an empty versioned warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When the current version of network "baseline" of "acme" is remembered as "current"
-    And version "current" of network "baseline" of "acme" is deleted
-    Then the API answers 409
-    And the problem is a "current-version"
-    When version "current" of network "baseline" of "acme" is read
-    Then the API answers 200
-
-  Scenario: A version another version derives from is refused
-    Given a running API against an empty versioned warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When the first version of network "baseline" of "acme" is remembered as "first"
-    And version "first" of network "baseline" of "acme" is deleted
-    Then the API answers 409
-    And the problem is a "version-has-derived-versions"
-    When version "first" of network "baseline" of "acme" is read
-    Then the API answers 200
-
-  Scenario: A version nothing derives from is deleted
-    Given a running API against an empty versioned warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    And the current version of network "baseline" of "acme" is set aside as "abandoned" by a save from its parent
-    When version "abandoned" of network "baseline" of "acme" is deleted
-    Then the API answers 204
-    When version "abandoned" of network "baseline" of "acme" is read
-    Then the API answers 404
-    And the problem is a "version-not-found"
-    When every version of network "baseline" of "acme" is listed
-    Then the API answers 200
-    And the version listing holds 4 versions
-    And the version listing does not name version "abandoned"
-
   Scenario: A run whose version was deleted answers that its results expired
     Given a running API against an empty versioned warehouse
     And project "acme" holds network "baseline" with the dispatch components
@@ -106,8 +47,7 @@ Feature: Addressing and deleting a network's versions
     And the run is polled until it reaches a terminal state
     Then the run succeeded
     Given the current version of network "baseline" of "acme" is set aside as "solved" by a save from its parent
-    When version "solved" of network "baseline" of "acme" is deleted
-    Then the API answers 204
+    And version "solved" of network "baseline" of "acme" is deleted below HTTP
     When the run's results are read
     Then the API answers 409
     And the problem is a "results-expired"

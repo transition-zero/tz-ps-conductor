@@ -170,13 +170,6 @@ Feature: Driving a solve over the HTTP API
     Then the API answers 200
     And the listing names "gas" with component_type "Generator"
 
-  Scenario: A whole network's components come back in one call
-    Given a running API against an empty warehouse
-    And project "acme" holds network "baseline" with the dispatch components
-    When every component of network "baseline" of "acme" is listed
-    Then the API answers 200
-    And the components are grouped under "buses" and "generators" and "loads"
-
   Scenario: A network that has not been solved reports no results
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components

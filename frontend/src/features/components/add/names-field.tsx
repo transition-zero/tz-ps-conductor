@@ -110,17 +110,14 @@ export function NamesField({
 				invalid={error !== undefined}
 				after={after}
 			>
-				{(describedBy) => (
-					<MessageInput
-						id={inputId(first)}
-						error={error}
-						value={first.text}
-						onChange={(event) => onChange(0, event.target.value)}
-						onPaste={paste(0)}
-						aria-describedby={describedBy}
-						className="h-7"
-					/>
-				)}
+				<MessageInput
+					id={inputId(first)}
+					error={error}
+					value={first.text}
+					onChange={(event) => onChange(0, event.target.value)}
+					onPaste={paste(0)}
+					className="h-7"
+				/>
 			</SheetRow>
 		);
 	}
@@ -134,34 +131,32 @@ export function NamesField({
 			invalid={false}
 			after={after}
 		>
-			{() =>
-				names.map((entry, index) => {
-					const error = errors[index];
-					const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-						if (event.key !== "Enter") {
-							return;
-						}
-						event.preventDefault();
-						if (names.length < MOST_NAMES) {
-							onAdd(index);
-						}
-					};
-					return (
-						<FieldControl key={entry.id} error={error} value={entry.text}>
-							<RemovableInput
-								id={inputId(entry)}
-								aria-label={`Name ${index + 1}`}
-								value={entry.text}
-								onChange={(event) => onChange(index, event.target.value)}
-								onKeyDown={onKeyDown}
-								onPaste={paste(index)}
-								removeLabel={`Remove name ${index + 1}`}
-								onRemove={() => onRemove(index)}
-							/>
-						</FieldControl>
-					);
-				})
-			}
+			{names.map((entry, index) => {
+				const error = errors[index];
+				const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+					if (event.key !== "Enter") {
+						return;
+					}
+					event.preventDefault();
+					if (names.length < MOST_NAMES) {
+						onAdd(index);
+					}
+				};
+				return (
+					<FieldControl key={entry.id} error={error} value={entry.text}>
+						<RemovableInput
+							id={inputId(entry)}
+							aria-label={`Name ${index + 1}`}
+							value={entry.text}
+							onChange={(event) => onChange(index, event.target.value)}
+							onKeyDown={onKeyDown}
+							onPaste={paste(index)}
+							removeLabel={`Remove name ${index + 1}`}
+							onRemove={() => onRemove(index)}
+						/>
+					</FieldControl>
+				);
+			})}
 		</SheetRow>
 	);
 }
